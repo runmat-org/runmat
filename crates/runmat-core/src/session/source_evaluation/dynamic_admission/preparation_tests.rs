@@ -193,6 +193,12 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
         let workspace = BaseWorkspaceOwner::new();
         let base = Rc::new(BaseWorkspaceService::new(workspace.clone()));
         let cancellation = runmat_execution::cancellation::CancellationSource::new();
+        let console_limits = runmat_execution::console::ConsoleLimits {
+            max_records: 4,
+            max_text_bytes: 1024,
+        };
+        let console =
+            Rc::new(runmat_runtime::context::PortableConsoleHost::new(console_limits).unwrap());
         let runtime = RuntimeContext::with_cancellation(
             Rc::new(runmat_runtime::execution::RuntimeExecutionService::new()),
             cancellation.token(),
@@ -201,8 +207,12 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             RuntimeServicePorts::default()
                 .with_workspace(base.clone())
                 .with_base_workspace(base.clone())
-                .with_foreign(foreign.clone()),
+                .with_foreign(foreign.clone())
+                .with_host(console.clone()),
         );
+        runtime
+            .install_environment_snapshot(vec![("SCRIPT_FREEZE_ENV".into(), "at-freeze".into())])
+            .unwrap();
         let evaluator = SessionSourceEvaluator::new(workspace.clone(), runtime.local_identity());
         let admission = CoreDynamicEvalAdmission::new(Rc::downgrade(&evaluator), None, None, None);
         let generation = evaluator.current_generation();
@@ -279,7 +289,14 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
                 ValueLimits::default(),
             )
             .unwrap();
-        assert!(wrong_transfer.into_graph_capture(&wrong_caller).is_err());
+        assert!(wrong_transfer
+            .materialize(
+                &wrong_caller,
+                runmat_execution_artifact::ProgramTarget::portable(
+                    "selected-script-worker-fixture"
+                )
+            )
+            .is_err());
         assert!(port
             .freeze_selected_script_workspace(
                 &wrong_caller,
@@ -311,17 +328,37 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
                 ValueLimits::default()
             )
             .is_err());
-        let captured = frozen.into_graph_capture(&runtime).unwrap();
-        let fields = captured
-            .graph
+        let cancelled_materialization = port
+            .freeze_selected_script_workspace(
+                &runtime,
+                &selected,
+                selected.revision(),
+                &view,
+                &registry,
+                ValueLimits::default(),
+            )
+            .unwrap();
+        runtime
+            .install_environment_snapshot(vec![("SCRIPT_FREEZE_ENV".into(), "later-caller".into())])
+            .unwrap();
+        let (request, receipt) = frozen
+            .materialize(
+                &runtime,
+                runmat_execution_artifact::ProgramTarget::portable(
+                    "selected-script-worker-fixture",
+                ),
+            )
+            .unwrap();
+        let captured_graph = request.graph.clone();
+        let fields = captured_graph
             .named_workspace_fields(ValueLimits::default())
             .unwrap();
         assert_eq!(fields.len(), 1);
         assert_eq!(fields[0].name, "input");
-        assert!(matches!(&captured.graph.nodes[fields[0].value.0 as usize],
+        assert!(matches!(&captured_graph.nodes[fields[0].value.0 as usize],
             GraphNode::Leaf { value: ValuePayload::Inline(value) }
                 if matches!(value.as_ref(), InlineValue::F64Bits(bits) if *bits == 7f64.to_bits())));
-        let unit = runmat_vm::admit_executable_unit(&captured.primary_unit).unwrap();
+        let unit = runmat_vm::admit_executable_unit(&request.artifact.executable_bytes).unwrap();
         assert_eq!(unit.admitted_source_map().entries[0].text, original);
         assert_eq!(
             unit.admitted_source_map().entries[0].content_revision,
@@ -332,8 +369,8 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             runmat_execution::ExecutableEntrypointKind::Script
         );
         assert!(runmat_vm::selected_graph_execution_required_schema(
-            &captured.roots,
-            &captured.graph,
+            &request.roots,
+            &captured_graph,
             |_| panic!("script execution remains gated"),
             || panic!("script execution remains gated"),
         )
@@ -364,60 +401,51 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             runtime.service_ports().foreign().unwrap(),
             &foreign
         ));
-        // This is the real selected-file producer and the actual opt-in VM
-        // worker. Only transport materialization is explicit here; public
-        // batch submission and default worker capability sets remain closed.
-        let envelope =
-            runmat_execution::ExecutableUnitEnvelope::from_canonical_bytes(&captured.primary_unit)
-                .unwrap();
-        let (recipe, artifact) =
-            runmat_execution_artifact::ProgramArtifact::materialize_executable_unit(
-                &envelope,
-                runmat_execution::OutputContract {
-                    requested_outputs: 0,
-                    owned_work: None,
-                },
-                runmat_execution_artifact::ProgramTarget::portable(
-                    "selected-script-worker-fixture",
-                ),
-            )
-            .unwrap();
-        let console_limits = runmat_execution::console::ConsoleLimits {
-            max_records: 4,
-            max_text_bytes: 1024,
-        };
-        let console =
-            Rc::new(runmat_runtime::context::PortableConsoleHost::new(console_limits).unwrap());
-        let request = runmat_execution_artifact::GraphExecutionRequest {
-            schema_version: runmat_execution::value::GRAPH_REQUEST_SCHEMA_V15,
-            invocation_controls: Some(runmat_execution_artifact::GraphInvocationControls {
-                environment: Default::default(),
-                console: Some(console_limits),
-            }),
-            project_runtime_policy: None,
-            recipe,
-            artifact,
-            retained_units: captured
-                .retained_units
-                .iter()
-                .map(|unit| unit.to_vec())
-                .collect(),
-            class_dependencies: captured.class_dependencies.clone(),
-            class_method_dependencies: captured.class_method_dependencies.clone(),
-            static_dependencies: captured.static_dependencies.clone(),
-            selected_bundle_archives: captured
-                .selected_bundle_archives
-                .iter()
-                .map(|unit| unit.as_ref().map(|bytes| bytes.to_vec()))
-                .collect(),
-            selected_foreign_policies: captured.selected_foreign_policies.clone(),
-            graph: captured.graph.clone(),
-            roots: captured.roots.clone(),
-            context: runmat_execution::ProgramInvocationContext::Direct,
-            assignment: None,
-            job_id: None,
-            requested_outputs: 0,
-        };
+        // The authentic opaque producer now uses the canonical request builder.
+        assert_eq!(
+            request.schema_version,
+            runmat_execution::value::GRAPH_REQUEST_SCHEMA_V15
+        );
+        assert_eq!(request.requested_outputs, 0);
+        assert!(request.assignment.is_none() && request.job_id.is_none());
+        assert_eq!(
+            request.invocation_controls.as_ref().unwrap().console,
+            Some(console_limits)
+        );
+        assert_eq!(
+            request
+                .invocation_controls
+                .as_ref()
+                .unwrap()
+                .environment
+                .entries(),
+            &[("SCRIPT_FREEZE_ENV".into(), "at-freeze".into())]
+        );
+        assert!(request.scheduler_callable().is_err());
+        assert!(
+            request.project_runtime_policy.is_none(),
+            "materialization cannot invent project policy from caller or worker settings"
+        );
+        let policy = runmat_config::runtime::ClusterRuntimePolicy::from_project_document(
+            "[language]\ncompat = \"matlab\"\n",
+            runmat_config::document::RunmatConfigFormat::Toml,
+        )
+        .unwrap();
+        let incompatible = runmat_config::runtime::ClusterRuntimePolicy::from_project_document(
+            "[language]\ncompat = \"strict\"\n",
+            runmat_config::document::RunmatConfigFormat::Toml,
+        )
+        .unwrap();
+        assert!(
+            crate::cluster_settings::prepare_graph_for_cluster(request.clone(), &incompatible)
+                .is_err()
+        );
+        let request = crate::cluster_settings::prepare_graph_for_cluster(request, &policy).unwrap();
+        crate::cluster_settings::validate_graph_policy(&request).unwrap();
+        assert_eq!(
+            request.schema_version,
+            runmat_execution::value::GRAPH_REQUEST_SCHEMA_V15
+        );
         let validated = request.into_validated().unwrap();
         let response_authority = validated.response_authority().unwrap();
         let (admitted, bundles) = validated.into_admitted_with_bundles();
@@ -493,25 +521,18 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             Some(&runmat_value::Value::Num(99.))
         );
         assert!(matches!(
-            captured
-                .receipt
-                .decode_in_context(&runtime, &captured.graph),
+            receipt.decode_in_context(&runtime, &captured_graph),
             Err(runmat_runtime::execution::ExecutionServiceError::InvalidOutputContract)
         ));
         assert!(matches!(
-            captured
-                .receipt
-                .decode_in_context(&wrong_caller, &captured.graph),
+            receipt.decode_in_context(&wrong_caller, &captured_graph),
             Err(runmat_runtime::execution::ExecutionServiceError::ForeignScope)
         ));
         assert!(matches!(
-            captured
-                .receipt
-                .decode_workspace_in_context(&wrong_caller, &captured.graph),
+            receipt.decode_workspace_in_context(&wrong_caller, &captured_graph),
             Err(runmat_runtime::execution::ExecutionServiceError::ForeignScope)
         ));
-        let decoded = captured
-            .receipt
+        let decoded = receipt
             .decode_workspace_in_context(&runtime, &worker_graph)
             .unwrap();
         assert_eq!(decoded.get("input"), Some(&runmat_value::Value::Num(7.)));
@@ -520,8 +541,7 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             roots: vec![runmat_execution::value::GraphNodeRef(0)],
             nodes: vec![GraphNode::Struct { fields: Vec::new() }],
         };
-        let empty = captured
-            .receipt
+        let empty = receipt
             .decode_workspace_in_context(&runtime, &empty_graph)
             .unwrap();
         assert!(runmat_runtime::workspace::WorkspaceCompletionSource::is_empty(&empty));
@@ -531,8 +551,7 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
                 value: ValuePayload::Inline(Box::new(InlineValue::F64Bits(1f64.to_bits()))),
             }],
         };
-        assert!(captured
-            .receipt
+        assert!(receipt
             .decode_workspace_in_context(&runtime, &positional_graph)
             .is_err());
         let target = base
@@ -558,28 +577,39 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
         assert!(decoded
             .apply_to_target_in_context(&runtime, &target)
             .is_err());
-        let mut invalid_names = captured.graph.clone();
+        let mut invalid_names = captured_graph.clone();
         let GraphNode::Struct { fields } =
             &mut invalid_names.nodes[invalid_names.roots[0].0 as usize]
         else {
             panic!("named root")
         };
         fields[0].name = "end".into();
-        assert!(captured
-            .receipt
+        assert!(receipt
             .decode_workspace_in_context(&runtime, &invalid_names)
             .is_err());
         // Scope rejection precedes inspection of malformed names.
         assert!(matches!(
-            captured
-                .receipt
-                .decode_workspace_in_context(&wrong_caller, &invalid_names),
+            receipt.decode_workspace_in_context(&wrong_caller, &invalid_names),
             Err(runmat_runtime::execution::ExecutionServiceError::ForeignScope)
         ));
         drop(decoded);
-        drop(captured);
+        drop(receipt);
         assert_eq!(Rc::strong_count(&foreign), foreign_references);
         cancellation.cancel(runmat_execution::CancellationReason::User);
+        let cancelled_transfer = cancelled_materialization
+            .materialize(
+                &runtime,
+                runmat_execution_artifact::ProgramTarget::portable(
+                    "selected-script-worker-fixture",
+                ),
+            )
+            .err()
+            .unwrap();
+        assert!(
+            runmat_runtime::runtime_error::error_has_control_cancellation_origin(
+                &cancelled_transfer
+            )
+        );
         let cancelled = port
             .freeze_selected_script_workspace(
                 &runtime,

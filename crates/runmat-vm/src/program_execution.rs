@@ -39,6 +39,7 @@ pub use crate::bytecode::program::retained_artifacts::{
     RetainedCallableStageLimits, SelectedFingerprintInvariant,
 };
 pub use graph_materialization::materialize_deferred_graph_call;
+pub(crate) use graph_materialization::{materialize_graph_capture, GraphInvocationMaterialization};
 pub use graph_request::{
     compiled_graph_execution_capabilities, execute_graph_request,
     execute_graph_request_with_context, execute_graph_request_with_context_recording,

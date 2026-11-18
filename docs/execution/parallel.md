@@ -188,10 +188,15 @@ storage and cancellation before exchange. The invocation's existing selected
 admission port can request a real Core freeze from an issued file witness and
 retained caller read view. Hosts without that callback refuse it. The returned
 opaque capture pairs the immutable snapshot with its original named receipt;
-only the issuing Runtime can release that pair. It supplies no worker or
-submission permission and adds no serializer. Selected-host materialization and
-submission remain private integration gaps. The named-cache fixture uses a
-synthetic receipt and does not prove that transfer.
+only the issuing Runtime can release that pair. The consuming `materialize`
+method reuses Graph's canonical builder with zero positional outputs. Environment
+and console controls are frozen through the existing invocation projections
+after the Core issuer check; later caller changes cannot rewrite them. V15 stays
+selected when controls require V14. The selected host attaches its project-only
+policy through the existing digest-bound policy owner before assignment.
+Materialization supplies no worker or submission permission and adds no
+serializer. Selected-host submission remains a private integration gap. The
+named-cache fixture uses a synthetic receipt and does not prove that transfer.
 
 `parfeval` schedules one function invocation and returns a future:
 
