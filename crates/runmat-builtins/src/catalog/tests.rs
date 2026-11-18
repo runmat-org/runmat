@@ -633,15 +633,13 @@ fn catalog_entry_families_own_registration_without_domain_builtin_lists() {
                     );
                 }
             } else if declares_catalog_entry(&source) && !source.contains("const ENTRIES") {
-                let family_module_path = path.parent().expect("family directory").join("mod.rs");
-                let family_module =
-                    std::fs::read_to_string(&family_module_path).unwrap_or_else(|error| {
-                        panic!("read {}: {error}", family_module_path.display())
-                    });
+                let directory = path.parent().expect("family directory");
                 let local_extension = source.contains(
                     "pub(super) fn extend_entries(values: &mut Vec<&'static BuiltinCatalogEntry>)",
                 );
                 if local_extension {
+                    let (family_module_path, family_module) = topology::module_source(directory)
+                        .unwrap_or_else(|error| panic!("read owner of {}: {error}", path.display()));
                     let module = path
                         .file_stem()
                         .and_then(|name| name.to_str())
@@ -668,9 +666,7 @@ fn catalog_entry_families_own_registration_without_domain_builtin_lists() {
                 // Nested identity packages can re-export through a bounded
                 // composition child; the nearest ancestor family owns the
                 // one registration slice, not another copy in each child.
-                let (family_module_path, family_module) = path
-                    .parent()
-                    .expect("family directory")
+                let (family_module_path, family_module) = directory
                     .ancestors()
                     .take_while(|directory| {
                         directory.starts_with(
@@ -678,16 +674,19 @@ fn catalog_entry_families_own_registration_without_domain_builtin_lists() {
                                 .join("src/catalog/entries"),
                         )
                     })
-                    .map(|directory| directory.join("mod.rs"))
-                    .filter_map(|candidate| {
-                        let source = std::fs::read_to_string(&candidate).ok()?;
+                    .filter_map(|directory| {
+                        let (candidate, source) = match topology::module_source(directory) {
+                            Ok(module) => module,
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+                            Err(error) => panic!("read module for {}: {error}", directory.display()),
+                        };
                         if source.contains("const ENTRIES") {
                             return Some((candidate, source));
                         }
                         // Generated composition can delegate its ordered
                         // registration to a dedicated declaration child.
                         if source.contains("declarations::ENTRIES") {
-                            let declarations = candidate.parent()?.join("declarations.rs");
+                            let declarations = directory.join("declarations.rs");
                             let source = std::fs::read_to_string(&declarations).ok()?;
                             if source.contains("const ENTRIES") {
                                 return Some((declarations, source));

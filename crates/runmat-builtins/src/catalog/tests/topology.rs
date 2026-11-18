@@ -1,6 +1,20 @@
 //! Source topology checks inspect Rust items, not identifiers in imports or bodies.
 
+use std::path::{Path, PathBuf};
 use syn::parse::Parser;
+
+/// A Rust module with children may be declared in `family.rs` or `family/mod.rs`.
+pub(super) fn module_source(directory: &Path) -> std::io::Result<(PathBuf, String)> {
+    let module = directory.join("mod.rs");
+    match std::fs::read_to_string(&module) {
+        Ok(contents) => Ok((module, contents)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let path = directory.with_extension("rs");
+            std::fs::read_to_string(&path).map(|contents| (path, contents))
+        }
+        Err(error) => Err(error),
+    }
+}
 
 pub(super) fn declares_catalog_entry(source: &str) -> bool {
     !catalog_entry_names(source).is_empty()
