@@ -1,5 +1,6 @@
 //! Elementwise Student-t distribution moments.
 use super::*;
+mod host;
 
 #[runtime_builtin(
     name = "tstat",
@@ -29,12 +30,6 @@ async fn evaluate(
     if count > 2 {
         return Err(normal_error("tstat", "tstat: expected at most two outputs"));
     }
-    // Refuse managed execution before shape clones, output planning or transfer.
-    // This is not a capacity grant; repeat the policy check after suspension.
-    admit_workspace(runtime)?;
-    let mut cooperation = super::super::inferential::Cooperation::new(runtime);
-    cooperation.completed(0).await?;
-    admit_workspace(runtime)?;
     // Reject unsupported classes before gathering a resident payload.
     if !matches!(&nu, Value::Num(_) | Value::Tensor(_) | Value::GpuTensor(_))
         || is_typed_integer_value(&nu)
@@ -45,6 +40,20 @@ async fn evaluate(
             "tstat: nu must be real single or double",
         ));
     }
+    if let Some(runtime) = runtime {
+        use crate::context::host_allocation::{HostAllocationPolicy, HostAllocationReceipt};
+        let policy = HostAllocationReceipt::policy(Some(runtime))
+            .map_err(|source| host::allocation_error(runtime, source))?;
+        if policy == HostAllocationPolicy::Managed && !matches!(&nu, Value::GpuTensor(_)) {
+            return host::evaluate(runtime, &nu, count.max(1)).await;
+        }
+    }
+    // GPU restoration has no complete finite workspace contract yet. Ordinary
+    // host execution below also rechecks its initially unrestricted policy.
+    admit_workspace(runtime)?;
+    let mut cooperation = super::super::inferential::Cooperation::new(runtime);
+    cooperation.completed(0).await?;
+    admit_workspace(runtime)?;
     numeric_inputs("tstat", &[&nu], NumericShapePolicy::Broadcast)?;
     let mean_plan = NormalOutputPlan::inspect(
         "tstat",
@@ -137,7 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn finite_invocations_refuse_before_workspace_and_preserve_typed_cancellation() {
+    fn finite_host_scalar_executes_without_retained_payload_and_preserves_typed_cancellation() {
         use crate::context::{
             host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
         };
@@ -148,13 +157,12 @@ mod tests {
                 .with_service_ports(
                     RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
                 );
-        let error = block_on(evaluate(Some(&runtime), Value::Num(3.0))).unwrap_err();
+        let before = ledger.snapshot().free_bytes();
         assert_eq!(
-            error.identifier(),
-            Some("RunMat:Placement:InsufficientResourceEvidence")
+            block_on(evaluate(Some(&runtime), Value::Num(3.0))).unwrap(),
+            Value::Num(0.0)
         );
-        assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
-        assert_eq!(ledger.snapshot().peak_reserved_bytes, 0);
+        assert_eq!(ledger.snapshot().free_bytes(), before);
         let cancellation = runmat_execution::cancellation::CancellationSource::new();
         let runtime =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
@@ -166,6 +174,138 @@ mod tests {
         assert!(crate::runtime_error::error_has_control_cancellation_origin(
             &error
         ));
+    }
+
+    #[test]
+    fn finite_host_outputs_retain_exact_claims_without_input_copy_or_scan_scratch() {
+        use crate::context::{
+            host_allocation::HostAllocationPlan, host_effect::ManagedHostEffectLedger,
+            RuntimeContext, RuntimeServicePorts,
+        };
+        use runmat_value::OutputListStorage;
+        use std::rc::Rc;
+        for single in [false, true] {
+            for shape in [vec![2, 1, 2], vec![0, 3]] {
+                for count in [1, 2] {
+                    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+                    let runtime = RuntimeContext::new(Rc::new(
+                        crate::execution::RuntimeExecutionService::new(),
+                    ))
+                    .with_service_ports(
+                        RuntimeServicePorts::default()
+                            .with_parallel(Rc::new(Finite(ledger.clone()))),
+                    );
+                    let len = shape.iter().product();
+                    let input = if single {
+                        Tensor::from_f32(vec![3.0; len], shape.clone()).unwrap()
+                    } else {
+                        Tensor::new(vec![3.0; len], shape.clone()).unwrap()
+                    };
+                    let dtype = input.numeric_dtype();
+                    let mut quote = HostAllocationPlan::retained_tensor_bytes(dtype, &shape)
+                        .unwrap()
+                        * count as u64;
+                    if count == 2 {
+                        quote += HostAllocationPlan::retained_exact_output_bytes(
+                            OutputListStorage::requested_bytes(2).unwrap() as u64,
+                            1,
+                        )
+                        .unwrap();
+                    }
+                    let _count = crate::output_count::push_output_count(Some(count)).unwrap();
+                    let before = ledger.snapshot().free_bytes();
+                    let output = block_on(evaluate(Some(&runtime), Value::Tensor(input))).unwrap();
+                    let values = match &output {
+                        Value::OutputList(values) => values.as_slice(),
+                        value => std::slice::from_ref(value),
+                    };
+                    for (index, value) in values.iter().enumerate() {
+                        let Value::Tensor(tensor) = value else {
+                            panic!("shaped floating output")
+                        };
+                        assert_eq!(tensor.shape, shape);
+                        assert_eq!(tensor.numeric_dtype(), dtype);
+                        assert_eq!(
+                            tensor.materialize_f64(),
+                            vec![if index == 0 { 0.0 } else { 3.0 }; len]
+                        );
+                    }
+                    assert_eq!(before - ledger.snapshot().free_bytes(), quote);
+                    let retained = output.clone();
+                    drop(output);
+                    assert_eq!(before - ledger.snapshot().free_bytes(), quote);
+                    drop(retained);
+                    assert_eq!(before, ledger.snapshot().free_bytes());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn finite_capacity_denial_releases_all_partial_outputs_and_gpu_route_stays_closed() {
+        use crate::builtins::common::test_support;
+        use crate::context::{
+            host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+        };
+        use std::rc::Rc;
+        let ledger = ManagedHostEffectLedger::new(1);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+        let input = Tensor::new(vec![3.0; 64], vec![8, 8]).unwrap();
+        let before = ledger.snapshot().free_bytes();
+        let error = block_on(evaluate(Some(&runtime), Value::Tensor(input))).unwrap_err();
+        assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+        assert_eq!(before, ledger.snapshot().free_bytes());
+        test_support::with_test_provider(|provider| {
+            let source =
+                gpu_helpers::upload_tensor(provider, &Tensor::new(vec![3.0], vec![1, 1]).unwrap())
+                    .unwrap();
+            let error = block_on(evaluate(Some(&runtime), Value::GpuTensor(source))).unwrap_err();
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:Placement:InsufficientResourceEvidence")
+            );
+            assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+        });
+    }
+
+    #[test]
+    fn managed_host_scan_preserves_turn_cancellation_and_releases_partial_results() {
+        use crate::context::{
+            host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+        };
+        use crate::execution::{
+            CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService,
+        };
+        use std::{num::NonZeroU64, rc::Rc};
+        fn cancelled_turn(
+        ) -> crate::context::RuntimeServiceFuture<Result<(), ExecutionServiceError>> {
+            Box::pin(async { Err(ExecutionServiceError::Cancelled) })
+        }
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let execution = RuntimeExecutionService::new().with_cpu_task_turn(
+            CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
+            cancelled_turn,
+        );
+        let runtime = RuntimeContext::new(Rc::new(execution)).with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+        runtime.set_error_namespace("MomentsTurnScope");
+        let _count = crate::output_count::push_output_count(Some(2)).unwrap();
+        let error = block_on(evaluate(
+            Some(&runtime),
+            Value::Tensor(Tensor::new(vec![3.0; 4], vec![2, 2]).unwrap()),
+        ))
+        .unwrap_err();
+        assert_eq!(error.identifier(), Some("MomentsTurnScope:Cancelled"));
+        assert!(crate::runtime_error::error_has_control_cancellation_origin(
+            &error
+        ));
+        assert!(ledger.snapshot().peak_reserved_bytes > 0);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
 
     #[test]
