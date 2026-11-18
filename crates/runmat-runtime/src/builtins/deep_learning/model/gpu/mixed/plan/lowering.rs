@@ -251,7 +251,7 @@ fn lower_for_purpose(
             | Controls::Dropout {
                 training: false, ..
             } => {}
-            Controls::ImageZeroCenter | Controls::ImageZscore => {
+            Controls::ImageZeroCenter | Controls::ImageZscore | Controls::ImageRescale { .. } => {
                 return Ok(Some(Err(GpuCapabilityReason::ProviderOperation)))
             }
             Controls::Dropout {

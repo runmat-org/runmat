@@ -21,6 +21,7 @@ pub(in crate::builtins::deep_learning) enum Controls {
     ConfiguredInput,
     ImageZeroCenter,
     ImageZscore,
+    ImageRescale { symmetric: bool },
     Dense,
     Convolution(conv::ConvOptions),
     Recurrent(recurrent::RecurrentOptions),
@@ -89,10 +90,12 @@ pub(super) fn decode(
             };
             let mode = Mode::from_layer(layer, function)
                 .ok_or_else(|| invalid(function, O::Normalization))?;
-            for option in [O::Mean, O::StandardDeviation] {
+            for option in [O::Mean, O::StandardDeviation, O::Min, O::Max] {
                 let uses = match option {
-                    O::Mean => mode != Mode::None,
-                    _ => mode == Mode::Zscore,
+                    O::Mean => matches!(mode, Mode::ZeroCenter | Mode::Zscore),
+                    O::StandardDeviation => mode == Mode::Zscore,
+                    O::Min | O::Max => mode.is_rescale(),
+                    _ => unreachable!("image input statistic"),
                 };
                 if !uses
                     && value(layer, kind, option).is_some_and(|value| !empty_image_statistic(value))
@@ -104,6 +107,9 @@ pub(super) fn decode(
                 Mode::None => Controls::ConfiguredInput,
                 Mode::ZeroCenter => Controls::ImageZeroCenter,
                 Mode::Zscore => Controls::ImageZscore,
+                Mode::RescaleZeroOne | Mode::RescaleSymmetric => Controls::ImageRescale {
+                    symmetric: mode == Mode::RescaleSymmetric,
+                },
             }
         }
         K::FeatureInput | K::SequenceInput => {

@@ -14,7 +14,7 @@ use crate::context::{
 };
 use crate::BuiltinResult;
 
-use super::image_axes::{image_axes, StatisticDimensions as D};
+use super::image_axes::{image_axes, valid_rescaling_range, StatisticDimensions as D};
 
 #[derive(Clone, Copy)]
 pub(in crate::builtins::deep_learning) struct ImageStatistic<'a> {
@@ -155,27 +155,94 @@ impl<'a> ImageStatistic<'a> {
 
 #[derive(Clone, Copy)]
 pub(in crate::builtins::deep_learning) struct FixedImageNormalization<'a> {
-    pub mean: ImageStatistic<'a>,
-    pub deviation: Option<ImageStatistic<'a>>,
+    offset: ImageStatistic<'a>,
+    scale: Option<ImageScale<'a>>,
 }
 
-impl FixedImageNormalization<'_> {
-    /// Mean and deviation are fixed, not learnable. A zscore trace only pins
-    /// the divisor and its admitted physical index mapping.
+#[derive(Clone, Copy)]
+enum ImageScale<'a> {
+    Deviation(ImageStatistic<'a>),
+    Rescale {
+        max: ImageStatistic<'a>,
+        symmetric: bool,
+    },
+}
+
+impl<'a> FixedImageNormalization<'a> {
+    pub fn centered(mean: ImageStatistic<'a>, deviation: Option<ImageStatistic<'a>>) -> Self {
+        Self {
+            offset: mean,
+            scale: deviation.map(ImageScale::Deviation),
+        }
+    }
+
+    pub fn rescaled(
+        min: ImageStatistic<'a>,
+        max: ImageStatistic<'a>,
+        symmetric: bool,
+        dtype: NumericDType,
+        function: &'static str,
+    ) -> BuiltinResult<Self> {
+        // Check each distinct statistic pair once, without traversing the
+        // batch axis or materializing a broadcast of either statistic.
+        let shape = std::array::from_fn::<_, 3, _>(|axis| {
+            if min.stat_strides[axis] != 0 || max.stat_strides[axis] != 0 {
+                min.input_geometry[axis].0
+            } else {
+                1
+            }
+        });
+        // Read canonical statistic coordinates directly. An empty input
+        // batch can have subsequent physical strides equal to zero.
+        let index = |coords: [usize; 3], stat: &ImageStatistic<'_>| {
+            coords
+                .into_iter()
+                .zip(stat.stat_strides)
+                .map(|(c, stride)| c * stride)
+                .sum::<usize>()
+        };
+        for c in 0..shape[2] {
+            for w in 0..shape[1] {
+                for h in 0..shape[0] {
+                    let coordinates = [h, w, c];
+                    let lower = ImageStatistic::read(min.value, index(coordinates, &min)).0;
+                    let upper = ImageStatistic::read(max.value, index(coordinates, &max)).0;
+                    if !valid_rescaling_range(lower, upper, dtype) {
+                        return Err(deep_learning_error(function,
+                            "image rescaling requires a finite, strictly positive Max-Min in the predictor precision",
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(Self {
+            offset: min,
+            scale: Some(ImageScale::Rescale { max, symmetric }),
+        })
+    }
+
+    /// The trace pins only the statistics used by the derivative.
     pub fn adjoint(
         &self,
         axes: &AxisPlan,
         dtype: NumericDType,
         complex: bool,
     ) -> Option<ScaleAdjoint> {
-        self.deviation.map(|statistic| {
+        self.scale.map(|scale| {
             let mut shape = [1; 4];
             let rank = axes.shape().len();
             shape[..rank].copy_from_slice(axes.shape());
             ScaleAdjoint {
-                deviation: statistic.value.clone(),
-                stat_strides: statistic.stat_strides,
-                input_geometry: statistic.input_geometry,
+                scale: match scale {
+                    ImageScale::Deviation(statistic) => {
+                        SavedScale::Deviation(SavedStatistic::new(statistic))
+                    }
+                    ImageScale::Rescale { max, symmetric } => SavedScale::Rescale {
+                        min: SavedStatistic::new(self.offset),
+                        max: SavedStatistic::new(max),
+                        symmetric,
+                    },
+                },
                 shape,
                 rank,
                 dtype,
@@ -196,7 +263,7 @@ impl FixedImageNormalization<'_> {
             host_allocation_runtime_error(
                 runtime,
                 "RunMat:deepLearning:ImageNormalization",
-                format!("{function}: could not allocate centered images"),
+                format!("{function}: could not allocate normalized images"),
                 source,
             )
         };
@@ -208,6 +275,12 @@ impl FixedImageNormalization<'_> {
                 (tensor.numeric_dtype(), tensor.shape(), tensor.len(), true)
             }
         };
+        if complex && matches!(self.scale, Some(ImageScale::Rescale { .. })) {
+            return Err(deep_learning_error(
+                function,
+                "image rescaling requires real predictors",
+            ));
+        }
         let bytes = if complex {
             HostAllocationPlan::retained_complex_tensor_bytes(dtype, shape)
         } else {
@@ -268,9 +341,22 @@ impl FixedImageNormalization<'_> {
         macro_rules! real {
             ($src:expr, $scalar:ident, $native:ty, $dest:ident, $constructor:ident) => {{
                 let produce = |i: usize| {
-                    let centered = $src[i] - self.mean.statistic(i).0.$scalar();
-                    self.deviation
-                        .map_or(centered, |scale| centered / scale.statistic(i).0.$scalar())
+                    let offset = self.offset.statistic(i).0.$scalar();
+                    let centered = $src[i] - offset;
+                    match self.scale {
+                        None => centered,
+                        Some(ImageScale::Deviation(scale)) => {
+                            centered / scale.statistic(i).0.$scalar()
+                        }
+                        Some(ImageScale::Rescale { max, symmetric }) => {
+                            let span = max.statistic(i).0.$scalar() - offset;
+                            if symmetric {
+                                (2.0 * centered) / span - 1.0
+                            } else {
+                                centered / span
+                            }
+                        }
+                    }
                 };
                 let out = if let Some((receipt, runtime)) = owner {
                     let output = receipt
@@ -297,13 +383,17 @@ impl FixedImageNormalization<'_> {
             ($src:expr, $scalar:ident, $native:ty, $kind:ident, $set:expr) => {{
                 let produce = |i: usize| {
                     let ComplexElement(re, im) = $src[i];
-                    let (a, b) = self.mean.statistic(i);
+                    let (a, b) = self.offset.statistic(i);
                     let centered =
                         ComplexElement(re - a.$scalar(), b.map_or(im, |b| im - b.$scalar()));
-                    self.deviation.map_or(centered, |scale| {
-                        let divisor = scale.statistic(i).0.$scalar();
-                        ComplexElement(centered.0 / divisor, centered.1 / divisor)
-                    })
+                    match self.scale {
+                        None => centered,
+                        Some(ImageScale::Deviation(scale)) => {
+                            let divisor = scale.statistic(i).0.$scalar();
+                            ComplexElement(centered.0 / divisor, centered.1 / divisor)
+                        }
+                        _ => unreachable!("rescale admission requires real predictors"),
+                    }
                 };
                 let out = if let Some((receipt, runtime)) = owner {
                     let output = receipt
@@ -377,12 +467,45 @@ impl FixedImageNormalization<'_> {
     }
 }
 
-/// Adjoint of division by a real, fixed statistic. The forward trace owns the
-/// same immutable scalar/payload and the same H/W/C mapping.
-pub(in crate::builtins::deep_learning) struct ScaleAdjoint {
-    deviation: Value,
+struct SavedStatistic {
+    value: Value,
     stat_strides: [usize; 3],
     input_geometry: [(usize, usize); 3],
+}
+
+impl SavedStatistic {
+    fn new(stat: ImageStatistic<'_>) -> Self {
+        Self {
+            value: stat.value.clone(),
+            stat_strides: stat.stat_strides,
+            input_geometry: stat.input_geometry,
+        }
+    }
+
+    fn at(&self, index: usize) -> NumericScalar {
+        ImageStatistic {
+            value: &self.value,
+            stat_strides: self.stat_strides,
+            input_geometry: self.input_geometry,
+        }
+        .statistic(index)
+        .0
+    }
+}
+
+enum SavedScale {
+    Deviation(SavedStatistic),
+    Rescale {
+        min: SavedStatistic,
+        max: SavedStatistic,
+        symmetric: bool,
+    },
+}
+
+/// Adjoint of the fixed normalization scale. The forward trace owns the
+/// immutable statistics and their physical H/W/C mapping.
+pub(in crate::builtins::deep_learning) struct ScaleAdjoint {
+    scale: SavedScale,
     shape: [usize; 4],
     rank: usize,
     dtype: NumericDType,
@@ -407,7 +530,7 @@ impl ScaleAdjoint {
         if dtype != self.dtype || complex != self.complex || shape != &self.shape[..self.rank] {
             return Err(deep_learning_error(
                 function,
-                "image zscore adjoint differs from the saved shape or precision",
+                "image normalization adjoint differs from the saved shape or precision",
             ));
         }
         let active = crate::context::legacy::active();
@@ -416,7 +539,7 @@ impl ScaleAdjoint {
             host_allocation_runtime_error(
                 runtime,
                 "RunMat:deepLearning:ImageNormalization",
-                format!("{function}: could not allocate image zscore gradient"),
+                format!("{function}: could not allocate image normalization gradient"),
                 source,
             )
         };
@@ -441,11 +564,6 @@ impl ScaleAdjoint {
             }
             Ok(())
         };
-        let deviation = ImageStatistic {
-            value: &self.deviation,
-            stat_strides: self.stat_strides,
-            input_geometry: self.input_geometry,
-        };
         macro_rules! fill {
             ($write:expr) => {{
                 for start in (0..len).step_by(4096) {
@@ -457,7 +575,27 @@ impl ScaleAdjoint {
                 check()?;
             }};
         }
-        let reserve = |_| deep_learning_error(function, "could not reserve image zscore gradient");
+        let reserve =
+            |_| deep_learning_error(function, "could not reserve image normalization gradient");
+        macro_rules! scaled {
+            ($value:expr, $index:expr, $cast:ident) => {
+                match &self.scale {
+                    SavedScale::Deviation(stat) => $value / stat.at($index).$cast(),
+                    SavedScale::Rescale {
+                        min,
+                        max,
+                        symmetric,
+                    } => {
+                        let span = max.at($index).$cast() - min.at($index).$cast();
+                        if *symmetric {
+                            (2.0 * $value) / span
+                        } else {
+                            $value / span
+                        }
+                    }
+                }
+            };
+        }
         macro_rules! write {
             ($prepare:expr, $destination:ident, $from:expr, $produce:expr, $variant:ident) => {{
                 let produce = $produce;
@@ -498,7 +636,7 @@ impl ScaleAdjoint {
                     real,
                     as_f32_slice_mut,
                     |values| Tensor::from_f32(values, shape.to_vec()),
-                    |i: usize| src[i] / deviation.statistic(i).0.materialize_f32(),
+                    |i: usize| scaled!(src[i], i, materialize_f32),
                     Real
                 )
             }
@@ -508,7 +646,7 @@ impl ScaleAdjoint {
                     real,
                     as_f64_slice_mut,
                     |values| Tensor::new(values, shape.to_vec()),
-                    |i: usize| src[i] / deviation.statistic(i).0.materialize_f64(),
+                    |i: usize| scaled!(src[i], i, materialize_f64),
                     Real
                 )
             }
@@ -522,7 +660,10 @@ impl ScaleAdjoint {
                         shape.to_vec()
                     ),
                     |i: usize| {
-                        let scale = deviation.statistic(i).0.materialize_f32();
+                        let SavedScale::Deviation(stat) = &self.scale else {
+                            unreachable!("complex zscore adjoint")
+                        };
+                        let scale = stat.at(i).materialize_f32();
                         ComplexElement(src[i].0 / scale, src[i].1 / scale)
                     },
                     Complex
@@ -538,7 +679,10 @@ impl ScaleAdjoint {
                         shape.to_vec()
                     ),
                     |i: usize| {
-                        let scale = deviation.statistic(i).0.materialize_f64();
+                        let SavedScale::Deviation(stat) = &self.scale else {
+                            unreachable!("complex zscore adjoint")
+                        };
+                        let scale = stat.at(i).materialize_f64();
                         ComplexElement(src[i].0 / scale, src[i].1 / scale)
                     },
                     Complex
@@ -547,7 +691,7 @@ impl ScaleAdjoint {
             _ => {
                 return Err(deep_learning_error(
                     function,
-                    "image zscore gradient must be floating",
+                    "image normalization gradient must be floating",
                 ))
             }
         })
@@ -576,10 +720,10 @@ mod tests {
             ComplexTensor::new(vec![(1.0, -2.0), (3.0, 4.0)], vec![1, 1, 2]).unwrap(),
         );
         let dimension = Value::string("auto");
-        let plan = FixedImageNormalization {
-            mean: ImageStatistic::admit(&mean, &dimension, &axes, true, "Mean", "test").unwrap(),
-            deviation: None,
-        };
+        let plan = FixedImageNormalization::centered(
+            ImageStatistic::admit(&mean, &dimension, &axes, true, "Mean", "test").unwrap(),
+            None,
+        );
         let HostValue::Complex(output) =
             futures::executor::block_on(plan.apply(data, None, "test")).unwrap()
         else {

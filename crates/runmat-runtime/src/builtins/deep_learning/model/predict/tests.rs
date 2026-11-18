@@ -335,7 +335,12 @@ fn image_input_zscore_uses_fixed_broadcast_statistics_and_saved_adjoint() {
         &[4., 4., 2., 2., 4., 4., 2., 2.]
     );
     assert!(backward.parameter_gradients.is_empty());
-    let invalid = make(vec![Value::string("StandardDeviation"), Value::Num(0.0)]);
+    let invalid = make(vec![
+        Value::string("Mean"),
+        Value::Num(0.0),
+        Value::string("StandardDeviation"),
+        Value::Num(0.0),
+    ]);
     let Value::Object(invalid) = invalid.value() else {
         panic!("invalid fixed configuration")
     };
@@ -345,6 +350,93 @@ fn image_input_zscore_uses_fixed_broadcast_statistics_and_saved_adjoint() {
     assert!(error
         .message()
         .contains("finite positive StandardDeviation"));
+}
+
+#[test]
+fn image_input_rescaling_uses_affine_ranges_and_their_saved_adjoint() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    use crate::builtins::deep_learning::model::{
+        execution::host::network::HostValue,
+        plan::host::{reverse, HostNetworkPlan},
+    };
+    let size = Value::Tensor(Tensor::new(vec![2., 1., 2.], vec![1, 3]).unwrap());
+    let shape = vec![2, 1, 2, 2];
+    let input = Value::Tensor(
+        Tensor::from_f32(vec![0., 2., 2., 6., 4., 6., 10., 14.], shape.clone()).unwrap(),
+    );
+    for (mode, default_min, values, gradient) in [
+        (
+            "rescale-zero-one",
+            0.,
+            [-0.5, 0., 0., 0.5, 0.5, 1., 1., 1.5],
+            [1., 1., 0.5, 0.5, 1., 1., 0.5, 0.5],
+        ),
+        (
+            "rescale-symmetric",
+            -1.,
+            [-2., -1., -1., 0., 0., 1., 1., 2.],
+            [2., 2., 1., 1., 2., 2., 1., 1.],
+        ),
+    ] {
+        let make = |mut options: Vec<Value>| {
+            options.extend([Value::string("Normalization"), Value::string(mode)]);
+            let layer = block_on(image_input_layer_builtin(
+                size.clone(),
+                builtin_arguments(options),
+            ))
+            .unwrap();
+            block_on(dlnetwork_builtin(vec![Value::Cell(
+                CellArray::new(vec![layer], 1, 1).unwrap(),
+            )]))
+        };
+        let default = make(vec![]).unwrap();
+        let Value::Object(default) = default.value() else {
+            panic!("default image network")
+        };
+        let [Value::Object(layer)] =
+            super::super::layer_collection::stored_layers(default, "test").unwrap()
+        else {
+            panic!("single image input")
+        };
+        for (field, expected) in [("Min", default_min), ("Max", 1.0)] {
+            let Some(Value::Tensor(statistic)) = layer.property(field) else {
+                panic!("initialized {field}")
+            };
+            assert_eq!(statistic.as_f32_slice(), Some([expected].as_slice()));
+        }
+        assert!(make(vec![Value::string("Min"), Value::Num(0.0)])
+            .err()
+            .expect("one missing statistic is not an initialized pair")
+            .message()
+            .contains("supply both Min and Max"));
+        let result = {
+            let network = make(vec![
+                Value::string("Min"),
+                Value::Num(2.0),
+                Value::string("Max"),
+                Value::Tensor(Tensor::new(vec![6., 10.], vec![1, 1, 2]).unwrap()),
+            ])
+            .unwrap();
+            let Value::Object(network) = network.value() else {
+                panic!("image network")
+            };
+            let plan = HostNetworkPlan::admit(network, &input, "forward").unwrap();
+            let prepared = block_on(plan.prepare()).unwrap();
+            let x = block_on(prepared.prepare_input(&input)).unwrap();
+            block_on(prepared.execute(x, true, None)).unwrap()
+        };
+        let HostValue::Real(y) = result.value else {
+            panic!("single image result")
+        };
+        assert_eq!(y.shape(), shape);
+        assert_eq!(y.as_f32_slice().unwrap(), &values);
+        let seed = HostValue::Real(Tensor::from_f32(vec![4.; 8], shape.clone()).unwrap());
+        let dx = reverse(result.trace.as_ref().unwrap(), seed, &[]).unwrap();
+        let HostValue::Real(dx) = dx.input_gradient else {
+            panic!("single image gradient")
+        };
+        assert_eq!(dx.as_f32_slice().unwrap(), &gradient);
+    }
 }
 
 #[test]
@@ -465,6 +557,39 @@ fn image_input_training_fits_on_all_observations_or_keeps_fixed_statistics() {
         panic!("loss history")
     };
     assert_eq!(loss.materialize_f64(), vec![0.875]);
+    for mode in ["rescale-zero-one", "rescale-symmetric"] {
+        let layer = block_on(image_input_layer_builtin(
+            Value::Tensor(Tensor::new(vec![2., 1., 1.], vec![1, 3]).unwrap()),
+            builtin_arguments(vec![
+                Value::string("Normalization"),
+                Value::string(mode),
+                Value::string("Min"),
+                Value::Num(-50.0),
+                Value::string("Max"),
+                Value::Num(50.0),
+            ]),
+        ))
+        .unwrap();
+        let trained = train(
+            None,
+            Value::Cell(CellArray::new(vec![layer], 1, 1).unwrap()),
+        )
+        .unwrap();
+        let Value::Object(trained) = trained.value() else {
+            panic!("trained rescaling network")
+        };
+        let [Value::Object(layer)] =
+            super::super::layer_collection::stored_layers(trained, "test").unwrap()
+        else {
+            panic!("trained image input")
+        };
+        for (field, expected) in [("Min", 2.0), ("Max", 5.0)] {
+            let Some(Value::Tensor(value)) = layer.property(field) else {
+                panic!("fitted {field}")
+            };
+            assert_eq!(value.as_f32_slice(), Some([expected].as_slice()));
+        }
+    }
 }
 
 #[test]

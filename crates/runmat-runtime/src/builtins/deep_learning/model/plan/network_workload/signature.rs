@@ -275,6 +275,10 @@ impl Encoder {
             Controls::ConfiguredInput => self.tag(10),
             Controls::ImageZeroCenter => self.tag(12),
             Controls::ImageZscore => self.tag(13),
+            Controls::ImageRescale { symmetric } => {
+                self.tag(14);
+                self.tag(u8::from(symmetric));
+            }
             Controls::Dropout {
                 probability,
                 training,

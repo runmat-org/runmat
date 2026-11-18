@@ -1,7 +1,7 @@
 //! Geometry shared by image statistic fitting and the fixed-statistic transform.
 
 use runmat_builtins::DeepLearningAxisLabel as A;
-use runmat_value::Value;
+use runmat_value::{NumericDType, NumericScalar, Value};
 
 use crate::builtins::deep_learning::{
     deep_learning_error, model::plan::axes::AxisPlan, scalar_text,
@@ -64,4 +64,25 @@ pub(super) fn image_axes(
         return Err(invalid());
     }
     Ok(geometry)
+}
+
+/// Only verified finite, nondegenerate ranges are supported. Check the
+/// difference in the execution class; a wider temporary could hide rounding
+/// to zero or overflow at the actual division boundary.
+pub(super) fn valid_rescaling_range(
+    min: NumericScalar,
+    max: NumericScalar,
+    dtype: NumericDType,
+) -> bool {
+    match dtype {
+        NumericDType::F32 => {
+            let span = max.materialize_f32() - min.materialize_f32();
+            span.is_finite() && span > 0.0
+        }
+        NumericDType::F64 => {
+            let span = max.materialize_f64() - min.materialize_f64();
+            span.is_finite() && span > 0.0
+        }
+        _ => false,
+    }
 }

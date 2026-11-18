@@ -30,6 +30,7 @@ use super::{
 };
 use model::{
     execution::host::network::{self, HostError, HostValue},
+    execution::host::normalization::fit::FittedImageStatistics,
     input_spec::ImageNormalization,
     plan::host::HostNetworkPlan,
 };
@@ -99,7 +100,7 @@ async fn initialized_network(
     runtime: Option<&crate::context::RuntimeContext>,
     source: &Value,
     caller: TrainingCaller,
-    fitted_image_mean: Option<&Tensor>,
+    fitted_image_statistics: Option<&FittedImageStatistics>,
 ) -> BuiltinResult<(ObjectInstance, crate::execution::RootedValueLease)> {
     let _source_roots = crate::execution::structure::replacement::lease(source, runtime)?;
     let function = caller.function();
@@ -108,7 +109,7 @@ async fn initialized_network(
             let mut network = existing.clone();
             let mut layers =
                 model::layer_collection::EditedLayers::copy(&network, runtime, function)?;
-            stage_image_mean(&mut layers, fitted_image_mean, function)?;
+            stage_image_statistics(&mut layers, fitted_image_statistics, function)?;
             let _initialized_roots =
                 model::initialise_layers_in_runtime(runtime, &mut layers, function).await?;
             layers.publish(&mut network)?;
@@ -126,7 +127,7 @@ async fn initialized_network(
     let slots = layers
         .try_data_mut_unique()
         .expect("private Layers destination");
-    stage_image_mean(slots, fitted_image_mean, function)?;
+    stage_image_statistics(slots, fitted_image_statistics, function)?;
     let _initialized_roots = model::initialise_layers_in_runtime(runtime, slots, function).await?;
     let class = match caller {
         TrainingCaller::Trainnet => model::DLNETWORK_CLASS,
@@ -157,20 +158,29 @@ async fn initialized_network(
     Ok((network, roots))
 }
 
-fn stage_image_mean<L: model::layer_collection::LayerSlots + ?Sized>(
+fn stage_image_statistics<L: model::layer_collection::LayerSlots + ?Sized>(
     layers: &mut L,
-    mean: Option<&Tensor>,
+    statistics: Option<&FittedImageStatistics>,
     function: &'static str,
 ) -> BuiltinResult<()> {
-    if let Some(mean) = mean {
+    if let Some(statistics) = statistics {
         layers.edit_layer(0, |layer| {
-            if model::input_spec::image_zero_center_mean(layer, function)?.is_none() {
+            let mode = ImageNormalization::from_layer(layer, function);
+            let matches = match statistics {
+                FittedImageStatistics::Mean(_) => mode == Some(ImageNormalization::ZeroCenter),
+                FittedImageStatistics::Range { .. } => {
+                    mode.is_some_and(ImageNormalization::is_rescale)
+                }
+            };
+            if !matches {
                 return Err(fail(
                     function,
-                    "fitted Mean no longer matches the admitted image input layer",
+                    "fitted statistics no longer match the admitted image input layer",
                 ));
             }
-            layer.replace_dl_property("Mean", Value::Tensor(mean.clone()))?;
+            for (property, value) in statistics.fields().into_iter().flatten() {
+                layer.replace_dl_property(property, Value::Tensor(value.clone()))?;
+            }
             Ok(())
         })?;
     }
@@ -231,22 +241,24 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
     {
         return Err(fail(function, "fitting image zscore statistics is not supported; set ResetInputNormalization=false to use fixed statistics"));
     }
-    let fit_image_mean =
+    let fit_image_statistics =
         config.reset_input_normalization && matches!(caller, TrainingCaller::Trainnet);
-    if config.reset_input_normalization && !fit_image_mean {
+    if config.reset_input_normalization && !fit_image_statistics {
         for layer in layers {
             if let Value::Object(layer) = layer {
-                if model::input_spec::image_zero_center_mean(layer, function)?.is_some() {
+                if ImageNormalization::from_layer(layer, function)
+                    .is_some_and(|mode| mode == ImageNormalization::ZeroCenter || mode.is_rescale())
+                {
                     return Err(fail(
                         function,
-                        "fitting image input normalization statistics is not supported; set ResetInputNormalization=false to use a fixed Mean",
+                        "fitting image input normalization statistics is not supported by trainNetwork; use trainnet or set ResetInputNormalization=false",
                     ));
                 }
             }
         }
     }
     let geometry =
-        model::plan::host::admit_training_geometry(source, input, fit_image_mean, function)?;
+        model::plan::host::admit_training_geometry(source, input, fit_image_statistics, function)?;
     resources::admit(source, layers, function)?;
     admit_host_residency(source, input, layers, function)?;
     let count = geometry
@@ -273,19 +285,24 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
     // Fit on the real, admitted dataset before initialization callbacks,
     // shuffling or slicing minibatches. The trainer later reuses this same
     // prepared predictor tensor rather than preparing or collecting it twice.
-    let fitted = if let Some(plan) = geometry.image_mean_fit {
+    let fitted = if let Some(plan) = geometry.image_statistics_fit {
         admit_training_cancellation(runtime, function)?;
         let HostValue::Real(predictors) = geometry.prepare_input(input, function).await? else {
             return Err(fail(
                 function,
-                "fitting image Mean requires real training predictors",
+                "fitting image statistics requires real training predictors",
             ));
         };
-        let mean = plan.fit(&predictors, runtime, function).await?;
-        let roots =
-            crate::execution::structure::replacement::lease(&Value::Tensor(mean.clone()), runtime)?;
+        let statistics = plan.fit(&predictors, runtime, function).await?;
+        let mut roots = [None, None];
+        for ((_, value), root) in statistics.fields().into_iter().flatten().zip(&mut roots) {
+            *root = Some(crate::execution::structure::replacement::lease(
+                &Value::Tensor(value.clone()),
+                runtime,
+            )?);
+        }
         admit_training_cancellation(runtime, function)?;
-        Some((predictors, mean, roots))
+        Some((predictors, statistics, roots))
     } else {
         None
     };
@@ -293,7 +310,7 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
         runtime,
         source,
         caller,
-        fitted.as_ref().map(|(_, mean, _)| mean),
+        fitted.as_ref().map(|(_, statistics, _)| statistics),
     )
     .await?;
     let mut network_roots = prepared_network.1;

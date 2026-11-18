@@ -58,7 +58,21 @@ pub(in crate::builtins::deep_learning) async fn initialise_layers_in_runtime<
     for (index, value) in layers.layers().iter().enumerate() {
         if let Value::Object(layer) = value {
             if let Some(mode) = ImageNormalization::from_layer(layer, function) {
-                for &(property, fallback) in mode.default_statistics() {
+                let defaults = mode.default_statistics();
+                if function == "dlnetwork" {
+                    if let [(first, _), (second, _)] = defaults {
+                        let first_empty =
+                            empty_image_statistic(image_statistic(layer, first, function)?);
+                        let second_empty =
+                            empty_image_statistic(image_statistic(layer, second, function)?);
+                        if first_empty != second_empty {
+                            return Err(deep_learning_error(function, format!(
+                                "{function}: supply both {first} and {second} or leave both empty to initialize image normalization",
+                            )));
+                        }
+                    }
+                }
+                for &(property, fallback) in defaults {
                     let statistic = image_statistic(layer, property, function)?;
                     let default = Value::Num(fallback);
                     let pending = empty_image_statistic(statistic);

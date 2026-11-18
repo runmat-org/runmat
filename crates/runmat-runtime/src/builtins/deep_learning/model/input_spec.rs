@@ -56,6 +56,8 @@ pub(in crate::builtins::deep_learning) enum ImageNormalization {
     None,
     ZeroCenter,
     Zscore,
+    RescaleZeroOne,
+    RescaleSymmetric,
 }
 
 impl ImageNormalization {
@@ -68,6 +70,8 @@ impl ImageNormalization {
             "none" => Some(Self::None),
             "zerocenter" => Some(Self::ZeroCenter),
             "zscore" => Some(Self::Zscore),
+            "rescale-zero-one" => Some(Self::RescaleZeroOne),
+            "rescale-symmetric" => Some(Self::RescaleSymmetric),
             _ => None,
         }
     }
@@ -77,7 +81,13 @@ impl ImageNormalization {
             Self::None => &[],
             Self::ZeroCenter => &[("Mean", 0.0)],
             Self::Zscore => &[("Mean", 0.0), ("StandardDeviation", 1.0)],
+            Self::RescaleZeroOne => &[("Min", 0.0), ("Max", 1.0)],
+            Self::RescaleSymmetric => &[("Min", -1.0), ("Max", 1.0)],
         }
+    }
+
+    pub const fn is_rescale(self) -> bool {
+        matches!(self, Self::RescaleZeroOne | Self::RescaleSymmetric)
     }
 }
 
@@ -89,17 +99,6 @@ pub(in crate::builtins::deep_learning) fn image_statistic<'a>(
     layer
         .property(property)
         .ok_or_else(|| fail(function, format!("imageInputLayer is missing {property}")))
-}
-
-/// The existing fitted-mean owner handles zerocenter independently of zscore.
-pub(in crate::builtins::deep_learning) fn image_zero_center_mean<'a>(
-    layer: &'a ObjectInstance,
-    function: &'static str,
-) -> BuiltinResult<Option<&'a Value>> {
-    if ImageNormalization::from_layer(layer, function) != Some(ImageNormalization::ZeroCenter) {
-        return Ok(None);
-    }
-    image_statistic(layer, "Mean", function).map(Some)
 }
 
 pub(in crate::builtins::deep_learning) fn empty_image_statistic(value: &Value) -> bool {

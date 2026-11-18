@@ -21,7 +21,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "The constructor recognizes `sgdm`, `adam`, and `rmsprop`. It initializes `MaxEpochs`, `MiniBatchSize`, `InitialLearnRate`, `Shuffle`, `Verbose`, `Plots`, and `ExecutionEnvironment`, then stores supplied name-value options as properties. `MaxEpochs` and `MiniBatchSize` default to 30 and 128; the initial learning rate is 0.01 for SGDM and 0.001 for Adam and RMSProp.",
                 "The result has class `nnet.cnn.TrainingOptionsSGDM`, `nnet.cnn.TrainingOptionsADAM`, or `nnet.cnn.TrainingOptionsRMSProp`, matching the positional solver. `trainNetwork` and `trainnet` execute supported host training forms for all three solvers. Operational options that a training route cannot consume are rejected before training effects rather than silently ignored.",
-                "`ResetInputNormalization` defaults to true. With zero-center image input, `trainnet` fits the mean from the admitted real predictors before training. Set this option to false to keep the supplied mean or to initialize an empty mean to zero. Fitting other normalization statistics and fitting in `trainNetwork` are not supported.",
+                "`ResetInputNormalization` defaults to true. For real image predictors, `trainnet` fits the mean for zero-centering or the minimum and maximum for the two rescaling modes before training. Set the option to false to keep supplied statistics and use defaults for empty statistics. Z-score fitting and fitting in `trainNetwork` are not supported.",
             ],
         },
         BuiltinDocumentationSection {

@@ -216,7 +216,8 @@ impl PreparedHostNetwork<'_> {
                     Controls::Input { .. }
                     | Controls::ConfiguredInput
                     | Controls::ImageZeroCenter
-                    | Controls::ImageZscore => HostStep::Input,
+                    | Controls::ImageZscore
+                    | Controls::ImageRescale { .. } => HostStep::Input,
                     Controls::Dense => HostStep::FullyConnected {
                         weights: self.parameter(index, ParameterRole::Weights),
                         bias: self.parameter(index, ParameterRole::Bias),

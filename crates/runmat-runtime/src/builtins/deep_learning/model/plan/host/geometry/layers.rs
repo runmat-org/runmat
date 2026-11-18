@@ -30,14 +30,18 @@ pub(super) fn admit(
     function: &'static str,
 ) -> BuiltinResult<AxisPlan> {
     match controls {
-        Controls::ConfiguredInput | Controls::ImageZeroCenter | Controls::ImageZscore
+        Controls::ConfiguredInput
+        | Controls::ImageZeroCenter
+        | Controls::ImageZscore
+        | Controls::ImageRescale { .. }
             if index == 0 =>
         {
             Ok(axes.clone())
         }
-        Controls::ConfiguredInput | Controls::ImageZeroCenter | Controls::ImageZscore => {
-            Err(fail(function, "input layer must be first"))
-        }
+        Controls::ConfiguredInput
+        | Controls::ImageZeroCenter
+        | Controls::ImageZscore
+        | Controls::ImageRescale { .. } => Err(fail(function, "input layer must be first")),
         Controls::Input { min_length } => {
             if index != 0 {
                 return Err(fail(function, "input layer must be first"));

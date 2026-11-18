@@ -16,11 +16,10 @@ use crate::builtins::deep_learning::model::{
     admission::forward_data,
     execution::host::normalization::{
         center::{FixedImageNormalization, ImageStatistic},
-        fit::ImageMeanFit,
+        fit::{ImageFitKind, ImageStatisticsFit},
     },
     input_spec::{
-        empty_image_statistic, image_statistic, image_statistic_dimension, image_zero_center_mean,
-        ImageNormalization,
+        empty_image_statistic, image_statistic, image_statistic_dimension, ImageNormalization,
     },
     is_deep_learning_network_object, layers_from_network_ref,
     parameters::{self, ParameterView},
@@ -66,7 +65,7 @@ pub(in crate::builtins::deep_learning) struct TrainingGeometry {
     pub(in crate::builtins::deep_learning) input_axes: AxisPlan,
     pub(in crate::builtins::deep_learning) output_axes: AxisPlan,
     pub(in crate::builtins::deep_learning) precision: NumericDType,
-    pub(in crate::builtins::deep_learning) image_mean_fit: Option<ImageMeanFit>,
+    pub(in crate::builtins::deep_learning) image_statistics_fit: Option<ImageStatisticsFit>,
     pub(super) input_payload_kind: InputPayloadKind,
 }
 
@@ -243,14 +242,16 @@ impl<'a> HostNetworkPlan<'a> {
 pub(in crate::builtins::deep_learning) fn admit_training_geometry(
     source: &Value,
     input: &Value,
-    fit_image_mean: bool,
+    fit_image_statistics: bool,
     function: &'static str,
 ) -> BuiltinResult<TrainingGeometry> {
     admit_uninitialized_geometry(
         source,
         input,
         &[],
-        UninitializedInput::Training { fit_image_mean },
+        UninitializedInput::Training {
+            fit_image_statistics,
+        },
         function,
     )
 }
@@ -275,7 +276,7 @@ pub(in crate::builtins::deep_learning) fn admit_initialization_examples(
 
 enum UninitializedInput {
     Examples,
-    Training { fit_image_mean: bool },
+    Training { fit_image_statistics: bool },
 }
 
 fn admit_uninitialized_geometry(
@@ -329,25 +330,34 @@ fn admit_uninitialized_geometry(
         function,
     )?;
     validate_hidden_batches(&steps, &batches, function)?;
-    let image_mean_fit = if matches!(
+    let fit_kind = if matches!(
         invocation,
         UninitializedInput::Training {
-            fit_image_mean: true
+            fit_image_statistics: true
         }
-    ) && image_zero_center_mean(first, function)?.is_some()
-    {
+    ) {
+        match ImageNormalization::from_layer(first, function) {
+            Some(ImageNormalization::ZeroCenter) => Some(ImageFitKind::Mean),
+            Some(mode) if mode.is_rescale() => Some(ImageFitKind::Range),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let image_statistics_fit = if let Some(fit_kind) = fit_kind {
         if input_payload_kind != InputPayloadKind::Real {
             return Err(fail(
                 function,
-                "fitting image Mean requires real training predictors",
+                "fitting image statistics requires real training predictors",
             ));
         }
         // Reset discards old statistics; their range, shape, and numeric domain
-        // cannot restrict the new Mean fitted from the admitted predictors.
-        Some(ImageMeanFit::admit(
+        // cannot restrict new statistics fitted from the admitted predictors.
+        Some(ImageStatisticsFit::admit(
             image_statistic_dimension(first, function)?,
             &input_axes,
             precision,
+            fit_kind,
             function,
         )?)
     } else {
@@ -365,7 +375,7 @@ fn admit_uninitialized_geometry(
         input_axes,
         output_axes,
         precision,
-        image_mean_fit,
+        image_statistics_fit,
         input_payload_kind,
     })
 }
@@ -378,11 +388,12 @@ fn admit_image_normalization<'a>(
     allow_initialization: bool,
     function: &'static str,
 ) -> BuiltinResult<Option<FixedImageNormalization<'a>>> {
-    let Some(mode @ (ImageNormalization::ZeroCenter | ImageNormalization::Zscore)) =
-        ImageNormalization::from_layer(first, function)
-    else {
+    let Some(mode) = ImageNormalization::from_layer(first, function) else {
         return Ok(None);
     };
+    if mode == ImageNormalization::None {
+        return Ok(None);
+    }
     let dimension = image_statistic_dimension(first, function)?;
     let bound = |property, complex| {
         let statistic = image_statistic(first, property, function)?;
@@ -400,6 +411,25 @@ fn admit_image_normalization<'a>(
         )
         .map(Some)
     };
+    if mode.is_rescale() {
+        if kind != InputPayloadKind::Real {
+            return Err(fail(function, "image rescaling requires real predictors"));
+        }
+        let minimum = bound("Min", false)?;
+        let maximum = bound("Max", false)?;
+        return minimum
+            .zip(maximum)
+            .map(|(min, max)| {
+                FixedImageNormalization::rescaled(
+                    min,
+                    max,
+                    mode == ImageNormalization::RescaleSymmetric,
+                    precision,
+                    function,
+                )
+            })
+            .transpose();
+    }
     let mean = bound("Mean", kind == InputPayloadKind::Complex)?;
     let deviation = if mode == ImageNormalization::Zscore {
         let deviation = bound("StandardDeviation", false)?;
@@ -412,7 +442,7 @@ fn admit_image_normalization<'a>(
     } else {
         None
     };
-    Ok(mean.map(|mean| FixedImageNormalization { mean, deviation }))
+    Ok(mean.map(|mean| FixedImageNormalization::centered(mean, deviation)))
 }
 
 fn bind_hidden_shapes(
@@ -516,6 +546,7 @@ fn admit_layers(
                     | Controls::ConfiguredInput
                     | Controls::ImageZeroCenter
                     | Controls::ImageZscore
+                    | Controls::ImageRescale { .. }
                     | Controls::Output
                     | Controls::Dropout { .. }
             )
