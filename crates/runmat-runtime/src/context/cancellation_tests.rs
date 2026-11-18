@@ -156,7 +156,10 @@ fn cancellation_scopes_restore_parent_and_retire_without_resetting_invocations()
 #[cfg(feature = "plot-core")]
 #[test]
 fn background_selection_keeps_original_policy_cancellation_and_weak_session() {
-    use super::{RuntimeGraphicsCallbackQueue, RuntimeLanguageMode, RuntimeLanguagePolicy};
+    use super::{
+        NumericalThreadLimit, RuntimeGraphicsCallbackQueue, RuntimeLanguageMode,
+        RuntimeLanguagePolicy,
+    };
     use std::num::NonZeroUsize;
 
     let cancellation = CancellationSource::new();
@@ -164,6 +167,7 @@ fn background_selection_keeps_original_policy_cancellation_and_weak_session() {
         Rc::new(RuntimeExecutionService::new()),
         cancellation.token(),
     )
+    .with_dense_evd_thread_limit(NumericalThreadLimit::new(4).unwrap())
     .with_language_policy(RuntimeLanguagePolicy {
         language_mode: RuntimeLanguageMode::Strict,
         extensions_enabled: false,
@@ -181,6 +185,7 @@ fn background_selection_keeps_original_policy_cancellation_and_weak_session() {
     let fresh = CancellationSource::new();
     let attachment = original
         .clone()
+        .with_dense_evd_thread_limit(NumericalThreadLimit::new(2).unwrap())
         .with_cancellation_token(fresh.token())
         .with_language_policy(RuntimeLanguagePolicy {
             language_mode: RuntimeLanguageMode::RunMat,
@@ -192,6 +197,10 @@ fn background_selection_keeps_original_policy_cancellation_and_weak_session() {
             RuntimeServicePorts::default().with_graphics_callback_queue(queue.downgrade()),
         );
     let restored = selected(&attachment).unwrap();
+    assert_eq!(
+        restored.dense_evd_thread_limit(),
+        NumericalThreadLimit::new(4)
+    );
     assert_eq!(restored.language_mode(), RuntimeLanguageMode::Strict);
     assert!(!restored.runmat_extensions_enabled());
     assert!(!restored.top_level_await_enabled());
