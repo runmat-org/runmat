@@ -252,9 +252,15 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
     assert!(
         matches!(
             cancelled.report.report,
-            runmat_execution_runner::AttemptReport::Cancelled
+            runmat_execution_runner::AttemptReport::Retired
         ),
-        "pre-staging revocation must publish canonical cancellation rather than a protocol failure"
+        "the provider must certify retirement for the existing fenced cause: {:?}",
+        cancelled.report.report
+    );
+    assert_eq!(
+        cancelled.report.execution.as_ref().unwrap().termination,
+        runmat_execution_runner::AttemptExecutionTermination::NotStarted,
+        "pre-staging revocation must not start a process"
     );
     assert!(
         super::super::DurableAttemptLease::acquire_for_job(

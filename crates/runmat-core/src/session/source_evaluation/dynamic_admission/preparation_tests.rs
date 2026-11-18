@@ -465,8 +465,16 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             request.project_runtime_policy.is_none(),
             "materialization cannot invent project policy from caller or worker settings"
         );
+        assert_eq!(
+            request
+                .recipe
+                .program_revision
+                .environment()
+                .compatibility_mode,
+            runmat_execution::LanguageCompatibilityMode::RunMat
+        );
         let policy = runmat_config::runtime::ClusterRuntimePolicy::from_project_document(
-            "[language]\ncompat = \"matlab\"\n",
+            "[language]\ncompat = \"runmat\"\n",
             runmat_config::document::RunmatConfigFormat::Toml,
         )
         .unwrap();
