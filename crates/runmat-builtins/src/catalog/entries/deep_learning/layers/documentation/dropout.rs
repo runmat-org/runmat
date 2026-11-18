@@ -25,7 +25,8 @@ pub(in crate::catalog::entries::deep_learning::layers) const DROPOUT: BuiltinDoc
             BuiltinDocumentationSection {
                 heading: "Training and prediction",
                 paragraphs: &[
-                    "Host `forward` and supported `trainnet` workflows draw a random decision for each element and scale retained elements by `1/(1-p)`. On the host, `forward` uses the same decision for both components of a complex element. Reverse mode reuses the recorded forward mask. A probability of zero skips sampling.",
+                    "Host `forward` and supported `trainnet` workflows draw a random decision for each element and scale retained elements by `1/(1-p)`. On the host, `forward` uses the same decision for both components of a complex element. Reverse mode reuses the recorded forward mask.",
+                    "In RunMat, zero-probability dropout passes values through without advancing the random stream. An admitted empty input also consumes no random draws.",
                     "`predict` leaves the values unchanged and does not draw random numbers. For a resident complex input, a dropout-only prediction with unchanged output layout keeps the original provider allocation.",
                     "With explicit gpuArray data, `forward` can execute a dropout-only route with unchanged layout, on a provider with native mask kernels and GPU random generation. Use `gpurng` to control the GPU draws. Reverse mode reuses the resident mask for real data. Complex resident reverse, networks that combine nonzero GPU dropout with other numerical layers, and managed finite allocation routes are not yet supported.",
                 ],

@@ -329,7 +329,23 @@ fn resident_dropout_preloads_one_gpu_range_and_reuses_masks_in_reverse() {
             .unwrap()
         };
         let mixed = network(vec![layout.clone(), first.clone(), unsupported]);
+        let zero = network(vec![
+            layout.clone(),
+            block_on(dropout_layer_builtin(builtin_arguments(vec![Value::Num(
+                0.0,
+            )])))
+            .unwrap(),
+        ]);
         let dropouts = network(vec![layout, first, second]);
+        let empty = provider
+            .upload_numeric(&HostNumericTensorView {
+                data: HostNumericDataView::F32(&[]),
+                shape: &[2, 0],
+                storage: runmat_accelerate_api::GpuTensorStorage::Real,
+            })
+            .unwrap()
+            .with_provenance(GpuHandleProvenance::Explicit)
+            .unwrap();
         let resident = provider
             .upload_numeric(&HostNumericTensorView {
                 data: HostNumericDataView::F32(&[1.0; COUNT]),
@@ -339,16 +355,38 @@ fn resident_dropout_preloads_one_gpu_range_and_reuses_masks_in_reverse() {
             .unwrap()
             .with_provenance(GpuHandleProvenance::Explicit)
             .unwrap();
-        let input = object(
-            "dlarray",
-            [
-                ("Data", Value::GpuTensor(resident)),
-                ("Format", Value::string("CB")),
-                ("Labels", Value::string("CB")),
-            ],
-        )
-        .unwrap();
+        let wrap = |resident| {
+            object(
+                "dlarray",
+                [
+                    ("Data", Value::GpuTensor(resident)),
+                    ("Format", Value::string("CB")),
+                    ("Labels", Value::string("CB")),
+                ],
+            )
+            .unwrap()
+        };
         provider.reset_telemetry();
+        for (network, handle) in [(zero.value(), &resident), (dropouts.value(), &empty)] {
+            let result = block_on(model::forward_builtin(
+                network.clone(),
+                wrap(handle.clone()),
+                builtin_arguments(vec![]),
+            ))
+            .unwrap();
+            let Value::Object(result) = result else {
+                panic!("resident dlarray")
+            };
+            let Some(Value::GpuTensor(data)) = result.property("Data") else {
+                panic!("resident identity payload")
+            };
+            assert_eq!(data.view_identity(), handle.view_identity());
+            assert_eq!(data.shape(), handle.shape());
+            assert_eq!(gpu::snapshot().unwrap(), start);
+        }
+        assert_eq!(provider.telemetry_snapshot().upload_bytes, 0);
+        assert_eq!(provider.telemetry_snapshot().download_bytes, 0);
+        let input = wrap(resident);
         assert!(block_on(model::forward_builtin(
             mixed.value().clone(),
             input.clone(),

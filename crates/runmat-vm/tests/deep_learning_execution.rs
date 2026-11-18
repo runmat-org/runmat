@@ -59,6 +59,10 @@ fn configured_input_with_dropout_preserves_axes_and_reuses_the_rng_mask_in_rever
         identity = forward(zero, x);
         assert(isequal(identity.Data, data));
         assert(isequal(single(rand(2, 4, 8) >= 0.5) .* single(2), expected));
+        rng(173);
+        empty = forward(net, dlarray(zeros(2, 0, 8, 'single'), 'CBT'));
+        assert(strcmp(empty.Format, 'CBT') && isempty(empty.Data));
+        assert(isequal(single(rand(2, 4, 8) >= 0.5) .* single(2), expected));
         function [y, dx] = runDropout(net, x)
             y = forward(net, x);
             dx = dlgradient(sum(y, 'all'), x);

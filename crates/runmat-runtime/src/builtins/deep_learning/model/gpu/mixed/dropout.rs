@@ -1,12 +1,13 @@
 //! Resident dropout stage and exact GPU child-stream preload.
 
+use super::super::stage_failure::StageExecutionFailure;
 use super::{admit_cancellation, GpuCapabilityReason, GpuTensorHandle};
 use crate::builtins::{
     common::{
         gpu_helpers::{self, GpuOutputAliasPolicy, UnaryGpuOutputContract},
         random::{
             gpu,
-            gpu_execution::{self, PreparedExplicitRandom},
+            gpu_execution::{self, PreparedExplicitRandom, PreparedRandomFailure},
         },
     },
     deep_learning::{deep_learning_error, unsupported_error},
@@ -62,14 +63,21 @@ impl DeviceMaskPlan {
         pending: DeviceMaskInvocation<'_>,
         runtime: Option<&RuntimeContext>,
         function: &'static str,
-    ) -> BuiltinResult<(GpuTensorHandle, DeviceMaskRecord)> {
-        let operation = async {
-            admit_cancellation(runtime, function)?;
-            let [mask_resources, scale_resources] = pending.resources;
-            let (draws, _) = pending.random.execute();
-            let draws = draws?;
-            admit_cancellation(runtime, function)?;
-            let mask = execute(
+    ) -> Result<(GpuTensorHandle, DeviceMaskRecord), StageExecutionFailure> {
+        check_stage_cancellation(runtime, function)?;
+        let [mask_resources, scale_resources] = pending.resources;
+        let draws = match pending.random.execute_classified() {
+            Ok(draws) => draws,
+            Err(PreparedRandomFailure::Cancelled(error)) => {
+                return Err(StageExecutionFailure::Abandoned(terminal(error)));
+            }
+            Err(PreparedRandomFailure::Operational { error, .. }) => {
+                return Err(terminal(error).into())
+            }
+        };
+        check_stage_cancellation(runtime, function)?;
+        let mask = after_mask(
+            execute(
                 provider,
                 &self.classify,
                 mask_resources,
@@ -77,9 +85,12 @@ impl DeviceMaskPlan {
                 None,
                 function,
             )
-            .await?;
-            admit_cancellation(runtime, function)?;
-            let output = execute(
+            .await,
+            runtime,
+            function,
+        )?;
+        let output = after_mask(
+            execute(
                 provider,
                 &self.scale,
                 scale_resources,
@@ -87,19 +98,39 @@ impl DeviceMaskPlan {
                 Some(&mask),
                 function,
             )
-            .await?;
-            admit_cancellation(runtime, function)?;
-            Ok((
-                output,
-                DeviceMaskRecord {
-                    keep: mask,
-                    scale: self.scale,
-                    scale_resources,
-                },
-            ))
-        };
-        operation.await.map_err(terminal)
+            .await,
+            runtime,
+            function,
+        )?;
+        Ok((
+            output,
+            DeviceMaskRecord {
+                keep: mask,
+                scale: self.scale,
+                scale_resources,
+            },
+        ))
     }
+}
+
+fn check_stage_cancellation(
+    runtime: Option<&RuntimeContext>,
+    function: &'static str,
+) -> Result<(), StageExecutionFailure> {
+    admit_cancellation(runtime, function)
+        .map_err(|error| StageExecutionFailure::Abandoned(terminal(error)))
+}
+
+fn after_mask<T>(
+    result: BuiltinResult<T>,
+    runtime: Option<&RuntimeContext>,
+    function: &'static str,
+) -> Result<T, StageExecutionFailure> {
+    // Preserve a provider failure even when its completion also made a
+    // cancellation visible. Only check the token after successful work.
+    let output = result.map_err(terminal)?;
+    check_stage_cancellation(runtime, function)?;
+    Ok(output)
 }
 
 pub(super) struct DeviceMaskInvocation<'a> {
@@ -202,7 +233,7 @@ pub(super) fn preload<'a>(
     input: &'a GpuTensorHandle,
     runtime: Option<&'a RuntimeContext>,
     function: &'static str,
-) -> BuiltinResult<VecDeque<DeviceMaskInvocation<'a>>> {
+) -> Result<VecDeque<DeviceMaskInvocation<'a>>, StageExecutionFailure> {
     let mut stages = stages
         .iter()
         .filter_map(|stage| match stage {
@@ -225,10 +256,9 @@ pub(super) fn preload<'a>(
             )
         })?;
     if resource.device_id != provider.device_id() || resource.lost {
-        return Err(deep_learning_error(
-            function,
-            "resident dropout provider is unavailable",
-        ));
+        return Err(
+            deep_learning_error(function, "resident dropout provider is unavailable").into(),
+        );
     }
     if managed.is_some()
         || resource.capacity_bytes.is_some()
@@ -236,7 +266,7 @@ pub(super) fn preload<'a>(
         || resource.queue_limit.is_some()
     {
         return Err(unsupported_error(function,
-            "resident dropout needs an unbounded allocation owner until the complete operation has managed mask and queue receipts"));
+            "resident dropout needs an unbounded allocation owner until the complete operation has managed mask and queue receipts").into());
     }
     let _entry = runtime.map(RuntimeContext::enter);
     let snapshot = gpu::snapshot()?;
@@ -290,7 +320,7 @@ pub(super) fn preload<'a>(
             resources: [classify, scale],
         });
     }
-    admit_cancellation(runtime, function)?;
+    check_stage_cancellation(runtime, function)?;
     gpu::reserve_if_snapshot(snapshot, first, function)?;
     Ok(prepared)
 }
@@ -298,4 +328,38 @@ pub(super) fn preload<'a>(
 pub(super) fn terminal(mut error: crate::RuntimeError) -> crate::RuntimeError {
     error.gpu_gather_retry = crate::GpuGatherRetry::Never;
     error
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use runmat_execution::{cancellation::CancellationSource, CancellationReason};
+    use std::rc::Rc;
+
+    #[test]
+    fn dropout_success_observes_cancellation_but_concurrent_failure_stays_operational() {
+        let source = CancellationSource::new();
+        let runtime = RuntimeContext::with_cancellation(
+            Rc::new(crate::execution::RuntimeExecutionService::new()),
+            source.token(),
+        );
+        assert!(after_mask(Ok(()), Some(&runtime), "forward").is_ok());
+        source.cancel(CancellationReason::User);
+        let abandoned = after_mask(Ok(()), Some(&runtime), "forward");
+        assert!(matches!(
+            abandoned,
+            Err(StageExecutionFailure::Abandoned(error))
+                if error.gpu_gather_retry == crate::GpuGatherRetry::Never
+        ));
+        let failure = after_mask::<()>(
+            Err(deep_learning_error("forward", "mask provider failed")),
+            Some(&runtime),
+            "forward",
+        );
+        assert!(matches!(
+            failure,
+            Err(StageExecutionFailure::Operational(error))
+                if error.message() == "mask provider failed"
+        ));
+    }
 }

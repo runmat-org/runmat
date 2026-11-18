@@ -187,6 +187,13 @@ pub(crate) struct PreparedExplicitRandom<'a> {
     _registration: Option<HostAllocationReceipt>,
 }
 
+/// Only this owner's explicit local cancellation check can abandon a draw.
+/// A provider or publication error retains its operational provenance.
+pub(crate) enum PreparedRandomFailure {
+    Cancelled(RuntimeError),
+    Operational { error: RuntimeError, consumed: bool },
+}
+
 pub(crate) fn prepare_explicit_random<'a>(
     runtime: Option<&'a crate::context::RuntimeContext>,
     label: &'static str,
@@ -405,21 +412,26 @@ impl PreparedExplicitRandom<'_> {
     /// Returns whether the exact range must be consumed by a synchronous
     /// issuer. An async issuer which already committed a whole-operation
     /// range must treat any later error as terminal, regardless of this flag.
-    pub(crate) fn execute(mut self) -> (BuiltinResult<GpuTensorHandle>, bool) {
+    pub(crate) fn execute(self) -> (BuiltinResult<GpuTensorHandle>, bool) {
+        match self.execute_classified() {
+            Ok(output) => (Ok(output), true),
+            Err(PreparedRandomFailure::Cancelled(error)) => (Err(error), false),
+            Err(PreparedRandomFailure::Operational { error, consumed }) => (Err(error), consumed),
+        }
+    }
+
+    pub(crate) fn execute_classified(mut self) -> Result<GpuTensorHandle, PreparedRandomFailure> {
         let label = self.label;
         if let Some(runtime) = self.runtime.filter(|runtime| runtime.is_cancelled()) {
             if let Some(selected) = self.selected.take() {
                 selected.finish(Err(ProviderObservationFailure::Cancelled));
             }
-            return (
-                Err(
-                    build_runtime_error(format!("{label}: execution was cancelled"))
-                        .with_builtin(label)
-                        .with_identifier(format!("{}:Cancelled", runtime.error_namespace()))
-                        .build(),
-                ),
-                false,
-            );
+            return Err(PreparedRandomFailure::Cancelled(
+                build_runtime_error(format!("{label}: execution was cancelled"))
+                    .with_builtin(label)
+                    .with_identifier(format!("{}:Cancelled", runtime.error_namespace()))
+                    .build(),
+            ));
         }
         let output = match self
             .provider
@@ -432,8 +444,10 @@ impl PreparedExplicitRandom<'_> {
                 }
                 // Only certified pre-effect Unsupported can release the
                 // counter range; an unproven failure cannot be replayed.
-                let consumed = !source.is_unsupported();
-                return (Err(provider_failure(label, source)), consumed);
+                return Err(PreparedRandomFailure::Operational {
+                    consumed: !source.is_unsupported(),
+                    error: provider_failure(label, source),
+                });
             }
         };
         let output = match validate_output(
@@ -451,14 +465,17 @@ impl PreparedExplicitRandom<'_> {
                 if let Some(selected) = self.selected.take() {
                     selected.finish(Err(ProviderObservationFailure::PublicationFailed));
                 }
-                return (Err(error), true);
+                return Err(PreparedRandomFailure::Operational {
+                    error,
+                    consumed: true,
+                });
             }
         };
         if let Some(mut selected) = self.selected.take() {
             if !selected.validate_direct_provider_output(&output) {
                 selected.finish(Err(ProviderObservationFailure::PublicationFailed));
-                return (
-                    Err(crate::builtins::common::gpu_helpers::reject_gpu_output(
+                return Err(PreparedRandomFailure::Operational {
+                    error: crate::builtins::common::gpu_helpers::reject_gpu_output(
                         output,
                         fail(
                             label,
@@ -466,13 +483,13 @@ impl PreparedExplicitRandom<'_> {
                                 "{label}: GPU random output violates the selected physical bound"
                             ),
                         ),
-                    )),
-                    true,
-                );
+                    ),
+                    consumed: true,
+                });
             }
             selected.finish(Ok(true));
         }
-        (Ok(output), true)
+        Ok(output)
     }
 }
 
@@ -480,6 +497,46 @@ impl PreparedExplicitRandom<'_> {
 mod tests {
     use super::*;
     use crate::builtins::common::test_support::with_test_provider;
+
+    #[test]
+    fn prepared_draw_returns_local_cancellation_before_provider_execution() {
+        use runmat_execution::{cancellation::CancellationSource, CancellationReason};
+        let source = CancellationSource::new();
+        let runtime = crate::context::RuntimeContext::with_cancellation(
+            std::rc::Rc::new(crate::execution::RuntimeExecutionService::new()),
+            source.token(),
+        );
+        with_test_provider(|provider| {
+            let saved = gpu::snapshot().unwrap();
+            let mut prepared = prepare_explicit_random(
+                None,
+                "rand",
+                provider,
+                GpuRandomRequest {
+                    shape: &[2, 1],
+                    precision: ProviderPrecision::F32,
+                    storage: GpuTensorStorage::Real,
+                    distribution: GpuRandomDistribution::Uniform,
+                    reservation: saved.proposed_subrange(0, 2).unwrap(),
+                },
+                None,
+            )
+            .unwrap();
+            // Keep the test's unbounded receipt and exercise the same local
+            // runtime check used immediately before an admitted dispatch.
+            prepared.runtime = Some(&runtime);
+            provider.reset_telemetry();
+            let before = provider.telemetry_snapshot();
+            source.cancel(CancellationReason::User);
+            assert!(matches!(
+                prepared.execute_classified(),
+                Err(PreparedRandomFailure::Cancelled(error))
+                    if error.identifier().is_some_and(|id| id.ends_with(":Cancelled"))
+            ));
+            assert_eq!(gpu::snapshot().unwrap(), saved);
+            assert_eq!(provider.telemetry_snapshot(), before);
+        });
+    }
 
     #[test]
     fn proposed_gpu_random_subranges_do_not_commit_until_the_whole_range_is_admitted() {
