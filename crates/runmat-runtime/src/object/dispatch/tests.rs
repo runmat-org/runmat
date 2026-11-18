@@ -74,6 +74,93 @@ fn rhs_operator_callee_failures_are_not_retried_or_reordered() {
 }
 
 #[test]
+fn zero_argument_method_precedes_member_subsref_without_retrying_callee_failure() {
+    let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ));
+    let _activation = runtime.enter();
+    let _resolver = crate::user_functions::install_semantic_function_resolver(Some(Arc::new(
+        |name| match name {
+            "ZeroArgumentMethodFixture.uminus" => Some(941),
+            "ZeroArgumentMethodFixture.subsref" => Some(942),
+            _ => None,
+        },
+    )))
+    .expect("call-port scope");
+    let class = ClassIdentity::from("ZeroArgumentMethodFixture");
+    crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        events: Default::default(),
+        name: class.clone(),
+        parent: None,
+        properties: Default::default(),
+        methods: ["uminus", "subsref"]
+            .into_iter()
+            .map(|name| {
+                (
+                    runmat_types::MethodName::from(name),
+                    crate::class_registry::RuntimeMethod {
+                        name: name.into(),
+                        is_static: false,
+                        is_abstract: false,
+                        is_sealed: false,
+                        access: runmat_types::MemberAccess::Public,
+                        function_name: format!("ZeroArgumentMethodFixture.{name}"),
+                        implicit_class_argument: None,
+                        role: runmat_types::ClassMethodRole::Ordinary,
+                    },
+                )
+            })
+            .collect(),
+    });
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let observed = calls.clone();
+    let _invoker = crate::user_functions::install_semantic_function_invoker(Some(Arc::new(
+        move |function, args, requested_outputs| {
+            assert_eq!(requested_outputs, 1);
+            assert!(matches!(args.first(), Some(Value::Object(_))));
+            if function == 941 {
+                assert_eq!(args.len(), 1);
+            }
+            observed.lock().unwrap().push(function);
+            Box::pin(async move {
+                if function == 941 {
+                    return Err(crate::runtime_error::semantic_error(
+                        "UndefinedFunction",
+                        "selected zero-argument method failed",
+                    ));
+                }
+                assert_eq!(function, 942);
+                crate::user_functions::test_support::rooted_single_value_sequence(Value::Num(42.0))
+            })
+        },
+    )))
+    .expect("call-port scope");
+    let receiver = Value::Object(runmat_value::ObjectInstance::new(class));
+    let error = block_on(call_method_or_member_index_named_with_outputs(
+        receiver.clone(),
+        "uminus".into(),
+        vec![],
+        1,
+        None,
+    ))
+    .expect_err("selected method failure must not retry subsref");
+    assert_eq!(error.identifier(), Some("RunMat:UndefinedFunction"));
+    assert_eq!(*calls.lock().unwrap(), vec![941]);
+    let member = block_on(call_method_or_member_index_named_with_outputs(
+        receiver,
+        "syntheticMember".into(),
+        vec![],
+        1,
+        None,
+    ))
+    .expect("unresolved member retains overloaded subsref")
+    .try_into_single()
+    .unwrap();
+    assert_eq!(member.value(), &Value::Num(42.0));
+    assert_eq!(*calls.lock().unwrap(), vec![941, 942]);
+}
+
+#[test]
 fn missing_operator_is_certified_absent_without_invocation() {
     let object = Value::Object(runmat_value::ObjectInstance::new("MissingOperatorFixture"));
     let outcome = block_on(try_call_object_operator_method(

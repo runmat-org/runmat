@@ -83,6 +83,19 @@ fn table_methods_preserve_typed_variable_and_return_updated_value() {
                 ),
             )
             .expect("bound unary method");
+            let dotted = block_on(
+                crate::object::dispatch::call_method_or_member_index_named_with_outputs(
+                    receiver.clone(),
+                    name.into(),
+                    vec![],
+                    1,
+                    None,
+                ),
+            )
+            .expect("zero-argument dotted unary method")
+            .try_into_single()
+            .expect("one unary result");
+            assert_eq!(dotted.value(), transformed.value());
             let selected = block_on(transformed.with_owned_async(|value| {
                 crate::builtins::introspection::call_bound_method::call_bound_method_builtin(
                     None,

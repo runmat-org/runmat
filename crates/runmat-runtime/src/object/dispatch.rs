@@ -176,10 +176,25 @@ async fn call_member_index_on_object_like(
     caller_function_name: Option<&str>,
     semantic_fallback: Option<CallableIdentityOwner>,
 ) -> Result<RootedValueSequence, RuntimeError> {
-    if args.is_empty() {
-        let access = crate::object::protocol::ObjectAccessContext::from_legacy_function_name(
-            caller_function_name,
-        );
+    let method_name = runmat_types::MethodName::from(name.as_str());
+    let selected_receiver = crate::object::protocol::selected_receiver_has_authority(&receiver)?;
+    let access = crate::object::protocol::ObjectAccessContext::from_legacy_function_name(
+        caller_function_name,
+    );
+    let selected_method = if selected_receiver {
+        crate::object::protocol::resolve_declared_object_method(&receiver, &method_name, &access)?
+    } else {
+        None
+    };
+    let bound_method = if selected_receiver {
+        None
+    } else {
+        crate::class_registry::lookup_bound_method(class_name, &method_name)
+    };
+    // An explicit zero-argument method call still has a callee. Only an
+    // unresolved member may use the existing empty-argument subsref route.
+    // In particular, table.uminus() must not become a variable-name read.
+    if args.is_empty() && selected_method.is_none() && bound_method.is_none() {
         if let Some(method) = crate::object::protocol::resolve_object_protocol(
             &receiver,
             crate::object::protocol::ObjectProtocol::Subsref,
@@ -213,17 +228,8 @@ async fn call_member_index_on_object_like(
             };
         }
     }
-    let method_name = runmat_types::MethodName::from(name.as_str());
-    if crate::object::protocol::selected_receiver_has_authority(&receiver)? {
-        let access = crate::object::protocol::ObjectAccessContext::from_legacy_function_name(
-            caller_function_name,
-        );
-        let method = crate::object::protocol::resolve_declared_object_method(
-            &receiver,
-            &method_name,
-            &access,
-        )?;
-        let Some(method) = method else {
+    if selected_receiver {
+        let Some(method) = selected_method else {
             if crate::object::resolve::has_stored_member(&receiver, &name.as_str().into())?
                 == crate::object::resolve::MemberPresence::Present
             {
@@ -251,7 +257,7 @@ async fn call_member_index_on_object_like(
         )
         .await;
     }
-    if let Some(bound) = crate::class_registry::lookup_bound_method(class_name, &method_name) {
+    if let Some(bound) = bound_method {
         let m = &bound.declaration;
         if m.is_static {
             return Err(semantic_error(
