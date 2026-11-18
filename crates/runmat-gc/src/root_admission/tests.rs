@@ -145,6 +145,96 @@ fn changed_second_trace_fails_before_registry_publication() {
         );
         assert_eq!(crate::GC.root_ptrs.lock().get(&handle), Some(&1));
         assert_eq!(live.load(Ordering::SeqCst), 0);
+        let changed = ChangingTrace {
+            handle,
+            calls: Cell::new(0),
+        };
+        assert_eq!(
+            PreparedRootLease::for_traced_unbounded(&changed).unwrap_err(),
+            RootAdmissionError::TraceChanged
+        );
+        assert_eq!(crate::GC.root_ptrs.lock().get(&handle), Some(&1));
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn unbounded_publication_accepts_intervening_root_activity_without_retracing() {
+    if crate::test_support::run_isolated_gc_test(concat!(
+        module_path!(),
+        "::unbounded_publication_accepts_intervening_root_activity_without_retracing"
+    )) {
+        return;
+    }
+    crate::gc_test_context(|| {
+        struct PausedTrace<'a> {
+            handle: GcHandle,
+            calls: Cell<usize>,
+            barrier: &'a std::sync::Barrier,
+        }
+        impl Trace for PausedTrace<'_> {
+            fn trace(&self, tracer: &mut dyn Tracer) {
+                let call = self.calls.get();
+                self.calls.set(call + 1);
+                if call == 1 {
+                    self.barrier.wait();
+                    self.barrier.wait();
+                }
+                tracer.mark(self.handle);
+                tracer.mark(self.handle);
+            }
+        }
+        let root = crate::gc_allocate_rooted(Value::Num(31.)).unwrap();
+        let handle = root.handle();
+        let barrier = std::sync::Barrier::new(2);
+        let source = PausedTrace {
+            handle,
+            calls: Cell::new(0),
+            barrier: &barrier,
+        };
+        let lease = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                barrier.wait();
+                crate::gc_add_root(handle).unwrap();
+                crate::gc_remove_root(handle).unwrap();
+                barrier.wait();
+            });
+            PreparedRootLease::for_traced_unbounded(&source).unwrap()
+        });
+        assert_eq!(source.calls.get(), 2);
+        assert_eq!(lease.handles(), &[handle]);
+        assert_eq!(crate::GC.root_ptrs.lock().get(&handle), Some(&2));
+        drop(lease);
+        assert_eq!(crate::GC.root_ptrs.lock().get(&handle), Some(&1));
+    });
+}
+
+#[test]
+fn unbounded_publication_grows_registry_for_the_protected_provisional_handle() {
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::test_support::run_isolated_gc_test(concat!(
+        module_path!(),
+        "::unbounded_publication_grows_registry_for_the_protected_provisional_handle"
+    )) {
+        return;
+    }
+    crate::gc_test_context(|| {
+        assert_eq!(crate::GC.root_ptrs.lock().capacity(), 0);
+        let root = crate::gc_allocate_prepared_rooted(Value::Num(37.), |handle| {
+            PreparedRootLease::for_traced_unbounded(&Handles(vec![handle]))
+        })
+        .unwrap();
+        let handle = root.handle();
+        assert_eq!(crate::GC.root_ptrs.lock().get(&handle), Some(&1));
+        assert_eq!(crate::gc_clone_value(&handle).unwrap(), Value::Num(37.));
+        drop(root);
+        assert_eq!(crate::GC.root_ptrs.lock().capacity(), 0);
+        crate::gc_collect_major().unwrap();
+        assert_eq!(
+            PreparedRootLease::for_traced_unbounded(&Handles(vec![handle])).unwrap_err(),
+            RootAdmissionError::InvalidHandle
+        );
+        assert_eq!(crate::GC.root_ptrs.lock().capacity(), 0);
     });
 }
 

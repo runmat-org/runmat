@@ -133,6 +133,43 @@ impl RootRegistry {
         self.advance_revision();
         Ok(retired.map(|map| RetiredRootRegistry { _map: map }))
     }
+    /// Publish a deduplicated batch under the caller's admission and registry
+    /// locks. All fallible checks and replacement preparation precede mutation.
+    pub(super) fn commit_unbounded(
+        &mut self,
+        handles: &[GcHandle],
+    ) -> Result<Option<RootMap<GcHandle, usize>>, RootAdmissionError> {
+        self.validate_plan(self.plan_revision()?)?;
+        let mut target = self.len();
+        for handle in handles {
+            self.validate_increment(*handle)?;
+            if !self
+                .map
+                .as_ref()
+                .is_some_and(|map| map.contains_key(handle))
+            {
+                target = target
+                    .checked_add(1)
+                    .ok_or(RootAdmissionError::CountOverflow)?;
+            }
+        }
+        let replacement = if target > self.capacity() {
+            let layout = table_layout::<GcHandle, usize>(target)
+                .map_err(|_| RootAdmissionError::LayoutOverflow)?;
+            let mut map = empty_map(target, RegistryAllocator::unbounded(layout))
+                .map_err(|_| RootAdmissionError::AllocationFailed)?;
+            for (handle, count) in self.iter() {
+                map.insert(*handle, *count);
+            }
+            for handle in handles {
+                increment_map(&mut map, *handle)?;
+            }
+            Some(map)
+        } else {
+            None
+        };
+        Ok(self.commit_prepared(handles, replacement))
+    }
     pub(crate) fn remove(&mut self, handle: GcHandle) -> Option<RetiredRootRegistry> {
         match self.map.as_mut().and_then(|map| map.get_mut(&handle)) {
             Some(count) if *count > 1 => *count -= 1,

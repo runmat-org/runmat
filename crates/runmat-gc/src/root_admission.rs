@@ -293,9 +293,53 @@ impl PreparedRootLease {
 
     /// Convenience for an explicitly unbounded allocation policy. The source
     /// is traced twice synchronously and must expose a stable graph across
-    /// both passes.
+    /// both passes, remaining rooted or otherwise collection-safe until this
+    /// operation completes. Registry capacity is resolved at publication, so
+    /// unrelated root activity cannot stale this convenience operation.
     pub fn for_traced_unbounded<T: Trace + ?Sized>(source: &T) -> Result<Self, RootAdmissionError> {
-        PreparedRootPlan::for_traced(source)?.prepare_unbounded(source)
+        let mut counter = CountingTracer {
+            count: 0,
+            overflow: false,
+        };
+        source.trace(&mut counter);
+        if counter.overflow {
+            return Err(RootAdmissionError::CountOverflow);
+        }
+        let mut handles = ExactHandleBuffer::new(counter.count)?;
+        let mut tracer = FillingTracer {
+            handles: &mut handles,
+            changed: false,
+            seen: 0,
+        };
+        source.trace(&mut tracer);
+        if tracer.changed || tracer.seen != counter.count {
+            return Err(RootAdmissionError::TraceChanged);
+        }
+        if counter.count == 0 {
+            return Ok(Self::empty());
+        }
+        handles.sort_dedup();
+        let owner = ExactShared::try_new(RootLeasePayload {
+            handles: handles.into_vec(),
+            armed: AtomicBool::new(false),
+            _claim: None,
+        })
+        .map_err(|_| RootAdmissionError::AllocationFailed)?;
+
+        // No source traversal, permit callback or root-owned destruction may
+        // run under these locks. Sources retain their original protection.
+        let admission = ROOT_ADMISSION.write();
+        let mut registry = GC.root_ptrs.lock();
+        for handle in &owner.get().handles {
+            GC.validate_live_handle(handle)
+                .map_err(|_| RootAdmissionError::InvalidHandle)?;
+        }
+        let retired = registry.commit_unbounded(&owner.get().handles)?;
+        owner.get().armed.store(true, Ordering::Release);
+        drop(registry);
+        drop(admission);
+        drop(retired);
+        Ok(Self(Some(owner)))
     }
 
     pub fn handles(&self) -> &[GcHandle] {

@@ -315,10 +315,7 @@ impl RootedValueHandles {
     }
 
     pub(crate) fn for_traced(value: &impl Trace) -> Result<Self, GcError> {
-        let plan = PreparedRootPlan::for_traced(value).map_err(root_admission_error)?;
-        let roots = plan
-            .prepare_unbounded(value)
-            .map_err(root_admission_error)?;
+        let roots = PreparedRootLease::for_traced_unbounded(value).map_err(root_admission_error)?;
         Ok(Self { _roots: roots })
     }
 

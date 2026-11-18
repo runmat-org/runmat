@@ -203,11 +203,12 @@ impl RootedValueLease {
                 _roots: RootedValueHandles::from_prepared(roots),
             })
         } else {
-            let roots = plan.prepare_unbounded(source).map_err(|error| {
-                RootedValueAdmissionError::Gc(runmat_gc::GcError::RootRegistrationFailed(
-                    error.to_string(),
-                ))
-            })?;
+            let roots =
+                runmat_gc::PreparedRootLease::for_traced_unbounded(source).map_err(|error| {
+                    RootedValueAdmissionError::Gc(runmat_gc::GcError::RootRegistrationFailed(
+                        error.to_string(),
+                    ))
+                })?;
             Ok(Self {
                 _roots: RootedValueHandles::from_prepared(roots),
             })
