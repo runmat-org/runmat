@@ -215,20 +215,22 @@ fn token_reader_rejects_broad_permissions() {
     assert!(error.to_string().contains("mode-0600"));
 }
 
-#[test]
-fn exact_program_submission_round_trips_through_durable_storage() {
+#[tokio::test]
+async fn exact_program_submission_round_trips_through_durable_storage() {
     let temp = tempfile::tempdir().unwrap();
     let config = test_config(&temp);
     let supervisor = LocalSupervisor::open(config.clone()).unwrap();
-    let context =
-        futures::executor::block_on(supervisor.execution_context(Some("program-key"))).unwrap();
-    let store = futures::executor::block_on(supervisor.store.lock());
+    let context = supervisor
+        .execution_context(Some("program-key"))
+        .await
+        .unwrap();
+    let store = supervisor.store.lock().await;
     let submission = original_program_submission(context);
     let (record, created) = store
         .create_program(&submission, 1, Default::default())
         .unwrap();
     assert!(created);
-    let mut scheduler = futures::executor::block_on(supervisor.scheduler.lock());
+    let mut scheduler = supervisor.scheduler.lock().await;
     let request = scheduler
         .admit(record.handle.id, &submission.task)
         .unwrap()
@@ -356,32 +358,32 @@ fn exact_program_submission_round_trips_through_durable_storage() {
     );
     drop(scheduler);
     drop(store);
-    let lookup = futures::executor::block_on(
-        supervisor.raw_output_attempt(record.handle.clone(), u32::from(request.ordinal)),
-    )
-    .unwrap();
+    let lookup = supervisor
+        .raw_output_attempt(record.handle.clone(), u32::from(request.ordinal))
+        .await
+        .unwrap();
     assert_eq!(lookup.handle, record.handle);
     let observed = lookup.attempt.unwrap();
     assert_eq!(observed.attempt_id, request.id);
     assert_eq!(observed.ordinal, request.ordinal);
     assert!(observed.terminal.is_some());
-    assert!(
-        futures::executor::block_on(supervisor.raw_output_attempt(record.handle.clone(), 0))
-            .is_err()
-    );
+    assert!(supervisor
+        .raw_output_attempt(record.handle.clone(), 0)
+        .await
+        .is_err());
     let mut substituted = record.handle.clone();
     substituted.generation += 1;
-    assert!(futures::executor::block_on(
-        supervisor.raw_output_attempt(substituted, u32::from(request.ordinal))
-    )
-    .is_err());
+    assert!(supervisor
+        .raw_output_attempt(substituted, u32::from(request.ordinal))
+        .await
+        .is_err());
     assert_eq!(
         std::fs::read(config.paths.root.join("scheduler.json")).unwrap(),
         journal_before
     );
     drop(supervisor);
     let reopened = LocalSupervisor::open(config).unwrap();
-    let scheduler = futures::executor::block_on(reopened.scheduler.lock());
+    let scheduler = reopened.scheduler.lock().await;
     assert_eq!(
         scheduler.history(record.handle.id).unwrap().unwrap(),
         original
