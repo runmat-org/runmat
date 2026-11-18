@@ -51,22 +51,20 @@ const DROPOUT_PROBABILITY: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Finite real dropout probability in [0, 1). The layer defaults to 0.5 when this argument is omitted.",
 };
-const DROPOUT_NAME: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "'Name'",
-        ty: BuiltinParamType::PropertyName,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Set the layer name.",
-    },
-    BuiltinParamDescriptor {
-        name: "name",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Character vector or string scalar, stored as a character vector.",
-    },
-];
+const DROPOUT_NAME_KEY: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "'Name'",
+    ty: BuiltinParamType::PropertyName,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Set the layer name.",
+};
+const DROPOUT_NAME_VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "name",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Character vector or string scalar, stored as a character vector.",
+};
 const GENERAL_INPUTS: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
         name: "inputSize",
@@ -270,12 +268,12 @@ pub const DROPOUT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         },
         BuiltinSignatureDescriptor {
             label: "layer = dropoutLayer('Name', name)",
-            inputs: &DROPOUT_NAME,
+            inputs: &[DROPOUT_NAME_KEY, DROPOUT_NAME_VALUE],
             outputs: &OUT,
         },
         BuiltinSignatureDescriptor {
             label: "layer = dropoutLayer(probability, 'Name', name)",
-            inputs: &[DROPOUT_PROBABILITY, DROPOUT_NAME[0], DROPOUT_NAME[1]],
+            inputs: &[DROPOUT_PROBABILITY, DROPOUT_NAME_KEY, DROPOUT_NAME_VALUE],
             outputs: &OUT,
         },
     ],
