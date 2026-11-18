@@ -98,7 +98,7 @@ pub async fn execute_and_complete_graph_batch(
             "durable Graph attempt lacks its verified parent job identity".into(),
         )
     })?;
-    submission.validate()?;
+    submission.validate_retained()?;
     attempt
         .config
         .validate()
@@ -126,22 +126,56 @@ pub async fn execute_and_complete_graph_batch(
     let control = super::control::DurableControl::for_attempt(&attempt, &lease)?;
     let cancellation =
         super::program_store::cancel_path(&attempt.job_directory, attempt.request.id);
-    let execution = crate::driver::process::graph::execute_attempt(
-        &provider,
-        &attempt.request,
-        original,
-        submission.request,
-        job_id,
-        &control,
-    );
-    tokio::pin!(execution);
-    let observed = tokio::select! {
-        observed = &mut execution => observed,
-        result = super::control::watch(&cancellation, &attempt.request) => {
-            control.stop(result);
-            execution.await
-        },
+    let script_grant = if submission.is_script_workspace() {
+        match lease.script_worker_grant(&attempt, &submission) {
+            Ok(grant) => Some(grant),
+            Err(error) => match super::control::pending(&cancellation, &attempt.request) {
+                Ok(None) => return Err(error),
+                Ok(Some(reason)) => {
+                    control.stop(Ok(reason));
+                    None
+                }
+                Err(error) => {
+                    control.stop(Err(error));
+                    None
+                }
+            },
+        }
+    } else {
+        None
     };
+    let observed = {
+        let execution = crate::driver::process::graph::execute_attempt(
+            &provider,
+            &attempt.request,
+            original,
+            submission.request,
+            job_id,
+            &control,
+            script_grant.as_ref(),
+        );
+        tokio::pin!(execution);
+        tokio::select! {
+            observed = &mut execution => observed,
+            result = super::control::watch(&cancellation, &attempt.request) => {
+                control.stop(result);
+                execution.await
+            },
+        }
+    };
+    if script_grant.is_some()
+        && observed.result.is_err()
+        && !control.cancellation().load(Ordering::Acquire)
+    {
+        // A seal can observe revocation while synchronous staging is still
+        // being polled. Deliver that same exact fenced cause through the
+        // existing control owner before producing its terminal report.
+        match super::control::pending(&cancellation, &attempt.request) {
+            Ok(Some(reason)) => control.stop(Ok(reason)),
+            Err(error) => control.stop(Err(error)),
+            Ok(None) => {}
+        }
+    }
     let response = match &observed.result {
         Ok(runmat_execution_runner::AttemptSuccess::Graph { graph, .. }) => {
             WorkerResponse::GraphSuccess {

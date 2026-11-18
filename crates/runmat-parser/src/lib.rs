@@ -16,3 +16,42 @@ pub use options::{CompatMode, ParserOptions};
 pub use parser::{parse, parse_with_options, parse_with_options_observing_line_comments};
 pub use runmat_types::{IntegerLiteral, IntegerLiteralClass};
 pub use span::Span;
+
+/// Whether the complete text is one binding identifier in the selected
+/// source language. Whitespace, comments and additional tokens are not part
+/// of a portable workspace name.
+pub fn is_binding_identifier(name: &str, options: ParserOptions) -> bool {
+    let tokens = runmat_lexer::tokenize_detailed(name);
+    matches!(tokens.as_slice(), [token]
+        if token.start == 0 && token.end == name.len()
+            && token.token.can_be_identifier())
+        && parse_with_options(name, options).is_ok()
+}
+
+#[cfg(test)]
+mod binding_identifier_tests {
+    use super::*;
+
+    #[test]
+    fn complete_binding_names_follow_selected_parser_and_keyword_rules() {
+        for mode in [CompatMode::RunMat, CompatMode::Matlab, CompatMode::Strict] {
+            let options = ParserOptions::new(mode);
+            for name in ["value", "properties", "methods", "events", "enumeration"] {
+                assert!(is_binding_identifier(name, options), "{name}");
+            }
+            for name in [
+                "",
+                "end",
+                "global",
+                "a.b",
+                "a b",
+                " a",
+                "a ",
+                "a%comment",
+                "a\n",
+            ] {
+                assert!(!is_binding_identifier(name, options), "{name:?}");
+            }
+        }
+    }
+}

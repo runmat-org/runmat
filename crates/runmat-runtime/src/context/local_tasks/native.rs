@@ -53,6 +53,16 @@ impl RuntimeLocalTaskService for SubmissionPort {
 }
 
 impl SubmissionPort {
+    pub(super) fn child_scope_for(
+        &self,
+        owner: RuntimeContextLocalId,
+    ) -> Result<RuntimeLocalTaskSupervisor, RuntimeError> {
+        if owner != self.owner {
+            return Err(LocalTaskFailure::ForeignSession.runtime_error());
+        }
+        RuntimeLocalTaskChildFactory(self.supervisor.clone()).create()
+    }
+
     pub(super) fn is_active_driver(&self) -> bool {
         self.supervisor.upgrade().is_some_and(|owner| {
             active_driver()

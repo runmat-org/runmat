@@ -22,6 +22,61 @@ pub struct RunScriptSource {
     pub text: String,
 }
 
+/// One selected file read and its original session-issued source identity.
+/// Construction stays with the shared run source chooser; callers cannot
+/// replace the text or path while retaining this witness.
+pub struct SelectedRunScriptSource {
+    source: RunScriptSource,
+    lease: crate::source_context::RuntimeSourceLease,
+    revision: runmat_execution::Digest,
+}
+
+impl SelectedRunScriptSource {
+    pub fn source(&self) -> &RunScriptSource {
+        &self.source
+    }
+
+    pub fn lease(&self) -> &crate::source_context::RuntimeSourceLease {
+        &self.lease
+    }
+
+    pub fn revision(&self) -> &runmat_execution::Digest {
+        &self.revision
+    }
+
+    pub fn into_parts(self) -> (RunScriptSource, crate::source_context::RuntimeSourceLease) {
+        (self.source, self.lease)
+    }
+}
+
+/// Select and read once through run's existing path/pcode chooser, then issue
+/// the exact file provenance in the original runtime. This does not execute it.
+pub async fn resolve_selected_run_source_in_context(
+    runtime: &crate::context::RuntimeContext,
+    value: &Value,
+) -> BuiltinResult<SelectedRunScriptSource> {
+    let source = runtime.scope(resolve_run_source(value)).await?;
+    let lease = crate::source_context::lease_source_context_in_context(
+        runtime,
+        source.display_name.as_str(),
+        Some(std::sync::Arc::from(source.path.to_string_lossy().as_ref())),
+        source.text.as_str(),
+    )
+    .map_err(crate::source_context::NestedSourceIdentityError::Exhausted)
+    .map_err(|error| {
+        crate::build_runtime_error(error.to_string())
+            .with_identifier("RunMat:DynamicSourceIdentity")
+            .with_source(error)
+            .build()
+    })?;
+    let revision = runmat_execution::Digest::sha256(source.text.as_bytes());
+    Ok(SelectedRunScriptSource {
+        source,
+        lease,
+        revision,
+    })
+}
+
 fn run_error(error: &'static BuiltinErrorDescriptor) -> RuntimeError {
     run_error_with_detail(error, "")
 }

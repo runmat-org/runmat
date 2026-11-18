@@ -41,8 +41,12 @@ pub use restored::RestoredSelectedGraph;
 mod prepared;
 pub use prepared::{
     execute_prepared_graph_request, prepare_graph_request_with_selected_foreign_ports_recording,
-    PreparedSelectedGraph, SelectedGraphCleanupContexts,
+    prepare_graph_request_with_worker_admission_recording, PreparedSelectedGraph,
+    SelectedGraphCleanupContexts,
 };
+#[path = "graph_request/worker_admission.rs"]
+mod worker_admission;
+pub use worker_admission::SelectedScriptWorkerAdmission;
 
 /// Foreign services materialized for the exact ordered Graph V3 units.
 /// Position zero is the primary unit; later positions match retained units.
@@ -501,6 +505,7 @@ async fn execute_graph_request_with_context_recorded(
         bundles,
         runtime,
         selected_foreign_ports,
+        None,
         failure_sources,
     ) {
         Ok(prepared) => prepared,

@@ -33,7 +33,117 @@ pub(in crate::session) struct SelectedGraphSnapshot {
     evaluator: Weak<SessionSourceEvaluator>,
 }
 
+/// Completed code/value freezing before a result role is made public. Script
+/// snapshots retain this data without issuing a positional result receipt.
+struct FrozenSelectedCode {
+    graph: PayloadGraph,
+    required_schema: runmat_execution::value::GraphRequiredSchema,
+    primary_unit: Arc<[u8]>,
+    retained_units: Vec<Arc<[u8]>>,
+    selected_foreign_policies: Vec<Option<runmat_execution::ForeignPolicyRef>>,
+    class_dependencies: Vec<GraphClassDependency>,
+    class_method_dependencies: Vec<GraphClassMethodDependency>,
+    static_dependencies: Vec<GraphStaticDependency>,
+    selected_bundle_archives: Vec<Option<Arc<[u8]>>>,
+    result_context: SelectedGraphResult,
+}
+
+impl FrozenSelectedCode {
+    fn into_callable_capture(self) -> runmat_runtime::execution::DeferredSelectedCodeCapture {
+        runmat_runtime::execution::DeferredSelectedCodeCapture {
+            graph: self.graph,
+            required_schema: self.required_schema,
+            primary_unit: self.primary_unit,
+            retained_units: self.retained_units,
+            selected_foreign_policies: self.selected_foreign_policies,
+            class_dependencies: self.class_dependencies,
+            class_method_dependencies: self.class_method_dependencies,
+            static_dependencies: self.static_dependencies,
+            selected_bundle_archives: self.selected_bundle_archives,
+            receipt: Rc::new(self.result_context),
+        }
+    }
+}
+
+/// A source-selected script and completed named snapshot. This prerequisite
+/// exposes no submission conversion or callable result authority.
+pub(in crate::session) struct FrozenScriptWorkspace {
+    code: FrozenSelectedCode,
+    roots: runmat_execution::value::GraphInvocationRoots,
+    compatibility_mode: runmat_execution::LanguageCompatibilityMode,
+}
+
+impl FrozenScriptWorkspace {
+    pub(in crate::session) fn into_graph_capture(
+        self,
+        runtime: &runmat_runtime::context::RuntimeContext,
+    ) -> Result<DeferredGraphCapture, ExecutionServiceError> {
+        self.code.result_context.check_issuing_context(runtime)?;
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "batch",
+            "script result receipt requires admitted control storage",
+        )
+        .map_err(ExecutionServiceError::from)?;
+        let code = self.code;
+        Ok(DeferredGraphCapture {
+            graph: code.graph,
+            required_schema: code.required_schema,
+            roots: self.roots,
+            primary_unit: code.primary_unit,
+            retained_units: code.retained_units,
+            selected_foreign_policies: code.selected_foreign_policies,
+            class_dependencies: code.class_dependencies,
+            class_method_dependencies: code.class_method_dependencies,
+            static_dependencies: code.static_dependencies,
+            selected_bundle_archives: code.selected_bundle_archives,
+            receipt: Rc::new(script_result::SelectedScriptResult {
+                inner: code.result_context,
+                compatibility_mode: self.compatibility_mode,
+            }),
+        })
+    }
+
+    pub(in crate::session) fn graph(&self) -> &PayloadGraph {
+        &self.code.graph
+    }
+}
+
 impl SelectedGraphSnapshot {
+    pub(in crate::session) fn freeze_prepared_named_workspace(
+        primary: Rc<SelectedGraphPrimary>,
+        evaluator: &Rc<SessionSourceEvaluator>,
+        prepared: runmat_runtime::execution::value_codec::PreparedPayloadGraph<'_>,
+        roots: runmat_execution::value::GraphInvocationRoots,
+        limits: ValueLimits,
+    ) -> Result<FrozenScriptWorkspace, ValueCodecError> {
+        if !matches!(
+            roots,
+            runmat_execution::value::GraphInvocationRoots::ScriptWorkspace { .. }
+        ) {
+            return Err(invalid("script snapshot requires its named workspace root"));
+        }
+        let snapshot = Self {
+            primary,
+            evaluator: Rc::downgrade(evaluator),
+        };
+        let compatibility_mode = snapshot
+            .primary
+            .revision()
+            .ok_or_else(|| invalid("script snapshot has no exact selected revision"))?
+            .environment()
+            .compatibility_mode;
+        let code = snapshot.capture_prepared_data(prepared, Some(&roots), limits)?;
+        code.graph
+            .named_workspace_fields(limits)
+            .map_err(|error| invalid(error.to_string()))?;
+        Ok(FrozenScriptWorkspace {
+            code,
+            roots,
+            compatibility_mode,
+        })
+    }
+
     pub(in crate::session) fn program(
         primary: Rc<SelectedGraphPrimary>,
         evaluator: &Rc<SessionSourceEvaluator>,
@@ -49,6 +159,8 @@ impl SelectedGraphSnapshot {
 mod capture;
 #[path = "snapshot/restored.rs"]
 mod restored;
+#[path = "snapshot/script_result.rs"]
+mod script_result;
 
 impl DeferredGraphSnapshot for SelectedGraphSnapshot {
     fn program_revision(&self) -> Option<&runmat_execution::ProgramRevision> {
@@ -414,6 +526,40 @@ struct SelectedGraphResult {
     limits: ValueLimits,
 }
 
+impl SelectedGraphResult {
+    fn decode_values_in_context(
+        &self,
+        runtime: &runmat_runtime::context::RuntimeContext,
+        graph: &PayloadGraph,
+    ) -> Result<runmat_runtime::execution::RootedValues, ExecutionServiceError> {
+        self.check_issuing_context(runtime)?;
+        if graph.required_schema() > self.required_schema {
+            return Err(ExecutionServiceError::Failed(
+                "selected graph response requires an unadmitted value schema".into(),
+            ));
+        }
+        let values =
+            runmat_runtime::execution::value_codec::decode_payload_graph_with_selected_classes_in_context(
+                graph,
+                runtime,
+                &self.source_map,
+                &self.issuer,
+                &self.layouts,
+                &self.proofs,
+                &self.bindings,
+                &self.object_classes,
+                self.limits,
+            )
+            .map_err(|error| match error {
+                ValueCodecError::Allocation { source, .. } => {
+                    ExecutionServiceError::HostAllocation(source)
+                }
+                error => ExecutionServiceError::Failed(error.to_string()),
+            })?;
+        Ok(values)
+    }
+}
+
 impl GraphResultReceipt for SelectedGraphResult {
     fn as_any(&self) -> &dyn Any {
         self
@@ -476,30 +622,7 @@ impl GraphResultReceipt for SelectedGraphResult {
         runtime: &runmat_runtime::context::RuntimeContext,
         graph: &PayloadGraph,
     ) -> Result<RootedValueSequence, ExecutionServiceError> {
-        self.check_issuing_context(runtime)?;
-        if graph.required_schema() > self.required_schema {
-            return Err(ExecutionServiceError::Failed(
-                "selected graph response requires an unadmitted value schema".into(),
-            ));
-        }
-        let values =
-            runmat_runtime::execution::value_codec::decode_payload_graph_with_selected_classes_in_context(
-                graph,
-                runtime,
-                &self.source_map,
-                &self.issuer,
-                &self.layouts,
-                &self.proofs,
-                &self.bindings,
-                &self.object_classes,
-                self.limits,
-            )
-            .map_err(|error| match error {
-                ValueCodecError::Allocation { source, .. } => {
-                    ExecutionServiceError::HostAllocation(source)
-                }
-                error => ExecutionServiceError::Failed(error.to_string()),
-            })?;
+        let values = self.decode_values_in_context(runtime, graph)?;
         values.with_owned_output_storage(|values| {
             let sequence = ValueSequence::from_output_storage(values)
                 .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;

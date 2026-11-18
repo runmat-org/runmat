@@ -157,20 +157,31 @@ pub(super) async fn watch(
     original: &AttemptRequest,
 ) -> NativeExecutionResult<runmat_execution::CancellationReason> {
     loop {
-        if let Some(marker) = super::filesystem::read_optional_json::<
-            crate::process_provider::cancellation::CancellationCommand,
-        >(path)?
-        {
-            if marker.request != *original {
-                return Err(NativeExecutionError::Protocol(
-                    "durable control differs from the full original assignment".into(),
-                ));
-            }
-            return crate::process_provider::cancellation::reason(original, marker.cause)
-                .map_err(NativeExecutionError::Protocol);
+        if let Some(reason) = pending(path, original)? {
+            return Ok(reason);
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
+}
+
+pub(super) fn pending(
+    path: &Path,
+    original: &AttemptRequest,
+) -> NativeExecutionResult<Option<runmat_execution::CancellationReason>> {
+    if let Some(marker) = super::filesystem::read_optional_json::<
+        crate::process_provider::cancellation::CancellationCommand,
+    >(path)?
+    {
+        if marker.request != *original {
+            return Err(NativeExecutionError::Protocol(
+                "durable control differs from the full original assignment".into(),
+            ));
+        }
+        return crate::process_provider::cancellation::reason(original, marker.cause)
+            .map(Some)
+            .map_err(NativeExecutionError::Protocol);
+    }
+    Ok(None)
 }
 
 #[cfg(all(test, unix))]

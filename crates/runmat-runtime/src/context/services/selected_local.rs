@@ -43,6 +43,14 @@ pub struct RuntimeSelectedLocalServices {
 }
 
 impl RuntimeSelectedLocalServices {
+    fn fork_invocation(&self) -> Self {
+        let mut fork = self.clone();
+        fork.filesystem = self
+            .filesystem
+            .as_ref()
+            .map(InvocationFilesystem::fork_invocation);
+        fork
+    }
     /// Materialize one exact selected local service set. Deterministic input
     /// bytes are data, never issuer authority; hosted providers are created
     /// only for effects selected by the verified product.
@@ -255,6 +263,53 @@ impl RuntimeSelectedLocalServices {
 }
 
 impl RuntimeServicePorts {
+    /// Retain compute/resource owners and exact selected local permission
+    /// witnesses, never caller workspace, presenter, source or preference
+    /// services. The worker installs its own Base and lifecycle afterward.
+    pub(crate) fn for_isolated_script_worker(mut self) -> Self {
+        self.workspace = None;
+        self.foreign = None;
+        let ports = Rc::make_mut(&mut self.shared);
+        ports.deny_ambient_local = true;
+        ports.call = None;
+        ports.builtin = None;
+        ports.base_workspace = None;
+        ports.object = None;
+        ports.host = None;
+        ports.graphics_presentation = None;
+        ports.graphics_callbacks = None;
+        ports.http = None;
+        ports.preferences = None;
+        ports.user_path = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            ports.process = None;
+        }
+        ports.tcp = None;
+        ports.error = None;
+        ports.native = None;
+        ports.spmd = None;
+        ports.distributed = None;
+        ports.collective = None;
+        ports.local_tasks = None;
+        ports.source_evaluation = None;
+        ports.source_analyzer = None;
+        ports.selected_source_evaluation = None;
+        ports.selected_local = ports
+            .selected_local
+            .as_ref()
+            .map(|selected| Rc::new(selected.fork_invocation()));
+        ports.selected_network = None;
+        ports.selected_ui = None;
+        ports.selected_callback = None;
+        ports.selected_dynamic = None;
+        ports.callable_artifacts = None;
+        ports.program = None;
+        ports.analysis = None;
+        ports.fea_run_admission = None;
+        ports.sync_fea_run_admission = None;
+        self
+    }
     pub(crate) fn has_selected_local_services(&self) -> bool {
         self.shared.selected_local.is_some()
     }
@@ -294,6 +349,7 @@ impl RuntimeServicePorts {
     /// Effect admission for ordinary Runtime helpers reached from an already
     /// selected native invocation. Absence is meaningful only in that scope;
     /// ordinary host sessions retain their existing compatibility behavior.
+    /// Isolated Script workers also deny a missing local-effect witness.
     pub fn require_selected_local_effect(
         &self,
         effect: EffectKind,
@@ -313,6 +369,8 @@ impl RuntimeServicePorts {
             if !selected.has(effect) {
                 return Err(SelectedLocalEffectDenied { effect });
             }
+        } else if self.shared.deny_ambient_local {
+            return Err(SelectedLocalEffectDenied { effect });
         }
         Ok(())
     }
@@ -324,6 +382,14 @@ impl RuntimeServicePorts {
             .selected_local
             .as_ref()
             .map(|selected| selected.filesystem_selection())
+            .or_else(|| {
+                self.shared
+                    .deny_ambient_local
+                    .then_some(InvocationFilesystemSelection::Denied {
+                        directory: None,
+                        environment_read: false,
+                    })
+            })
     }
 }
 

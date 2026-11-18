@@ -26,6 +26,7 @@ pub enum JobSubmissionDisposition {
 #[derive(Clone)]
 pub struct LocalSupervisorClient {
     config: Arc<LocalSupervisorConfig>,
+    script_admission: Option<Arc<super::config::SelectedScriptHostAdmission>>,
     local_fea_organization: runmat_runtime::analysis::fea_run_admission::FeaLocalOrganization,
 }
 
@@ -41,12 +42,60 @@ impl LocalSupervisorClient {
         };
         Self {
             config: Arc::new(config),
+            script_admission: None,
             local_fea_organization,
         }
     }
 
     pub fn for_current_executable() -> NativeExecutionResult<Self> {
         Ok(Self::new(LocalSupervisorConfig::for_current_executable()?))
+    }
+
+    pub(crate) fn for_selected_script_profile(
+        config: LocalSupervisorConfig,
+    ) -> NativeExecutionResult<Self> {
+        let admission = super::config::SelectedScriptHostAdmission::issue(&config)?;
+        let mut client = Self::new(config);
+        client.script_admission = Some(Arc::new(admission));
+        Ok(client)
+    }
+
+    pub(crate) fn check_script_profile(&self) -> NativeExecutionResult<()> {
+        self.script_admission
+            .as_ref()
+            .ok_or_else(|| {
+                NativeExecutionError::Configuration(
+                    "ordinary supervisor clients cannot submit Script workspaces".into(),
+                )
+            })?
+            .check(&self.config)
+    }
+
+    pub(crate) async fn submit_selected_script_graph(
+        &self,
+        submission: GraphBatchSubmission,
+    ) -> NativeExecutionResult<(LocalJobRecord, JobSubmissionDisposition)> {
+        self.check_script_profile()?;
+        if !submission.is_script_workspace() {
+            return Err(NativeExecutionError::Protocol(
+                "selected Script entry requires a Script workspace".into(),
+            ));
+        }
+        submission.validate_retained()?;
+        let expected = super::store::bind_organization(
+            submission.request_digest()?,
+            self.local_fea_organization,
+        );
+        let outputs = submission.request.recipe.outputs.clone();
+        self.connect_or_start().await?;
+        let result = submitted(
+            self.request(SupervisorCommand::SubmitGraph {
+                submission: Box::new(submission),
+            })
+            .await?,
+        )?;
+        validate_script_acceptance(&result.0, expected, &outputs, self.local_fea_organization)?;
+        Ok(result)
     }
 
     pub async fn connect_or_start(&self) -> NativeExecutionResult<()> {
@@ -174,6 +223,11 @@ impl LocalSupervisorClient {
         &self,
         submission: GraphBatchSubmission,
     ) -> NativeExecutionResult<(LocalJobRecord, JobSubmissionDisposition)> {
+        if submission.is_script_workspace() {
+            return Err(NativeExecutionError::Protocol(
+                "ordinary Graph submission cannot admit Script workspaces".into(),
+            ));
+        }
         self.connect_or_start().await?;
         submitted(
             self.request(SupervisorCommand::SubmitGraph {
@@ -402,6 +456,25 @@ fn submitted(
         )),
         response => unexpected(response),
     }
+}
+
+pub(super) fn validate_script_acceptance(
+    record: &LocalJobRecord,
+    digest: runmat_execution::Digest,
+    outputs: &runmat_execution::OutputContract,
+    organization: runmat_runtime::analysis::fea_run_admission::FeaLocalOrganization,
+) -> NativeExecutionResult<()> {
+    if record.schema_version != 1
+        || record.request_digest != digest
+        || record.handle.outputs != *outputs
+        || record.local_fea_organization != organization
+        || record.workload_kind != super::LocalJobWorkloadKind::Graph
+    {
+        return Err(NativeExecutionError::Protocol(
+            "Script acceptance differs from the exact original batch and organization".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn unexpected<T>(response: SupervisorResponse) -> NativeExecutionResult<T> {

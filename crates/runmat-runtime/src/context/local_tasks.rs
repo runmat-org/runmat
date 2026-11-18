@@ -37,6 +37,16 @@ pub struct CanonicalLocalTaskAdmission {
 }
 
 impl CanonicalLocalTaskAdmission {
+    /// Admit an isolated host lifecycle on this exact native driver's child
+    /// scope. The child neither keeps its parent alive nor owns its driver.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn child_scope_for(
+        &self,
+        owner: RuntimeContextLocalId,
+    ) -> Result<RuntimeLocalTaskSupervisor, RuntimeError> {
+        self.port.child_scope_for(owner)
+    }
+
     pub(crate) fn is_active_driver(&self) -> bool {
         self.port.is_active_driver()
     }

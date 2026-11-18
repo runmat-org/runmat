@@ -6,6 +6,9 @@ use runmat_execution::{JobId, ProgramExecutionAssignment};
 use runmat_execution_artifact::{AdmittedGraphUnitBundle, ArchiveAdmittedGraphExecutionRequest};
 use runmat_runtime::context::RuntimeContext;
 use std::future::Future;
+#[path = "prepared/script.rs"]
+mod script;
+use script::ScriptWorkerHost;
 
 /// A single-use selected graph. Its V3/source/class admission is never repeated
 /// after the foreign host has begun installing unit-local adapters.
@@ -13,6 +16,7 @@ pub struct PreparedSelectedGraph {
     admitted: ArchiveAdmittedGraphExecutionRequest,
     selected: SelectedWorkerGraph,
     runtime: RuntimeContext,
+    script_host: Option<Box<ScriptWorkerHost>>,
 }
 
 /// Short-lived exact contexts for unit-owned foreign install and retirement.
@@ -69,6 +73,27 @@ pub fn prepare_graph_request_with_selected_foreign_ports_recording(
         bundles,
         runtime,
         Some(selected_foreign_ports),
+        None,
+        failure_sources,
+    )
+}
+
+/// Opt-in host boundary. Existing preparation entrypoints supply no Script
+/// admission and preserve their default refusal before selected host effects.
+pub fn prepare_graph_request_with_worker_admission_recording(
+    admitted: ArchiveAdmittedGraphExecutionRequest,
+    bundles: Vec<AdmittedGraphUnitBundle>,
+    runtime: RuntimeContext,
+    selected_foreign_ports: Option<SelectedGraphForeignPorts>,
+    worker_admission: SelectedScriptWorkerAdmission,
+    failure_sources: &GraphFailureSourceRecorder,
+) -> Result<(PreparedSelectedGraph, SelectedGraphCleanupContexts), ProgramExecutionResponse> {
+    prepare(
+        admitted,
+        bundles,
+        runtime,
+        selected_foreign_ports,
+        Some(worker_admission),
         failure_sources,
     )
 }
@@ -78,16 +103,72 @@ pub(super) fn prepare(
     bundles: Vec<AdmittedGraphUnitBundle>,
     runtime: RuntimeContext,
     selected_foreign_ports: Option<SelectedGraphForeignPorts>,
+    worker_admission: Option<SelectedScriptWorkerAdmission>,
     failure_sources: &GraphFailureSourceRecorder,
 ) -> Result<(PreparedSelectedGraph, SelectedGraphCleanupContexts), ProgramExecutionResponse> {
-    if matches!(
+    let is_script = matches!(
         &admitted.request().roots,
         runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. }
-    ) {
+    );
+    let mut script_console = None;
+    if is_script {
+        let admission = worker_admission.ok_or_else(|| {
+            failure(
+                "script workspace execution requires explicit selected worker capability admission",
+            )
+        })?;
+        script_console = admission.check(&runtime, &admitted)?;
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(&runtime),
+            "batch",
+            "script worker preparation requires admitted control storage",
+        )
+        .map_err(|error| runtime_failure_response(error, &runtime))?;
+        crate::validate_script_workspace_names(
+            &runtime,
+            &admitted.request().graph,
+            admitted
+                .request()
+                .recipe
+                .program_revision
+                .environment()
+                .compatibility_mode,
+            ValueLimits::default(),
+        )
+        .map_err(|error| runtime_failure_response(error, &runtime))?;
+    } else if worker_admission.is_some() {
         return Err(failure(
-            "script workspace execution is not implemented by this worker",
+            "script worker admission cannot authorize a callable request",
         ));
     }
+    if is_script
+        && admitted
+            .request()
+            .selected_unit_host_requirements()
+            .map_err(|error| failure(error.to_string()))?
+            .iter()
+            .any(|unit| {
+                !unit.interop.foreign_types.is_empty()
+                    || !unit.interop.adapters.is_empty()
+                    || !unit.interop.adapter_contracts.is_empty()
+            })
+    {
+        return Err(failure(
+            "Script workspace selected foreign lifecycle is not admitted by this host",
+        ));
+    }
+    let script_host = if is_script {
+        Some(
+            ScriptWorkerHost::prepare(&runtime, script_console)
+                .map(Box::new)
+                .map_err(|error| runtime_failure_response(error, &runtime))?,
+        )
+    } else {
+        None
+    };
+    let runtime = script_host
+        .as_ref()
+        .map_or(runtime, |host| host.runtime.clone());
     if !failure_sources.claim() {
         return Err(failure(
             "graph failure-source recorder is already assigned to a request",
@@ -111,6 +192,18 @@ pub(super) fn prepare(
                 "worker rejected captured Graph environment: {error}"
             ))
         })?;
+    let runtime = if is_script {
+        let path = environment
+            .entries()
+            .iter()
+            .find_map(|(name, value)| (name == "RUNMAT_PATH").then(|| value.clone()))
+            .unwrap_or_default();
+        runtime.with_search_path(std::sync::Arc::new(
+            runmat_runtime::builtins::common::path_state::SearchPath::new(path),
+        ))
+    } else {
+        runtime
+    };
     runtime
         .validate_invocation_console(
             request
@@ -145,6 +238,7 @@ pub(super) fn prepare(
             admitted,
             selected,
             runtime,
+            script_host,
         },
         contexts,
     ))
@@ -157,6 +251,7 @@ pub async fn execute_prepared_graph_request(
         admitted,
         selected,
         runtime,
+        script_host,
     } = prepared;
     let selected = std::rc::Rc::new(selected);
     let request = admitted.request();
@@ -182,6 +277,9 @@ pub async fn execute_prepared_graph_request(
         ValueLimits::default(),
     ) {
         Ok(values) => values,
+        Err(error) if script_host.is_some() => return graph_runtime_failure_response(
+            script::transfer_runtime_error(&selected_runtime, error), &selected_runtime, &selected,
+        ),
         Err(error) => return failure(format!("worker rejected graph input: {error}")),
     };
     let nested_selected = std::rc::Rc::clone(&selected);
@@ -211,6 +309,11 @@ pub async fn execute_prepared_graph_request(
         Err(error) => return graph_runtime_failure_response(error, &selected_runtime, &selected),
     };
     drop(active_runtime);
+    if let Some(host) = script_host {
+        return host
+            .execute(&admitted, &selected, &selected_runtime, values)
+            .await;
+    }
     let prepared_scope = match selected_runtime.prepare_poll_scope() {
         Ok(scope) => scope,
         Err(error) => return graph_runtime_failure_response(error, &selected_runtime, &selected),
@@ -229,10 +332,6 @@ pub async fn execute_prepared_graph_request(
         Ok(values) => values,
         Err(response) => return response,
     };
-    enum TransferFailure {
-        Codec(runmat_runtime::execution::value_codec::ValueCodecError),
-        Selection(String),
-    }
     let response = result.with_owned_sequence(|sequence| {
         let preliminary = &selected.issuer;
         let prepared = runmat_runtime::execution::value_codec::prepare_payload_graph(
@@ -246,26 +345,7 @@ pub async fn execute_prepared_graph_request(
             ),
         )
         .map_err(TransferFailure::Codec)?;
-        let mut node_units = std::collections::HashMap::new();
-        for (node, origin, authority) in prepared.bound_authorities() {
-            let selected_owner = selected
-                .owner_for_authority(*origin, authority)
-                .map_err(TransferFailure::Selection)?;
-            if node_units.insert(*node, selected_owner.unit).is_some() {
-                return Err(TransferFailure::Selection(
-                    "one result node repeats its selected authority".to_string(),
-                ));
-            }
-        }
-        let graph = prepared
-            .finish(
-                &selected.issuer,
-                &selected.source_map,
-                &selected.layouts,
-                &selected.proofs,
-                &node_units,
-            )
-            .map_err(TransferFailure::Codec)?;
+        let graph = finish_result_graph(prepared, &selected)?;
         Ok::<_, TransferFailure>(ProgramExecutionResponse::GraphSuccess { graph })
     });
     let response = match response {
@@ -295,6 +375,38 @@ pub async fn execute_prepared_graph_request(
         ));
     }
     response
+}
+
+enum TransferFailure {
+    Codec(runmat_runtime::execution::value_codec::ValueCodecError),
+    Selection(String),
+}
+
+fn finish_result_graph(
+    prepared: runmat_runtime::execution::value_codec::PreparedPayloadGraph<'_>,
+    selected: &SelectedWorkerGraph,
+) -> Result<runmat_execution::value::PayloadGraph, TransferFailure> {
+    let mut node_units = std::collections::HashMap::new();
+    for (node, origin, authority) in prepared.bound_authorities() {
+        let selected_owner = selected
+            .owner_for_authority(*origin, authority)
+            .map_err(TransferFailure::Selection)?;
+        if node_units.insert(*node, selected_owner.unit).is_some() {
+            return Err(TransferFailure::Selection(
+                "one result node repeats its selected authority".to_string(),
+            ));
+        }
+    }
+    let graph = prepared
+        .finish(
+            &selected.issuer,
+            &selected.source_map,
+            &selected.layouts,
+            &selected.proofs,
+            &node_units,
+        )
+        .map_err(TransferFailure::Codec)?;
+    Ok(graph)
 }
 
 #[cfg(test)]

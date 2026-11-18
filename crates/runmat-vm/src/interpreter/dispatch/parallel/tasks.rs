@@ -9,6 +9,7 @@ use runmat_value::Value;
 use super::{execution_error, pop};
 
 mod outputs;
+mod script;
 use outputs::{fetch_next_outputs, root_join_outputs, select_outputs, split_outputs};
 
 pub(super) fn schedule_feval(
@@ -249,11 +250,14 @@ pub(super) async fn submit_batch(
         target =
             runmat_runtime::parallel::cluster::job_target(&context.runtime, &values.remove(0))?;
     }
+    if values.len() == 1 || (values.len() >= 3 && batch_profile_text(&values[1])) {
+        return script::submit(stack, context, values, explicit_cluster, target).await;
+    }
     // Validate all inputs before admitting work. In particular a script name
     // cannot accidentally become a zero-argument function submission.
     if values.len() < 3 {
         return Err(crate::interpreter::errors::mex("RunMat:batch:UnsupportedSignature",
-            "batch supports batch([cluster,] function, N, {arguments}) and a Profile option without an explicit cluster; script and expression jobs require a captured workspace artifact"));
+            "batch supports batch([cluster,] function, N, {arguments}); selected Script services additionally admit batch([cluster,] script)"));
     }
     let profile = batch_profile_option(&values[3..], explicit_cluster)?;
     let profile = if profile.is_some() {
@@ -278,7 +282,7 @@ pub(super) async fn submit_batch(
     ) {
         return Err(crate::interpreter::errors::mex(
             "RunMat:batch:InvalidFunction",
-            "batch requires a function handle or scalar function name; script and expression forms are not implemented",
+            "batch function forms require a function handle or scalar function name",
         ));
     }
     let outputs = requested_outputs(values.remove(0))?;
@@ -356,7 +360,7 @@ fn batch_profile_option(
     if options.len() != 2 || !batch_option_name(&options[0], "Profile") {
         return Err(crate::interpreter::errors::mex(
             "RunMat:batch:UnsupportedSignature",
-            "batch function jobs currently accept only one Profile name-value option",
+            "batch jobs currently accept only one Profile name-value option",
         ));
     }
     if explicit_cluster {

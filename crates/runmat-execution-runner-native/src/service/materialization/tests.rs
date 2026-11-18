@@ -8,6 +8,7 @@ use runmat_value::Value;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Mutex;
+mod script_workspace;
 
 #[cfg(unix)]
 fn service_fixture() -> (tempfile::TempDir, super::NativeExecutionService) {
@@ -249,6 +250,7 @@ fn durable_replay_retains_one_cache_and_exposes_its_values_to_alias_inspection()
         Err(ExecutionServiceError::ForeignScope)
     ));
     assert_eq!(service.state.lock().unwrap().durable_jobs.len(), 1);
+    script_workspace::named_receipt_scope_cache_and_positional_refusal(&service);
 }
 
 #[test]

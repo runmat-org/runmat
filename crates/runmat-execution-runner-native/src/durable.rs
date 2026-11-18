@@ -35,6 +35,11 @@ enum Command {
         options: runmat_runtime::execution::DurableJobOptions,
         response: mpsc::Sender<Result<SubmittedJob, ExecutionServiceError>>,
     },
+    SubmitScript {
+        program: Box<runmat_execution_artifact::GraphExecutionRequest>,
+        options: runmat_runtime::execution::DurableJobOptions,
+        response: mpsc::Sender<Result<SubmittedJob, ExecutionServiceError>>,
+    },
     /// One non-blocking inspection. No bridge command waits for task lifetime,
     /// so a long-running job never stalls submissions or cancellation.
     Inspect {
@@ -101,10 +106,23 @@ impl DurableJobBridge {
         self.request(|response| Command::InspectState { handle, response })
     }
     pub(crate) fn start() -> Result<Self, ExecutionServiceError> {
+        Self::start_with_client(None)
+    }
+
+    pub(crate) fn start_selected(
+        client: LocalSupervisorClient,
+    ) -> Result<Self, ExecutionServiceError> {
+        client.check_script_profile().map_err(service_error)?;
+        Self::start_with_client(Some(client))
+    }
+
+    fn start_with_client(
+        client: Option<LocalSupervisorClient>,
+    ) -> Result<Self, ExecutionServiceError> {
         let (commands, receiver) = mpsc::channel();
         thread::Builder::new()
             .name("runmat-durable-job-client".into())
-            .spawn(move || bridge_main(receiver))
+            .spawn(move || bridge_main(receiver, client))
             .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
         Ok(Self { commands })
     }
@@ -127,6 +145,18 @@ impl DurableJobBridge {
         options: runmat_runtime::execution::DurableJobOptions,
     ) -> Result<SubmittedJob, ExecutionServiceError> {
         self.request(|response| Command::SubmitGraph {
+            program: Box::new(program),
+            options,
+            response,
+        })
+    }
+
+    pub(crate) fn submit_script_graph(
+        &self,
+        program: runmat_execution_artifact::GraphExecutionRequest,
+        options: runmat_runtime::execution::DurableJobOptions,
+    ) -> Result<SubmittedJob, ExecutionServiceError> {
+        self.request(|response| Command::SubmitScript {
             program: Box::new(program),
             options,
             response,
@@ -245,7 +275,7 @@ impl DurableJobBridge {
     }
 }
 
-fn bridge_main(commands: mpsc::Receiver<Command>) {
+fn bridge_main(commands: mpsc::Receiver<Command>, selected: Option<LocalSupervisorClient>) {
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -258,7 +288,10 @@ fn bridge_main(commands: mpsc::Receiver<Command>) {
             );
         }
     };
-    let client = match LocalSupervisorClient::for_current_executable() {
+    let client = match selected
+        .map(Ok)
+        .unwrap_or_else(LocalSupervisorClient::for_current_executable)
+    {
         Ok(client) => client,
         Err(error) => {
             drop(runtime);
@@ -311,7 +344,22 @@ fn bridge_main(commands: mpsc::Receiver<Command>) {
                 response,
             } => {
                 let result = runtime
-                    .block_on(submit_original_graph(&client, *program, options))
+                    .block_on(submit_original_graph(&client, *program, options, false))
+                    .map(|(record, disposition)| SubmittedJob {
+                        handle: record.handle,
+                        retain_until_unix_millis: record.retain_until_unix_millis,
+                        disposition,
+                    })
+                    .map_err(service_error);
+                let _ = response.send(result);
+            }
+            Command::SubmitScript {
+                program,
+                options,
+                response,
+            } => {
+                let result = runtime
+                    .block_on(submit_original_graph(&client, *program, options, true))
                     .map(|(record, disposition)| SubmittedJob {
                         handle: record.handle,
                         retain_until_unix_millis: record.retain_until_unix_millis,
@@ -479,8 +527,19 @@ async fn submit_original_graph(
     client: &LocalSupervisorClient,
     program: runmat_execution_artifact::GraphExecutionRequest,
     options: runmat_runtime::execution::DurableJobOptions,
+    script: bool,
 ) -> crate::NativeExecutionResult<(crate::supervisor::LocalJobRecord, JobSubmissionDisposition)> {
     use runmat_execution::task::{Callable, RetryPolicy, TaskRequest};
+    let script_target = if script {
+        client.check_script_profile()?;
+        Some(
+            program
+                .validate_v15_script_target()
+                .map_err(|error| crate::NativeExecutionError::Protocol(error.to_string()))?,
+        )
+    } else {
+        None
+    };
     let context = client
         .execution_context(options.idempotency_key.as_deref())
         .await?;
@@ -489,9 +548,12 @@ async fn submit_original_graph(
             runmat_execution::security::ExecutionTrustTier::CustomerTrusted,
         ]))
         .map_err(|error| crate::NativeExecutionError::Protocol(error.to_string()))?;
-    let callable = program
-        .scheduler_callable()
-        .map_err(|error| crate::NativeExecutionError::Protocol(error.to_string()))?;
+    let callable = match script_target {
+        Some(target) => target.scheduler_label(),
+        None => program
+            .scheduler_callable()
+            .map_err(|error| crate::NativeExecutionError::Protocol(error.to_string()))?,
+    };
     let invocation = program.invocation_controls.clone().unwrap_or_default();
     // The high-level caller supplies capacity and additional worker constraints.
     // Derive decoder requirements from the materialized program before the
@@ -528,14 +590,17 @@ async fn submit_original_graph(
         dependencies: Default::default(),
         priority: 0,
     };
-    client
-        .submit_graph(GraphBatchSubmission {
-            request: program,
-            task: Some(task),
-            idempotency_key: options.idempotency_key,
-            retention_millis: options.retention_millis,
-        })
-        .await
+    let submission = GraphBatchSubmission {
+        request: program,
+        task: Some(task),
+        idempotency_key: options.idempotency_key,
+        retention_millis: options.retention_millis,
+    };
+    if script {
+        client.submit_selected_script_graph(submission).await
+    } else {
+        client.submit_graph(submission).await
+    }
 }
 
 async fn submit_original(

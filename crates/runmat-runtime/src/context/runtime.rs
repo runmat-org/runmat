@@ -2033,6 +2033,26 @@ impl RuntimeContext {
         &self,
         services: RuntimeServicePorts,
     ) -> Result<Self, crate::RuntimeError> {
+        self.fork_worker_state(services, true)
+    }
+
+    /// Internal selected worker host prerequisite. The caller installs a new
+    /// canonical Base and lifecycle before executing its admitted Script.
+    /// Mutable caller state is not inherited; compute restrictions are.
+    pub fn fork_selected_script_worker(&self) -> Result<Self, crate::RuntimeError> {
+        super::host_allocation::require_unbounded_workspace(
+            Some(self),
+            "batch",
+            "isolated script worker state requires admitted control storage",
+        )?;
+        self.fork_worker_state(self.services.clone().for_isolated_script_worker(), false)
+    }
+
+    fn fork_worker_state(
+        &self,
+        services: RuntimeServicePorts,
+        inherit_language_state: bool,
+    ) -> Result<Self, crate::RuntimeError> {
         // A prepared session-global commit relies on its root remaining
         // unique. Refuse a fork before it clones that root; the reservation
         // is released by its transaction token on commit or cancellation.
@@ -2045,55 +2065,85 @@ impl RuntimeContext {
             .without_base_workspace()
             .without_graphics_presentation()
             .without_callable_artifacts();
-        let mut child = Self::with_cancellation(self.execution.clone(), self.cancellation())
-            .with_service_ports(services);
-        child.program_revision = self.program_revision.clone();
-        child.acceleration_policy = self.acceleration_policy;
-        let child = if let Some(search_path) = &self.search_path {
-            child.with_search_path(Arc::clone(search_path))
+        let mut child = if inherit_language_state {
+            Self::with_cancellation(self.execution.clone(), self.cancellation())
+                .with_service_ports(services)
         } else {
-            child
+            Self::with_environment_and_services(
+                self.execution.clone(),
+                self.cancellation(),
+                super::environment::EnvironmentState::from_snapshot(Vec::new()).map_err(
+                    |error| {
+                        crate::build_runtime_error(error.to_string())
+                            .with_source(error)
+                            .build()
+                    },
+                )?,
+                services,
+            )
         };
-        child
-            .display_format_owner()
-            .set(self.display_format_owner().get());
-        *child.state.source.borrow_mut() = self.state.source.borrow().fork_snapshot();
-        let mut child = child;
-        child.command_profiling = self.command_profiling.clone();
-        child.invocation_arity = self.invocation_arity;
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            child.mex_callback_ancestry = self.mex_callback_ancestry;
-            child.python_reentry = self.python_reentry.clone();
-            child.java_reentry = self.java_reentry.clone();
-        }
-        if let Some(sources) = &self.program_sources {
-            child.program_sources = Some(Rc::new(sources.fork_snapshot()));
-        }
-        if let Some(current) = &self.source_current {
-            child.source_current = Some(super::poll_projection::PollProjection::legacy(
-                crate::source_context::SourceCurrentProjection::new(current.borrow().snapshot()),
+        child.acceleration_policy = self.acceleration_policy;
+        if !inherit_language_state {
+            // Selected units may later install their own exact native route.
+            // A fresh worker never reopens the host's Session name fallback.
+            child.native_resolution_scope =
+                crate::user_functions::NativeResolutionScope::SelectedClosed;
+            child.search_path = Some(Arc::new(
+                crate::builtins::common::path_state::SearchPath::new(String::new()),
             ));
+            child.dense_evd_thread_limit = self.dense_evd_thread_limit;
+            child
+                .state
+                .computational_threads
+                .set(self.state.computational_threads.get());
         }
-        if let Some(view) = &self.source_catalog_view {
-            child.source_catalog_view = Some(super::poll_projection::PollProjection::legacy(
-                view.borrow()
-                    .fork_with_inherited_sources(&child.state.source.borrow()),
-            ));
+        if inherit_language_state {
+            child.program_revision = self.program_revision.clone();
+            if let Some(search_path) = &self.search_path {
+                child = child.with_search_path(Arc::clone(search_path));
+            }
+            child
+                .display_format_owner()
+                .set(self.display_format_owner().get());
+            *child.state.source.borrow_mut() = self.state.source.borrow().fork_snapshot();
+            child.command_profiling = self.command_profiling.clone();
+            child.invocation_arity = self.invocation_arity;
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                child.mex_callback_ancestry = self.mex_callback_ancestry;
+                child.python_reentry = self.python_reentry.clone();
+                child.java_reentry = self.java_reentry.clone();
+            }
+            if let Some(sources) = &self.program_sources {
+                child.program_sources = Some(Rc::new(sources.fork_snapshot()));
+            }
+            if let Some(current) = &self.source_current {
+                child.source_current = Some(super::poll_projection::PollProjection::legacy(
+                    crate::source_context::SourceCurrentProjection::new(
+                        current.borrow().snapshot(),
+                    ),
+                ));
+            }
+            if let Some(view) = &self.source_catalog_view {
+                child.source_catalog_view = Some(super::poll_projection::PollProjection::legacy(
+                    view.borrow()
+                        .fork_with_inherited_sources(&child.state.source.borrow()),
+                ));
+            }
+            *child.state.call.borrow_mut() = self.state.call.borrow().clone();
+            child.call_projection = super::poll_projection::PollProjection::legacy(
+                self.selected_call_projection().borrow().snapshot(),
+            );
+            child.console_capture_projection = super::poll_projection::PollProjection::legacy(
+                self.selected_console_capture_projection()
+                    .borrow()
+                    .snapshot(),
+            );
+            *child.state.classes.borrow_mut() = self.state.classes.borrow().clone();
+            self.state.session_global_mutation.ensure_idle()?;
+            *child.state.session_variables.borrow_mut() =
+                self.state.session_variables.borrow().fork_snapshot();
         }
-        *child.state.call.borrow_mut() = self.state.call.borrow().clone();
-        child.call_projection = super::poll_projection::PollProjection::legacy(
-            self.selected_call_projection().borrow().snapshot(),
-        );
-        child.console_capture_projection = super::poll_projection::PollProjection::legacy(
-            self.selected_console_capture_projection()
-                .borrow()
-                .snapshot(),
-        );
-        *child.state.classes.borrow_mut() = self.state.classes.borrow().clone();
-        self.state.session_global_mutation.ensure_idle()?;
-        *child.state.session_variables.borrow_mut() =
-            self.state.session_variables.borrow().fork_snapshot();
         child
             .state
             .runmat_extensions_enabled

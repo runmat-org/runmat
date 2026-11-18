@@ -92,20 +92,223 @@ form accepts one Profile option without an explicit cluster. Other options,
 duplicate Profile arguments and combining Profile with an explicit cluster
 are refused before submission. Omitting Profile preserves existing selection.
 
-Script and expression jobs remain pending. Their workspace snapshots and named
-workspace results require a typed portable artifact; a reopened worker cannot
-use the original caller's live frame. Current callable graphs do not encode
-that contract.
+Selected file Script jobs use the explicit native host described below.
+Expression jobs remain pending. A reopened worker receives frozen inputs and
+an independent workspace; it cannot use the original caller's live frame.
 
 The Graph V15 protocol prerequisite assigns separate named-workspace input and
 result roles to an admitted primary Script product. It reuses the existing
 value graph and does not transfer caller mutation authority. This protocol is
-not an advertised execution capability: current producers, schedulers and
-worker dispatch refuse script-workspace execution until the actual capture,
-language-name admission, independent worker workspace and result-consumption
-owners are connected. V10–V14 callable and region contracts keep their existing
-wire meanings. Protocol names are lossless bounded text; the worker must apply
-the pinned source language's identifier and keyword rules before binding them.
+not an advertised default execution capability: ordinary producers and
+default worker dispatch refuse script-workspace execution. The opt-in host
+boundary below is separate from public batch admission. V10–V14 callable and
+region contracts keep their existing
+wire meanings. Core has a data-only selected-file freeze prerequisite: the
+shared `run` chooser issues the original immutable file text, content digest
+and session source lease. Core compiles that text and snapshots a retained
+named read view without publishing caller definitions or installing a foreign
+host. This synchronous callback requires unbounded control storage and creates
+no callable result receipt or submit-ready job. Protocol names are lossless
+bounded text; the worker independently applies the pinned source language's
+identifier and keyword rules before binding them.
+
+The selected script capture has a separate named-result receipt. It checks the
+original caller before decoding, validates field names with the selected
+language's lexer/parser and identifier limits, and refuses positional output
+fetch. Decoded named fields retain their existing rooted Struct owner and can
+feed the normal whole-workspace completion transaction only with a separately
+issued current target. The named decoder does not expose a language `load`
+operation. Existing callable worker entrypoints refuse V15 without the
+explicit selected-host admission below.
+
+An opt-in VM preparation boundary accepts a nonserialized selected-host Script
+admission, fenced to the original host Runtime and exact primary bytes. The
+default entrypoints still refuse Script roots. The opt-in path creates a fresh
+worker Runtime, Base projection and lifecycle scope. Inputs come from the
+immutable graph; the interpreter publishes its actual staged effects through
+the existing terminal owner, and the worker snapshots and validates one named
+V15 result before draining and closing its workspace. Native child scopes use
+the selected host's existing task driver with a distinct task owner.
+
+Worker forks retain cancellation, numerical restrictions and compute/resource
+owners. They do not inherit caller globals, classes, source/program services,
+preferences, presenters, network handles or mutable working-directory owners.
+Explicit selected local permissions retain their original verified issuers and
+provider; the worker owns a separate directory snapshot. Missing selected local
+permission refuses ambient filesystem/environment fallback. Selected-foreign
+Script lifecycles remain unsupported at this boundary. A selected host can
+explicitly attach its existing `PortableConsoleHost` to Script admission. The
+subgrant checks original Runtime/program, captured limits, live retention and
+owner identity. The worker uses that same capture and sink; the host still
+seals it once after execution and cleanup. Generic caller presenters are never
+inherited. Assigned Script requests additionally require the existing durable
+attempt owner's grant and verified private staged launch. Wire job IDs and
+placement fields alone do not issue that authority. Public submission,
+ordinary scheduler selection and default worker capability advertising remain
+closed. The explicitly selected path requires matching native qualification.
+
+Archive admission can issue a `ValidatedV15ScriptTarget` for host-local
+validation. Its opaque `GraphTarget` label hashes the exact primary unit and
+artifact under a Script-role domain. It selects no semantic function or
+ordinal. Existing callable labels, serialization and identity domains remain
+unchanged; the full request digest still binds named inputs, controls and
+result role. This helper does not enable public scheduler selection or direct
+program execution.
+
+The local supervisor has a private selected-host Script admission path. It
+requires an original scheduler task and an actual `NativeExecutionConfig`
+with both V15 Script and process-isolation capabilities. It reuses Graph
+preparation, the existing durable request envelope, content identity and
+scheduler admission. Ordinary Graph ingress refuses Script roots, including
+the historical task-free route, which could persist a Script but could not
+execute it. Stored Script validation checks the complete V15 product and exact
+original task; it does not issue execution authority. A nonserialized grant
+borrows the physical attempt lease and checks the persisted full batch digest,
+immutable assignment, exact selected configuration and pending revocation.
+Staging checks this seal again before adding the lease-owned job ID and hashing
+the complete Graph projection. The child verifies the existing private launch's
+stored digest, length, assignment and resource linkage, then binds a local
+receipt to the complete assigned Graph. The batch digest and staged Graph digest
+cover different envelopes; the private parent launch transfers authority between
+them. The child does not infer host support from arbitrary resource data.
+It passes the verified receipt and original console host into the opt-in VM
+preparation and existing workspace/cleanup owners. No ordinary client command or
+default capability advertisement enables this path. Selected producer and
+result-consumer paths below use this owner; native process-launch qualification
+remains required on the combined source.
+
+The caller-side durable receipt has a separate private Script result role and
+rooted named cache. Its poll reuses the existing output cursor and adopted
+terminal response. Every read checks the original issuing context, including
+cache hits; positional fetch refuses this role without changing either cache.
+Caller-local decode refusal leaves the durable result available for retry.
+Named data carries no caller-frame mutation authority: a later load must supply
+its own current completion target. Retention and alias inspection use the
+existing durable receipt owner. The local bridge still refuses finite transport
+storage and cancellation before exchange. The invocation's existing selected
+admission port can request a real Core freeze from an issued file witness and
+retained caller read view. Hosts without that callback refuse it. The returned
+opaque capture pairs the immutable snapshot with its original named receipt;
+only the issuing Runtime can release that pair. The consuming `materialize`
+method reuses Graph's canonical builder with zero positional outputs. Environment
+and console controls are frozen through the existing invocation projections
+after the Core issuer check; later caller changes cannot rewrite them. V15 stays
+selected when controls require V14. The selected host attaches its project-only
+policy through the existing digest-bound policy owner before assignment.
+Materialization supplies no worker or submission permission and adds no
+serializer.
+
+A host-only native constructor can select an exact frozen supervisor profile
+that grants both Script V15 and process isolation. Its bridge reuses that client
+for submission, output, cancellation and results. Default and ambient clients do
+not opt in; generic Graph submission still refuses Script even on a selected
+client. The existing private IPC checks the profile identity, token and local
+peer before the server's config-issued admission dispatches Script through the
+existing durable owner. The incoming role selects a handler and grants no
+permission. The server authorizes the opted-in profile, not an in-memory client
+marker or a serialized claim of Core source authority.
+
+The private caller entry consumes the opaque producer, applies an explicitly
+supplied project-only policy when present, and keeps the original result receipt
+on the caller thread. Once a job is accepted, that receipt remains retained even
+if the caller fence or cancellation changes before the reply is consumed.
+Idempotency cannot substitute a fresh selected issuance. Ordinary batch admission
+and default advertisements remain closed. The native profile fixture exercises
+real private IPC duplicate acceptance without launching another worker; the
+named-cache fixture uses a synthetic receipt.
+
+Native embedders can explicitly construct `SelectedNativeScriptController`
+with their `RunMatSession`, an opted-in `LocalSupervisorConfig`, and the selected
+project's frozen policy when applicable. Its `submit` method uses Core's existing
+file chooser, original file provenance, current function generation and retained
+base-workspace read view. Its `load` method waits through the existing job output
+cursor and applies the original named receipt to a fresh caller completion
+target. The next compilation reconciles binding metadata from that canonical
+workspace. Replacing the session's execution service revokes controller access.
+The controller adds no worker launcher, future lifecycle or transport.
+
+The controller now submits through a default-refusing Runtime service boundary.
+It transfers a consuming `SelectedScriptSubmission`, implemented by the existing
+VM opaque capture. The selected native service chooses its real target and
+materializes the paired request and original receipt together. It rechecks the
+issuer, V15 Script role, zero positional output contract and selected project
+policy before durable admission. The frozen project policy belongs to that
+explicitly selected service. Ordinary services do not acquire Script support
+from a serialized role or caller-provided graph. Named polling uses the same
+service and original durable receipt.
+
+The existing `supervisor_process_conformance` fixture now includes a fresh Core
+file capture, selected authenticated submission, an actual stdio worker process,
+durable terminal adoption and original-caller load. It checks snapshot inputs
+after caller and source changes, new names in subsequent statements, positional
+fetch refusal and foreign-caller refusal. These source assertions require native
+process qualification; the earlier in-process and synthetic fixtures alone do
+not prove this route.
+
+Normal CLI and GUI sessions still install the unselected native service. The
+explicit controller's service also admits `batch(script)` and
+`batch(localCluster,script)` from a publishing caller, with a local/Processes
+`Profile` option when no cluster argument is supplied. Core uses the same
+selected-file freeze helper for host and language calls. Its source service
+retains the actual caller's generation and epoch before source selection and
+checks both afterward. The original workspace service must remain active and
+effect-authorized across that await.
+
+Publishing VM frames return a retained read-only view through their exact
+delegate, after their existing context, lifecycle and detach checks. The view
+does not retain a lower Base mutation issuer. Isolated frames return no view;
+the implementation never substitutes the session Base for their locals.
+Script inputs omit top-level typed Job and Task variables, as the pinned
+[`batch` reference](https://www.mathworks.com/help/releases/R2026a/parallel-computing/batch.html)
+requires. Nested handles and unrelated unsupported values retain their normal
+serialization errors. The general named codec and worker-result codec do not
+apply this input-only exclusion.
+
+The ordinary `load` owner dispatches Job arguments to the issuing service and
+keeps its filename path unchanged. An unfinished job raises
+`RunMat:load:JobNotFinished`; failed jobs preserve their original error.
+`S = load(job)` returns the rooted named Struct without caller writes.
+`load(job)` merges through the current caller's guarded whole-workspace
+completion port. Exact names in `load(job,'name1','name2',...)` restrict either
+form to those fields. Missing names reject before any caller write, and repeated
+names select one field. Statement selection borrows the original rooted values
+through one completion transaction; it does not create a second value store.
+Terminal console draining uses the existing output waiter;
+the operation does not wait for an unfinished job. The native process fixture
+includes these language calls and a subsequent job that observes prior Job
+variables were excluded, plus failed-job load without partial publication.
+These assertions still require native qualification.
+
+The full MATLAB forms remain incomplete. Default isolated caller capture and
+isolated caller completion,
+expressions, job wildcard/regular-expression selection, other batch
+options, saved profiles, global and task-hook compatibility, attachment staging
+and remote Script execution remain pending. Default worker V15 advertisement
+is unchanged. The host controller's separate explicit wait-and-load method
+does not replace the terminal-only language `load` contract.
+
+The selected service accepts `batch(script,'Workspace',S)` with a scalar struct.
+Its fields replace the default client inputs; they are not merged with caller
+variables. A single local `Profile` option can accompany it in either order.
+Repeated options remain explicitly unsupported. The original argument is rooted
+and its container, activation, binding and data-leaf snapshot completes before
+the file chooser awaits. Immutable exception metadata alone retains its existing
+deferred encoding against final selected source ordinals. The prepared owner
+supplies both graph fields and dense compiler input
+names from one canonical projection. Top-level Job/Task exclusion applies to the
+supplied fields too. No temporary Base or copied Value map is created.
+
+An isolated function can submit explicit inputs only under its actual live
+dispatch workspace service, current selected source generation/epoch and an
+already admitted host. This path never requests a caller read view or falls back
+to Base. A missing, retired or mismatched authority refuses before submission.
+Without an explicit Workspace, isolated caller capture remains unsupported.
+Script capture honors the selected Runtime's dynamic-source execution flag,
+using the same check and disabled-policy reason as `run`. It checks before
+capturing values or choosing source, then again after source selection awaits.
+The process fixture includes override, exclusion of unrelated nonportable caller
+values, mutation after submission and an admitted function caller; these source
+assertions require native qualification.
 
 `parfeval` schedules one function invocation and returns a future:
 

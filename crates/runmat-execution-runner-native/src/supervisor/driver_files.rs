@@ -129,7 +129,7 @@ pub(super) fn load_driver_invocation(
         }
         PersistedWorkload::Graph { mut submission } => {
             submission.idempotency_key = None;
-            submission.validate()?;
+            submission.validate_retained()?;
             if super::store::bind_organization(
                 submission.request_digest()?,
                 request.local_fea_organization,

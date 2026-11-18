@@ -146,6 +146,22 @@ fn current_dynamic_eval_options() -> DynamicEvalOptions {
     DYNAMIC_EVAL_OPTIONS.with(|slot| *slot.borrow())
 }
 
+/// The selected invocation owns dynamic source execution. File-based Script
+/// capture shares run/eval's host restriction; compilation alone is no grant.
+pub fn check_dynamic_workspace_source_policy(
+    runtime: &runmat_runtime::context::RuntimeContext,
+    builtin: &str,
+) -> Result<(), RuntimeError> {
+    if !runtime.dynamic_eval_enabled() {
+        return Err(runmat_runtime::build_runtime_error(format!(
+            "{builtin}: dynamic eval is disabled by host execution policy"
+        ))
+        .with_identifier(format!("{}:DynamicEvalDisabled", runtime.error_namespace()))
+        .build());
+    }
+    Ok(())
+}
+
 impl VmIntrinsicBuiltin {
     fn classify(name: &str) -> Option<Self> {
         match name {
@@ -430,16 +446,12 @@ async fn execute_dynamic_workspace_builtin(
             if requested_outputs > 0 {
                 return Err(runmat_runtime::builtins::io::repl_fs::run::too_many_outputs_error());
             }
-            let source =
-                runmat_runtime::builtins::io::repl_fs::run::resolve_run_source(&args[0]).await?;
-            let source_lease = runmat_runtime::source_context::lease_source_context_in_context(
-                runtime,
-                source.display_name.as_str(),
-                Some(std::sync::Arc::from(source.path.to_string_lossy().as_ref())),
-                source.text.as_str(),
-            )
-            .map_err(runmat_runtime::source_context::NestedSourceIdentityError::Exhausted)
-            .map_err(dynamic_source_identity_error)?;
+            let selected =
+                runmat_runtime::builtins::io::repl_fs::run::resolve_selected_run_source_in_context(
+                    runtime, &args[0],
+                )
+                .await?;
+            let (source, source_lease) = selected.into_parts();
             eval_workspace_source(
                 WorkspaceEvalRequest {
                     builtin: builtin.name(),
@@ -1133,13 +1145,7 @@ async fn eval_workspace_source(
         terminal_output,
         empty_value_when_no_result,
     } = request;
-    let options = current_dynamic_eval_options();
-    if !options.dynamic_eval_enabled {
-        return Err(mex(
-            "DynamicEvalDisabled",
-            &format!("{builtin}: dynamic eval is disabled by host execution policy"),
-        ));
-    }
+    check_dynamic_workspace_source_policy(&runtime, builtin)?;
     // An explicit base selector in a detached source-evaluation frame must
     // not alias that frame. Its typed admission selects the session owner;
     // ordinary VM frames retain their installed base-frame authority.

@@ -54,6 +54,11 @@ struct DynamicSelectedPublication {
     _selected_sources: Vec<runmat_value::BoundFunctionBinding>,
 }
 
+enum ScriptWorkspaceData<'a> {
+    Caller(&'a runmat_runtime::workspace::CapturedWorkspaceReadView),
+    Prepared(runmat_runtime::execution::value_codec::PreparedBatchScriptWorkspace<'a>),
+}
+
 impl DynamicEvalPublication for DynamicSelectedPublication {}
 
 impl CoreDynamicEvalAdmission {
@@ -83,6 +88,22 @@ fn invalid_attachment(error: SelectedExecutableAttachmentError) -> RuntimeError 
         .with_identifier("RunMat:DynamicEval:SelectedProduct")
         .with_source(error)
         .build()
+}
+
+pub(super) fn script_snapshot_error(
+    runtime: &RuntimeContext,
+    error: runmat_runtime::execution::value_codec::ValueCodecError,
+) -> RuntimeError {
+    match error {
+        runmat_runtime::execution::value_codec::ValueCodecError::Allocation { source, .. } => {
+            runmat_runtime::execution::ExecutionServiceError::HostAllocation(source)
+                .into_runtime_error_in_context(Some(runtime))
+        }
+        error => build_runtime_error(error.to_string())
+            .with_identifier("RunMat:DynamicEval:SelectedProduct")
+            .with_source(error)
+            .build(),
+    }
 }
 
 /// Immutable selected code/source preparation. This owns no caller generation
@@ -168,6 +189,138 @@ impl PreparedDynamicProduct {
 }
 
 impl CoreDynamicEvalAdmission {
+    /// Freeze an already-selected run file and retained caller read view.
+    /// This synchronous callback neither publishes definitions nor installs a
+    /// foreign host. Only the selected file's original lease supplies source
+    /// provenance; the worker never reopens a caller file or workspace.
+    pub(super) fn freeze_selected_script(
+        &self,
+        runtime: &RuntimeContext,
+        selected: &runmat_runtime::builtins::io::repl_fs::run::SelectedRunScriptSource,
+        expected_revision: &runmat_execution::Digest,
+        view: &runmat_runtime::workspace::CapturedWorkspaceReadView,
+        inherited: &FunctionRegistry,
+        limits: runmat_execution::value::ValueLimits,
+    ) -> Result<super::selected_graph::FrozenScriptWorkspace, RuntimeError> {
+        self.freeze_script_inputs(
+            runtime,
+            selected,
+            expected_revision,
+            ScriptWorkspaceData::Caller(view),
+            inherited,
+            limits,
+        )
+    }
+
+    fn freeze_script_inputs(
+        &self,
+        runtime: &RuntimeContext,
+        selected: &runmat_runtime::builtins::io::repl_fs::run::SelectedRunScriptSource,
+        expected_revision: &runmat_execution::Digest,
+        inputs: ScriptWorkspaceData<'_>,
+        inherited: &FunctionRegistry,
+        limits: runmat_execution::value::ValueLimits,
+    ) -> Result<super::selected_graph::FrozenScriptWorkspace, RuntimeError> {
+        runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "batch",
+            "selected script compilation and graph capture require admitted control storage",
+        )?;
+        // Compiler/source selection observes the original invocation's options
+        // and ports for this synchronous callback, then restores its caller.
+        let _scope = runtime.enter();
+        let evaluator = self
+            .evaluator
+            .upgrade()
+            .ok_or_else(|| invalid("dynamic source session has ended"))?;
+        evaluator.ensure_runtime_owner(runtime)?;
+        let source = selected.source();
+        let lease = selected.lease();
+        let issued = lease.source_info();
+        if selected.revision() != expected_revision
+            || runmat_execution::Digest::sha256(source.text.as_bytes()) != *expected_revision
+            || lease.source_ref().resolve_in(runtime) != Some(lease.source_id())
+            || issued.text.as_ref() != source.text
+            || issued.fullpath_name.as_deref() != Some(source.path.to_string_lossy().as_ref())
+        {
+            return Err(invalid(
+                "selected script revision or original file provenance differs",
+            ));
+        }
+        let issuer =
+            runmat_runtime::execution::value_codec::GraphSourceIssuer::capture_session(runtime);
+        let inputs = match inputs {
+            ScriptWorkspaceData::Caller(view) => {
+                runmat_runtime::execution::value_codec::prepare_batch_script_inputs(
+                    view, runtime, &issuer, limits,
+                )
+                .map_err(|error| script_snapshot_error(runtime, error))?
+            }
+            ScriptWorkspaceData::Prepared(prepared) => prepared,
+        };
+        inputs
+            .check_issuing_context(runtime)
+            .map_err(|error| script_snapshot_error(runtime, error))?;
+        let generation = evaluator.current_generation();
+        let bindings = inputs
+            .binding_names()
+            .map(|(name, slot)| (name.to_owned(), slot))
+            .collect();
+        let (prepared_graph, roots) = inputs
+            .into_parts(runtime)
+            .map_err(|error| script_snapshot_error(runtime, error))?;
+        let product = runmat_vm::compile_dynamic_workspace_eval_product(
+            "run",
+            &source.text,
+            &bindings,
+            inherited,
+            Some(lease.source_ref()),
+            0,
+        )?
+        .ok_or_else(|| invalid("selected script has no compiled product"))?;
+        let prepared =
+            self.prepare_product(runtime, lease, &source.text, None, product, inherited)?;
+        let admitted = runmat_vm::admit_executable_unit(&prepared.canonical_v3)
+            .map_err(|error| invalid(error.to_string()))?;
+        if admitted.envelope().manifest.identity.entrypoint_kind
+            != runmat_execution::ExecutableEntrypointKind::Script
+        {
+            return Err(invalid("selected file is not a Script product"));
+        }
+        let frozen = super::SelectedGraphSnapshot::freeze_prepared_named_workspace(
+            Rc::clone(&prepared.primary),
+            &evaluator,
+            prepared_graph,
+            roots,
+            limits,
+        )
+        .map_err(|error| script_snapshot_error(runtime, error))?;
+        runmat_vm::validate_script_workspace_names(
+            runtime,
+            frozen.graph(),
+            admitted
+                .envelope()
+                .manifest
+                .identity
+                .program
+                .environment()
+                .compatibility_mode,
+            limits,
+        )?;
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "batch",
+            "selected script compilation and graph capture require admitted control storage",
+        )?;
+        if !Rc::ptr_eq(&generation, &evaluator.current_generation()) {
+            return Err(invalid(
+                "script freeze changed its original caller generation",
+            ));
+        }
+        Ok(frozen)
+    }
+
     fn prepare_product(
         &self,
         runtime: &RuntimeContext,
@@ -508,6 +661,47 @@ impl CoreDynamicEvalAdmission {
 }
 
 impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
+    fn freeze_prepared_script_workspace(
+        &self,
+        runtime: &RuntimeContext,
+        selected: &runmat_runtime::builtins::io::repl_fs::run::SelectedRunScriptSource,
+        expected_revision: &runmat_execution::Digest,
+        inputs: runmat_runtime::execution::value_codec::PreparedBatchScriptWorkspace<'_>,
+        inherited: &FunctionRegistry,
+        limits: runmat_execution::value::ValueLimits,
+    ) -> Result<runmat_runtime::execution::DeferredGraphCapture, RuntimeError> {
+        self.freeze_script_inputs(
+            runtime,
+            selected,
+            expected_revision,
+            ScriptWorkspaceData::Prepared(inputs),
+            inherited,
+            limits,
+        )?
+        .into_graph_capture(runtime)
+        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))
+    }
+    fn freeze_selected_script_workspace(
+        &self,
+        runtime: &RuntimeContext,
+        selected: &runmat_runtime::builtins::io::repl_fs::run::SelectedRunScriptSource,
+        expected_revision: &runmat_execution::Digest,
+        view: &runmat_runtime::workspace::CapturedWorkspaceReadView,
+        inherited: &FunctionRegistry,
+        limits: runmat_execution::value::ValueLimits,
+    ) -> Result<runmat_runtime::execution::DeferredGraphCapture, RuntimeError> {
+        self.freeze_selected_script(
+            runtime,
+            selected,
+            expected_revision,
+            view,
+            inherited,
+            limits,
+        )?
+        .into_graph_capture(runtime)
+        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))
+    }
+
     fn selected_semantic_source_binding(
         &self,
         runtime: &RuntimeContext,

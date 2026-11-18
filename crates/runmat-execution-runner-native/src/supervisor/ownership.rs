@@ -7,6 +7,9 @@ use runmat_filesystem::ExclusiveFileLock;
 use super::filesystem::io_error;
 use crate::{NativeExecutionError, NativeExecutionResult};
 
+mod script;
+pub(crate) use script::DurableScriptWorkerGrant;
+
 /// Construction requires the original persisted assignment and its kernel lock.
 /// This guard is neither cloneable nor serializable. Hold it through publication
 /// of the original terminal report; PID metadata is only a display hint.

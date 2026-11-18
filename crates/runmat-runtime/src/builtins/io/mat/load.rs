@@ -26,6 +26,7 @@ use runmat_builtins::{
 };
 
 mod admission;
+mod job;
 use crate::context::host_effect::{HostEffectReceipt, MatDecodeOutput};
 #[runtime_builtin(
     name = "load",
@@ -49,6 +50,9 @@ async fn load_builtin(
             &LOAD_ERROR_OUTPUT_COUNT,
             "load supports at most one output argument",
         ));
+    }
+    if matches!(args.first(), Some(Value::Job(_))) {
+        return job::load(runtime.as_ref(), args.view(), requested_outputs).await;
     }
     let mut workspace_target = if requested_outputs == Some(0) {
         Some(LoadWorkspaceTarget::capture(runtime.as_ref())?)

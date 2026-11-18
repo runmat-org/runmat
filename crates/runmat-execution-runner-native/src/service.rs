@@ -128,6 +128,8 @@ pub struct NativeExecutionService {
     scope_id: ExecutionScopeId,
     driver: Arc<LocalDriver>,
     durable: DurableJobBridge,
+    selected_script_jobs: bool,
+    selected_script_project: Option<runmat_config::runtime::ClusterRuntimePolicy>,
     local_job_resources: runmat_execution::resource::ResourceRequest,
     remote_jobs: Option<crate::remote_jobs::RemoteJobs>,
     state: Mutex<State>,
@@ -151,7 +153,26 @@ impl NativeExecutionService {
         drop(retired);
     }
 
-    pub fn new(mut config: NativeExecutionConfig) -> NativeExecutionResult<Self> {
+    pub fn new(config: NativeExecutionConfig) -> NativeExecutionResult<Self> {
+        Self::new_with_job_client(config, None)
+    }
+
+    pub(crate) fn new_with_selected_script_profile(
+        config: NativeExecutionConfig,
+        profile: crate::supervisor::LocalSupervisorConfig,
+        project: Option<runmat_config::runtime::ClusterRuntimePolicy>,
+    ) -> NativeExecutionResult<Self> {
+        let client =
+            crate::supervisor::LocalSupervisorClient::for_selected_script_profile(profile)?;
+        let mut service = Self::new_with_job_client(config, Some(client))?;
+        service.selected_script_project = project;
+        Ok(service)
+    }
+
+    fn new_with_job_client(
+        mut config: NativeExecutionConfig,
+        client: Option<crate::supervisor::LocalSupervisorClient>,
+    ) -> NativeExecutionResult<Self> {
         let nonce = NEXT_NATIVE_SCOPE.fetch_add(1, Ordering::Relaxed);
         let scope_id = fresh_scope_id(b"native-session", nonce);
         config.scope_store(scope_id);
@@ -168,11 +189,19 @@ impl NativeExecutionService {
                 runmat_execution::resource::Capability::ProcessIsolation,
             ]),
         };
+        let selected_script_jobs = client.is_some();
+        let driver = LocalDriver::new(config, scope_id)?;
+        let durable = match client {
+            Some(client) => DurableJobBridge::start_selected(client),
+            None => DurableJobBridge::start(),
+        }
+        .map_err(|error| crate::NativeExecutionError::Configuration(error.to_string()))?;
         Ok(Self {
             scope_id,
-            driver: LocalDriver::new(config, scope_id)?,
-            durable: DurableJobBridge::start()
-                .map_err(|error| crate::NativeExecutionError::Configuration(error.to_string()))?,
+            driver,
+            durable,
+            selected_script_jobs,
+            selected_script_project: None,
             local_job_resources,
             remote_jobs: None,
             state: Mutex::new(State {
@@ -238,6 +267,34 @@ impl NativeExecutionService {
 }
 
 impl RuntimeExecutionServices for NativeExecutionService {
+    fn supports_script_jobs(&self) -> bool {
+        self.selected_script_jobs
+    }
+
+    fn submit_script_in_context<'a>(
+        &'a self,
+        capture: Box<dyn runmat_runtime::execution::SelectedScriptSubmission>,
+        options: DurableJobOptions,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<
+            'a,
+            JobHandle,
+            ExecutionServiceError,
+        >,
+        ExecutionServiceError,
+    > {
+        self.submit_script_capture_in_context(capture, options, runtime)
+    }
+
+    fn poll_named_job_in_context(
+        &self,
+        job: &runmat_value::SharedJobHandle,
+        runtime: &runmat_runtime::context::RuntimeContext,
+    ) -> Result<Option<Rc<runmat_runtime::execution::RootedNamedWorkspace>>, ExecutionServiceError>
+    {
+        self.poll_script_workspace_in_context(job, runtime)
+    }
     fn visit_retained_values(&self, visitor: &mut dyn FnMut(&Value) -> Option<()>) -> Option<()> {
         if let Some(remote) = &self.remote_jobs {
             remote.visit_retained_values(visitor)?;
@@ -283,6 +340,10 @@ impl RuntimeExecutionServices for NativeExecutionService {
                 for value in sequence.value().iter() {
                     visitor(value)?;
                 }
+            }
+            let workspace = job.workspace_terminal.try_borrow().ok()?;
+            if let Some(Ok(workspace)) = workspace.as_ref() {
+                workspace.visit_retained_values(visitor)?;
             }
         }
         Some(())
@@ -1034,7 +1095,12 @@ impl RuntimeExecutionServices for NativeExecutionService {
             .expect("native service poisoned")
             .durable_jobs
             .get(&job.id)
-            .is_some_and(|record| matches!(&record.authority, JobResultAuthority::SelectedGraph(_)))
+            .is_some_and(|record| {
+                matches!(
+                    &record.authority,
+                    JobResultAuthority::SelectedGraph(_) | JobResultAuthority::SelectedScript(_)
+                )
+            })
         {
             return Err(ExecutionServiceError::Failed(
                 "graph job requires the issuing runtime context".into(),
@@ -1046,6 +1112,21 @@ impl RuntimeExecutionServices for NativeExecutionService {
     fn begin_await(&self, value: Value) -> Result<AwaitAction, ExecutionServiceError> {
         self.sweep_completed_graph_cancellations();
         if let Value::Job(handle) = &value {
+            if let Some(record) = self
+                .state
+                .lock()
+                .expect("native service poisoned")
+                .durable_jobs
+                .get(&handle.id)
+            {
+                if matches!(&record.authority, JobResultAuthority::SelectedScript(_)) {
+                    return Err(if record.handle == **handle {
+                        ExecutionServiceError::InvalidOutputContract
+                    } else {
+                        ExecutionServiceError::UnknownHandle
+                    });
+                }
+            }
             return self
                 .durable
                 .try_await_job(handle)
@@ -1209,6 +1290,9 @@ impl RuntimeExecutionServices for NativeExecutionService {
             self.prune_expired_job_receipt(handle.id)?;
             let record = self.durable_receipt(handle)?;
             record.authority.check_context(runtime)?;
+            if matches!(&record.authority, JobResultAuthority::SelectedScript(_)) {
+                return Err(ExecutionServiceError::InvalidOutputContract);
+            }
             if let Some(terminal) = record.terminal.borrow().as_ref() {
                 return terminal.clone().map(AwaitAction::Completed);
             }

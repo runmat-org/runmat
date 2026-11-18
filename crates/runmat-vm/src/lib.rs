@@ -13,6 +13,7 @@ pub(crate) mod layout;
 pub(crate) mod object;
 pub(crate) mod ops;
 mod program_execution;
+pub use program_execution::validate_script_workspace_names;
 pub(crate) mod runtime;
 
 pub use bytecode::program::{
@@ -72,16 +73,17 @@ pub use bytecode::{
     ProspectiveSemanticMultiStoreRegion, ProspectiveStore,
 };
 pub use call::builtins::{
-    compile_dynamic_workspace_eval_product, evaluate_dynamic_workspace_in_context,
-    evaluate_numeric_text_source_in_context, evaluate_session_source_in_context,
-    evaluate_session_source_with_dynamic_admission_in_context, push_dynamic_eval_options,
-    set_dynamic_eval_options, DynamicEvalCompileProduct, DynamicEvalResult,
-    DynamicSessionEvalAdmission, EvalSelectedSource,
+    check_dynamic_workspace_source_policy, compile_dynamic_workspace_eval_product,
+    evaluate_dynamic_workspace_in_context, evaluate_numeric_text_source_in_context,
+    evaluate_session_source_in_context, evaluate_session_source_with_dynamic_admission_in_context,
+    push_dynamic_eval_options, set_dynamic_eval_options, DynamicEvalCompileProduct,
+    DynamicEvalResult, DynamicSessionEvalAdmission, EvalSelectedSource,
 };
 pub use compiler::CompileError;
 pub use interpreter::dynamic_admission::{
     proves_no_graph_demand, AdmittedDynamicEval, AdmittedPendingClosure, DynamicEvalAdmissionPort,
     DynamicEvalProductAdmission, DynamicEvalPublication, PendingClosureAdmissionRequest,
+    SelectedScriptWorkspaceCapture,
 };
 pub use interpreter::runner::{
     interpret, interpret_function, interpret_function_with_counts, interpret_workspace,
@@ -127,8 +129,9 @@ pub use program_execution::{
     execute_program_request, execute_program_request_with_context,
     execute_program_request_with_context_and_bundle, materialize_deferred_call,
     materialize_deferred_graph_call, prepare_graph_request_with_selected_foreign_ports_recording,
-    runtime_failure_response, GraphFailureSourceRecorder, PreparedSelectedGraph,
-    RestoredSelectedGraph, SelectedGraphCleanupContexts, SelectedGraphForeignPorts,
+    prepare_graph_request_with_worker_admission_recording, runtime_failure_response,
+    GraphFailureSourceRecorder, PreparedSelectedGraph, RestoredSelectedGraph,
+    SelectedGraphCleanupContexts, SelectedGraphForeignPorts, SelectedScriptWorkerAdmission,
 };
 pub use runtime::workspace::{
     take_updated_workspace_assigned_report, take_updated_workspace_state, workspace_admission,

@@ -19,6 +19,17 @@ pub struct InvocationFilesystem {
 }
 
 impl InvocationFilesystem {
+    /// Keep the selected provider and permissions while giving an isolated
+    /// worker its own working-directory owner. No ambient path is queried.
+    pub fn fork_invocation(&self) -> Self {
+        Self {
+            provider: Arc::clone(&self.provider),
+            directory: Arc::new(Mutex::new(self.captured_dir())),
+            environment_read: self.environment_read,
+            environment_write: self.environment_write,
+        }
+    }
+
     pub fn new(
         provider: Arc<dyn FsProvider>,
         directory: PathBuf,
@@ -189,6 +200,14 @@ mod tests {
         );
         assert_eq!(second.current_dir().unwrap(), PathBuf::from("/second"));
         assert!(!first.same_owner(&second));
+        let worker = first.fork_invocation();
+        assert!(Arc::ptr_eq(first.provider(), worker.provider()));
+        assert!(!first.same_owner(&worker));
+        worker
+            .publish_current_dir(PathBuf::from("/worker"))
+            .unwrap();
+        assert_eq!(first.current_dir().unwrap(), PathBuf::from("/changed"));
+        assert_eq!(worker.current_dir().unwrap(), PathBuf::from("/worker"));
 
         let denied = InvocationFilesystem::new(
             Arc::clone(first.provider()),
@@ -209,5 +228,10 @@ mod tests {
             io::ErrorKind::PermissionDenied
         );
         assert_eq!(denied.captured_dir(), PathBuf::from("/private"));
+        let worker_denied = denied.fork_invocation();
+        assert!(worker_denied.current_dir().is_err());
+        assert!(worker_denied
+            .publish_current_dir(PathBuf::from("/escape"))
+            .is_err());
     }
 }

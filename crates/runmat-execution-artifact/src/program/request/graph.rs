@@ -147,6 +147,35 @@ pub struct ArchiveAdmittedGraphExecutionRequest {
     admission: Arc<()>,
 }
 
+/// Scheduler metadata for one already-admitted V15 primary Script. It is
+/// local validation evidence, not permission to execute or submit a job.
+/// Existing GraphTarget serialization remains unchanged.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ValidatedV15ScriptTarget {
+    artifact_id: crate::ProgramArtifactId,
+    primary_digest: runmat_execution::Digest,
+    identity: runmat_execution::Digest,
+}
+
+impl ValidatedV15ScriptTarget {
+    pub fn scheduler_label(&self) -> ProgramCallable {
+        ProgramCallable::graph_target(self.identity)
+    }
+
+    pub fn validate_for(
+        &self,
+        admitted: &ArchiveAdmittedGraphExecutionRequest,
+    ) -> ArtifactResult<()> {
+        if self != &admitted.v15_script_target()? {
+            return Err(ArtifactError::Invalid(
+                "V15 Script scheduler target differs from its admitted primary unit/artifact"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// One decoded bundle paired with its exact admitted Graph request and unit.
 /// Neither the selected unit index nor the admission identity is caller-made.
 #[derive(Debug)]
@@ -266,6 +295,13 @@ impl ValidatedGraphExecutionRequest {
 }
 
 impl ArchiveAdmittedGraphExecutionRequest {
+    /// Derive a role-separated opaque GraphTarget without inventing a
+    /// semantic function or reinterpreting any prior callable identity.
+    /// Public scheduler selection remains separately gated.
+    pub fn v15_script_target(&self) -> ArtifactResult<ValidatedV15ScriptTarget> {
+        self.request.admitted_v15_script_target()
+    }
+
     pub fn request(&self) -> &GraphExecutionRequest {
         &self.request
     }
@@ -288,6 +324,41 @@ impl ArchiveAdmittedGraphExecutionRequest {
             unit_index,
             admitted,
         )
+    }
+}
+
+impl GraphExecutionRequest {
+    /// Validate the complete request before issuing scheduler metadata without
+    /// copying its archives. This grants no worker execution permission.
+    pub fn validate_v15_script_target(&self) -> ArtifactResult<ValidatedV15ScriptTarget> {
+        self.validate()?;
+        self.admitted_v15_script_target()
+    }
+
+    fn admitted_v15_script_target(&self) -> ArtifactResult<ValidatedV15ScriptTarget> {
+        if self.schema_version != runmat_execution::value::GRAPH_REQUEST_SCHEMA_V15
+            || !matches!(&self.roots, GraphInvocationRoots::ScriptWorkspace { .. })
+        {
+            return Err(ArtifactError::Invalid(
+                "scheduler target requires an admitted V15 ScriptWorkspace role".into(),
+            ));
+        }
+        // Archive admission already proved the Script manifest, named root,
+        // direct context and zero-positional-output contract. Hash the full
+        // original primary bytes, including exact source and static links.
+        let artifact_id = self.artifact.id;
+        let primary_digest = runmat_execution::Digest::sha256(&self.artifact.executable_bytes);
+        let identity = runmat_execution::Digest::sha256_parts([
+            b"runmat-graph-script-scheduler-target-v15\0".as_slice(),
+            artifact_id.0.bytes().as_slice(),
+            primary_digest.bytes().as_slice(),
+            b"script_workspace".as_slice(),
+        ]);
+        Ok(ValidatedV15ScriptTarget {
+            artifact_id,
+            primary_digest,
+            identity,
+        })
     }
 }
 

@@ -49,6 +49,12 @@ impl Drop for RequestSnapshotGuard {
     }
 }
 
+impl RequestSnapshot {
+    pub(super) fn request(&self) -> &PersistedRequest {
+        &self.0
+    }
+}
+
 struct LocalJobRequestIdentity {
     request_digest: Digest,
     idempotency_key_digest: Option<Digest>,
@@ -312,7 +318,7 @@ impl JobStore {
                 None
             }
             PersistedWorkload::Graph { submission } => {
-                submission.validate()?;
+                submission.validate_retained()?;
                 Some(identity.unwrap_or_else(|| GraphRequestIdentity::new(&bytes)))
             }
             PersistedWorkload::Script { .. } => None,

@@ -6,8 +6,13 @@ use runmat_execution_artifact::{
     PROGRAM_BUILD_RECIPE_SCHEMA_VERSION,
 };
 use runmat_runtime::execution::{
-    DeferredCall, DeferredProgram, ExecutionServiceError, GraphResultReceipt,
+    DeferredCall, DeferredGraphCapture, DeferredProgram, ExecutionServiceError, GraphResultReceipt,
 };
+
+pub(crate) enum GraphInvocationMaterialization<'a> {
+    Callable(&'a DeferredCall),
+    Script(runmat_execution_artifact::GraphInvocationControls),
+}
 
 /// Materialize one accepted selected-graph task. The deferred authority owns
 /// the target and values until this exact spawn boundary; neither a name nor
@@ -43,6 +48,39 @@ pub fn materialize_deferred_graph_call(
             } => ExecutionServiceError::HostAllocation(source),
             error => ExecutionServiceError::Failed(error.to_string()),
         })?;
+    let (callable, request, receipt) = materialize_graph_capture(
+        captured,
+        outputs,
+        target,
+        GraphInvocationMaterialization::Callable(call),
+    )?;
+    Ok((
+        callable.expect("callable materialization supplies its scheduler label"),
+        request,
+        receipt,
+    ))
+}
+
+/// One canonical builder for already-issued selected captures. Script mode is
+/// reached only by the consuming opaque producer, not generic deferred calls.
+pub(crate) fn materialize_graph_capture(
+    captured: DeferredGraphCapture,
+    outputs: OutputContract,
+    target: ProgramTarget,
+    invocation: GraphInvocationMaterialization<'_>,
+) -> Result<
+    (
+        Option<ProgramCallable>,
+        GraphExecutionRequest,
+        Rc<dyn GraphResultReceipt>,
+    ),
+    ExecutionServiceError,
+> {
+    let requested_outputs = outputs.requested_outputs;
+    let call = match &invocation {
+        GraphInvocationMaterialization::Callable(call) => Some(*call),
+        GraphInvocationMaterialization::Script(_) => None,
+    };
     // Preserve the capture's canonical encoding. The shared request validator
     // checks empty pure policy sets and exact ordered foreign-policy sets;
     // materialization must not invent entries or erase malformed claims.
@@ -58,21 +96,24 @@ pub fn materialize_deferred_graph_call(
     let selected_entrypoint = primary.manifest.identity.entrypoint.clone();
     let selected_interop = primary.manifest.interop.clone();
     if call
-        .program_revision
-        .as_ref()
+        .and_then(|call| call.program_revision.as_ref())
         .is_some_and(|claimed| claimed != &revision)
     {
         return Err(ExecutionServiceError::Failed(
             "deferred graph revision differs from its admitted V3 product".into(),
         ));
     }
-    let invocation_context = match &call.invocation {
-        runmat_runtime::execution::DeferredInvocation::Callable(_) => {
+    let invocation_context = match call.map(|call| &call.invocation) {
+        None | Some(runmat_runtime::execution::DeferredInvocation::Callable(_)) => {
             runmat_execution::ProgramInvocationContext::Direct
         }
-        runmat_runtime::execution::DeferredInvocation::Program { context, .. } => context.clone(),
+        Some(runmat_runtime::execution::DeferredInvocation::Program { context, .. }) => {
+            context.clone()
+        }
     };
-    let mut selected_capabilities = call.capabilities.clone();
+    let mut selected_capabilities = call
+        .map(|call| call.capabilities.clone())
+        .unwrap_or_default();
     selected_capabilities
         .0
         .extend(primary.manifest.capabilities.0.iter().cloned());
@@ -87,26 +128,21 @@ pub fn materialize_deferred_graph_call(
         &selected_capabilities,
     )
     .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
-    let callable = match &captured.roots {
-        runmat_execution_artifact::GraphInvocationRoots::Callable { target, .. } => {
-            let Some(runmat_execution::value::GraphNode::Callable(node)) =
-                captured.graph.nodes.get(target.0 as usize)
-            else {
-                return Err(ExecutionServiceError::Failed(
-                    "selected graph target is not a callable node".into(),
-                ));
-            };
-            ProgramCallable::graph_target(node.callable_digest)
+    let callable = if call.is_none() {
+        if captured.required_schema
+            != runmat_execution::value::GraphRequiredSchema::ScriptWorkspaceV15
+            || !matches!(
+                &captured.roots,
+                runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. }
+            )
+            || outputs.requested_outputs != 0
+            || outputs.owned_work.is_some()
+        {
+            return Err(ExecutionServiceError::InvalidOutputContract);
         }
-        runmat_execution_artifact::GraphInvocationRoots::ParallelRegion { region, .. } => {
-            ProgramCallable::parallel_region(*region)
-        }
-        runmat_execution_artifact::GraphInvocationRoots::Builtin { name, .. } => {
-            ProgramCallable::Builtin { name: name.clone() }
-        }
-        runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. } => return Err(
-            ExecutionServiceError::Failed("script workspace submission requires an implemented selected script producer and worker".into())
-        ),
+        None
+    } else {
+        Some(callable_scheduler_label(&captured)?)
     };
     let recipe = ProgramBuildRecipe {
         schema_version: PROGRAM_BUILD_RECIPE_SCHEMA_VERSION,
@@ -134,16 +170,23 @@ pub fn materialize_deferred_graph_call(
         captured.primary_unit.to_vec(),
     )
     .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
-    let controls = runmat_execution_artifact::GraphInvocationControls {
-        environment: call.environment.clone(),
-        console: call.console,
+    let controls = match invocation {
+        GraphInvocationMaterialization::Callable(call) => {
+            runmat_execution_artifact::GraphInvocationControls {
+                environment: call.environment.clone(),
+                console: call.console,
+            }
+        }
+        GraphInvocationMaterialization::Script(controls) => controls,
     };
     controls
         .validate()
         .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
     let invocation_controls = (!controls.is_empty()).then_some(controls);
     let required_schema = if invocation_controls.is_some() {
-        runmat_execution::value::GraphRequiredSchema::InvocationControlsV14
+        captured
+            .required_schema
+            .max(runmat_execution::value::GraphRequiredSchema::InvocationControlsV14)
     } else {
         captured.required_schema
     };
@@ -178,4 +221,30 @@ pub fn materialize_deferred_graph_call(
         .validate()
         .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
     Ok((callable, request, captured.receipt))
+}
+
+fn callable_scheduler_label(
+    captured: &DeferredGraphCapture,
+) -> Result<ProgramCallable, ExecutionServiceError> {
+    Ok(match &captured.roots {
+        runmat_execution_artifact::GraphInvocationRoots::Callable { target, .. } => {
+            let Some(runmat_execution::value::GraphNode::Callable(node)) =
+                captured.graph.nodes.get(target.0 as usize)
+            else {
+                return Err(ExecutionServiceError::Failed(
+                    "selected graph target is not a callable node".into(),
+                ));
+            };
+            ProgramCallable::graph_target(node.callable_digest)
+        }
+        runmat_execution_artifact::GraphInvocationRoots::ParallelRegion { region, .. } => {
+            ProgramCallable::parallel_region(*region)
+        }
+        runmat_execution_artifact::GraphInvocationRoots::Builtin { name, .. } => {
+            ProgramCallable::Builtin { name: name.clone() }
+        }
+        runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. } => {
+            return Err(ExecutionServiceError::Failed("script workspace submission requires an implemented selected script producer and worker".into()));
+        }
+    })
 }

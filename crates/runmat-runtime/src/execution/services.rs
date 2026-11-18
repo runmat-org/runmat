@@ -17,6 +17,7 @@ mod deferred_program;
 pub use deferred_program::{
     AdmittedCallableReentry, DeferredGraphCapture, DeferredGraphProgram, DeferredGraphSnapshot,
     DeferredProgram, DeferredSelectedCodeCapture, GraphResultReceipt, RestoredCallableGraph,
+    RootedNamedWorkspace, SelectedScriptSubmission,
 };
 
 static NEXT_SERVICE_NONCE: AtomicU64 = AtomicU64::new(1);
@@ -489,6 +490,34 @@ pub trait RuntimeExecutionServices {
         Err(ExecutionServiceError::Failed(
             "durable jobs are unavailable in this execution backend".into(),
         ))
+    }
+    /// Only an explicitly selected host admits a named Script producer.
+    fn supports_script_jobs(&self) -> bool {
+        false
+    }
+
+    fn submit_script_in_context<'a>(
+        &'a self,
+        _capture: Box<dyn SelectedScriptSubmission>,
+        _options: DurableJobOptions,
+        _runtime: &'a crate::context::RuntimeContext,
+    ) -> Result<
+        super::AdmittedExecutionSupervisor<'a, JobHandle, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        Err(ExecutionServiceError::Failed(
+            "this execution backend does not admit selected Script jobs".into(),
+        ))
+    }
+
+    /// Observe the issuing caller's named receipt once; this does not wait or
+    /// grant workspace mutation authority. Ordinary/callable routes refuse.
+    fn poll_named_job_in_context(
+        &self,
+        _job: &runmat_value::SharedJobHandle,
+        _runtime: &crate::context::RuntimeContext,
+    ) -> Result<Option<std::rc::Rc<RootedNamedWorkspace>>, ExecutionServiceError> {
+        Err(ExecutionServiceError::InvalidOutputContract)
     }
     /// Submit under the selected session without blocking its executor on
     /// transport progress. Local services keep their existing submission path.

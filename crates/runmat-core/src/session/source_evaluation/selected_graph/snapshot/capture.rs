@@ -9,6 +9,23 @@ impl SelectedGraphSnapshot {
         roots: Option<&runmat_execution::value::GraphInvocationRoots>,
         limits: ValueLimits,
     ) -> Result<runmat_runtime::execution::DeferredSelectedCodeCapture, ValueCodecError> {
+        if matches!(
+            roots,
+            Some(runmat_execution::value::GraphInvocationRoots::ScriptWorkspace { .. })
+        ) {
+            return Err(invalid("script workspace has no callable result receipt"));
+        }
+        Ok(self
+            .capture_prepared_data(prepared, roots, limits)?
+            .into_callable_capture())
+    }
+
+    pub(super) fn capture_prepared_data(
+        &self,
+        prepared: runmat_runtime::execution::value_codec::PreparedPayloadGraph<'_>,
+        roots: Option<&runmat_execution::value::GraphInvocationRoots>,
+        limits: ValueLimits,
+    ) -> Result<FrozenSelectedCode, ValueCodecError> {
         // No evaluator/generation borrow spans the rooted traversal above or
         // the numerical and exception leaf encoding below.
         let evaluator = self
@@ -277,6 +294,14 @@ impl SelectedGraphSnapshot {
             selected.ok_or_else(|| "selected graph executable body is absent".into())
         };
         let selected_value_schema = match roots {
+            Some(runmat_execution::value::GraphInvocationRoots::ScriptWorkspace { .. }) => {
+                // Data freezing does not ask the worker to admit script execution.
+                // All selected bodies still pass the existing exact binding proof.
+                for owner in bindings.keys() {
+                    body_schema(*owner).map_err(invalid)?;
+                }
+                Ok(runmat_execution::value::GraphRequiredSchema::ScriptWorkspaceV15)
+            }
             Some(roots) => runmat_vm::selected_graph_execution_required_schema(
                 roots,
                 &graph,
@@ -315,7 +340,7 @@ impl SelectedGraphSnapshot {
             .map(|unit| (unit.source_owner.clone(), Arc::clone(&unit.bytes)))
             .collect();
         let selected_bundle_archives = units.selected_bundle_archives();
-        let receipt: Rc<dyn GraphResultReceipt> = Rc::new(SelectedGraphResult {
+        let result_context = SelectedGraphResult {
             source_owner: self.primary.source_owner().clone(),
             required_schema,
             selected_units,
@@ -330,7 +355,7 @@ impl SelectedGraphSnapshot {
             bindings,
             object_classes,
             limits,
-        });
+        };
         let mut selected = units.units().iter();
         let primary_unit = Arc::clone(
             &selected
@@ -340,7 +365,7 @@ impl SelectedGraphSnapshot {
         );
         let retained_units = selected.map(|unit| Arc::clone(&unit.bytes)).collect();
         let selected_foreign_policies = units.foreign_policies();
-        Ok(runmat_runtime::execution::DeferredSelectedCodeCapture {
+        Ok(FrozenSelectedCode {
             graph,
             required_schema,
             primary_unit,
@@ -350,7 +375,7 @@ impl SelectedGraphSnapshot {
             static_dependencies,
             selected_bundle_archives,
             selected_foreign_policies,
-            receipt,
+            result_context,
         })
     }
 }

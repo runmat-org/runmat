@@ -10,9 +10,35 @@ use crate::execution::value_codec::ValueCodecError;
 #[path = "deferred_program/capture.rs"]
 mod capture;
 pub use capture::{DeferredSelectedCodeCapture, RestoredCallableGraph};
+#[path = "deferred_program/named_workspace.rs"]
+mod named_workspace;
+pub use named_workspace::RootedNamedWorkspace;
 #[path = "deferred_program/reentry.rs"]
 mod reentry;
 pub use reentry::AdmittedCallableReentry;
+
+/// Host-local selected producer, consumed exactly once by the selected service.
+/// The production VM implementation retains its opaque original capture and
+/// materializes the request and result receipt together through Graph's builder.
+/// This is neither serialized worker authority nor an independent receipt port.
+pub trait SelectedScriptSubmission {
+    fn check_issuing_context(
+        &self,
+        runtime: &crate::context::RuntimeContext,
+    ) -> Result<(), crate::RuntimeError>;
+
+    fn materialize(
+        self: Box<Self>,
+        runtime: &crate::context::RuntimeContext,
+        target: runmat_execution_artifact::ProgramTarget,
+    ) -> Result<
+        (
+            runmat_execution_artifact::GraphExecutionRequest,
+            Rc<dyn GraphResultReceipt>,
+        ),
+        crate::RuntimeError,
+    >;
+}
 
 /// Exact accepted-task result authority. The implementation retains admitted
 /// selected products and source/definition leases, never a strong execution
@@ -40,6 +66,17 @@ pub trait GraphResultReceipt {
         runtime: &crate::context::RuntimeContext,
         graph: &PayloadGraph,
     ) -> Result<crate::execution::RootedValueSequence, super::ExecutionServiceError>;
+
+    /// Script results have named fields, never positional output ordinals.
+    /// Existing callable receipts refuse this separate consumption route.
+    fn decode_workspace_in_context(
+        &self,
+        runtime: &crate::context::RuntimeContext,
+        _graph: &PayloadGraph,
+    ) -> Result<RootedNamedWorkspace, super::ExecutionServiceError> {
+        self.check_issuing_context(runtime)?;
+        Err(super::ExecutionServiceError::InvalidOutputContract)
+    }
 
     /// Localize a structured V8 worker failure against this accepted task's
     /// exact admitted source receipt. The failure is borrowed so a foreign

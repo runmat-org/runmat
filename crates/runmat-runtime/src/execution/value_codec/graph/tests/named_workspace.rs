@@ -118,6 +118,48 @@ fn retained_named_view_encodes_frozen_values_and_aliases_without_caller_authorit
     assert!(!wire.contains("global_target"));
     assert!(!wire.contains("completion"));
     assert_eq!(owner.lookup("value").unwrap(), Some(Value::Num(100.)));
+    // An explicit caller Struct uses the same identity traversal and one
+    // canonical field projection for wire values and compiler slot names.
+    let mut explicit = runmat_value::UnboundedStructValueBuilder::new();
+    explicit
+        .fields
+        .insert("aliasZ".into(), view.get("left").unwrap().clone());
+    explicit.fields.insert("snapshot".into(), Value::Num(7.));
+    explicit
+        .fields
+        .insert("aliasA".into(), view.get("left").unwrap().clone());
+    let explicit = Value::Struct(explicit.finish());
+    let prepared =
+        prepare_explicit_batch_script_inputs(&explicit, &runtime, &issuer, ValueLimits::default())
+            .unwrap();
+    assert_eq!(
+        prepared.binding_names().collect::<Vec<_>>(),
+        [("aliasA", 0), ("aliasZ", 1), ("snapshot", 2)]
+    );
+    let other = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+    assert!(prepared.check_issuing_context(&other).is_err());
+    let (prepared, roots) = prepared.into_parts(&runtime).unwrap();
+    let units = prepared
+        .bound_authorities()
+        .iter()
+        .map(|(node, _, _)| (*node, GraphProgramUnitId(0)))
+        .collect();
+    let explicit_graph = prepared
+        .finish(&issuer, &source_map(), &layouts(), &proofs(), &units)
+        .unwrap();
+    assert!(matches!(
+        roots,
+        GraphInvocationRoots::ScriptWorkspace { .. }
+    ));
+    let fields = explicit_graph
+        .named_workspace_fields(ValueLimits::default())
+        .unwrap();
+    assert_eq!(fields[0].name, "aliasA");
+    assert_eq!(
+        fields[0].value, fields[1].value,
+        "explicit field aliases retain one callable identity"
+    );
+    assert_eq!(fields[2].name, "snapshot");
 }
 
 struct Finite(crate::context::host_effect::ManagedHostEffectLedger);

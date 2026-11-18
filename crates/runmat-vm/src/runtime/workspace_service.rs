@@ -121,6 +121,24 @@ impl Drop for VmWorkspaceService {
 }
 
 impl RuntimeWorkspaceService for VmWorkspaceService {
+    fn capture_named_workspace_read_view_with_context(
+        self: Rc<Self>,
+        context: &runmat_runtime::context::RuntimeContext,
+    ) -> Result<Option<runmat_runtime::workspace::CapturedWorkspaceReadView>, RuntimeError> {
+        self.ensure_effect_in_context(Some(context))?;
+        if !self.should_publish() {
+            return Ok(None);
+        }
+        let Some(delegate) = self.delegate() else {
+            return Ok(None);
+        };
+        // Publishing stores have already committed through this exact
+        // delegate. Return values only: forwarding its mutation capture would
+        // let a caller bypass this frame's closed/detaching guards later.
+        let view = delegate.capture_named_workspace_read_view_with_context(context)?;
+        self.ensure_effect_in_context(Some(context))?;
+        Ok(view)
+    }
     fn caller_workspace_with_context(
         &self,
         context: &runmat_runtime::context::RuntimeContext,
@@ -643,6 +661,14 @@ mod tests {
                     outer_service.try_lookup("x").unwrap(),
                     Some(Value::Num(1.0))
                 );
+                assert!(
+                    outer_service
+                        .clone()
+                        .capture_named_workspace_read_view_with_context(&outer_runtime)
+                        .unwrap()
+                        .is_none(),
+                    "an isolated frame cannot substitute its lower Base"
+                );
 
                 let (inner_runtime, inner_service) =
                     VmWorkspaceService::prepare(outer_runtime.clone(), None);
@@ -888,33 +914,50 @@ mod tests {
         let runtime = runtime.with_service_ports(ports);
         let (runtime, service) = VmWorkspaceService::prepare(runtime, None);
 
-        let completed = futures::executor::block_on(workspace_scope(runtime, &service, async {
-            let mut values =
-                crate::interpreter::vars::InterpreterVars::from_owned(vec![Value::Num(1.0)]);
-            let guard = super::super::workspace::set_workspace_state(
-                HashMap::from([("g".to_string(), 0)]),
-                HashSet::from(["g".to_string()]),
-                &mut values,
-                FrameGlobalBindings::default(),
-            );
-            service.declare_global_binding(0, "g").unwrap();
-            assert_eq!(
-                service.try_lookup("g").unwrap(),
-                Some(Value::Tensor(
-                    runmat_value::Tensor::new(Vec::new(), vec![0, 0]).unwrap()
-                )),
-                "a first global declaration must not expose the shadowed local"
-            );
-            service
-                .assign_executor_slot(0, "g", Value::Num(9.0))
-                .unwrap();
-            drop(guard);
-            super::super::workspace::take_updated_workspace_state().unwrap()
-        }));
+        let (completed, retained) =
+            futures::executor::block_on(workspace_scope(runtime.clone(), &service, async {
+                let mut values =
+                    crate::interpreter::vars::InterpreterVars::from_owned(vec![Value::Num(1.0)]);
+                let guard = super::super::workspace::set_workspace_state(
+                    HashMap::from([("g".to_string(), 0)]),
+                    HashSet::from(["g".to_string()]),
+                    &mut values,
+                    FrameGlobalBindings::default(),
+                );
+                service.declare_global_binding(0, "g").unwrap();
+                assert_eq!(
+                    service.try_lookup("g").unwrap(),
+                    Some(Value::Tensor(
+                        runmat_value::Tensor::new(Vec::new(), vec![0, 0]).unwrap()
+                    )),
+                    "a first global declaration must not expose the shadowed local"
+                );
+                service
+                    .assign_executor_slot(0, "g", Value::Num(9.0))
+                    .unwrap();
+                service.assign("captured", Value::Num(7.)).unwrap();
+                let retained = service
+                    .clone()
+                    .capture_named_workspace_read_view_with_context(&runtime)
+                    .unwrap()
+                    .unwrap();
+                service.assign("captured", Value::Num(99.)).unwrap();
+                assert_eq!(retained.get("captured"), Some(&Value::Num(7.)));
+                drop(guard);
+                (
+                    super::super::workspace::take_updated_workspace_state().unwrap(),
+                    retained,
+                )
+            }));
 
         let projection = owner.snapshot().unwrap();
         assert_eq!(projection.get("g"), None);
         assert!(completed.global_aliases.is_bound(0, "g"));
+        assert_eq!(retained.get("captured"), Some(&Value::Num(7.)));
+        assert!(service
+            .clone()
+            .capture_named_workspace_read_view_with_context(&runtime)
+            .is_err());
     }
 
     #[test]

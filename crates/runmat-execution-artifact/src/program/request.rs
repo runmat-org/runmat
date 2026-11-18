@@ -38,7 +38,7 @@ pub use graph::{
     AdmittedGraphUnitBundle, ArchiveAdmittedCapturedGraphCode,
     ArchiveAdmittedGraphExecutionRequest, CapturedGraphCode, GraphExecutionRequest,
     GraphInvocationControls, GraphInvocationRoots, GraphResponseAuthority,
-    ValidatedCapturedGraphCode, ValidatedGraphExecutionRequest,
+    ValidatedCapturedGraphCode, ValidatedGraphExecutionRequest, ValidatedV15ScriptTarget,
 };
 
 /// Direct V8 requests keep their exact public wire shape. Graph V10 is a

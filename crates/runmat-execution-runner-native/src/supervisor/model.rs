@@ -252,11 +252,37 @@ impl GraphBatchSubmission {
     }
 
     pub fn validate(&self) -> NativeExecutionResult<()> {
+        if self.is_script_workspace() {
+            return Err(NativeExecutionError::Protocol(
+                "Script workspace submission requires selected host admission".into(),
+            ));
+        }
+        self.validate_retained()
+    }
+
+    pub(super) fn is_script_workspace(&self) -> bool {
+        matches!(
+            self.request.roots,
+            runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. }
+        )
+    }
+
+    /// Structural replay validation is separate from host permission. A valid
+    /// persisted record cannot itself issue a worker grant.
+    pub(super) fn validate_retained(&self) -> NativeExecutionResult<()> {
         self.request
             .validate()
             .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
         if let Some(task) = &self.task {
-            crate::graph_submission::validate_original(&self.request, task)?;
+            if self.is_script_workspace() {
+                crate::graph_submission::validate_script_original(&self.request, task)?;
+            } else {
+                crate::graph_submission::validate_original(&self.request, task)?;
+            }
+        } else if self.is_script_workspace() {
+            return Err(NativeExecutionError::Protocol(
+                "Script workspace requires an original scheduler task".into(),
+            ));
         }
         if self.request.assignment.is_some()
             || self.request.job_id.is_some()
@@ -272,6 +298,34 @@ impl GraphBatchSubmission {
             ));
         }
         Ok(())
+    }
+
+    pub(super) fn into_selected_script_validated(
+        self,
+        host: &crate::NativeExecutionConfig,
+    ) -> NativeExecutionResult<ValidatedGraphBatchSubmission> {
+        host.validate()
+            .map_err(NativeExecutionError::Configuration)?;
+        if !self.is_script_workspace()
+            || !host
+                .worker_capabilities
+                .contains(&runmat_execution::resource::Capability::GraphScriptWorkspaceV15)
+            || !host
+                .worker_capabilities
+                .contains(&runmat_execution::resource::Capability::ProcessIsolation)
+        {
+            return Err(NativeExecutionError::Protocol(
+                "selected host does not admit V15 Script workspace jobs".into(),
+            ));
+        }
+        self.validate_retained()?;
+        let request_digest = self.request_digest()?;
+        let idempotency_key_digest = self.idempotency_digest();
+        Ok(ValidatedGraphBatchSubmission {
+            submission: self,
+            request_digest,
+            idempotency_key_digest,
+        })
     }
 
     pub fn request_digest(&self) -> NativeExecutionResult<Digest> {

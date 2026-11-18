@@ -20,6 +20,8 @@ pub mod dynamic_admission;
 
 #[path = "program_execution/graph_materialization.rs"]
 mod graph_materialization;
+mod script_workspace_names;
+pub use script_workspace_names::validate_script_workspace_names;
 #[path = "program_execution/graph_request.rs"]
 mod graph_request;
 #[path = "program_execution/region_sources.rs"]
@@ -37,13 +39,15 @@ pub use crate::bytecode::program::retained_artifacts::{
     RetainedCallableStageLimits, SelectedFingerprintInvariant,
 };
 pub use graph_materialization::materialize_deferred_graph_call;
+pub(crate) use graph_materialization::{materialize_graph_capture, GraphInvocationMaterialization};
 pub use graph_request::{
     compiled_graph_execution_capabilities, execute_graph_request,
     execute_graph_request_with_context, execute_graph_request_with_context_recording,
     execute_graph_request_with_selected_foreign_ports_recording, execute_prepared_graph_request,
-    prepare_graph_request_with_selected_foreign_ports_recording, GraphFailureSourceRecorder,
+    prepare_graph_request_with_selected_foreign_ports_recording,
+    prepare_graph_request_with_worker_admission_recording, GraphFailureSourceRecorder,
     PreparedSelectedGraph, RestoredSelectedGraph, SelectedGraphCleanupContexts,
-    SelectedGraphForeignPorts,
+    SelectedGraphForeignPorts, SelectedScriptWorkerAdmission,
 };
 pub use region_sources::encode_portable_region_sources_v1;
 pub use unit_admission::{

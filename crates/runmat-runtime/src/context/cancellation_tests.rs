@@ -274,3 +274,110 @@ fn parallel_child_retains_origin_token_across_parent_rebinding_and_scoped_overri
     assert!(context.is_cancelled());
     assert!(child.is_cancelled());
 }
+
+#[test]
+fn script_worker_fork_isolates_mutable_owners_without_increasing_numerical_or_local_authority() {
+    use crate::context::{NonCapturingPortableHost, NumericalThreadLimit};
+    use crate::workspace::{BaseWorkspaceOwner, BaseWorkspaceService};
+    struct CallerAnalyzer;
+    impl super::RuntimeSourceAnalyzer for CallerAnalyzer {
+        fn analyze(
+            &self,
+            _runtime: RuntimeContext,
+            _paths: Vec<std::path::PathBuf>,
+            _search_paths: Vec<std::path::PathBuf>,
+            _configuration: super::AnalyzerConfiguration,
+        ) -> super::RuntimeServiceFuture<Result<Vec<super::AnalyzedSource>, crate::RuntimeError>>
+        {
+            panic!("caller analyzer must not run in worker isolation fixture")
+        }
+
+        fn apply_source_edits(
+            &self,
+            _runtime: RuntimeContext,
+            _request: super::AnalyzerSourceEdits,
+        ) -> super::RuntimeServiceFuture<Result<(), crate::RuntimeError>> {
+            panic!("caller edit authority must not run in worker isolation fixture")
+        }
+    }
+    let source = CancellationSource::new();
+    let workspace = BaseWorkspaceOwner::new();
+    let base = Rc::new(BaseWorkspaceService::new(workspace));
+    let context =
+        RuntimeContext::with_cancellation(Rc::new(RuntimeExecutionService::new()), source.token())
+            .with_dense_evd_thread_limit(NumericalThreadLimit::new(1).unwrap())
+            .with_service_ports(
+                RuntimeServicePorts::default()
+                    .with_workspace(base.clone())
+                    .with_base_workspace(base)
+                    .with_source_analyzer(Rc::new(CallerAnalyzer))
+                    .with_host(Rc::new(NonCapturingPortableHost)),
+            )
+            .with_search_path(std::sync::Arc::new(
+                crate::builtins::common::path_state::SearchPath::new("caller-only".into()),
+            ));
+    context
+        .session_variable_authority()
+        .store_global_with_context(&context, "caller_global", runmat_value::Value::Num(7.))
+        .unwrap();
+    context
+        .install_environment_snapshot(vec![("CALLER_ONLY".into(), "private".into())])
+        .unwrap();
+    let lease = crate::source_context::lease_source_context_in_context(
+        &context, "caller.m", None, "x = 1;",
+    )
+    .unwrap();
+    context.initialize_computational_thread_policy();
+    let automatic = context.computational_thread_maximum();
+    let child = context.fork_selected_script_worker().unwrap();
+    assert_ne!(context.local_identity(), child.local_identity());
+    assert!(Rc::ptr_eq(context.execution(), child.execution()));
+    assert_eq!(
+        child.dense_evd_thread_limit(),
+        context.dense_evd_thread_limit()
+    );
+    assert_eq!(child.computational_thread_maximum(), automatic);
+    assert!(!child
+        .session_variable_authority()
+        .contains_global("caller_global")
+        .unwrap());
+    assert!(context
+        .session_variable_authority()
+        .contains_global("caller_global")
+        .unwrap());
+    assert!(child.environment_snapshot().is_empty());
+    assert!(child.search_path().is_some());
+    assert!(child.search_path().unwrap().current_string().is_empty());
+    assert_eq!(
+        context.search_path().unwrap().current_string(),
+        "caller-only"
+    );
+    assert_eq!(lease.source_ref().resolve_in(&child), None);
+    assert!(child.service_ports().workspace().is_none());
+    assert!(child.service_ports().base_workspace().is_none());
+    assert!(child.service_ports().host().is_none());
+    assert!(child.service_ports().source_evaluation().is_none());
+    assert!(child.service_ports().source_analyzer().is_none());
+    assert!(context.service_ports().source_analyzer().is_some());
+    assert!(child.service_ports().program().is_none());
+    assert!(matches!(
+        child.native_resolution_scope(),
+        crate::user_functions::NativeResolutionScope::SelectedClosed
+    ));
+    assert!(child
+        .service_ports()
+        .check_selected_local_effect(runmat_types::EffectKind::FilesystemRead)
+        .is_err());
+    assert!(matches!(
+        child
+            .service_ports()
+            .selected_filesystem_for_active_context(),
+        Some(runmat_filesystem::InvocationFilesystemSelection::Denied {
+            environment_read: false,
+            directory: None
+        })
+    ));
+    source.cancel(CancellationReason::User);
+    assert!(child.is_cancelled());
+    assert!(context.is_cancelled());
+}

@@ -51,6 +51,17 @@ fn exact_identity_inventory_and_user_documentation_are_present() {
 
 #[test]
 fn load_zero_output_is_workspace_effect_and_one_output_is_host_struct() {
+    let job = ValueFact::scalar(ValueKindFact::Execution(ExecutionFact::Job {
+        output: ValueSequenceFact::dynamic(),
+    }));
+    for outputs in [0, 1] {
+        let inferred = inference::load(&request(vec![job.clone()], outputs), &LOAD_CATALOG_ENTRY);
+        assert!(inferred.diagnostics.is_empty());
+        assert_eq!(
+            inferred.effects.0.contains(&EffectKind::WorkspaceWrite),
+            outputs == 0
+        );
+    }
     let zero = inference::load(&request(vec![text()], 0), &LOAD_CATALOG_ENTRY);
     assert!(zero.outputs.is_empty());
     assert!(zero.effects.0.contains(&EffectKind::WorkspaceWrite));

@@ -1,0 +1,120 @@
+//! Child-local receipt of the existing authenticated private staged launch.
+use super::*;
+use runmat_execution::{resource::Capability, Digest, JobId, ProgramExecutionAssignment};
+use runmat_execution_artifact::{ArchiveAdmittedGraphExecutionRequest, GraphExecutionRequest};
+use runmat_runtime::context::{PortableConsoleHost, RuntimeContext};
+use std::{collections::BTreeSet, rc::Rc};
+
+pub(crate) struct VerifiedStagedScriptGrant {
+    assigned_graph_digest: Digest,
+    assignment: ProgramExecutionAssignment,
+    job: JobId,
+}
+
+impl VerifiedStagedScriptGrant {
+    /// Called only after the private parent descriptor, exact stored digest /
+    /// length and resource linkage have been verified. The parent stages a
+    /// Script only while holding its selected-config, full-batch lease grant.
+    pub(super) fn from_private_parent(
+        request: &GraphExecutionRequest,
+        reference: &StagedGraphWorkerReference,
+    ) -> NativeExecutionResult<Self> {
+        let invalid = |message: &str| NativeExecutionError::Protocol(message.into());
+        let required = &reference.resources.required_capabilities;
+        if !required.contains(&Capability::GraphScriptWorkspaceV15)
+            || !required.contains(&Capability::ProcessIsolation)
+            || reference.assignment.backend != runmat_execution::PoolBackend::LocalProcesses
+            || request.assignment.as_ref() != Some(&reference.assignment)
+        {
+            return Err(invalid(
+                "private Script launch lacks its original resource or placement linkage",
+            ));
+        }
+        request
+            .validate_v15_script_target()
+            .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
+        request
+            .recipe
+            .validate_resource_request(&reference.resources)
+            .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
+        let wire = usize::try_from(reference.stored_length)
+            .map_err(|_| invalid("Script wire exceeds worker address space"))?;
+        if request
+            .input_allocation_floor_bytes(wire)
+            .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?
+            > reference.resources.memory_bytes
+        {
+            return Err(invalid(
+                "Script input exceeds its original memory reservation",
+            ));
+        }
+        let job = request
+            .job_id
+            .ok_or_else(|| invalid("private Script launch lacks its parent-issued job"))?;
+        Ok(Self {
+            assigned_graph_digest: digest(request)?,
+            assignment: reference.assignment.clone(),
+            job,
+        })
+    }
+
+    pub(crate) fn admit(
+        self,
+        runtime: &RuntimeContext,
+        admitted: &ArchiveAdmittedGraphExecutionRequest,
+        console: Option<Rc<PortableConsoleHost>>,
+    ) -> Result<runmat_vm::SelectedScriptWorkerAdmission, runmat_runtime::RuntimeError> {
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "batch",
+            "Script worker receipt requires admitted control storage",
+        )?;
+        let invalid = || {
+            runmat_runtime::build_runtime_error(
+                "Script staged receipt differs from its complete assigned graph",
+            )
+            .with_identifier("RunMat:GraphScriptWorkerAuthority")
+            .build()
+        };
+        if digest(admitted.request()).map_err(|_| invalid())? != self.assigned_graph_digest {
+            return Err(invalid());
+        }
+        // This fixed supported set is selected only by the verified private
+        // parent receipt. An arbitrary incoming ResourceRequest cannot issue it.
+        let capabilities = BTreeSet::from([
+            Capability::ProcessIsolation,
+            Capability::GraphScriptWorkspaceV15,
+        ]);
+        let admission = runmat_vm::SelectedScriptWorkerAdmission::for_selected_durable_host(
+            runtime,
+            admitted,
+            &capabilities,
+            &self.assignment,
+            self.job,
+        )?;
+        match console {
+            Some(console) => admission.with_console(runtime, admitted, console),
+            None => Ok(admission),
+        }
+    }
+
+    pub(crate) fn validate_request(
+        &self,
+        request: &GraphExecutionRequest,
+    ) -> NativeExecutionResult<()> {
+        if digest(request)? != self.assigned_graph_digest {
+            return Err(NativeExecutionError::Protocol(
+                "Script receipt differs from its complete staged graph".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn digest(request: &GraphExecutionRequest) -> NativeExecutionResult<Digest> {
+    crate::metadata_identity::json_digest(
+        b"runmat-assigned-script-receipt-v15\0",
+        request,
+        runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES,
+    )
+}

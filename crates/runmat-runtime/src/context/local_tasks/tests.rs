@@ -153,11 +153,14 @@ fn foreground_participates_without_reentering_host_idle_driver() {
 #[test]
 fn child_session_participates_in_parent_poll_with_distinct_task_owner() {
     let parent = RuntimeLocalTaskSupervisor::new();
-    let factory = parent.child_scope_factory();
-    let child = factory.create().expect("parent admits child");
     let parent_id = owner();
     let child_id = owner();
     let parent_port = parent.submission_port(parent_id);
+    let admission = parent_port.canonical_admission().unwrap();
+    assert!(admission.child_scope_for(child_id).is_err());
+    let child = admission
+        .child_scope_for(parent_id)
+        .expect("selected parent admits child");
     let child_port = child.submission_port(child_id);
     assert!(!parent.owner_token().same(&child.owner_token()));
     assert!(child_port

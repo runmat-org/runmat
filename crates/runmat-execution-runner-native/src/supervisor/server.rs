@@ -141,7 +141,7 @@ fn response_payload(
 }
 
 #[cfg(unix)]
-async fn run_listener(
+pub(super) async fn run_listener(
     paths: SupervisorPaths,
     supervisor: Arc<LocalSupervisor>,
     token: String,
@@ -175,7 +175,7 @@ async fn run_listener(
 }
 
 #[cfg(windows)]
-async fn run_listener(
+pub(super) async fn run_listener(
     paths: SupervisorPaths,
     supervisor: Arc<LocalSupervisor>,
     token: String,

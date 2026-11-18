@@ -414,9 +414,16 @@ pub(crate) async fn execute_host_graph_request_in_parent_scratch(
     cancellation: runmat_execution::cancellation::CancellationToken,
     scratch: &Path,
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
+    script_grant: Option<crate::worker::VerifiedStagedScriptGrant>,
 ) -> GraphHostExecution {
-    execute_host_selected_graph_request(request, Some(cancellation), Some(scratch), console_host)
-        .await
+    execute_host_selected_graph_request(
+        request,
+        Some(cancellation),
+        Some(scratch),
+        console_host,
+        script_grant,
+    )
+    .await
 }
 
 async fn execute_host_selected_graph_request(
@@ -424,7 +431,17 @@ async fn execute_host_selected_graph_request(
     cancellation: Option<runmat_execution::cancellation::CancellationToken>,
     scratch: Option<&Path>,
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
+    script_grant: Option<crate::worker::VerifiedStagedScriptGrant>,
 ) -> GraphHostExecution {
+    // Refuse a stale receipt before materialization, host initialization or
+    // script effects. Default entrypoints cannot manufacture this local type.
+    if let Some(grant) = &script_grant {
+        if let Err(error) = grant.validate_request(&request) {
+            return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
+                message: error.to_string(),
+            });
+        }
+    }
     let admitted = match request.into_validated() {
         Ok(admitted) => admitted,
         Err(error) => {
@@ -513,7 +530,7 @@ async fn execute_host_selected_graph_request(
             });
         }
     }
-    if let Some(host) = console_host {
+    if let Some(host) = console_host.clone() {
         session.install_host_service(host);
     } else {
         session.install_host_service(Rc::new(runmat_runtime::context::NonCapturingPortableHost));
@@ -527,6 +544,18 @@ async fn execute_host_selected_graph_request(
         runtime
     };
     let driver = session.local_task_driver();
+    let worker_admission = match script_grant
+        .map(|grant| grant.admit(&runtime, &admitted, console_host))
+        .transpose()
+    {
+        Ok(admission) => admission,
+        Err(error) => {
+            let _ = session.close_gracefully().await;
+            return GraphHostExecution::Completed(runmat_vm::runtime_failure_response(
+                error, &runtime,
+            ));
+        }
+    };
     let mut unit_hosts = Vec::with_capacity(selected.len());
     let mut foreign_ports = Vec::with_capacity(selected.len());
     // Construct ports without installing any foreign object. The VM can now
@@ -556,20 +585,31 @@ async fn execute_host_selected_graph_request(
         }
     }
     let recorder = runmat_vm::GraphFailureSourceRecorder::new();
-    let (prepared, cleanup) =
-        match runmat_vm::prepare_graph_request_with_selected_foreign_ports_recording(
+    let prepared_result = if let Some(admission) = worker_admission {
+        runmat_vm::prepare_graph_request_with_worker_admission_recording(
+            admitted,
+            admitted_bundles,
+            runtime.clone(),
+            Some(runmat_vm::SelectedGraphForeignPorts::new(foreign_ports)),
+            admission,
+            &recorder,
+        )
+    } else {
+        runmat_vm::prepare_graph_request_with_selected_foreign_ports_recording(
             admitted,
             admitted_bundles,
             runtime.clone(),
             runmat_vm::SelectedGraphForeignPorts::new(foreign_ports),
             &recorder,
-        ) {
-            Ok(prepared) => prepared,
-            Err(response) => {
-                let _ = session.close_gracefully().await;
-                return GraphHostExecution::Completed(response);
-            }
-        };
+        )
+    };
+    let (prepared, cleanup) = match prepared_result {
+        Ok(prepared) => prepared,
+        Err(response) => {
+            let _ = session.close_gracefully().await;
+            return GraphHostExecution::Completed(response);
+        }
+    };
     let mut install_error = None;
     for (index, ((unit, project), host)) in selected
         .iter()

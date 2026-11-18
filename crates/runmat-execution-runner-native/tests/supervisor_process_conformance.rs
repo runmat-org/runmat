@@ -2,6 +2,8 @@
 mod attempt_control;
 #[path = "supervisor_process_conformance/fixture.rs"]
 mod fixture;
+#[path = "supervisor_process_conformance/selected_script.rs"]
+mod selected_script;
 use fixture::SupervisorFixture;
 
 // Actual detached bootstrap, not a mocked profile or in-process supervisor.
@@ -33,22 +35,37 @@ fn run() {
         } else if std::env::args().any(|arg| arg == HiddenMode::ExecutionDriver.marker()) {
             let invocation =
                 runmat_execution_runner_native::supervisor::prepare_batch_driver().unwrap();
-            let runmat_execution_runner_native::supervisor::BatchDriverInvocation::Program {
-                attempt,
-                submission,
-                lease,
-                ..
-            } = invocation
-            else {
-                panic!("control witness received a script invocation")
+            use runmat_execution_runner_native::supervisor::{
+                execute_and_complete_graph_batch, execute_and_complete_program_batch,
+                BatchDriverInvocation,
             };
-            runmat_execution_runner_native::supervisor::execute_and_complete_program_batch(
-                *attempt,
-                *submission,
-                *lease,
-            )
-            .await
-            .unwrap();
+            match invocation {
+                BatchDriverInvocation::Program {
+                    attempt,
+                    submission,
+                    lease,
+                    ..
+                } => {
+                    execute_and_complete_program_batch(*attempt, *submission, *lease)
+                        .await
+                        .unwrap();
+                }
+                BatchDriverInvocation::GraphTask {
+                    attempt,
+                    submission,
+                    lease,
+                    ..
+                } => {
+                    execute_and_complete_graph_batch(*attempt, *submission, *lease)
+                        .await
+                        .unwrap();
+                }
+                _ => panic!("process witness received an unassigned invocation"),
+            }
+        } else if std::env::args().any(|arg| arg == "--script-workspace-worker") {
+            runmat_execution_runner_native::run_worker_stdio()
+                .await
+                .unwrap();
         } else if std::env::args().any(|arg| arg == "--original-cohort-worker") {
             attempt_control::blocked_worker().await;
         } else {
@@ -150,6 +167,7 @@ async fn run_parent() {
     stop.request_stop().unwrap();
     wait_stopped(&client, &root).await;
     drop(stop);
+    selected_script::run().await;
     println!("detached supervisor custom-profile bootstrap conformance passed");
 }
 
