@@ -1,7 +1,7 @@
 //! Bounded reader for the protobuf TextFormat used by Caffe deploy files.
 use std::borrow::Cow;
 
-const MAX_BYTES: usize = 8 * 1024 * 1024;
+pub(super) const MAX_BYTES: usize = 8 * 1024 * 1024;
 const MAX_TOKENS: usize = 262_144;
 const MAX_DEPTH: usize = 16;
 const MAX_LIST: usize = 4_096;

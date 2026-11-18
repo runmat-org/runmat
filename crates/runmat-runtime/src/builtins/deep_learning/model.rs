@@ -16,9 +16,6 @@ use runmat_macros::runtime_builtin;
 use runmat_value::{CellArray, NumericDType, ObjectInstance, StructValue, Tensor, Value};
 
 pub(in crate::builtins::deep_learning) mod admission;
-// The private Caffe wire prerequisite is qualified without publishing an
-// importer until the canonical image and graph consumers are available.
-#[cfg(test)]
 mod caffe;
 mod construction;
 pub(in crate::builtins::deep_learning) mod execution;
@@ -66,6 +63,21 @@ pub(in crate::builtins) use state::{apply as apply_state, project as project_sta
 
 pub(crate) const fn state_storage_property() -> &'static str {
     state::STORAGE_PROPERTY
+}
+
+#[runtime_builtin(
+    name = "importCaffeLayers",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::deep_learning::model"
+)]
+pub(super) async fn import_caffe_layers_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    caffe::from_file(runtime.as_ref(), requested_outputs, args.view()).await
 }
 
 #[runtime_builtin(

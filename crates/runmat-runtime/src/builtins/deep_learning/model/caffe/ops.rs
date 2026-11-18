@@ -44,6 +44,29 @@ pub(super) enum Op {
     },
 }
 
+impl std::fmt::Display for Op {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Input { shapes } => write!(f, "Input with {} outputs", shapes.len()),
+            Self::Convolution { outputs, kernel, stride, pad, dilation, groups, bias } => write!(
+                f, "Convolution with {outputs} outputs, kernel {kernel:?}, stride {stride:?}, padding {pad:?}, dilation {dilation:?}, {groups} groups, bias={bias}"
+            ),
+            Self::Pooling { average, kernel, stride, pad } => write!(
+                f, "{} Pooling with kernel {kernel:?}, stride {stride:?}, padding {pad:?}",
+                if *average { "average" } else { "maximum" }
+            ),
+            Self::InnerProduct { outputs, bias, transpose, axis } => write!(
+                f, "InnerProduct with {outputs} outputs, bias={bias}, transpose={transpose}, axis={axis}"
+            ),
+            Self::Relu { negative_slope } => write!(f, "ReLU with negative_slope={negative_slope}"),
+            Self::Dropout { probability } => write!(f, "Dropout with ratio {probability}"),
+            Self::Softmax { axis } => write!(f, "Softmax with axis={axis}"),
+            Self::Concat { axis } => write!(f, "Concat with axis={axis}"),
+            Self::Sum { coefficients } => write!(f, "Eltwise sum with coefficients {coefficients:?}"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ImageShape(pub [usize; 4]); // N, C, H, W
 

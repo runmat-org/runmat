@@ -1,5 +1,6 @@
 use runmat_builtins::{DeepLearningLayerKind as K, DeepLearningLayerOption as O};
 use runmat_value::{ObjectInstance, Value};
+use std::collections::BTreeMap;
 
 use super::{admitted_layer_options, declared_constructor_default, layer_object, tensor_value};
 use crate::builtins::deep_learning::{
@@ -11,7 +12,16 @@ pub(super) async fn construct(input_size: &Value, rest: BuiltinArguments) -> Bui
     const FUNCTION: &str = "imageInputLayer";
     super::super::errors::admit_single_output(FUNCTION, &runmat_builtins::LAYER_INVALID_INPUT)?;
     let (size, extents) = ImageInputSize::parse(input_size, FUNCTION)?;
-    let mut options = admitted_layer_options(rest, FUNCTION).await?;
+    let options = admitted_layer_options(rest, FUNCTION).await?;
+    from_image_size(&size, extents, options, FUNCTION)
+}
+
+pub(in crate::builtins::deep_learning) fn from_image_size(
+    size: &ImageInputSize,
+    extents: Vec<f64>,
+    mut options: BTreeMap<O, Value>,
+    function: &'static str,
+) -> BuiltinResult<Value> {
     for option in [
         O::Normalization,
         O::NormalizationDimension,
@@ -21,15 +31,15 @@ pub(super) async fn construct(input_size: &Value, rest: BuiltinArguments) -> Bui
             .entry(option)
             .or_insert_with(|| declared_constructor_default(K::ImageInput, option));
     }
-    let normalization = scalar_text(&options[&O::Normalization], FUNCTION).ok();
+    let normalization = scalar_text(&options[&O::Normalization], function).ok();
     let split = logical_scalar(
         &options[&O::SplitComplexInputs],
-        FUNCTION,
+        function,
         "SplitComplexInputs",
     )?;
     options.insert(O::SplitComplexInputs, Value::Bool(split));
     for option in [O::Normalization, O::NormalizationDimension] {
-        if let Ok(text) = scalar_text(&options[&option], FUNCTION) {
+        if let Ok(text) = scalar_text(&options[&option], function) {
             options.insert(
                 option,
                 super::super::layer_helpers::character_row(&text.to_ascii_lowercase()),
@@ -39,12 +49,12 @@ pub(super) async fn construct(input_size: &Value, rest: BuiltinArguments) -> Bui
     for option in [O::Mean, O::StandardDeviation, O::Min, O::Max] {
         if let Some(value) = options.get(&option) {
             validate_statistic(
-                &size,
+                size,
                 option,
                 value,
                 normalization.as_deref(),
                 split,
-                FUNCTION,
+                function,
             )?;
         } else {
             options.insert(option, declared_constructor_default(K::ImageInput, option));
@@ -54,9 +64,9 @@ pub(super) async fn construct(input_size: &Value, rest: BuiltinArguments) -> Bui
     layer_object(
         K::ImageInput.class(),
         "Image Input",
-        vec![("InputSize", tensor_value(extents, vec![1, rank], FUNCTION)?)],
+        vec![("InputSize", tensor_value(extents, vec![1, rank], function)?)],
         options,
-        FUNCTION,
+        function,
     )
 }
 

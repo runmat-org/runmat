@@ -1,0 +1,246 @@
+//! Caffe architecture import metadata and call admission.
+use crate::{
+    catalog::inference::{argument_error, finish_fixed},
+    *,
+};
+use runmat_types::{
+    CallInference, CallRequest, CapabilityRequirement, DimensionFact, EffectKind,
+    ExecutionStackRequirement, ObjectFact, ShapeFact, StorageFact, ValueFact, ValueKindFact,
+};
+
+const NAME: &str = "importCaffeLayers";
+const FILE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "protofile",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Character vector or string scalar naming a Caffe deployment .prototxt file.",
+};
+const SIZE_KEY: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "'InputSize'",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Supply the image dimensions when the deployment omits them.",
+};
+const SIZE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "sz",
+    ty: BuiltinParamType::NumericArray,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Positive integer row [height width] or [height width channels].",
+};
+const LAYERS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "layers",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Row vector of typed Layer objects from the TEST-phase chain.",
+};
+const SOURCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
+    label: "Caffe deployment import",
+    target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/deep_learning/model/caffe.rs"),
+};
+const VERIFIED: BuiltinEvidenceReference = BuiltinEvidenceReference {
+    kind: BuiltinEvidenceKind::UnitTest,
+    label: "Caffe file import and typed image-layer prediction",
+    location: "crates/runmat-runtime/src/builtins/deep_learning/model/caffe/import_tests.rs",
+};
+const INVALID: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.DEEP_LEARNING.INVALID_INPUT",
+    identifier: Some("RunMat:deepLearning:InvalidInput"),
+    when: "The file cannot be read or the arguments, deployment structure, or image dimensions are invalid.",
+    message: "Caffe layer import received invalid input",
+};
+const UNSUPPORTED: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.DEEP_LEARNING.UNSUPPORTED",
+    identifier: Some("RunMat:deepLearning:Unsupported"),
+    when:
+        "The deployment requires an unsupported layer, graph, image transform, or execution policy.",
+    message: "Caffe layer import does not support this deployment",
+};
+pub const IMPORT_CAFFE_LAYERS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "layers = importCaffeLayers(protofile)",
+            inputs: &[FILE],
+            outputs: &[LAYERS],
+        },
+        BuiltinSignatureDescriptor {
+            label: "layers = importCaffeLayers(protofile, 'InputSize', sz)",
+            inputs: &[FILE, SIZE_KEY, SIZE],
+            outputs: &[LAYERS],
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[INVALID, UNSUPPORTED],
+};
+const EXAMPLE: BuiltinExample = BuiltinExample {
+    id: "import-sequential-caffe-layers",
+    title: "Import a local grayscale layer chain",
+    program: r#"fid = fopen('image.prototxt', 'w');
+fprintf(fid, 'layer { name: "image" type: "Input" top: "x" }\n');
+fprintf(fid, 'layer { name: "clamp" type: "ReLU" bottom: "x" top: "y" }\n');
+fclose(fid);
+layers = importCaffeLayers('image.prototxt', 'InputSize', [2 3]);
+disp(size(layers));"#,
+    display_output: Some("1  2"),
+    compatibility: BuiltinExampleCompatibility::RunMat,
+    harness: BuiltinExampleHarness::NativeFilesystem,
+    fixture: BuiltinExampleFixture::None,
+    requirements: BuiltinExampleRequirements::NONE,
+    verification: BuiltinExampleVerification::Assertions {
+        source:
+            "assert(isequal(size(layers), [1 2])); assert(isequal(layers(1).InputSize, [2 3]));",
+    },
+};
+const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some(NAME),
+    slug: Some(NAME),
+    summary: "Read a supported Caffe deployment as a row of layers.",
+    description: "Use `importCaffeLayers(protofile)` to read a local Caffe network architecture. Supply `'InputSize', [height width]` or `'InputSize', [height width 1]` when the deployment omits the image dimensions. Pass the returned layer vector to `dlnetwork`.",
+    keywords: &["deep learning", "Caffe", "prototxt", "image input", "model import"],
+    related: &["imageInputLayer", "dropoutLayer", "reluLayer", "softmaxLayer", "dlnetwork"],
+    sections: &[
+        BuiltinDocumentationSection {
+            heading: "Supported deployments",
+            paragraphs: &[
+                "Start with one grayscale image input, followed by a single chain of ReLU, Dropout, or channel-wise Softmax layers. ReLU requires a zero negative slope. Softmax uses Caffe axis 1 or -3 and expects an explicit channel axis when you run the network. The image layer uses no normalization. Imported Dropout keeps the declared probability and is inactive during prediction.",
+                "The importer reads UTF-8 Caffe 1.0 deployment text up to 8 MiB. It selects the TEST phase and preserves layer names and in-place blob connections. A relative or absolute path selects a file directly; a bare filename searches the current directory and then the MATLAB search path.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Limits",
+            paragraphs: &[
+                "Import rejects branches, color input, transforms, convolution, pooling, dense layers, classification output, and conflicting overrides of declared dimensions. This profile requires an unmanaged host context. It does not read weights or referenced resources, install add-ons, or download models.",
+            ],
+        },
+    ],
+    examples: &[EXAMPLE],
+    example_exemption: None,
+    faqs: &[],
+    links: &[SOURCE],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[SOURCE],
+        verification: &[VERIFIED],
+        notes: &[],
+    },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub const IMPORT_CAFFE_LAYERS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    audience: BuiltinCatalogAudience::Public,
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    identity: BuiltinCatalogIdentity { name: NAME },
+    category: "deep_learning",
+    documentation: DOCUMENTATION,
+    descriptor: &IMPORT_CAFFE_LAYERS_DESCRIPTOR,
+    contract: BuiltinContractDeclaration {
+        maturity: BuiltinContractMaturity::Incomplete,
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
+            infer as fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
+        )),
+        compatibility: BuiltinCompatibility::Matlab,
+        async_behavior: BuiltinAsyncBehavior::MaySuspend,
+        purity: BuiltinPurity::Impure,
+        semantic_kind: BuiltinSemanticKind::Filesystem,
+        workspace_effect: None,
+        environment_effect: None,
+        effects: &[
+            EffectKind::FilesystemRead,
+            EffectKind::MaySuspend,
+            EffectKind::MayThrow,
+        ],
+        capabilities: &[CapabilityRequirement::Filesystem],
+    },
+    placement: BuiltinPlacementContract {
+        preparation: BuiltinOperandPreparation::RuntimeOwned,
+        portability: BuiltinPortability::NativeAndWasm,
+        accelerator: BuiltinAcceleratorPolicy::Forbidden,
+        residency: BuiltinResidencyPolicy::Host,
+        fusion: BuiltinFusionPolicy::Boundary,
+        distributed: BuiltinDistributedPolicy::Unsupported,
+    },
+    link: BuiltinLinkContract {
+        reachability: BuiltinReachability::Always,
+        policy: BuiltinLinkPolicy::PortableRuntime,
+        execution_stack: ExecutionStackRequirement::Any,
+        artifact_dependencies: &[],
+    },
+    bindings: &REQUIRED_DEFAULT_BINDING,
+    extensions: &[],
+    integer_capabilities: &[],
+    integer_audit: None,
+    suppress_auto_output: false,
+};
+
+fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let args = &request.arguments;
+    let mut diagnostics = Vec::new();
+    if !matches!(args.len(), 1 | 3) {
+        diagnostics.push(argument_error(
+            "RM-DL-IMPORTCAFFE-ARITY",
+            "importCaffeLayers requires a filename and optionally 'InputSize', sz",
+            args.len().saturating_sub(1),
+        ));
+    }
+    let text = |value: &ValueFact| {
+        matches!(
+            &value.kind,
+            ValueKindFact::Character | ValueKindFact::String | ValueKindFact::Unknown
+        )
+    };
+    if args.first().is_some_and(|value| !text(value)) {
+        diagnostics.push(argument_error(
+            "RM-DL-IMPORTCAFFE-FILE",
+            "protofile must be text",
+            0,
+        ));
+    }
+    if args.get(1).is_some_and(|value| !text(value))
+        || request
+            .literals
+            .literal_string_at(1)
+            .is_some_and(|name| !name.eq_ignore_ascii_case("InputSize"))
+    {
+        diagnostics.push(argument_error(
+            "RM-DL-IMPORTCAFFE-OPTION",
+            "the optional name-value pair must be InputSize",
+            1,
+        ));
+    }
+    if args.get(2).is_some_and(|size| {
+        !matches!(
+            size.kind,
+            ValueKindFact::Numeric(_) | ValueKindFact::Unknown
+        ) || size.shape.known_dims().is_some_and(|dims| {
+            dims.len() != 2
+                || dims[0].is_some_and(|extent| extent != 1)
+                || dims[1].is_some_and(|extent| !matches!(extent, 2 | 3))
+        })
+    }) {
+        diagnostics.push(argument_error(
+            "RM-DL-IMPORTCAFFE-INPUTSIZE",
+            "InputSize must be a numeric row [height width] or [height width channels]",
+            2,
+        ));
+    }
+    let result = ValueFact::proven(
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: None, // The number and concrete classes depend on the file.
+            properties: Default::default(),
+            properties_complete: false,
+            handle_semantics: Some(false),
+        }),
+        ShapeFact::Shaped {
+            dims: vec![DimensionFact::Known(1), DimensionFact::Unknown],
+        },
+        StorageFact::Opaque,
+    );
+    finish_fixed(entry, request, result, diagnostics)
+}

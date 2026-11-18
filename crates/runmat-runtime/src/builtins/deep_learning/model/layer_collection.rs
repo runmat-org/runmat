@@ -31,6 +31,23 @@ pub(super) fn layer_vector(
     values: &[Value],
     function: &'static str,
 ) -> BuiltinResult<RootedValue> {
+    layer_array(runtime, values, &[values.len(), 1], function)
+}
+
+pub(super) fn layer_row(
+    runtime: Option<&RuntimeContext>,
+    values: &[Value],
+    function: &'static str,
+) -> BuiltinResult<RootedValue> {
+    layer_array(runtime, values, &[1, values.len()], function)
+}
+
+fn layer_array(
+    runtime: Option<&RuntimeContext>,
+    values: &[Value],
+    shape: &[usize; 2],
+    function: &'static str,
+) -> BuiltinResult<RootedValue> {
     let class =
         ObjectArray::common_builtin_layer_class(values.iter().map(Some)).ok_or_else(|| {
             deep_learning_error(
@@ -47,7 +64,7 @@ pub(super) fn layer_vector(
         runtime,
         Class::BuiltinLayer(class),
         values.len(),
-        &[values.len(), 1],
+        shape,
         std::iter::empty(),
         false,
     )?;

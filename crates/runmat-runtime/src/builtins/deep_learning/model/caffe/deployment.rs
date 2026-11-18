@@ -369,4 +369,5 @@ pub(super) fn deploy(bytes: &[u8]) -> Result<Deployment<'_>> {
     })
 }
 
+#[cfg(test)]
 mod tests;
