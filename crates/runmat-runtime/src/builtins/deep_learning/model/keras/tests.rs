@@ -233,7 +233,7 @@ mod pretrained {
     use crate::builtins::table::categorical_observation_labels;
     use crate::dispatcher::call_builtin_async_with_outputs;
     use hdf5::{
-        types::{FixedAscii, VarLenAscii},
+        types::{FixedAscii, FixedUnicode, VarLenAscii, VarLenUnicode},
         File, Group, H5Type,
     };
 
@@ -251,6 +251,20 @@ mod pretrained {
             .unwrap();
     }
 
+    fn unicode_names(group: &Group, attribute: &str, values: &[&str]) {
+        let values = values
+            .iter()
+            .map(|text| text.parse::<FixedUnicode<128>>().unwrap())
+            .collect::<Vec<_>>();
+        group
+            .new_attr::<FixedUnicode<128>>()
+            .shape([values.len()])
+            .create(attribute)
+            .unwrap()
+            .write_raw(&values)
+            .unwrap();
+    }
+
     fn variable_scalar(group: &Group, attribute: &str, text: &str) {
         group
             .new_attr::<VarLenAscii>()
@@ -261,6 +275,16 @@ mod pretrained {
     }
 
     fn dense<T: H5Type>(group: &Group, name: &str, kernel: &[T], bias: Option<&[T]>) {
+        dense_with_names(group, name, kernel, bias, names);
+    }
+
+    fn dense_with_names<T: H5Type>(
+        group: &Group,
+        name: &str,
+        kernel: &[T],
+        bias: Option<&[T]>,
+        names: fn(&Group, &str, &[&str]),
+    ) {
         let layer = group.create_group(name).unwrap();
         let kernel_name = format!("{name}/kernel:0");
         if bias.is_some() {
@@ -483,6 +507,15 @@ mod pretrained {
             .unwrap();
     }
 
+    fn unicode_scalar<const N: usize>(group: &Group, name: &str, text: &str) {
+        group
+            .new_attr::<FixedUnicode<N>>()
+            .create(name)
+            .unwrap()
+            .write_scalar(&text.parse::<FixedUnicode<N>>().unwrap())
+            .unwrap();
+    }
+
     #[test]
     fn keras_fixed_legacy_model_reads_inline_loss_and_weights_through_both_importers() {
         let _provider = runmat_filesystem::provider_override_lock();
@@ -493,13 +526,16 @@ mod pretrained {
         let fields = document.as_object_mut().unwrap();
         fields.remove("keras_version");
         fields.remove("backend");
+        // Model labels can carry UTF-8 without changing the physical link
+        // grammar used to bind the dense parameters.
+        fields.get_mut("config").unwrap()["name"] = serde_json::Value::String("modèle".to_owned());
         let config = serde_json::to_string(&document).unwrap();
         {
             let file = File::create(&model).unwrap();
-            scalar::<2048>(&file, "model_config", &config);
+            unicode_scalar::<2048>(&file, "model_config", &config);
             scalar::<16>(&file, "keras_version", "2.2.4");
             scalar::<16>(&file, "backend", "tensorflow");
-            scalar::<512>(
+            unicode_scalar::<512>(
                 &file,
                 "training_config",
                 r#"{"loss":"categorical_crossentropy",
@@ -508,7 +544,7 @@ mod pretrained {
             );
             let weights = file.create_group("model_weights").unwrap();
             names(&weights, "layer_names0", &["clip"]);
-            names(&weights, "layer_names1", &["dense"]);
+            unicode_names(&weights, "layer_names1", &["dense"]);
             weights
                 .create_group("clip")
                 .unwrap()
@@ -516,7 +552,13 @@ mod pretrained {
                 .shape([0])
                 .create("weight_names")
                 .unwrap();
-            dense(&weights, "dense", &[1.0_f64, 0., 0., 2., 0., 0.], None);
+            dense_with_names(
+                &weights,
+                "dense",
+                &[1.0_f64, -0., 0., 2., 0., 0.],
+                None,
+                unicode_names,
+            );
             // The native importer never opens this group's contents.
             file.create_group("optimizer_weights").unwrap();
         }
@@ -566,7 +608,9 @@ mod pretrained {
             assert!(matches!(dense.property("Bias"), Some(Value::Tensor(bias)) if bias.is_empty()));
             if weighted {
                 assert_eq!(weights.shape(), [2, 3]);
-                assert_eq!(weights.as_f64_slice().unwrap(), &[1., 0., 0., 2., 0., 0.]);
+                let words = weights.as_f64_slice().unwrap();
+                assert_eq!(words, &[1., -0., 0., 2., 0., 0.]);
+                assert_eq!(words[1].to_bits(), (-0.0f64).to_bits());
             } else {
                 assert_eq!(weights.len(), 0);
             }
@@ -596,23 +640,37 @@ mod pretrained {
             .message()
             .contains("archive members do not match their names"));
 
-        let stock = directory.path().join("stock_vlen.h5");
-        {
-            let file = File::create(&stock).unwrap();
-            variable_scalar(&file, "model_config", &config);
-            variable_scalar(&file, "keras_version", "2.2.4");
-            variable_scalar(&file, "backend", "tensorflow");
-            let weights = file.create_group("model_weights").unwrap();
-            names(&weights, "layer_names", &["dense"]);
-            dense(&weights, "dense", &[1.0_f64, 0., 0., 2., 0., 0.], None);
-        }
-        let path = Value::string(stock.to_string_lossy().into_owned());
-        for function in ["importKerasNetwork", "importKerasLayers"] {
-            let error = block_on(call_builtin_async(function, &[path.clone()])).unwrap_err();
-            assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
-            assert!(error
-                .message()
-                .contains("variable-length HDF5 metadata has no bounded read route"));
+        for unicode in [false, true] {
+            let vlen = directory.path().join(if unicode {
+                "vlen-utf8.h5"
+            } else {
+                "vlen-ascii.h5"
+            });
+            {
+                let file = File::create(&vlen).unwrap();
+                if unicode {
+                    file.new_attr::<VarLenUnicode>()
+                        .create("model_config")
+                        .unwrap()
+                        .write_scalar(&config.parse::<VarLenUnicode>().unwrap())
+                        .unwrap();
+                } else {
+                    variable_scalar(&file, "model_config", &config.replace("modèle", "model"));
+                }
+                variable_scalar(&file, "keras_version", "2.2.4");
+                variable_scalar(&file, "backend", "tensorflow");
+                let weights = file.create_group("model_weights").unwrap();
+                names(&weights, "layer_names", &["dense"]);
+                dense(&weights, "dense", &[1.0_f64, 0., 0., 2., 0., 0.], None);
+            }
+            let path = Value::string(vlen.to_string_lossy().into_owned());
+            for function in ["importKerasNetwork", "importKerasLayers"] {
+                let error = block_on(call_builtin_async(function, &[path.clone()])).unwrap_err();
+                assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
+                assert!(error
+                    .message()
+                    .contains("variable-length HDF5 metadata has no bounded read route"));
+            }
         }
     }
 }

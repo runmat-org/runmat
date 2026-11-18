@@ -4,8 +4,8 @@
 //! uses one opened file, verified hard links, and exact in-file datasets.
 use hdf5::{
     dataset::Layout,
-    types::{FixedAscii, TypeDescriptor, VarLenAscii, VarLenUnicode},
-    Dataset, Datatype, File, LinkType,
+    types::{FixedAscii, FixedUnicode, TypeDescriptor, VarLenAscii, VarLenUnicode},
+    Attribute, Dataset, Datatype, File, H5Type, LinkType,
 };
 use runmat_filesystem::{CapturedNativePath, NativePathIntent};
 use std::{fmt, io, path::Path};
@@ -121,6 +121,72 @@ fn name_is_local(name: &str) -> bool {
             .all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'/' | b'\\'))
 }
 
+fn read_fixed_text<const N: usize, R>(
+    archive: &Archive,
+    attribute: &Attribute,
+    dtype: &Datatype,
+    count: usize,
+    width: usize,
+    decode: impl Fn(&[u8]) -> Result<R, Error>,
+) -> Result<Vec<R>, Error> {
+    fn read<T: H5Type, R>(
+        archive: &Archive,
+        attribute: &Attribute,
+        count: usize,
+        width: usize,
+        bytes: impl Fn(&T) -> &[u8],
+        decode: impl Fn(&[u8]) -> Result<R, Error>,
+    ) -> Result<Vec<R>, Error> {
+        let values = attribute.read_raw::<T>()?;
+        archive.check()?;
+        if values.len() != count {
+            return Err(Error::Invalid("HDF5 fixed text changed extent during read"));
+        }
+        values
+            .iter()
+            .map(|value| {
+                let value = bytes(value);
+                if value.is_empty() || value.len() > width || value.contains(&0) {
+                    return Err(Error::Invalid("invalid fixed-width HDF5 text"));
+                }
+                decode(value)
+            })
+            .collect()
+    }
+
+    // Equality includes padding and character set, so HDF5 can only widen a
+    // fixed, null-padded string of the same encoding into our fixed buffer.
+    if dtype == &Datatype::from_descriptor(&TypeDescriptor::FixedAscii(width))? {
+        read(
+            archive,
+            attribute,
+            count,
+            width,
+            FixedAscii::<N>::as_bytes,
+            decode,
+        )
+    } else if dtype == &Datatype::from_descriptor(&TypeDescriptor::FixedUnicode(width))? {
+        read(
+            archive,
+            attribute,
+            count,
+            width,
+            FixedUnicode::<N>::as_bytes,
+            |bytes| {
+                // The library's text view assumes valid UTF-8; check the actual
+                // file bytes before turning them into a Rust string.
+                std::str::from_utf8(bytes)
+                    .map_err(|_| Error::Invalid("invalid UTF-8 in fixed-width HDF5 text"))?;
+                decode(bytes)
+            },
+        )
+    } else {
+        Err(Error::Unsupported(
+            "expected null-padded fixed-width ASCII or UTF-8 HDF5 text",
+        ))
+    }
+}
+
 impl<'a> Group<'a> {
     pub(in crate::builtins) fn attribute_names(&self) -> Result<Vec<String>, Error> {
         self.archive.check()?;
@@ -165,23 +231,18 @@ impl<'a> Group<'a> {
                 "HDF5 metadata exceeds its admitted byte extent",
             ));
         }
-        if dtype != Datatype::from_descriptor(&TypeDescriptor::FixedAscii(width))? {
-            return Err(Error::Unsupported(
-                "expected null-padded fixed-byte HDF5 scalar metadata",
-            ));
-        }
-        let values = attribute.read_raw::<FixedAscii<MAX_FIXED_SCALAR_BYTES>>()?;
-        self.archive.check()?;
-        let [value] = values.as_slice() else {
-            return Err(Error::Invalid(
-                "HDF5 scalar metadata changed extent during read",
-            ));
-        };
-        let bytes = value.as_bytes();
-        if bytes.is_empty() || bytes.len() > width || bytes.contains(&0) {
-            return Err(Error::Invalid("invalid fixed-byte HDF5 scalar metadata"));
-        }
-        Ok(bytes.to_vec())
+        read_fixed_text::<MAX_FIXED_SCALAR_BYTES, _>(
+            self.archive,
+            &attribute,
+            &dtype,
+            1,
+            width,
+            |bytes| Ok(bytes.to_vec()),
+        )?
+        .pop()
+        .ok_or(Error::Invalid(
+            "HDF5 scalar metadata changed extent during read",
+        ))
     }
 
     pub(in crate::builtins) fn links(&self) -> Result<Vec<String>, Error> {
@@ -279,31 +340,20 @@ impl<'a> Group<'a> {
             ));
         }
         let width = dtype.size();
-        if !(1..=NAME_BYTES).contains(&width)
-            || dtype != Datatype::from_descriptor(&TypeDescriptor::FixedAscii(width))?
-        {
+        if !(1..=NAME_BYTES).contains(&width) {
             return Err(Error::Unsupported(
-                "expected bounded fixed ASCII HDF5 names",
+                "expected bounded fixed-width HDF5 names",
             ));
         }
-        let values = attribute.read_raw::<FixedAscii<NAME_BYTES>>()?;
-        self.archive.check()?;
-        if values.len() != *count {
-            return Err(Error::Invalid(
-                "HDF5 name attribute changed extent during read",
-            ));
-        }
-        values
-            .into_iter()
-            .map(|value| {
-                let bytes = value.as_bytes();
-                if bytes.is_empty() || !bytes.iter().all(u8::is_ascii_graphic) {
-                    return Err(Error::Invalid("invalid HDF5 name attribute text"));
-                }
-                String::from_utf8(bytes.to_vec())
-                    .map_err(|_| Error::Invalid("invalid HDF5 name attribute text"))
-            })
-            .collect()
+        read_fixed_text::<NAME_BYTES, _>(self.archive, &attribute, &dtype, *count, width, |bytes| {
+            // A Unicode storage type does not widen the archive link grammar.
+            if !bytes.iter().all(u8::is_ascii_graphic) {
+                return Err(Error::Invalid("invalid HDF5 name attribute text"));
+            }
+            std::str::from_utf8(bytes)
+                .map(str::to_owned)
+                .map_err(|_| Error::Invalid("invalid HDF5 name attribute text"))
+        })
     }
 
     pub(in crate::builtins) fn floating(
