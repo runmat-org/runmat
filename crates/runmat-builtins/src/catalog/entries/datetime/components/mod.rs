@@ -8,6 +8,7 @@ mod declarations;
 mod documentation;
 mod inference;
 mod integer;
+mod nweekdate;
 mod second;
 #[cfg(test)]
 mod tests;
@@ -24,10 +25,12 @@ pub use self::integer::{
     DAY_INTEGER_CAPABILITIES, HOUR_INTEGER_CAPABILITIES, MINUTE_INTEGER_CAPABILITIES,
     MONTH_INTEGER_CAPABILITIES, YEAR_INTEGER_CAPABILITIES,
 };
+pub use self::nweekdate::NWEEKDATE_CATALOG_ENTRY;
 pub use self::second::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
     values.extend(declarations::ENTRIES.iter().copied());
     values.push(&CALENDAR_CATALOG_ENTRY);
+    values.push(&NWEEKDATE_CATALOG_ENTRY);
     values.extend(second::ENTRIES.iter().copied());
 }

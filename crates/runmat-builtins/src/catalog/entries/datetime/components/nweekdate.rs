@@ -1,0 +1,196 @@
+use super::{calendar::CALENDAR_CATALOG_ENTRY, contracts::TodayOutputType};
+use crate::catalog::inference::{argument_error, finish_fixed};
+use crate::*;
+use runmat_types::{
+    CallInference, CallRequest, DimensionFact, DynamicReason, EffectKind, NumericClass,
+    NumericDomain, NumericFact, ObjectFact, ResidencyFact, ShapeFact, StorageFact, ValueFact,
+    ValueKindFact,
+};
+
+const fn control(
+    name: &'static str,
+    description: &'static str,
+    default: Option<&'static str>,
+) -> BuiltinParamDescriptor {
+    BuiltinParamDescriptor {
+        name,
+        ty: BuiltinParamType::NumericArray,
+        arity: if default.is_some() {
+            BuiltinParamArity::Optional
+        } else {
+            BuiltinParamArity::Required
+        },
+        default,
+        description,
+    }
+}
+
+const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "d = nweekdate(n, weekday, year, month [, nextDay [, outputType]])",
+        inputs: &[
+            control("n", "Occurrence number from 1 to 5.", None),
+            control("weekday", "Integer from 1 (Sunday) to 7 (Saturday).", None),
+            control("year", "Calendar year.", None),
+            control("month", "Month number from 1 to 12.", None),
+            control("nextDay", "Required companion weekday in the same calendar week. Zero disables the requirement.", Some("0")),
+            BuiltinParamDescriptor {
+                name: "outputType",
+                ty: BuiltinParamType::StringScalar,
+                arity: BuiltinParamArity::Optional,
+                default: Some("datenum"),
+                description: "Use 'datenum' for double serial dates or 'datetime' for datetime values.",
+            },
+        ],
+        outputs: &[BuiltinParamDescriptor {
+            name: "d",
+            ty: BuiltinParamType::Any,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description: "Scalar or vector of serial dates or datetime values.",
+        }],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[BuiltinErrorDescriptor {
+        code: "RM-NWEEKDATE-ARGUMENT",
+        identifier: Some("RunMat:nweekdate:InvalidArgument"),
+        when: "Date controls, output type, or output count are invalid.",
+        message: "nweekdate: invalid input or output arguments",
+    }],
+};
+
+const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("nweekdate"),
+    slug: Some("nweekdate"),
+    summary: "Find the nth occurrence of a weekday in a month.",
+    description: "Pass an occurrence number, weekday number, year, and month. By default, nweekdate returns double serial date numbers. Pass 0 and 'datetime' as the final arguments to get datetime values.",
+    keywords: &["weekday", "nweekdate", "datetime", "calendar"],
+    related: &["calendar", "dateshift", "datetime", "weekday"],
+    sections: &[
+        BuiltinDocumentationSection {
+            heading: "Require another weekday in the same week",
+            paragraphs: &["Set nextDay to a weekday number. The function then counts only weeks in which both days fall in the selected month. Use zero to count all occurrences."],
+        },
+        BuiltinDocumentationSection {
+            heading: "Find dates for several months or years",
+            paragraphs: &["Give one or more date arguments as vectors of the same length. Scalar arguments apply to every element. A missing occurrence returns serial date zero, or the datetime represented by that serial date."],
+        },
+    ],
+    examples: &[BuiltinExample {
+        id: "nweekdate-first-friday",
+        title: "Find the first Friday in June 2021",
+        program: "d = nweekdate(1, 6, 2021, 6);\nwithMonday = nweekdate(1, 6, 2021, 6, 2, 'datetime');",
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Native,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions {
+            source: "assert(d == 738311);\nassert(isa(withMonday, 'datetime') && day(withMonday) == 11);",
+        },
+    }],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[BuiltinDocumentationLink {
+            label: "Weekday occurrence implementation",
+            target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/datetime/nweekdate.rs"),
+        }],
+        verification: &[BuiltinEvidenceReference {
+            kind: BuiltinEvidenceKind::UnitTest,
+            label: "Scalar and vector weekday occurrences",
+            location: "crates/runmat-runtime/src/builtins/datetime/nweekdate.rs",
+        }],
+        notes: &[],
+    },
+    status: Some(BuiltinDocumentationStatus::Partial),
+    ..CALENDAR_CATALOG_ENTRY.documentation
+};
+
+pub const NWEEKDATE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    identity: BuiltinCatalogIdentity { name: "nweekdate" },
+    descriptor: &DESCRIPTOR,
+    documentation: DOCUMENTATION,
+    contract: BuiltinContractDeclaration {
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
+        async_behavior: BuiltinAsyncBehavior::MaySuspend,
+        purity: BuiltinPurity::Pure,
+        effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
+        ..CALENDAR_CATALOG_ENTRY.contract
+    },
+    suppress_auto_output: false,
+    ..CALENDAR_CATALOG_ENTRY
+};
+
+fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if !(4..=6).contains(&request.arguments.len()) {
+        diagnostics.push(argument_error(
+            "RM-NWEEKDATE-ARITY",
+            "expected four to six inputs",
+            0,
+        ));
+    }
+    let shape = request
+        .arguments
+        .iter()
+        .take(5)
+        .find(|argument| argument.shape.element_count() != Some(1))
+        .map_or(ShapeFact::Scalar, |argument| argument.shape.clone());
+    let output_type = if request.arguments.len() < 6 {
+        Some(TodayOutputType::Datenum)
+    } else if let Some(text) = request.literals.literal_string_at(5) {
+        let parsed = TodayOutputType::parse(&text);
+        if parsed.is_none() {
+            diagnostics.push(argument_error(
+                "RM-NWEEKDATE-OUTPUT-TYPE",
+                "expected 'datenum' or 'datetime'",
+                5,
+            ));
+        }
+        parsed
+    } else {
+        None
+    };
+    let mut output = match output_type {
+        Some(TodayOutputType::Datetime) => ValueFact::proven(
+            ValueKindFact::Object(ObjectFact {
+                class: None,
+                runtime_class: Some(runmat_types::standard::DATETIME.owned()),
+                properties: Default::default(),
+                properties_complete: false,
+                handle_semantics: Some(false),
+            }),
+            if shape == ShapeFact::Scalar {
+                ShapeFact::Shaped {
+                    dims: vec![DimensionFact::Known(1), DimensionFact::Known(1)],
+                }
+            } else {
+                shape
+            },
+            StorageFact::Opaque,
+        ),
+        Some(TodayOutputType::Datenum) => {
+            let storage = match shape.element_count() {
+                Some(1) => StorageFact::Scalar,
+                Some(_) => StorageFact::Dense,
+                None => StorageFact::Unknown,
+            };
+            ValueFact::proven(
+                ValueKindFact::Numeric(NumericFact {
+                    class: NumericClass::Double,
+                    domain: NumericDomain::Real,
+                }),
+                shape,
+                storage,
+            )
+        }
+        None => {
+            let mut unknown = ValueFact::unknown(DynamicReason::RuntimeValue);
+            unknown.shape = shape;
+            unknown
+        }
+    };
+    output.residency = ResidencyFact::Host;
+    finish_fixed(entry, request, output, diagnostics)
+}

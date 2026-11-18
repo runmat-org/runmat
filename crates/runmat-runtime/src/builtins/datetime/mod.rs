@@ -20,6 +20,7 @@ mod indexing;
 mod legacy_builtins;
 mod metadata;
 mod model;
+mod nweekdate;
 mod operators;
 mod prelude;
 mod second_builtin;
@@ -99,6 +100,8 @@ pub(crate) use self::legacy_builtins::{
 };
 use self::metadata::*;
 use self::model::*;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use self::nweekdate::__runmat_wasm_register_builtin_nweekdate_builtin;
 pub(crate) use self::model::{
     datenum_from_naive, datetime_object_from_serial_tensor, naive_from_datenum,
     serial_tensor_for_object,

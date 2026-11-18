@@ -331,11 +331,17 @@ pub(crate) fn datetime_object_from_serial_tensor(
     serials: Tensor,
     format: impl Into<String>,
 ) -> BuiltinResult<Value> {
+    datetime_object_from_owned_parts(runtime, serials, Value::string(format.into()))
+}
+
+/// Publish already-owned serial and format values without copying either payload.
+pub(super) fn datetime_object_from_owned_parts(
+    runtime: Option<&crate::context::RuntimeContext>,
+    serials: Tensor,
+    format: Value,
+) -> BuiltinResult<Value> {
     ensure_datetime_class_registered();
-    let fields = [
-        (SERIAL_FIELD, Value::Tensor(serials)),
-        (FORMAT_FIELD, Value::string(format.into())),
-    ];
+    let fields = [(SERIAL_FIELD, Value::Tensor(serials)), (FORMAT_FIELD, format)];
     let object = crate::execution::object::construct_object_from_borrowed_fields(
         runtime,
         DATETIME_CLASS.display_name(),
