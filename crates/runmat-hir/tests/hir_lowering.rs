@@ -1222,6 +1222,36 @@ fn class_attributes_lower_to_semantic_metadata() {
     assert!(method.is_static);
     assert!(matches!(method.attributes.access, MemberAccess::Private));
     assert!(method.attributes.is_sealed);
+    let display = class.declaration.display_declaration();
+    assert!(std::ptr::eq(display.name(), &class.declaration.name));
+    let property = display.declared_properties().next().unwrap();
+    assert!(std::ptr::eq(property.attributes(), prop_attrs));
+    assert!(!property.has_public_nonhidden_get());
+    assert!(property
+        .declared_attributes()
+        .unwrap()
+        .iter()
+        .any(|attr| attr.name.eq_ignore_ascii_case("Hidden")));
+
+    let ordered = lower_semantic(
+        "classdef DisplayOrder\n properties\n Zed = 3\n Alpha = 1\n end\n properties(Hidden)\n HiddenValue = 7\n end\n properties(GetAccess=private)\n Secret = 9\n end\n properties(SetAccess=private)\n ReadOnly = 5\n end\n end",
+    );
+    let display = ordered.classes[0].declaration.display_declaration();
+    let properties = display.declared_properties();
+    assert_eq!(
+        properties
+            .clone()
+            .map(|property| property.name().0.as_str())
+            .collect::<Vec<_>>(),
+        ["Zed", "Alpha", "HiddenValue", "Secret", "ReadOnly"]
+    );
+    assert_eq!(
+        properties
+            .filter(|property| property.has_public_nonhidden_get())
+            .map(|property| property.name().0.as_str())
+            .collect::<Vec<_>>(),
+        ["Zed", "Alpha", "ReadOnly"]
+    );
 }
 
 #[test]

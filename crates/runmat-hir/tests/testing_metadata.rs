@@ -55,10 +55,45 @@ fn external_superclass_uses_shared_immutable_hierarchy_metadata() {
         kind: ClassKind::Handle,
         is_sealed: false,
         is_abstract: false,
-        properties: Vec::new(),
+        properties: vec![
+            runmat_types::ExternalPropertyDeclaration {
+                name: "Zed".into(),
+                attributes: runmat_types::PropertyAttributes::default(),
+            },
+            runmat_types::ExternalPropertyDeclaration {
+                name: "HiddenValue".into(),
+                attributes: runmat_types::PropertyAttributes {
+                    is_hidden: true,
+                    ..Default::default()
+                },
+            },
+            runmat_types::ExternalPropertyDeclaration {
+                name: "Alpha".into(),
+                attributes: runmat_types::PropertyAttributes::default(),
+            },
+        ],
         methods: Vec::new(),
         array_shape: None,
     };
+    let display = declaration.display_declaration();
+    assert!(std::ptr::eq(display.name(), &declaration.name));
+    assert_eq!(display.declared_kind(), ClassKind::Handle);
+    let properties = display.declared_properties();
+    assert_eq!(properties.len(), 3);
+    assert_eq!(properties.clone().rev().next().unwrap().name().0, "Alpha");
+    assert_eq!(
+        properties
+            .filter(|property| property.has_public_nonhidden_get())
+            .map(|property| property.name().0.as_str())
+            .collect::<Vec<_>>(),
+        ["Zed", "Alpha"]
+    );
+    assert!(display
+        .declared_properties()
+        .next()
+        .unwrap()
+        .declared_attributes()
+        .is_none());
     let program = runmat_parser::parse("classdef SampleTest < runmat.testing.MetadataBase\nend")
         .expect("parse source");
     let declarations = [declaration];

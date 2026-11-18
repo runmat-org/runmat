@@ -27,13 +27,14 @@ pub mod wire_integer;
 pub use contract::*;
 pub use convolution::ConvolutionMode;
 pub use declaration::{
-    CallSyntax, CapturedBinding, ClassArrayPayload, ClassArrayShape, ClassDeclaration, ClassKind,
-    EnumerationDeclaration, EnvironmentEffect, EventAccess, EventAttributes, EventDeclaration,
-    ExternalClassDeclaration, ExternalMethodDeclaration, ExternalPropertyDeclaration, FunctionAbi,
-    FunctionArgDefaultValue, FunctionArgDim, FunctionArgRangeInclusivity, FunctionArgSizeSpec,
-    FunctionArgValidationLiteral, FunctionArgValidator, FunctionArgumentValidation, FunctionKind,
-    FunctionModifiers, InheritanceDeclaration, MemberAccess, MethodAttributes, MethodDeclaration,
-    PropertyAttributes, PropertyDeclaration, SemanticAttribute, StringLiteral, WorkspaceEffect,
+    CallSyntax, CapturedBinding, ClassArrayPayload, ClassArrayShape, ClassDeclaration,
+    ClassDisplayDeclarationView, ClassKind, DisplayPropertyDeclarationView, EnumerationDeclaration,
+    EnvironmentEffect, EventAccess, EventAttributes, EventDeclaration, ExternalClassDeclaration,
+    ExternalMethodDeclaration, ExternalPropertyDeclaration, FunctionAbi, FunctionArgDefaultValue,
+    FunctionArgDim, FunctionArgRangeInclusivity, FunctionArgSizeSpec, FunctionArgValidationLiteral,
+    FunctionArgValidator, FunctionArgumentValidation, FunctionKind, FunctionModifiers,
+    InheritanceDeclaration, MemberAccess, MethodAttributes, MethodDeclaration, PropertyAttributes,
+    PropertyDeclaration, SemanticAttribute, StringLiteral, WorkspaceEffect,
 };
 pub use dimension::{decode_shape_dimension, dimension_fits_platform, DimensionValueError};
 pub use fact::*;

@@ -245,15 +245,16 @@ fn hir_class_registrations_for_source(
             }
             let properties = class
                 .declaration
-                .properties
-                .iter()
+                .display_declaration()
+                .declared_properties()
                 .map(|property| {
+                    let name = property.name();
+                    let attributes = property.attributes();
                     let default = mir
                         .class_property_defaults
                         .iter()
                         .find(|candidate| {
-                            candidate.class == class.declaration.id
-                                && candidate.property == property.name
+                            candidate.class == class.declaration.id && candidate.property == *name
                         })
                         .map(|candidate| match &candidate.literal {
                             runmat_mir::MirClassDefaultLiteral::Num(value) => {
@@ -270,13 +271,13 @@ fn hir_class_registrations_for_source(
                             }
                         });
                     BytecodeClassProperty {
-                        name: property.name.clone(),
-                        is_static: property.attributes.is_static,
-                        is_constant: property.attributes.is_constant,
-                        is_dependent: property.attributes.is_dependent,
+                        name: name.clone(),
+                        is_static: attributes.is_static,
+                        is_constant: attributes.is_constant,
+                        is_dependent: attributes.is_dependent,
                         default_literal: default,
-                        get_access: property.attributes.get_access,
-                        set_access: property.attributes.set_access,
+                        get_access: attributes.get_access,
+                        set_access: attributes.set_access,
                     }
                 })
                 .collect();
