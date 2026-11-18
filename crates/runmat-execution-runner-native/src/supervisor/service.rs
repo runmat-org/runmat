@@ -116,36 +116,68 @@ impl LocalSupervisor {
         submission: GraphBatchSubmission,
         organization: runmat_runtime::analysis::fea_run_admission::FeaLocalOrganization,
     ) -> NativeExecutionResult<(LocalJobRecord, bool)> {
-        // Canonical archive decode and selected-V3 admission can be expensive;
-        // complete it before entering the durable-store critical section.
-        let validated = submission.into_validated()?;
-        if let Some(task) = &validated.submission.task {
-            let request = &validated.submission.request;
-            let admitted = request
-                .validate_and_admit_bundles()
-                .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
-            crate::graph_submission::validate_scratch_bundles(&admitted, task)?;
-            let artifacts =
-                crate::local_store::ArtifactStore::new(self.config.paths.root.join("artifacts"))?;
-            #[derive(serde::Serialize)]
-            struct BorrowedStoredGraph<'a> {
-                request: &'a runmat_execution_artifact::GraphExecutionRequest,
+        let artifacts =
+            crate::local_store::ArtifactStore::new(self.config.paths.root.join("artifacts"))?;
+        let root = artifacts.root().to_owned();
+        // This closure holds only submitted values, a staging path and the bulk
+        // permit. It cannot publish a durable request or retain server authority.
+        let (prepared, artifact) = self
+            .preparation
+            .run(move || {
+                let validated = submission.into_validated()?;
+                let artifact = if let Some(task) = &validated.submission.task {
+                    let request = &validated.submission.request;
+                    let admitted = request
+                        .validate_and_admit_bundles()
+                        .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
+                    crate::graph_submission::validate_scratch_bundles(&admitted, task)?;
+                    #[derive(serde::Serialize)]
+                    struct BorrowedStoredGraph<'a> {
+                        request: &'a runmat_execution_artifact::GraphExecutionRequest,
+                    }
+                    let store = crate::local_store::ArtifactStore::from_existing_root(root)?;
+                    let artifact = store.prepare_streamed_graph(
+                        &BorrowedStoredGraph { request },
+                        runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES,
+                    )?;
+                    crate::graph_submission::validate_floor(request, task, artifact.length())?;
+                    Some(artifact)
+                } else {
+                    None
+                };
+                Ok((
+                    JobStore::prepare_graph_record(validated, organization)?,
+                    artifact,
+                ))
+            })
+            .await?;
+        if let Some(artifact) = artifact {
+            // Publication remains owned by this future. Collision verification
+            // reopens only read-only artifacts and carries no durable owner.
+            let publication = artifacts.publish_streamed_graph(artifact)?;
+            if publication.requires_read() {
+                self.preparation.run(move || publication.verify()).await?;
+            } else {
+                publication.verify()?;
             }
-            let stored = artifacts.put_streamed_graph(
-                &BorrowedStoredGraph { request },
-                runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES,
-            )?;
-            crate::graph_submission::validate_floor(request, task, stored.length)?;
         }
         let mut store = self.store.lock().await;
-        if let Some(task) = &validated.submission.task {
+        let existing = if let Some(key) = prepared.idempotency_digest() {
+            self.list_records(&store)
+                .await?
+                .into_iter()
+                .find(|record| record.idempotency_key_digest == Some(key))
+        } else {
+            None
+        };
+        if let Some(task) = &prepared.submission().task {
             let mut scheduler = self.scheduler.lock().await;
             scheduler.validate_context(task)?;
             // Preserve the complete original scheduler submission, not merely
             // the request's derived callable or a replacement resource grant.
             let task = task.clone();
-            let (record, created) =
-                store.create_graph_validated(validated, unix_millis(), organization)?;
+            let (record, created, _request_snapshot) =
+                store.create_prepared_graph(prepared, existing, unix_millis())?;
             if !created {
                 return Ok((record, true));
             }
@@ -155,8 +187,8 @@ impl LocalSupervisor {
                 .await?;
             return Ok((store.record(record.handle.id)?, false));
         }
-        let (record, created) =
-            store.create_graph_validated(validated, unix_millis(), organization)?;
+        let (record, created, _request_snapshot) =
+            store.create_prepared_graph(prepared, existing, unix_millis())?;
         if !created {
             return Ok((record, true));
         }

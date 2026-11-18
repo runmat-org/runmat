@@ -23,6 +23,7 @@ use crate::{NativeExecutionError, NativeExecutionResult};
 #[cfg(test)]
 #[path = "store/retention_tests.rs"]
 mod retention_tests;
+mod prepared_graph;
 
 const ATTACH_CHUNK_BYTES: usize = 1024 * 1024;
 
@@ -351,6 +352,7 @@ impl JobStore {
         self.create_graph_validated(submission.into_validated()?, now, Default::default())
     }
 
+    #[cfg(test)]
     pub(super) fn create_graph_validated(
         &self,
         validated: super::model::ValidatedGraphBatchSubmission,

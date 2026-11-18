@@ -22,6 +22,55 @@ pub(crate) struct StreamedGraphArtifact {
     pub(crate) length: u64,
 }
 
+/// CPU serialization owns only an unpublished temporary file. Publication is
+/// a separate operation performed by the selected durable owner's future.
+pub(crate) struct PreparedGraphArtifact {
+    temporary: tempfile::NamedTempFile,
+    artifact: StreamedGraphArtifact,
+    maximum_length: u64,
+}
+
+pub(crate) enum GraphPublication {
+    Published(StreamedGraphArtifact),
+    Existing {
+        path: PathBuf,
+        artifact: StreamedGraphArtifact,
+        maximum_length: u64,
+    },
+}
+
+impl GraphPublication {
+    pub(crate) fn requires_read(&self) -> bool {
+        matches!(self, Self::Existing { .. })
+    }
+
+    /// Existing-object verification is read-only and may run off the event loop.
+    pub(crate) fn verify(self) -> NativeExecutionResult<StreamedGraphArtifact> {
+        match self {
+            Self::Published(artifact) => Ok(artifact),
+            Self::Existing {
+                path,
+                artifact,
+                maximum_length,
+            } => {
+                let (digest, length) = hash_file_bounded(&path, maximum_length)?;
+                if digest != artifact.digest || length != artifact.length {
+                    return Err(NativeExecutionError::Protocol(
+                        "local Graph artifact identity collision".into(),
+                    ));
+                }
+                Ok(artifact)
+            }
+        }
+    }
+}
+
+impl PreparedGraphArtifact {
+    pub(crate) fn length(&self) -> u64 {
+        self.artifact.length
+    }
+}
+
 impl ArtifactStore {
     pub(crate) fn new(root: PathBuf) -> NativeExecutionResult<Self> {
         NativeFsProvider
@@ -61,6 +110,15 @@ impl ArtifactStore {
         value: &T,
         maximum_length: u64,
     ) -> NativeExecutionResult<StreamedGraphArtifact> {
+        self.publish_streamed_graph(self.prepare_streamed_graph(value, maximum_length)?)?
+            .verify()
+    }
+
+    pub(crate) fn prepare_streamed_graph<T: Serialize>(
+        &self,
+        value: &T,
+        maximum_length: u64,
+    ) -> NativeExecutionResult<PreparedGraphArtifact> {
         let mut temporary = tempfile::NamedTempFile::new_in(&self.root).map_err(io_error)?;
         let (digest, length) = {
             // Coalesce the serializer's tiny numeric/token writes before both
@@ -85,20 +143,34 @@ impl ArtifactStore {
             ));
         }
         let id = ArtifactId::derive(&[b"graph-worker-request-v10", digest.bytes()]);
-        let path = self.root.join(id.to_string());
+        Ok(PreparedGraphArtifact {
+            temporary,
+            artifact: StreamedGraphArtifact { id, digest, length },
+            maximum_length,
+        })
+    }
+
+    pub(crate) fn publish_streamed_graph(
+        &self,
+        prepared: PreparedGraphArtifact,
+    ) -> NativeExecutionResult<GraphPublication> {
+        let PreparedGraphArtifact {
+            temporary,
+            artifact,
+            maximum_length,
+        } = prepared;
+        let path = self.root.join(artifact.id.to_string());
         match temporary.persist_noclobber(&path) {
-            Ok(_) => {}
+            Ok(_) => Ok(GraphPublication::Published(artifact)),
             Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-                let (existing_digest, existing_length) = hash_file_bounded(&path, maximum_length)?;
-                if existing_digest != digest || existing_length != length {
-                    return Err(NativeExecutionError::Protocol(
-                        "local Graph artifact identity collision".into(),
-                    ));
-                }
+                Ok(GraphPublication::Existing {
+                    path,
+                    artifact,
+                    maximum_length,
+                })
             }
-            Err(error) => return Err(io_error(error.error)),
+            Err(error) => Err(io_error(error.error)),
         }
-        Ok(StreamedGraphArtifact { id, digest, length })
     }
 
     pub(crate) fn root(&self) -> &Path {
@@ -260,9 +332,28 @@ mod streamed_graph_tests {
         let graph = GraphBytes {
             bytes: vec![7; 256 * 1024],
         };
+        let abandoned = store
+            .prepare_streamed_graph(&graph, 2 * 1024 * 1024)
+            .unwrap();
+        let temporary = abandoned.temporary.path().to_owned();
+        let destination = store.root().join(abandoned.artifact.id.to_string());
+        assert!(
+            !destination.exists(),
+            "preparation published a durable artifact"
+        );
+        drop(abandoned);
+        assert!(
+            !temporary.exists(),
+            "abandoned preparation retained its tempfile"
+        );
         let first = store
-            .put_streamed_graph(&graph, 2 * 1024 * 1024)
+            .prepare_streamed_graph(&graph, 2 * 1024 * 1024)
             .expect("streamed object");
+        let first = store
+            .publish_streamed_graph(first)
+            .unwrap()
+            .verify()
+            .unwrap();
         let encoded = serde_json::to_vec(&graph).unwrap();
         assert_eq!(first.digest, runmat_execution::Digest::sha256(&encoded));
         assert_eq!(first.length, encoded.len() as u64);

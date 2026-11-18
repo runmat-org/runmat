@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::{NativeExecutionError, NativeExecutionResult};
 
-const MAX_PERSISTED_JSON_BYTES: u64 = 64 * 1024 * 1024;
+pub(super) const MAX_PERSISTED_JSON_BYTES: u64 = 64 * 1024 * 1024;
 
 pub(crate) fn atomic_json(path: &Path, value: &impl Serialize) -> NativeExecutionResult<()> {
     let bytes = runmat_canonical_codec::encode_json_bounded(value, MAX_PERSISTED_JSON_BYTES)?;

@@ -676,6 +676,55 @@ async fn persisted_graph_failure_keeps_its_typed_workload_identity() {
         &original,
         "durable round trip preserves the entire caller submission"
     );
+    {
+        let staged_store =
+            JobStore::open(SupervisorPaths::new(temp.path().join("prepared-state")).unwrap())
+                .unwrap();
+        let prepared = JobStore::prepare_graph_record(
+            submission.clone().into_validated().unwrap(),
+            Default::default(),
+        )
+        .unwrap();
+        assert!(
+            staged_store.job_ids().unwrap().is_empty(),
+            "encoding created a durable job"
+        );
+        let (staged, created, owner) = staged_store
+            .create_prepared_graph(prepared, None, 1)
+            .unwrap();
+        assert!(created);
+        assert_eq!(staged.request_digest, expected_digest);
+        let wire =
+            std::fs::read(staged_store.job_dir(staged.handle.id).join("request.json")).unwrap();
+        let decoded: super::store::PersistedRequest = serde_json::from_slice(&wire).unwrap();
+        assert_eq!(
+            wire,
+            serde_json::to_vec(&decoded).unwrap(),
+            "staged encoding changed the original durable JSON shape"
+        );
+        drop(owner);
+        assert!(staged_store.prepared_request(staged.handle.id).is_none());
+        assert_eq!(staged_store.record(staged.handle.id).unwrap(), staged);
+        let duplicate = JobStore::prepare_graph_record(
+            submission.clone().into_validated().unwrap(),
+            Default::default(),
+        )
+        .unwrap();
+        let (same, created, _) = staged_store
+            .create_prepared_graph(duplicate, Some(staged.clone()), 2)
+            .unwrap();
+        assert!(!created);
+        assert_eq!(same.handle, staged.handle);
+        let mut changed = submission.clone();
+        changed.retention_millis += 1;
+        let changed =
+            JobStore::prepare_graph_record(changed.into_validated().unwrap(), Default::default())
+                .unwrap();
+        assert!(staged_store
+            .create_prepared_graph(changed, Some(staged), 2)
+            .is_err());
+        assert_eq!(staged_store.job_ids().unwrap().len(), 1);
+    }
     let (record, created) = store.create_graph(submission, 1).unwrap();
     assert!(created);
     assert_eq!(
