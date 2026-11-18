@@ -11,6 +11,22 @@ mod label_cases;
 #[path = "tests/provider.rs"]
 mod provider;
 
+async fn classify_builtin(
+    sample: Value,
+    training: Value,
+    group: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    classify_discriminant(
+        sample,
+        training,
+        group,
+        rest,
+        crate::output_count::current_output_count(),
+    )
+    .await
+}
+
 fn tensor(data: Vec<f64>, shape: Vec<usize>) -> Value {
     Value::Tensor(Tensor::new(data, shape).unwrap())
 }

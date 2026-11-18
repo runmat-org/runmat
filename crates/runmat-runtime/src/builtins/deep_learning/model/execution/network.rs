@@ -4,7 +4,7 @@
 //! complete before provider access or host materialization. Callers adapt
 //! wrappers, requested outputs, and public compatibility policy separately.
 
-use runmat_value::Value;
+use runmat_value::{Tensor, Value};
 
 use super::{layout, placement, request::*};
 use crate::builtins::deep_learning::model::{
@@ -340,11 +340,7 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
         None => None,
     };
 
-    let prepared = plan.prepare().await?;
-    let host_input = prepared.prepare_input(request.input).await?;
-    let result = prepared
-        .execute(host_input, active_tape, request.runtime)
-        .await?;
+    let result = execute_prepared_host(plan, request.input, active_tape, request.runtime).await?;
     let value = layout::present_host(result.value, &result.axes, &output_axes, function)?;
     let data = match value {
         HostValue::Real(tensor) => Value::Tensor(tensor),
@@ -361,6 +357,58 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
         runtime: request.runtime.cloned(),
         placement: pending,
     })
+}
+
+async fn execute_prepared_host(
+    plan: HostNetworkPlan<'_>,
+    input: &Value,
+    capture: bool,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<super::host::network::HostExecutionResult> {
+    let prepared = plan.prepare().await?;
+    let input = prepared.prepare_input(input).await?;
+    prepared.execute(input, capture, runtime).await
+}
+
+/// Classifiers consume real host scores rather than a prediction tape or
+/// resident tensor. Keep the same geometry, execution, and layout owners.
+pub(in crate::builtins::deep_learning) async fn host_classification_scores(
+    network: &runmat_value::ObjectInstance,
+    input: &Value,
+    runtime: Option<&crate::context::RuntimeContext>,
+    shape: [usize; 2],
+) -> BuiltinResult<Tensor> {
+    const FUNCTION: &str = "classify";
+    use runmat_builtins::DeepLearningAxisLabel::{Batch, Channel};
+    let plan = HostNetworkPlan::admit_with_ports(network, input, &[], FUNCTION)?;
+    let axes = layout::target_axes(
+        plan.output_axes(),
+        NetworkOutputLayout::ObservationMajor,
+        FUNCTION,
+    )?;
+    if axes.layout().axes() != [Batch, Channel] || axes.shape() != shape {
+        return Err(deep_learning_error(
+            FUNCTION,
+            "classify: output axes or channel count differ from the declared classes",
+        ));
+    }
+    if plan
+        .parameter_views()
+        .iter()
+        .filter_map(|row| row.value)
+        .chain(plan.state_views().iter().map(|row| row.value))
+        .any(crate::dispatcher::value_contains_gpu)
+    {
+        return Err(unsupported_error(FUNCTION, "classify: resident learnables or state require an explicit transfer before classification"));
+    }
+    let result = execute_prepared_host(plan, input, false, runtime).await?;
+    match layout::present_host(result.value, &result.axes, &axes, FUNCTION)? {
+        HostValue::Real(scores) => Ok(scores),
+        HostValue::Complex(_) => Err(deep_learning_error(
+            FUNCTION,
+            "classify: predicted scores must be real",
+        )),
+    }
 }
 
 #[cfg(test)]

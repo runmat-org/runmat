@@ -2,13 +2,40 @@
 use super::{DiscriminantType, PriorKeyword};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
-    infer_call, CallContract, CallInference, CallRequest, CellFact, DimensionFact, DynamicReason,
-    InferenceDiagnostic, LiteralValue, NumericClass, NumericDomain, NumericFact, ShapeFact,
-    StorageFact, StructFact, ValueFact, ValueKindFact,
+    infer_call, standard, CallContract, CallInference, CallRequest, CellFact, DimensionFact,
+    DynamicReason, InferenceDiagnostic, LiteralValue, NumericClass, NumericDomain, NumericFact,
+    ObjectFact, ShapeFact, StorageFact, StructFact, ValueFact, ValueKindFact,
 };
 use std::collections::BTreeMap;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let network = match request.arguments.first().map(|value| &value.kind) {
+        Some(ValueKindFact::Object(object)) => object.runtime_class.as_ref().is_some_and(|class| {
+            class.is(standard::SERIES_NETWORK) || class.is(standard::DAG_NETWORK)
+        }),
+        _ => false,
+    };
+    let untyped = matches!(
+        request.arguments.first().map(|value| &value.kind),
+        Some(
+            ValueKindFact::Unknown
+                | ValueKindFact::Object(ObjectFact {
+                    runtime_class: None,
+                    ..
+                })
+        )
+    );
+    let unambiguous_network_arity = request.arguments.len() == 2
+        || request.arguments.len() > 5
+        || (request.arguments.len() == 4
+            && request.literals.literal_string_at(2).is_some_and(|name| {
+                ["ExecutionEnvironment", "Acceleration", "MiniBatchSize"]
+                    .iter()
+                    .any(|option| option.eq_ignore_ascii_case(&name))
+            }));
+    if network || untyped && unambiguous_network_arity {
+        return infer_network(request, entry);
+    }
     let mut diagnostics = Vec::new();
     if request.arguments.len() < 3 || request.arguments.len() > 5 {
         diagnostics.push(InferenceDiagnostic::error(
@@ -170,6 +197,39 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
     }
     result.diagnostics.extend(diagnostics);
+    result
+}
+
+fn infer_network(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let labels = ValueFact::proven(
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(standard::CATEGORICAL.owned()),
+            properties: BTreeMap::new(),
+            properties_complete: false,
+            handle_semantics: Some(false),
+        }),
+        ShapeFact::from(vec![None, Some(1)]),
+        StorageFact::Opaque,
+    );
+    let scores = ValueFact::proven(
+        ValueKindFact::Numeric(NumericFact {
+            class: NumericClass::Single,
+            domain: NumericDomain::Real,
+        }),
+        ShapeFact::from(vec![None, None]),
+        StorageFact::Dense,
+    );
+    let mut contract = CallContract::fixed(vec![labels, scores]);
+    contract.effects = entry.contract.effect_set();
+    contract.capabilities = entry.contract.capability_set();
+    let mut result = infer_call(&contract, request);
+    if request.arguments.len() < 2 || !request.arguments.len().is_multiple_of(2) {
+        result.diagnostics.push(InferenceDiagnostic::error(
+            "RM.CLASSIFY.NETWORK_ARITY",
+            "network classification requires net, X, and complete name-value options",
+        ));
+    }
     result
 }
 

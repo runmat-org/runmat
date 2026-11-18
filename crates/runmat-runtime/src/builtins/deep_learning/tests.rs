@@ -2614,7 +2614,7 @@ fn train_network_classification_supports_string_labels() {
     assert_eq!(classes.data(), vec!["left", "right"]);
     let predicted = block_on(crate::builtins::stats::ml::linear_model::predict_builtin(
         net.value().clone(),
-        x,
+        x.clone(),
         vec![],
     ))
     .unwrap();
@@ -2623,6 +2623,132 @@ fn train_network_classification_supports_string_labels() {
     };
     assert!(scores.materialize_f64()[0] > scores.materialize_f64()[4]);
     assert!(scores.materialize_f64()[5] > scores.materialize_f64()[1]);
+    let classified = block_on(crate::dispatcher::call_builtin_async(
+        "classify",
+        &[net.value().clone(), x],
+    ))
+    .unwrap();
+    let Value::Object(labels) = classified.value() else {
+        panic!("expected categorical labels from the trained Classes");
+    };
+    let labels = crate::builtins::table::categorical_observation_labels(labels).unwrap();
+    assert_eq!(
+        labels,
+        ["left", "right", "left", "right"].map(|label| Some(label.to_owned()))
+    );
+}
+
+#[test]
+fn legacy_dag_classify_preserves_explicit_categorical_order_and_image_score_axes() {
+    use crate::{builtins::common::test_support::builtin_arguments, call::FunctionArgumentView};
+    let names = Value::StringArray(
+        StringArray::new(vec!["zebra".into(), "ant".into()], vec![1, 2]).unwrap(),
+    );
+    // Default categorical levels sort alphabetically; the vector of class
+    // observations still names zebra as channel one and ant as channel two.
+    let classes =
+        crate::builtins::table::categorical_from_args(FunctionArgumentView::from_slice(&[names]))
+            .unwrap();
+    let input = block_on(image_input_layer_builtin(
+        Value::Tensor(Tensor::new(vec![2., 3., 1.], vec![1, 3]).unwrap()),
+        builtin_arguments(vec![Value::string("Normalization"), Value::string("none")]),
+    ))
+    .unwrap();
+    let dense = block_on(fully_connected_layer_fixture(
+        Value::Num(2.),
+        vec![
+            Value::string("Weights"),
+            Value::Tensor(
+                Tensor::new(
+                    vec![1., 0., 0., 1., 0., 0., 0., 0., 0., 0., 0., 0.],
+                    vec![2, 6],
+                )
+                .unwrap(),
+            ),
+            Value::string("Bias"),
+            Value::Tensor(Tensor::new(vec![0., 0.], vec![2, 1]).unwrap()),
+        ],
+    ))
+    .unwrap();
+    let softmax = block_on(softmax_layer_builtin(builtin_arguments(vec![]))).unwrap();
+    let output = block_on(classification_layer_builtin(builtin_arguments(vec![
+        Value::string("Classes"),
+        classes,
+    ])))
+    .unwrap();
+    let net = network_object(
+        DAG_NETWORK_CLASS,
+        vec![input, dense, softmax, output],
+        Default::default(),
+        "test",
+    )
+    .unwrap();
+    let x = Value::Tensor(
+        Tensor::new(
+            vec![
+                3., 1., 0., 0., 0., 0., 0., 2., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,
+            ],
+            vec![2, 3, 1, 3],
+        )
+        .unwrap(),
+    );
+    let result = block_on(crate::dispatcher::call_builtin_async_with_outputs(
+        "classify",
+        &[
+            net.clone(),
+            x.clone(),
+            Value::string("ExecutionEnvironment"),
+            Value::string("cpu"),
+            Value::string("MiniBatchSize"),
+            Value::Num(3.),
+        ],
+        2,
+    ))
+    .unwrap();
+    let Value::OutputList(outputs) = result.value() else {
+        panic!("labels and scores");
+    };
+    let [Value::Object(labels), Value::Tensor(scores)] = outputs.as_slice() else {
+        panic!("categorical and numeric scores");
+    };
+    assert_eq!(
+        crate::builtins::table::categorical_observation_labels(labels).unwrap(),
+        ["zebra", "ant", "zebra"].map(|label| Some(label.to_owned()))
+    );
+    let Some(Value::StringArray(categories)) = labels.property("Categories") else {
+        panic!("categorical dictionary");
+    };
+    assert_eq!(categories.data(), ["ant", "zebra"]);
+    assert_eq!(scores.shape(), &[3, 2]);
+    let words = scores.as_f32_slice().unwrap();
+    assert!(words[0] > words[3] && words[1] < words[4]);
+    assert_eq!((words[2], words[5]), (0.5, 0.5));
+    let smaller = block_on(crate::dispatcher::call_builtin_async(
+        "classify",
+        &[
+            net.clone(),
+            x.clone(),
+            Value::string("MiniBatchSize"),
+            Value::Num(2.),
+        ],
+    ))
+    .unwrap_err();
+    assert!(smaller.message().contains("fits one mini-batch"));
+    let Value::Object(mut unnamed) = net else {
+        unreachable!("network object");
+    };
+    fixture_edit_layer(&mut unnamed, 3, |layer| {
+        layer
+            .replace_dl_property("Classes", Value::string("auto"))
+            .unwrap();
+    });
+    assert!(block_on(crate::dispatcher::call_builtin_async(
+        "classify",
+        &[Value::Object(unnamed), x]
+    ))
+    .unwrap_err()
+    .message()
+    .contains("does not record trained Classes"));
 }
 
 #[test]

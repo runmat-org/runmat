@@ -97,7 +97,43 @@ const OUTPUT_ALL: [BuiltinParamDescriptor; 5] = [
     OUTPUT_COEFF,
 ];
 
-const CLASSIFY_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
+const NETWORK: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "net",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description:
+        "A trained SeriesNetwork or DAGNetwork with one classification output and recorded classes.",
+};
+const PREDICTORS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "X",
+    ty: BuiltinParamType::NumericArray,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Host image array or feature matrix with one observation per row.",
+};
+const NETWORK_OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "Name,Value",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Variadic,
+    default: None,
+    description:
+        "Optional MiniBatchSize, ExecutionEnvironment, and Acceleration for the host route.",
+};
+const NETWORK_LABELS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "Y",
+    description: "An N-by-1 categorical vector of predicted labels.",
+    ..OUTPUT_CLASS
+};
+const NETWORK_SCORES: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "scores",
+    ty: BuiltinParamType::NumericArray,
+    arity: BuiltinParamArity::Optional,
+    default: None,
+    description: "An N-by-K single-precision matrix of scores. Columns follow Classes order.",
+};
+
+const CLASSIFY_SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
     BuiltinSignatureDescriptor {
         label: "class = classify(sample, training, group)",
         inputs: &INPUTS_BASIC,
@@ -112,6 +148,16 @@ const CLASSIFY_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
         label: "[class,err,posterior,logp,coeff] = classify(___)",
         inputs: &INPUTS_FULL,
         outputs: &OUTPUT_ALL,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[Y,scores] = classify(net, X)",
+        inputs: &[NETWORK, PREDICTORS],
+        outputs: &[NETWORK_LABELS, NETWORK_SCORES],
+    },
+    BuiltinSignatureDescriptor {
+        label: "[Y,scores] = classify(net, X, Name=Value)",
+        inputs: &[NETWORK, PREDICTORS, NETWORK_OPTIONS],
+        outputs: &[NETWORK_LABELS, NETWORK_SCORES],
     },
 ];
 
@@ -136,8 +182,27 @@ pub const ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     message: "classify: internal error",
 };
 
-const CLASSIFY_ERRORS: [BuiltinErrorDescriptor; 3] =
-    [ERROR_INVALID_ARGUMENT, ERROR_NUMERICAL, ERROR_INTERNAL];
+const ERROR_NETWORK_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.DEEP_LEARNING.INVALID_INPUT",
+    identifier: Some("RunMat:deepLearning:InvalidInput"),
+    when: "The trained network, predictor dimensions, class metadata, scores, or output count are invalid.",
+    message: "classify: invalid network classification input",
+};
+
+const ERROR_NETWORK_UNSUPPORTED: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.DEEP_LEARNING.UNSUPPORTED",
+    identifier: Some("RunMat:deepLearning:Unsupported"),
+    when: "Network classification requires a predictor or execution route outside the supported host profile.",
+    message: "classify: unsupported network classification route",
+};
+
+const CLASSIFY_ERRORS: [BuiltinErrorDescriptor; 5] = [
+    ERROR_INVALID_ARGUMENT,
+    ERROR_NUMERICAL,
+    ERROR_INTERNAL,
+    ERROR_NETWORK_INPUT,
+    ERROR_NETWORK_UNSUPPORTED,
+];
 
 pub const CLASSIFY_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &CLASSIFY_SIGNATURES,

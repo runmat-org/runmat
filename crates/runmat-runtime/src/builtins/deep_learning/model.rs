@@ -17,6 +17,7 @@ use runmat_value::{CellArray, NumericDType, ObjectInstance, StructValue, Tensor,
 
 pub(in crate::builtins::deep_learning) mod admission;
 mod caffe;
+mod classification;
 mod construction;
 pub(in crate::builtins::deep_learning) mod execution;
 pub(in crate::builtins) mod file_input;
@@ -39,6 +40,9 @@ mod table_rows;
 pub(super) mod topology;
 
 use admission::require_network_object;
+pub(in crate::builtins) use classification::{
+    classify_legacy_network, is_legacy_classification_network,
+};
 use construction::parse_network_options;
 use host::{elu_alpha, transpose_2d};
 use properties::normalize_numeric_tensor;

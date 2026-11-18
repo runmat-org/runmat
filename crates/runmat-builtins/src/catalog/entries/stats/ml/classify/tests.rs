@@ -31,6 +31,43 @@ fn request(
 }
 
 #[test]
+fn legacy_network_classification_infers_categorical_labels_and_single_scores() {
+    use runmat_types::{standard, ObjectFact};
+    for class in [standard::SERIES_NETWORK, standard::DAG_NETWORK] {
+        let net = ValueFact::proven(
+            ValueKindFact::Object(ObjectFact {
+                class: None,
+                runtime_class: Some(class.owned()),
+                properties: BTreeMap::new(),
+                properties_complete: false,
+                handle_semantics: Some(false),
+            }),
+            ShapeFact::Scalar,
+            StorageFact::Opaque,
+        );
+        let request = CallRequest {
+            arguments: vec![net, numeric(NumericClass::Double, 3, 2)],
+            literals: LiteralContext::new(vec![LiteralValue::Unknown; 2]),
+            outputs: OutputSelection::new(RequestedOutputCount::Exactly(2)),
+        };
+        let result = inference::infer(&request, &CLASSIFY_CATALOG_ENTRY);
+        assert!(result.diagnostics.is_empty());
+        assert!(
+            matches!(&result.outputs[0].kind, ValueKindFact::Object(labels)
+            if labels.runtime_class.as_ref().is_some_and(|class| class.is(standard::CATEGORICAL)))
+        );
+        assert_eq!(
+            result.outputs[0].shape,
+            ShapeFact::from(vec![None, Some(1)])
+        );
+        assert_eq!(
+            result.outputs[1].numeric().unwrap().class,
+            NumericClass::Single
+        );
+    }
+}
+
+#[test]
 fn exact_integer_labels_and_numerical_outputs_have_distinct_facts() {
     let result = inference::infer(
         &request(

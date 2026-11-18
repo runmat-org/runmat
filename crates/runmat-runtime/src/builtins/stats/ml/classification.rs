@@ -110,15 +110,49 @@ struct PredictionResult {
 #[runtime_builtin(
     name = "classify",
     binding_variant = "default",
+    context = true,
+    requested_outputs = true,
     builtin_path = "crate::builtins::stats::ml::classification"
 )]
 async fn classify_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    sample: Value,
+    training: Value,
+    mut rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    use crate::builtins::deep_learning::model;
+    if matches!(&sample, Value::Object(net) if model::is_legacy_classification_network(net)) {
+        if crate::dispatcher::value_contains_gpu(&sample) {
+            return Err(invalid_argument(
+                "classify: legacy network classification requires host parameters and state",
+            ));
+        }
+        let Value::Object(network) = sample else {
+            unreachable!("admitted legacy network")
+        };
+        return model::classify_legacy_network(
+            runtime.as_ref(),
+            requested_outputs,
+            &network,
+            training,
+            rest.view(),
+        )
+        .await;
+    }
+    let group = rest
+        .pop_front()
+        .ok_or_else(|| invalid_argument("classify: sample, training, and group are required"))?;
+    classify_discriminant(sample, training, group, rest, requested_outputs).await
+}
+
+async fn classify_discriminant(
     sample: Value,
     training: Value,
     group: Value,
     rest: crate::call::BuiltinArguments,
+    requested_outputs: Option<usize>,
 ) -> BuiltinResult<Value> {
-    let requested_outputs = crate::output_count::current_output_count();
     if matches!(requested_outputs, Some(count) if count > 5) {
         return Err(invalid_argument("classify: too many output arguments"));
     }
