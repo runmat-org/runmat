@@ -156,10 +156,10 @@ pub(in crate::context) fn effective_validation<V>(
         })
         .transpose()
 }
-pub(in crate::context) fn mutation_validation<V>(
+pub(in crate::context) fn mutation_validation<V, M>(
     root: &CustomSettingsGroup<V>,
     incarnation: Option<[u8; 16]>,
-    mutation: &CustomSettingsMutation<V>,
+    mutation: &CustomSettingsMutation<M>,
 ) -> Result<Option<SettingsValidationRecipe>, String> {
     match mutation {
         CustomSettingsMutation::AddSetting {
