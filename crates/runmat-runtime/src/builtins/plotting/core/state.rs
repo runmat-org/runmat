@@ -184,7 +184,10 @@ pub use clear_axes::clear_axes_target;
 pub(crate) use clear_axes::clear_axes_target_for_property;
 #[cfg(test)]
 pub use clear_axes::clear_current_axes;
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(target_arch = "wasm32", feature = "plot-web")
+))]
 pub(crate) use graphics_receiver::figure_scene_is_current;
 pub(crate) use graphics_receiver::graphics_receiver_class;
 use graphics_receiver::issue_graphics_receiver;

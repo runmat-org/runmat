@@ -1,0 +1,351 @@
+//! Explicit same-worker service for one already bound Figure/surface issuance.
+use super::*;
+use crate::builtins::plotting::{state, web::WebSurfacePresentationPort};
+use crate::{build_runtime_error, RuntimeError};
+use std::{
+    cell::Cell,
+    future::Future,
+    num::NonZeroUsize,
+    pin::Pin,
+    rc::Rc,
+    task::{Context, Poll},
+};
+
+fn error(message: &'static str) -> RuntimeError {
+    build_runtime_error(message)
+        .with_identifier("RunMat:graphics:WebPresentation")
+        .build()
+}
+struct Inner {
+    port: Rc<WebSurfacePresentationPort>,
+    callbacks: WeakRuntimeGraphicsCallbackQueue,
+    maximum_snapshot_bytes: NonZeroUsize,
+    pending: Cell<bool>,
+    busy: Cell<bool>,
+    retired: Cell<bool>,
+}
+impl Inner {
+    fn check(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
+        if self.retired.get() {
+            return Err(error("web graphics attachment has retired"));
+        }
+        self.port.check_context(runtime)
+    }
+    fn scoped_runtime(&self) -> Result<RuntimeContext, RuntimeError> {
+        let runtime = legacy::active()
+            .ok_or_else(|| error("web graphics requires its selected invocation scope"))?;
+        self.check(&runtime)?;
+        self.port.check_live(&runtime)?;
+        Ok(runtime)
+    }
+}
+pub struct WebGraphicsAttachment(Rc<Inner>);
+impl WebGraphicsAttachment {
+    pub fn new(
+        runtime: &RuntimeContext,
+        port: WebSurfacePresentationPort,
+        callbacks: WeakRuntimeGraphicsCallbackQueue,
+        maximum_snapshot_bytes: NonZeroUsize,
+    ) -> Result<Self, RuntimeError> {
+        port.check_live(runtime)?;
+        if !callbacks
+            .upgrade()
+            .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
+        {
+            return Err(error(
+                "web graphics requires its original live callback queue",
+            ));
+        }
+        Ok(Self(Rc::new(Inner {
+            port: Rc::new(port),
+            callbacks,
+            maximum_snapshot_bytes,
+            pending: Cell::new(true),
+            busy: Cell::new(false),
+            retired: Cell::new(false),
+        })))
+    }
+}
+impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
+    fn flush(&self, _: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
+        // Zero-sized Box has no allocation. Bare legacy entry cannot admit a
+        // current invocation; canonical Runtime consumers use preparation below.
+        Box::pin(ContextRequired)
+    }
+    fn prepare_flush_in_context(
+        &self,
+        runtime: &RuntimeContext,
+        request: GraphicsFlushRequest,
+    ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
+        self.0.check(runtime)?; // includes finite refusal before any Box/Vec
+        if request.rate != GraphicsFlushRate::Immediate {
+            return Err(error(
+                "selected web service has no admitted rate/busy timer policy",
+            ));
+        }
+        if request.callbacks == GraphicsCallbackPolicy::Process
+            && !self
+                .0
+                .callbacks
+                .upgrade()
+                .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
+        {
+            return Err(error("web graphics callback owner has retired"));
+        }
+        if !state::graphics_receiver_valid(self.0.port.receiver()) {
+            self.0.pending.set(false);
+        }
+        let scene = if self.0.pending.get() {
+            self.0.port.check_live(runtime)?;
+            let runmat_value::GraphicsReceiverKind::Figure { figure } =
+                self.0.port.receiver().kind()
+            else {
+                return Err(error("selected web port is not a Figure"));
+            };
+            let snapshot = state::capture_figure_persistence_snapshot(
+                &[state::FigureHandle::from(figure)],
+                1,
+                self.0.maximum_snapshot_bytes.get(),
+            )
+            .map_err(|cause| {
+                build_runtime_error("web scene snapshot admission failed")
+                    .with_source(cause)
+                    .build()
+            })?;
+            let snapshot = snapshot
+                .entries
+                .into_iter()
+                .next()
+                .ok_or_else(|| error("selected Figure has retired"))?;
+            Some(RuntimeGraphicsScene {
+                receiver: self.0.port.receiver().clone(),
+                snapshot,
+            })
+        } else {
+            None
+        };
+        Ok(Box::pin(Flush {
+            owner: self.0.clone(),
+            scene,
+            frame: None,
+            callbacks: None,
+            runtime: runtime.clone(),
+            request,
+            phase: 0,
+            disposition: GraphicsFlushDisposition::NotPublished,
+            presentation: GraphicsPresentation::NoFigure,
+            owns_busy: false,
+        }))
+    }
+    fn admit_scene_update(
+        &self,
+        proposal: &RuntimeGraphicsSceneProposal,
+    ) -> Result<(), RuntimeError> {
+        let runtime = self.0.scoped_runtime()?;
+        if proposal.retained_byte_upper_bound() > self.0.maximum_snapshot_bytes.get() {
+            return Err(error(
+                "web property scene exceeds its selected retention bound",
+            ));
+        }
+        self.0.port.admit_scene_update(&runtime, proposal)
+    }
+    fn present_scene_update(
+        &self,
+        scene: RuntimeGraphicsScene,
+    ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
+        let runtime = self.0.scoped_runtime()?;
+        if scene
+            .retained_byte_upper_bound()
+            .is_none_or(|bytes| bytes > self.0.maximum_snapshot_bytes.get())
+        {
+            return Err(error("web scene exceeds its selected retention bound"));
+        }
+        self.0.port.clone().present_scene_update(&runtime, scene)
+    }
+    fn stage_scene(
+        &self,
+        receiver: runmat_value::GraphicsReceiverRef,
+    ) -> Result<GraphicsSceneStaging, RuntimeError> {
+        self.0.scoped_runtime()?;
+        if !receiver.shares_lease(self.0.port.receiver()) {
+            return Ok(GraphicsSceneStaging::Unowned);
+        }
+        self.0.pending.set(true);
+        Ok(GraphicsSceneStaging::DeferredToFlush)
+    }
+    fn retire(&self) {
+        self.0.retired.set(true);
+        self.0.pending.set(false);
+        self.0.port.retire();
+    }
+    fn retire_scene(&self, receiver: &runmat_value::GraphicsReceiverRef) {
+        if receiver.shares_lease(self.0.port.receiver()) {
+            self.retire();
+        }
+    }
+}
+impl Drop for WebGraphicsAttachment {
+    fn drop(&mut self) {
+        self.retire();
+    }
+}
+
+struct ContextRequired;
+impl Future for ContextRequired {
+    type Output = Result<GraphicsFlushReceipt, RuntimeError>;
+    fn poll(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
+        Poll::Ready(Err(error(
+            "selected web flush requires context-aware preparation",
+        )))
+    }
+}
+impl RuntimeGraphicsFlushOperation for ContextRequired {
+    fn disposition(&self) -> GraphicsFlushDisposition {
+        GraphicsFlushDisposition::NotPublished
+    }
+    fn abandon(self: Pin<&mut Self>) -> GraphicsFlushDisposition {
+        GraphicsFlushDisposition::NotPublished
+    }
+}
+struct Flush {
+    owner: Rc<Inner>,
+    scene: Option<RuntimeGraphicsScene>,
+    frame: Option<Pin<Box<dyn RuntimeGraphicsFlushOperation>>>,
+    callbacks: Option<Pin<Box<dyn Future<Output = Result<(), RuntimeError>>>>>,
+    runtime: RuntimeContext,
+    request: GraphicsFlushRequest,
+    phase: u8,
+    disposition: GraphicsFlushDisposition,
+    presentation: GraphicsPresentation,
+    owns_busy: bool,
+}
+impl Flush {
+    fn fail(&mut self, error: RuntimeError) -> Poll<Result<GraphicsFlushReceipt, RuntimeError>> {
+        self.scene.take();
+        self.frame.take();
+        self.callbacks.take();
+        self.phase = 3;
+        self.release_busy();
+        Poll::Ready(Err(error))
+    }
+    fn release_busy(&mut self) {
+        if self.owns_busy {
+            self.owner.busy.set(false);
+            self.owns_busy = false;
+        }
+    }
+    fn observe(&mut self, next: GraphicsFlushDisposition) {
+        self.disposition = match (self.disposition, next) {
+            (GraphicsFlushDisposition::Published, _) | (_, GraphicsFlushDisposition::Published) => {
+                GraphicsFlushDisposition::Published
+            }
+            (GraphicsFlushDisposition::Indeterminate, _)
+            | (_, GraphicsFlushDisposition::Indeterminate) => {
+                GraphicsFlushDisposition::Indeterminate
+            }
+            _ => GraphicsFlushDisposition::NotPublished,
+        };
+    }
+}
+impl Future for Flush {
+    type Output = Result<GraphicsFlushReceipt, RuntimeError>;
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        let this = self.get_mut();
+        if let Err(error) = this.owner.check(&this.runtime) {
+            return this.fail(error);
+        }
+        if this.phase == 0 {
+            if this.owner.busy.replace(true) {
+                return this.fail(error("web graphics renderer is busy"));
+            }
+            this.owns_busy = true;
+            if let Some(scene) = this.scene.take() {
+                match this
+                    .owner
+                    .port
+                    .clone()
+                    .present_scene_update(&this.runtime, scene)
+                {
+                    Ok(frame) => this.frame = Some(frame),
+                    Err(error) => {
+                        return this.fail(error);
+                    }
+                }
+            }
+            this.phase = 1;
+        }
+        if this.phase == 1 {
+            if let Some(frame) = &mut this.frame {
+                let result = frame.as_mut().poll(context);
+                let disposition = frame.disposition();
+                this.observe(disposition);
+                match result {
+                    Poll::Pending => return Poll::Pending,
+                    Poll::Ready(Err(error)) => {
+                        return this.fail(error);
+                    }
+                    Poll::Ready(Ok(receipt)) => {
+                        this.presentation = receipt.presentation;
+                        this.owner.pending.set(false);
+                    }
+                }
+                this.frame.take();
+            }
+            this.release_busy();
+            if this.request.callbacks == GraphicsCallbackPolicy::Process {
+                let Some(queue) = this.owner.callbacks.upgrade() else {
+                    return this.fail(error("web callback queue retired"));
+                };
+                this.callbacks = Some(Box::pin(async move { queue.process().await }));
+            }
+            this.phase = 2;
+        }
+        if this.phase == 2 {
+            if let Some(callbacks) = &mut this.callbacks {
+                this.disposition = match this.disposition {
+                    GraphicsFlushDisposition::Published => GraphicsFlushDisposition::Published,
+                    _ => GraphicsFlushDisposition::Indeterminate,
+                };
+                match callbacks.as_mut().poll(context) {
+                    Poll::Pending => return Poll::Pending,
+                    Poll::Ready(Err(error)) => return this.fail(error),
+                    Poll::Ready(Ok(())) => this.disposition = GraphicsFlushDisposition::Published,
+                }
+                this.callbacks.take();
+            }
+            this.phase = 3;
+            return Poll::Ready(Ok(GraphicsFlushReceipt {
+                presentation: this.presentation,
+                callbacks: if this.request.callbacks == GraphicsCallbackPolicy::Process {
+                    GraphicsCallbackReceipt::Processed
+                } else {
+                    GraphicsCallbackReceipt::Deferred
+                },
+            }));
+        }
+        Poll::Ready(Err(error("web flush has already completed")))
+    }
+}
+impl RuntimeGraphicsFlushOperation for Flush {
+    fn disposition(&self) -> GraphicsFlushDisposition {
+        self.disposition
+    }
+    fn abandon(self: Pin<&mut Self>) -> GraphicsFlushDisposition {
+        let this = self.get_mut();
+        if let Some(frame) = &mut this.frame {
+            let disposition = frame.as_mut().abandon();
+            this.observe(disposition);
+        }
+        this.scene.take();
+        this.frame.take();
+        this.callbacks.take();
+        this.phase = 3;
+        this.release_busy();
+        this.disposition
+    }
+}
+impl Drop for Flush {
+    fn drop(&mut self) {
+        self.release_busy();
+    }
+}
