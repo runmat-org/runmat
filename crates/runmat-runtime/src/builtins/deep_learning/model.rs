@@ -22,7 +22,7 @@ pub(in crate::builtins::deep_learning) mod admission;
 mod caffe;
 mod construction;
 pub(in crate::builtins::deep_learning) mod execution;
-pub(in crate::builtins::deep_learning) mod file_input;
+pub(in crate::builtins) mod file_input;
 pub(in crate::builtins::deep_learning) mod gpu;
 mod host;
 mod initialization;

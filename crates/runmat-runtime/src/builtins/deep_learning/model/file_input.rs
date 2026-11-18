@@ -7,13 +7,20 @@ use std::{
 
 const READ_CHUNK_BYTES: usize = 64 * 1024;
 
-pub(in crate::builtins::deep_learning) async fn read_model_file(
+pub(in crate::builtins) async fn read_model_file(
     path: &Path,
     maximum: usize,
     format: &'static str,
 ) -> io::Result<Vec<u8>> {
     let (provider, path) = fs::capture_provider_path(path)?;
+    let advertised = provider.resource_lease().is_some();
     let lease = fs::capture_resource_lease(provider.clone());
+    if advertised && lease.is_none() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{format} filesystem authority was revoked before model admission"),
+        ));
+    }
     let check = || {
         if lease.as_ref().is_some_and(|lease| !lease.is_valid()) {
             return Err(io::Error::new(

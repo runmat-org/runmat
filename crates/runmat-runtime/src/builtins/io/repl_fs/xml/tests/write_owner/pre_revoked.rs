@@ -53,6 +53,15 @@ fn advertised_revoked_lease_rejects_read_and_write_before_gather_or_effect() {
 
     assert!(XmlFsPath::capture(selected_path("revoked.xml")).is_err());
     assert!(XmlPathOwner::capture().is_err());
+    let model_error = futures::executor::block_on(
+        crate::builtins::deep_learning::model::file_input::read_model_file(
+            &selected_path("revoked.onnx"),
+            1024,
+            "ONNX",
+        ),
+    )
+    .expect_err("the model reader must reject revoked authority before looking for the file");
+    assert_eq!(model_error.kind(), std::io::ErrorKind::PermissionDenied);
 
     let accelerator = Box::leak(Box::new(CountedAccel {
         inner: runmat_accelerate::simple_provider::InProcessProvider::new(),
