@@ -741,6 +741,145 @@ async fn persisted_graph_failure_keeps_its_typed_workload_identity() {
     let mut inadequate = original.clone();
     inadequate.request.resources.memory_bytes = 1;
     assert!(crate::graph_submission::validate_floor(&retained.request, &inadequate, 1024).is_err());
+    // A real Script product can enter only the private selected-host path.
+    // Keep both prior callable routes above as controls for unchanged labels
+    // and persisted digest bytes; no worker process is launched here.
+    let script_unit = session
+        .compile_executable_unit(
+            runmat_core::ExecutableSource::frozen(
+                "supervisor-script-graph",
+                "workspace_job.m",
+                "workspace_job.m",
+                "created = 8;",
+            ),
+            None,
+        )
+        .await
+        .unwrap();
+    let script_envelope = script_unit.portable_envelope().unwrap();
+    assert_eq!(
+        script_envelope.manifest.identity.entrypoint_kind,
+        runmat_execution::ExecutableEntrypointKind::Script
+    );
+    let (script_recipe, script_artifact) = ProgramArtifact::materialize_executable_unit(
+        &script_envelope,
+        OutputContract {
+            requested_outputs: 0,
+            owned_work: None,
+        },
+        runmat_execution_artifact::ProgramTarget::portable("script-workspace-contract"),
+    )
+    .unwrap();
+    let mut script = retained.clone();
+    script.idempotency_key = Some("retained-script-key".into());
+    script.request.schema_version = runmat_execution::value::GRAPH_REQUEST_SCHEMA_V15;
+    script.request.recipe = script_recipe;
+    script.request.artifact = script_artifact;
+    script.request.requested_outputs = 0;
+    script.request.graph = PayloadGraph {
+        roots: vec![runmat_execution::value::GraphNodeRef(0)],
+        nodes: vec![runmat_execution::value::GraphNode::Struct { fields: vec![] }],
+    };
+    script.request.roots = GraphInvocationRoots::ScriptWorkspace {
+        workspace: runmat_execution::value::GraphNodeRef(0),
+    };
+    let script_target = script.request.validate_v15_script_target().unwrap();
+    let script_task = script.task.as_mut().unwrap();
+    script_task.request.executable = runmat_execution::TaskExecutableIdentity::ProgramArtifact(
+        crate::graph_submission::primary_artifact(&script.request),
+    );
+    script_task.request.callable.program = script_target.scheduler_label();
+    script_task.request.host = script
+        .request
+        .execution_host_requirement(script_task.request.host.permitted_trust_tiers.clone())
+        .unwrap();
+    script_task.request.outputs = script.request.recipe.outputs.clone();
+    script_task
+        .request
+        .resources
+        .required_capabilities
+        .insert(runmat_execution::resource::Capability::GraphScriptWorkspaceV15);
+    assert!(script.validate().is_err());
+    assert!(crate::graph_submission::validate_original(
+        &script.request,
+        script.task.as_ref().unwrap()
+    )
+    .is_err());
+    script.validate_retained().unwrap();
+    let mut no_task = script.clone();
+    no_task.task = None;
+    assert!(no_task.validate().is_err());
+    assert!(no_task.validate_retained().is_err());
+    let mut host = test_config(&temp).execution;
+    let denied_supervisor = LocalSupervisor::open(test_config(&temp)).unwrap();
+    let jobs_before = store.job_ids().unwrap();
+    assert!(denied_supervisor
+        .submit_selected_script_graph(script.clone())
+        .await
+        .is_err());
+    assert_eq!(
+        store.job_ids().unwrap(),
+        jobs_before,
+        "missing host capability must refuse before durable publication"
+    );
+    drop(denied_supervisor);
+    assert!(script
+        .clone()
+        .into_selected_script_validated(&host)
+        .is_err());
+    host.worker_capabilities
+        .insert(runmat_execution::resource::Capability::GraphScriptWorkspaceV15);
+    let mut wrong_label = script.clone();
+    wrong_label.task.as_mut().unwrap().request.callable.program =
+        retained.request.scheduler_callable().unwrap();
+    assert!(wrong_label.into_selected_script_validated(&host).is_err());
+    let mut wrong_cap = script.clone();
+    wrong_cap
+        .task
+        .as_mut()
+        .unwrap()
+        .request
+        .resources
+        .required_capabilities
+        .remove(&runmat_execution::resource::Capability::GraphScriptWorkspaceV15);
+    assert!(wrong_cap.into_selected_script_validated(&host).is_err());
+    assert!(retained
+        .clone()
+        .into_selected_script_validated(&host)
+        .is_err());
+    let script_digest = script.request_digest().unwrap();
+    let validated_script = script
+        .clone()
+        .into_selected_script_validated(&host)
+        .unwrap();
+    let prepared_script =
+        JobStore::prepare_graph_record(validated_script, Default::default()).unwrap();
+    let (script_record, created, script_snapshot) = store
+        .create_prepared_graph(prepared_script, None, 1)
+        .unwrap();
+    assert!(created);
+    assert_eq!(
+        script_record.request_digest,
+        super::store::bind_organization(script_digest, Default::default())
+    );
+    drop(script_snapshot);
+    let reopened_store =
+        JobStore::open(SupervisorPaths::new(temp.path().join("state")).unwrap()).unwrap();
+    let reopened_script = reopened_store
+        .validated_request(script_record.handle.id)
+        .unwrap();
+    let super::store::PersistedWorkload::Graph {
+        submission: reopened,
+    } = &reopened_script.workload
+    else {
+        panic!("Script graph lost its workload");
+    };
+    assert_eq!(reopened.as_ref(), &script);
+    assert!(
+        reopened.validate().is_err(),
+        "replay validation grants no public ingress"
+    );
+    reopened.validate_retained().unwrap();
     let (retained_record, _) = store.create_graph(retained, 1).unwrap();
     let restored = store
         .retained_submission(retained_record.handle.id)

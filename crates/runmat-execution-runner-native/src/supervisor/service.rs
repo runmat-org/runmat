@@ -117,6 +117,31 @@ impl LocalSupervisor {
         submission: GraphBatchSubmission,
         organization: runmat_runtime::analysis::fea_run_admission::FeaLocalOrganization,
     ) -> NativeExecutionResult<(LocalJobRecord, bool)> {
+        self.submit_graph_selected(submission, organization, false)
+            .await
+    }
+
+    /// Host-only V15 admission. This is deliberately absent from the client
+    /// protocol and ordinary Graph submission API.
+    pub(crate) async fn submit_selected_script_graph(
+        &self,
+        submission: GraphBatchSubmission,
+    ) -> NativeExecutionResult<(LocalJobRecord, bool)> {
+        self.submit_graph_selected(
+            submission,
+            runmat_runtime::analysis::fea_run_admission::current_local_fea_organization_hint(),
+            true,
+        )
+        .await
+    }
+
+    async fn submit_graph_selected(
+        &self,
+        submission: GraphBatchSubmission,
+        organization: runmat_runtime::analysis::fea_run_admission::FeaLocalOrganization,
+        script: bool,
+    ) -> NativeExecutionResult<(LocalJobRecord, bool)> {
+        let selected_host = script.then(|| self.config.execution.clone());
         let artifacts =
             crate::local_store::ArtifactStore::new(self.config.paths.root.join("artifacts"))?;
         let root = artifacts.root().to_owned();
@@ -125,7 +150,10 @@ impl LocalSupervisor {
         let (prepared, artifact) = self
             .preparation
             .run(move || {
-                let validated = submission.into_validated()?;
+                let validated = match selected_host {
+                    Some(host) => submission.into_selected_script_validated(&host)?,
+                    None => submission.into_validated()?,
+                };
                 let artifact = if let Some(task) = &validated.submission.task {
                     let request = &validated.submission.request;
                     let admitted = request

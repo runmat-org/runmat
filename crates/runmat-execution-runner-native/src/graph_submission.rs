@@ -25,6 +25,30 @@ pub(crate) fn validate_original(
     request: &GraphExecutionRequest,
     task: &TaskSubmission,
 ) -> NativeExecutionResult<()> {
+    validate_original_label(request, task, || {
+        request.scheduler_callable().map_err(invalid)
+    })
+}
+
+/// Validate retained Script metadata without treating its opaque scheduler
+/// label as a callable. Execution still requires a selected host and lease.
+pub(crate) fn validate_script_original(
+    request: &GraphExecutionRequest,
+    task: &TaskSubmission,
+) -> NativeExecutionResult<()> {
+    validate_original_label(request, task, || {
+        Ok(request
+            .validate_v15_script_target()
+            .map_err(invalid)?
+            .scheduler_label())
+    })
+}
+
+fn validate_original_label(
+    request: &GraphExecutionRequest,
+    task: &TaskSubmission,
+    label: impl FnOnce() -> NativeExecutionResult<runmat_execution::ProgramCallable>,
+) -> NativeExecutionResult<()> {
     let original = &task.request;
     original.validate_executable().map_err(invalid)?;
     original
@@ -34,7 +58,7 @@ pub(crate) fn validate_original(
         .recipe
         .validate_resource_request(&original.resources)
         .map_err(invalid)?;
-    let callable = request.scheduler_callable().map_err(invalid)?;
+    let callable = label()?;
     let host = request
         .execution_host_requirement(original.host.permitted_trust_tiers.clone())
         .map_err(invalid)?;

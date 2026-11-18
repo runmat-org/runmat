@@ -312,7 +312,7 @@ impl JobStore {
                 None
             }
             PersistedWorkload::Graph { submission } => {
-                submission.validate()?;
+                submission.validate_retained()?;
                 Some(identity.unwrap_or_else(|| GraphRequestIdentity::new(&bytes)))
             }
             PersistedWorkload::Script { .. } => None,

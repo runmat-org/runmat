@@ -155,6 +155,17 @@ unchanged; the full request digest still binds named inputs, controls and
 result role. This helper does not enable public scheduler selection or direct
 program execution.
 
+The local supervisor has a private selected-host Script admission path. It
+requires an original scheduler task and an actual `NativeExecutionConfig`
+with both V15 Script and process-isolation capabilities. It reuses Graph
+preparation, the existing durable request envelope, content identity and
+scheduler admission. Ordinary Graph ingress refuses Script roots, including
+the historical task-free route, which could persist a Script but could not
+execute it. Stored Script validation checks the complete V15 product and exact
+original task; it does not issue execution authority. Assigned Script execution
+still requires the lease-derived worker grant and staged-child integration.
+No client command or default capability advertisement enables this path.
+
 `parfeval` schedules one function invocation and returns a future:
 
 ```matlab
