@@ -1,4 +1,6 @@
 //! Core Text Analytics document and bag-of-words compatibility objects.
+pub(crate) mod corpus_language;
+
 use runmat_builtins::BuiltinErrorDescriptor;
 pub use runmat_builtins::{
     BAG_OF_WORDS_DESCRIPTOR,

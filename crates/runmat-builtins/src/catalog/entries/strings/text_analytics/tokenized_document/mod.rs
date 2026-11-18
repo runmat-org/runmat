@@ -1,5 +1,6 @@
 use crate::*;
 mod contract;
+mod corpus_language;
 mod documentation;
 mod inference;
 pub use contract::*;
@@ -49,4 +50,7 @@ pub const TOKENIZED_DOCUMENT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalog
     integer_audit: Some(&TOKENIZED_DOCUMENT_INTEGER_AUDIT),
     suppress_auto_output: false,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&TOKENIZED_DOCUMENT_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &TOKENIZED_DOCUMENT_CATALOG_ENTRY,
+    &corpus_language::CATALOG_ENTRY,
+];
