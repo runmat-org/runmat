@@ -42,12 +42,10 @@ pub(crate) fn value_row_count(value: &Value) -> BuiltinResult<usize> {
         Value::Cell(cell) => Ok(cell.rows),
         Value::CharArray(array) => Ok(array.rows),
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
-            crate::builtins::datetime::serials_from_datetime_value(value)
-                .map(|tensor| tensor.rows())
+            temporal_component_rows(obj.property(runmat_builtins::DATETIME_SERIAL_PROPERTY))
         }
         Value::Object(obj) if obj.is_class(runmat_types::standard::DURATION) => {
-            crate::builtins::duration::duration_tensor_from_duration_value(value)
-                .map(|tensor| tensor.rows())
+            temporal_component_rows(obj.property(runmat_builtins::DURATION_DAYS_PROPERTY))
         }
         Value::Object(obj) if obj.is_class(CATEGORICAL_CLASS) => obj
             .properties()
@@ -57,6 +55,16 @@ pub(crate) fn value_row_count(value: &Value) -> BuiltinResult<usize> {
             .map(|rows| rows.unwrap_or(0)),
         Value::Object(obj) if is_tabular_class(obj) => table_height(obj),
         _ => Ok(1),
+    }
+}
+
+fn temporal_component_rows(value: Option<&Value>) -> BuiltinResult<usize> {
+    match value {
+        Some(Value::Tensor(value)) => Ok(value.rows()),
+        Some(Value::Num(_)) => Ok(1),
+        _ => Err(invalid_variable(
+            "table: temporal row geometry requires numeric scalar or tensor component storage",
+        )),
     }
 }
 
