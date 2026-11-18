@@ -2,6 +2,19 @@ use super::*;
 use runmat_macros::runtime_builtin;
 
 #[runtime_builtin(
+    name = "istabular",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn istabular_builtin(value: Value) -> BuiltinResult<Value> {
+    Ok(Value::Bool(matches!(
+        value,
+        Value::Object(ref object)
+            if object.is_class(TABLE_CLASS) || object.is_class(TIMETABLE_CLASS)
+    )))
+}
+
+#[runtime_builtin(
     name = "istable",
     binding_variant = "default",
     builtin_path = "crate::builtins::table::builtins"
@@ -72,6 +85,10 @@ mod tests {
         ] {
             let value = Value::Int(integer);
             assert_eq!(
+                block_on(istabular_builtin(value.clone())).unwrap(),
+                Value::Bool(false)
+            );
+            assert_eq!(
                 block_on(istable_builtin(value.clone())).unwrap(),
                 Value::Bool(false)
             );
@@ -98,6 +115,10 @@ mod tests {
             let handle = crate::builtins::common::gpu_helpers::upload_tensor(provider, &tensor)
                 .expect("upload integer");
             let value = Value::GpuTensor(handle);
+            assert_eq!(
+                block_on(istabular_builtin(value.clone())).unwrap(),
+                Value::Bool(false)
+            );
             assert_eq!(
                 block_on(istable_builtin(value.clone())).unwrap(),
                 Value::Bool(false)

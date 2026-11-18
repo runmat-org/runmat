@@ -1,5 +1,29 @@
 use crate::*;
 
+pub(super) const ISTABULAR_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("istabular"),
+    slug: Some("istabular"),
+    summary: "Determine whether a value is a table or timetable.",
+    description: "`istabular(A)` returns one logical scalar: true for tables and timetables, false for all other values. It is equivalent to `istable(A) || istimetable(A)`.",
+    keywords: &["istabular", "table", "timetable", "predicate"],
+    related: &["table", "timetable", "istable", "istimetable"],
+    sections: &[PLACEMENT],
+    examples: &[BuiltinExample {
+        id: "table-timetable-and-array",
+        title: "Identify either tabular class",
+        program: "T = table([1;2]); TT = timetable(seconds([1;2]), [10;20]);",
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(istabular(T)); assert(istabular(TT)); assert(~istabular([1;2]));" },
+    }],
+    links: &[BuiltinDocumentationLink { label: "MathWorks istabular reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/istabular.html") }],
+    evidence: BuiltinDocumentationEvidence { implementation: &[SOURCE], verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Tabular predicate coverage", location: "crates/runmat-runtime/src/builtins/table/builtins/predicates.rs" }], notes: &[] },
+    ..ISTABLE_DOCUMENTATION
+};
+
 const PLACEMENT: BuiltinDocumentationSection = BuiltinDocumentationSection {
     heading: "Execution and placement",
     paragraphs: &["The predicate reads runtime class metadata and returns one host logical scalar. It does not gather array payloads, including GPU-resident integer arrays, and is a fusion boundary."],

@@ -1,5 +1,11 @@
 use crate::{BuiltinIntegerAuditDescriptor, BuiltinIntegerAuditKind};
 
+pub(super) const ISTABULAR: BuiltinIntegerAuditDescriptor = BuiltinIntegerAuditDescriptor {
+    kind: BuiltinIntegerAuditKind::NotApplicable,
+    canonical_builtin: None,
+    notes: "istabular inspects runtime class identity; integer host and resident inputs return scalar false without payload access.",
+};
+
 pub(super) const ISCATEGORICAL: BuiltinIntegerAuditDescriptor = BuiltinIntegerAuditDescriptor {
     kind: BuiltinIntegerAuditKind::NotApplicable,
     canonical_builtin: None,

@@ -1,0 +1,191 @@
+use crate::*;
+use runmat_types::*;
+
+const RELEASE_INPUTS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "release",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Full release name RYYYYa or RYYYYb.",
+    },
+    BuiltinParamDescriptor {
+        name: "stage",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Optional,
+        default: Some("release"),
+        description: "release or prerelease.",
+    },
+    BuiltinParamDescriptor {
+        name: "update",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Optional,
+        default: Some("0"),
+        description: "Nonnegative integer numeric scalar.",
+    },
+];
+
+pub const MATLAB_RELEASE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor { label: "info = matlabRelease", inputs: &[], outputs: &[BuiltinParamDescriptor { name: "info", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "matlabRelease value object with read-only Release, Stage, Update and Date properties." }] }],
+    output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[BuiltinErrorDescriptor { code: "RM.MATLAB_RELEASE.INVALID_INPUT", identifier: Some("RunMat:matlabRelease:InvalidArgument"), when: "Any input is supplied.", message: "matlabRelease: expected no inputs" }],
+};
+pub const IS_MATLAB_RELEASE_OLDER_THAN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "tf = isMATLABReleaseOlderThan(release,stage,update)",
+        inputs: RELEASE_INPUTS,
+        outputs: &[BuiltinParamDescriptor {
+            name: "tf",
+            ty: BuiltinParamType::LogicalArray,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description: "Logical scalar comparison with the compatibility baseline.",
+        }],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[BuiltinErrorDescriptor {
+        code: "RM.IS_MATLAB_RELEASE_OLDER_THAN.INVALID_INPUT",
+        identifier: Some("RunMat:isMATLABReleaseOlderThan:InvalidArgument"),
+        when: "Release, stage, update or argument count is invalid.",
+        message: "isMATLABReleaseOlderThan: invalid release comparison arguments",
+    }],
+};
+
+fn release_infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let output = ValueFact::scalar(ValueKindFact::Object(ObjectFact {
+        class: None,
+        runtime_class: Some("matlabRelease".into()),
+        properties: Default::default(),
+        properties_complete: false,
+        handle_semantics: Some(false),
+    }));
+    let mut contract = CallContract::fixed(vec![output]);
+    contract.effects = entry.contract.effect_set();
+    let mut result = infer_call(&contract, request);
+    if !request.arguments.is_empty() {
+        result
+            .diagnostics
+            .push(crate::catalog::inference::argument_error(
+                "RM.MATLAB_RELEASE.ARITY",
+                "expected no inputs",
+                0,
+            ));
+    }
+    result
+}
+
+fn comparison_infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut contract = CallContract::fixed(vec![ValueFact::scalar(ValueKindFact::Logical)]);
+    contract.effects = entry.contract.effect_set();
+    let mut result = infer_call(&contract, request);
+    if !(1..=3).contains(&request.arguments.len()) {
+        result
+            .diagnostics
+            .push(crate::catalog::inference::argument_error(
+                "RM.RELEASE_COMPARISON.ARITY",
+                "expected one to three inputs",
+                0,
+            ));
+    }
+    for (index, argument) in request.arguments.iter().take(2).enumerate() {
+        if !matches!(
+            argument.kind,
+            ValueKindFact::Unknown | ValueKindFact::String | ValueKindFact::Character
+        ) || crate::catalog::inference::known_invalid_text_scalar(argument)
+        {
+            result
+                .diagnostics
+                .push(crate::catalog::inference::argument_error(
+                    "RM.RELEASE_COMPARISON.TEXT",
+                    "expected text scalar",
+                    index,
+                ));
+        }
+    }
+    if let Some(argument) = request.arguments.get(2) {
+        if !matches!(
+            argument.kind,
+            ValueKindFact::Unknown
+                | ValueKindFact::Numeric(NumericFact {
+                    domain: NumericDomain::Real,
+                    ..
+                })
+        ) || argument
+            .shape
+            .element_count()
+            .is_some_and(|count| count != 1)
+        {
+            result
+                .diagnostics
+                .push(crate::catalog::inference::argument_error(
+                    "RM.RELEASE_COMPARISON.UPDATE",
+                    "expected numeric scalar update",
+                    2,
+                ));
+        }
+    }
+    result
+}
+
+const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("matlabRelease"), slug: Some("matlabRelease"),
+    summary: "Read the active MATLAB compatibility release baseline.",
+    description: "`info = matlabRelease` returns a matlabRelease value object. Its read-only properties report Release R2026a, Stage release and Update 0 from the runtime compatibility authority. Date is a datetime NaT because this baseline does not identify a MATLAB build date. It does not inspect a MATLAB installation.",
+    keywords: &["matlabRelease", "compatibility", "release"], related: &["isMATLABReleaseOlderThan", "version"],
+    sections: &[BuiltinDocumentationSection { heading: "Build date", paragraphs: &["The reference MATLAB build date remains unqualified. Date preserves that uncertainty as NaT; it is not the RunMat build date or a release-announcement date."] }],
+    examples: &[BuiltinExample { id: "release-info", title: "Inspect the compatibility baseline", program: "info = matlabRelease;", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isa(info, 'matlabRelease')); assert(isstring(info.Release)); assert(isstring(info.Stage)); assert(isa(info.Update, 'double')); assert(isdatetime(info.Date));" } }],
+    links: &[BuiltinDocumentationLink { label: "MathWorks matlabRelease reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/matlabrelease.html") }],
+    faqs: &[],
+    evidence: BuiltinDocumentationEvidence { implementation: &[BuiltinDocumentationLink { label: "Runtime implementation", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/introspection/runtime_compat.rs") }], verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Release identity and comparison", location: "crates/runmat-runtime/src/builtins/introspection/runtime_compat.rs" }], notes: &["Date remains unqualified; compatibility metadata uses NaT."] },
+    ..super::documentation_version::VERSION_DOCUMENTATION
+};
+
+pub const MATLAB_RELEASE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    identity: BuiltinCatalogIdentity {
+        name: "matlabRelease",
+    },
+    descriptor: &MATLAB_RELEASE_DESCRIPTOR,
+    documentation: DOCUMENTATION,
+    contract: BuiltinContractDeclaration {
+        maturity: BuiltinContractMaturity::Incomplete,
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(release_infer)),
+        ..super::VERSION_CATALOG_ENTRY.contract
+    },
+    integer_audit: Some(&BuiltinIntegerAuditDescriptor {
+        kind: BuiltinIntegerAuditKind::NotApplicable,
+        canonical_builtin: None,
+        notes:
+            "No inputs; properties contain strings, double update number and datetime build date.",
+    }),
+    ..super::VERSION_CATALOG_ENTRY
+};
+
+pub const IS_MATLAB_RELEASE_OLDER_THAN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    identity: BuiltinCatalogIdentity { name: "isMATLABReleaseOlderThan" }, descriptor: &IS_MATLAB_RELEASE_OLDER_THAN_DESCRIPTOR,
+    documentation: BuiltinDocumentation {
+        title: Some("isMATLABReleaseOlderThan"), slug: Some("isMATLABReleaseOlderThan"),
+        summary: "Compare the compatibility release with a specified release.",
+        description: "`isMATLABReleaseOlderThan(release)` compares the active compatibility baseline with the full release name RYYYYa or RYYYYb. Optional stage is release (default) or prerelease; optional update is a nonnegative integer numeric scalar (default zero). Releases compare by year and half, then stage (prerelease before release), then update number.",
+        keywords: &["isMATLABReleaseOlderThan", "release", "compatibility"], related: &["matlabRelease", "verLessThan"],
+        sections: &[],
+        examples: &[BuiltinExample { id: "compare-release", title: "Check the compatibility baseline", program: "older = isMATLABReleaseOlderThan('R2026b');", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(islogical(older)); assert(isscalar(older));" } }],
+        links: &[BuiltinDocumentationLink { label: "MathWorks comparison reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/ismatlabreleaseolderthan.html") }],
+        ..DOCUMENTATION
+    },
+    contract: BuiltinContractDeclaration { maturity: BuiltinContractMaturity::Complete, inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(comparison_infer)), ..super::VERSION_CATALOG_ENTRY.contract },
+    integer_audit: None,
+    integer_capabilities: &[BuiltinIntegerCapabilityDescriptor {
+        form: "tf = isMATLABReleaseOlderThan(release,stage,integer_update)",
+        inputs: &[BuiltinIntegerInputCapability { name: "update", classes: &ALL_INTEGER_CLASSES, availability: BuiltinIntegerInputAvailability::Documented, scalar_double: BuiltinIntegerScalarDoubleRule::Allowed, notes: "Nonnegative scalar update numbers; host integer values are compared against the small baseline update without loss of ordering." }],
+        computation_domain: BuiltinIntegerComputationDomain::Structural,
+        output_class: BuiltinIntegerOutputClassRule::FunctionSpecific,
+        overflow: BuiltinIntegerOverflowRule::Error,
+        backend: BuiltinIntegerBackendRule::HostOnly,
+        overload: BuiltinIntegerOverloadKind::ScalarOnly,
+        notes: "Integer updates are numeric scalar controls. Negative values and resident controls reject; output is one logical scalar.",
+    }],
+    ..super::VERSION_CATALOG_ENTRY
+};

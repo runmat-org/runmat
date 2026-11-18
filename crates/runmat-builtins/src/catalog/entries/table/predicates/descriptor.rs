@@ -43,6 +43,11 @@ predicate_descriptor!(
 );
 predicate_descriptor!(ISTABLE_SIGNATURE, ISTABLE_DESCRIPTOR, "tf = istable(A)");
 predicate_descriptor!(
+    ISTABULAR_SIGNATURE,
+    ISTABULAR_DESCRIPTOR,
+    "tf = istabular(A)"
+);
+predicate_descriptor!(
     ISTIMETABLE_SIGNATURE,
     ISTIMETABLE_DESCRIPTOR,
     "tf = istimetable(A)"
