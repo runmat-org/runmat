@@ -57,7 +57,7 @@ reordered selection, a real numeric predicate, display modes and one-row data.
 | Remaining form | Existing authority | Required next contract or oracle |
 | --- | --- | --- |
 | Remaining table variable metadata | `table/object/selectors.rs::parse_data_variable_selector`, canonical table geometry, Properties and variable storage | Nonempty typed continuity/custom-property projection, duplicate selections, and the remaining column statistic owners |
-| Timetable row times | Canonical RowTimes column and temporal object owners | Pinned Size/Type/time-zone/start/sample-rate/TimeStep fields for regular, irregular, empty and singleton axes; do not infer calendar or DST steps |
+| Remaining timetable row times | Canonical RowTimes column and shared exact-affine duration inspector | Pinned singleton, irregular, datetime/calendar and DST classification; do not invent cadence or reduce datetime serials |
 | Categorical and logical counts | Categorical dictionary/countcats and logical typed storage | Pinned Categories/Counts or logical count field layout, undefined counts, ordinal defaults and multidimensional shapes |
 | R2026a enumeration counts | Canonical enumeration class/member registry and underlying values | `Members`/`Counts` shape, member order, underlying-type defaults and aliases; never reconstruct enum identity from display text |
 | Datetime, duration and calendarDuration | Existing component, missing-value, typed replacement and reduction owners | Exact statistic classes and metadata; preserve timezone and calendar semantics without reducing raw serial components as substitutes |
@@ -75,18 +75,33 @@ unclassified failure origin. Complete omission needs a positive typed
 language-error contract at the selected callable/reduction boundary. Matching
 error messages or identifiers cannot grant that authority.
 
-Timetable summary remains a concrete owner dependency. Constructors own valid
-RowTimes, and `timetable_row_times` reads that canonical value, but there is no
-shared query that supplies summary SampleRate, StartTime and TimeStep. The
-duration-padding implementation has a private exact-affine regularity probe;
-it cannot establish monthly/calendar/DST regularity. A next bounded slice can
-extract a read-only duration-axis inspector into the timetable owner, share it
-with padding, and construct typed duration metadata through the existing object
-owner. Qualify units and the returned metadata shape before publishing it.
-Keep empty, singleton, irregular and calendar axes explicit until those owners
-can answer. The summary must include its row-time field even with selected data
-variables; returning only the numeric variables would be an incomplete success.
-The present implementation refuses timetable input before summary publication.
+## Summarize supported timetable axes
+
+Timetable summaries put the canonical row-time dimension label before selected
+data variables, including when DataVariables selects none. The timetable owner
+retains the real RowTimes generation and supplies read-only duration metadata.
+Its exact-affine scan is shared with padding. Padding retains its original
+finite admission, cooperation budget, rejection criteria and output owner.
+
+For finite ascending duration times with at least two exactly affine values,
+the row summary contains Size, Type, SampleRate, StartTime, requested statistics
+and TimeStep, in that order. SampleRate is measured in samples per second.
+StartTime and TimeStep are real duration objects. Duration statistics reuse the
+same reducers on the canonical elapsed-day component; atomic object replacement
+restores the original class and presentation metadata. NumMissing uses the
+actual temporal missing-value owner. Variance remains unsupported until its
+unit/output-class behavior is qualified.
+
+The archived [R2024b timetable Properties reference](https://www.mathworks.com/help/releases/R2024b/matlab/ref/timetable.html)
+defines empty SampleRate, StartTime and TimeStep as numeric NaN. Empty duration
+axes support Statistics='none' and 'nummissing'. Other empty temporal statistic
+shapes/classes require a MATLAB oracle. Singleton, nonexact/irregular and
+datetime/calendar axes fail explicitly. The archived summary example uses a
+monthly datetime axis; elapsed-day storage cannot establish that calendar step.
+Required R2026a witnesses are the empty-axis summary field set and order,
+singleton cadence, near-regular tolerance, irregular metadata/statistics, and
+calendar/timezone/DST classification. Current raw numeric row-time support is
+outside the R2026a target. No TimeStandard field is introduced.
 
 ## Bound the next managed slice
 
@@ -112,7 +127,11 @@ display, and explicit unsupported/managed boundaries. Its table extension uses
 canonical construction and Properties assignment, double/single/string columns,
 multicolumn metadata, original labels, reordered and abbreviated logical
 selection, a real numeric predicate, metadata-only results and both display
-detail modes. No builds or tests ran
+detail modes. The timetable extension covers a renamed duration axis, default
+and selected statistics, numeric/string columns, axis-only selection, preserved
+duration metadata, display, empty metadata/NumMissing, and explicit cadence and
+managed-context boundaries. Run the existing paddata fixture as well to qualify
+the shared scan's unchanged finite and ordinary behavior. No builds or tests ran
 for this source checkpoint. After central composition/catalog/Wasm registration,
 run the fixture through the normal Runtime harness and the two catalog examples
 through the existing compiled example harness. Keep actual hashes and results

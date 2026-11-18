@@ -60,34 +60,17 @@ pub(crate) async fn extend_regular_duration_row_times(
             "paddata: duration axis requires canonical floating host storage",
         ));
     };
-    if tensor.integer_storage().is_some() {
-        return Err(invalid_argument(
-            "paddata: duration axis requires canonical floating host storage",
-        ));
-    }
     let at = |index| crate::builtins::common::tensor::tensor_value_f64(tensor, index);
-    let start = at(0);
-    let step = at(1) - start;
-    if !start.is_finite() || !step.is_finite() || step <= 0.0 {
-        return Err(invalid_argument(
-            "paddata: duration row times must be finite, ascending and regular",
-        ));
-    }
     let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
-    for index in 0..rows {
-        // Exact affine agreement is a conservative, reproducible frontier.
-        // Do not classify near-regular or irregular times by an invented tolerance.
-        if at(index) != start + step * index as f64 {
-            return Err(invalid_argument("paddata: duration row-time regularity outside exact affine storage remains unqualified"));
-        }
-        if let Some(budget) = &mut budget {
-            budget
-                .checkpoint(1)
-                .await
-                .map_err(|error| error.into_runtime_error_in_context(runtime))?;
-        }
-        authority()?;
-    }
+    let (start, step) = super::axis::exact_affine_duration_axis(
+        runtime,
+        tensor,
+        rows,
+        "paddata",
+        budget.as_mut(),
+        &authority,
+    )
+    .await?;
     let shape = [target, 1];
     let bytes =
         HostAllocationPlan::retained_tensor_bytes(NumericDType::F64, &shape).map_err(error)?;

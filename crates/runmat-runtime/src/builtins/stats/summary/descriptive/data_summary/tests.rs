@@ -280,7 +280,7 @@ fn invalid_forms_and_unbounded_workspace_frontier_fail_without_partial_results()
         crate::context::RuntimeServicePorts::default()
             .with_parallel(std::rc::Rc::new(Finite(ledger.clone()))),
     );
-    for value in [input(), mixed_table()] {
+    for value in [input(), mixed_table(), duration_timetable(&[0., 2., 4.])] {
         let args = crate::builtins::common::test_support::builtin_arguments(vec![value]);
         assert!(block_on(evaluate(Some(&runtime), args)).is_err());
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
@@ -362,6 +362,249 @@ fn variable<'a>(value: &'a RootedValue, name: &str) -> &'a StructValue {
         panic!("nested variable summary")
     };
     value
+}
+
+fn duration_timetable(seconds: &[f64]) -> Value {
+    let rows = seconds.len();
+    let times = block_on(call(None, "seconds", &[array(seconds, &[rows, 1])])).unwrap();
+    let labels =
+        Value::StringArray(StringArray::new(vec!["sample".into(); rows], vec![rows, 1]).unwrap());
+    let table = block_on(call(
+        None,
+        "timetable",
+        &[
+            times.value().clone(),
+            array(
+                &(0..rows)
+                    .map(|index| 10.0 * index as f64)
+                    .collect::<Vec<_>>(),
+                &[rows, 1],
+            ),
+            labels,
+            Value::from("VariableNames"),
+            list(&["Reading", "Label"]),
+        ],
+    ))
+    .unwrap();
+    with_properties(
+        table.value().clone(),
+        vec![("DimensionNames", list(&["Elapsed", "Variables"]))],
+    )
+}
+fn duration_seconds(value: &Value) -> Vec<f64> {
+    let Value::Object(object) = value else {
+        panic!("duration result")
+    };
+    assert!(object.is_class(runmat_types::standard::DURATION));
+    numbers(
+        object
+            .property(runmat_builtins::DURATION_DAYS_PROPERTY)
+            .unwrap(),
+    )
+    .into_iter()
+    .map(|days| days * 86_400.0)
+    .collect()
+}
+
+#[test]
+fn timetable_summary_keeps_real_duration_axis_before_selected_numeric_and_string_variables() {
+    let table = duration_timetable(&[0., 2., 4.]);
+    let result = run(vec![table.clone()]).unwrap();
+    assert_eq!(
+        structure(&result).field_names().collect::<Vec<_>>(),
+        ["Elapsed", "Reading", "Label"]
+    );
+    let axis = variable(&result, "Elapsed");
+    assert_eq!(
+        axis.field_names().collect::<Vec<_>>(),
+        [
+            "Size",
+            "Type",
+            "SampleRate",
+            "StartTime",
+            "NumMissing",
+            "Min",
+            "Median",
+            "Max",
+            "Mean",
+            "Std",
+            "TimeStep"
+        ]
+    );
+    assert_eq!(numbers(&axis.fields["Size"]), [3., 1.]);
+    assert_eq!(
+        axis.fields["Type"],
+        Value::CharArray(CharArray::new_row("duration"))
+    );
+    assert_eq!(numbers(&axis.fields["SampleRate"]), [0.5]);
+    assert_eq!(numbers(&axis.fields["NumMissing"]), [0.]);
+    for (name, expected) in [
+        ("StartTime", 0.),
+        ("Min", 0.),
+        ("Median", 2.),
+        ("Max", 4.),
+        ("Mean", 2.),
+        ("Std", 2.),
+        ("TimeStep", 2.),
+    ] {
+        assert!(
+            (duration_seconds(&axis.fields[name])[0] - expected).abs() < 1e-12,
+            "{name}"
+        );
+    }
+    // Replacements retain the actual temporal presentation metadata.
+    let Value::Object(source) = &table else {
+        unreachable!()
+    };
+    let source_times = crate::builtins::table::table_summary_properties(None, source).unwrap();
+    let Value::Object(source_times) = &source_times.fields["RowTimes"] else {
+        unreachable!()
+    };
+    for name in ["StartTime", "Mean", "Std", "TimeStep"] {
+        let Value::Object(value) = &axis.fields[name] else {
+            unreachable!()
+        };
+        for (property, original) in source_times.properties().iter() {
+            if property != runmat_builtins::DURATION_DAYS_PROPERTY {
+                assert_eq!(value.property(property), Some(original));
+            }
+        }
+    }
+    assert_eq!(numbers(&variable(&result, "Reading").fields["Mean"]), [10.]);
+    assert_eq!(
+        numbers(&variable(&result, "Label").fields["NumMissing"]),
+        [0.]
+    );
+    for (selector, expected) in [
+        (list(&["Label"]), vec!["Elapsed", "Label"]),
+        (Value::Bool(false), vec!["Elapsed"]),
+    ] {
+        let selected = run(vec![table.clone(), Value::from("DataVariables"), selector]).unwrap();
+        assert_eq!(
+            structure(&selected).field_names().collect::<Vec<_>>(),
+            expected
+        );
+    }
+    let selected = run(vec![
+        table.clone(),
+        Value::from("Statistics"),
+        Value::from("mean"),
+    ])
+    .unwrap();
+    assert_eq!(
+        variable(&selected, "Elapsed")
+            .field_names()
+            .collect::<Vec<_>>(),
+        [
+            "Size",
+            "Type",
+            "SampleRate",
+            "StartTime",
+            "Mean",
+            "TimeStep"
+        ]
+    );
+    crate::console::reset_thread_buffer();
+    let _outputs = crate::output_count::push_output_count(Some(0)).unwrap();
+    run(vec![table, Value::from("Detail"), Value::from("high")]).unwrap();
+    let text = crate::console::take_thread_buffer()
+        .into_iter()
+        .map(|entry| entry.text.to_string())
+        .collect::<String>();
+    for name in [
+        "Elapsed",
+        "duration",
+        "SampleRate",
+        "StartTime",
+        "TimeStep",
+        "Reading",
+        "Label",
+    ] {
+        assert!(text.contains(name), "{name}");
+    }
+}
+
+#[test]
+fn timetable_empty_metadata_and_unqualified_cadence_have_explicit_boundaries() {
+    let shifted = run(vec![
+        duration_timetable(&[86_400., 172_800., 259_200.]),
+        Value::from("Statistics"),
+        Value::from("none"),
+    ])
+    .unwrap();
+    assert_eq!(
+        duration_seconds(&variable(&shifted, "Elapsed").fields["StartTime"]),
+        [86_400.]
+    );
+    assert_eq!(
+        duration_seconds(&variable(&shifted, "Elapsed").fields["TimeStep"]),
+        [86_400.]
+    );
+    let empty = duration_timetable(&[]);
+    for statistic in ["none", "nummissing"] {
+        let result = run(vec![
+            empty.clone(),
+            Value::from("Statistics"),
+            Value::from(statistic),
+        ])
+        .unwrap();
+        let axis = variable(&result, "Elapsed");
+        assert_eq!(numbers(&axis.fields["Size"]), [0., 1.]);
+        for name in ["SampleRate", "StartTime", "TimeStep"] {
+            assert!(
+                matches!(axis.fields[name], Value::Num(value) if value.is_nan()),
+                "{name}"
+            );
+        }
+        if statistic == "nummissing" {
+            assert_eq!(numbers(&axis.fields["NumMissing"]), [0.]);
+        }
+    }
+    for table in [
+        empty,
+        duration_timetable(&[0.]),
+        duration_timetable(&[0., 2., 5.]),
+        duration_timetable(&[0., 0., 0.]),
+    ] {
+        assert_eq!(
+            run(vec![table]).unwrap_err().identifier(),
+            Some("RunMat:summary:UnsupportedForm")
+        );
+    }
+    assert_eq!(
+        run(vec![
+            duration_timetable(&[0., 2., 4.]),
+            Value::from("Statistics"),
+            Value::from("var")
+        ])
+        .unwrap_err()
+        .identifier(),
+        Some("RunMat:summary:UnsupportedForm")
+    );
+    let dates = Value::StringArray(
+        StringArray::new(
+            vec![
+                "2024-01-01".into(),
+                "2024-02-01".into(),
+                "2024-03-01".into(),
+            ],
+            vec![3, 1],
+        )
+        .unwrap(),
+    );
+    let dates = block_on(call(None, "datetime", &[dates])).unwrap();
+    let calendar = block_on(call(
+        None,
+        "timetable",
+        &[dates.value().clone(), array(&[37., 39., 42.], &[3, 1])],
+    ))
+    .unwrap();
+    assert_eq!(
+        run(vec![calendar.value().clone()])
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:summary:UnsupportedForm")
+    );
 }
 
 #[test]
@@ -552,7 +795,7 @@ fn table_unready_axes_metadata_and_statistics_fail_before_display_without_swallo
         run(vec![custom]).unwrap_err().identifier(),
         Some("RunMat:summary:UnsupportedForm")
     );
-    let times = block_on(call(None, "seconds", &[array(&[0., 2., 4.], &[3, 1])])).unwrap();
+    let times = block_on(call(None, "seconds", &[array(&[0., 2., 5.], &[3, 1])])).unwrap();
     let timetable = block_on(call(
         None,
         "timetable",

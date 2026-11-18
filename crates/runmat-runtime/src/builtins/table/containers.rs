@@ -20,3 +20,4 @@ pub(in crate::builtins::table) use timetable::{
     parse_table2timetable_options, set_timetable_row_times, split_timetable_constructor_args,
     table2timetable_generated_row_times, validate_explicit_row_times, Array2TimetableOptions,
 };
+pub(crate) use timetable::{prepare_duration_summary_axis, DurationSummaryAxis};

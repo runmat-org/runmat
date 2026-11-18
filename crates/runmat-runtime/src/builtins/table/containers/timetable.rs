@@ -1,5 +1,7 @@
 use super::*;
 mod padding;
+mod axis;
+pub(crate) use axis::{prepare_duration_summary_axis, DurationSummaryAxis};
 pub(crate) use padding::extend_regular_duration_row_times;
 
 #[derive(Default)]

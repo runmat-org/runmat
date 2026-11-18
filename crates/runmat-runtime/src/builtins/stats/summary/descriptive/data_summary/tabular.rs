@@ -2,6 +2,7 @@
 use super::*;
 use crate::builtins::table;
 use runmat_value::StructValue;
+mod timetable;
 
 struct Controls<'a> {
     statistics: Option<&'a Value>,
@@ -121,14 +122,23 @@ pub(super) async fn evaluate(
         unreachable!("tabular admission")
     };
     let controls = controls(args)?;
-    if object.is_class(table::TIMETABLE_CLASS) {
-        return Err(frontier("timetable summary requires canonical RowTimes SampleRate/StartTime/TimeStep metadata; calendar, irregular, empty and singleton axis summaries remain unqualified"));
-    }
     let height = table::table_height(object)?;
     let names = table::table_variable_names_from_object(object)?;
     let properties = table::table_summary_properties(runtime, object)?;
     custom_metadata(&properties)?;
     let continuity = empty_continuity(&properties)?;
+    let (row_name, row_summary) = if object.is_class(table::TIMETABLE_CLASS) {
+        let (name, summary) =
+            timetable::summarize_axis(runtime, object, controls.statistics).await?;
+        if names.contains(&name) {
+            return Err(invalid(
+                "row-time dimension name collides with a data variable",
+            ));
+        }
+        (Some(name), Some(summary))
+    } else {
+        (None, None)
+    };
     let selected = match controls.variables {
         Some(selector) => {
             table::parse_data_variable_selector(runtime, selector, object, &names).await?
@@ -147,7 +157,10 @@ pub(super) async fn evaluate(
     }
     let columns = table::table_variables_ref(object)?
         .ok_or_else(|| invalid("table has no canonical variable storage"))?;
-    let mut summaries = Vec::with_capacity(selected.len());
+    let mut summaries = Vec::with_capacity(selected.len() + usize::from(row_summary.is_some()));
+    if let (Some(name), Some(summary)) = (row_name.as_deref(), row_summary) {
+        summaries.push((name, summary));
+    }
     let mut cooperation = runtime.map(RuntimeContext::cpu_cooperation);
     for name in &selected {
         if let Some(cooperation) = &mut cooperation {
@@ -277,8 +290,18 @@ fn display(
             unreachable!("published variable summary")
         };
         let class = text(runtime, &fields.fields["Type"])?;
-        let unit = text(runtime, &fields.fields["Units"])?;
-        let description = text(runtime, &fields.fields["Description"])?;
+        let unit = fields
+            .fields
+            .get("Units")
+            .map(|value| text(runtime, value))
+            .transpose()?
+            .unwrap_or_default();
+        let description = fields
+            .fields
+            .get("Description")
+            .map(|value| text(runtime, value))
+            .transpose()?
+            .unwrap_or_default();
         let column_label = match &fields.fields["Size"] {
             Value::Tensor(size) if size.len() == 2 => size
                 .numeric_value_at(1)
@@ -302,14 +325,23 @@ fn display(
         ))?;
         if high {
             for field in ["Size", "Continuity"] {
-                let rendered = crate::builtins::io::disp::format_for_disp(&fields.fields[field]);
+                let Some(value) = fields.fields.get(field) else {
+                    continue;
+                };
+                let rendered = crate::builtins::io::disp::format_for_disp(value);
                 line(format!(
                     "        {field}: {}",
                     rendered.join("\n            ")
                 ))?;
             }
         }
-        for (field, value) in fields.fields.iter().skip(5) {
+        for (field, value) in fields.fields.iter() {
+            if matches!(
+                field,
+                "Size" | "Type" | "Description" | "Units" | "Continuity"
+            ) {
+                continue;
+            }
             let rendered = crate::builtins::io::disp::format_for_disp(value);
             line(format!(
                 "        {field}: {}",

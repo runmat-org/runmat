@@ -13,7 +13,7 @@ const fn parameter(name: &'static str, description: &'static str) -> BuiltinPara
 }
 const DATA: BuiltinParamDescriptor = parameter(
     "A",
-    "Input array or table. This host slice supports real dense numeric arrays and selected ordinary table variables.",
+    "Input array, table or timetable. The host slice supports real dense numeric arrays, selected table variables and supported duration timetable axes.",
 );
 const DIM: BuiltinParamDescriptor = parameter("dim", "Positive dimension, distinct positive dimension vector, or 'all'. Defaults to the first nonsingleton dimension.");
 const NAME: BuiltinParamDescriptor = parameter("Name", "Statistics for arrays; the complete MATLAB surface also has Detail and DataVariables for tables and timetables.");
@@ -76,7 +76,7 @@ pub const SUMMARY_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         authority: BuiltinDocumentationAuthority::Catalog,
         title: Some("summary"), slug: Some("summary"),
         summary: "Display descriptive statistics or return them in a structure.",
-        description: "Call `summary(A)` to display size, class and descriptive statistics. Assign `s = summary(A)` to return a scalar structure without printing. Real dense arrays use the selected reduction dimensions. Ordinary tables summarize observations in each selected variable.",
+        description: "Call `summary(A)` to display size, class and descriptive statistics. Assign `s = summary(A)` to return a scalar structure without printing. Real dense arrays use the selected reduction dimensions. Tables summarize observations in each selected variable; supported timetables include the row-time summary first.",
         keywords: &["summary", "statistics", "missing", "metadata"], related: &["mean", "median", "std", "ismissing", "head", "tail"],
         sections: &[
             BuiltinDocumentationSection { heading: "Choose dimensions", paragraphs: &[
@@ -93,11 +93,15 @@ pub const SUMMARY_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             BuiltinDocumentationSection { heading: "Summarize selected table variables", paragraphs: &[
                 "For a table, each output field uses the original variable label and contains an ordered scalar structure: Size, Type, Description, Units, Continuity, then applicable statistics. Description and Units are character row vectors from the canonical table Properties. This slice supports empty Continuity; nonempty typed continuity and custom table/variable properties fail explicitly until their projection owners are available.",
                 "DataVariables uses the table's existing names, indices, logical vectors, patterns, predicates and vartype selectors. Selected variables retain selector order and original metadata positions. Numeric columns share the array reducers, always along dimension one; a one-row multicolumn variable therefore retains one statistic per data column. String variables default to NumMissing. Named numeric statistics are inapplicable to strings and do not produce string statistic fields. Other column classes currently require Statistics='none' for metadata-only summaries.",
-                "Detail='low' displays table description and each selected variable's label, type, units and description. Detail='high' also displays standard table properties, variable Size and Continuity. Detail does not change the returned structure. Do not supply an operating dimension for table input. Repeated DataVariables entries, nonempty continuity, custom properties and timetable row-time summaries remain explicit unsupported forms.",
+                "Detail='low' displays table description and each selected variable's label, type, units and description. Detail='high' also displays standard table properties, variable Size and Continuity. Detail does not change the returned structure. Do not supply an operating dimension for table or timetable input. Repeated DataVariables entries, nonempty continuity and custom properties remain explicit unsupported forms.",
+            ] },
+            BuiltinDocumentationSection { heading: "Summarize duration timetable axes", paragraphs: &[
+                "Supported timetables publish the actual row-time dimension label before selected variables, even if DataVariables selects none. For finite ascending duration row times with at least two exactly affine values, the row structure contains Size, Type, SampleRate, StartTime, requested statistics and TimeStep. SampleRate is measured in samples per second. StartTime, TimeStep and supported duration statistics retain the real duration class and formatting; NumMissing is numeric. Duration variance remains unsupported pending unit/output-class qualification.",
+                "Empty duration axes support Statistics='none' and 'nummissing', with numeric NaN SampleRate, StartTime and TimeStep. Default empty temporal statistics, singleton cadence, nonexact/irregular axes and datetime/calendar axes fail explicitly. The duration inspector shares padding's canonical exact-affine probe; it does not infer calendar or DST steps. Archived R2024b references establish the available metadata contract; exact R2026a release qualification remains open.",
             ] },
             BuiltinDocumentationSection { heading: "Check supported data and execution paths", paragraphs: &[
-                "This checkpoint implements ordinary host execution for real dense single, double and integer arrays, and ordinary tables with the column limits above, on portable Runtime code. Finite-managed contexts refuse the operation before option planning because its option and formatting workspace has no complete bound. GPU, sparse, distributed and tall statistic routes are unqualified.",
-                "Standalone logical, categorical, character/string/cell text, temporal, enumeration and custom summaries remain open. Timetable summaries require a canonical RowTimes metadata/regularity owner for SampleRate, StartTime and TimeStep; the function refuses them rather than omit the row-time field or infer calendar/DST values. Custom statistic handles, counts, numunique, nnz and allstats also need further owner work. Combining none with other names is unqualified.",
+                "This checkpoint implements ordinary host execution for real dense single, double and integer arrays, and tables and supported duration timetables with the column limits above, on portable Runtime code. Finite-managed contexts refuse the operation before option planning because its option and formatting workspace has no complete bound. GPU, sparse, distributed and tall statistic routes are unqualified.",
+                "Standalone logical, categorical, character/string/cell text, temporal, enumeration and custom summaries remain open. Remaining timetable axes require canonical calendar/regularity evidence. Custom statistic handles, counts, numunique, nnz and allstats also need further owner work. Combining none with other names is unqualified.",
                 "MATLAB omits statistics whose functions fail. This slice propagates unexpected reduction failures, including cancellation and resource errors; it does not yet implement complete semantic-error omission. Nested callback results and their field-name/shape rules need a separate callable publication path.",
             ] },
         ],
@@ -110,6 +114,7 @@ pub const SUMMARY_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             BuiltinDocumentationLink { label: "MathWorks R2024b summary reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2024b/matlab/ref/double.summary.html") },
             BuiltinDocumentationLink { label: "MathWorks summary release history", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/double.summary.html") },
             BuiltinDocumentationLink { label: "MathWorks R2024b table variable metadata", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2024b/matlab/matlab_prog/rename-and-describe-table-variables.html") },
+            BuiltinDocumentationLink { label: "MathWorks R2024b timetable properties", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2024b/matlab/ref/timetable.html") },
         ],
         evidence: BuiltinDocumentationEvidence { verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Composed numeric summaries and display", location: "builtins::stats::summary::descriptive::data_summary::tests" }], ..BuiltinDocumentationEvidence::EMPTY },
         status: Some(BuiltinDocumentationStatus::Partial), ..BuiltinDocumentation::EMPTY

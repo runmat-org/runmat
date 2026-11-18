@@ -31,7 +31,16 @@ use crate::builtins::common::spec::{
 };
 use crate::{build_runtime_error, RuntimeError};
 
+pub(crate) use super::containers::DurationSummaryAxis;
 use super::TABLE_CLASS;
+
+/// Obtain row-axis metadata through the same read-only timetable authority.
+pub(crate) async fn timetable_duration_summary_axis(
+    runtime: Option<&crate::context::RuntimeContext>,
+    object: &runmat_value::ObjectInstance,
+) -> crate::BuiltinResult<DurationSummaryAxis> {
+    super::containers::prepare_duration_summary_axis(runtime, object).await
+}
 
 /// Read the canonical immutable Properties generation for metadata consumers.
 /// Defaults and legacy aliases remain owned by the table property reader.
