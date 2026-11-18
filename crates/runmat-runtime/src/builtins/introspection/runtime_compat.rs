@@ -114,30 +114,47 @@ fn is_matlab_release_older_than_builtin(
             "expected release, optional stage and optional update",
         ));
     }
-    let text = |value: &Value| {
-        text_scalar(value, CompatibilityOperation::Version)
-            .map_err(|_| release_error(NAME, "release and stage must be text scalars"))
-    };
-    let requested = parse_release(&text(&args[0])?)
+    fn text(value: &Value) -> BuiltinResult<ReleaseText<'_>> {
+        ReleaseText::from_value(value).ok_or_else(|| {
+            release_error(
+                "isMATLABReleaseOlderThan",
+                "release and stage must be text scalars",
+            )
+        })
+    }
+    let requested = text(&args[0])?
+        .parse()
         .ok_or_else(|| release_error(NAME, "release must have the full form RYYYYa or RYYYYb"))?;
     let current = parse_release(crate::compatibility::MATLAB_COMPATIBILITY_RELEASE)
         .ok_or_else(|| release_error(NAME, "invalid compatibility release pin"))?;
-    let stage = match args
-        .get(1)
-        .map(text)
-        .transpose()?
-        .as_deref()
-        .unwrap_or("release")
+    let stage_text = args.get(1).map(text).transpose()?;
+    let stage = if stage_text
+        .as_ref()
+        .is_some_and(|text| text.equals("prerelease"))
     {
-        "prerelease" => 0,
-        "release" => 1,
-        _ => return Err(release_error(NAME, "stage must be release or prerelease")),
+        0
+    } else if stage_text
+        .as_ref()
+        .map_or(true, |text| text.equals("release"))
+    {
+        1
+    } else {
+        return Err(release_error(NAME, "stage must be release or prerelease"));
     };
     let update = match args.get(2) {
         None => 0.0,
         Some(Value::Num(value)) => *value,
         Some(Value::Int(value)) => value.to_f64(),
-        Some(Value::Tensor(value)) if value.len() == 1 => value.materialize_f64()[0],
+        Some(Value::Tensor(value)) if value.len() == 1 => {
+            match value.numeric_value_at(0).expect("one numeric element") {
+                runmat_value::NumericScalar::F64(value) => value,
+                runmat_value::NumericScalar::F32(value) => f64::from(value),
+                value => value
+                    .into_int_value()
+                    .expect("native integer element")
+                    .to_f64(),
+            }
+        }
         _ => {
             return Err(release_error(
                 NAME,
@@ -166,16 +183,66 @@ fn is_matlab_release_older_than_builtin(
 }
 
 fn parse_release(value: &str) -> Option<(u16, u8)> {
-    let bytes = value.as_bytes();
-    if bytes.len() != 6 || bytes[0] != b'R' || !bytes[1..5].iter().all(u8::is_ascii_digit) {
-        return None;
+    ReleaseText::Utf8(value).parse()
+}
+
+/// Borrow supported text controls; successful release comparison creates no
+/// decoded text or single-element numeric workspace under a managed policy.
+enum ReleaseText<'a> {
+    Utf8(&'a str),
+    Utf16(&'a [runmat_value::Utf16CodeUnit]),
+}
+impl<'a> ReleaseText<'a> {
+    fn from_value(value: &'a Value) -> Option<Self> {
+        match value {
+            Value::String(value) => value.as_str().map(Self::Utf8),
+            Value::StringArray(value) if value.data().len() == 1 => {
+                value.data()[0].as_str().map(Self::Utf8)
+            }
+            Value::CharArray(value) if value.rows == 1 => Some(Self::Utf16(value.data())),
+            _ => None,
+        }
     }
-    let half = match bytes[5] {
-        b'a' => 0,
-        b'b' => 1,
-        _ => return None,
-    };
-    Some((value[1..5].parse().ok()?, half))
+    fn len(&self) -> usize {
+        match self {
+            Self::Utf8(value) => value.len(),
+            Self::Utf16(value) => value.len(),
+        }
+    }
+    fn byte(&self, index: usize) -> Option<u8> {
+        match self {
+            Self::Utf8(value) => value.as_bytes().get(index).copied(),
+            Self::Utf16(value) => value
+                .get(index)
+                .and_then(|value| u8::try_from(value.raw()).ok()),
+        }
+    }
+    fn equals(&self, ascii: &str) -> bool {
+        self.len() == ascii.len()
+            && ascii
+                .bytes()
+                .enumerate()
+                .all(|(index, byte)| self.byte(index) == Some(byte))
+    }
+    fn parse(&self) -> Option<(u16, u8)> {
+        if self.len() != 6 || self.byte(0)? != b'R' {
+            return None;
+        }
+        let mut year = 0u16;
+        for index in 1..5 {
+            let byte = self.byte(index)?;
+            if !byte.is_ascii_digit() {
+                return None;
+            }
+            year = year * 10 + u16::from(byte - b'0');
+        }
+        let half = match self.byte(5)? {
+            b'a' => 0,
+            b'b' => 1,
+            _ => return None,
+        };
+        Some((year, half))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -470,6 +537,45 @@ mod tests {
                 is_matlab_release_older_than_builtin(builtin_arguments(args)).unwrap(),
                 Value::Bool(expected)
             );
+        }
+    }
+
+    #[test]
+    fn managed_release_comparison_borrows_text_and_scalar_numeric_controls() {
+        use crate::context::{
+            host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+        };
+        use runmat_value::{CharArray, IntegerStorage, Tensor};
+        use std::rc::Rc;
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+        for characters in [false, true] {
+            for update in [
+                Value::Tensor(Tensor::from_f32(vec![1.0], vec![1, 1]).unwrap()),
+                Value::Tensor(
+                    Tensor::new_integer(IntegerStorage::U64(vec![u64::MAX]), vec![1, 1]).unwrap(),
+                ),
+            ] {
+                let release = if characters {
+                    Value::CharArray(CharArray::new_row("R2026a"))
+                } else {
+                    Value::from("R2026a")
+                };
+                let stage = if characters {
+                    Value::CharArray(CharArray::new_row("release"))
+                } else {
+                    Value::from("release")
+                };
+                let arguments = builtin_arguments(vec![release, stage, update]);
+                let _active = runtime.enter();
+                let result = is_matlab_release_older_than_builtin(arguments).unwrap();
+                assert_eq!(result, Value::Bool(true));
+                assert_eq!(ledger.snapshot().peak_reserved_bytes, 0);
+            }
         }
     }
 
