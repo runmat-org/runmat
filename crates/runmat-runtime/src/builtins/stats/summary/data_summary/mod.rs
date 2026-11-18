@@ -1,0 +1,414 @@
+//! Array summaries compose the canonical reductions and structural owner.
+use crate::call::BuiltinArguments;
+use crate::context::{host_allocation::require_unbounded_workspace, RuntimeContext};
+use crate::execution::RootedValue;
+use crate::{BuiltinResult, RuntimeError};
+use runmat_value::{CharArray, Tensor, Value};
+
+#[runmat_macros::runtime_builtin(
+    name = "summary",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::stats::summary::data_summary"
+)]
+async fn summary_builtin(
+    runtime: Option<RuntimeContext>,
+    args: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    evaluate(runtime.as_ref(), args).await
+}
+
+fn invalid(message: impl std::fmt::Display) -> RuntimeError {
+    crate::build_runtime_error(format!("summary: {message}"))
+        .with_builtin("summary")
+        .with_identifier("RunMat:summary:InvalidArgument")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+}
+fn frontier(message: impl std::fmt::Display) -> RuntimeError {
+    crate::build_runtime_error(format!("summary: {message}"))
+        .with_builtin("summary")
+        .with_identifier("RunMat:summary:UnsupportedForm")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+}
+fn workspace(runtime: Option<&RuntimeContext>) -> BuiltinResult<()> {
+    require_unbounded_workspace(
+        runtime,
+        "summary",
+        "summary option planning and display require an unrestricted workspace",
+    )
+}
+fn keyword(value: &Value) -> BuiltinResult<Option<String>> {
+    crate::builtins::common::arg_tokens::scalar_keyword_of(value, "summary")
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Statistic {
+    Missing,
+    Min,
+    Median,
+    Max,
+    Mean,
+    Std,
+    Var,
+    Sum,
+    Q1,
+    Q3,
+    Range,
+    Mode,
+}
+impl Statistic {
+    fn field(self) -> &'static str {
+        match self {
+            Self::Missing => "NumMissing",
+            Self::Min => "Min",
+            Self::Median => "Median",
+            Self::Max => "Max",
+            Self::Mean => "Mean",
+            Self::Std => "Std",
+            Self::Var => "Var",
+            Self::Sum => "Sum",
+            Self::Q1 => "Q1",
+            Self::Q3 => "Q3",
+            Self::Range => "Range",
+            Self::Mode => "Mode",
+        }
+    }
+}
+const DEFAULT: &[Statistic] = &[
+    Statistic::Missing,
+    Statistic::Min,
+    Statistic::Median,
+    Statistic::Max,
+    Statistic::Mean,
+    Statistic::Std,
+];
+
+struct Options {
+    axis: Value,
+    statistics: Vec<Statistic>,
+}
+fn statistic_names(value: &Value) -> BuiltinResult<Vec<String>> {
+    match value {
+        Value::StringArray(array) => array.data().iter().map(|text| {
+            text.as_str().map(str::to_ascii_lowercase).ok_or_else(|| invalid("Statistics cannot contain missing text"))
+        }).collect(),
+        Value::Cell(cell) => cell.data().iter().map(|value| keyword(value)?.ok_or_else(|| frontier("custom-statistic callables and nested statistic cells require a callable summary owner"))).collect(),
+        _ => Ok(vec![keyword(value)?.ok_or_else(|| frontier("Statistics requires text; custom-statistic callables are not implemented"))?]),
+    }
+}
+fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinResult<Options> {
+    let mut position = 1;
+    let mut multiple_axes = false;
+    // Empty dimensions are nonsingleton too. Do not use the >1 heuristic.
+    let mut axis = Value::Num((shape.iter().position(|&d| d != 1).unwrap_or(0) + 1) as f64);
+    if let Some(value) = args.get(position) {
+        if keyword(value)?.as_deref() == Some("all") {
+            axis = Value::string("all");
+            multiple_axes = true;
+            position += 1;
+        } else if matches!(value, Value::Num(_) | Value::Int(_) | Value::Tensor(_)) {
+            let raw: Vec<Value> = match value {
+                Value::Tensor(tensor) => {
+                    if tensor.len() == 0 || tensor.shape().iter().filter(|&&d| d != 1).count() > 1 {
+                        return Err(invalid(
+                            "dim must be a nonempty vector of distinct positive integers",
+                        ));
+                    }
+                    (0..tensor.len())
+                        .map(|index| {
+                            match tensor
+                                .numeric_value_at(index)
+                                .expect("validated numeric tensor")
+                            {
+                                runmat_value::NumericScalar::F64(n) => Value::Num(n),
+                                runmat_value::NumericScalar::F32(n) => Value::Num(f64::from(n)),
+                                n => Value::Int(n.into_int_value().expect("numeric integer")),
+                            }
+                        })
+                        .collect()
+                }
+                value => vec![value.clone()],
+            };
+            let dimensions = raw
+                .iter()
+                .map(|value| {
+                    crate::builtins::common::tensor::parse_dimension(value, "summary")
+                        .map_err(invalid)
+                })
+                .collect::<BuiltinResult<Vec<_>>>()?;
+            if dimensions
+                .iter()
+                .enumerate()
+                .any(|(index, dim)| dimensions[..index].contains(dim))
+            {
+                return Err(invalid("dim cannot repeat a dimension"));
+            }
+            if dimensions.iter().any(|&dim| (dim as u128) > (1u128 << 53)) {
+                return Err(frontier("dimensions above the exact double integer range require typed reduction controls"));
+            }
+            multiple_axes = dimensions.len() > 1;
+            axis = if dimensions.len() == 1 {
+                Value::Num(dimensions[0] as f64)
+            } else {
+                Value::Tensor(
+                    Tensor::new(
+                        dimensions.iter().map(|&dim| dim as f64).collect(),
+                        vec![1, dimensions.len()],
+                    )
+                    .map_err(invalid)?,
+                )
+            };
+            position += 1;
+        }
+    }
+    let mut statistics = DEFAULT
+        .iter()
+        .copied()
+        .filter(|stat| !integer || *stat != Statistic::Std)
+        .collect::<Vec<_>>();
+    if position < args.len() {
+        if args.len() - position != 2 || keyword(&args[position])?.as_deref() != Some("statistics")
+        {
+            return Err(invalid("array options must be one Statistics name-value pair; Detail and DataVariables require tabular data"));
+        }
+        let names = statistic_names(&args[position + 1])?;
+        if names.is_empty() {
+            return Err(invalid("Statistics must not be empty"));
+        }
+        statistics.clear();
+        for name in &names {
+            let additions: &[Statistic] = match name.as_str() {
+                "default" => DEFAULT,
+                "none" if names.len() == 1 => &[],
+                "nummissing" => &[Statistic::Missing],
+                "min" => &[Statistic::Min],
+                "median" => &[Statistic::Median],
+                "max" => &[Statistic::Max],
+                "mean" => &[Statistic::Mean],
+                "std" => &[Statistic::Std],
+                "var" => &[Statistic::Var],
+                "sum" => &[Statistic::Sum],
+                "q1" => &[Statistic::Q1],
+                "q3" => &[Statistic::Q3],
+                "range" => &[Statistic::Range],
+                "mode" => &[Statistic::Mode],
+                "none" => {
+                    return Err(frontier(
+                        "combining none with other statistics requires a reference oracle",
+                    ))
+                }
+                "allstats" | "counts" | "numunique" | "nnz" => {
+                    return Err(frontier(format!(
+                        "{name} requires the remaining counting-summary owners"
+                    )))
+                }
+                _ => return Err(invalid(format!("unknown statistic '{name}'"))),
+            };
+            for &stat in additions {
+                if integer && stat == Statistic::Std && name == "default" {
+                    continue;
+                }
+                if !statistics.contains(&stat) {
+                    statistics.push(stat);
+                }
+            }
+        }
+    }
+    if integer
+        && statistics.iter().any(|stat| {
+            matches!(
+                stat,
+                Statistic::Std
+                    | Statistic::Var
+                    | Statistic::Q1
+                    | Statistic::Q3
+                    | Statistic::Range
+                    | Statistic::Mode
+            )
+        })
+    {
+        return Err(frontier("integer opt-in dispersion, quantile, range and mode summaries require applicability/error-omission qualification"));
+    }
+    if multiple_axes && statistics.contains(&Statistic::Mode) {
+        return Err(frontier(
+            "mode summaries over all or multiple axes require the canonical axis-aware mode owner",
+        ));
+    }
+    Ok(Options { axis, statistics })
+}
+
+/// Original invocation roots remain live while each canonical subcall owns its
+/// argument range and result. Resource/control failures are never suppressed.
+async fn call(
+    runtime: Option<&RuntimeContext>,
+    name: &str,
+    values: &[Value],
+) -> BuiltinResult<RootedValue> {
+    workspace(runtime)?;
+    let arguments = BuiltinArguments::from_borrowed(values, runtime)?;
+    let result = crate::dispatcher::call_retained_builtin_single(name, arguments, runtime).await?;
+    workspace(runtime)?;
+    Ok(result)
+}
+async fn reduction(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+    axis: &Value,
+    statistic: Statistic,
+) -> BuiltinResult<RootedValue> {
+    let omit = Value::string("omitmissing");
+    let empty = Value::Tensor(Tensor::new(vec![], vec![0, 0]).map_err(invalid)?);
+    match statistic {
+        Statistic::Missing => {
+            let missing = call(runtime, "ismissing", &[value.clone()]).await?;
+            call(runtime, "sum", &[missing.value().clone(), axis.clone()]).await
+        }
+        Statistic::Min | Statistic::Max => {
+            call(
+                runtime,
+                if statistic == Statistic::Min {
+                    "min"
+                } else {
+                    "max"
+                },
+                &[value.clone(), empty, axis.clone(), omit],
+            )
+            .await
+        }
+        Statistic::Std | Statistic::Var => {
+            call(
+                runtime,
+                if statistic == Statistic::Std {
+                    "std"
+                } else {
+                    "var"
+                },
+                &[value.clone(), Value::Num(0.0), axis.clone(), omit],
+            )
+            .await
+        }
+        Statistic::Q1 | Statistic::Q3 => {
+            call(
+                runtime,
+                "quantile",
+                &[
+                    value.clone(),
+                    Value::Num(if statistic == Statistic::Q1 {
+                        0.25
+                    } else {
+                        0.75
+                    }),
+                    axis.clone(),
+                ],
+            )
+            .await
+        }
+        Statistic::Range => {
+            let min = Box::pin(reduction(runtime, value, axis, Statistic::Min)).await?;
+            let max = Box::pin(reduction(runtime, value, axis, Statistic::Max)).await?;
+            call(
+                runtime,
+                "minus",
+                &[max.value().clone(), min.value().clone()],
+            )
+            .await
+        }
+        Statistic::Mode => call(runtime, "mode", &[value.clone(), axis.clone()]).await,
+        statistic => {
+            call(
+                runtime,
+                match statistic {
+                    Statistic::Median => "median",
+                    Statistic::Mean => "mean",
+                    Statistic::Sum => "sum",
+                    _ => unreachable!(),
+                },
+                &[value.clone(), axis.clone(), omit],
+            )
+            .await
+        }
+    }
+}
+
+async fn evaluate(
+    runtime: Option<&RuntimeContext>,
+    args: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    if args.is_empty() {
+        return Err(invalid("expected an input array"));
+    }
+    if crate::output_count::current_output_count_in(runtime).is_some_and(|outputs| outputs > 1) {
+        return Err(invalid("expected at most one output"));
+    }
+    workspace(runtime)?;
+    let value = &args[0];
+    let shape = match value {
+        Value::Num(_) | Value::Int(_) => &[1, 1][..],
+        Value::Tensor(tensor) => tensor.shape(),
+        _ => return Err(frontier("this host slice supports real dense numeric arrays; tabular, logical, categorical, text, temporal, enumeration, sparse and custom arrays require their summary owners")),
+    };
+    let integer = matches!(value, Value::Int(_))
+        || matches!(value, Value::Tensor(tensor) if tensor.integer_storage().is_some());
+    let options = options(&args, shape, integer)?;
+    let rank = crate::builtins::common::shape::effective_rank(shape);
+    let size = Value::Tensor(
+        Tensor::new(
+            (0..rank)
+                .map(|axis| shape.get(axis).copied().unwrap_or(1) as f64)
+                .collect(),
+            vec![1, rank],
+        )
+        .map_err(invalid)?,
+    );
+    let class = crate::builtins::introspection::class_identity::class_name_view(value);
+    let mut fields = vec![
+        ("Size", RootedValue::in_optional_context(size, runtime)?),
+        (
+            "Type",
+            RootedValue::in_optional_context(Value::CharArray(CharArray::new_row(class)), runtime)?,
+        ),
+    ];
+    let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
+    for &statistic in &options.statistics {
+        if let Some(budget) = &mut budget {
+            budget
+                .checkpoint(1)
+                .await
+                .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
+        }
+        workspace(runtime)?;
+        fields.push((
+            statistic.field(),
+            reduction(runtime, value, &options.axis, statistic).await?,
+        ));
+    }
+    workspace(runtime)?;
+    if crate::output_count::current_output_count_in(runtime) == Some(0) {
+        let _scope = runtime.map(RuntimeContext::enter);
+        let geometry = (0..rank)
+            .map(|axis| shape.get(axis).copied().unwrap_or(1).to_string())
+            .collect::<Vec<_>>()
+            .join("x");
+        crate::console::record_console_line(
+            crate::console::ConsoleStream::Stdout,
+            format!("{geometry} {class}"),
+        )?;
+        for (name, value) in fields.iter().skip(2) {
+            let lines = crate::builtins::io::disp::format_for_disp(value.value());
+            crate::console::record_console_line(
+                crate::console::ConsoleStream::Stdout,
+                format!("    {name}: {}", lines.join("\n        ")),
+            )?;
+        }
+        return RootedValue::in_optional_context(Value::output_list(Vec::<Value>::new()), runtime);
+    }
+    crate::execution::construct_struct_from_fields_in_optional_context(
+        runtime,
+        fields.iter().map(|(name, value)| (*name, value.value())),
+    )
+}
+
+#[cfg(test)]
+mod tests;
