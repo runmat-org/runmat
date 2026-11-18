@@ -123,6 +123,27 @@ fn caffe_layer_import_admits_only_real_sequential_layer_mappings() {
     let bad_axis = SOFTMAX.replace("axis:-3", "axis:-1");
     let conv = r#"layer { name:"conv" type:"Convolution" bottom:"out" top:"conv"
       convolution_param { num_output:5 kernel_size:3 } }"#;
+    let bias_free = format!(
+        "{IMAGE_CHAIN}{}",
+        conv.replace("kernel_size:3", "kernel_size:1 bias_term:false")
+    );
+    let imported = from_bytes(bias_free.as_bytes(), None, None).unwrap();
+    let Value::ObjectArray(row) = imported.value() else {
+        panic!("typed bias-free Layer array");
+    };
+    let convolution = check_layer(&row.data()[3], K::Convolution2D, "conv");
+    assert_eq!(
+        convolution.property(
+            runmat_builtins::DeepLearningLayerStructuralProperty::ConvolutionHasBias
+                .canonical_name()
+        ),
+        Some(&Value::Bool(false))
+    );
+    for property in ["Weights", "Bias"] {
+        assert!(
+            matches!(convolution.property(property), Some(Value::Tensor(value)) if value.len() == 0)
+        );
+    }
     for (source, expected) in [
         (
             format!("{IMAGE_CHAIN}{branch}"),
@@ -132,13 +153,6 @@ fn caffe_layer_import_admits_only_real_sequential_layer_mappings() {
         (
             format!("{IMAGE_CHAIN}{conv}"),
             "Convolution kernel exceeds the padded input",
-        ),
-        (
-            format!(
-                "{IMAGE_CHAIN}{}",
-                conv.replace("kernel_size:3", "kernel_size:1 bias_term:false")
-            ),
-            "bias=false",
         ),
         (
             IMAGE_CHAIN.replace("7, 1, 2, 3", "7, 3, 2, 3"),
