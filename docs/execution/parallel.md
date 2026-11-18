@@ -92,14 +92,14 @@ form accepts one Profile option without an explicit cluster. Other options,
 duplicate Profile arguments and combining Profile with an explicit cluster
 are refused before submission. Omitting Profile preserves existing selection.
 
-Script and expression jobs remain pending. A reopened worker cannot use the
-original caller's live frame. Script jobs need independent worker workspace
-binding and named result consumption in addition to the portable snapshot.
+Selected file Script jobs use the explicit native host described below.
+Expression jobs remain pending. A reopened worker receives frozen inputs and
+an independent workspace; it cannot use the original caller's live frame.
 
 The Graph V15 protocol prerequisite assigns separate named-workspace input and
 result roles to an admitted primary Script product. It reuses the existing
 value graph and does not transfer caller mutation authority. This protocol is
-not an advertised execution capability: public producers, schedulers and
+not an advertised default execution capability: ordinary producers and
 default worker dispatch refuse script-workspace execution. The opt-in host
 boundary below is separate from public batch admission. V10–V14 callable and
 region contracts keep their existing
@@ -144,8 +144,8 @@ seals it once after execution and cleanup. Generic caller presenters are never
 inherited. Assigned Script requests additionally require the existing durable
 attempt owner's grant and verified private staged launch. Wire job IDs and
 placement fields alone do not issue that authority. Public submission,
-scheduler selection and default worker capability advertising remain closed
-pending integration and qualification.
+ordinary scheduler selection and default worker capability advertising remain
+closed. The explicitly selected path requires matching native qualification.
 
 Archive admission can issue a `ValidatedV15ScriptTarget` for host-local
 validation. Its opaque `GraphTarget` label hashes the exact primary unit and
@@ -172,9 +172,10 @@ receipt to the complete assigned Graph. The batch digest and staged Graph digest
 cover different envelopes; the private parent launch transfers authority between
 them. The child does not infer host support from arbitrary resource data.
 It passes the verified receipt and original console host into the opt-in VM
-preparation and existing workspace/cleanup owners. No client command or default
-capability advertisement enables this path. Native process-launch qualification
-and public producer/result-consumer integration remain required.
+preparation and existing workspace/cleanup owners. No ordinary client command or
+default capability advertisement enables this path. Selected producer and
+result-consumer paths below use this owner; native process-launch qualification
+remains required on the combined source.
 
 The caller-side durable receipt has a separate private Script result role and
 rooted named cache. Its poll reuses the existing output cursor and adopted
@@ -211,7 +212,7 @@ The private caller entry consumes the opaque producer, applies an explicitly
 supplied project-only policy when present, and keeps the original result receipt
 on the caller thread. Once a job is accepted, that receipt remains retained even
 if the caller fence or cancellation changes before the reply is consumed.
-Idempotency cannot substitute a fresh selected issuance. Public batch admission
+Idempotency cannot substitute a fresh selected issuance. Ordinary batch admission
 and default advertisements remain closed. The native profile fixture exercises
 real private IPC duplicate acceptance without launching another worker; the
 named-cache fixture uses a synthetic receipt.

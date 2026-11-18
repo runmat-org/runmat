@@ -19,8 +19,8 @@ pub enum SelectedScriptHostError {
 }
 
 /// An opted-in native session owns one original caller and selected supervisor
-/// profile. This Rust host API is a prerequisite for language batch/load forms;
-/// it does not expose those forms or advertise remote Script support.
+/// profile. Its installed service also admits the supported language batch/load
+/// forms. Ordinary hosts and remote Script routes remain unselected.
 pub struct SelectedNativeScriptController {
     session: RunMatSession,
     execution: Rc<NativeExecutionService>,
