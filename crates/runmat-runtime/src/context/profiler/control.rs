@@ -1,0 +1,247 @@
+//! Parsed Rust control requests. Language ABI/publication remains separate.
+use super::*;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ProfilerOptions {
+    pub history: ProfilerHistoryMode,
+    pub history_size: usize,
+    pub timer: RuntimeObservationClockMode,
+}
+impl Default for ProfilerOptions {
+    fn default() -> Self {
+        Self {
+            history: ProfilerHistoryMode::Timestamp,
+            history_size: 5_000_000,
+            timer: RuntimeObservationClockMode::Performance,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProfilerAction {
+    On,
+    Off,
+    Clear,
+    Resume,
+    Info,
+    Status,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ProfilerControlRequest {
+    pub action: Option<ProfilerAction>,
+    history: Option<ProfilerHistoryMode>,
+    history_size: Option<usize>,
+    timer: Option<RuntimeObservationClockMode>,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProfilerControlParseError {
+    Empty,
+    UnknownToken,
+    DuplicateOption,
+    MissingHistorySize,
+    UnsupportedHistorySize,
+    UnsupportedCombination,
+}
+impl ProfilerControlRequest {
+    /// Exact documented tokens only. Numeric/value conversion and command-form
+    /// coercion belong to the future language adapter, not this owner.
+    pub fn parse(tokens: &[&str]) -> Result<Self, ProfilerControlParseError> {
+        Self::parse_tokens(tokens.iter().copied())
+    }
+    pub(super) fn parse_tokens<'a>(
+        tokens: impl Iterator<Item = &'a str>,
+    ) -> Result<Self, ProfilerControlParseError> {
+        use ProfilerControlParseError as E;
+        let mut tokens = tokens.enumerate().peekable();
+        if tokens.peek().is_none() {
+            return Err(E::Empty);
+        }
+        let mut request = Self {
+            action: None,
+            history: None,
+            history_size: None,
+            timer: None,
+        };
+        while let Some((index, token)) = tokens.next() {
+            let action = match token {
+                "on" => Some(ProfilerAction::On),
+                "off" => Some(ProfilerAction::Off),
+                "clear" => Some(ProfilerAction::Clear),
+                "resume" => Some(ProfilerAction::Resume),
+                "info" => Some(ProfilerAction::Info),
+                "status" => Some(ProfilerAction::Status),
+                _ => None,
+            };
+            if let Some(action) = action {
+                if index != 0 {
+                    return Err(E::UnsupportedCombination);
+                }
+                request.action = Some(action);
+                continue;
+            }
+            match token {
+                "-nohistory" | "-history" | "-timestamp" => {
+                    if request.history.is_some() {
+                        return Err(E::DuplicateOption);
+                    }
+                    request.history = Some(match token {
+                        "-nohistory" => ProfilerHistoryMode::None,
+                        "-history" => ProfilerHistoryMode::Sequence,
+                        _ => ProfilerHistoryMode::Timestamp,
+                    });
+                }
+                "-historysize" => {
+                    if request.history_size.is_some() {
+                        return Err(E::DuplicateOption);
+                    }
+                    let (_, value) = tokens.next().ok_or(E::MissingHistorySize)?;
+                    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+                        return Err(E::UnsupportedHistorySize);
+                    }
+                    let value = value
+                        .parse::<usize>()
+                        .map_err(|_| E::UnsupportedHistorySize)?;
+                    if value == 0 {
+                        return Err(E::UnsupportedHistorySize);
+                    }
+                    request.history_size = Some(value);
+                }
+                "-timer" => {
+                    if request.timer.is_some() {
+                        return Err(E::DuplicateOption);
+                    }
+                    request.timer = Some(match tokens.next().map(|(_, value)| value) {
+                        Some("performance") => RuntimeObservationClockMode::Performance,
+                        Some("processor") => RuntimeObservationClockMode::Processor,
+                        Some("real") => RuntimeObservationClockMode::Real,
+                        Some("cpu") => RuntimeObservationClockMode::Cpu,
+                        _ => return Err(E::UnknownToken),
+                    });
+                }
+                _ => return Err(E::UnknownToken),
+            }
+        }
+        if request.has_options()
+            && request.action.is_some_and(|action| {
+                !matches!(action, ProfilerAction::On | ProfilerAction::Resume)
+            })
+        {
+            return Err(E::UnsupportedCombination);
+        }
+        Ok(request)
+    }
+    fn has_options(&self) -> bool {
+        self.history.is_some() || self.history_size.is_some() || self.timer.is_some()
+    }
+    fn options(&self, mut options: ProfilerOptions) -> ProfilerOptions {
+        if let Some(value) = self.history {
+            options.history = value;
+        }
+        if let Some(value) = self.history_size {
+            options.history_size = value;
+        }
+        if let Some(value) = self.timer {
+            options.timer = value;
+        }
+        options
+    }
+}
+/// An embedding limit is not an allocation grant. Every backing still needs the
+/// selected HostControlAllocationOwner's exact admission.
+pub struct ProfilerControlBudget {
+    pub invocations: usize,
+    pub lines: usize,
+    pub maximum_history: usize,
+}
+pub struct ProfilerControlStatus {
+    pub options: ProfilerOptions,
+    pub collector: Option<ProfilerCollectorStatus>,
+}
+pub enum ProfilerControlResult {
+    Changed,
+    Status(ProfilerControlStatus),
+    Info(ProfilerSnapshot),
+}
+
+impl RuntimeContext {
+    pub fn profiler_control_status(&self) -> ProfilerControlStatus {
+        ProfilerControlStatus {
+            options: self.state().profiler.borrow().options,
+            collector: self.profiler_collector_status(),
+        }
+    }
+    /// Actual session transitions, without a MATLAB output schema or registered
+    /// command. Live frames and history reinterpretation remain fenced.
+    pub async fn control_profiler(
+        &self,
+        request: ProfilerControlRequest,
+        budget: ProfilerControlBudget,
+    ) -> Result<ProfilerControlResult, ProfilerCollectorError> {
+        let before = self.profiler_control_status();
+        let options = request.options(before.options);
+        if request.has_options() && before.collector.is_some_and(|status| status.running) {
+            return Err(ProfilerCollectorError::TransitionConflict);
+        }
+        if options.timer != RuntimeObservationClockMode::Performance {
+            return Err(ProfilerCollectorError::UnavailableClock);
+        }
+        match request.action {
+            Some(ProfilerAction::Status) => return Ok(ProfilerControlResult::Status(before)),
+            Some(ProfilerAction::Clear) => {
+                self.clear_profiler_collector()?;
+            }
+            Some(ProfilerAction::Off) => {
+                if before.collector.is_some_and(|status| status.running) {
+                    self.set_profiler_running(false)?;
+                }
+            }
+            Some(ProfilerAction::Info) => {
+                if before.collector.is_some_and(|status| status.running) {
+                    self.set_profiler_running(false)?;
+                }
+                return self
+                    .snapshot_stopped_profiler()
+                    .await
+                    .map(ProfilerControlResult::Info);
+            }
+            Some(ProfilerAction::Resume) if before.collector.is_some() => {
+                if options != before.options {
+                    return Err(ProfilerCollectorError::TransitionConflict);
+                }
+                self.set_profiler_running(true)?;
+            }
+            Some(ProfilerAction::On | ProfilerAction::Resume) => {
+                let history = if options.history == ProfilerHistoryMode::None {
+                    0
+                } else {
+                    options.history_size
+                };
+                if history > budget.maximum_history {
+                    return Err(ProfilerCollectorError::InvalidCapacities);
+                }
+                let mut prepared = self.prepare_profiler_collector(
+                    ProfilerCapacities {
+                        invocations: budget.invocations,
+                        history,
+                        lines: budget.lines,
+                    },
+                    options.history,
+                )?;
+                prepared.options = Some(options);
+                self.commit_profiler_collector(prepared)?;
+            }
+            None => {
+                let mut state = self.state().profiler.borrow_mut();
+                if state.snapshot_busy || state.collector.is_some() {
+                    return Err(ProfilerCollectorError::TransitionConflict);
+                }
+                let revision = state
+                    .revision
+                    .checked_add(1)
+                    .ok_or(ProfilerCollectorError::IdentityExhausted)?;
+                state.options = options;
+                state.revision = revision;
+            }
+        }
+        Ok(ProfilerControlResult::Changed)
+    }
+}

@@ -1,0 +1,398 @@
+//! Immutable observations with independently admitted storage; no MATLAB schema.
+use super::*;
+
+pub struct ProfilerFunctionTotals {
+    identity: SemanticIdentity,
+    pub calls: usize,
+    pub completed: usize,
+    pub failed: usize,
+    pub recursive_calls: usize,
+    /// Sum of completed inclusive invocation intervals, including recursion.
+    pub inclusive_elapsed: Duration,
+    /// Completed intervals whose definition is absent from their ancestor chain.
+    pub nonrecursive_elapsed: Duration,
+    /// Sum of observed direct child intervals; this is not exclusive-time subtraction.
+    pub child_elapsed: Duration,
+}
+impl ProfilerFunctionTotals {
+    pub fn matches_definition(
+        &self,
+        definition: &std::sync::Arc<runmat_value::FunctionDefinitionOwner>,
+    ) -> bool {
+        self.identity._definition.matches(definition)
+    }
+    pub fn has_selected_source(&self) -> bool {
+        self.identity.source.is_some()
+    }
+}
+
+/// Indices address this snapshot's function table, not executable function IDs.
+pub struct ProfilerCallEdge {
+    pub parent: usize,
+    pub child: usize,
+    pub calls: usize,
+    pub completed: usize,
+    pub elapsed: Duration,
+}
+pub struct ProfilerSnapshotHistoryObservation {
+    pub invocation_ordinal: usize,
+    pub function: Option<usize>,
+    pub exit: bool,
+    pub timestamp: Option<RuntimePhysicalClockObservation>,
+}
+/// Frozen lifecycle data keeps parent links even for unnamed script frames.
+/// Ordinals address this snapshot only; missing elapsed means no observed exit.
+pub struct ProfilerInvocationObservation {
+    pub ordinal: usize,
+    pub parent: Option<usize>,
+    pub function: Option<usize>,
+    pub completed_elapsed: Option<Duration>,
+    pub failed: bool,
+    pub unidentified_script: bool,
+}
+pub struct ProfilerSnapshot {
+    functions: HostControlVec<ProfilerFunctionTotals>,
+    edges: HostControlVec<ProfilerCallEdge>,
+    history: HostControlVec<ProfilerSnapshotHistoryObservation>,
+    lines: HostControlVec<ProfilerLineObservation>,
+    invocations: HostControlVec<ProfilerInvocationObservation>,
+    pub status: ProfilerCollectorStatus,
+    pub history_mode: ProfilerHistoryMode,
+    pub clock_domain: super::super::RuntimeObservationClockDomain,
+}
+impl ProfilerSnapshot {
+    pub fn functions(&self) -> &[ProfilerFunctionTotals] {
+        &self.functions
+    }
+    pub fn edges(&self) -> &[ProfilerCallEdge] {
+        &self.edges
+    }
+    pub fn history(&self) -> &[ProfilerSnapshotHistoryObservation] {
+        &self.history
+    }
+    pub fn lines(&self) -> &[ProfilerLineObservation] {
+        &self.lines
+    }
+    pub fn invocations(&self) -> &[ProfilerInvocationObservation] {
+        &self.invocations
+    }
+    /// Current instrumentation does not cover every language entry route.
+    pub fn complete_call_coverage(&self) -> bool {
+        false
+    }
+    /// Internal instruction visits are not qualified MATLAB ExecutedLines counts.
+    pub fn matlab_line_counts_qualified(&self) -> bool {
+        false
+    }
+    pub fn clock_precision(&self) -> Option<Duration> {
+        None
+    }
+    pub fn clock_speed_hz(&self) -> Option<f64> {
+        None
+    }
+}
+struct FrozenInvocation {
+    id: ProfilerInvocationId,
+    parent: Option<ProfilerInvocationId>,
+    semantic: Option<SemanticIdentity>,
+    elapsed: Option<Duration>,
+    failed: bool,
+    script: bool,
+}
+struct SnapshotGate {
+    state: Weak<RuntimeContextState>,
+    generation: u64,
+    revision: u64,
+}
+impl SnapshotGate {
+    fn check(&self, state: &ProfilerSessionState) -> Result<(), ProfilerCollectorError> {
+        if state.generation != self.generation
+            || state.revision != self.revision
+            || !state.snapshot_busy
+        {
+            Err(ProfilerCollectorError::TransitionConflict)
+        } else {
+            Ok(())
+        }
+    }
+}
+impl Drop for SnapshotGate {
+    fn drop(&mut self) {
+        if let Some(state) = self.state.upgrade() {
+            let mut state = state.profiler.borrow_mut();
+            if self.check(&state).is_ok() {
+                state.snapshot_busy = false;
+            }
+        }
+    }
+}
+async fn checkpoint(
+    runtime: &RuntimeContext,
+    owner: Option<&HostControlAllocationOwner>,
+    cooperation: &mut crate::execution::CpuCooperationBudget,
+) -> Result<(), ProfilerCollectorError> {
+    cooperation.checkpoint(1).await.map_err(|error| {
+        ProfilerCollectorError::Cooperation(error.into_runtime_error_in_context(Some(runtime)))
+    })?;
+    if runtime.cancellation().is_cancelled() {
+        return Err(ProfilerCollectorError::Cancelled);
+    }
+    if let Some(owner) = owner {
+        owner.checkpoint(runtime)?;
+    }
+    Ok(())
+}
+fn push<T>(vec: &mut HostControlVec<T>, value: T) -> Result<(), ProfilerCollectorError> {
+    vec.try_push(value)
+        .map_err(|_| ProfilerCollectorError::CapacityExhausted)
+}
+fn add(left: Duration, right: Duration) -> Result<Duration, ProfilerCollectorError> {
+    left.checked_add(right)
+        .ok_or(ProfilerCollectorError::ArithmeticOverflow)
+}
+
+impl RuntimeContext {
+    /// Freeze stopped observations. Admission uses the current invocation, not a
+    /// renewal of the original collector's mutable allocation authority.
+    /// A concurrent clear invalidates copying; after copying, aggregation owns
+    /// everything it reads and the live collector can be cleared or resumed.
+    pub async fn snapshot_stopped_profiler(
+        &self,
+    ) -> Result<ProfilerSnapshot, ProfilerCollectorError> {
+        let status = self
+            .profiler_collector_status()
+            .ok_or(ProfilerCollectorError::NotRunning)?;
+        let (gate, history_mode, domain) = {
+            let mut state = self.state().profiler.borrow_mut();
+            if state.snapshot_busy {
+                return Err(ProfilerCollectorError::TransitionConflict);
+            }
+            let collector = state
+                .collector
+                .as_ref()
+                .ok_or(ProfilerCollectorError::NotRunning)?;
+            if collector.running {
+                return Err(ProfilerCollectorError::TransitionConflict);
+            }
+            if collector.active() != 0 {
+                return Err(ProfilerCollectorError::ActiveInvocations);
+            }
+            let mode = collector.history_mode;
+            let domain = collector.clock.domain().clone();
+            state.snapshot_busy = true;
+            (
+                SnapshotGate {
+                    state: std::rc::Rc::downgrade(self.state()),
+                    generation: state.generation,
+                    revision: state.revision,
+                },
+                mode,
+                domain,
+            )
+        };
+        let owner = HostControlAllocationOwner::capture(self)?;
+        let mut cooperation = self.cpu_cooperation();
+        checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+        let mut invocations: HostControlVec<FrozenInvocation> =
+            HostControlVec::with_capacity(status.invocations, owner.as_ref())?;
+        let mut mapping: HostControlVec<Option<usize>> =
+            HostControlVec::with_capacity(status.invocations, owner.as_ref())?;
+        let mut snapshot = ProfilerSnapshot {
+            functions: HostControlVec::with_capacity(status.semantic, owner.as_ref())?,
+            edges: HostControlVec::with_capacity(status.parented, owner.as_ref())?,
+            history: HostControlVec::with_capacity(status.history, owner.as_ref())?,
+            lines: HostControlVec::with_capacity(status.line_records, owner.as_ref())?,
+            invocations: HostControlVec::with_capacity(status.invocations, owner.as_ref())?,
+            status,
+            history_mode,
+            clock_domain: domain,
+        };
+        for index in 0..status.invocations {
+            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            let state = self.state().profiler.borrow();
+            gate.check(&state)?;
+            let entry = &state.collector.as_ref().unwrap().invocations[index];
+            push(
+                &mut invocations,
+                FrozenInvocation {
+                    id: entry.id,
+                    parent: entry.parent,
+                    semantic: entry.semantic.clone(),
+                    elapsed: entry.elapsed,
+                    failed: entry.failed,
+                    script: entry.script,
+                },
+            )?;
+        }
+        // Copy history without inventing exits or timestamps for missing events.
+        let mut history = HostControlVec::with_capacity(status.history, owner.as_ref())?;
+        for index in 0..status.history {
+            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            let state = self.state().profiler.borrow();
+            gate.check(&state)?;
+            let entry = &state.collector.as_ref().unwrap().history[index];
+            push(
+                &mut history,
+                HistoryEvent {
+                    invocation: entry.invocation,
+                    exit: entry.exit,
+                    timestamp: entry.timestamp.clone(),
+                },
+            )?;
+        }
+        for index in 0..status.line_records {
+            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            let state = self.state().profiler.borrow();
+            gate.check(&state)?;
+            push(
+                &mut snapshot.lines,
+                state.collector.as_ref().unwrap().lines[index].observation(),
+            )?;
+        }
+        {
+            gate.check(&self.state().profiler.borrow())?;
+        }
+        drop(gate);
+        for (ordinal, invocation) in invocations.iter().enumerate() {
+            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            if invocation.id.ordinal != ordinal {
+                return Err(ProfilerCollectorError::InvalidParent);
+            }
+            if let Some(parent) = invocation.parent {
+                if parent.ordinal >= ordinal || invocations[parent.ordinal].id != parent {
+                    return Err(ProfilerCollectorError::InvalidParent);
+                }
+            }
+            // A measured direct child still contributes time when its semantic
+            // identity is unavailable; only its function edge remains absent.
+            if let (Some(parent), Some(elapsed)) = (
+                invocation.parent.and_then(|parent| mapping[parent.ordinal]),
+                invocation.elapsed,
+            ) {
+                snapshot.functions[parent].child_elapsed =
+                    add(snapshot.functions[parent].child_elapsed, elapsed)?;
+            }
+            let Some(identity) = &invocation.semantic else {
+                push(&mut mapping, None)?;
+                continue;
+            };
+            let mut selected = None;
+            for (index, function) in snapshot.functions.iter().enumerate() {
+                checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+                if lines::same_identity(identity, &function.identity) {
+                    selected = Some(index);
+                    break;
+                }
+            }
+            let index = match selected {
+                Some(index) => index,
+                None => {
+                    let index = snapshot.functions.len();
+                    push(
+                        &mut snapshot.functions,
+                        ProfilerFunctionTotals {
+                            identity: identity.clone(),
+                            calls: 0,
+                            completed: 0,
+                            failed: 0,
+                            recursive_calls: 0,
+                            inclusive_elapsed: Duration::ZERO,
+                            nonrecursive_elapsed: Duration::ZERO,
+                            child_elapsed: Duration::ZERO,
+                        },
+                    )?;
+                    index
+                }
+            };
+            push(&mut mapping, Some(index))?;
+            let mut ancestor = invocation.parent;
+            let mut recursive = false;
+            while let Some(parent) = ancestor {
+                checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+                if mapping[parent.ordinal] == Some(index) {
+                    recursive = true;
+                    break;
+                }
+                ancestor = invocations[parent.ordinal].parent;
+            }
+            let function = &mut snapshot.functions[index];
+            function.calls += 1;
+            function.failed += usize::from(invocation.failed);
+            function.recursive_calls += usize::from(recursive);
+            if let Some(elapsed) = invocation.elapsed {
+                function.completed += 1;
+                function.inclusive_elapsed = add(function.inclusive_elapsed, elapsed)?;
+                if !recursive {
+                    function.nonrecursive_elapsed = add(function.nonrecursive_elapsed, elapsed)?;
+                }
+            }
+            if let Some(parent) = invocation.parent.and_then(|parent| mapping[parent.ordinal]) {
+                let mut edge_index = None;
+                for (i, edge) in snapshot.edges.iter().enumerate() {
+                    checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+                    if edge.parent == parent && edge.child == index {
+                        edge_index = Some(i);
+                        break;
+                    }
+                }
+                let edge_index = match edge_index {
+                    Some(i) => i,
+                    None => {
+                        let i = snapshot.edges.len();
+                        push(
+                            &mut snapshot.edges,
+                            ProfilerCallEdge {
+                                parent,
+                                child: index,
+                                calls: 0,
+                                completed: 0,
+                                elapsed: Duration::ZERO,
+                            },
+                        )?;
+                        i
+                    }
+                };
+                let edge = &mut snapshot.edges[edge_index];
+                edge.calls += 1;
+                if let Some(elapsed) = invocation.elapsed {
+                    edge.completed += 1;
+                    edge.elapsed = add(edge.elapsed, elapsed)?;
+                }
+            }
+        }
+        for (ordinal, invocation) in invocations.iter().enumerate() {
+            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            push(
+                &mut snapshot.invocations,
+                ProfilerInvocationObservation {
+                    ordinal,
+                    parent: invocation.parent.map(|parent| parent.ordinal),
+                    function: mapping[ordinal],
+                    completed_elapsed: invocation.elapsed,
+                    failed: invocation.failed,
+                    unidentified_script: invocation.script,
+                },
+            )?;
+        }
+        for event in history.iter() {
+            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            if invocations
+                .get(event.invocation.ordinal)
+                .is_none_or(|entry| entry.id != event.invocation)
+            {
+                return Err(ProfilerCollectorError::InvalidParent);
+            }
+            push(
+                &mut snapshot.history,
+                ProfilerSnapshotHistoryObservation {
+                    invocation_ordinal: event.invocation.ordinal,
+                    function: mapping[event.invocation.ordinal],
+                    exit: event.exit,
+                    timestamp: event.timestamp.clone(),
+                },
+            )?;
+        }
+        checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+        Ok(snapshot)
+    }
+}

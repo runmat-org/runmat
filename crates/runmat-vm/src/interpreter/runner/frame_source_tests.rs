@@ -377,3 +377,123 @@ fn semantic_profiler_lines_use_compiler_statements_and_retained_definition_keys(
     drop(rows);
     assert!(!owner.has_handles());
 }
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn compiled_workspace_profiler_keeps_script_identity_unavailable_and_parents_real_children() {
+    use runmat_runtime::context::{ProfilerCapacities, ProfilerHistoryMode};
+    let text = "answer=profile_script_child();\nfunction y=profile_script_child()\n y=3;\nend\n";
+    let ast = runmat_parser::parse(text).unwrap();
+    let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty()).unwrap();
+    let mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
+    let compiled =
+        crate::bytecode::compile(&hir.assembly, &mir, hir.assembly.entrypoints[0].id).unwrap();
+    assert!(compiled.active_function.is_none());
+    let runtime = selected_runtime_for(text).with_acceleration_policy(
+        runmat_runtime::context::RuntimeAccelerationPolicy {
+            enabled: false,
+            provider: runmat_runtime::context::RuntimeProviderPreference::InProcess,
+            automatic_offload: false,
+            allow_host_fallback: true,
+            calibrate: false,
+        },
+    );
+    let prepared = runtime
+        .prepare_profiler_collector(
+            ProfilerCapacities {
+                invocations: 4,
+                history: 8,
+                lines: 8,
+            },
+            ProfilerHistoryMode::Timestamp,
+        )
+        .unwrap();
+    runtime.commit_profiler_collector(prepared).unwrap();
+    let result = futures::executor::block_on(interpret_workspace(
+        &compiled,
+        InterpreterVars::from_owned(Vec::new()),
+        None,
+        runtime.clone(),
+        None,
+        None,
+    ));
+    result.outcome.unwrap();
+    drop(result.workspace);
+    let status = runtime.profiler_collector_status().unwrap();
+    assert_eq!(
+        (status.invocations, status.completed, status.active),
+        (2, 2, 0)
+    );
+    assert_eq!(
+        (
+            status.semantic,
+            status.unidentified_scripts,
+            status.parented
+        ),
+        (1, 1, 1)
+    );
+    assert_eq!(status.fault, None);
+    runtime.pause_profiler_collector().unwrap();
+    let snapshot = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
+    assert_eq!(snapshot.functions().len(), 1);
+    assert_eq!(snapshot.invocations().len(), 2);
+    assert!(snapshot.invocations()[0].unidentified_script);
+    assert_eq!(snapshot.invocations()[0].function, None);
+    assert_eq!(snapshot.invocations()[1].parent, Some(0));
+    assert_eq!(snapshot.invocations()[1].function, Some(0));
+    assert!(snapshot
+        .invocations()
+        .iter()
+        .all(|entry| entry.completed_elapsed.is_some()));
+    assert_eq!(snapshot.history().len(), 4);
+    assert_eq!(snapshot.history()[0].function, None);
+    assert_eq!(snapshot.history()[1].function, Some(0));
+    assert_eq!(snapshot.history()[2].function, Some(0));
+    assert_eq!(snapshot.history()[3].function, None);
+    assert_eq!(
+        snapshot
+            .history()
+            .iter()
+            .map(|event| event.exit)
+            .collect::<Vec<_>>(),
+        [false, false, true, true]
+    );
+    assert!(
+        snapshot.edges().is_empty(),
+        "unidentified script has no invented function index"
+    );
+    assert!(!snapshot.complete_call_coverage());
+    runtime.resume_profiler_collector().unwrap();
+    let failing = "error('workspace profiling failure');";
+    let ast = runmat_parser::parse(failing).unwrap();
+    let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty()).unwrap();
+    let mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
+    let compiled =
+        crate::bytecode::compile(&hir.assembly, &mir, hir.assembly.entrypoints[0].id).unwrap();
+    let failure = futures::executor::block_on(interpret_workspace(
+        &compiled,
+        InterpreterVars::from_owned(Vec::new()),
+        None,
+        runtime.clone(),
+        None,
+        None,
+    ));
+    assert!(failure
+        .outcome
+        .unwrap_err()
+        .message()
+        .contains("workspace profiling failure"));
+    drop(failure.workspace);
+    let status = runtime.profiler_collector_status().unwrap();
+    assert_eq!((status.completed, status.failed, status.active), (3, 1, 0));
+    assert_eq!(
+        status.fault, None,
+        "a language exception is an observed exit"
+    );
+    assert_eq!(
+        snapshot.status.completed, 2,
+        "retained snapshot is immutable"
+    );
+    runtime.clear_profiler_collector().unwrap();
+    assert_eq!(snapshot.status.unidentified_scripts, 1);
+}

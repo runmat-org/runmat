@@ -3,8 +3,9 @@
 `profile` needs actual function and source-line observations from the selected
 execution route. `profsave` needs the resulting snapshot and the selected
 filesystem. Neither builtin is implemented by this design checkpoint. No
-controls, empty success results, timing estimates or generated registrations
-are added.
+MATLAB controls, empty success results, timing estimates or generated
+registrations are added. The Rust embedding controls below operate the collector
+without publishing a MATLAB-compatible result.
 
 ## Select physical observation time
 
@@ -66,10 +67,125 @@ controls inside live functions remains unqualified.
 History can be absent, sequence-only or timestamped. Filling history backing
 truncates additional history while invocation timing continues. Exhausting the
 invocation backing invalidates collection instead of silently dropping calls.
-This packet retains bounded invocation records; complete function aggregation
-and FunctionTable metadata admission remain separate work. These records are not
-a MATLAB FunctionTable or public snapshot. Entry, completion and history
+This packet retains bounded invocation records and the immutable aggregation
+described below. These records are not a MATLAB FunctionTable. Entry, completion and history
 storage never grow their backing implicitly.
+
+## Freeze stopped observations
+
+`snapshot_stopped_profiler` admits separate function, edge, history and line
+backing, plus temporary invocation, index and history backing. Copying requires
+a stopped collector with no live frames. A session gate excludes resume and
+replacement while the copy yields through the existing CPU cooperation owner.
+Clear invalidates that generation and can still retire live backing. Dropping
+the copy future releases its gate and admitted storage. After copying, aggregation
+uses only frozen records, so clear and resume cannot change a retained result.
+
+Function rows group exact retained definition and selected-source identities.
+They count observed calls and completed/error returns, sum completed inclusive
+intervals, and separately sum intervals without the same definition in the
+ancestor chain. Edges retain observed direct parent/child calls and completed
+child intervals. Child sums can overlap other intervals; they are not exclusive
+time. Abandoned invocations retain no manufactured elapsed interval or exit.
+History preserves its original mode, actual optional clock samples and truncation.
+Unidentified raw lifecycle entries have no function index.
+Frozen invocation receipts separately retain their ordinal, parent ordinal,
+optional function index, completed interval and error/script flags. An unnamed
+parent therefore remains observable without inventing a function-table index.
+
+The snapshot retains fault and coverage counters. Its explicit coverage queries
+report incomplete call-route coverage and unqualified MATLAB line-count parity.
+Clock precision and CPU speed remain unavailable. Its retained domain is the
+genuine performance-clock domain; epoch samples remain distinct from elapsed
+monotonic time. A snapshot does not supply MATLAB names, field shapes or timing
+constants. Current-invocation snapshot admission does not renew the original
+collector's mutable authority across command generations.
+
+## Apply embedding controls
+
+`ProfilerControlRequest` parses exact action/history/timer tokens into typed
+Rust requests. `control_profiler` implements real on/off/clear/resume/info/status
+transitions. On prepares admitted replacement backing before clearing old data;
+info stops before snapshot allocation, and a failed snapshot stays stopped.
+Options persist across off and clear. Resume retains recorded data. An explicit
+embedding budget bounds invocation, line and requested history capacities; it
+does not replace allocation authority or silently reduce requested history.
+
+Only performance time is available. Live-frame stop/resume, changing options
+over retained history, zero history size, token aliases/duplication, language
+argument conversion/output arity, viewer presentation and empty info schema
+remain unqualified or explicitly refused. No builtin registration is added.
+The exact R2026a reference is
+[profile](https://www.mathworks.com/help/releases/R2026a/matlab/ref/profile.html).
+Public publication still requires the route, metadata and authority decisions
+listed below.
+
+## Dispatch language arguments without publishing an incomplete report
+
+`dispatch_profile_arguments` keeps the canonical rooted arguments through
+dispatch. It admits UTF-8 token backing through the existing argument-text
+owner and uses the same typed control parser. A numeric history size uses the
+existing exact positive-integer scalar parser. Arity is checked before control
+effects: this packet accepts zero outputs for controls and one for status/info.
+Implicit display remains unqualified.
+Language controls inside active frames are refused before effects, including
+clear. The Rust embedding's clear operation remains available for retirement
+and cleanup of an abandoned or cancelled generation.
+
+Status publishes the five documented fields in reference order through the
+canonical ordered structure and character owners. Finite contexts admit every
+character payload, shape, map and key; ordinary contexts use their established
+owners. HistorySize must have an exact double representation. The fixed mmex
+requested detail level does not certify native/MEX observation coverage.
+
+Info stops collection and returns a Rust `ProfilerInfoProjection` retaining
+real separately funded observations and typed report prerequisites. Converting
+it into a MATLAB value raises `RunMat:Profiler:IncompleteReport`: route coverage,
+definition names, script identity, line counts and physical clock metadata are
+still incomplete. It does not publish zero timestamps, empty function metadata
+or a fabricated precision. The live collector remains stopped and retains its
+data after projection refusal. No builtin or generated registration is added.
+
+The focused fixture covers argument arity before effects, numeric history size,
+status field order and character class, stopped info refusal and clear with
+option persistence. The managed ledger fixture checks status backing release.
+These source witnesses have not been executed in this no-build lane.
+
+## Observe direct workspace execution
+
+`interpret_workspace_inner` enters a real observation frame after input extent
+preparation and retains it through interpreter execution and completion/error.
+Pending future destruction abandons that guard through the same lifecycle as
+semantic frames. Inactive collection selects no clock, issues no definition and
+allocates no observation metadata. A script remains explicitly unidentified;
+its child calls inherit its actual parent ordinal. A mutable Bytecode view's
+active-function marker cannot select the registry's definition on its behalf.
+Direct function views therefore also retain unavailable identity. Native resume
+entry and controls enabled midway through a script remain separate coverage gaps.
+
+The existing source-frame fixture now includes a compiled script/local-function
+call and an exceptional workspace exit. Its snapshot retains script intervals
+and parent links while leaving the script function index absent. It does not
+qualify compiled calls to a registered `profile` builtin; registration remains
+closed.
+
+`InterpreterState` owns its selected compiler product through `BytecodeOwner`.
+Its admitted `promote_shared` path moves the immutable product into
+`ExactShared<SharedBytecode>`; copies retain the same `BytecodeLease`. The smallest
+named-script identity seam belongs there: issue one process-local observation
+identity when an immutable product is selected, retain its exact issued source
+facts, share identity across leases and create a fresh identity after executable
+replacement/restoration. Do not derive identity from display text, source text
+or a serialized number. The shared carrier requires review: existing
+`FunctionDefinitionLease` expects `Arc<FunctionDefinitionOwner>`, whereas this
+product is `ExactShared`. Adding an unadmitted Arc would escape finite authority.
+No parallel registry or identity allocator is added by this packet.
+
+This lane continues `b42ff953d3` on `0a29e9308d` and incorporates the API behavior
+from coordinator `7751d1d4c6`: live `ProfilerHistoryObservation`, frame-safe
+pause/resume and public last-configuration access. Frozen history uses the
+distinct `ProfilerSnapshotHistoryObservation` type. The commits have not been
+merged into the integration worktree by this lane.
 
 Managed backing retains its original host allocation grant. That owner's
 checkpoint also binds its original cancellation generation. A later command

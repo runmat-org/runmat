@@ -1,12 +1,18 @@
-//! Bounded semantic invocation lifecycle; no language controls or publication.
+//! Bounded semantic observations and embedding controls; no language publication.
 use super::{
     host_allocation::{HostAllocationError, HostControlAllocationOwner, HostControlVec},
     RuntimeContext, RuntimeContextLocalId, RuntimeContextState, RuntimeObservationClockMode,
     RuntimePhysicalClockObservation, RuntimePhysicalObservationClock,
 };
 use std::{rc::Weak, time::Duration};
+mod control;
 mod lines;
+mod language;
+mod snapshot;
+pub use control::*;
+pub use language::*;
 pub use lines::{ProfilerLineKind, ProfilerLineObservation};
+pub use snapshot::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProfilerHistoryMode {
@@ -42,6 +48,7 @@ pub enum ProfilerCollectorError {
     InvalidLineMetadata,
     IncompleteLine,
     ArithmeticOverflow,
+    Cooperation(crate::RuntimeError),
 }
 impl std::fmt::Display for ProfilerCollectorError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -53,6 +60,7 @@ impl std::error::Error for ProfilerCollectorError {
         match self {
             Self::ClockSelection(error) => Some(error),
             Self::Allocation(error) => Some(error),
+            Self::Cooperation(error) => Some(error),
             _ => None,
         }
     }
@@ -102,6 +110,7 @@ struct Invocation {
     last_line: Option<u64>,
     last_pc: Option<usize>,
     line_sites: bool,
+    script: bool,
 }
 #[derive(Clone)]
 struct SemanticIdentity {
@@ -117,8 +126,8 @@ struct HistoryEvent {
     timestamp: Option<RuntimePhysicalClockObservation>,
 }
 
-/// One retained entry or exit in the current collector's history. The
-/// invocation ordinal is local to that collector generation.
+/// One live-collector history event. The ordinal belongs to its generation;
+/// reading does not copy snapshot backing or supply executable authority.
 pub struct ProfilerHistoryObservation {
     pub invocation_ordinal: usize,
     pub is_exit: bool,
@@ -166,6 +175,8 @@ pub(crate) struct ProfilerSessionState {
     revision: u64,
     configuration: Option<(ProfilerCapacities, ProfilerHistoryMode)>,
     collector: Option<Collector>,
+    snapshot_busy: bool,
+    options: ProfilerOptions,
 }
 impl std::fmt::Debug for ProfilerSessionState {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -184,6 +195,7 @@ pub struct PreparedProfilerCollector {
     revision: u64,
     configuration: (ProfilerCapacities, ProfilerHistoryMode),
     collector: Collector,
+    options: Option<ProfilerOptions>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -203,6 +215,8 @@ pub struct ProfilerCollectorStatus {
     pub line_sites: usize,
     pub open_lines: usize,
     pub abandoned_lines: usize,
+    /// Workspace script entries whose immutable definition identity is unavailable.
+    pub unidentified_scripts: usize,
 }
 
 /// One VM frame owns this guard through body execution and function cleanup.
@@ -362,6 +376,7 @@ impl RuntimeContext {
             session: self.local_identity(),
             revision,
             configuration: (capacities, history_mode),
+            options: None,
             collector: Collector {
                 clock,
                 allocation,
@@ -403,7 +418,7 @@ impl RuntimeContext {
             .ok_or(ProfilerCollectorError::ObservationFailed)?;
         let retired = {
             let mut state = self.state().profiler.borrow_mut();
-            if prepared.revision != state.revision {
+            if prepared.revision != state.revision || state.snapshot_busy {
                 return Err(ProfilerCollectorError::TransitionConflict);
             }
             if state
@@ -424,6 +439,14 @@ impl RuntimeContext {
             state.generation = generation;
             state.revision = revision;
             state.configuration = Some(prepared.configuration);
+            if let Some(options) = prepared.options {
+                state.options = options;
+            } else {
+                state.options.history = prepared.configuration.1;
+                if prepared.configuration.1 != ProfilerHistoryMode::None {
+                    state.options.history_size = prepared.configuration.0.history;
+                }
+            }
             state.collector.replace(prepared.collector)
         };
         drop(retired);
@@ -443,6 +466,7 @@ impl RuntimeContext {
                 .ok_or(ProfilerCollectorError::IdentityExhausted)?;
             state.generation = generation;
             state.revision = revision;
+            state.snapshot_busy = false;
             state.collector.take()
         };
         drop(retired);
@@ -450,10 +474,16 @@ impl RuntimeContext {
     }
 
     pub(crate) fn set_profiler_running(&self, running: bool) -> Result<(), ProfilerCollectorError> {
-        let generation = self.state().profiler.borrow().generation;
+        let generation = {
+            let state = self.state().profiler.borrow();
+            if state.snapshot_busy {
+                return Err(ProfilerCollectorError::TransitionConflict);
+            }
+            state.generation
+        };
         self.profiler_observation(generation)?;
         let mut state = self.state().profiler.borrow_mut();
-        if state.generation != generation {
+        if state.generation != generation || state.snapshot_busy {
             return Err(ProfilerCollectorError::TransitionConflict);
         }
         let revision = state
@@ -489,7 +519,20 @@ impl RuntimeContext {
         &self,
         parent: Option<ProfilerInvocationId>,
     ) -> Result<ProfilerInvocationGuard, ProfilerCollectorError> {
-        let generation = self.state().profiler.borrow().generation;
+        let generation = {
+            let state = self.state().profiler.borrow();
+            let collector = state
+                .collector
+                .as_ref()
+                .ok_or(ProfilerCollectorError::NotRunning)?;
+            if !collector.running {
+                return Err(ProfilerCollectorError::NotRunning);
+            }
+            if state.snapshot_busy {
+                return Err(ProfilerCollectorError::TransitionConflict);
+            }
+            state.generation
+        };
         let start = self.profiler_observation(generation)?;
         let mut state = self.state().profiler.borrow_mut();
         if state.generation != generation {
@@ -535,6 +578,7 @@ impl RuntimeContext {
                 last_line: None,
                 last_pc: None,
                 line_sites: false,
+                script: false,
             })
             .is_err()
         {
@@ -609,6 +653,11 @@ impl RuntimeContext {
                     .iter()
                     .filter(|entry| !entry.active && entry.open_line.is_some())
                     .count(),
+                unidentified_scripts: collector
+                    .invocations
+                    .iter()
+                    .filter(|entry| entry.script)
+                    .count(),
             })
     }
 
@@ -621,6 +670,37 @@ impl RuntimeContext {
             is_exit: event.exit,
             timestamp: event.timestamp.clone(),
         })
+    }
+
+    /// A real script lifetime without a fabricated function definition/name.
+    /// The VM owns entry and completion; scripts have no FunctionTable index
+    /// until the immutable compiler-product owner supplies a stable identity.
+    pub fn enter_unidentified_profiler_script(
+        self,
+    ) -> Result<(Self, RuntimeProfilerFrame), crate::RuntimeError> {
+        let (runtime, frame) = self.enter_unidentified_profiler_frame()?;
+        runtime
+            .state()
+            .profiler
+            .borrow_mut()
+            .collector
+            .as_mut()
+            .unwrap()
+            .invocations[frame.guard.id.ordinal]
+            .script = true;
+        Ok((runtime, frame))
+    }
+
+    /// A directly executed body without a canonical retained definition receipt.
+    /// Mutable active-function metadata and display strings issue no identity.
+    pub fn enter_unidentified_profiler_frame(
+        mut self,
+    ) -> Result<(Self, RuntimeProfilerFrame), crate::RuntimeError> {
+        let guard = self
+            .begin_profiler_invocation(self.profiler_parent)
+            .map_err(collection_error)?;
+        self.profiler_parent = Some(guard.id);
+        Ok((self, RuntimeProfilerFrame { guard }))
     }
 
     /// Stopped or invalidated collectors issue no new frame observations.

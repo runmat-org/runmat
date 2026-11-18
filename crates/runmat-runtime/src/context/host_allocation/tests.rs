@@ -1252,6 +1252,75 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         .prepare_profiler_collector(capacities, ProfilerHistoryMode::Sequence)
         .unwrap();
     context.commit_profiler_collector(staged).unwrap();
+    context
+        .begin_profiler_invocation(None)
+        .unwrap()
+        .finish(&context)
+        .unwrap();
+    context.set_profiler_running(false).unwrap();
+    let collector_bytes = ledger.snapshot().live_reserved_bytes;
+    let owner = HostControlAllocationOwner::capture(&context)
+        .unwrap()
+        .unwrap();
+    let header = crate::context::host_effect::owned_output_claim_metadata_bytes();
+    let blocker = owner
+        .claim(usize::try_from(ledger.snapshot().free_bytes()).unwrap() - header)
+        .unwrap();
+    assert!(matches!(
+        futures::executor::block_on(context.snapshot_stopped_profiler()),
+        Err(ProfilerCollectorError::Allocation(_))
+    ));
+    assert!(!context.profiler_collector_status().unwrap().running);
+    drop(blocker);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, collector_bytes);
+    let snapshot = futures::executor::block_on(context.snapshot_stopped_profiler()).unwrap();
+    assert!(ledger.snapshot().live_reserved_bytes > collector_bytes);
+    assert_eq!(snapshot.history().len(), 2);
+    assert_eq!(
+        snapshot.history()[0].function,
+        None,
+        "raw lifecycle has no definition identity"
+    );
+    context.clear_profiler_collector().unwrap();
+    assert!(
+        ledger.snapshot().live_reserved_bytes > 0,
+        "snapshot retains its own funded backing"
+    );
+    assert_eq!(snapshot.history().len(), 2);
+    drop(snapshot);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    let args = crate::call::BuiltinArguments::from_borrowed(
+        &[Value::String("status".into())],
+        Some(&context),
+    )
+    .unwrap();
+    let projection = futures::executor::block_on(context.dispatch_profile_arguments(
+        args,
+        1,
+        crate::context::ProfilerControlBudget {
+            invocations: 3,
+            lines: 0,
+            maximum_history: 2,
+        },
+    ))
+    .unwrap();
+    let status = projection.into_language_value().unwrap().unwrap();
+    let Value::Struct(fields) = status.value() else {
+        panic!("status structure");
+    };
+    assert!(matches!(
+        fields.fields.get("ProfilerStatus"),
+        Some(Value::CharArray(_))
+    ));
+    assert!(ledger.snapshot().live_reserved_bytes > 0);
+    drop(status);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    let staged = context
+        .prepare_profiler_collector(capacities, ProfilerHistoryMode::Sequence)
+        .unwrap();
+    context.commit_profiler_collector(staged).unwrap();
     let active = context.begin_profiler_invocation(None).unwrap();
     cancellation.cancel(CancellationReason::User);
     assert!(matches!(

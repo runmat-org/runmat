@@ -2,6 +2,23 @@
 use super::*;
 use runmat_runtime::context::{RuntimeContext, RuntimeProfilerFrame};
 
+pub(super) fn enter_workspace(
+    runtime: RuntimeContext,
+    bytecode: &Bytecode,
+) -> Result<(RuntimeContext, Option<RuntimeProfilerFrame>), RuntimeError> {
+    if !runtime.profiler_observes_semantic_frames() {
+        return Ok((runtime, None));
+    }
+    // A public mutable view's active_function does not prove that its
+    // instructions are the registry's retained immutable definition body.
+    let (runtime, frame) = if bytecode.active_function.is_none() {
+        runtime.enter_unidentified_profiler_script()?
+    } else {
+        runtime.enter_unidentified_profiler_frame()?
+    };
+    Ok((runtime, Some(frame)))
+}
+
 pub(super) fn enter(
     runtime: RuntimeContext,
     function: usize,

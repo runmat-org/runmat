@@ -22,6 +22,13 @@ pub(super) struct LineRecord {
     failed: u64,
     elapsed: Duration,
 }
+impl LineRecord {
+    pub(super) fn observation(&self) -> ProfilerLineObservation {
+        ProfilerLineObservation {
+            record: self.clone(),
+        }
+    }
+}
 pub(super) struct OpenLine {
     record: usize,
     sequence: u64,
@@ -69,7 +76,7 @@ fn same_source(left: &SemanticIdentity, right: &SemanticIdentity) -> bool {
         _ => false,
     }
 }
-fn same_identity(left: &SemanticIdentity, right: &SemanticIdentity) -> bool {
+pub(super) fn same_identity(left: &SemanticIdentity, right: &SemanticIdentity) -> bool {
     left._definition == right._definition
         && (same_source(left, right) || (left.source.is_none() && right.source.is_none()))
 }
@@ -191,6 +198,14 @@ impl RuntimeContext {
             return;
         }
         if let Some(collector) = &mut state.collector {
+            if !collector.running
+                || !collector
+                    .invocations
+                    .get(id.ordinal)
+                    .is_some_and(|entry| entry.id == id && entry.active)
+            {
+                return;
+            }
             collector.fault.get_or_insert(ProfilerFault::Metadata);
             collector.running = false;
         }
@@ -352,7 +367,9 @@ impl RuntimeContext {
             state
                 .collector
                 .as_ref()
+                .filter(|collector| collector.running)
                 .and_then(|collector| collector.invocations.get(id.ordinal))
+                .filter(|entry| entry.id == id && entry.active)
                 .and_then(|entry| entry.open_line.as_ref())
                 .map(|open| (open.record, open.sequence))
         };

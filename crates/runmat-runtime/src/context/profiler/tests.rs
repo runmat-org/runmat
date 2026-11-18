@@ -30,6 +30,20 @@ fn nested_invocations_keep_parent_identity_and_history_saturation_keeps_timings(
         .begin_profiler_invocation(Some(parent_id))
         .unwrap();
     let child_id = child.id();
+    let definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+    let child_definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+    {
+        let mut state = runtime.state().profiler.borrow_mut();
+        let collector = state.collector.as_mut().unwrap();
+        collector.invocations[parent_id.ordinal].semantic = Some(SemanticIdentity {
+            _definition: runmat_value::FunctionDefinitionOwner::issue(&definition, 1),
+            source: None,
+        });
+        collector.invocations[child_id.ordinal].semantic = Some(SemanticIdentity {
+            _definition: runmat_value::FunctionDefinitionOwner::issue(&child_definition, 2),
+            source: None,
+        });
+    }
     let replacement = runtime
         .prepare_profiler_collector(
             ProfilerCapacities {
@@ -76,6 +90,27 @@ fn nested_invocations_keep_parent_identity_and_history_saturation_keeps_timings(
     assert!(event.timestamp.is_some());
     assert!(runtime.profiler_history_observation(1).is_none());
     runtime.pause_profiler_collector().unwrap();
+    let frozen = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
+    assert_eq!(frozen.functions().len(), 2);
+    assert!(frozen.functions()[0].matches_definition(&definition));
+    assert!(frozen.functions()[1].matches_definition(&child_definition));
+    assert_eq!(frozen.functions()[0].inclusive_elapsed, parent_elapsed);
+    assert_eq!(frozen.functions()[0].nonrecursive_elapsed, parent_elapsed);
+    assert_eq!(frozen.functions()[0].child_elapsed, child_elapsed);
+    assert_eq!(frozen.edges().len(), 1);
+    assert_eq!((frozen.edges()[0].parent, frozen.edges()[0].child), (0, 1));
+    assert_eq!(frozen.edges()[0].elapsed, child_elapsed);
+    assert_eq!(frozen.history()[0].function, Some(0));
+    assert!(!frozen.history()[0].exit);
+    assert!(frozen.history()[0].timestamp.is_some());
+    assert_eq!(
+        event.invocation_ordinal,
+        frozen.history()[0].invocation_ordinal
+    );
+    assert_eq!(event.is_exit, frozen.history()[0].exit);
+    assert!(frozen.status.history_truncated);
+    assert!(!frozen.complete_call_coverage());
+    assert_eq!(frozen.clock_precision(), None);
     assert!(matches!(
         runtime.begin_profiler_invocation(None),
         Err(ProfilerCollectorError::NotRunning)
@@ -87,6 +122,215 @@ fn nested_invocations_keep_parent_identity_and_history_saturation_keeps_timings(
         .finish(&runtime)
         .unwrap();
     assert_eq!(runtime.profiler_collector_status().unwrap().invocations, 3);
+    runtime.clear_profiler_collector().unwrap();
+    assert_eq!(frozen.functions()[0].inclusive_elapsed, parent_elapsed);
+    assert_eq!(frozen.history().len(), 1);
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn control_options_persist_without_reinterpreting_recorded_history() {
+    use futures::executor::block_on;
+    let runtime = runtime();
+    let apply = |tokens: &[&str]| {
+        block_on(runtime.control_profiler(
+            ProfilerControlRequest::parse(tokens).unwrap(),
+            ProfilerControlBudget {
+                invocations: 4,
+                lines: 0,
+                maximum_history: 8,
+            },
+        ))
+    };
+    apply(&["-historysize", "2", "-history"]).unwrap();
+    assert_eq!(runtime.profiler_control_status().options.history_size, 2);
+    apply(&["on"]).unwrap();
+    assert!(matches!(
+        apply(&["-timestamp"]),
+        Err(ProfilerCollectorError::TransitionConflict)
+    ));
+    runtime
+        .begin_profiler_invocation(None)
+        .unwrap()
+        .finish(&runtime)
+        .unwrap();
+    let ProfilerControlResult::Info(snapshot) = apply(&["info"]).unwrap() else {
+        panic!("expected frozen observations");
+    };
+    assert!(!runtime.profiler_control_status().collector.unwrap().running);
+    assert_eq!(snapshot.history().len(), 2);
+    assert!(snapshot
+        .history()
+        .iter()
+        .all(|event| event.timestamp.is_none()));
+    assert!(matches!(
+        apply(&["resume", "-timestamp"]),
+        Err(ProfilerCollectorError::TransitionConflict)
+    ));
+    apply(&["resume"]).unwrap();
+    assert_eq!(runtime.profiler_collector_status().unwrap().invocations, 1);
+    apply(&["off"]).unwrap();
+    apply(&["clear"]).unwrap();
+    assert_eq!(
+        runtime.profiler_control_status().options.history,
+        ProfilerHistoryMode::Sequence
+    );
+    assert_eq!(runtime.profiler_control_status().options.history_size, 2);
+    apply(&["resume"]).unwrap();
+    assert_eq!(runtime.profiler_collector_status().unwrap().invocations, 0);
+    assert_eq!(snapshot.history().len(), 2);
+    assert!(matches!(
+        ProfilerControlRequest::parse(&["on", "-historysize", "0"]),
+        Err(ProfilerControlParseError::UnsupportedHistorySize)
+    ));
+    assert!(matches!(
+        apply(&["clear"]),
+        Ok(ProfilerControlResult::Changed)
+    ));
+    assert!(matches!(
+        apply(&["on", "-timer", "cpu"]),
+        Err(ProfilerCollectorError::UnavailableClock)
+    ));
+    assert!(runtime.profiler_collector_status().is_none());
+    assert_eq!(
+        runtime.profiler_control_status().options.timer,
+        RuntimeObservationClockMode::Performance
+    );
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn language_dispatch_projects_status_and_refuses_missing_report_metadata_after_stop() {
+    use futures::executor::block_on;
+    let runtime = runtime();
+    let apply = |values: &[Value], outputs| {
+        let args = crate::call::BuiltinArguments::from_borrowed(values, Some(&runtime)).unwrap();
+        block_on(runtime.dispatch_profile_arguments(
+            args,
+            outputs,
+            ProfilerControlBudget {
+                invocations: 4,
+                lines: 0,
+                maximum_history: 4,
+            },
+        ))
+    };
+    let initial = apply(&[Value::String("status".into())], 1)
+        .unwrap()
+        .into_language_value()
+        .unwrap()
+        .unwrap();
+    let Value::Struct(status) = initial.value() else {
+        panic!("status structure");
+    };
+    assert_eq!(
+        status.fields.keys().collect::<Vec<_>>(),
+        [
+            "ProfilerStatus",
+            "DetailLevel",
+            "Timer",
+            "HistoryTracking",
+            "HistorySize"
+        ]
+    );
+    let Value::CharArray(text) = &status.fields["ProfilerStatus"] else {
+        panic!("character status");
+    };
+    assert_eq!(text.try_row_string().unwrap().as_deref(), Some("off"));
+    assert_eq!(status.fields["HistorySize"], Value::Num(5_000_000.));
+    assert!(apply(&[Value::String("on".into())], 1).is_err());
+    assert!(
+        runtime.profiler_collector_status().is_none(),
+        "arity fails before effects"
+    );
+    apply(
+        &[
+            Value::String("on".into()),
+            Value::String("-historysize".into()),
+            Value::Num(4.),
+        ],
+        0,
+    )
+    .unwrap();
+    let (script_runtime, script) = runtime
+        .clone()
+        .enter_unidentified_profiler_script()
+        .unwrap();
+    assert!(apply(&[Value::String("clear".into())], 0).is_err());
+    assert_eq!(runtime.profiler_collector_status().unwrap().active, 1);
+    script.complete(&script_runtime, Ok(())).unwrap();
+    let info = apply(&[Value::String("info".into())], 1).unwrap();
+    let ProfilerLanguageProjection::Info(projection) = &info else {
+        panic!("typed info");
+    };
+    assert_eq!(projection.snapshot().history().len(), 2);
+    assert_eq!(projection.prerequisites().unidentified_scripts, 1);
+    assert_eq!(projection.prerequisites().unidentified_invocations, 1);
+    assert!(projection.prerequisites().clock_precision_unavailable);
+    assert_eq!(
+        info.into_language_value().unwrap_err().identifier(),
+        Some("RunMat:Profiler:IncompleteReport")
+    );
+    assert!(!runtime.profiler_collector_status().unwrap().running);
+    assert_eq!(runtime.profiler_collector_status().unwrap().completed, 1);
+    apply(&[Value::String("clear".into())], 0).unwrap();
+    assert!(runtime.profiler_collector_status().is_none());
+    assert_eq!(runtime.profiler_control_status().options.history_size, 4);
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn frozen_recursive_totals_preserve_observed_intervals_without_double_counting_nonrecursive_time() {
+    let runtime = runtime();
+    start(&runtime, 3, 6, ProfilerHistoryMode::Timestamp);
+    let definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+    let (outer_runtime, outer) = runtime
+        .clone()
+        .enter_semantic_profiler_frame(
+            runmat_value::FunctionDefinitionOwner::issue(&definition, 1),
+            None,
+        )
+        .unwrap();
+    let (inner_runtime, inner) = outer_runtime
+        .clone()
+        .enter_semantic_profiler_frame(
+            runmat_value::FunctionDefinitionOwner::issue(&definition, 1),
+            None,
+        )
+        .unwrap();
+    inner.complete(&inner_runtime, Ok(())).unwrap();
+    outer.complete(&outer_runtime, Ok(())).unwrap();
+    let (outer_elapsed, inner_elapsed) = {
+        let state = runtime.state().profiler.borrow();
+        let collector = state.collector.as_ref().unwrap();
+        (
+            collector.invocations[0].elapsed.unwrap(),
+            collector.invocations[1].elapsed.unwrap(),
+        )
+    };
+    runtime.set_profiler_running(false).unwrap();
+    let snapshot = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
+    assert_eq!(snapshot.functions().len(), 1);
+    let function = &snapshot.functions()[0];
+    assert_eq!(
+        (function.calls, function.completed, function.recursive_calls),
+        (2, 2, 1)
+    );
+    assert_eq!(
+        function.inclusive_elapsed,
+        outer_elapsed.checked_add(inner_elapsed).unwrap()
+    );
+    assert_eq!(function.nonrecursive_elapsed, outer_elapsed);
+    assert_eq!(function.child_elapsed, inner_elapsed);
+    assert_eq!(
+        (snapshot.edges()[0].parent, snapshot.edges()[0].child),
+        (0, 0)
+    );
+    assert_eq!(snapshot.history().len(), 4);
+    assert!(snapshot
+        .history()
+        .iter()
+        .all(|event| event.function == Some(0)));
 }
 
 #[test]

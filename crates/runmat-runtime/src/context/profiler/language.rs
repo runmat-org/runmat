@@ -1,0 +1,293 @@
+//! Unregistered language ingress and truthful status/info projection.
+use super::*;
+use crate::call::BuiltinArguments;
+use crate::execution::RootedValue;
+use runmat_value::{CharArray, Utf8Text, Value};
+
+/// These are report prerequisites, not MATLAB's source-modified PartialData.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ProfilerReportPrerequisites {
+    pub incomplete_call_routes: bool,
+    pub unidentified_invocations: usize,
+    pub unidentified_scripts: usize,
+    pub function_names_unavailable: bool,
+    pub matlab_line_counts_unqualified: bool,
+    pub clock_precision_unavailable: bool,
+    pub clock_speed_unavailable: bool,
+    pub collection_fault: Option<ProfilerFault>,
+}
+impl std::fmt::Display for ProfilerReportPrerequisites {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "profile report prerequisites are unavailable: {self:?}"
+        )
+    }
+}
+impl std::error::Error for ProfilerReportPrerequisites {}
+
+/// Exact retained observations; unsupported MATLAB fields remain absent.
+pub struct ProfilerInfoProjection {
+    snapshot: ProfilerSnapshot,
+}
+impl ProfilerInfoProjection {
+    pub fn snapshot(&self) -> &ProfilerSnapshot {
+        &self.snapshot
+    }
+    pub fn prerequisites(&self) -> ProfilerReportPrerequisites {
+        let status = self.snapshot.status;
+        ProfilerReportPrerequisites {
+            incomplete_call_routes: !self.snapshot.complete_call_coverage(),
+            unidentified_invocations: status.invocations - status.semantic,
+            unidentified_scripts: status.unidentified_scripts,
+            function_names_unavailable: true,
+            matlab_line_counts_unqualified: !self.snapshot.matlab_line_counts_qualified(),
+            clock_precision_unavailable: self.snapshot.clock_precision().is_none(),
+            clock_speed_unavailable: self.snapshot.clock_speed_hz().is_none(),
+            collection_fault: status.fault,
+        }
+    }
+}
+pub enum ProfilerLanguageProjection {
+    Changed,
+    Status(RootedValue),
+    Info(ProfilerInfoProjection),
+}
+impl ProfilerLanguageProjection {
+    /// A language adapter can publish status or a completed transition. Info
+    /// refuses unavailable fields instead of substituting zero/empty metadata.
+    pub fn into_language_value(self) -> Result<Option<RootedValue>, crate::RuntimeError> {
+        match self {
+            Self::Changed => Ok(None),
+            Self::Status(value) => Ok(Some(value)),
+            Self::Info(info) => Err(crate::build_runtime_error(info.prerequisites().to_string())
+                .with_builtin("profile")
+                .with_identifier("RunMat:Profiler:IncompleteReport")
+                .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+                .with_source(info.prerequisites())
+                .build()),
+        }
+    }
+}
+fn invalid(message: impl std::fmt::Display) -> crate::RuntimeError {
+    crate::build_runtime_error(format!("profile: {message}"))
+        .with_builtin("profile")
+        .with_identifier("RunMat:Profiler:UnsupportedForm")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+}
+fn allocation(runtime: &RuntimeContext, cause: HostAllocationError) -> crate::RuntimeError {
+    super::super::host_allocation::host_allocation_runtime_error(
+        Some(runtime),
+        "RunMat:Profiler:ProjectionAllocation",
+        "profile projection admission failed",
+        cause,
+    )
+}
+fn invalid_string(message: String) -> crate::RuntimeError {
+    invalid(message)
+}
+fn character(runtime: &RuntimeContext, text: &'static str) -> Result<Value, crate::RuntimeError> {
+    use crate::context::host_allocation::{HostAllocationPolicy, HostAllocationReceipt};
+    if HostAllocationReceipt::policy(Some(runtime)).map_err(|cause| allocation(runtime, cause))?
+        == HostAllocationPolicy::Unbounded
+    {
+        return Ok(Value::CharArray(CharArray::new_row(text)));
+    }
+    let count = text.encode_utf16().count();
+    crate::builtins::common::character_output::build(
+        runtime,
+        2,
+        count,
+        0,
+        |axis| Ok(if axis == 0 { 1 } else { count }),
+        |units, _, _| {
+            for (unit, value) in units.iter_mut().zip(text.encode_utf16()) {
+                *unit = runmat_value::Utf16CodeUnit::from_raw(value);
+            }
+            Ok(())
+        },
+        crate::builtins::common::character_output::CharacterBuildErrors {
+            admission: allocation,
+            invalid: invalid_string,
+        },
+    )
+    .map(Value::CharArray)
+}
+impl ProfilerControlStatus {
+    /// The documented five status fields in reference order. DetailLevel is the
+    /// fixed requested level, not certification of native/MEX observation.
+    pub fn project_language_status(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<RootedValue, crate::RuntimeError> {
+        let owner = HostControlAllocationOwner::capture(runtime)
+            .map_err(|cause| allocation(runtime, cause))?;
+        let cancellation = runtime.cancellation();
+        if self.options.history_size as u128 > (1u128 << 53) {
+            return Err(invalid("HistorySize has no exact double projection"));
+        }
+        let fields = [
+            (
+                "ProfilerStatus",
+                character(
+                    runtime,
+                    if self.collector.is_some_and(|status| status.running) {
+                        "on"
+                    } else {
+                        "off"
+                    },
+                )?,
+            ),
+            ("DetailLevel", character(runtime, "mmex")?),
+            (
+                "Timer",
+                character(
+                    runtime,
+                    match self.options.timer {
+                        RuntimeObservationClockMode::Performance => "performance",
+                        RuntimeObservationClockMode::Processor => "processor",
+                        RuntimeObservationClockMode::Real => "real",
+                        RuntimeObservationClockMode::Cpu => "cpu",
+                    },
+                )?,
+            ),
+            (
+                "HistoryTracking",
+                character(
+                    runtime,
+                    match self.options.history {
+                        ProfilerHistoryMode::None => "off",
+                        ProfilerHistoryMode::Sequence => "on",
+                        ProfilerHistoryMode::Timestamp => "timestamp",
+                    },
+                )?,
+            ),
+            ("HistorySize", Value::Num(self.options.history_size as f64)),
+        ];
+        // Fields contain only native character/numeric owners, no GC handles.
+        if let Some(owner) = &owner {
+            owner
+                .checkpoint(runtime)
+                .map_err(|cause| allocation(runtime, cause))?;
+        }
+        let result = crate::execution::structure::construct_struct_from_fields_in_context(
+            runtime,
+            fields.iter().map(|(name, value)| (*name, value)),
+        )?;
+        if cancellation.is_cancelled() {
+            return Err(crate::execution::ExecutionServiceError::Cancelled
+                .into_runtime_error_in_context(Some(runtime)));
+        }
+        if let Some(owner) = &owner {
+            owner
+                .checkpoint(runtime)
+                .map_err(|cause| allocation(runtime, cause))?;
+        }
+        Ok(result)
+    }
+}
+impl RuntimeContext {
+    /// Selected language arguments stay rooted through dispatch. This entry is
+    /// deliberately unregistered until compiled-language and report qualification.
+    /// Controls require zero outputs, status/info one; implicit display is open.
+    pub async fn dispatch_profile_arguments(
+        &self,
+        args: BuiltinArguments,
+        requested_outputs: usize,
+        budget: ProfilerControlBudget,
+    ) -> Result<ProfilerLanguageProjection, crate::RuntimeError> {
+        let cancellation = self.cancellation();
+        let owner =
+            HostControlAllocationOwner::capture(self).map_err(|cause| allocation(self, cause))?;
+        let mut tokens: HostControlVec<Utf8Text> =
+            HostControlVec::with_capacity(args.len(), owner.as_ref())
+                .map_err(|cause| allocation(self, cause))?;
+        let mut cooperation = self.cpu_cooperation();
+        for value in args.iter() {
+            cooperation
+                .checkpoint(1)
+                .await
+                .map_err(|cause| cause.into_runtime_error_in_context(Some(self)))?;
+            if let Some(owner) = &owner {
+                owner
+                    .checkpoint(self)
+                    .map_err(|cause| allocation(self, cause))?;
+            }
+            let history_size = tokens
+                .last()
+                .is_some_and(|token| token.as_str() == "-historysize");
+            let token = if history_size
+                && matches!(value, Value::Num(_) | Value::Int(_) | Value::Tensor(_))
+            {
+                let size =
+                    crate::builtins::common::tensor::parse_dimension(value, "profile history size")
+                        .map_err(invalid)?;
+                let size = u64::try_from(size)
+                    .map_err(|_| invalid("history size exceeds supported integer range"))?;
+                crate::call::argument_text::convert(
+                    &Value::Int(runmat_value::IntValue::U64(size)),
+                    Some(self),
+                )?
+            } else {
+                if !matches!(
+                    value,
+                    Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
+                ) {
+                    return Err(invalid(
+                        "options must be text, except a numeric history size",
+                    ));
+                }
+                if let Value::StringArray(array) = value {
+                    array.validate_layout().map_err(invalid)?;
+                }
+                crate::call::argument_text::convert(value, Some(self))?
+            };
+            tokens
+                .try_push(token)
+                .map_err(|_| invalid("argument backing exceeded its admitted size"))?;
+        }
+        let request = ProfilerControlRequest::parse_tokens(tokens.iter().map(|text| text.as_str()))
+            .map_err(|cause| invalid(format_args!("{cause:?}")))?;
+        let expected = usize::from(matches!(
+            request.action,
+            Some(ProfilerAction::Info | ProfilerAction::Status)
+        ));
+        if requested_outputs != expected {
+            return Err(invalid("controls require zero outputs and status/info require one; implicit display is unqualified"));
+        }
+        if cancellation.is_cancelled() {
+            return Err(crate::execution::ExecutionServiceError::Cancelled
+                .into_runtime_error_in_context(Some(self)));
+        }
+        if let Some(owner) = &owner {
+            owner
+                .checkpoint(self)
+                .map_err(|cause| allocation(self, cause))?;
+        }
+        if self
+            .profiler_collector_status()
+            .is_some_and(|status| status.active != 0)
+            && request.action != Some(ProfilerAction::Status)
+        {
+            return Err(invalid(
+                "language controls within live profiler frames are unqualified",
+            ));
+        }
+        let result = self
+            .control_profiler(request, budget)
+            .await
+            .map_err(collection_error)?;
+        match result {
+            ProfilerControlResult::Changed => Ok(ProfilerLanguageProjection::Changed),
+            ProfilerControlResult::Status(status) => status
+                .project_language_status(self)
+                .map(ProfilerLanguageProjection::Status),
+            ProfilerControlResult::Info(snapshot) => {
+                Ok(ProfilerLanguageProjection::Info(ProfilerInfoProjection {
+                    snapshot,
+                }))
+            }
+        }
+    }
+}

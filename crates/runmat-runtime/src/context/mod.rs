@@ -42,9 +42,13 @@ mod host_document;
 pub mod host_effect;
 pub(crate) mod profiler;
 pub use profiler::{
-    PreparedProfilerCollector, ProfilerCapacities, ProfilerCollectorError, ProfilerCollectorStatus,
-    ProfilerFault, ProfilerHistoryMode, ProfilerHistoryObservation, ProfilerLineKind,
-    ProfilerLineObservation, RuntimeProfilerFrame,
+    PreparedProfilerCollector, ProfilerAction, ProfilerCallEdge, ProfilerCapacities,
+    ProfilerCollectorError, ProfilerCollectorStatus, ProfilerControlBudget, ProfilerControlParseError,
+    ProfilerControlRequest, ProfilerControlResult, ProfilerControlStatus, ProfilerFault,
+    ProfilerFunctionTotals, ProfilerHistoryMode, ProfilerHistoryObservation, ProfilerInfoProjection,
+    ProfilerInvocationObservation, ProfilerLanguageProjection, ProfilerLineKind,
+    ProfilerLineObservation, ProfilerOptions, ProfilerReportPrerequisites, ProfilerSnapshot,
+    ProfilerSnapshotHistoryObservation, RuntimeProfilerFrame,
 };
 pub(crate) mod host_presentation;
 mod local_task_admission;
