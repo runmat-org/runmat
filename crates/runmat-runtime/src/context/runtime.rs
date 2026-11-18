@@ -909,15 +909,15 @@ impl RuntimeContext {
     }
 
     #[cfg(feature = "plot-core")]
-    pub(crate) fn retain_plot_callback(
+    pub(crate) fn retain_graphics_value(
         &self,
         slot: u64,
-        root: crate::builtins::plotting::state::callbacks::PlotCallbackRoot,
+        root: crate::builtins::plotting::state::callbacks::GraphicsValueRoot,
     ) {
         let (retired, replaced) = {
-            let mut callbacks = self.state.plot_callbacks.borrow_mut();
-            let retired = crate::builtins::plotting::state::callbacks::take_revoked(&mut callbacks);
-            let replaced = callbacks.insert(slot, root);
+            let mut values = self.state.graphics_values.borrow_mut();
+            let retired = crate::builtins::plotting::state::callbacks::take_revoked(&mut values);
+            let replaced = values.insert(slot, root);
             (retired, replaced)
         };
         drop(replaced);
@@ -925,11 +925,11 @@ impl RuntimeContext {
     }
 
     #[cfg(feature = "plot-core")]
-    pub(crate) fn plot_callback(&self, slot: u64) -> Option<runmat_value::Value> {
+    pub(crate) fn graphics_value(&self, slot: u64) -> Option<runmat_value::Value> {
         let (retired, value) = {
-            let mut callbacks = self.state.plot_callbacks.borrow_mut();
-            let retired = crate::builtins::plotting::state::callbacks::take_revoked(&mut callbacks);
-            let value = callbacks.get(&slot).map(|root| root.value.clone());
+            let mut values = self.state.graphics_values.borrow_mut();
+            let retired = crate::builtins::plotting::state::callbacks::take_revoked(&mut values);
+            let value = values.get(&slot).map(|root| root.value.clone());
             (retired, value)
         };
         drop(retired);
@@ -939,9 +939,9 @@ impl RuntimeContext {
     #[cfg(all(test, feature = "plot-core"))]
     pub(crate) fn plot_callback_root_count(&self) -> usize {
         let (retired, count) = {
-            let mut callbacks = self.state.plot_callbacks.borrow_mut();
-            let retired = crate::builtins::plotting::state::callbacks::take_revoked(&mut callbacks);
-            (retired, callbacks.len())
+            let mut values = self.state.graphics_values.borrow_mut();
+            let retired = crate::builtins::plotting::state::callbacks::take_revoked(&mut values);
+            (retired, values.len())
         };
         drop(retired);
         count
@@ -950,8 +950,8 @@ impl RuntimeContext {
     #[cfg(feature = "plot-core")]
     pub(crate) fn prepare_plot_behavior(&self, slot: u64) -> crate::BuiltinResult<Option<Self>> {
         let authority = {
-            let callbacks = self.state.plot_callbacks.borrow();
-            let root = callbacks
+            let values = self.state.graphics_values.borrow();
+            let root = values
                 .get(&slot)
                 .filter(|root| root.live.load(std::sync::atomic::Ordering::Acquire))
                 .ok_or_else(|| {
@@ -966,8 +966,8 @@ impl RuntimeContext {
 
     #[cfg(feature = "plot-core")]
     pub(crate) fn plot_behavior_source(&self, slot: u64) -> Option<String> {
-        let callbacks = self.state.plot_callbacks.borrow();
-        let root = callbacks.get(&slot)?;
+        let values = self.state.graphics_values.borrow();
+        let root = values.get(&slot)?;
         match &root.value {
             runmat_value::Value::String(text) => text.as_str().map(str::to_owned),
             // Optional diagnostic source is not executable authority.

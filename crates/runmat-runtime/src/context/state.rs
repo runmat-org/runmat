@@ -70,11 +70,11 @@ pub struct RuntimeContextState {
     pub(crate) test_services: RefCell<Vec<crate::testing::RuntimeTestServices>>,
     pub(crate) test_contexts: RefCell<Vec<std::rc::Rc<RefCell<crate::testing::ContextState>>>>,
     pub(crate) constructor_receivers: RefCell<Vec<Value>>,
-    /// Plot scene records retain opaque tokens; callable values and GC roots
-    /// remain in their issuing session and disappear at session teardown.
+    /// Graphics records retain opaque tokens. Values and GC roots remain in
+    /// their issuing session and disappear at session teardown.
     #[cfg(feature = "plot-core")]
-    pub(crate) plot_callbacks:
-        RefCell<HashMap<u64, crate::builtins::plotting::state::callbacks::PlotCallbackRoot>>,
+    pub(crate) graphics_values:
+        RefCell<HashMap<u64, crate::builtins::plotting::state::callbacks::GraphicsValueRoot>>,
     pub(crate) events: RefCell<crate::EventRegistry>,
     pub(crate) runmat_extensions_enabled: Cell<bool>,
     pub(crate) language_mode: Cell<super::RuntimeLanguageMode>,
@@ -125,7 +125,7 @@ impl RuntimeContextState {
             test_contexts: RefCell::new(Vec::new()),
             constructor_receivers: RefCell::new(Vec::new()),
             #[cfg(feature = "plot-core")]
-            plot_callbacks: RefCell::new(HashMap::new()),
+            graphics_values: RefCell::new(HashMap::new()),
             events: RefCell::new(crate::EventRegistry::default()),
             runmat_extensions_enabled: Cell::new(false),
             language_mode: Cell::new(super::RuntimeLanguageMode::Matlab),

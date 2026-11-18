@@ -1,5 +1,5 @@
-//! Callable values belong to their runtime session, not the process-wide scene.
-//! The scene retains only an opaque, non-reusable slot and owner identity.
+//! Retained graphics values and GC roots belong to their issuing session.
+//! A graphics object keeps only an opaque, non-reusable slot and owner identity.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -19,11 +19,11 @@ static NEXT_SLOT: AtomicU64 = AtomicU64::new(1);
 runmat_thread_local! {
     // The explicit direct-call owner supports the legacy Rust API when no
     // RuntimeContext is active. Figure teardown removes these roots.
-    static DIRECT_CALLABLES: RefCell<HashMap<u64, PlotCallbackRoot>> = RefCell::new(HashMap::new());
+    static DIRECT_VALUES: RefCell<HashMap<u64, GraphicsValueRoot>> = RefCell::new(HashMap::new());
 }
 
 #[derive(Debug)]
-pub(crate) struct PlotCallbackRoot {
+pub(crate) struct GraphicsValueRoot {
     pub(crate) value: Value,
     pub(crate) live: Arc<AtomicBool>,
     _roots: crate::execution::RootedValueLease,
@@ -36,36 +36,41 @@ mod behavior;
 pub(super) use behavior::{retain_behavior, retain_behavior_in_context};
 
 #[derive(Clone, Debug)]
-pub struct PlotCallableToken(Arc<PlotCallableLease>);
+pub struct PlotCallableToken {
+    value: GraphicsValueToken,
+}
 
-struct PlotCallableLease {
+/// A rooted value reference with no callback behavior interface.
+#[derive(Clone, Debug)]
+pub(super) struct GraphicsValueToken(Arc<GraphicsValueLease>);
+
+struct GraphicsValueLease {
     slot: u64,
-    owner: PlotCallableOwner,
+    owner: GraphicsValueOwner,
     origin_thread: std::thread::ThreadId,
     live: Arc<AtomicBool>,
 }
 
-impl std::fmt::Debug for PlotCallableLease {
+impl std::fmt::Debug for GraphicsValueLease {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PlotCallableLease")
+        f.debug_struct("GraphicsValueLease")
             .field("slot", &self.slot)
             .field("owner", &self.owner)
             .finish_non_exhaustive()
     }
 }
 
-impl Drop for PlotCallableLease {
+impl Drop for GraphicsValueLease {
     fn drop(&mut self) {
-        // Copied plots share this lease. Only the last plot/snapshot owner may
-        // revoke the callable; a sibling's retirement cannot invalidate it.
+        // Copied tokens share this lease. Only the last owner retires the value.
         self.live.store(false, Ordering::Release);
-        if self.owner == PlotCallableOwner::DirectCall
+        if self.owner == GraphicsValueOwner::DirectCall
             && std::thread::current().id() == self.origin_thread
         {
             // A finalizer may already be borrowing this TLS map. In that
             // case the revoked entry is pruned at the next owner-lane access
             // or with the thread-local map at thread teardown.
-            let _ = DIRECT_CALLABLES.try_with(|values| {
+            let _ = DIRECT_VALUES.try_with(|values| {
                 if let Ok(mut values) = values.try_borrow_mut() {
                     let retired = values.remove(&self.slot);
                     drop(values);
@@ -80,7 +85,7 @@ impl Drop for PlotCallableLease {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum PlotCallableOwner {
+enum GraphicsValueOwner {
     Session(RuntimeContextLocalId),
     DirectCall,
 }
@@ -93,12 +98,12 @@ fn reserve_slot(counter: &AtomicU64, builtin: &'static str) -> BuiltinResult<u64
         .map_err(|_| {
             plotting_error(
                 builtin,
-                format!("{builtin}: plot callback identity space exhausted"),
+                format!("{builtin}: graphics value identity space exhausted"),
             )
         })
 }
 
-pub(crate) fn take_revoked(values: &mut HashMap<u64, PlotCallbackRoot>) -> Vec<PlotCallbackRoot> {
+pub(crate) fn take_revoked(values: &mut HashMap<u64, GraphicsValueRoot>) -> Vec<GraphicsValueRoot> {
     values
         .extract_if(|_, root| !root.live.load(Ordering::Acquire))
         .map(|(_, root)| root)
@@ -106,7 +111,7 @@ pub(crate) fn take_revoked(values: &mut HashMap<u64, PlotCallbackRoot>) -> Vec<P
 }
 
 pub fn retain(value: Value, builtin: &'static str) -> BuiltinResult<PlotCallableToken> {
-    retain_root(value, None, builtin)
+    retain_in_context(crate::context::legacy::active().as_ref(), value, builtin)
 }
 
 /// Canonical chart ingress supplies the actual session; no ambient owner is
@@ -116,20 +121,15 @@ pub(crate) fn retain_in_context(
     value: Value,
     builtin: &'static str,
 ) -> BuiltinResult<PlotCallableToken> {
-    retain_root_in_context(runtime, value, None, builtin)
+    retain_value_in_context(runtime, value, builtin).map(|value| PlotCallableToken { value })
 }
 
-fn retain_root(
+pub(super) fn retain_value_in_context(
+    runtime: Option<&crate::context::RuntimeContext>,
     value: Value,
-    authority: Option<crate::context::BackgroundCallbackAuthority>,
     builtin: &'static str,
-) -> BuiltinResult<PlotCallableToken> {
-    retain_root_in_context(
-        crate::context::legacy::active().as_ref(),
-        value,
-        authority,
-        builtin,
-    )
+) -> BuiltinResult<GraphicsValueToken> {
+    retain_root_in_context(runtime, value, None, builtin)
 }
 
 fn retain_root_in_context(
@@ -137,27 +137,22 @@ fn retain_root_in_context(
     value: Value,
     authority: Option<crate::context::BackgroundCallbackAuthority>,
     builtin: &'static str,
-) -> BuiltinResult<PlotCallableToken> {
+) -> BuiltinResult<GraphicsValueToken> {
     let slot = reserve_slot(&NEXT_SLOT, builtin)?;
     let live = Arc::new(AtomicBool::new(true));
     let roots = crate::execution::RootedValueLease::for_traced(&value)
         .map_err(crate::execution::ExecutionServiceError::into_runtime_error)?;
-    let root = PlotCallbackRoot {
+    let root = GraphicsValueRoot {
         value,
         live: Arc::clone(&live),
         _roots: roots,
         behavior_authority: authority.map(std::rc::Rc::new),
     };
-    if let Some(runtime) = runtime {
-        runtime.retain_plot_callback(slot, root);
-        Ok(PlotCallableToken(Arc::new(PlotCallableLease {
-            slot,
-            owner: PlotCallableOwner::Session(runtime.local_identity()),
-            origin_thread: std::thread::current().id(),
-            live,
-        })))
+    let owner = if let Some(runtime) = runtime {
+        runtime.retain_graphics_value(slot, root);
+        GraphicsValueOwner::Session(runtime.local_identity())
     } else {
-        DIRECT_CALLABLES.with(|values| {
+        DIRECT_VALUES.with(|values| {
             let (retired, replaced) = {
                 let mut values = values.borrow_mut();
                 let retired = take_revoked(&mut values);
@@ -167,48 +162,64 @@ fn retain_root_in_context(
             drop(replaced);
             drop(retired);
         });
-        Ok(PlotCallableToken(Arc::new(PlotCallableLease {
-            slot,
-            owner: PlotCallableOwner::DirectCall,
-            origin_thread: std::thread::current().id(),
-            live,
-        })))
+        GraphicsValueOwner::DirectCall
+    };
+    Ok(GraphicsValueToken(Arc::new(GraphicsValueLease {
+        slot,
+        owner,
+        origin_thread: std::thread::current().id(),
+        live,
+    })))
+}
+
+impl GraphicsValueToken {
+    fn belongs_to(&self, runtime: &crate::context::RuntimeContext) -> bool {
+        self.0.owner == GraphicsValueOwner::Session(runtime.local_identity())
+            && self.0.live.load(Ordering::Acquire)
+    }
+
+    pub(super) fn resolve_in_context(
+        &self,
+        runtime: Option<&crate::context::RuntimeContext>,
+    ) -> Option<Value> {
+        match (self.0.owner, runtime) {
+            (GraphicsValueOwner::Session(_), Some(runtime)) if self.belongs_to(runtime) => {
+                runtime.graphics_value(self.0.slot)
+            }
+            (GraphicsValueOwner::DirectCall, None)
+                if std::thread::current().id() == self.0.origin_thread =>
+            {
+                DIRECT_VALUES.with(|values| {
+                    let (retired, value) = {
+                        let mut values = values.borrow_mut();
+                        let retired = take_revoked(&mut values);
+                        let value = values.get(&self.0.slot).map(|root| root.value.clone());
+                        (retired, value)
+                    };
+                    drop(retired);
+                    value
+                })
+            }
+            _ => None,
+        }
     }
 }
 
 pub fn resolve(token: &PlotCallableToken, builtin: &'static str) -> BuiltinResult<Value> {
-    let active = crate::context::legacy::active();
-    let value = match (token.0.owner, active) {
-        (PlotCallableOwner::Session(owner), Some(runtime)) if runtime.local_identity() == owner => {
-            runtime.plot_callback(token.0.slot)
-        }
-        (PlotCallableOwner::DirectCall, None)
-            if std::thread::current().id() == token.0.origin_thread =>
-        {
-            DIRECT_CALLABLES.with(|values| {
-                let (retired, value) = {
-                    let mut values = values.borrow_mut();
-                    let retired = take_revoked(&mut values);
-                    let value = values.get(&token.0.slot).map(|root| root.value.clone());
-                    (retired, value)
-                };
-                drop(retired);
-                value
-            })
-        }
-        _ => None,
-    };
-    value.ok_or_else(|| {
-        plotting_error(
-            builtin,
-            format!("{builtin}: function callback belongs to another or ended session"),
-        )
-    })
+    token
+        .value
+        .resolve_in_context(crate::context::legacy::active().as_ref())
+        .ok_or_else(|| {
+            plotting_error(
+                builtin,
+                format!("{builtin}: function callback belongs to another or ended session"),
+            )
+        })
 }
 
 #[cfg(test)]
 pub fn direct_root_count() -> usize {
-    DIRECT_CALLABLES.with(|values| {
+    DIRECT_VALUES.with(|values| {
         let (retired, count) = {
             let mut values = values.borrow_mut();
             let retired = take_revoked(&mut values);
@@ -294,6 +305,8 @@ mod tests {
     fn callback_is_visible_only_to_its_owner_and_released_with_session() {
         let first = crate::context::RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
         let second = crate::context::RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        let value_token =
+            retain_value_in_context(Some(&first), Value::Bool(true), "setappdata").unwrap();
         let token = {
             let _active = first.enter();
             retain_behavior(Value::Num(17.0), "pan").unwrap()
@@ -301,10 +314,15 @@ mod tests {
         {
             let _active = second.enter();
             assert!(resolve(&token, "get").is_err());
+            assert!(value_token.resolve_in_context(Some(&second)).is_none());
         }
         {
             let _active = first.enter();
             assert_eq!(resolve(&token, "get").unwrap(), Value::Num(17.0));
+            assert_eq!(
+                value_token.resolve_in_context(Some(&first)),
+                Some(Value::Bool(true))
+            );
         }
         let session = first.session_lease();
         let surviving_copy = token.clone();
@@ -312,6 +330,7 @@ mod tests {
         assert!(session.upgrade().is_none());
         assert!(resolve(&token, "get").is_err());
         assert!(resolve(&surviving_copy, "get").is_err());
+        assert!(value_token.resolve_in_context(None).is_none());
     }
 
     #[test]
@@ -334,7 +353,7 @@ mod tests {
             let _active = first.enter();
             retain(Value::Num(19.0), "fsurf").unwrap()
         };
-        let shared_live = Arc::clone(&token.0.live);
+        let shared_live = Arc::clone(&token.value.0.live);
         let copy = token.clone();
         assert_eq!(first.plot_callback_root_count(), 1);
         {
@@ -356,7 +375,7 @@ mod tests {
     #[test]
     fn foreign_thread_direct_last_drop_only_revokes_origin_tls_root() {
         let token = retain(Value::Num(23.0), "fsurf").unwrap();
-        let shared_live = Arc::clone(&token.0.live);
+        let shared_live = Arc::clone(&token.value.0.live);
         assert_eq!(direct_root_count(), 1);
         std::thread::spawn(move || drop(token))
             .join()

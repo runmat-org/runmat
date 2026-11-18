@@ -29,21 +29,21 @@ pub(crate) fn retain_behavior_in_context(
             .transpose()?
     };
     retain_root_in_context(runtime, value, authority, builtin)
+        .map(|value| PlotCallableToken { value })
 }
 
 impl PlotCallableToken {
     pub(crate) fn shares_lease(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.value.0, &other.value.0)
     }
 
     pub(crate) fn source_text(&self, runtime: &crate::context::RuntimeContext) -> Option<String> {
         self.belongs_to(runtime)
-            .then(|| runtime.plot_behavior_source(self.0.slot))
+            .then(|| runtime.plot_behavior_source(self.value.0.slot))
             .flatten()
     }
     pub(crate) fn belongs_to(&self, runtime: &crate::context::RuntimeContext) -> bool {
-        self.0.owner == PlotCallableOwner::Session(runtime.local_identity())
-            && self.0.live.load(Ordering::Acquire)
+        self.value.belongs_to(runtime)
     }
 
     pub(crate) fn prepare_behavior(
@@ -56,7 +56,7 @@ impl PlotCallableToken {
                 "callback belongs to another or ended session",
             ));
         }
-        runtime.prepare_plot_behavior(self.0.slot)
+        runtime.prepare_plot_behavior(self.value.0.slot)
     }
 
     pub(crate) fn resolve_in_context(
@@ -69,8 +69,8 @@ impl PlotCallableToken {
                 "callback belongs to another or ended session",
             ));
         }
-        runtime
-            .plot_callback(self.0.slot)
+        self.value
+            .resolve_in_context(Some(runtime))
             .ok_or_else(|| plotting_error("graphics", "callback root has retired"))
     }
 }
