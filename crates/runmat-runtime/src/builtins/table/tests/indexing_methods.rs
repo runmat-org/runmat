@@ -83,7 +83,7 @@ fn nominal_read_methods_preserve_levels_class_and_array_geometry() {
     )
     .unwrap();
     assert_eq!(through_method.value(), &Value::Cell(labels.clone()));
-    let unqualified = block_on(crate::call_builtin_async("getlabels", vec![source.clone()]))
+    let unqualified = block_on(crate::call_builtin_async("getlabels", std::slice::from_ref(&source)))
         .expect("ordinary type-directed instance-method dispatch");
     assert_eq!(unqualified, Value::Cell(labels.clone()));
     let scalar = block_on(nominal_subsref(None, source.clone(), key(Value::Num(2.)))).unwrap();

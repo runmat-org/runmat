@@ -35,4 +35,5 @@ pub fn uifigure_builtin(
 }
 
 #[cfg(test)]
+#[path = "uifigure/tests.rs"]
 mod tests;

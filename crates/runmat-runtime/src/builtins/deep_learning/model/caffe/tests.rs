@@ -1,7 +1,7 @@
 use super::*;
 
 #[cfg(not(target_arch = "wasm32"))]
-use super::super::persistence::fresh_mat_roundtrip;
+use crate::builtins::deep_learning::model::persistence::fresh_mat_roundtrip;
 use crate::builtins::deep_learning::model::caffe::{deployment, layers};
 use runmat_value::{Tensor, Value};
 

@@ -571,6 +571,7 @@ fn imports_bcss_convolution_and_pooling_through_both_onnx_apis() {
     verify(
         assembled.value(),
         &[37., 42., 34., 50., 55., 30., 400., 450., 550.],
+        false,
     );
 
     std::fs::write(&path, model([None; 3], 3, false, 1)).unwrap();
@@ -580,5 +581,6 @@ fn imports_bcss_convolution_and_pooling_through_both_onnx_apis() {
     verify(
         network.value(),
         &[37., 42., 34., 50., 55., 30., 400., 450., 550.],
+        false,
     );
 }
