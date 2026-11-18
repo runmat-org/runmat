@@ -1,6 +1,5 @@
 //! Subtract a fixed scalar, channel, or image mean in the predictor's precision.
 
-use runmat_builtins::DeepLearningAxisLabel as A;
 use runmat_value::{
     ComplexElement, ComplexStorage, ComplexTensor, ExactHostComplexTensorAllocation, NumericDType,
     NumericScalar, Tensor, Value,
@@ -8,7 +7,6 @@ use runmat_value::{
 
 use crate::builtins::deep_learning::{
     deep_learning_error, model::execution::host::network::HostValue, model::plan::axes::AxisPlan,
-    scalar_text,
 };
 use crate::context::{
     host_allocation::{
@@ -18,6 +16,8 @@ use crate::context::{
     RuntimeContext,
 };
 use crate::BuiltinResult;
+
+use super::image_axes::{image_axes, StatisticDimensions as D};
 
 #[derive(Clone, Copy)]
 pub(in crate::builtins::deep_learning) struct FixedMean<'a> {
@@ -55,40 +55,18 @@ impl<'a> FixedMean<'a> {
                 "complex image Mean with real input requires an output-domain promotion",
             ));
         }
-        let mut input_geometry = [(1, 1); 3];
-        let mut spatial = 0;
-        let mut stride = 1;
-        for (&label, &extent) in axes.layout().axes().iter().zip(axes.shape()) {
-            let component = match label {
-                A::Spatial => {
-                    let index = spatial;
-                    spatial += 1;
-                    Some(index)
-                }
-                A::Channel => Some(2),
-                _ => None,
-            };
-            if let Some(component) = component {
-                input_geometry[component] = (extent, stride);
-            }
-            stride *= extent; // AxisPlan already checked the physical strides.
-        }
+        let [height_axis, width_axis, channel_axis, _] = image_axes(axes, function)?;
+        let input_geometry = [height_axis, width_axis, channel_axis];
         let [height, width, channels] = input_geometry.map(|(extent, _)| extent);
-        let dimension = scalar_text(dimension, function)?.to_ascii_lowercase();
-        let permitted = match dimension.as_str() {
-            "auto" | "all" | "channel" | "element" => true,
-            _ => false,
-        };
+        let dimension = D::parse(dimension, function)?;
         let stat_strides = match shape {
-            [1, 1] | [1, 1, 1] if permitted => [0, 0, 0],
-            [1, 1, c] if *c == channels && matches!(dimension.as_str(), "auto" | "channel") => {
-                [0, 0, 1]
-            }
+            [1, 1] | [1, 1, 1] => [0, 0, 0],
+            [1, 1, c] if *c == channels && matches!(dimension, D::Auto | D::Channel) => [0, 0, 1],
             [h, w]
                 if channels == 1
                     && *h == height
                     && *w == width
-                    && matches!(dimension.as_str(), "auto" | "element") =>
+                    && matches!(dimension, D::Auto | D::Element) =>
             {
                 [1, height, 0]
             }
@@ -96,7 +74,7 @@ impl<'a> FixedMean<'a> {
                 if *h == height
                     && *w == width
                     && *c == channels
-                    && matches!(dimension.as_str(), "auto" | "element") =>
+                    && matches!(dimension, D::Auto | D::Element) =>
             {
                 let plane = height.checked_mul(width).ok_or_else(|| {
                     deep_learning_error(function, "image Mean geometry overflows")

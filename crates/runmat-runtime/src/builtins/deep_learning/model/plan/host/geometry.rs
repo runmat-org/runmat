@@ -14,8 +14,8 @@ use crate::builtins::deep_learning::deep_learning_error;
 use crate::builtins::deep_learning::model::plan::{axes::AxisPlan, options::LayerOperationalPlan};
 use crate::builtins::deep_learning::model::{
     admission::forward_data,
-    execution::host::normalization::center::FixedMean,
-    input_spec::{empty_image_statistic, image_zero_center_mean},
+    execution::host::normalization::{center::FixedMean, fit::ImageMeanFit},
+    input_spec::{empty_image_statistic, image_statistic_dimension, image_zero_center_mean},
     is_deep_learning_network_object, layers_from_network_ref,
     parameters::{self, ParameterView},
     ports,
@@ -60,6 +60,8 @@ pub(in crate::builtins::deep_learning) struct TrainingGeometry {
     pub(in crate::builtins::deep_learning) input_axes: AxisPlan,
     pub(in crate::builtins::deep_learning) output_axes: AxisPlan,
     pub(in crate::builtins::deep_learning) precision: NumericDType,
+    pub(in crate::builtins::deep_learning) image_mean_fit: Option<ImageMeanFit>,
+    pub(super) input_payload_kind: InputPayloadKind,
 }
 
 fn fail(function: &'static str, detail: impl std::fmt::Display) -> crate::RuntimeError {
@@ -229,9 +231,16 @@ impl<'a> HostNetworkPlan<'a> {
 pub(in crate::builtins::deep_learning) fn admit_training_geometry(
     source: &Value,
     input: &Value,
+    fit_image_mean: bool,
     function: &'static str,
 ) -> BuiltinResult<TrainingGeometry> {
-    admit_uninitialized_geometry(source, input, &[], false, function)
+    admit_uninitialized_geometry(
+        source,
+        input,
+        &[],
+        UninitializedInput::Training { fit_image_mean },
+        function,
+    )
 }
 
 pub(in crate::builtins::deep_learning) fn admit_initialization_examples(
@@ -242,14 +251,26 @@ pub(in crate::builtins::deep_learning) fn admit_initialization_examples(
     let Some((&input, hidden_examples)) = examples.split_first() else {
         return Ok(());
     };
-    admit_uninitialized_geometry(source, input, hidden_examples, true, function).map(|_| ())
+    admit_uninitialized_geometry(
+        source,
+        input,
+        hidden_examples,
+        UninitializedInput::Examples,
+        function,
+    )
+    .map(|_| ())
+}
+
+enum UninitializedInput {
+    Examples,
+    Training { fit_image_mean: bool },
 }
 
 fn admit_uninitialized_geometry(
     source: &Value,
     input: &Value,
     hidden_examples: &[&Value],
-    is_example: bool,
+    invocation: UninitializedInput,
     function: &'static str,
 ) -> BuiltinResult<TrainingGeometry> {
     let layers = layers_from_network_ref(source, function)?;
@@ -260,7 +281,7 @@ fn admit_uninitialized_geometry(
         .hidden_inputs()
         .collect::<Vec<_>>();
     if ports.len() != hidden_examples.len() {
-        let reason = if is_example {
+        let reason = if matches!(invocation, UninitializedInput::Examples) {
             "specify one example dlarray for each network input"
         } else {
             "training with explicit GRU hidden predictors is not supported"
@@ -296,11 +317,37 @@ fn admit_uninitialized_geometry(
         function,
     )?;
     validate_hidden_batches(&steps, &batches, function)?;
-    admit_image_center(first, &input_axes, input_payload_kind, true, function)?;
+    let image_mean_fit = if matches!(
+        invocation,
+        UninitializedInput::Training {
+            fit_image_mean: true
+        }
+    ) && image_zero_center_mean(first, function)?.is_some()
+    {
+        if input_payload_kind != InputPayloadKind::Real {
+            return Err(fail(
+                function,
+                "fitting image Mean requires real training predictors",
+            ));
+        }
+        // Reset discards old statistics; their range, shape, and numeric domain
+        // cannot restrict the new Mean fitted from the admitted predictors.
+        Some(ImageMeanFit::admit(
+            image_statistic_dimension(first, function)?,
+            &input_axes,
+            precision,
+            function,
+        )?)
+    } else {
+        admit_image_center(first, &input_axes, input_payload_kind, true, function)?;
+        None
+    };
     Ok(TrainingGeometry {
         input_axes,
         output_axes,
         precision,
+        image_mean_fit,
+        input_payload_kind,
     })
 }
 
@@ -324,12 +371,7 @@ fn admit_image_center<'a>(
             ))
         };
     }
-    let dimension = first.property("NormalizationDimension").ok_or_else(|| {
-        fail(
-            function,
-            "imageInputLayer is missing NormalizationDimension",
-        )
-    })?;
+    let dimension = image_statistic_dimension(first, function)?;
     FixedMean::admit(
         mean,
         dimension,

@@ -3,6 +3,8 @@
 mod kernel;
 mod backward;
 pub(in crate::builtins::deep_learning) mod center;
+pub(in crate::builtins::deep_learning) mod fit;
+mod image_axes;
 
 pub(in crate::builtins::deep_learning) use backward::backward;
 pub(in crate::builtins::deep_learning) use crate::builtins::deep_learning::model::plan::normalization::{

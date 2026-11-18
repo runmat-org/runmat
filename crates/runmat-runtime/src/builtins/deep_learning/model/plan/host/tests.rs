@@ -78,7 +78,7 @@ fn training_geometry_uses_initialization_shapes_before_any_parameter_is_filled()
         matches!(value, Value::Tensor(tensor) if tensor.shape().contains(&0))
     }));
     let layers = Value::Cell(CellArray::new(layers, 2, 1).unwrap());
-    let admitted = admit_training_geometry(&layers, &input, "test").unwrap();
+    let admitted = admit_training_geometry(&layers, &input, false, "test").unwrap();
     assert_eq!(admitted.input_axes.shape(), &[3, 2]);
     assert_eq!(admitted.output_axes.shape(), &[3, 4]);
 }
@@ -98,14 +98,14 @@ fn uninitialized_recurrent_geometry_uses_canonical_state_and_gate_shapes() {
     let layers = vec![input_layer, recurrent];
     let input = Value::Tensor(Tensor::from_f32(vec![1.; 3 * 2 * 4], vec![3, 2, 4]).unwrap());
     let layers = Value::Cell(CellArray::new(layers, 2, 1).unwrap());
-    let admitted = admit_training_geometry(&layers, &input, "test").unwrap();
+    let admitted = admit_training_geometry(&layers, &input, false, "test").unwrap();
     assert_eq!(admitted.input_axes.shape(), &[3, 2, 4]);
     assert_eq!(admitted.output_axes.shape(), &[2, 2, 4]);
 }
 
 fn compare_training_geometry_with_filled_network(layers: Vec<Value>, input: Value) {
     let layers = Value::Cell(CellArray::new(layers, 2, 1).unwrap());
-    let proposed = admit_training_geometry(&layers, &input, "test").unwrap();
+    let proposed = admit_training_geometry(&layers, &input, false, "test").unwrap();
     let network = block_on(dlnetwork_builtin(vec![layers])).unwrap();
     let Value::Object(network) = network.value() else {
         panic!("initialized network expected")
@@ -210,7 +210,7 @@ fn training_geometry_reads_supplied_network_canonical_state_batch() {
     };
     let input = Value::Tensor(Tensor::from_f32(vec![1.; 3 * 2 * 4], vec![3, 2, 4]).unwrap());
     let proposed =
-        admit_training_geometry(&Value::Object(network.clone()), &input, "test").unwrap();
+        admit_training_geometry(&Value::Object(network.clone()), &input, false, "test").unwrap();
     let filled = HostNetworkPlan::admit(network, &input, "test").unwrap();
     assert_eq!(proposed.output_axes.shape(), filled.output_axes().shape());
 
@@ -234,7 +234,7 @@ fn training_geometry_reads_supplied_network_canonical_state_batch() {
     let Value::Object(network) = state::apply(network.clone(), state, "test").unwrap() else {
         panic!("updated network expected")
     };
-    let error = admit_training_geometry(&Value::Object(network), &input, "test")
+    let error = admit_training_geometry(&Value::Object(network), &input, false, "test")
         .err()
         .expect("incompatible canonical State must fail");
     assert!(

@@ -200,7 +200,7 @@ fn image_input_uses_fixed_channel_and_full_image_means_per_batch() {
 }
 
 #[test]
-fn image_input_training_requires_opt_in_to_fixed_statistics() {
+fn image_input_training_fits_on_all_observations_or_keeps_fixed_statistics() {
     use crate::builtins::common::test_support::builtin_arguments;
     use crate::builtins::deep_learning::{
         supervised::trainnet_builtin,
@@ -218,44 +218,70 @@ fn image_input_training_requires_opt_in_to_fixed_statistics() {
         builtin_arguments(vec![Value::string("SSCB")]),
     ))
     .unwrap();
-    let train = |reset| {
-        let args = [
+    let layers = Value::Cell(CellArray::new(vec![layer], 1, 1).unwrap());
+    let original = block_on(dlnetwork_builtin(vec![layers.clone()])).unwrap();
+    let Value::Object(original_network) = original.value() else {
+        panic!("initial image network")
+    };
+    let mean_of = |network: &ObjectInstance| {
+        let [Value::Object(layer)] =
+            super::super::layer_collection::stored_layers(network, "test").unwrap()
+        else {
+            panic!("image input layer")
+        };
+        layer.property("Mean").cloned().unwrap()
+    };
+    let train = |reset: Option<bool>, source| {
+        let mut args = vec![
             Value::string("MaxEpochs"),
             Value::Num(1.0),
             Value::string("MiniBatchSize"),
             Value::Num(1.0),
-            Value::string("ResetInputNormalization"),
-            Value::Bool(reset),
         ];
+        if let Some(reset) = reset {
+            args.extend([Value::string("ResetInputNormalization"), Value::Bool(reset)]);
+        }
         let options = block_on(training_options_builtin(
             Value::string("sgdm"),
-            builtin_arguments(args.to_vec()),
+            builtin_arguments(args),
         ))
         .unwrap();
         block_on(trainnet_builtin(vec![
             input.clone(),
             target.clone(),
-            Value::Cell(CellArray::new(vec![layer.clone()], 1, 1).unwrap()),
+            source,
             Value::string("mse"),
             options,
         ]))
     };
-    let error = train(true).err().expect("fit not implemented");
-    assert!(error
-        .message()
-        .contains("fitting image input normalization statistics"));
-    let trained = train(false).unwrap();
-    let Value::Object(trained) = trained.value() else {
-        panic!("trained image network")
-    };
-    let Some(Value::Struct(info)) = trained.property("TrainingInfo") else {
-        panic!("training info")
-    };
-    assert_eq!(info.fields.get("Iteration"), Some(&Value::Num(2.0)));
-    let Some(Value::Tensor(loss)) = info.fields.get("TrainingLoss") else {
-        panic!("loss history")
-    };
-    assert_eq!(loss.materialize_f64(), vec![0.0]);
+    for (reset, source, expected_loss) in [
+        (None, original.value().clone(), 2.25),
+        (Some(true), layers, 2.25),
+        (Some(false), original.value().clone(), 0.0),
+    ] {
+        let trained = train(reset, source).unwrap();
+        let Value::Object(trained) = trained.value() else {
+            panic!("trained image network")
+        };
+        let Some(Value::Struct(info)) = trained.property("TrainingInfo") else {
+            panic!("training info")
+        };
+        assert_eq!(info.fields.get("Iteration"), Some(&Value::Num(2.0)));
+        let Some(Value::Tensor(loss)) = info.fields.get("TrainingLoss") else {
+            panic!("loss history")
+        };
+        assert_eq!(loss.materialize_f64(), vec![expected_loss]);
+        if reset == Some(false) {
+            assert_eq!(mean_of(trained), Value::Num(2.0));
+        } else {
+            let Value::Tensor(mean) = mean_of(trained) else {
+                panic!("fitted image Mean")
+            };
+            assert_eq!(mean.shape(), &[1, 1, 1]);
+            assert_eq!(mean.as_f32_slice(), Some([3.5].as_slice()));
+        }
+        assert_eq!(mean_of(original_network), Value::Num(2.0));
+    }
 }
 
 #[test]

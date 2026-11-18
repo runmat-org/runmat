@@ -6,7 +6,8 @@ use runmat_accelerate_api::handle_is_explicit;
 use runmat_value::{Tensor, Value};
 
 use super::controls::Controls;
-use super::geometry::{HostNetworkPlan, InputPayloadKind};
+use super::geometry::{HostNetworkPlan, InputPayloadKind, TrainingGeometry};
+use crate::builtins::deep_learning::model::plan::axes::AxisPlan;
 use crate::builtins::deep_learning::model::{
     execution::host::network::{self, HostError, HostExecutionResult, HostStep, HostValue},
     parameters::{ParameterKey, ParameterRole},
@@ -48,6 +49,25 @@ fn data(value: &Value) -> &Value {
     }
 }
 
+impl TrainingGeometry {
+    /// Fit sees exactly the same real predictor values as later minibatches,
+    /// even when the input requires canonical host materialization or casting.
+    pub(in crate::builtins::deep_learning) async fn prepare_input(
+        &self,
+        input: &Value,
+        function: &'static str,
+    ) -> BuiltinResult<HostValue> {
+        prepare_input(
+            input,
+            &self.input_axes,
+            self.precision,
+            self.input_payload_kind,
+            function,
+        )
+        .await
+    }
+}
+
 async fn host_tensor(value: &Value, function: &'static str) -> BuiltinResult<Tensor> {
     let data = data(value);
     let prepared = match data {
@@ -74,7 +94,14 @@ impl<'a> HostNetworkPlan<'a> {
         &self,
         input: &Value,
     ) -> BuiltinResult<HostValue> {
-        prepare_input(self, input).await
+        prepare_input(
+            input,
+            &self.input_axes,
+            self.precision,
+            self.input_payload_kind,
+            self.function,
+        )
+        .await
     }
 
     pub(in crate::builtins::deep_learning) async fn prepare(
@@ -145,7 +172,7 @@ impl PreparedHostNetwork<'_> {
         &self,
         input: &Value,
     ) -> BuiltinResult<HostValue> {
-        prepare_input(&self.plan, input).await
+        self.plan.prepare_input(input).await
     }
 
     /// Borrowed execution snapshot, keyed by canonical roles. Cloning a
@@ -285,41 +312,43 @@ impl PreparedHostNetwork<'_> {
     }
 }
 
-async fn prepare_input(plan: &HostNetworkPlan<'_>, input: &Value) -> BuiltinResult<HostValue> {
-    if plan.input_payload_kind == InputPayloadKind::Complex {
+async fn prepare_input(
+    input: &Value,
+    axes: &AxisPlan,
+    precision: runmat_value::NumericDType,
+    payload_kind: InputPayloadKind,
+    function: &'static str,
+) -> BuiltinResult<HostValue> {
+    if payload_kind == InputPayloadKind::Complex {
         let tensor = match data(input) {
             // A tensor clone pins its host allocation without copying or demoting it.
             Value::ComplexTensor(tensor) => tensor.clone(),
             Value::Complex(re, im) => {
                 runmat_value::ComplexTensor::new(vec![(*re, *im)], vec![1, 1])
-                    .map_err(|error| fail(plan.function, error))?
+                    .map_err(|error| fail(function, error))?
             }
             _ => {
                 return Err(fail(
-                    plan.function,
+                    function,
                     "prepared input differs from admitted complex payload",
                 ));
             }
         };
-        if tensor.shape() != plan.input_axes.shape()
-            || tensor.numeric_dtype() != plan.precision
-            || tensor.len() != plan.input_axes.element_count()
+        if tensor.shape() != axes.shape()
+            || tensor.numeric_dtype() != precision
+            || tensor.len() != axes.element_count()
         {
             return Err(fail(
-                plan.function,
+                function,
                 "prepared complex input differs from admitted shape or precision",
             ));
         }
         return Ok(HostValue::Complex(tensor));
     }
-    let tensor = project_owned(
-        host_tensor(input, plan.function).await?,
-        plan.precision,
-        plan.function,
-    )?;
-    if tensor.shape() != plan.input_axes.shape() {
+    let tensor = project_owned(host_tensor(input, function).await?, precision, function)?;
+    if tensor.shape() != axes.shape() {
         return Err(fail(
-            plan.function,
+            function,
             "prepared input shape differs from admitted input",
         ));
     }

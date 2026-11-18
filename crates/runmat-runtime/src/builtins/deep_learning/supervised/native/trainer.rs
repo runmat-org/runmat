@@ -98,6 +98,7 @@ async fn initialized_network(
     runtime: Option<&crate::context::RuntimeContext>,
     source: &Value,
     caller: TrainingCaller,
+    fitted_image_mean: Option<&Tensor>,
 ) -> BuiltinResult<(ObjectInstance, crate::execution::RootedValueLease)> {
     let _source_roots = crate::execution::structure::replacement::lease(source, runtime)?;
     let function = caller.function();
@@ -106,6 +107,7 @@ async fn initialized_network(
             let mut network = existing.clone();
             let mut layers =
                 model::layer_collection::EditedLayers::copy(&network, runtime, function)?;
+            stage_image_mean(&mut layers, fitted_image_mean, function)?;
             let _initialized_roots =
                 model::initialise_layers_in_runtime(runtime, &mut layers, function).await?;
             layers.publish(&mut network)?;
@@ -120,14 +122,11 @@ async fn initialized_network(
     let prepared_layers = model::layers_from_network_value(source.clone(), function)?;
     let _layer_roots = prepared_layers.1;
     let mut layers = prepared_layers.0;
-    let _initialized_roots = model::initialise_layers_in_runtime(
-        runtime,
-        layers
-            .try_data_mut_unique()
-            .expect("private Layers destination"),
-        function,
-    )
-    .await?;
+    let slots = layers
+        .try_data_mut_unique()
+        .expect("private Layers destination");
+    stage_image_mean(slots, fitted_image_mean, function)?;
+    let _initialized_roots = model::initialise_layers_in_runtime(runtime, slots, function).await?;
     let class = match caller {
         TrainingCaller::Trainnet => model::DLNETWORK_CLASS,
         TrainingCaller::TrainNetwork => {
@@ -155,6 +154,26 @@ async fn initialized_network(
     let roots = crate::execution::RootedValueLease::for_traced(&network)
         .map_err(|error| error.into_runtime_error())?;
     Ok((network, roots))
+}
+
+fn stage_image_mean<L: model::layer_collection::LayerSlots + ?Sized>(
+    layers: &mut L,
+    mean: Option<&Tensor>,
+    function: &'static str,
+) -> BuiltinResult<()> {
+    if let Some(mean) = mean {
+        layers.edit_layer(0, |layer| {
+            if model::input_spec::image_zero_center_mean(layer, function)?.is_none() {
+                return Err(fail(
+                    function,
+                    "fitted Mean no longer matches the admitted image input layer",
+                ));
+            }
+            layer.replace_dl_property("Mean", Value::Tensor(mean.clone()))?;
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 fn attach_training_result(
@@ -203,7 +222,9 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
     let function = caller.function();
     let layers = model::layers_from_network_ref(source, function)?;
     model::validate_forward_layers(layers, function)?;
-    if config.reset_input_normalization {
+    let fit_image_mean =
+        config.reset_input_normalization && matches!(caller, TrainingCaller::Trainnet);
+    if config.reset_input_normalization && !fit_image_mean {
         for layer in layers {
             if let Value::Object(layer) = layer {
                 if model::input_spec::image_zero_center_mean(layer, function)?.is_some() {
@@ -215,7 +236,8 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
             }
         }
     }
-    let geometry = model::plan::host::admit_training_geometry(source, input, function)?;
+    let geometry =
+        model::plan::host::admit_training_geometry(source, input, fit_image_mean, function)?;
     resources::admit(source, layers, function)?;
     admit_host_residency(source, input, layers, function)?;
     let count = geometry
@@ -239,15 +261,45 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
         loss_kind == LossKind::Classification,
         function,
     )?;
-    let prepared_network = initialized_network(runtime, source, caller).await?;
+    // Fit on the real, admitted dataset before initialization callbacks,
+    // shuffling or slicing minibatches. The trainer later reuses this same
+    // prepared predictor tensor rather than preparing or collecting it twice.
+    let fitted = if let Some(plan) = geometry.image_mean_fit {
+        admit_training_cancellation(runtime, function)?;
+        let HostValue::Real(predictors) = geometry.prepare_input(input, function).await? else {
+            return Err(fail(
+                function,
+                "fitting image Mean requires real training predictors",
+            ));
+        };
+        let mean = plan.fit(&predictors, runtime, function).await?;
+        let roots =
+            crate::execution::structure::replacement::lease(&Value::Tensor(mean.clone()), runtime)?;
+        admit_training_cancellation(runtime, function)?;
+        Some((predictors, mean, roots))
+    } else {
+        None
+    };
+    let prepared_network = initialized_network(
+        runtime,
+        source,
+        caller,
+        fitted.as_ref().map(|(_, mean, _)| mean),
+    )
+    .await?;
     let mut network_roots = prepared_network.1;
     let mut network = prepared_network.0;
     let full_input = {
         let full_plan = HostNetworkPlan::admit(&network, input, function)?;
-        let HostValue::Real(full_input) = full_plan.prepare_input(input).await? else {
-            return Err(fail(function, "supervised training requires real input"));
-        };
-        full_input
+        match fitted {
+            Some((predictors, _, _)) => predictors,
+            None => {
+                let HostValue::Real(predictors) = full_plan.prepare_input(input).await? else {
+                    return Err(fail(function, "supervised training requires real input"));
+                };
+                predictors
+            }
+        }
     };
     let mut optimizer = NativeOptimizer::new(factors);
     let mut losses = Vec::new();

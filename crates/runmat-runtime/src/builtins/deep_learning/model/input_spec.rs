@@ -74,6 +74,18 @@ pub(in crate::builtins::deep_learning) fn empty_image_statistic(value: &Value) -
     matches!(value, Value::Tensor(tensor) if tensor.shape() == [0, 0])
 }
 
+pub(in crate::builtins::deep_learning) fn image_statistic_dimension<'a>(
+    layer: &'a ObjectInstance,
+    function: &'static str,
+) -> BuiltinResult<&'a Value> {
+    layer.property("NormalizationDimension").ok_or_else(|| {
+        fail(
+            function,
+            "imageInputLayer is missing NormalizationDimension",
+        )
+    })
+}
+
 fn fail(function: &'static str, detail: impl std::fmt::Display) -> crate::RuntimeError {
     deep_learning_error(function, format!("{function}: {detail}"))
 }
