@@ -54,7 +54,13 @@ impl ImageAxes {
     }
 }
 
-pub(in crate::builtins::deep_learning) fn chw_feature_count(
+#[derive(Clone, Copy)]
+pub(in crate::builtins::deep_learning) enum ImageFlattenOrder {
+    Chw,
+    Hwc,
+}
+
+pub(in crate::builtins::deep_learning) fn image_feature_count(
     [height, width]: [usize; 2],
     channels: usize,
 ) -> Option<usize> {
@@ -64,66 +70,88 @@ pub(in crate::builtins::deep_learning) fn chw_feature_count(
         .filter(|width| *width != 0)
 }
 
-fn chw_geometry(axes: &AxisPlan) -> Result<(ImageAxes, AxisPlan), HostError> {
+fn flatten_geometry(axes: &AxisPlan) -> Result<(ImageAxes, AxisPlan), HostError> {
     let image = ImageAxes::from_plan(axes).ok_or(HostError::Invalid(
-        "ONNX Flatten requires SS, SSC, or SSCB image axes",
+        "image flatten requires SS, SSC, or SSCB image axes",
     ))?;
-    let features = chw_feature_count(image.spatial, image.channels).ok_or(HostError::Invalid(
-        "ONNX Flatten requires nonempty addressable image features",
+    let features = image_feature_count(image.spatial, image.channels).ok_or(HostError::Invalid(
+        "image flatten requires nonempty addressable image features",
     ))?;
     let batch = image.batch.unwrap_or(1);
     if batch == 0 {
         return Err(HostError::Invalid(
-            "ONNX Flatten requires nonempty observations",
+            "image flatten requires nonempty observations",
         ));
     }
     let layout = DeepLearningAxisLayout::from_axes(&[A::Channel, A::Batch])
         .expect("canonical flattened feature axes");
     let output = AxisPlan::new(layout, &[features, batch])
-        .map_err(|_| HostError::Invalid("ONNX Flatten output shape overflows"))?;
+        .map_err(|_| HostError::Invalid("image flatten output shape overflows"))?;
     Ok((image, output))
 }
 
-pub(in crate::builtins::deep_learning) fn admit_chw_flatten(
+pub(in crate::builtins::deep_learning) fn admit_flatten(
     axes: &AxisPlan,
 ) -> Result<AxisPlan, HostError> {
-    chw_geometry(axes).map(|(_, output)| output)
+    flatten_geometry(axes).map(|(_, output)| output)
 }
 
-/// ONNX axis 1 makes W vary fastest within each H row, then C. Convert
-/// column-major H/W/C planes physically and retain one CB column per sample.
-pub(in crate::builtins::deep_learning) fn flatten_chw(
+/// Convert column-major image planes to row-major CHW or HWC order within
+/// each observation, preserving native element words and the sample boundary.
+pub(in crate::builtins::deep_learning) fn flatten_image(
     input: &Tensor,
     axes: &AxisPlan,
+    order: ImageFlattenOrder,
 ) -> Result<(Tensor, AxisPlan), HostError> {
-    let (image, output) = chw_geometry(axes)?;
+    let (image, output) = flatten_geometry(axes)?;
     if input.shape() != axes.shape() || input.len() != output.element_count() {
         return Err(HostError::Invalid(
-            "ONNX Flatten input differs from admitted image axes",
+            "image flatten input differs from admitted image axes",
         ));
     }
-    fn reorder<T: Copy>(input: &[T], [height, width]: [usize; 2]) -> Result<Vec<T>, HostError> {
+    fn reorder<T: Copy>(
+        input: &[T],
+        image: ImageAxes,
+        order: ImageFlattenOrder,
+    ) -> Result<Vec<T>, HostError> {
+        let [height, width] = image.spatial;
+        let plane_size = height * width;
         let mut result = Vec::new();
         result
             .try_reserve_exact(input.len())
             .map_err(|error| HostError::Storage(error.to_string()))?;
-        // Geometry proves H*W is nonzero and bounds all plane offsets.
-        for plane in input.chunks_exact(height * width) {
-            for row in 0..height {
-                for column in 0..width {
-                    result.push(plane[row + height * column]);
+        // Admission proves nonzero extents and addressable offsets.
+        match order {
+            ImageFlattenOrder::Chw => {
+                for plane in input.chunks_exact(plane_size) {
+                    for row in 0..height {
+                        for col in 0..width {
+                            result.push(plane[row + height * col]);
+                        }
+                    }
+                }
+            }
+            ImageFlattenOrder::Hwc => {
+                for sample in input.chunks_exact(plane_size * image.channels) {
+                    for row in 0..height {
+                        for col in 0..width {
+                            for channel in 0..image.channels {
+                                result.push(sample[row + height * col + plane_size * channel]);
+                            }
+                        }
+                    }
                 }
             }
         }
         Ok(result)
     }
     let storage = if let Some(values) = input.as_f32_slice() {
-        NumericStorage::F32(reorder(values, image.spatial)?)
+        NumericStorage::F32(reorder(values, image, order)?)
     } else if let Some(values) = input.as_f64_slice() {
-        NumericStorage::F64(reorder(values, image.spatial)?)
+        NumericStorage::F64(reorder(values, image, order)?)
     } else {
         return Err(HostError::Invalid(
-            "ONNX Flatten requires real single or double data",
+            "image flatten requires real single or double data",
         ));
     };
     let tensor = Tensor::from_numeric_storage(storage, output.shape().to_vec())

@@ -75,7 +75,7 @@ fn fail(function: &'static str, detail: impl std::fmt::Display) -> crate::Runtim
 }
 
 fn host_inference_only(kind: K) -> bool {
-    kind.is_spatial_convolution() || kind.is_spatial_pool() || kind == K::OnnxFlatten
+    kind.is_spatial_convolution() || kind.is_spatial_pool() || kind.is_image_flatten()
 }
 
 impl<'a> HostNetworkPlan<'a> {
@@ -115,7 +115,7 @@ impl<'a> HostNetworkPlan<'a> {
         if self.steps.iter().any(|step| host_inference_only(step.kind)) {
             return Err(crate::builtins::deep_learning::unsupported_error(
                 self.function,
-                "2-D convolution, pooling, and ONNX Flatten do not yet support network differentiation",
+                "2-D convolution, pooling, and image flatten do not yet support network differentiation",
             ));
         }
         Ok(())
@@ -384,7 +384,7 @@ fn admit_uninitialized_geometry(
     {
         return Err(crate::builtins::deep_learning::unsupported_error(
             function,
-            "2-D convolution, pooling, and ONNX Flatten do not yet support training",
+            "2-D convolution, pooling, and image flatten do not yet support training",
         ));
     }
     if matches!(invocation, UninitializedInput::Training { .. })
@@ -617,7 +617,7 @@ fn admit_layers(
         if resident && host_inference_only(kind) {
             return Err(crate::builtins::deep_learning::unsupported_error(
                 function,
-                "2-D convolution, pooling, and ONNX Flatten require host predictors",
+                "2-D convolution, pooling, and image flatten require host predictors",
             ));
         }
         if first_kind == K::ImageInput

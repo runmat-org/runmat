@@ -243,7 +243,7 @@ impl PreparedHostNetwork<'_> {
                         spec,
                     },
                     Controls::SpatialPooling(spec) => HostStep::Pooling2d(spec),
-                    Controls::FlattenImage => HostStep::FlattenImage,
+                    Controls::FlattenImage(order) => HostStep::FlattenImage(order),
                     Controls::Recurrent(options) => HostStep::Recurrent {
                         input_weights: self.parameter(index, ParameterRole::InputWeights),
                         recurrent_weights: self.parameter(index, ParameterRole::RecurrentWeights),

@@ -3,7 +3,9 @@ use runmat_value::{ComplexTensor, Tensor};
 use crate::builtins::deep_learning::model::plan::axes::AxisPlan;
 use crate::builtins::deep_learning::model::state::StateUpdate;
 
-use super::super::{activation, conv, dense, normalization, pooling, recurrent, softmax};
+use super::super::{
+    activation, conv, dense, normalization, pooling, recurrent, softmax, spatial::ImageFlattenOrder,
+};
 
 #[derive(Clone)]
 pub(in crate::builtins::deep_learning) enum HostValue {
@@ -48,7 +50,7 @@ pub(in crate::builtins::deep_learning) enum HostStep<'a> {
         spec: conv::spatial::Spec,
     },
     Pooling2d(pooling::spatial::Spec),
-    FlattenImage,
+    FlattenImage(ImageFlattenOrder),
     LayerNormalization {
         scale: &'a Tensor,
         offset: &'a Tensor,
@@ -149,7 +151,7 @@ impl PinnedStep {
             | HostStep::RegressionOutput
             | HostStep::Convolution2d { .. }
             | HostStep::Pooling2d(_)
-            | HostStep::FlattenImage => return None,
+            | HostStep::FlattenImage(_) => return None,
             HostStep::FullyConnected { weights, bias, .. } => Self::FullyConnected {
                 weights: (**weights).clone(),
                 bias: bias.cloned(),

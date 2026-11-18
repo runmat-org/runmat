@@ -44,12 +44,12 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
         && steps.iter().any(|step| {
             matches!(
                 step,
-                HostStep::Convolution2d { .. } | HostStep::Pooling2d(_) | HostStep::FlattenImage
+                HostStep::Convolution2d { .. } | HostStep::Pooling2d(_) | HostStep::FlattenImage(_)
             )
         })
     {
         return Err(HostError::Invalid(
-            "2-D convolution, pooling, and ONNX Flatten do not yet support network differentiation",
+            "2-D convolution, pooling, and image flatten do not yet support network differentiation",
         ));
     }
     if !matches_payload_axes(&input, &input_axes) {
@@ -379,8 +379,8 @@ fn apply(
                 Vec::new(),
             ))
         }
-        (HostStep::FlattenImage, HostValue::Real(input)) => {
-            let (tensor, output_axes) = spatial::flatten_chw(input, axes)?;
+        (HostStep::FlattenImage(order), HostValue::Real(input)) => {
+            let (tensor, output_axes) = spatial::flatten_image(input, axes, *order)?;
             Ok((
                 HostValue::Real(tensor),
                 output_axes,

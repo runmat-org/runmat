@@ -54,7 +54,7 @@ mod tests {
             !kind.is_spatial_convolution()
                 && !kind.is_spatial_pool()
                 && !kind.has_numbered_data_inputs()
-                && *kind != DeepLearningLayerKind::OnnxFlatten
+                && !kind.is_image_flatten()
         });
         for (name, kind) in names.into_iter().zip(constructors) {
             assert_eq!(DeepLearningLayerKind::from_constructor(name), Some(kind));
@@ -66,6 +66,8 @@ mod tests {
         for kind in [
             DeepLearningLayerKind::Convolution2D,
             DeepLearningLayerKind::GroupedConvolution2D,
+            DeepLearningLayerKind::OnnxFlatten,
+            DeepLearningLayerKind::KerasFlattenCStyle,
         ] {
             assert_eq!(
                 DeepLearningLayerKind::from_identity(&kind.class().owned()),

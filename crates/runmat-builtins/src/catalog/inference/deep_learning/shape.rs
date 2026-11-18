@@ -145,7 +145,7 @@ pub(super) fn output_shape(
                     }
                 }
             }
-            DeepLearningLayerKind::OnnxFlatten => {
+            DeepLearningLayerKind::OnnxFlatten | DeepLearningLayerKind::KerasFlattenCStyle => {
                 if kind != DeepLearningInputKind::Image2d {
                     return ShapeFact::Unknown;
                 }
@@ -157,7 +157,7 @@ pub(super) fn output_shape(
                     .try_fold(1usize, |size, (extent, _)| size.checked_mul((*extent)?));
                 dims = vec![width, batch];
                 axes = DeepLearningAxisLayout::from_axes(&[Axis::Channel, Axis::Batch])
-                    .expect("ONNX flattened feature axes");
+                    .expect("flattened feature axes");
                 kind = DeepLearningInputKind::Feature;
             }
             DeepLearningLayerKind::Lstm

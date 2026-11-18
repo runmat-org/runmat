@@ -274,6 +274,7 @@ impl DeepLearningLayerKind {
             | K::Elu
             | K::Softmax
             | K::OnnxFlatten
+            | K::KerasFlattenCStyle
             | K::Addition
             | K::DepthConcatenation => false,
         }

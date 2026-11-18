@@ -205,6 +205,7 @@ impl Encoder {
             DeepLearningLayerKind::DepthConcatenation => 21,
             DeepLearningLayerKind::GroupedConvolution2D => 22,
             DeepLearningLayerKind::OnnxFlatten => 23,
+            DeepLearningLayerKind::KerasFlattenCStyle => 24,
         });
     }
 
@@ -287,7 +288,13 @@ impl Encoder {
                     WindowPolicy::FullExcludePadding => 2,
                 });
             }
-            Controls::FlattenImage => self.tag(21),
+            Controls::FlattenImage(order) => {
+                use crate::builtins::deep_learning::model::execution::host::spatial::ImageFlattenOrder;
+                self.tag(match order {
+                    ImageFlattenOrder::Chw => 21,
+                    ImageFlattenOrder::Hwc => 24,
+                });
+            }
             Controls::Recurrent(options) => {
                 self.tag(3);
                 self.number(options.hidden_size);

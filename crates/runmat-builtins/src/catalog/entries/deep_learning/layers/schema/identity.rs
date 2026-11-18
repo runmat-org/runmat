@@ -21,6 +21,7 @@ pub enum DeepLearningLayerKind {
     Convolution2D,
     GroupedConvolution2D,
     OnnxFlatten,
+    KerasFlattenCStyle,
     MaxPooling2D,
     AveragePooling2D,
     Addition,
@@ -58,6 +59,10 @@ impl DeepLearningLayerKind {
         matches!(self, Self::Convolution2D | Self::GroupedConvolution2D)
     }
 
+    pub const fn is_image_flatten(self) -> bool {
+        matches!(self, Self::OnnxFlatten | Self::KerasFlattenCStyle)
+    }
+
     /// Single-output layers that name their incoming data slots in1, in2, …
     pub const fn has_numbered_data_inputs(self) -> bool {
         matches!(self, Self::Addition | Self::DepthConcatenation)
@@ -72,7 +77,7 @@ impl DeepLearningLayerKind {
         }
     }
 
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Input,
         Self::FeatureInput,
         Self::SequenceInput,
@@ -82,6 +87,7 @@ impl DeepLearningLayerKind {
         Self::Convolution2D,
         Self::GroupedConvolution2D,
         Self::OnnxFlatten,
+        Self::KerasFlattenCStyle,
         Self::MaxPooling2D,
         Self::AveragePooling2D,
         Self::Addition,
@@ -112,6 +118,7 @@ impl DeepLearningLayerKind {
                 runmat_types::standard::GROUPED_CONVOLUTION_2D_LAYER_CLASS
             }
             Self::OnnxFlatten => runmat_types::standard::ONNX_FLATTEN_LAYER_CLASS,
+            Self::KerasFlattenCStyle => runmat_types::standard::KERAS_FLATTEN_C_STYLE_LAYER_CLASS,
             Self::MaxPooling2D => runmat_types::standard::MAX_POOLING_2D_LAYER_CLASS,
             Self::AveragePooling2D => runmat_types::standard::AVERAGE_POOLING_2D_LAYER_CLASS,
             Self::Addition => runmat_types::standard::ADDITION_LAYER_CLASS,

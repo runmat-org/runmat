@@ -42,6 +42,8 @@ pub const GROUPED_CONVOLUTION_2D_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.GroupedConvolution2DLayer");
 pub const ONNX_FLATTEN_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.onnx.layer.FlattenLayer");
+pub const KERAS_FLATTEN_C_STYLE_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.keras.layer.FlattenCStyleLayer");
 pub const MAX_POOLING_2D_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.MaxPooling2DLayer");
 pub const AVERAGE_POOLING_2D_LAYER_CLASS: StaticClassIdentity =
@@ -80,6 +82,7 @@ pub fn layer_array_leaf(identity: &ClassIdentity) -> Option<StaticClassIdentity>
         CONVOLUTION_2D_LAYER_CLASS,
         GROUPED_CONVOLUTION_2D_LAYER_CLASS,
         ONNX_FLATTEN_LAYER_CLASS,
+        KERAS_FLATTEN_C_STYLE_LAYER_CLASS,
         MAX_POOLING_2D_LAYER_CLASS,
         AVERAGE_POOLING_2D_LAYER_CLASS,
         ADDITION_LAYER_CLASS,

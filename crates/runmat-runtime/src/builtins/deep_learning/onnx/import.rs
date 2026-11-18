@@ -15,7 +15,7 @@ use crate::{
         layers::{image_input, spatial as spatial_layers},
         model::{
             self,
-            execution::host::{conv, pooling, spatial::chw_feature_count},
+            execution::host::{conv, pooling, spatial::image_feature_count},
             input_spec::ImageInputSize,
         },
         unsupported_error,
@@ -594,7 +594,7 @@ fn admit_graph(
                     ));
                 }
                 no_attributes(attrs, node, function)?;
-                let features = chw_feature_count([height, width], channels)
+                let features = image_feature_count([height, width], channels)
                     .filter(|features| *features <= 1_000_000)
                     .ok_or_else(|| {
                         fail(function, "Flatten feature width exceeds the reader limit")

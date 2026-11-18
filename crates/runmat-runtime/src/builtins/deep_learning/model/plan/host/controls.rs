@@ -11,6 +11,7 @@ use runmat_value::{NumericScalar, ObjectInstance, Value};
 
 use crate::builtins::deep_learning::model::execution::host::{
     conv, dense::BiasMode, network::AdditionAccumulator, normalization, pooling, recurrent,
+    spatial::ImageFlattenOrder,
 };
 use crate::builtins::deep_learning::{
     deep_learning_error, logical_scalar, numeric_scalar, positive_usize, scalar_text,
@@ -30,7 +31,7 @@ pub(in crate::builtins::deep_learning) enum Controls {
     Convolution(conv::ConvOptions),
     SpatialConvolution(conv::spatial::Spec),
     SpatialPooling(pooling::spatial::Spec),
-    FlattenImage,
+    FlattenImage(ImageFlattenOrder),
     Recurrent(recurrent::RecurrentOptions),
     Normalization(normalization::NormalizationOptions),
     Pooling,
@@ -189,7 +190,8 @@ pub(super) fn decode(
         K::Convolution2D | K::GroupedConvolution2D => {
             Controls::SpatialConvolution(conv::spatial::Spec::from_layer(layer, function)?)
         }
-        K::OnnxFlatten => Controls::FlattenImage,
+        K::OnnxFlatten => Controls::FlattenImage(ImageFlattenOrder::Chw),
+        K::KerasFlattenCStyle => Controls::FlattenImage(ImageFlattenOrder::Hwc),
         K::MaxPooling2D | K::AveragePooling2D => {
             let reduction = if kind == K::AveragePooling2D {
                 pooling::spatial::Reduction::Average

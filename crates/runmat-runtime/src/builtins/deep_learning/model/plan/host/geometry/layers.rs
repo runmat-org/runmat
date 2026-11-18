@@ -118,8 +118,8 @@ pub(super) fn admit(
         )
         .map_err(|error| fail(function, error)),
         Controls::SpatialPooling(spec) => spec.admit(axes).map_err(|error| fail(function, error)),
-        Controls::FlattenImage => {
-            spatial::admit_chw_flatten(axes).map_err(|error| fail(function, error))
+        Controls::FlattenImage(_) => {
+            spatial::admit_flatten(axes).map_err(|error| fail(function, error))
         }
         Controls::Recurrent(options) => recurrent::admit(
             axes,

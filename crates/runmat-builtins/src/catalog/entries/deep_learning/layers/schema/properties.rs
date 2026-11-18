@@ -126,9 +126,10 @@ impl DeepLearningLayerStructuralProperty {
             Self::NumInputs | Self::InputNames | Self::NumOutputs | Self::OutputNames => {
                 matches!(
                     kind,
-                    K::Input | K::ImageInput | K::Dropout | K::Gru | K::Softmax | K::OnnxFlatten
+                    K::Input | K::ImageInput | K::Dropout | K::Gru | K::Softmax
                 ) || kind.is_spatial_convolution()
                     || kind.is_spatial_pool()
+                    || kind.is_image_flatten()
                     || kind.has_numbered_data_inputs()
             }
         }
