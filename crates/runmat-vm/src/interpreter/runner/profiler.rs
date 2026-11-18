@@ -9,9 +9,12 @@ pub(super) fn enter_workspace(
     if !runtime.profiler_observes_semantic_frames() {
         return Ok((runtime, None));
     }
-    // A public mutable view's active_function does not prove that its
-    // instructions are the registry's retained immutable definition body.
-    let (runtime, frame) = if bytecode.active_function.is_none() {
+    // Compiled script roots carry a synthetic active_function. Selected script
+    // invocation arity identifies this workspace route; the actual immutable
+    // BytecodeOwner still supplies identity, never the mutable marker.
+    let (runtime, frame) = if runtime.invocation_arity()
+        == Some(runmat_runtime::context::RuntimeInvocationArity::Script)
+    {
         let definition = bytecode.profiler_script_definition(&runtime)?;
         runtime.enter_selected_profiler_script(definition)?
     } else {
@@ -110,19 +113,20 @@ impl<'a> LineSites<'a> {
         if !runtime.profiler_observes_semantic_frames() {
             return Ok(Self::Disabled);
         }
-        let definition = if let Some(function) = bytecode.active_function {
+        let definition = if let Some(definition) = script_owner
+            .and_then(|owner| owner.observed_script_definition())
+            .cloned()
+        {
+            // This receipt was issued for the actual immutable workspace
+            // product, including compiled synthetic script entrypoints.
+            LineDefinition::Script(definition)
+        } else if let Some(function) = bytecode.active_function {
             let Some(body) = bytecode.function_registry.get(function) else {
                 return Ok(Self::Disabled);
             };
             LineDefinition::Function(&body.definition_owner)
         } else {
-            let Some(definition) = script_owner
-                .and_then(|owner| owner.observed_script_definition())
-                .cloned()
-            else {
-                return Ok(Self::Disabled);
-            };
-            LineDefinition::Script(definition)
+            return Ok(Self::Disabled);
         };
         let target = definition.target();
         if !runtime.profiler_observes_lines_for_definition(target) {

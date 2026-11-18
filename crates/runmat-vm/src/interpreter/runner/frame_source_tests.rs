@@ -388,7 +388,17 @@ fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_chil
     let mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
     let mut compiled =
         crate::bytecode::compile(&hir.assembly, &mir, hir.assembly.entrypoints[0].id).unwrap();
-    assert!(compiled.active_function.is_none());
+    let entry = hir.assembly.entrypoints[0].target;
+    assert_eq!(compiled.active_function, Some(entry));
+    assert!(matches!(
+        hir.assembly
+            .functions
+            .iter()
+            .find(|function| function.id == entry)
+            .unwrap()
+            .kind,
+        runmat_hir::FunctionKind::SyntheticEntrypoint
+    ));
     let runtime = selected_runtime_for(text).with_acceleration_policy(
         runmat_runtime::context::RuntimeAccelerationPolicy {
             enabled: false,

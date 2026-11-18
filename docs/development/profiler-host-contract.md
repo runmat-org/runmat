@@ -160,6 +160,11 @@ semantic frames. Inactive collection selects no clock, issues no definition and
 allocates no observation metadata. Script child calls inherit the actual parent
 ordinal. A mutable Bytecode view's
 active-function marker cannot select the registry's definition on its behalf.
+The compiler also sets that marker for a script's synthetic entrypoint. Workspace
+observation selects its script route from the existing RuntimeInvocationArity::Script
+and retains the actual BytecodeOwner receipt. Line targeting prefers that same
+cached product receipt; it does not treat a synthetic marker as an ordinary
+registry function or clear it to make a fixture pass.
 Direct function views retain unavailable identity. Native resume
 entry and controls enabled midway through a script remain separate coverage gaps.
 
