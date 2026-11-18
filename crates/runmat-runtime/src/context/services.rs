@@ -1794,6 +1794,7 @@ impl RuntimeServicePorts {
             workspace: None,
             foreign: None,
             shared: Rc::new(ServicePortSnapshot {
+                deny_ambient_local: false,
                 call: None,
                 builtin: None,
                 base_workspace: None,
