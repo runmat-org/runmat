@@ -2,12 +2,14 @@
 // Projection schema: runmat-builtin-module-composition-projection/v6
 
 mod contains;
+mod count;
 mod matches;
 mod endswith;
 mod startswith;
 mod strfind;
 
 pub use self::contains::*;
+pub use self::count::COUNT_CATALOG_ENTRY;
 pub use self::endswith::*;
 pub use self::matches::*;
 pub use self::startswith::*;
@@ -15,6 +17,7 @@ pub use self::strfind::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
     values.extend(contains::ENTRIES.iter().copied());
+    values.push(&COUNT_CATALOG_ENTRY);
     values.extend(matches::ENTRIES.iter().copied());
     values.extend(endswith::ENTRIES.iter().copied());
     values.extend(startswith::ENTRIES.iter().copied());

@@ -2,6 +2,7 @@
 // Projection schema: runmat-builtin-module-composition-projection/v5
 
 pub mod contains;
+pub mod count;
 pub mod endswith;
 pub mod startswith;
 pub mod strfind;
