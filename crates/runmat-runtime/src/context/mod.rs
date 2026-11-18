@@ -64,6 +64,8 @@ mod process_console;
 #[cfg(not(target_arch = "wasm32"))]
 pub use process_console::ProcessConsoleDecoder;
 mod acceleration_policy;
+mod numerical_threads;
+pub use numerical_threads::NumericalThreadLimit;
 mod preferences;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod process_invocation;

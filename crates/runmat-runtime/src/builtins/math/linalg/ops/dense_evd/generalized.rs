@@ -13,77 +13,56 @@ use num_complex::Complex64;
 mod native {
     use super::*;
     pub(in crate::builtins::math::linalg::ops::dense_evd) struct Workspace {
-        pub beta: Buffer<Complex64>,
         pub real: Buffer<f64>,
-        pub original_mass: Option<Buffer<Complex64>>,
         pub work: Option<Buffer<Complex64>>,
     }
     pub(in crate::builtins::math::linalg::ops::dense_evd) fn bytes(
         n: usize,
-        left: bool,
+        _left: bool,
     ) -> Result<u64, HostAllocationError> {
-        let mut bytes = HostTypedWorkspace::<Complex64>::quoted_bytes(n)?;
-        bytes = super::super::add(
-            bytes,
-            HostTypedWorkspace::<f64>::quoted_bytes(
-                n.checked_mul(8).ok_or(HostAllocationError::Overflow)?,
-            )?,
-        )?;
-        if left {
-            bytes = super::super::add(
-                bytes,
-                HostTypedWorkspace::<Complex64>::quoted_bytes(
-                    n.checked_mul(n).ok_or(HostAllocationError::Overflow)?,
-                )?,
-            )?;
-        }
-        Ok(bytes)
+        HostTypedWorkspace::<f64>::quoted_bytes(
+            n.checked_mul(8).ok_or(HostAllocationError::Overflow)?,
+        )
     }
     impl Workspace {
         pub(in crate::builtins::math::linalg::ops::dense_evd) async fn new(
             n: usize,
-            left: bool,
+            _left: bool,
             runtime: Option<&RuntimeContext>,
             receipt: Option<&HostAllocationReceipt>,
         ) -> Result<Self, DenseEvdError> {
             Ok(Self {
-                beta: Buffer::new(n, runtime, receipt).await?,
                 real: Buffer::new(
                     n.checked_mul(8).ok_or(HostAllocationError::Overflow)?,
                     runtime,
                     receipt,
                 )
                 .await?,
-                original_mass: if left {
-                    Some(
-                        Buffer::new(
-                            n.checked_mul(n).ok_or(HostAllocationError::Overflow)?,
-                            runtime,
-                            receipt,
-                        )
-                        .await?,
-                    )
-                } else {
-                    None
-                },
                 work: None,
             })
         }
     }
 }
 
-#[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
 mod portable {
     use super::*;
     pub(in crate::builtins::math::linalg::ops::dense_evd) struct Workspace {
         pub beta: Buffer<Complex64>,
         pub original_mass: Option<Buffer<Complex64>>,
+        #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
+        pub native: Option<super::native::Workspace>,
     }
     pub(in crate::builtins::math::linalg::ops::dense_evd) fn bytes(
         n: usize,
         left: bool,
+        control: super::super::threading::Control,
     ) -> Result<u64, HostAllocationError> {
         let mut bytes = HostTypedWorkspace::<Complex64>::quoted_bytes(n)?;
+        #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
+        if control.native_automatic() {
+            bytes = super::super::add(bytes, super::native::bytes(n, left)?)?;
+        }
+        let _ = control;
         if left {
             bytes = super::super::add(
                 bytes,
@@ -98,10 +77,18 @@ mod portable {
         pub(in crate::builtins::math::linalg::ops::dense_evd) async fn new(
             n: usize,
             left: bool,
+            control: super::super::threading::Control,
             runtime: Option<&RuntimeContext>,
             receipt: Option<&HostAllocationReceipt>,
         ) -> Result<Self, DenseEvdError> {
+            let _ = control;
             Ok(Self {
+                #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
+                native: if control.native_automatic() {
+                    Some(super::native::Workspace::new(n, left, runtime, receipt).await?)
+                } else {
+                    None
+                },
                 beta: Buffer::new(n, runtime, receipt).await?,
                 original_mass: if left {
                     Some(
@@ -120,22 +107,15 @@ mod portable {
     }
 }
 
-#[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
-pub(super) use native::{bytes, Workspace};
-#[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
 pub(super) use portable::{bytes, Workspace};
 
-pub(super) fn requirement(n: usize, left: bool) -> StackReq {
+pub(super) fn requirement(n: usize, left: bool, control: super::threading::Control) -> StackReq {
     if n == 0 {
         return StackReq::EMPTY;
     }
-    #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
-    {
-        let _ = (n, left);
+    if control.native_automatic() {
         StackReq::EMPTY
-    }
-    #[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
-    {
+    } else {
         super::generalized_kernel::requirement(n, left)
     }
 }
@@ -145,12 +125,19 @@ fn zggev(
     owner: &mut super::workspace::Workspace,
     query: bool,
 ) -> Result<usize, super::NumericalFailure> {
+    if !owner.threading.native_automatic() {
+        return Err(super::NumericalFailure::Dimension);
+    }
     let n = owner.order;
     if n == 0 {
         return Ok(1);
     }
     let order = i32::try_from(n).map_err(|_| super::NumericalFailure::Dimension)?;
     let state = owner.generalized.as_mut().expect("generalized workspace");
+    let native = state
+        .native
+        .as_mut()
+        .ok_or(super::NumericalFailure::Dimension)?;
     let mut query_word = [Complex64::new(0.0, 0.0)];
     let mut unused_left = [Complex64::new(0.0, 0.0)];
     let left = owner.left.as_mut().map(Buffer::get_mut);
@@ -159,7 +146,7 @@ fn zggev(
     let work = if query {
         &mut query_word[..]
     } else {
-        state.work.as_mut().expect("queried work").get_mut()
+        native.work.as_mut().expect("queried work").get_mut()
     };
     let lwork = if query {
         -1
@@ -187,7 +174,7 @@ fn zggev(
             order,
             work,
             lwork,
-            state.real.get_mut(),
+            native.real.get_mut(),
             &mut info,
         );
     }
@@ -236,10 +223,10 @@ pub(super) fn compute_homogeneous(
     owner: &mut super::workspace::Workspace,
 ) -> Result<(), super::NumericalFailure> {
     #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
-    {
+    if owner.threading.native_automatic() {
         zggev(owner, false)?;
+        return Ok(());
     }
-    #[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
     {
         super::generalized_kernel::compute(owner).map_err(super::NumericalFailure::Gevd)?;
     }

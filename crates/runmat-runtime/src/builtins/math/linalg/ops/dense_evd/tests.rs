@@ -54,77 +54,147 @@ fn full_evd_exact_owners_preserve_complex_pencil_residuals_and_retire_on_control
         ];
         for problem in [Problem::Standard, Problem::Generalized] {
             for vectors in [Vectors::Right, Vectors::LeftAndRight] {
-                let (context, ledger) = runtime(1 << 24);
-                let mut prepared = PreparedEvd::new(2, problem, vectors, Some(&context))
-                    .await
-                    .unwrap();
-                prepared.matrix_mut().copy_from_slice(&a);
-                if let Some(mass) = prepared.mass_mut() {
-                    mass.copy_from_slice(&b);
-                }
-                let result = prepared.compute(Some(&context)).await.unwrap();
-                result.check_owner(Some(&context)).unwrap();
-                for column in 0..2 {
-                    let lambda = result.values()[column];
-                    for row in 0..2 {
-                        let av = (0..2)
-                            .map(|j| a[row + 2 * j] * result.right()[j + 2 * column])
-                            .sum::<Complex64>();
-                        let bv = if problem == Problem::Generalized {
-                            (0..2)
-                                .map(|j| b[row + 2 * j] * result.right()[j + 2 * column])
-                                .sum()
-                        } else {
-                            result.right()[row + 2 * column]
-                        };
-                        assert!((av - lambda * bv).norm() < 1e-9);
+                let mut default_values: Option<Vec<Complex64>> = None;
+                for maximum in [None, Some(1), Some(3)] {
+                    let (context, ledger) = runtime(1 << 24);
+                    let context = match maximum {
+                        Some(maximum) => context.with_dense_evd_thread_limit(
+                            crate::context::NumericalThreadLimit::new(maximum).unwrap(),
+                        ),
+                        None => context,
+                    };
+                    let mut prepared = PreparedEvd::new(2, problem, vectors, Some(&context))
+                        .await
+                        .unwrap();
+                    let native = maximum.is_none()
+                        && cfg!(all(feature = "blas-lapack", not(target_arch = "wasm32")));
+                    assert_eq!(
+                        prepared.workspace.threading.native_automatic(),
+                        native,
+                        "explicit ceilings must not change the unconfigured default route"
+                    );
+                    if problem == Problem::Generalized {
+                        let requirement = generalized::requirement(
+                            2,
+                            vectors == Vectors::LeftAndRight,
+                            prepared.workspace.threading,
+                        )
+                        .layout()
+                        .unwrap()
+                        .size();
+                        assert_eq!(prepared.workspace.scratch.get_mut().len(), requirement);
+                        assert_eq!(requirement == 0, native);
+                        #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
+                        assert_eq!(
+                            prepared
+                                .workspace
+                                .generalized
+                                .as_ref()
+                                .unwrap()
+                                .native
+                                .is_some(),
+                            native
+                        );
                     }
-                    if let Some(left) = result.left() {
-                        for j in 0..2 {
-                            let wa = (0..2)
-                                .map(|row| left[row + 2 * column].conj() * a[row + 2 * j])
+                    prepared.matrix_mut().copy_from_slice(&a);
+                    if let Some(mass) = prepared.mass_mut() {
+                        mass.copy_from_slice(&b);
+                    }
+                    let result = prepared.compute(Some(&context)).await.unwrap();
+                    let mut values = result.values().to_vec();
+                    values.sort_by(|a, b| a.re.total_cmp(&b.re).then(a.im.total_cmp(&b.im)));
+                    if let Some(default) = &default_values {
+                        assert!(
+                            values
+                                .iter()
+                                .zip(default)
+                                .all(|(limited, default)| (*limited - *default).norm() < 1e-9),
+                            "controlled and default routes disagree on eigenvalues"
+                        );
+                    } else {
+                        default_values = Some(values);
+                    }
+                    #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
+                    if problem == Problem::Generalized && native {
+                        assert!(
+                            result
+                                .workspace
+                                .generalized
+                                .as_ref()
+                                .unwrap()
+                                .native
+                                .as_ref()
+                                .unwrap()
+                                .work
+                                .is_some(),
+                            "default native route must query and use native workspace"
+                        );
+                    }
+                    result.check_owner(Some(&context)).unwrap();
+                    for column in 0..2 {
+                        let lambda = result.values()[column];
+                        for row in 0..2 {
+                            let av = (0..2)
+                                .map(|j| a[row + 2 * j] * result.right()[j + 2 * column])
                                 .sum::<Complex64>();
-                            let wb = if problem == Problem::Generalized {
+                            let bv = if problem == Problem::Generalized {
                                 (0..2)
-                                    .map(|row| left[row + 2 * column].conj() * b[row + 2 * j])
+                                    .map(|j| b[row + 2 * j] * result.right()[j + 2 * column])
                                     .sum()
                             } else {
-                                left[j + 2 * column].conj()
+                                result.right()[row + 2 * column]
                             };
-                            assert!((wa - lambda * wb).norm() < 1e-9);
+                            assert!((av - lambda * bv).norm() < 1e-9);
                         }
-                        let pairing = (0..2)
-                            .map(|row| {
-                                let bv = if problem == Problem::Generalized {
+                        if let Some(left) = result.left() {
+                            for j in 0..2 {
+                                let wa = (0..2)
+                                    .map(|row| left[row + 2 * column].conj() * a[row + 2 * j])
+                                    .sum::<Complex64>();
+                                let wb = if problem == Problem::Generalized {
                                     (0..2)
-                                        .map(|j| b[row + 2 * j] * result.right()[j + 2 * column])
+                                        .map(|row| left[row + 2 * column].conj() * b[row + 2 * j])
                                         .sum()
                                 } else {
-                                    result.right()[row + 2 * column]
+                                    left[j + 2 * column].conj()
                                 };
-                                left[row + 2 * column].conj() * bv
-                            })
-                            .sum::<Complex64>();
-                        assert!((pairing - Complex64::new(1., 0.)).norm() < 1e-9);
+                                assert!((wa - lambda * wb).norm() < 1e-9);
+                            }
+                            let pairing = (0..2)
+                                .map(|row| {
+                                    let bv = if problem == Problem::Generalized {
+                                        (0..2)
+                                            .map(|j| {
+                                                b[row + 2 * j] * result.right()[j + 2 * column]
+                                            })
+                                            .sum()
+                                    } else {
+                                        result.right()[row + 2 * column]
+                                    };
+                                    left[row + 2 * column].conj() * bv
+                                })
+                                .sum::<Complex64>();
+                            assert!((pairing - Complex64::new(1., 0.)).norm() < 1e-9);
+                        }
                     }
+                    let output =
+                        publication::matrix(Some(&context), NumericDType::F32, 2, 2, |index| {
+                            result.right()[index]
+                        })
+                        .await
+                        .unwrap();
+                    let dtype = match &output {
+                        Value::Tensor(v) => v.numeric_dtype(),
+                        Value::ComplexTensor(v) => v.numeric_dtype(),
+                        _ => panic!("numeric EVD output"),
+                    };
+                    assert_eq!(dtype, NumericDType::F32);
+                    let retained = output.clone();
+                    drop((output, result));
+                    assert!(ledger.snapshot().live_claimed_bytes > 0);
+                    drop(retained);
+                    empty(&ledger);
                 }
-                let output =
-                    publication::matrix(Some(&context), NumericDType::F32, 2, 2, |index| {
-                        result.right()[index]
-                    })
-                    .await
-                    .unwrap();
-                let dtype = match &output {
-                    Value::Tensor(v) => v.numeric_dtype(),
-                    Value::ComplexTensor(v) => v.numeric_dtype(),
-                    _ => panic!("numeric EVD output"),
-                };
-                assert_eq!(dtype, NumericDType::F32);
-                let retained = output.clone();
-                drop((output, result));
-                assert!(ledger.snapshot().live_claimed_bytes > 0);
-                drop(retained);
-                empty(&ledger);
             }
         }
         // A coupled singular regular pencil: one finite and one infinite
@@ -444,24 +514,34 @@ fn full_evd_exact_owners_preserve_complex_pencil_residuals_and_retire_on_control
             empty(&ledger);
         }
         for problem in [Problem::Standard, Problem::Generalized] {
-            let (denied, ledger) = runtime(1);
-            assert!(matches!(
-                PreparedEvd::new(2, problem, Vectors::Right, Some(&denied)).await,
-                Err(DenseEvdError::Admission(_))
-            ));
-            empty(&ledger);
-            let (cancelled, ledger) = runtime(1 << 20);
-            let cancellation = runmat_execution::cancellation::CancellationSource::new();
-            let cancelled = cancelled.with_cancellation_token(cancellation.token());
-            let prepared = PreparedEvd::new(2, problem, Vectors::Right, Some(&cancelled))
-                .await
-                .unwrap();
-            assert!(cancellation.cancel(runmat_execution::CancellationReason::User));
-            assert!(matches!(
-                prepared.compute(Some(&cancelled)).await,
-                Err(DenseEvdError::Admission(HostAllocationError::Cancelled))
-            ));
-            empty(&ledger);
+            for limit in [None, crate::context::NumericalThreadLimit::new(1)] {
+                let (denied, ledger) = runtime(1);
+                let denied = limit.map_or_else(
+                    || denied.clone(),
+                    |limit| denied.clone().with_dense_evd_thread_limit(limit),
+                );
+                assert!(matches!(
+                    PreparedEvd::new(2, problem, Vectors::Right, Some(&denied)).await,
+                    Err(DenseEvdError::Admission(_))
+                ));
+                empty(&ledger);
+                let (cancelled, ledger) = runtime(1 << 20);
+                let cancelled = limit.map_or_else(
+                    || cancelled.clone(),
+                    |limit| cancelled.clone().with_dense_evd_thread_limit(limit),
+                );
+                let cancellation = runmat_execution::cancellation::CancellationSource::new();
+                let cancelled = cancelled.with_cancellation_token(cancellation.token());
+                let prepared = PreparedEvd::new(2, problem, Vectors::Right, Some(&cancelled))
+                    .await
+                    .unwrap();
+                assert!(cancellation.cancel(runmat_execution::CancellationReason::User));
+                assert!(matches!(
+                    prepared.compute(Some(&cancelled)).await,
+                    Err(DenseEvdError::Admission(HostAllocationError::Cancelled))
+                ));
+                empty(&ledger);
+            }
         }
         let ordinary_cancellation = runmat_execution::cancellation::CancellationSource::new();
         let ordinary = RuntimeContext::with_cancellation(
@@ -475,5 +555,76 @@ fn full_evd_exact_owners_preserve_complex_pencil_residuals_and_retire_on_control
             check(None, Some(&ordinary)),
             Err(DenseEvdError::Execution(ExecutionServiceError::Cancelled))
         ));
+    });
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn explicit_evd_thread_ceiling_is_immutable_composes_and_binds_preparation() {
+    use crate::context::NumericalThreadLimit;
+    assert!(NumericalThreadLimit::new(0).is_none());
+    futures::executor::block_on(async {
+        let (base, ledger) = runtime(1 << 24);
+        let limited = base
+            .clone()
+            .with_dense_evd_thread_limit(NumericalThreadLimit::new(4).unwrap())
+            .with_dense_evd_thread_limit(NumericalThreadLimit::new(1).unwrap())
+            .with_dense_evd_thread_limit(NumericalThreadLimit::new(8).unwrap());
+        assert!(base.dense_evd_thread_limit().is_none());
+        assert_eq!(limited.dense_evd_thread_limit().unwrap().maximum(), 1);
+        assert_eq!(
+            base.execution_assignment(),
+            limited.execution_assignment(),
+            "a ceiling cannot issue or alter worker grants"
+        );
+        #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
+        {
+            let mut controlled =
+                PreparedEvd::new(2, Problem::Generalized, Vectors::Right, Some(&limited))
+                    .await
+                    .unwrap();
+            assert!(
+                matches!(
+                    generalized::query(&mut controlled.workspace),
+                    Err(NumericalFailure::Dimension)
+                ),
+                "the native provider query cannot bypass an explicit thread ceiling"
+            );
+            drop(controlled);
+            empty(&ledger);
+        }
+        let old_default = PreparedEvd::new(2, Problem::Generalized, Vectors::Right, Some(&base))
+            .await
+            .unwrap();
+        assert!(matches!(
+            old_default.compute(Some(&limited)).await,
+            Err(DenseEvdError::Admission(
+                HostAllocationError::StaleAuthority
+            ))
+        ));
+        empty(&ledger);
+        let controlled = PreparedEvd::new(2, Problem::Generalized, Vectors::Right, Some(&limited))
+            .await
+            .unwrap();
+        assert!(matches!(
+            controlled.compute(Some(&base)).await,
+            Err(DenseEvdError::Admission(
+                HostAllocationError::StaleAuthority
+            ))
+        ));
+        empty(&ledger);
+        let (foreign, other) = runtime(1 << 24);
+        let foreign = foreign.with_dense_evd_thread_limit(NumericalThreadLimit::new(1).unwrap());
+        let controlled = PreparedEvd::new(2, Problem::Generalized, Vectors::Right, Some(&limited))
+            .await
+            .unwrap();
+        assert!(matches!(
+            controlled.compute(Some(&foreign)).await,
+            Err(DenseEvdError::Admission(
+                HostAllocationError::StaleAuthority
+            ))
+        ));
+        empty(&ledger);
+        empty(&other);
     });
 }

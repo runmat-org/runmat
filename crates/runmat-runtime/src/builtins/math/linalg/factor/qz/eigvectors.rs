@@ -4,7 +4,6 @@
 //! factorization. Defective pencils may yield dependent columns, but each
 //! requested column must pass its homogeneous residual check.
 
-#[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
 use faer::MatMut;
 use faer::{c64, ColRef, Mat, MatRef};
 
@@ -265,7 +264,6 @@ fn backtransform_into(
 /// alpha=beta=0 pair. No eigenvector uniqueness or unit pairing is claimed for
 /// that pair. Nonzero homogeneous pairs always pass the original residual
 /// test, including any alternative basis used for a defective pencil.
-#[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
 pub(in crate::builtins::math::linalg) fn complex_eigenvectors_in_place(
     form: &ComplexPencilView<'_>,
     mut unitary: MatMut<'_, c64>,

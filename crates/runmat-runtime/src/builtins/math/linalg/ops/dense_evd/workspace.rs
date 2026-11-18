@@ -90,6 +90,7 @@ impl Scratch {
 }
 
 pub(super) struct Workspace {
+    pub threading: super::threading::Control,
     pub order: usize,
     pub matrix: Buffer<Complex64>,
     pub mass: Option<Buffer<Complex64>>,

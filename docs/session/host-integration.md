@@ -6,6 +6,24 @@ The session API is intentionally host-neutral. Different frontends wrap it diffe
 
 Execution results report the command's measured wall duration, including admitted cleanup callbacks, as `profiling.total_ms`. This can exceed `execution_time_ms`, which measures the inner evaluator. The optional `cpu_ms`, `gpu_ms`, and `kernel_count` fields are unset when execution-attributed measurements are unavailable. Hosts should treat an unset field as unknown, not zero. Provider diagnostic counters are shared across commands and are not used to populate these fields; CPU duration cannot be inferred by subtracting GPU duration from elapsed wall time.
 
+## Explicit Dense-EVD Thread Ceilings
+
+Hosts can restrict the local dense-eigendecomposition owner on an immutable invocation clone:
+
+```rust
+let limit = runmat_runtime::context::NumericalThreadLimit::new(2)
+    .expect("positive numerical thread ceiling");
+let limited = context.clone().with_dense_evd_thread_limit(limit);
+```
+
+This ceiling constrains full and projected dense EVD work that uses `PreparedEvd`. Repeated restrictions take the smaller ceiling; the original context remains unchanged. A ceiling does not issue CPU resources, resize a worker pool, change FEA or meshing grants, or alter process-global BLAS settings. It does not promise parallel speedup: the controlled backend runs sequentially and therefore fits every accepted positive ceiling.
+
+An explicit ceiling selects the existing portable generalized EVD backend, including in `blas-lapack` builds. The owner captures that choice before quoting scratch and creating numerical arrays. Native ZGGEV workspace query and execution are excluded for that invocation because the current native route has no numeric thread-count control. Without an explicit ceiling, the existing default backend remains selected. Standard dense EVD already uses the sequential portable kernel.
+
+Prepared numerical work carries its selected ceiling and local context identity into the owned CPU job. A different context or changed ceiling cannot reuse that preparation. Existing memory admission, cancellation and physical scratch retention still apply. This local host control is not serialized into remote jobs or a session-wide language setting; hosts must not treat it as either.
+
+MATLAB's [R2026a `maxNumCompThreads`](https://www.mathworks.com/help/releases/R2026a/matlab/ref/maxnumcompthreads.html) queries the current computational-thread maximum. A positive integer or `'automatic'` changes the maximum and returns its previous value; changes last for the MATLAB session. RunMat has no corresponding session-wide controller yet. This dense-EVD prerequisite does not make that builtin available. Session defaults/readback, setter ownership, other numerical backends and captured worker propagation still need authoritative implementations before compatibility can be claimed.
+
 ## CLI REPL
 
 The CLI REPL creates one `RunMatSession`, keeps it alive for the process, and submits ordinary source lines as `SourceInput::Text { name: "<repl>", text }`. Special dot commands such as `.stats`, `.gc`, and `.info` are handled by the CLI before code reaches the session.

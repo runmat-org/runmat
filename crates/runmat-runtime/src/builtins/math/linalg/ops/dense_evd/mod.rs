@@ -11,9 +11,7 @@ use crate::execution::{CpuCooperationPolicy, ExecutionServiceError};
 use num_complex::Complex64;
 
 mod generalized;
-#[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
 mod generalized_kernel;
-#[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
 pub(crate) use generalized_kernel::GevdFailure;
 mod homogeneous;
 pub(crate) use homogeneous::homogeneous_eigenvalue;
@@ -23,6 +21,7 @@ pub(crate) mod publication;
 #[cfg(test)]
 mod tests;
 mod workspace;
+mod threading;
 use workspace::{Buffer, Scratch, Workspace};
 
 pub(crate) const REAL_EPS: f64 = 1e-12;
@@ -58,7 +57,6 @@ pub(crate) enum DenseEvdError {
     DimensionMismatch,
     #[error("EVD requires finite coefficient components")]
     NonFiniteInput,
-    #[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
     #[error("{0}")]
     GeneralizedNumerical(#[source] GevdFailure),
     #[error("{0}")]
@@ -74,7 +72,6 @@ pub(crate) enum DenseEvdError {
 // Numerical worker results do not carry Runtime-owned diagnostic objects.
 enum NumericalFailure {
     Evd(EvdFailure),
-    #[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
     Gevd(GevdFailure),
     #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
     Dimension,
@@ -87,7 +84,6 @@ impl From<NumericalFailure> for DenseEvdError {
     fn from(error: NumericalFailure) -> Self {
         match error {
             NumericalFailure::Evd(e) => Self::Numerical(e),
-            #[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
             NumericalFailure::Gevd(e) => Self::GeneralizedNumerical(e),
             #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
             NumericalFailure::Dimension => Self::DimensionMismatch,
@@ -142,6 +138,7 @@ impl PreparedEvd {
             .checked_mul(order)
             .ok_or(HostAllocationError::Overflow)?;
         let left = vectors == Vectors::LeftAndRight;
+        let threading = threading::Control::capture(runtime);
         let mut bytes = add(
             HostTypedWorkspace::<Complex64>::quoted_bytes(square)?,
             HostTypedWorkspace::<Complex64>::quoted_bytes(square)?,
@@ -158,8 +155,8 @@ impl PreparedEvd {
                 bytes,
                 HostTypedWorkspace::<Complex64>::quoted_bytes(square)?,
             )?;
-            bytes = add(bytes, generalized::bytes(order, left)?)?;
-            generalized::requirement(order, left)
+            bytes = add(bytes, generalized::bytes(order, left, threading)?)?;
+            generalized::requirement(order, left, threading)
         } else {
             kernel::requirement(order, kernel::Kind::General, left)
         };
@@ -173,6 +170,7 @@ impl PreparedEvd {
         )?;
         let receipt = HostAllocationReceipt::admit(runtime, HostAllocationPlan::new(bytes, 0)?)?;
         let workspace = Workspace {
+            threading,
             order,
             matrix: Buffer::new(square, runtime, receipt.as_ref()).await?,
             mass: if problem == Problem::Generalized {
@@ -189,7 +187,10 @@ impl PreparedEvd {
             },
             scratch: Scratch::new(requirement, runtime, receipt.as_ref())?,
             generalized: if problem == Problem::Generalized {
-                Some(generalized::Workspace::new(order, left, runtime, receipt.as_ref()).await?)
+                Some(
+                    generalized::Workspace::new(order, left, threading, runtime, receipt.as_ref())
+                        .await?,
+                )
             } else {
                 None
             },
@@ -204,6 +205,7 @@ impl PreparedEvd {
         &self,
         runtime: Option<&RuntimeContext>,
     ) -> Result<(), DenseEvdError> {
+        self.workspace.threading.check(runtime)?;
         check(self.receipt.as_ref(), runtime)
     }
     pub(crate) fn mass_mut(&mut self) -> Option<&mut [Complex64]> {
@@ -217,6 +219,7 @@ impl PreparedEvd {
         let Self { workspace, receipt } = self;
         #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
         let mut workspace = workspace;
+        workspace.threading.check(runtime)?;
         check(receipt.as_ref(), runtime)?;
         // Validation is bounded by actual coefficient work, not just one gate.
         let mut cooperation = runtime.map(RuntimeContext::cpu_cooperation);
@@ -238,7 +241,7 @@ impl PreparedEvd {
             return Ok(Eigenpairs { workspace, receipt });
         }
         #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
-        if workspace.generalized.is_some() {
+        if workspace.generalized.is_some() && workspace.threading.native_automatic() {
             let (queried, count) =
                 run_job(runtime, receipt.as_ref(), workspace, generalized::query).await?;
             workspace = queried;
@@ -250,6 +253,9 @@ impl PreparedEvd {
                 .generalized
                 .as_mut()
                 .expect("generalized query")
+                .native
+                .as_mut()
+                .expect("captured native threading route")
                 .work = Some(work);
             check(query_receipt.as_ref(), runtime)?;
         }
@@ -291,6 +297,7 @@ async fn run_job<T: Send + 'static>(
     workspace: Workspace,
     compute: impl FnOnce(&mut Workspace) -> Result<T, NumericalFailure> + Send + 'static,
 ) -> Result<(Workspace, T), DenseEvdError> {
+    workspace.threading.check(runtime)?;
     check(receipt, runtime)?;
     let work = move || {
         let mut workspace = workspace;
@@ -319,6 +326,7 @@ async fn run_job<T: Send + 'static>(
     } else {
         work()
     };
+    workspace.threading.check(runtime)?;
     check(receipt, runtime)?;
     Ok((workspace, result.map_err(DenseEvdError::from)?))
 }
@@ -340,6 +348,7 @@ impl Eigenpairs {
         &self,
         runtime: Option<&RuntimeContext>,
     ) -> Result<(), DenseEvdError> {
+        self.workspace.threading.check(runtime)?;
         check(self.receipt.as_ref(), runtime)
     }
 }

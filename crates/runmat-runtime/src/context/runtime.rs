@@ -129,6 +129,7 @@ pub struct RuntimeContext {
         crate::builtins::introspection::on_cleanup::lifecycle::registry::CleanupCompletionId,
     >,
     acceleration_policy: Option<super::RuntimeAccelerationPolicy>,
+    dense_evd_thread_limit: Option<super::NumericalThreadLimit>,
     graphics_callback_mutation: Option<super::GraphicsCallbackMutationScope>,
     execution: Rc<dyn RuntimeExecutionServices>,
     /// Call-local selected V3 graph authority. This carrier retains no
@@ -342,6 +343,7 @@ impl RuntimeContext {
             parallel_random_scope: None,
             invocation_language_policy: None,
             acceleration_policy: None,
+            dense_evd_thread_limit: None,
             invocation_arity: None,
             constructor_receiver: None,
             selected_classes: None,
@@ -873,6 +875,22 @@ impl RuntimeContext {
 
     pub fn local_identity(&self) -> RuntimeContextLocalId {
         self.state.local_identity
+    }
+
+    /// Restrict the selected dense-EVD owner in an immutable invocation clone.
+    /// Current controlled kernels run sequentially within this upper bound.
+    /// This narrow host prerequisite is not a session-wide thread setting and
+    /// does not control other numerical domains, workers, providers or BLAS APIs.
+    pub fn with_dense_evd_thread_limit(mut self, limit: super::NumericalThreadLimit) -> Self {
+        self.dense_evd_thread_limit = Some(
+            self.dense_evd_thread_limit
+                .map_or(limit, |prior| prior.restrict(limit)),
+        );
+        self
+    }
+
+    pub fn dense_evd_thread_limit(&self) -> Option<super::NumericalThreadLimit> {
+        self.dense_evd_thread_limit
     }
     pub(crate) fn gpu_device_session_key(&self) -> u64 {
         self.state.local_identity.0

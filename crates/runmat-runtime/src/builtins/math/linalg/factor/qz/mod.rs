@@ -10,11 +10,9 @@ mod hess;
 pub(crate) use hess::__runmat_wasm_register_builtin_hess_builtin;
 
 // Borrowed shared owners, not an additional QZ/eigenvector implementation.
-#[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
 pub(in crate::builtins::math::linalg) use algorithm::{
     complex_qz_optional_in_place, complex_qz_scratch, ComplexQzOptionalView,
 };
-#[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
 pub(in crate::builtins::math::linalg) use eigvectors::{
     complex_eigenvectors_in_place, ComplexPencilView,
 };
