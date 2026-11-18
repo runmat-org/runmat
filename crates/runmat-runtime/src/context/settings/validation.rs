@@ -1,5 +1,8 @@
 //! Named setting validators retain the canonical selected callable, never code
 //! authority in the persisted recipe. Callbacks run before host transactions.
+use super::super::preferences::settings::{
+    effective_validation, mutation_validation, SettingsValidationRecipe,
+};
 use super::*;
 use crate::call::descriptor::{
     FunctionNameResolver, NameResolutionCompleteness, RepeatableCallable,
@@ -18,6 +21,46 @@ pub(super) struct ValidationEntry {
     pub(super) host: Weak<dyn RuntimePreferenceService>,
     pub(super) identity: SettingsReceiverIdentity,
     pub(super) validator: Rc<SettingsValidator>,
+}
+#[derive(Default)]
+pub(super) struct CapturedValidators {
+    explicit: Option<Rc<SettingsValidator>>,
+    inherited: Vec<(SettingsReceiverIdentity, Rc<SettingsValidator>)>,
+}
+impl CapturedValidators {
+    pub(super) fn check_recipe(
+        &self,
+        recipe: Option<&SettingsValidationRecipe>,
+    ) -> Result<(), PreferenceServiceError> {
+        let specificity = |identity: &SettingsReceiverIdentity| match identity {
+            SettingsReceiverIdentity::Root => 0,
+            SettingsReceiverIdentity::Group { path, .. } => path.len().saturating_mul(2),
+            SettingsReceiverIdentity::Setting { parent, .. } => {
+                parent.len().saturating_mul(2).saturating_add(1)
+            }
+        };
+        for (identity, selected) in &self.inherited {
+            let changed = match recipe {
+                // An explicitly supplied definition for a new setting overrides
+                // every group selection captured from its creating receiver.
+                Some(SettingsValidationRecipe { owner: None, .. }) => false,
+                Some(SettingsValidationRecipe {
+                    owner: Some(owner),
+                    function,
+                }) => {
+                    specificity(identity) >= specificity(owner)
+                        && (identity != owner || selected.name() != function.as_str())
+                }
+                None => true,
+            };
+            if changed {
+                return Err(invalid(
+                    "settings validation recipe changed from its selected callable",
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 struct SelectedOnly;
 impl FunctionNameResolver for SelectedOnly {
@@ -116,6 +159,51 @@ impl SettingsValidator {
 }
 
 impl SettingsReceiver {
+    pub(super) fn capture_validators(
+        &self,
+        runtime: &RuntimeContext,
+        explicit: Option<Rc<SettingsValidator>>,
+    ) -> CapturedValidators {
+        let path = match &self.identity {
+            SettingsReceiverIdentity::Root => &[][..],
+            SettingsReceiverIdentity::Group { path, .. } => path.as_slice(),
+            SettingsReceiverIdentity::Setting { parent, .. } => parent.as_slice(),
+        };
+        let settings = runtime.state().settings.borrow();
+        let mut inherited = Vec::new();
+        for entry in &settings.validators {
+            let applicable = entry.identity == self.identity
+                || matches!(
+                    &entry.identity,
+                    SettingsReceiverIdentity::Group { path: ancestor, .. } if path.starts_with(ancestor)
+                );
+            if applicable && same_host(&entry.host, &self.host) {
+                inherited.push((entry.identity.clone(), entry.validator.clone()));
+            }
+        }
+        CapturedValidators {
+            explicit,
+            inherited,
+        }
+    }
+
+    pub(super) fn effective_validation(
+        &self,
+        snapshot: &CustomSettingsSnapshot,
+    ) -> Result<Option<SettingsValidationRecipe>, PreferenceServiceError> {
+        resolve(snapshot, &self.identity)?;
+        let SettingsReceiverIdentity::Setting { parent, name, .. } = &self.identity else {
+            return Err(invalid("validation requires a setting"));
+        };
+        effective_validation(
+            &snapshot.root,
+            snapshot.incarnation,
+            parent,
+            Some(name),
+            None,
+        )
+        .map_err(|message| invalid(&message))
+    }
     pub(super) fn selected_validator(
         &self,
         runtime: &RuntimeContext,
@@ -132,9 +220,18 @@ impl SettingsReceiver {
     pub(super) async fn validator_for_recipe(
         &self,
         runtime: &RuntimeContext,
-        function: &str,
-        selected: Option<&Rc<SettingsValidator>>,
+        recipe: &SettingsValidationRecipe,
+        captured: &CapturedValidators,
     ) -> Result<Rc<SettingsValidator>, PreferenceServiceError> {
+        let function = recipe.function.as_str();
+        let selected = match &recipe.owner {
+            None => captured.explicit.as_ref(),
+            Some(owner) => captured
+                .inherited
+                .iter()
+                .find(|(identity, _)| identity == owner)
+                .map(|(_, selected)| selected),
+        };
         // An already selected identity never re-enters name resolution, even
         // after path changes or source-loader unavailability.
         if let Some(selected) = selected {
@@ -146,7 +243,17 @@ impl SettingsReceiver {
                 ))
             };
         }
-        if let Some(selected) = self.selected_validator(runtime) {
+        let Some(owner) = &recipe.owner else {
+            return Err(invalid(
+                "creating a validated setting requires its supplied function handle",
+            ));
+        };
+        let provider = Self {
+            identity: owner.clone(),
+            session: self.session.clone(),
+            host: self.host.clone(),
+        };
+        if let Some(selected) = provider.selected_validator(runtime) {
             return if selected.name() == function {
                 Ok(selected)
             } else {
@@ -155,11 +262,6 @@ impl SettingsReceiver {
                 ))
             };
         }
-        if self.kind() != SettingsReceiverKind::Setting {
-            return Err(invalid(
-                "creating a validated setting requires its supplied function handle",
-            ));
-        }
         self.check(runtime)?;
         let validator = SettingsValidator::reacquire(runtime, function)
             .await
@@ -167,31 +269,33 @@ impl SettingsReceiver {
         // Loading code can suspend and reenter the host. Revalidate the actual
         // receiver/recipe before retaining authority or running a validator.
         let snapshot = self.snapshot(runtime).await?;
-        let Node::Setting(setting) = resolve(&snapshot, &self.identity)? else {
-            return Err(invalid("validation requires a setting"));
+        let configured = match resolve(&snapshot, owner)? {
+            Node::Setting(setting) => setting.validation_function.as_deref(),
+            Node::Group(group) => group.validation_function.as_deref(),
         };
-        if setting.validation_function.as_deref() != Some(function) {
+        if configured != Some(function) {
             return Err(invalid(
                 "settings validation recipe changed during source selection",
             ));
         }
         self.check(runtime)?;
-        let installed =
+        let installed = {
+            let mut settings = runtime.state().settings.borrow_mut();
+            if settings
+                .validators
+                .iter()
+                .any(|entry| same_host(&entry.host, &self.host) && entry.identity == *owner)
             {
-                let mut settings = runtime.state().settings.borrow_mut();
-                if settings.validators.iter().any(|entry| {
-                    same_host(&entry.host, &self.host) && entry.identity == self.identity
-                }) {
-                    false
-                } else {
-                    settings.validators.push(ValidationEntry {
-                        host: Rc::downgrade(&self.host),
-                        identity: self.identity.clone(),
-                        validator: validator.clone(),
-                    });
-                    true
-                }
-            };
+                false
+            } else {
+                settings.validators.push(ValidationEntry {
+                    host: Rc::downgrade(&self.host),
+                    identity: owner.clone(),
+                    validator: validator.clone(),
+                });
+                true
+            }
+        };
         if !installed {
             return Err(invalid("settings validator was selected concurrently; retry explicitly with the frozen session selection"));
         }
@@ -201,86 +305,68 @@ impl SettingsReceiver {
         &self,
         runtime: &RuntimeContext,
         mutation: &CustomSettingsMutation,
-        selected: Option<&Rc<SettingsValidator>>,
+        captured: &CapturedValidators,
     ) -> Result<Option<super::super::PreparedSettingsMutation>, PreferenceServiceError> {
         self.identity
             .matches_operation(mutation)
             .map_err(|message| invalid(&message))?;
-        let function = match mutation {
+        if !matches!(
+            mutation,
+            CustomSettingsMutation::AddSetting { .. }
+                | CustomSettingsMutation::SetPersonalValue { .. }
+        ) {
+            return Ok(None);
+        }
+        let snapshot = self.snapshot(runtime).await?;
+        match mutation {
             CustomSettingsMutation::AddSetting {
-                validation_function,
+                name,
+                read_only,
+                personal_value,
                 ..
-            } => validation_function.as_deref(),
+            } => {
+                let Node::Group(group) = resolve(&snapshot, &self.identity)? else {
+                    return Err(invalid("adding a setting requires a group"));
+                };
+                super::super::preferences::settings::valid_name(name)
+                    .map_err(|message| invalid(&message))?;
+                if group.groups.contains_key(name) || group.settings.contains_key(name) {
+                    return Err(invalid("settings name already exists"));
+                }
+                if *read_only && personal_value.is_none() {
+                    return Err(invalid(
+                        "a read-only custom setting requires a personal value",
+                    ));
+                }
+            }
             CustomSettingsMutation::SetPersonalValue { .. } => {
-                let snapshot = self.snapshot(runtime).await?;
                 let Node::Setting(setting) = resolve(&snapshot, &self.identity)? else {
                     return Err(invalid("validation requires a setting"));
                 };
                 if setting.read_only {
                     return Err(invalid("setting is read-only"));
                 }
-                if selected.is_some_and(|selected| {
-                    Some(selected.name()) != setting.validation_function.as_deref()
-                }) {
-                    return Err(invalid(
-                        "settings validation recipe changed from its selected callable",
-                    ));
-                }
-                // Keep this owned across preparation; the authoritative host
-                // compares it again against the exact original receiver.
-                return match setting.validation_function.as_deref() {
-                    None => Ok(None),
-                    Some(function) => self
-                        .encode_and_validate(runtime, mutation, function, selected)
-                        .await
-                        .map(Some),
-                };
             }
-            _ => return Ok(None),
-        };
-        match function {
+            _ => unreachable!("only value candidates reach validation"),
+        }
+        let recipe = mutation_validation(&snapshot.root, snapshot.incarnation, mutation)
+            .map_err(|message| invalid(&message))?;
+        captured.check_recipe(recipe.as_ref())?;
+        match recipe {
             None => Ok(None),
-            Some(function) => {
-                // Reject existing child/read-only invalid creation before any
-                // validator side effects. Final transaction repeats these gates.
-                let snapshot = self.snapshot(runtime).await?;
-                let Node::Group(group) = resolve(&snapshot, &self.identity)? else {
-                    return Err(invalid("adding a setting requires a group"));
-                };
-                if let CustomSettingsMutation::AddSetting {
-                    name,
-                    read_only,
-                    personal_value,
-                    ..
-                } = mutation
-                {
-                    super::super::preferences::settings::valid_name(name)
-                        .map_err(|message| invalid(&message))?;
-                    if group.groups.contains_key(name) || group.settings.contains_key(name) {
-                        return Err(invalid("settings name already exists"));
-                    }
-                    if *read_only && personal_value.is_none() {
-                        return Err(invalid(
-                            "a read-only custom setting requires a personal value",
-                        ));
-                    }
-                }
-                self.encode_and_validate(runtime, mutation, function, selected)
-                    .await
-                    .map(Some)
-            }
+            Some(recipe) => self
+                .encode_and_validate(runtime, mutation, &recipe, captured)
+                .await
+                .map(Some),
         }
     }
     async fn encode_and_validate(
         &self,
         runtime: &RuntimeContext,
         mutation: &CustomSettingsMutation,
-        function: &str,
-        selected: Option<&Rc<SettingsValidator>>,
+        recipe: &SettingsValidationRecipe,
+        captured: &CapturedValidators,
     ) -> Result<super::super::PreparedSettingsMutation, PreferenceServiceError> {
-        let validator = self
-            .validator_for_recipe(runtime, function, selected)
-            .await?;
         let mut budget = runtime.cpu_cooperation();
         let mutation =
             super::super::preferences::settings::encode(mutation, &mut budget, runtime).await?;
@@ -290,10 +376,22 @@ impl SettingsReceiver {
             _ => None,
         };
         let proof = if let Some(payload) = payload {
+            let validator = self.validator_for_recipe(runtime, recipe, captured).await?;
+            let current = self.snapshot(runtime).await?;
+            if mutation_validation(&current.root, current.incarnation, &mutation)
+                .map_err(|message| invalid(&message))?
+                .as_ref()
+                != Some(recipe)
+            {
+                return Err(invalid(
+                    "settings validation recipe changed during source selection",
+                ));
+            }
             validator.validate_payload(self, runtime, payload).await?;
             Some(
                 super::super::preferences::settings::SettingsValidationProof {
-                    function: function.to_owned(),
+                    function: recipe.function.clone(),
+                    owner: recipe.owner.clone(),
                     value: payload.clone(),
                 },
             )
@@ -301,7 +399,16 @@ impl SettingsReceiver {
             None
         };
         // Never retry a callback after reentrant removal, reset or cancellation.
-        self.snapshot(runtime).await?;
+        let snapshot = self.snapshot(runtime).await?;
+        if mutation_validation(&snapshot.root, snapshot.incarnation, &mutation)
+            .map_err(|message| invalid(&message))?
+            .as_ref()
+            != Some(recipe)
+        {
+            return Err(invalid(
+                "settings validation recipe changed during validation",
+            ));
+        }
         Ok(super::super::PreparedSettingsMutation { mutation, proof })
     }
 }

@@ -163,6 +163,7 @@ async fn fixture() -> (
             parent: vec![],
             name: "tool".into(),
             hidden: false,
+            validation_function: None,
         },
     )
     .await
@@ -393,6 +394,7 @@ fn settings_receivers_are_live_and_cannot_rebind_after_removal_or_host_switch() 
                 parent: vec![],
                 name: "tool".into(),
                 hidden: false,
+                validation_function: None,
             },
         )
         .await

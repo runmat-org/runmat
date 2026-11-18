@@ -36,6 +36,7 @@ async fn indexeddb_custom_settings_reopen_without_replacing_flat_preferences() {
                 parent: vec![],
                 name: "tool".into(),
                 hidden: true,
+                validation_function: None,
             },
         )
         .await
@@ -79,6 +80,32 @@ async fn indexeddb_custom_settings_reopen_without_replacing_flat_preferences() {
     )
     .await
     .unwrap();
+    service
+        .mutate_custom_settings(
+            runtime(),
+            AddGroup {
+                parent: vec![],
+                name: "defaults".into(),
+                hidden: false,
+                validation_function: Some("assert".into()),
+            },
+        )
+        .await
+        .unwrap();
+    service
+        .mutate_custom_settings(
+            runtime(),
+            AddSetting {
+                parent: vec!["defaults".into()],
+                name: "checked".into(),
+                hidden: false,
+                read_only: false,
+                personal_value: None,
+                validation_function: None,
+            },
+        )
+        .await
+        .unwrap();
     let reopened = BrowserPreferenceService::new(
         service
             .namespace
@@ -104,7 +131,8 @@ async fn indexeddb_custom_settings_reopen_without_replacing_flat_preferences() {
             AddGroup {
                 parent: vec![],
                 name: "tool".into(),
-                hidden: false
+                hidden: false,
+                validation_function: None,
             }
         )
         .await
@@ -113,40 +141,50 @@ async fn indexeddb_custom_settings_reopen_without_replacing_flat_preferences() {
     let fresh = runtime().with_service_ports(
         crate::context::RuntimeServicePorts::default().with_preferences(Rc::new(reopened.clone())),
     );
-    let checked = crate::context::SettingsReceiver::root(&fresh)
-        .await
-        .unwrap()
-        .child(&fresh, "checked")
-        .await
-        .unwrap();
-    checked
-        .mutate(
-            &fresh,
-            SetPersonalValue {
-                parent: vec![],
-                name: "checked".into(),
-                value: Value::Bool(true),
-            },
-        )
-        .await
-        .unwrap();
-    let after = reopened.custom_settings(runtime()).await.unwrap();
-    assert!(checked
-        .mutate(
-            &fresh,
-            SetPersonalValue {
-                parent: vec![],
-                name: "checked".into(),
-                value: Value::Bool(false)
-            }
-        )
-        .await
-        .is_err());
-    assert_eq!(
-        reopened.custom_settings(runtime()).await.unwrap(),
-        after,
-        "reacquired validation rejects before IndexedDB commit"
-    );
+    for inherited in [false, true] {
+        let parent = if inherited {
+            vec!["defaults".into()]
+        } else {
+            vec![]
+        };
+        let root = crate::context::SettingsReceiver::root(&fresh)
+            .await
+            .unwrap();
+        let group = if inherited {
+            root.child(&fresh, "defaults").await.unwrap()
+        } else {
+            root
+        };
+        let checked = group.child(&fresh, "checked").await.unwrap();
+        checked
+            .mutate(
+                &fresh,
+                SetPersonalValue {
+                    parent: parent.clone(),
+                    name: "checked".into(),
+                    value: Value::Bool(true),
+                },
+            )
+            .await
+            .unwrap();
+        let after = reopened.custom_settings(runtime()).await.unwrap();
+        assert!(checked
+            .mutate(
+                &fresh,
+                SetPersonalValue {
+                    parent,
+                    name: "checked".into(),
+                    value: Value::Bool(false)
+                }
+            )
+            .await
+            .is_err());
+        assert_eq!(
+            reopened.custom_settings(runtime()).await.unwrap(),
+            after,
+            "reacquired validation rejects before IndexedDB commit"
+        );
+    }
     assert_eq!(
         reopened
             .group_values(runtime(), "flat".into())

@@ -3,7 +3,7 @@
 The application preference host owns a typed custom-settings tree alongside
 flat `getpref` groups. The language `settings` root, group operations and setting
 value properties now use live session-issued handles over that tree. Product
-factory inventory, installation writes and group validation remain open.
+factory inventory and installation writes remain open.
 
 ## Follow the reference value lifetimes
 
@@ -18,7 +18,12 @@ The accessible [addGroup](https://www.mathworks.com/help/matlab/ref/matlab.setti
 and [addSetting](https://www.mathworks.com/help/matlab/ref/matlab.settings.settingsgroup.addsetting.html)
 references describe Hidden, ReadOnly and named-path ValidationFcn controls,
 duplicate-name errors and method-name collisions. Their R2026a archive pages
-were unavailable. The current [clearPersonalValue reference](https://www.mathworks.com/help/matlab/ref/matlab.settings.setting.clearpersonalvalue.html)
+were unavailable, including regional group-reference attempts. The current
+custom-group reference establishes default validation and setting-level
+precedence. The current [factory-group reference](https://www.mathworks.com/help/matlab/ref/matlab.settings.factorygroup.addgroup.html)
+explicitly describes subgroup inheritance and subgroup overrides; its exact
+application to custom subgroups at the R2026a pin still needs qualification.
+The current [clearPersonalValue reference](https://www.mathworks.com/help/matlab/ref/matlab.settings.setting.clearpersonalvalue.html)
 requires an existing writable value; the host rejects an absent or read-only
 personal value. The current [removeGroup reference](https://www.mathworks.com/help/matlab/ref/matlab.settings.settingsgroup.removegroup.html)
 removes descendants too. These method details still need pinned qualification.
@@ -170,6 +175,30 @@ matching display name or numeric function ID cannot supply them. Anonymous,
 nested, local, unknown-role, unbound and portable-only source handles reject.
 Primary lexical carriers must have no captures or lexical environment.
 
+`addGroup(...,ValidationFcn=@validateValue)` stores a default on the group.
+It applies to immediate settings that lack their own validator. An explicit
+setting validator takes precedence. Initial personal values and
+later personal or temporary assignments use the effective validator. Creating
+a group or a setting without a proposed value invokes no callback. Removing
+groups or settings does not validate their previous values.
+
+Recursive custom-group inheritance remains fenced. If only a more distant
+ancestor supplies a default, adding or assigning the setting raises an explicit
+qualification error before invoking a callback. Give the immediate group or
+setting its own validator to use these supported routes. The minimal pinned
+oracle is a custom parent with a rejecting validator, a child with no validator,
+and an assignment to a child setting; repeat with a child-group override and
+an explicit setting override to establish precedence.
+
+The same preference-tree owner computes the effective recipe for preparation
+and for the locked commit check. It retains the defining node's exact identity
+alongside the function name. Descendants keep their own optional definition;
+the host never copies an ancestor recipe into their metadata. Session authority
+belongs to the defining group or setting. Applicable retained selections are
+captured before the first mutation poll, so later namespace publication cannot
+retarget an inherited callback. Reentrant ancestor replacement, removal or
+recipe changes refuse the proposed edit without replaying callback effects.
+
 The existing RepeatableCallable owner freezes the selected target. Mutation
 and temporary-assignment owners capture it before their first poll. A validator
 receives one rooted candidate and requests zero outputs. The codec prepares an
@@ -189,13 +218,15 @@ are not rolled back.
 For personal writes, PreparedSettingsMutation carries the exact encoded
 candidate and a successful validation receipt into the existing host. The
 receipt is private, inert for execution, and not serializable. The original
-transaction checks receiver incarnation, node identity, validator name and
-exact payload equality before staging the edit. A raw checked or unchecked
+transaction checks receiver incarnation, node identity, defining-validator
+identity, validator name and exact payload equality before staging the edit.
+A raw checked or unchecked
 administration write cannot bypass a configured value validator. Temporary
 writes compare their retained value with the exact candidate after validation,
 then recheck live identity and metadata before replacing the overlay.
 
-The custom-setting document stores only an optional validation function name.
+The custom-setting document stores optional validation names on settings and
+groups. Old group records without that field still decode as having no default.
 It stores no callback Value, executable ID, session pointer or definition lease.
 Existing identity-bearing v1 settings without this optional field still decode,
 and old outer V2 flat fields remain unchanged. The session retains the selected
@@ -213,7 +244,7 @@ path/class revision rejects the assignment before invoking the callback.
 Runtime rechecks the original setting identity and stored recipe after loading.
 It never reconstructs executable authority from a serialized function ID.
 
-The first selected callable remains frozen for that session and setting,
+The first selected callable remains frozen for that session and defining node,
 including when names, files or path bindings later change. A concurrent first
 selection refuses the conflicting operation; callers can retry explicitly with
 the retained selection. Recipe changes reject rather than silently selecting a
@@ -227,8 +258,11 @@ publication, unavailable source roles, and pending callback lease retirement.
 The existing native and browser reopen fixtures reacquire the real `assert`
 validator before their original persistence transactions. The settings fixture
 reacquires a different session's counted primary definition and retains it
-after namespace replacement. The native source-loader fixture covers exact
-observed candidates, path/recipe changes, cancellation and failed-selection
+after namespace replacement. Group fixtures cover explicit-setting precedence,
+candidate rejection, exact group-definition receipts and raw-write rejection.
+Existing native/browser reopen and callback lease/reentrancy fixtures cover
+group defaults alongside setting definitions. The native source-loader fixture
+covers exact observed candidates, path/recipe changes, cancellation and failed-selection
 lease release. That adapter fixture does not compile an actual source file;
 full engine reopen qualification remains required. A focused memory transaction
 witness rejects mismatched validator names and encoded candidate receipts.
@@ -246,10 +280,10 @@ The API remains open for these owners and qualifications:
   path-oriented administration primitive. Qualify the public error behavior of
   stale objects after deletion/recreation against the pinned MATLAB runtime.
 - Qualify engine-level source reopen and exact R2026a named-handle path/version
-  behavior. Qualify custom nested-group inheritance and clearing-value fallback
-  validation before enabling those forms.
-  Group ValidationFcn and clearing a validated setting's personal or temporary
-  layer currently reject explicitly. No callback runs for these unsupported forms.
+  behavior and custom nested-group inheritance. Qualify clearing-value fallback
+  validation before enabling those forms. Clearing a validated setting's
+  personal or temporary layer currently rejects explicitly, including settings
+  with group defaults. No callback runs for these unsupported forms.
   Registration-time checks of formal callback input/output declarations also
   need qualification; invocation supplies one value and requests zero outputs.
 

@@ -49,6 +49,7 @@ fn settings_validation_receipt_must_match_exact_encoded_candidate_at_commit() {
             },
             proof: Some(SettingsValidationProof {
                 function: function.into(),
+                owner: Some(created.clone()),
                 value,
             }),
         };
@@ -59,6 +60,68 @@ fn settings_validation_receipt_must_match_exact_encoded_candidate_at_commit() {
         ))
         .is_err());
         assert_eq!(block_on(service.document_bytes()).unwrap(), before);
+    }
+    let group = block_on(service.mutate_custom_settings_checked(
+        runtime(),
+        Identity::Root,
+        AddGroup {
+            parent: vec![],
+            name: "group".into(),
+            hidden: false,
+            validation_function: Some("settingsValidatorFixture".into()),
+        },
+    ))
+    .unwrap()
+    .created
+    .unwrap();
+    let inherited = block_on(service.mutate_custom_settings_checked(
+        runtime(),
+        group.clone(),
+        AddSetting {
+            parent: vec!["group".into()],
+            name: "inherited".into(),
+            hidden: false,
+            read_only: false,
+            personal_value: None,
+            validation_function: None,
+        },
+    ))
+    .unwrap()
+    .created
+    .unwrap();
+    let before = block_on(service.document_bytes()).unwrap();
+    for owner in [
+        None,
+        Some(created),
+        Some(inherited.clone()),
+        Some(group.clone()),
+    ] {
+        let accepted = owner.as_ref() == Some(&group);
+        let prepared = crate::context::PreparedSettingsMutation {
+            mutation: SetPersonalValue {
+                parent: vec!["group".into()],
+                name: "inherited".into(),
+                value: one.clone(),
+            },
+            proof: Some(SettingsValidationProof {
+                function: "settingsValidatorFixture".into(),
+                owner,
+                value: one.clone(),
+            }),
+        };
+        let result = block_on(service.commit_prepared_custom_settings(
+            runtime(),
+            inherited.clone(),
+            prepared,
+        ));
+        assert_eq!(
+            result.is_ok(),
+            accepted,
+            "a valid receipt must name the exact defining group"
+        );
+        if !accepted {
+            assert_eq!(block_on(service.document_bytes()).unwrap(), before);
+        }
     }
 }
 
@@ -74,6 +137,7 @@ fn checked_settings_receivers_reject_recreated_nodes_at_commit() {
             parent: vec![],
             name: "tool".into(),
             hidden: false,
+            validation_function: None,
         },
     ))
     .unwrap();
@@ -133,7 +197,8 @@ fn checked_settings_receivers_reject_recreated_nodes_at_commit() {
         AddGroup {
             parent: vec![],
             name: "wrongReceiver".into(),
-            hidden: false
+            hidden: false,
+            validation_function: None,
         }
     ))
     .is_err());
@@ -154,6 +219,7 @@ fn checked_settings_receivers_reject_recreated_nodes_at_commit() {
             parent: vec![],
             name: "tool".into(),
             hidden: false,
+            validation_function: None,
         },
     ))
     .unwrap();
@@ -168,6 +234,7 @@ fn checked_settings_receivers_reject_recreated_nodes_at_commit() {
             parent: vec![],
             name: "tool".into(),
             hidden: false,
+            validation_function: None,
         },
     ))
     .unwrap();
@@ -200,11 +267,13 @@ fn custom_settings_share_the_real_document_without_aliasing_flat_preferences() {
             parent: vec![],
             name: "custom".into(),
             hidden: false,
+            validation_function: None,
         },
         AddGroup {
             parent: vec!["custom".into()],
             name: "literal.child".into(),
             hidden: true,
+            validation_function: None,
         },
         AddSetting {
             parent: vec!["custom".into(), "literal.child".into()],
@@ -231,16 +300,19 @@ fn custom_settings_share_the_real_document_without_aliasing_flat_preferences() {
             parent: vec![],
             name: "custom".into(),
             hidden: false,
+            validation_function: None,
         },
         AddGroup {
             parent: vec!["custom".into()],
             name: "fixed".into(),
             hidden: false,
+            validation_function: None,
         },
         AddGroup {
             parent: vec![],
             name: "hasGroup".into(),
             hidden: false,
+            validation_function: None,
         },
         SetPersonalValue {
             parent: vec!["custom".into()],
@@ -360,6 +432,7 @@ fn custom_settings_share_the_real_document_without_aliasing_flat_preferences() {
             parent: vec![],
             name: "custom".into(),
             hidden: false,
+            validation_function: None,
         },
     ))
     .unwrap();

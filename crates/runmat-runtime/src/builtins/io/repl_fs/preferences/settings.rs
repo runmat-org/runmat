@@ -111,12 +111,8 @@ async fn add(
             1
         } else if setting && eq("PersonalValue")? {
             2
-        } else if setting && eq("ValidationFcn")? {
-            3
         } else if eq("ValidationFcn")? {
-            return Err(error(
-                "settings: group validator inheritance is not yet qualified",
-            ));
+            3
         } else {
             return Err(error("settings: unknown option"));
         };
@@ -155,6 +151,9 @@ async fn add(
             parent,
             name,
             hidden,
+            validation_function: validator
+                .as_ref()
+                .map(|validator| validator.name().to_owned()),
         }
     };
     let receipt = receiver

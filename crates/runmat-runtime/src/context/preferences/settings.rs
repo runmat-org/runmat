@@ -25,6 +25,9 @@ pub struct CustomSettingsGroup<V = Value> {
     /// Zero denotes the root, never a user-created group or setting.
     pub identity: u64,
     pub hidden: bool,
+    /// Default validator recipe; execution authority belongs to this group's session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation_function: Option<String>,
     pub groups: BTreeMap<String, CustomSettingsGroup<V>>,
     pub settings: BTreeMap<String, CustomSetting<V>>,
 }
@@ -77,7 +80,105 @@ pub struct PreparedSettingsMutation {
 }
 pub(in crate::context) struct SettingsValidationProof {
     pub(in crate::context) function: String,
+    pub(in crate::context) owner: Option<SettingsReceiverIdentity>,
     pub(in crate::context) value: ValuePayload,
+}
+/// The defining node is part of the checked receipt. Equal display names in a
+/// removed/recreated ancestor cannot authorize a candidate validated earlier.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::context) struct SettingsValidationRecipe {
+    pub(in crate::context) function: String,
+    /// None is the explicit validator supplied for a not-yet-created setting.
+    pub(in crate::context) owner: Option<SettingsReceiverIdentity>,
+}
+
+pub(in crate::context) fn effective_validation<V>(
+    root: &CustomSettingsGroup<V>,
+    incarnation: Option<[u8; 16]>,
+    parent: &[String],
+    existing_setting: Option<&str>,
+    proposed_function: Option<&str>,
+) -> Result<Option<SettingsValidationRecipe>, String> {
+    let mut group = root;
+    let mut inherited = None;
+    for (index, part) in parent.iter().enumerate() {
+        group = group
+            .groups
+            .get(part)
+            .ok_or_else(|| "settings parent was removed".to_string())?;
+        if let Some(function) = &group.validation_function {
+            inherited = Some((function, index, group.identity));
+        }
+    }
+    if let Some(name) = existing_setting {
+        let setting = group
+            .settings
+            .get(name)
+            .ok_or_else(|| "setting was removed".to_string())?;
+        if let Some(function) = &setting.validation_function {
+            return Ok(Some(SettingsValidationRecipe {
+                function: function.clone(),
+                owner: Some(SettingsReceiverIdentity::Setting {
+                    incarnation: incarnation
+                        .ok_or_else(|| "settings document has no incarnation".to_string())?,
+                    parent: parent.to_vec(),
+                    name: name.to_owned(),
+                    identity: setting.identity,
+                }),
+            }));
+        }
+    } else if let Some(function) = proposed_function {
+        return Ok(Some(SettingsValidationRecipe {
+            function: function.to_owned(),
+            owner: None,
+        }));
+    }
+    inherited
+        .map(|(function, index, identity)| {
+            // The custom-group reference establishes immediate defaults. The
+            // factory-group reference separately documents recursive inheritance;
+            // do not infer that custom R2026a contract from a different class.
+            if index + 1 != parent.len() {
+                return Err(
+                    "nested custom-group default validation requires R2026a qualification"
+                        .to_string(),
+                );
+            }
+            Ok(SettingsValidationRecipe {
+                function: function.clone(),
+                owner: Some(SettingsReceiverIdentity::Group {
+                    incarnation: incarnation
+                        .ok_or_else(|| "settings document has no incarnation".to_string())?,
+                    path: parent[..=index].to_vec(),
+                    identity,
+                }),
+            })
+        })
+        .transpose()
+}
+pub(in crate::context) fn mutation_validation<V>(
+    root: &CustomSettingsGroup<V>,
+    incarnation: Option<[u8; 16]>,
+    mutation: &CustomSettingsMutation<V>,
+) -> Result<Option<SettingsValidationRecipe>, String> {
+    match mutation {
+        CustomSettingsMutation::AddSetting {
+            parent,
+            validation_function,
+            ..
+        } => effective_validation(
+            root,
+            incarnation,
+            parent,
+            None,
+            validation_function.as_deref(),
+        ),
+        CustomSettingsMutation::SetPersonalValue { parent, name, .. }
+        | CustomSettingsMutation::ClearPersonalValue { parent, name } => {
+            effective_validation(root, incarnation, parent, Some(name), None)
+        }
+        _ => Ok(None),
+    }
 }
 impl PreparedSettingsMutation {
     pub fn mutation(&self) -> &CustomSettingsMutation<ValuePayload> {
@@ -153,6 +254,7 @@ impl<V> Default for CustomSettingsGroup<V> {
         Self {
             identity: 0,
             hidden: false,
+            validation_function: None,
             groups: BTreeMap::new(),
             settings: BTreeMap::new(),
         }
@@ -166,6 +268,7 @@ pub enum CustomSettingsMutation<V = Value> {
         parent: Vec<String>,
         name: String,
         hidden: bool,
+        validation_function: Option<String>,
     },
     RemoveGroup {
         parent: Vec<String>,
@@ -231,10 +334,12 @@ pub(in crate::context) async fn encode(
             parent,
             name,
             hidden,
+            validation_function,
         } => AddGroup {
             parent: parent.clone(),
             name: name.clone(),
             hidden: *hidden,
+            validation_function: validation_function.clone(),
         },
         RemoveGroup { parent, name } => RemoveGroup {
             parent: parent.clone(),
@@ -336,6 +441,9 @@ impl StoredSettings {
         if self.root.identity != 0 || self.next_identity == 0 {
             return Err("invalid settings root or identity counter".into());
         }
+        if self.root.validation_function.is_some() {
+            return Err("the settings root cannot define a custom validation function".into());
+        }
         let mut identities = std::collections::HashSet::new();
         let mut identity = |id| {
             if id == 0 || id >= self.next_identity || !identities.insert(id) {
@@ -349,6 +457,13 @@ impl StoredSettings {
         };
         let mut pending = vec![&self.root];
         while let Some(group) = pending.pop() {
+            if group
+                .validation_function
+                .as_ref()
+                .is_some_and(|function| !crate::is_well_formed_qualified_name(function))
+            {
+                return Err("settings group validation function name is invalid".into());
+            }
             for (name, child) in &group.groups {
                 identity(child.identity)?;
                 valid_name(name)?;
@@ -382,40 +497,46 @@ impl StoredSettings {
         proof: Option<&SettingsValidationProof>,
     ) -> Result<(), String> {
         use CustomSettingsMutation::*;
-        let (function, value) = match mutation {
+        let (recipe, value) = match mutation {
             AddSetting {
+                parent,
                 validation_function,
                 personal_value,
                 ..
-            } => (validation_function.as_ref(), personal_value.as_ref()),
+            } => (
+                effective_validation(
+                    &self.root,
+                    Some(self.incarnation),
+                    parent,
+                    None,
+                    validation_function.as_deref(),
+                )?,
+                personal_value.as_ref(),
+            ),
             SetPersonalValue { parent, name, .. } | ClearPersonalValue { parent, name } => {
-                let mut group = &self.root;
-                for part in parent {
-                    group = group
-                        .groups
-                        .get(part)
-                        .ok_or_else(|| "settings parent was removed".to_string())?;
-                }
-                let setting = group
-                    .settings
-                    .get(name)
-                    .ok_or_else(|| "setting was removed".to_string())?;
-                if matches!(mutation, ClearPersonalValue { .. })
-                    && setting.validation_function.is_some()
-                {
+                let recipe = effective_validation(
+                    &self.root,
+                    Some(self.incarnation),
+                    parent,
+                    Some(name),
+                    None,
+                )?;
+                if matches!(mutation, ClearPersonalValue { .. }) && recipe.is_some() {
                     return Err("clearing a validated setting's personal value requires qualified fallback semantics".into());
                 }
                 let value = match mutation {
                     SetPersonalValue { value, .. } => Some(value),
                     _ => None,
                 };
-                (setting.validation_function.as_ref(), value)
+                (recipe, value)
             }
             _ => (None, None),
         };
-        match (function, value, proof) {
-            (Some(function), Some(value), Some(proof))
-                if &proof.function == function && &proof.value == value =>
+        match (recipe, value, proof) {
+            (Some(recipe), Some(value), Some(proof))
+                if proof.function == recipe.function
+                    && proof.owner == recipe.owner
+                    && &proof.value == value =>
             {
                 Ok(())
             }
@@ -453,6 +574,7 @@ impl StoredSettings {
                 mut parent,
                 name,
                 hidden,
+                validation_function,
             } => {
                 if group.groups.contains_key(&name) || group.settings.contains_key(&name) {
                     return Err("settings name already exists".into());
@@ -472,6 +594,7 @@ impl StoredSettings {
                     CustomSettingsGroup {
                         identity,
                         hidden,
+                        validation_function,
                         ..CustomSettingsGroup::default()
                     },
                 );
@@ -615,6 +738,7 @@ impl StoredSettings {
                 let mut result = CustomSettingsGroup {
                     identity: source.identity,
                     hidden: source.hidden,
+                    validation_function: source.validation_function.clone(),
                     ..CustomSettingsGroup::default()
                 };
                 for (name, child) in &source.groups {

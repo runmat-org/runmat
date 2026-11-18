@@ -334,8 +334,7 @@ impl SettingsReceiver {
         'a,
         Result<super::SettingsMutationReceipt, PreferenceServiceError>,
     > {
-        let selected = self.selected_validator(runtime);
-        self.mutate_with_selected_validator(runtime, mutation, selected)
+        self.mutate_with_selected_validator(runtime, mutation, None)
     }
     pub(crate) fn mutate_with_selected_validator<'a>(
         &'a self,
@@ -348,12 +347,39 @@ impl SettingsReceiver {
     > {
         let roots = self
             .check(runtime)
-            .and_then(|_| super::preferences::settings::roots(runtime, &mutation));
+            .and_then(|_| {
+                let definition = match &mutation {
+                    CustomSettingsMutation::AddGroup { validation_function, .. }
+                    | CustomSettingsMutation::AddSetting { validation_function, .. } => validation_function.as_deref(),
+                    _ => None,
+                };
+                if let Some(function) = definition {
+                    if selected.as_ref().is_none_or(|selected| selected.name() != function) {
+                        return Err(invalid("creating a validation definition requires its supplied selected function handle"));
+                    }
+                }
+                super::preferences::settings::roots(runtime, &mutation)
+            });
+        let captured = if roots.is_ok() {
+            self.capture_validators(runtime, selected.clone())
+        } else {
+            validation::CapturedValidators::default()
+        };
+        let installs_validator = matches!(
+            &mutation,
+            CustomSettingsMutation::AddSetting {
+                validation_function: Some(_),
+                ..
+            } | CustomSettingsMutation::AddGroup {
+                validation_function: Some(_),
+                ..
+            }
+        );
         Box::pin(async move {
             let _roots = roots?;
             self.check(runtime)?;
             let prepared = self
-                .prepare_validated_mutation(runtime, &mutation, selected.as_ref())
+                .prepare_validated_mutation(runtime, &mutation, &captured)
                 .await?;
             let receipt = match prepared {
                 Some(prepared) => {
@@ -414,7 +440,7 @@ impl SettingsReceiver {
                         index += 1;
                     }
                 }
-                if !settings.retired {
+                if !settings.retired && installs_validator {
                     if let (Some(identity), Some(validator)) = (&receipt.created, selected) {
                         settings.validators.push(validation::ValidationEntry {
                             host: Rc::downgrade(&self.host),
@@ -509,8 +535,14 @@ impl SettingsReceiver {
         runtime: &'a RuntimeContext,
         value: RootedValue,
     ) -> futures::future::LocalBoxFuture<'a, Result<(), PreferenceServiceError>> {
-        let selected = self.selected_validator(runtime);
+        let checked = self.check(runtime);
+        let captured = if checked.is_ok() {
+            self.capture_validators(runtime, None)
+        } else {
+            validation::CapturedValidators::default()
+        };
         Box::pin(async move {
+            checked?;
             self.check(runtime)?;
             let mut budget = runtime.cpu_cooperation();
             // Restrict this checkpoint to the existing validated value subset,
@@ -525,17 +557,18 @@ impl SettingsReceiver {
             if setting.read_only {
                 return Err(invalid("setting is read-only"));
             }
-            if selected.as_ref().is_some_and(|selected| {
-                Some(selected.name()) != setting.validation_function.as_deref()
-            }) {
-                return Err(invalid(
-                    "settings validation recipe changed from its selected callable",
-                ));
-            }
-            if let Some(function) = &setting.validation_function {
+            let recipe = self.effective_validation(&snapshot)?;
+            captured.check_recipe(recipe.as_ref())?;
+            if let Some(recipe) = &recipe {
                 let validator = self
-                    .validator_for_recipe(runtime, function, selected.as_ref())
+                    .validator_for_recipe(runtime, recipe, &captured)
                     .await?;
+                let current = self.snapshot(runtime).await?;
+                if self.effective_validation(&current)?.as_ref() != Some(recipe) {
+                    return Err(invalid(
+                        "settings validation recipe changed during source selection",
+                    ));
+                }
                 validator.validate_payload(self, runtime, &payload).await?;
                 let after = super::preferences::encode_selected_preference(
                     value.value(),
@@ -547,10 +580,12 @@ impl SettingsReceiver {
                     return Err(invalid("settings candidate changed during validation"));
                 }
                 let current = self.snapshot(runtime).await?;
-                let Node::Setting(current) = resolve(&current, &self.identity)? else {
+                let Node::Setting(setting) = resolve(&current, &self.identity)? else {
                     return Err(invalid("validation requires a setting"));
                 };
-                if current.validation_function.as_ref() != Some(function) || current.read_only {
+                if self.effective_validation(&current)?.as_ref() != Some(recipe)
+                    || setting.read_only
+                {
                     return Err(invalid(
                         "settings validation contract changed during callback",
                     ));
@@ -587,7 +622,7 @@ impl SettingsReceiver {
         if setting.read_only {
             return Err(invalid("setting is read-only"));
         }
-        if setting.validation_function.is_some() {
+        if self.effective_validation(&snapshot)?.is_some() {
             return Err(invalid("clearing a validated setting's temporary value requires qualified fallback semantics"));
         }
         let retired = {

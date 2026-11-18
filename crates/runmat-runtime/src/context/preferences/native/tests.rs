@@ -41,6 +41,7 @@ fn native_settings_document_reset_revokes_old_receiver_incarnations() {
         parent: vec![],
         name: "tool".into(),
         hidden: false,
+        validation_function: None,
     };
     block_on(service.mutate_custom_settings_checked(runtime(), Identity::Root, add())).unwrap();
     let snapshot = block_on(service.custom_settings(runtime())).unwrap();
@@ -93,6 +94,7 @@ fn native_custom_settings_reopen_from_the_application_document() {
             parent: vec![],
             name: "tool".into(),
             hidden: false,
+            validation_function: None,
         },
     ))
     .unwrap();
@@ -130,13 +132,36 @@ fn native_custom_settings_reopen_from_the_application_document() {
         Some(validator),
     ))
     .unwrap();
+    block_on(service.mutate_custom_settings(
+        runtime(),
+        AddGroup {
+            parent: vec![],
+            name: "defaults".into(),
+            hidden: false,
+            validation_function: Some("assert".into()),
+        },
+    ))
+    .unwrap();
+    block_on(service.mutate_custom_settings(
+        runtime(),
+        AddSetting {
+            parent: vec!["defaults".into()],
+            name: "checked".into(),
+            hidden: false,
+            read_only: false,
+            personal_value: None,
+            validation_function: None,
+        },
+    ))
+    .unwrap();
     let bytes = std::fs::read(&path).unwrap();
     assert!(block_on(service.mutate_custom_settings(
         runtime(),
         AddGroup {
             parent: vec![],
             name: "tool".into(),
-            hidden: false
+            hidden: false,
+            validation_function: None,
         }
     ))
     .is_err());
@@ -170,37 +195,47 @@ fn native_custom_settings_reopen_from_the_application_document() {
     let fresh = runtime().with_service_ports(
         crate::context::RuntimeServicePorts::default().with_preferences(Rc::new(reopened.clone())),
     );
-    let checked = block_on(async {
-        crate::context::SettingsReceiver::root(&fresh)
-            .await?
-            .child(&fresh, "checked")
-            .await
-    })
-    .unwrap();
-    block_on(checked.mutate(
-        &fresh,
-        SetPersonalValue {
-            parent: vec![],
-            name: "checked".into(),
-            value: Value::Bool(true),
-        },
-    ))
-    .unwrap();
-    let after = block_on(reopened.custom_settings(runtime())).unwrap();
-    assert!(block_on(checked.mutate(
-        &fresh,
-        SetPersonalValue {
-            parent: vec![],
-            name: "checked".into(),
-            value: Value::Bool(false)
-        }
-    ))
-    .is_err());
-    assert_eq!(
-        block_on(reopened.custom_settings(runtime())).unwrap(),
-        after,
-        "reacquired validation rejects before persistence"
-    );
+    for inherited in [false, true] {
+        let parent = if inherited {
+            vec!["defaults".into()]
+        } else {
+            vec![]
+        };
+        let checked = block_on(async {
+            let root = crate::context::SettingsReceiver::root(&fresh).await?;
+            let group = if inherited {
+                root.child(&fresh, "defaults").await?
+            } else {
+                root
+            };
+            group.child(&fresh, "checked").await
+        })
+        .unwrap();
+        block_on(checked.mutate(
+            &fresh,
+            SetPersonalValue {
+                parent: parent.clone(),
+                name: "checked".into(),
+                value: Value::Bool(true),
+            },
+        ))
+        .unwrap();
+        let after = block_on(reopened.custom_settings(runtime())).unwrap();
+        assert!(block_on(checked.mutate(
+            &fresh,
+            SetPersonalValue {
+                parent,
+                name: "checked".into(),
+                value: Value::Bool(false)
+            }
+        ))
+        .is_err());
+        assert_eq!(
+            block_on(reopened.custom_settings(runtime())).unwrap(),
+            after,
+            "reacquired validation rejects before persistence"
+        );
+    }
 }
 
 #[test]

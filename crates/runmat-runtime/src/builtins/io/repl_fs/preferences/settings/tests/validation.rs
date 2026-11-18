@@ -25,6 +25,226 @@ fn primary_validator(
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
+fn group_validation_uses_defining_authority_and_explicit_setting_precedence() {
+    block_on(async {
+        let (runtime, host) = runtime();
+        let _scope = runtime.enter();
+        let (callback, owner) = primary_validator(&runtime);
+        let calls = Rc::new(Cell::new(0));
+        let observed = calls.clone();
+        let _invoker = crate::user_functions::install_local_bound_function_invoker(Rc::new(
+            move |runtime, binding, arguments, outputs, _| {
+                assert_eq!(binding.function, 811);
+                assert!(binding
+                    .authority
+                    .local_lease(811)
+                    .is_some_and(|lease| lease.matches(&owner)));
+                assert_eq!(outputs, 0);
+                observed.set(observed.get() + 1);
+                let valid = matches!(arguments.first(), Some(Value::Int(IntValue::U64(_))));
+                crate::execution::admit_executable_sequence_with(&runtime, move || async move {
+                    let _arguments = arguments;
+                    if !valid {
+                        return Err(crate::build_runtime_error("group requires exact U64 input")
+                            .with_identifier("MATLAB:settingsFixture:GroupRejected")
+                            .build());
+                    }
+                    crate::execution::RootedValueSequence::new(runmat_value::ValueSequence::empty())
+                        .map_err(|error| error.into_runtime_error())
+                })
+            },
+        ))
+        .unwrap();
+        let root = settings_builtin(Some(runtime.clone()), args(&runtime, &[]))
+            .await
+            .unwrap();
+        let group = add_group_builtin(
+            Some(runtime.clone()),
+            args(
+                &runtime,
+                &[
+                    root.value().clone(),
+                    Value::string("checkedGroup"),
+                    Value::string("ValidationFcn"),
+                    callback,
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(calls.get(), 0, "group creation supplies no candidate");
+        let inherited = add_setting_builtin(
+            Some(runtime.clone()),
+            args(
+                &runtime,
+                &[
+                    group.value().clone(),
+                    Value::string("inherited"),
+                    Value::string("PersonalValue"),
+                    Value::Int(IntValue::U64(u64::MAX)),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(calls.get(), 1);
+        store(
+            &runtime,
+            &inherited,
+            "TemporaryValue",
+            Value::Int(IntValue::U64(8)),
+        )
+        .await;
+        assert_eq!(calls.get(), 2);
+        let before = host.document_bytes().await.unwrap();
+        let rejected = crate::object::resolve::store_member_in_context(
+            &runtime,
+            inherited.value().clone(),
+            "PersonalValue".into(),
+            Value::Bool(false),
+            None,
+            |_, _| {},
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            rejected.identifier(),
+            Some("MATLAB:settingsFixture:GroupRejected")
+        );
+        assert_eq!(calls.get(), 3);
+        assert_eq!(host.document_bytes().await.unwrap(), before);
+        assert_eq!(
+            read(&runtime, &inherited, "ActiveValue").await.value(),
+            &Value::Int(IntValue::U64(8))
+        );
+        assert!(
+            host.mutate_custom_settings(
+                runtime.clone(),
+                CustomSettingsMutation::SetPersonalValue {
+                    parent: vec!["checkedGroup".into()],
+                    name: "inherited".into(),
+                    value: Value::Int(IntValue::U64(9)),
+                }
+            )
+            .await
+            .is_err(),
+            "an ancestor validator cannot be bypassed by raw host writes"
+        );
+        let explicit = add_setting_builtin(
+            Some(runtime.clone()),
+            args(
+                &runtime,
+                &[
+                    group.value().clone(),
+                    Value::string("explicit"),
+                    Value::string("ValidationFcn"),
+                    Value::function_handle("assert".into()),
+                    Value::string("PersonalValue"),
+                    Value::Bool(true),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(calls.get(), 3, "the setting validator overrides the group");
+        assert_eq!(
+            read(&runtime, &explicit, "PersonalValue").await.value(),
+            &Value::Bool(true)
+        );
+        let child = add_group_builtin(
+            Some(runtime.clone()),
+            args(&runtime, &[group.value().clone(), Value::string("child")]),
+        )
+        .await
+        .unwrap();
+        let before = host.document_bytes().await.unwrap();
+        let unsupported = add_setting_builtin(
+            Some(runtime.clone()),
+            args(
+                &runtime,
+                &[child.value().clone(), Value::string("descendant")],
+            ),
+        )
+        .await
+        .unwrap_err();
+        assert!(unsupported.to_string().contains("nested custom-group"));
+        assert_eq!(host.document_bytes().await.unwrap(), before);
+        assert_eq!(
+            calls.get(),
+            3,
+            "unqualified recursive defaults invoke no callback"
+        );
+        add_setting_builtin(
+            Some(runtime.clone()),
+            args(
+                &runtime,
+                &[
+                    child.value().clone(),
+                    Value::string("explicit"),
+                    Value::string("ValidationFcn"),
+                    Value::function_handle("assert".into()),
+                    Value::string("PersonalValue"),
+                    Value::Bool(true),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        let overridden = add_group_builtin(
+            Some(runtime.clone()),
+            args(
+                &runtime,
+                &[
+                    group.value().clone(),
+                    Value::string("overridden"),
+                    Value::string("ValidationFcn"),
+                    Value::function_handle("assert".into()),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        add_setting_builtin(
+            Some(runtime.clone()),
+            args(
+                &runtime,
+                &[
+                    overridden.value().clone(),
+                    Value::string("bool"),
+                    Value::string("PersonalValue"),
+                    Value::Bool(true),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            calls.get(),
+            3,
+            "an immediate group default overrides its ancestor"
+        );
+        let snapshot = host.custom_settings(runtime.clone()).await.unwrap();
+        let group = &snapshot.root.groups["checkedGroup"];
+        assert_eq!(
+            group.validation_function.as_deref(),
+            Some("settingsValidatorFixture")
+        );
+        assert_eq!(group.settings["inherited"].validation_function, None);
+        assert_eq!(
+            group.groups["overridden"].settings["bool"].validation_function,
+            None
+        );
+        let inherited =
+            language::required(&runtime, inherited.value(), SettingsReceiverKind::Setting).unwrap();
+        assert!(
+            inherited.clear_temporary(&runtime).await.is_err(),
+            "inherited validation keeps unresolved clear fallback fenced"
+        );
+    });
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
 fn setting_validator_uses_exact_source_once_and_preserves_candidate_and_diagnostic() {
     block_on(async {
         let (runtime, host) = runtime();
@@ -280,193 +500,262 @@ fn setting_validator_uses_exact_source_once_and_preserves_candidate_and_diagnost
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn setting_validator_reentrant_replacement_refuses_commit_without_replaying_effects() {
-    block_on(async {
-        let (runtime, host) = runtime();
-        let _scope = runtime.enter();
-        let (callback, _) = primary_validator(&runtime);
-        let calls = Rc::new(Cell::new(0));
-        let observed = calls.clone();
-        let callback_host = host.clone();
-        let _invoker = crate::user_functions::install_local_bound_function_invoker(Rc::new(
-            move |runtime, binding, arguments, outputs, _| {
-                assert_eq!(binding.function, 811);
-                assert_eq!(outputs, 0);
-                observed.set(observed.get() + 1);
-                let host = callback_host.clone();
-                let selected = runtime.clone();
-                crate::execution::admit_executable_sequence_with(&runtime, move || async move {
-                    let _arguments = arguments;
-                    // This is a genuine reentrant transaction. No preference file
-                    // lock or IndexedDB transaction may surround the callback.
-                    host.mutate_custom_settings(
-                        selected.clone(),
-                        CustomSettingsMutation::RemoveSetting {
-                            parent: vec![],
-                            name: "replace".into(),
-                        },
-                    )
-                    .await
-                    .map_err(language::service_error)?;
-                    host.mutate_custom_settings(
-                        selected,
-                        CustomSettingsMutation::AddSetting {
-                            parent: vec![],
-                            name: "replace".into(),
-                            hidden: false,
-                            read_only: false,
-                            personal_value: Some(Value::Int(IntValue::U64(73))),
-                            validation_function: None,
-                        },
-                    )
-                    .await
-                    .map_err(language::service_error)?;
-                    crate::execution::RootedValueSequence::new(runmat_value::ValueSequence::empty())
+    for inherited in [false, true] {
+        block_on(async {
+            let (runtime, host) = runtime();
+            let _scope = runtime.enter();
+            let (callback, _) = primary_validator(&runtime);
+            let calls = Rc::new(Cell::new(0));
+            let observed = calls.clone();
+            let callback_host = host.clone();
+            let _invoker = crate::user_functions::install_local_bound_function_invoker(Rc::new(
+                move |runtime, binding, arguments, outputs, _| {
+                    assert_eq!(binding.function, 811);
+                    assert_eq!(outputs, 0);
+                    observed.set(observed.get() + 1);
+                    let host = callback_host.clone();
+                    let selected = runtime.clone();
+                    crate::execution::admit_executable_sequence_with(&runtime, move || async move {
+                        let _arguments = arguments;
+                        // This is a genuine reentrant transaction. No preference file
+                        // lock or IndexedDB transaction may surround the callback.
+                        let parent = if inherited {
+                            vec!["parent".into()]
+                        } else {
+                            vec![]
+                        };
+                        let removal = if inherited {
+                            CustomSettingsMutation::RemoveGroup {
+                                parent: vec![],
+                                name: "parent".into(),
+                            }
+                        } else {
+                            CustomSettingsMutation::RemoveSetting {
+                                parent: vec![],
+                                name: "replace".into(),
+                            }
+                        };
+                        host.mutate_custom_settings(selected.clone(), removal)
+                            .await
+                            .map_err(language::service_error)?;
+                        if inherited {
+                            host.mutate_custom_settings(
+                                selected.clone(),
+                                CustomSettingsMutation::AddGroup {
+                                    parent: vec![],
+                                    name: "parent".into(),
+                                    hidden: false,
+                                    validation_function: None,
+                                },
+                            )
+                            .await
+                            .map_err(language::service_error)?;
+                        }
+                        host.mutate_custom_settings(
+                            selected,
+                            CustomSettingsMutation::AddSetting {
+                                parent,
+                                name: "replace".into(),
+                                hidden: false,
+                                read_only: false,
+                                personal_value: Some(Value::Int(IntValue::U64(73))),
+                                validation_function: None,
+                            },
+                        )
+                        .await
+                        .map_err(language::service_error)?;
+                        crate::execution::RootedValueSequence::new(
+                            runmat_value::ValueSequence::empty(),
+                        )
                         .map_err(|error| error.into_runtime_error())
-                })
-            },
-        ))
-        .unwrap();
-        let root = settings_builtin(Some(runtime.clone()), args(&runtime, &[]))
-            .await
+                    })
+                },
+            ))
             .unwrap();
-        let setting = add_setting_builtin(
-            Some(runtime.clone()),
-            args(
+            let root = settings_builtin(Some(runtime.clone()), args(&runtime, &[]))
+                .await
+                .unwrap();
+            let group = if inherited {
+                Some(
+                    add_group_builtin(
+                        Some(runtime.clone()),
+                        args(
+                            &runtime,
+                            &[
+                                root.value().clone(),
+                                Value::string("parent"),
+                                Value::string("ValidationFcn"),
+                                callback.clone(),
+                            ],
+                        ),
+                    )
+                    .await
+                    .unwrap(),
+                )
+            } else {
+                None
+            };
+            let mut inputs = vec![
+                group.as_ref().unwrap_or(&root).value().clone(),
+                Value::string("replace"),
+            ];
+            if !inherited {
+                inputs.extend([Value::string("ValidationFcn"), callback]);
+            }
+            let setting = add_setting_builtin(Some(runtime.clone()), args(&runtime, &inputs))
+                .await
+                .unwrap();
+            assert_eq!(
+                calls.get(),
+                0,
+                "creation without a candidate does not invoke validation"
+            );
+            let failure = crate::object::resolve::store_member_in_context(
                 &runtime,
-                &[
-                    root.value().clone(),
-                    Value::string("replace"),
-                    Value::string("ValidationFcn"),
-                    callback,
-                ],
-            ),
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            calls.get(),
-            0,
-            "creation without a candidate does not invoke validation"
-        );
-        let failure = crate::object::resolve::store_member_in_context(
-            &runtime,
-            setting.value().clone(),
-            "PersonalValue".into(),
-            Value::Int(IntValue::U64(99)),
-            None,
-            |_, _| {},
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(failure.gpu_gather_retry, crate::GpuGatherRetry::Never);
-        assert_eq!(calls.get(), 1);
-        let replacement = read(&runtime, &root, "replace").await;
-        assert_eq!(
-            read(&runtime, &replacement, "PersonalValue").await.value(),
-            &Value::Int(IntValue::U64(73))
-        );
-    });
+                setting.value().clone(),
+                "PersonalValue".into(),
+                Value::Int(IntValue::U64(99)),
+                None,
+                |_, _| {},
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(failure.gpu_gather_retry, crate::GpuGatherRetry::Never);
+            assert_eq!(calls.get(), 1);
+            let parent = if inherited {
+                read(&runtime, &root, "parent").await
+            } else {
+                root
+            };
+            let replacement = read(&runtime, &parent, "replace").await;
+            assert_eq!(
+                read(&runtime, &replacement, "PersonalValue").await.value(),
+                &Value::Int(IntValue::U64(73))
+            );
+        });
+    }
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn setting_validator_freezes_before_poll_and_releases_pending_authority_on_drop() {
-    block_on(async {
-        let (runtime, host) = runtime();
-        let _scope = runtime.enter();
-        let (callback, owner) = primary_validator(&runtime);
-        let Value::BoundFunctionHandle(handle) = &callback else {
-            panic!("exact source fixture")
-        };
-        for role in [
-            runmat_types::FunctionSourceRole::Nested,
-            runmat_types::FunctionSourceRole::Anonymous,
-            runmat_types::FunctionSourceRole::Local,
-            runmat_types::FunctionSourceRole::Unknown,
-        ] {
-            let mut data = handle.clone().into_data();
-            data.source_role = role;
+    for inherited in [false, true] {
+        block_on(async {
+            let (runtime, host) = runtime();
+            let _scope = runtime.enter();
+            let (callback, owner) = primary_validator(&runtime);
+            let Value::BoundFunctionHandle(handle) = &callback else {
+                panic!("exact source fixture")
+            };
+            for role in [
+                runmat_types::FunctionSourceRole::Nested,
+                runmat_types::FunctionSourceRole::Anonymous,
+                runmat_types::FunctionSourceRole::Local,
+                runmat_types::FunctionSourceRole::Unknown,
+            ] {
+                let mut data = handle.clone().into_data();
+                data.source_role = role;
+                assert!(
+                    crate::context::settings::validation::SettingsValidator::prepare(
+                        &runtime,
+                        Value::BoundFunctionHandle(runmat_value::BoundFunctionHandle::from_data(
+                            data
+                        ))
+                    )
+                    .is_err()
+                );
+            }
             assert!(
                 crate::context::settings::validation::SettingsValidator::prepare(
                     &runtime,
-                    Value::BoundFunctionHandle(runmat_value::BoundFunctionHandle::from_data(data))
+                    Value::function_handle("unresolvedSettingsValidator".into())
                 )
                 .is_err()
             );
-        }
-        assert!(
-            crate::context::settings::validation::SettingsValidator::prepare(
-                &runtime,
-                Value::function_handle("unresolvedSettingsValidator".into())
-            )
-            .is_err()
-        );
-        let calls = Rc::new(Cell::new(0));
-        let observed = calls.clone();
-        let _invoker = crate::user_functions::install_local_bound_function_invoker(Rc::new(
-            move |runtime, binding, arguments, outputs, _| {
-                assert_eq!(
-                    binding.function, 811,
-                    "later name publication cannot retarget the frozen validator"
-                );
-                assert_eq!(outputs, 0);
-                observed.set(observed.get() + 1);
-                crate::execution::admit_executable_sequence_with(&runtime, move || async move {
-                    let _arguments = arguments;
-                    futures::future::pending::<()>().await;
-                    unreachable!()
-                })
-            },
-        ))
-        .unwrap();
-        let root = settings_builtin(Some(runtime.clone()), args(&runtime, &[]))
-            .await
+            let calls = Rc::new(Cell::new(0));
+            let observed = calls.clone();
+            let _invoker = crate::user_functions::install_local_bound_function_invoker(Rc::new(
+                move |runtime, binding, arguments, outputs, _| {
+                    assert_eq!(
+                        binding.function, 811,
+                        "later name publication cannot retarget the frozen validator"
+                    );
+                    assert_eq!(outputs, 0);
+                    observed.set(observed.get() + 1);
+                    crate::execution::admit_executable_sequence_with(&runtime, move || async move {
+                        let _arguments = arguments;
+                        futures::future::pending::<()>().await;
+                        unreachable!()
+                    })
+                },
+            ))
             .unwrap();
-        let setting = add_setting_builtin(
-            Some(runtime.clone()),
-            args(
+            let root = settings_builtin(Some(runtime.clone()), args(&runtime, &[]))
+                .await
+                .unwrap();
+            let group = if inherited {
+                Some(
+                    add_group_builtin(
+                        Some(runtime.clone()),
+                        args(
+                            &runtime,
+                            &[
+                                root.value().clone(),
+                                Value::string("parent"),
+                                Value::string("ValidationFcn"),
+                                callback.clone(),
+                            ],
+                        ),
+                    )
+                    .await
+                    .unwrap(),
+                )
+            } else {
+                None
+            };
+            let mut inputs = vec![
+                group.as_ref().unwrap_or(&root).value().clone(),
+                Value::string("pending"),
+            ];
+            if !inherited {
+                inputs.extend([Value::string("ValidationFcn"), callback]);
+            }
+            let setting = add_setting_builtin(Some(runtime.clone()), args(&runtime, &inputs))
+                .await
+                .unwrap();
+            let receiver =
+                language::required(&runtime, setting.value(), SettingsReceiverKind::Setting)
+                    .unwrap();
+            let before = host.document_bytes().await.unwrap();
+            let mut pending = receiver.set_temporary(
                 &runtime,
-                &[
-                    root.value().clone(),
-                    Value::string("pending"),
-                    Value::string("ValidationFcn"),
-                    callback,
-                ],
-            ),
-        )
-        .await
-        .unwrap();
-        let receiver =
-            language::required(&runtime, setting.value(), SettingsReceiverKind::Setting).unwrap();
-        let before = host.document_bytes().await.unwrap();
-        let mut pending = receiver.set_temporary(
-            &runtime,
-            RootedValue::in_context(Value::Int(IntValue::U64(7)), &runtime).unwrap(),
-        );
-        let _shadow =
-            crate::user_functions::install_semantic_function_resolver(Some(Arc::new(|name| {
-                (name == "settingsValidatorFixture").then_some(812)
-            })))
-            .unwrap();
-        assert!(
-            owner.has_handles(),
-            "future and registry retain the actual selected definition"
-        );
-        assert!(futures::poll!(&mut pending).is_pending());
-        assert_eq!(calls.get(), 1);
-        let cleanup = std::mem::take(&mut *runtime.state().resource_cleanup.0.borrow_mut());
-        for release in cleanup {
-            release();
-        }
-        assert!(
-            owner.has_handles(),
-            "the pending callback still owns its definition after session-resource retirement"
-        );
-        drop(pending);
-        assert!(
-            !owner.has_handles(),
-            "dropping callback work releases its counted definition lease"
-        );
-        assert_eq!(host.document_bytes().await.unwrap(), before);
-    });
+                RootedValue::in_context(Value::Int(IntValue::U64(7)), &runtime).unwrap(),
+            );
+            let _shadow =
+                crate::user_functions::install_semantic_function_resolver(Some(Arc::new(|name| {
+                    (name == "settingsValidatorFixture").then_some(812)
+                })))
+                .unwrap();
+            assert!(
+                owner.has_handles(),
+                "future and registry retain the actual selected definition"
+            );
+            assert!(futures::poll!(&mut pending).is_pending());
+            assert_eq!(calls.get(), 1);
+            let cleanup = std::mem::take(&mut *runtime.state().resource_cleanup.0.borrow_mut());
+            for release in cleanup {
+                release();
+            }
+            assert!(
+                owner.has_handles(),
+                "the pending callback still owns its definition after session-resource retirement"
+            );
+            drop(pending);
+            assert!(
+                !owner.has_handles(),
+                "dropping callback work releases its counted definition lease"
+            );
+            assert_eq!(host.document_bytes().await.unwrap(), before);
+        });
+    }
 }
