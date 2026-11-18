@@ -6,7 +6,7 @@ use super::PreferenceServiceError;
 use crate::execution::RootedValueHandles;
 use runmat_value::Value;
 
-pub(super) struct PreferenceInputRoots {
+pub(in crate::context) struct PreferenceInputRoots {
     _roots: RootedValueHandles,
 }
 
