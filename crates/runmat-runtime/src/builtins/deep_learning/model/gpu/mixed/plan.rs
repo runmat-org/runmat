@@ -24,6 +24,7 @@ pub(super) enum RoutePurpose {
 
 pub(super) enum Stage {
     Materialize,
+    Dropout(super::dropout::DeviceMaskPlan),
     Transpose {
         output_axes: AxisPlan,
         output_layout: GpuTensorLayout,

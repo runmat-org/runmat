@@ -291,6 +291,129 @@ fn resident_sum_all_supplies_a_native_scalar_loss_for_standalone_softmax() {
 }
 
 #[test]
+fn resident_dropout_preloads_one_gpu_range_and_reuses_masks_in_reverse() {
+    use crate::builtins::common::{
+        random::gpu,
+        test_support::{builtin_arguments, gather, with_test_provider},
+    };
+    use crate::builtins::deep_learning::autodiff::array_methods::dlarray_sum_builtin;
+
+    with_test_provider(|provider| {
+        const COUNT: usize = 16;
+        let saved = gpu::snapshot().unwrap();
+        let start = gpu::GpuRandomSnapshot {
+            seed: 73,
+            position: 0,
+            ..saved
+        };
+        gpu::replace(start).unwrap();
+        let layout = block_on(input_layer_builtin(
+            Value::Tensor(Tensor::new(vec![2.0, f64::NAN], vec![1, 2]).unwrap()),
+            builtin_arguments(vec![Value::string("CB")]),
+        ))
+        .unwrap();
+        let first = block_on(dropout_layer_builtin(builtin_arguments(vec![Value::Num(
+            0.25,
+        )])))
+        .unwrap();
+        let second = block_on(dropout_layer_builtin(builtin_arguments(vec![Value::Num(
+            0.5,
+        )])))
+        .unwrap();
+        let unsupported = block_on(relu_layer_builtin(builtin_arguments(vec![]))).unwrap();
+        let network = |layers: Vec<Value>| {
+            let len = layers.len();
+            block_on(model::dlnetwork_builtin(vec![Value::Cell(
+                CellArray::new(layers, len, 1).unwrap(),
+            )]))
+            .unwrap()
+        };
+        let mixed = network(vec![layout.clone(), first.clone(), unsupported]);
+        let dropouts = network(vec![layout, first, second]);
+        let resident = provider
+            .upload_numeric(&HostNumericTensorView {
+                data: HostNumericDataView::F32(&[1.0; COUNT]),
+                shape: &[2, 8],
+                storage: runmat_accelerate_api::GpuTensorStorage::Real,
+            })
+            .unwrap()
+            .with_provenance(GpuHandleProvenance::Explicit)
+            .unwrap();
+        let input = object(
+            "dlarray",
+            [
+                ("Data", Value::GpuTensor(resident)),
+                ("Format", Value::string("CB")),
+                ("Labels", Value::string("CB")),
+            ],
+        )
+        .unwrap();
+        provider.reset_telemetry();
+        assert!(block_on(model::forward_builtin(
+            mixed.value().clone(),
+            input.clone(),
+            builtin_arguments(vec![])
+        ))
+        .is_err());
+        assert_eq!(gpu::snapshot().unwrap(), start);
+        assert_eq!(provider.telemetry_snapshot().upload_bytes, 0);
+        let tape = Rc::new(RefCell::new(super::super::super::tape::Tape::new()));
+        let _activation = super::super::super::tape::TapeActivation::enter(tape);
+        let input = super::super::super::tape::annotate_tree(input).unwrap();
+        let output = block_on(model::forward_builtin(
+            dropouts.value().clone(),
+            input.clone(),
+            builtin_arguments(vec![]),
+        ))
+        .unwrap();
+        assert_eq!(gpu::snapshot().unwrap().position, (2 * COUNT) as u128);
+        let loss = block_on(dlarray_sum_builtin(
+            None,
+            output.clone(),
+            builtin_arguments(vec![Value::string("all")]),
+        ))
+        .unwrap();
+        let gradient = block_on(super::super::dlgradient_direct(
+            loss,
+            builtin_arguments(vec![input]),
+        ))
+        .unwrap();
+        assert_eq!(gpu::snapshot().unwrap().position, (2 * COUNT) as u128);
+        assert_eq!(provider.telemetry_snapshot().download_bytes, 0);
+        assert_eq!(provider.telemetry_snapshot().upload_bytes, 0);
+        let first = start.proposed_subrange(0, COUNT).unwrap();
+        let second = start.proposed_subrange(COUNT, COUNT).unwrap();
+        let expected = (0..COUNT as u64)
+            .map(|i| {
+                if first.uniform_f32(i).unwrap() >= 0.25 && second.uniform_f32(i).unwrap() >= 0.5 {
+                    (4.0_f32 / 3.0) * 2.0
+                } else {
+                    0.0
+                }
+            })
+            .collect::<Vec<_>>();
+        assert!(expected.contains(&0.0) && expected.iter().any(|&value| value > 0.0));
+        for result in [output, gradient] {
+            let Value::Object(result) = result else {
+                panic!("dlarray output");
+            };
+            let Some(Value::GpuTensor(handle)) = result.property("Data") else {
+                panic!("resident payload");
+            };
+            assert_eq!(handle.shape(), &[2, 8]);
+            assert_eq!(handle_precision(handle), Some(ProviderPrecision::F32));
+            assert_eq!(
+                handle_provenance(handle),
+                Some(GpuHandleProvenance::Explicit)
+            );
+            let tensor = gather(Value::GpuTensor(handle.clone())).unwrap();
+            assert_eq!(tensor.as_f32_slice().unwrap(), expected);
+        }
+        gpu::replace(saved).unwrap();
+    });
+}
+
+#[test]
 fn resident_reverse_traverses_two_networks_and_accumulates_reused_parameters() {
     crate::builtins::common::test_support::with_test_provider(|provider| {
         let raw = provider

@@ -1,6 +1,7 @@
 //! Typed whole-route plan for composed resident forward stages.
 
 mod backward;
+mod dropout;
 mod execution;
 mod host_origin;
 mod parameters;
@@ -62,9 +63,11 @@ pub(in crate::builtins::deep_learning::model) async fn forward_with_trace(
                         )
                     })?;
                 let mut reverse_stages = Vec::new();
+                let mut has_dropout = false;
                 for stage in &plan.stages {
                     match stage {
                         plan::Stage::Materialize | plan::Stage::Transpose { .. } => {}
+                        plan::Stage::Dropout(_) => has_dropout = true,
                         plan::Stage::Dense { .. } => {
                             reverse_stages.push(ProviderResidentAdjointStage::Dense)
                         }
@@ -99,7 +102,8 @@ pub(in crate::builtins::deep_learning::model) async fn forward_with_trace(
                             | ProviderResidentAdjointStage::SoftmaxRows
                     )
                 }) && !provider.real_sum_native_dim_supported(precision))
-                    || !provider.resident_network_adjoint_supported(&reverse_stages, precision)
+                    || ((!has_dropout || !reverse_stages.is_empty())
+                        && !provider.resident_network_adjoint_supported(&reverse_stages, precision))
                 {
                     return Ok(Some(Err(GpuCapabilityReason::ProviderOperation)));
                 }

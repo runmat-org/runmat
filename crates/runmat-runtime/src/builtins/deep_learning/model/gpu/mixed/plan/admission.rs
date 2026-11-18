@@ -60,6 +60,11 @@ fn admit_stages(
     let mut view = input.view().clone();
     for stage in &plan.stages {
         match stage {
+            Stage::Dropout(plan) => {
+                if let Err(reason) = plan.resources(provider) {
+                    return Ok(Err(reason));
+                }
+            }
             Stage::Materialize => {
                 view = match admit_view(
                     provider,
@@ -444,6 +449,31 @@ fn admit_for_purpose(
         Ok(plan) => plan,
         Err(reason) => return Ok(Some(Err(reason))),
     };
+    if plan
+        .stages
+        .iter()
+        .any(|stage| matches!(stage, Stage::Dropout(_)))
+    {
+        // Until the complete physical route admits a stochastic stage
+        // alongside deterministic kernels, admit only unchanged geometry
+        // and compose the quoted mask stages in the canonical executor.
+        if !runmat_accelerate_api::handle_is_explicit(input)
+            || !plan
+                .stages
+                .iter()
+                .all(|stage| matches!(stage, Stage::Dropout(_)))
+        {
+            return Ok(Some(Err(GpuCapabilityReason::ProviderOperation)));
+        }
+        if purpose == RoutePurpose::ResidentTape
+            && runmat_accelerate_api::handle_storage(input) != GpuTensorStorage::Real
+        {
+            return Ok(Some(Err(GpuCapabilityReason::InputStorage)));
+        }
+        return Ok(Some(
+            admit_stages(network, host, input, &plan, provider, purpose, function)?.map(|()| plan),
+        ));
+    }
     if runmat_accelerate_api::handle_storage(input) == GpuTensorStorage::ComplexInterleaved {
         // A dropout prediction with unchanged presentation is an exact
         // passthrough of the original allocation. No real-only compute or

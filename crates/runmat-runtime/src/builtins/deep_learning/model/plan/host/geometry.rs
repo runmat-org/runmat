@@ -383,10 +383,7 @@ fn admit_layers(
                 Controls::Input { .. }
                     | Controls::ConfiguredInput
                     | Controls::Output
-                    | Controls::Dropout {
-                        training: false,
-                        ..
-                    }
+                    | Controls::Dropout { .. }
             )
         {
             return Err(fail(

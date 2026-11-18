@@ -15,7 +15,8 @@ use crate::context::provider_operation::{
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use runmat_accelerate_api::observation::ProviderObservationFailure;
 use runmat_accelerate_api::random::{
-    GpuRandomDistribution, GpuRandomRequest, GpuRandomWorkload, PROVIDER_GPU_RANDOM_OPERATION,
+    GpuRandomDistribution, GpuRandomPhysicalProposal, GpuRandomRequest, GpuRandomWorkload,
+    PROVIDER_GPU_RANDOM_OPERATION,
 };
 use runmat_accelerate_api::{
     AccelProvider, GpuTensorHandle, GpuTensorStorage, ProviderElementType,
@@ -180,7 +181,7 @@ pub(crate) struct PreparedExplicitRandom<'a> {
     request: GpuRandomRequest<'a>,
     prototype: Option<&'a GpuTensorHandle>,
     runtime: Option<&'a crate::context::RuntimeContext>,
-    output_bytes: u64,
+    physical: GpuRandomPhysicalProposal,
     selected: Option<SelectedProviderOperation>,
     permit: Option<Box<dyn runmat_execution::resource::ProviderHostMetadataAdmission>>,
     _registration: Option<HostAllocationReceipt>,
@@ -316,7 +317,7 @@ pub(crate) fn prepare_explicit_random<'a>(
             request,
             prototype,
             runtime,
-            output_bytes: physical.output_buffer_bytes,
+            physical,
             selected: None,
             permit: None,
             _registration: None,
@@ -390,7 +391,7 @@ pub(crate) fn prepare_explicit_random<'a>(
         request,
         prototype,
         runtime,
-        output_bytes: physical.output_buffer_bytes,
+        physical,
         selected: Some(selected),
         permit,
         _registration: receipt,
@@ -398,6 +399,9 @@ pub(crate) fn prepare_explicit_random<'a>(
 }
 
 impl PreparedExplicitRandom<'_> {
+    pub(crate) fn physical(&self) -> GpuRandomPhysicalProposal {
+        self.physical
+    }
     /// Returns whether the exact range must be consumed by a synchronous
     /// issuer. An async issuer which already committed a whole-operation
     /// range must treat any later error as terminal, regardless of this flag.
@@ -440,7 +444,7 @@ impl PreparedExplicitRandom<'_> {
             self.request.storage,
             self.request.precision,
             self.prototype,
-            self.output_bytes,
+            self.physical.output_buffer_bytes,
         ) {
             Ok(output) => output,
             Err(error) => {

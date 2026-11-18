@@ -111,6 +111,7 @@ pub(super) fn from_plan<'a, 'h: 'a>(
     let mut steps = Vec::with_capacity(plan.stages.len());
     for selected in &plan.stages {
         match selected {
+            Stage::Dropout(_) => return Ok(None),
             Stage::Materialize => {
                 steps.push(step(
                     Operation::View(ProviderViewStep::Reshape(view.shape().to_vec())),
