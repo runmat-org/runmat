@@ -1345,6 +1345,46 @@ impl RunMatWasm {
         Ok(())
     }
 
+    /// Explicit same-worker opt-in after the host has bound a real surface to
+    /// an existing typed Figure. No numeric binding or default presenter is made.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = attachGraphicsSurface)]
+    pub fn attach_graphics_surface(&self, surface: u32) -> Result<(), JsValue> {
+        self.ensure_not_disposed()?;
+        if self.in_flight_session.get() {
+            return Err(js_error(
+                "Cannot replace a graphics attachment during execution",
+            ));
+        }
+        let gui = self
+            .config
+            .borrow()
+            .runtime
+            .plotting
+            .gui
+            .clone()
+            .unwrap_or_default();
+        self.session
+            .borrow_mut()
+            .attach_web_graphics_surface(surface, &gui)
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = detachGraphicsSurface)]
+    pub fn detach_graphics_surface(&self) -> Result<(), JsValue> {
+        self.ensure_not_disposed()?;
+        if self.in_flight_session.get() {
+            return Err(js_error(
+                "Cannot replace a graphics attachment during execution",
+            ));
+        }
+        self.session
+            .borrow_mut()
+            .detach_web_graphics_surface()
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
+    }
+
     #[wasm_bindgen(js_name = installProjectHandoff)]
     pub fn install_project_handoff_js(&self, value: JsValue) -> Result<JsValue, JsValue> {
         self.ensure_not_disposed()?;

@@ -15,6 +15,10 @@ mod cleanup_lifecycle;
 pub use cleanup_completion::RuntimeFunctionCleanup;
 mod current_class_product;
 mod graphics_presentation;
+#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+mod web_graphics;
+#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+pub use web_graphics::WebGraphicsAttachment;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 mod native_graphics;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]

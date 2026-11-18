@@ -2,9 +2,9 @@
 
 An explicitly selected same-worker host can capture a
 `WebSurfacePresentationPort` for an already installed WebRenderer surface and
-its original Runtime. This Rust-only port is a prerequisite for a browser
-Runtime graphics service; it does not install that service or enable Figure
-property mutation in ordinary Wasm sessions.
+its original Runtime. Core can install the same-worker WebGraphicsAttachment
+only through explicit host selection. Ordinary Wasm sessions still have no
+default presentation service.
 
 The surface map owns lifetime and binding-issuance tokens. The port keeps weak
 tokens, the exact Figure receiver and immutable Runtime identity. Capture requires
@@ -39,24 +39,59 @@ render followed by cancellation or scene retirement carries Published on its
 error. The numeric cache is invalidated on renderer entry so a later legacy
 draw cannot trust a previous cached revision after selected preparation.
 
-## Remaining session and application integration
+## Explicit same-worker installation
 
-A real browser RuntimeGraphicsPresentationService must retain these ports in
-the selected session host, preflight property proposals and invoke presentation
-only from a lazy flush operation's first poll. Its operation must use the
-existing atomic abandon/disposition and cancellation completion contract. Host
-replacement, session close, surface destruction and pending acknowledgement
-loss must retire the exact outstanding work. Drawnow rate/busy behavior and the
-actual callback queue still need their existing owner; this prerequisite
-certifies neither. No service is silently attached to a Wasm session.
+The Wasm session's idle-only `attachGraphicsSurface(surfaceId)` calls Core's
+staged attachment owner. A real surface must already be bound to an existing
+typed Figure in the same worker. The supplied number chooses that installed
+host surface; it does not bind a Figure or issue a receiver. Core captures the
+exact port, creates its ordinary selected callback queue, stages retained
+properties and publishes both ports together. Failure closes only the fresh
+queue/attachment. Successful replacement retires the previous service and queue.
+The configured scene-retention and callback capacities keep their existing owners.
+
+`WebGraphicsAttachment` stores the exact port and weak callback queue, without a
+long-lived Runtime/session reference. Context-aware flush preparation validates
+the actual invocation before allocating a box or snapshot. Existing providers
+default to their original flush behavior through this additive method. Bare
+legacy Web flush returns a zero-sized refusal operation; it cannot silently
+allocate an unadmitted real operation. Core's host flush uses its canonical
+prepared poll/drop scope around the provider's existing box, without a second
+box allocation. Property presentation uses the active selected invocation,
+fenced by its original Runtime identity and actual surface/binding issuance.
+
+Immediate flush captures only the selected Figure's actual bounded scene.
+Frame disposition comes from its owning operation, including Published for a
+real hidden clear. Process requests invoke the existing callback queue and
+report Processed only after its drain completes; Defer requests leave it alone.
+Busy Immediate flush and unsupported rate modes refuse. Limit-rate/update timing
+and multi-surface selection are not implemented by this service. No canvas
+receipt establishes title/layout, browser compositor or callback completion.
+
+`detachGraphicsSurface()` retires the exact service/queue. Publishing the detached
+service snapshot requires the unbounded host policy; retirement still happens
+if that later replacement is refused. Normal Core shutdown/drop, Wasm disposal
+and reset retire the attachment through existing hooks. Reset creates a new
+Runtime and clears Figure state; it deliberately requires a fresh explicit
+selection instead of rebinding an old numeric surface. The application retains
+its own canvas lifetime. Attachment retirement does not claim to destroy it.
+
+## Remaining application integration
+
+These explicit exports are not wired into the normal SDK/Desktop presenter.
+Figure property operations can use the selected same-worker service, and an
+explicit Immediate drawnow can flush staged plots/callbacks. Wasm execute does
+not yet call Core's host flush automatically at completion; its cancellation
+and prefix-publication semantics need review before adding that hook. A normal
+browser replay with no selected surface still reports the missing service.
 
 Desktop's browser client currently sends numeric canvas operations through
 `enqueuePlotCommand`; its canvas adapter calls `presentFigureOnSurface`.
 Figure events, touched handles, exported scenes and ordinary worker RPC success
 do not establish an exact frame receipt. A callback from suspended execution
 cannot wait on an execution queue that the same execution holds. Desktop and
-Website must coordinate the selected out-of-queue request/ack path before
-installing the service.
+Website must coordinate their selected out-of-queue request/ack and surface
+selection path before enabling it in the application.
 
 For a same-worker renderer, dispatch can use the retained port and actual
 WebRenderReceipt. For a separate view worker, an immutable scene transfer needs
@@ -75,7 +110,8 @@ It creates no GPU renderer and is not a browser presentation proof.
 Run the normal Runtime/Plot/Wasm compile gates, then an actual browser renderer
 fixture covering selected preflight, exact scene mutation, target rebinding,
 surface destruction/replacement, acquisition timeout, real present and hidden
-clear. Verify the ordinary unit-returning APIs keep their behavior. After a
-selected host service and out-of-queue path exist, replay Figure Name mutation
-and drawnow through that actual session. Until then the Runtime host gate
-continues to refuse the missing service.
+clear. Verify the ordinary unit-returning APIs keep their behavior. Replay the
+explicit same-worker setup, Figure Name mutation and Immediate drawnow through
+that actual session. Separately qualify the application's future out-of-queue
+path. Without explicit selection the Runtime host gate still refuses the
+missing service.
