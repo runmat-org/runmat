@@ -7,8 +7,6 @@ mod tests;
 
 use std::{collections::BTreeMap, path::Path};
 
-use runmat_value::Value;
-
 use crate::builtins::deep_learning::{
     deep_learning_error, logical_scalar, scalar_text, unsupported_error,
 };
