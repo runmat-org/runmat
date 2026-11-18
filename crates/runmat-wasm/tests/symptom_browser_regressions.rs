@@ -96,6 +96,70 @@ assert(strcmp(theme(second).BaseColorStyle, 'dark'));
     runtime.dispose();
 }
 
+#[wasm_bindgen_test(async)]
+async fn app_axes_keep_their_class_parent_and_plot_policy_in_a_browser_session() {
+    use runmat_plot::plots::figure::{AxesNextPlot, AxesPresentation, FigureKind};
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let created = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+fig = uifigure('Name', 'Browser app', 'Visible', 'off');
+assert(isempty(get(fig, 'CurrentAxes')), 'App figure starts without axes');
+ax = uiaxes(fig, 'YLim', [-2 6], 'OuterPosition', [20 25 240 180]);
+assert(isvalid(ax), 'New UIAxes handle is live');
+assert(strcmp(class(ax), 'matlab.ui.control.UIAxes'), 'Exact UIAxes class');
+parent = get(ax, 'Parent');
+set(parent, 'Name', 'Selected browser app');
+assert(strcmp(get(fig, 'Name'), 'Selected browser app'), 'Parent selects the originating figure');
+assert(strcmp(get(ax, 'NextPlot'), 'replacechildren'), 'App axes replacement default');
+set(ax, 'Units', 'inches');
+assert(all(abs(get(ax, 'Position') * 96 - [20 25 240 180]) < 1e-10), 'Unit conversion preserves geometry');
+set(ax, 'Units', 'pixels');
+plot(ax, [1 2 3], [1 2 3], 'HandleVisibility', 'off');
+plot(ax, [1 2 3], [2 4 2]);
+plot(ax, [1 2 3], [3 2 3]);
+assert(isequal(get(ax, 'YLim'), [-2 6]), 'Replacement keeps the configured limits');
+"#,
+    )
+    .await;
+    assert!(created.error.is_none(), "{:?}", created.error);
+    let [handle] = created.figures_touched.as_slice() else {
+        panic!("expected one app figure, got {:?}", created.figures_touched);
+    };
+    let exported = runtime
+        .export_figure_scene(*handle, None)
+        .await
+        .expect("export app figure scene")
+        .expect("app figure scene");
+    let replayed = runmat_runtime::replay::import_figure_scene_payload_async(&exported)
+        .await
+        .expect("decode app figure scene")
+        .into_figure()
+        .expect("rebuild app figure");
+    assert_eq!(replayed.kind(), FigureKind::Ui);
+    assert_eq!(replayed.len(), 2, "hidden line and last visible line");
+    assert_eq!(replayed.plot_axes_indices(), &[0, 0]);
+    let axes = replayed.axes_metadata(0).expect("replayed axes");
+    assert_eq!(axes.presentation, AxesPresentation::Ui);
+    assert_eq!(axes.next_plot, Some(AxesNextPlot::ReplaceChildren));
+    assert_eq!(axes.y_limits, Some((-2.0, 6.0)));
+
+    let closed = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+cla(ax, 'reset');
+assert(isvalid(ax), 'Reset preserves the axes handle');
+assert(strcmp(get(ax, 'NextPlot'), 'replace'), 'Reset selects replacement');
+assert(all(abs(get(ax, 'Position') - [20 25 240 180]) < 1e-10), 'Reset keeps the axes rectangle');
+close(fig);
+assert(~isvalid(ax), 'Closing the exact parent retires the axes');
+"#,
+    )
+    .await;
+    assert!(closed.error.is_none(), "{:?}", closed.error);
+    runtime.dispose();
+}
+
 fn create_canvas(width: u32, height: u32) -> HtmlCanvasElement {
     let document = web_sys::window()
         .expect("browser window")

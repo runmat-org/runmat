@@ -9,6 +9,7 @@ use wasm_bindgen::JsValue;
 pub(crate) struct ExecPayload {
     pub(crate) error: Option<ExecError>,
     pub(crate) stdout: Vec<ExecStream>,
+    pub(crate) figures_touched: Vec<u32>,
 }
 
 #[derive(Debug, Deserialize)]
