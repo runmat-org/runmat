@@ -2,12 +2,10 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::{self, Read},
     path::Path,
 };
 
 use runmat_builtins::{DeepLearningLayerKind as K, DeepLearningLayerOption as O};
-use runmat_filesystem as fs;
 use runmat_value::{NumericStorage, Tensor, Value};
 
 use super::{read, scalar_text, BuiltinResult, ONNX_DOUBLE, ONNX_FLOAT};
@@ -173,15 +171,17 @@ pub(super) async fn from_file(
         ));
     }
     cancellation(runtime, function)?;
-    let bytes = read_file(Path::new(&file)).await.map_err(|error| {
-        crate::build_runtime_error(format!(
-            "{function}: failed to read model '{file}': {error}"
-        ))
-        .with_builtin(function)
-        .with_identifier("RunMat:deepLearning:InvalidInput")
-        .with_source(error)
-        .build()
-    })?;
+    let bytes = model::file_input::read_model_file(Path::new(&file), read::MODEL_BYTES, "ONNX")
+        .await
+        .map_err(|error| {
+            crate::build_runtime_error(format!(
+                "{function}: failed to read model '{file}': {error}"
+            ))
+            .with_builtin(function)
+            .with_identifier("RunMat:deepLearning:InvalidInput")
+            .with_source(error)
+            .build()
+        })?;
     cancellation(runtime, function)?;
     let graph = read::model(&bytes).map_err(|error| decode_error(function, error))?;
     let plan = admit_graph(&graph, &options, function)?;
@@ -201,71 +201,6 @@ fn cancellation(runtime: Option<&RuntimeContext>, function: &'static str) -> Bui
         );
     }
     Ok(())
-}
-
-async fn read_file(path: &Path) -> io::Result<Vec<u8>> {
-    let (provider, path) = fs::capture_provider_path(path)?;
-    let lease = fs::capture_resource_lease(provider.clone());
-    let check = || {
-        if lease.as_ref().is_some_and(|lease| !lease.is_valid()) {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "ONNX filesystem authority was revoked",
-            ));
-        }
-        Ok(())
-    };
-    let validate = |meta: fs::FsMetadata| {
-        if !meta.is_file() || meta.is_empty() || meta.len() > read::MODEL_BYTES as u64 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "ONNX input must be a nonempty ordinary file of at most 64 MiB",
-            ));
-        }
-        Ok(meta.len())
-    };
-    check()?;
-    let size = validate(provider.metadata(&path).await?)?;
-    check()?;
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(size as usize)
-        .map_err(io::Error::other)?;
-    if let Some(source) = provider.open_bounded_input(&path).await? {
-        check()?;
-        let lease = lease.as_ref().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "bounded ONNX input has no captured filesystem authority",
-            )
-        })?;
-        if source.resource_revision() != lease.contract().revision || source.opened_extent() != size
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "ONNX input changed before opening",
-            ));
-        }
-        source.take(size + 1).read_to_end(&mut bytes)?;
-    } else {
-        let file = fs::File::open_async_on(provider.as_ref(), &path).await?;
-        check()?;
-        if validate(file.metadata_async().await?)? != size {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "ONNX input changed before opening",
-            ));
-        }
-        file.take(size + 1).read_to_end(&mut bytes)?;
-    }
-    check()?;
-    if bytes.len() as u64 != size {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "ONNX input changed during read",
-        ));
-    }
-    Ok(bytes)
 }
 
 enum Layer {

@@ -16,8 +16,13 @@ use runmat_macros::runtime_builtin;
 use runmat_value::{CellArray, NumericDType, ObjectInstance, StructValue, Tensor, Value};
 
 pub(in crate::builtins::deep_learning) mod admission;
+// The private Caffe wire prerequisite is qualified without publishing an
+// importer until the canonical image and graph consumers are available.
+#[cfg(test)]
+mod caffe;
 mod construction;
 pub(in crate::builtins::deep_learning) mod execution;
+pub(in crate::builtins::deep_learning) mod file_input;
 pub(in crate::builtins::deep_learning) mod gpu;
 mod host;
 mod initialization;
@@ -30,6 +35,7 @@ pub(in crate::builtins::deep_learning) mod plan;
 pub(in crate::builtins::deep_learning) mod precision;
 pub(in crate::builtins::deep_learning) mod ports;
 mod predict;
+pub(in crate::builtins::deep_learning) mod protobuf;
 mod properties;
 pub(in crate::builtins::deep_learning) mod state;
 mod table_rows;

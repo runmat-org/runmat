@@ -12,12 +12,8 @@ const MAX_IO: usize = 64;
 const MAX_RANK: usize = 8;
 const MAX_NAME: usize = 1_024;
 
-#[derive(Debug)]
-pub(super) enum ReadError {
-    Invalid(&'static str),
-    Unsupported(&'static str),
-}
-
+pub(super) use crate::builtins::deep_learning::model::protobuf::ReadError;
+use crate::builtins::deep_learning::model::protobuf::{Wire, WireValue};
 use ReadError::{Invalid, Unsupported};
 type Result<T> = std::result::Result<T, ReadError>;
 
@@ -59,87 +55,12 @@ pub(super) struct ValueInfo<'a> {
     pub dims: Vec<Option<usize>>,
 }
 
-#[derive(Clone, Copy)]
-enum WireValue<'a> {
-    Varint(u64),
-    Bytes(&'a [u8]),
-    Fixed32([u8; 4]),
-    Fixed64([u8; 8]),
-}
-
-impl<'a> WireValue<'a> {
-    fn varint(self) -> Result<u64> {
-        match self {
-            Self::Varint(n) => Ok(n),
-            _ => Err(Invalid("expected a protobuf integer")),
-        }
+fn text(value: WireValue<'_>) -> Result<&str> {
+    let bytes = value.bytes()?;
+    if bytes.len() > MAX_NAME || bytes.contains(&0) {
+        return Err(Invalid("ONNX name is too long or contains NUL"));
     }
-
-    fn bytes(self) -> Result<&'a [u8]> {
-        match self {
-            Self::Bytes(bytes) => Ok(bytes),
-            _ => Err(Invalid("expected a protobuf byte field")),
-        }
-    }
-
-    fn text(self) -> Result<&'a str> {
-        let bytes = self.bytes()?;
-        if bytes.len() > MAX_NAME || bytes.contains(&0) {
-            return Err(Invalid("ONNX name is too long or contains NUL"));
-        }
-        std::str::from_utf8(bytes).map_err(|_| Invalid("ONNX name is not UTF-8"))
-    }
-}
-
-struct Wire<'a>(&'a [u8]);
-
-impl<'a> Wire<'a> {
-    fn take(&mut self, count: usize) -> Result<&'a [u8]> {
-        let (head, tail) = self
-            .0
-            .split_at_checked(count)
-            .ok_or(Invalid("truncated protobuf field"))?;
-        self.0 = tail;
-        Ok(head)
-    }
-
-    fn varint(&mut self) -> Result<u64> {
-        let mut value = 0u64;
-        for shift in (0..=63).step_by(7) {
-            let byte = self.take(1)?[0];
-            if shift == 63 && byte > 1 {
-                return Err(Invalid("protobuf integer overflow"));
-            }
-            value |= u64::from(byte & 0x7f) << shift;
-            if byte < 0x80 {
-                return Ok(value);
-            }
-        }
-        Err(Invalid("unterminated protobuf integer"))
-    }
-
-    fn next(&mut self) -> Result<Option<(u64, WireValue<'a>)>> {
-        if self.0.is_empty() {
-            return Ok(None);
-        }
-        let key = self.varint()?;
-        let tag = key >> 3;
-        if tag == 0 || tag >= 1 << 29 {
-            return Err(Invalid("invalid protobuf field number"));
-        }
-        let value = match key & 7 {
-            0 => WireValue::Varint(self.varint()?),
-            1 => WireValue::Fixed64(self.take(8)?.try_into().expect("fixed width")),
-            2 => {
-                let length = usize::try_from(self.varint()?)
-                    .map_err(|_| Invalid("protobuf size overflow"))?;
-                WireValue::Bytes(self.take(length)?)
-            }
-            5 => WireValue::Fixed32(self.take(4)?.try_into().expect("fixed width")),
-            _ => return Err(Invalid("unsupported protobuf wire type")),
-        };
-        Ok(Some((tag, value)))
-    }
+    std::str::from_utf8(bytes).map_err(|_| Invalid("ONNX name is not UTF-8"))
 }
 
 fn unique<T>(field: &mut Option<T>, value: T) -> Result<()> {
@@ -167,7 +88,7 @@ pub(super) fn model(bytes: &[u8]) -> Result<Graph<'_>> {
     if bytes.is_empty() || bytes.len() > MODEL_BYTES {
         return Err(Invalid("ONNX file is empty or exceeds the reader limit"));
     }
-    let mut wire = Wire(bytes);
+    let mut wire = Wire::new(bytes);
     let (mut ir, mut graph, mut opset) = (None, None, None);
     while let Some((tag, value)) = wire.next()? {
         match tag {
@@ -195,11 +116,11 @@ pub(super) fn model(bytes: &[u8]) -> Result<Graph<'_>> {
 }
 
 fn standard_opset(bytes: &[u8]) -> Result<i64> {
-    let mut wire = Wire(bytes);
+    let mut wire = Wire::new(bytes);
     let (mut domain, mut version) = (None, None);
     while let Some((tag, value)) = wire.next()? {
         match tag {
-            1 => unique(&mut domain, value.text()?)?,
+            1 => unique(&mut domain, text(value)?)?,
             2 => unique(&mut version, value.varint()? as i64)?,
             _ => return Err(Unsupported("unknown ONNX opset field")),
         }
@@ -218,7 +139,7 @@ fn graph_proto(bytes: &[u8], opset: i64) -> Result<Graph<'_>> {
         inputs: Vec::new(),
         outputs: Vec::new(),
     };
-    let mut wire = Wire(bytes);
+    let mut wire = Wire::new(bytes);
     while let Some((tag, value)) = wire.next()? {
         match tag {
             1 => push(&mut graph.nodes, node_proto(value.bytes()?)?, MAX_NODES)?,
@@ -245,15 +166,15 @@ fn graph_proto(bytes: &[u8], opset: i64) -> Result<Graph<'_>> {
 }
 
 fn node_proto(bytes: &[u8]) -> Result<Node<'_>> {
-    let mut wire = Wire(bytes);
+    let mut wire = Wire::new(bytes);
     let (mut name_field, mut op, mut domain) = (None, None, None);
     let (mut inputs, mut outputs, mut attributes) = (Vec::new(), Vec::new(), BTreeMap::new());
     while let Some((tag, value)) = wire.next()? {
         match tag {
-            1 => push(&mut inputs, value.text()?, MAX_IO)?,
-            2 => push(&mut outputs, value.text()?, MAX_IO)?,
-            3 => unique(&mut name_field, value.text()?)?,
-            4 => unique(&mut op, value.text()?)?,
+            1 => push(&mut inputs, text(value)?, MAX_IO)?,
+            2 => push(&mut outputs, text(value)?, MAX_IO)?,
+            3 => unique(&mut name_field, text(value)?)?,
+            4 => unique(&mut op, text(value)?)?,
             5 => {
                 if attributes.len() >= 32 {
                     return Err(Invalid("ONNX node attribute count exceeds reader limit"));
@@ -263,7 +184,7 @@ fn node_proto(bytes: &[u8]) -> Result<Node<'_>> {
                     return Err(Invalid("duplicate ONNX node attribute"));
                 }
             }
-            7 => unique(&mut domain, value.text()?)?,
+            7 => unique(&mut domain, text(value)?)?,
             6 | 9 => {}
             _ => return Err(Unsupported("ONNX node uses unsupported fields")),
         }
@@ -281,11 +202,11 @@ fn node_proto(bytes: &[u8]) -> Result<Node<'_>> {
 }
 
 fn attribute(bytes: &[u8]) -> Result<(&str, Attribute<'_>)> {
-    let mut wire = Wire(bytes);
+    let mut wire = Wire::new(bytes);
     let (mut key, mut payload, mut kind) = (None, None, None);
     while let Some((tag, value)) = wire.next()? {
         match (tag, value) {
-            (1, value) => unique(&mut key, value.text()?)?,
+            (1, value) => unique(&mut key, text(value)?)?,
             (2, WireValue::Fixed32(bytes)) => {
                 unique(&mut payload, Attribute::Number(f32::from_le_bytes(bytes)))?
             }
@@ -319,17 +240,17 @@ fn dimension(value: u64) -> Result<usize> {
 }
 
 fn value_info(bytes: &[u8]) -> Result<ValueInfo<'_>> {
-    let mut wire = Wire(bytes);
+    let mut wire = Wire::new(bytes);
     let (mut key, mut ty) = (None, None);
     while let Some((tag, value)) = wire.next()? {
         match tag {
-            1 => unique(&mut key, value.text()?)?,
+            1 => unique(&mut key, text(value)?)?,
             2 => unique(&mut ty, value.bytes()?)?,
             3 | 4 => {}
             _ => return Err(Unsupported("unknown ONNX value metadata")),
         }
     }
-    let mut wire = Wire(ty.ok_or(Invalid("ONNX graph input or output has no type"))?);
+    let mut wire = Wire::new(ty.ok_or(Invalid("ONNX graph input or output has no type"))?);
     let mut tensor = None;
     while let Some((tag, value)) = wire.next()? {
         match tag {
@@ -342,7 +263,7 @@ fn value_info(bytes: &[u8]) -> Result<ValueInfo<'_>> {
             }
         }
     }
-    let mut wire = Wire(tensor.ok_or(Invalid("ONNX tensor type is missing"))?);
+    let mut wire = Wire::new(tensor.ok_or(Invalid("ONNX tensor type is missing"))?);
     let (mut dtype, mut shape) = (None, None);
     while let Some((tag, value)) = wire.next()? {
         match tag {
@@ -352,18 +273,18 @@ fn value_info(bytes: &[u8]) -> Result<ValueInfo<'_>> {
         }
     }
     let mut dims = Vec::new();
-    let mut wire = Wire(shape.ok_or(Unsupported("ONNX tensor rank must be known"))?);
+    let mut wire = Wire::new(shape.ok_or(Unsupported("ONNX tensor rank must be known"))?);
     while let Some((tag, value)) = wire.next()? {
         if tag != 1 {
             return Err(Unsupported("unknown ONNX shape fields"));
         }
-        let mut wire = Wire(value.bytes()?);
+        let mut wire = Wire::new(value.bytes()?);
         let mut extent = None;
         while let Some((tag, value)) = wire.next()? {
             match tag {
                 1 => unique(&mut extent, Some(dimension(value.varint()?)?))?,
                 2 => {
-                    value.text()?;
+                    text(value)?;
                     unique(&mut extent, None)?;
                 }
                 3 => {}
@@ -384,15 +305,15 @@ pub(super) fn constant_tensor(bytes: &[u8]) -> Result<Initializer> {
 }
 
 fn tensor_proto(bytes: &[u8]) -> Result<(Option<&str>, Initializer)> {
-    let mut wire = Wire(bytes);
+    let mut wire = Wire::new(bytes);
     let (mut key, mut dtype, mut raw, mut location) = (None, None, None, None);
     let (mut dims, mut singles, mut doubles): (Vec<usize>, Vec<u8>, Vec<u8>) = Default::default();
     while let Some((tag, value)) = wire.next()? {
         match (tag, value) {
             (1, WireValue::Varint(size)) => push(&mut dims, dimension(size)?, MAX_RANK)?,
             (1, WireValue::Bytes(packed)) => {
-                let mut packed = Wire(packed);
-                while !packed.0.is_empty() {
+                let mut packed = Wire::new(packed);
+                while !packed.is_empty() {
                     push(&mut dims, dimension(packed.varint()?)?, MAX_RANK)?;
                 }
             }
@@ -405,7 +326,7 @@ fn tensor_proto(bytes: &[u8]) -> Result<(Option<&str>, Initializer)> {
             (4, WireValue::Bytes(values)) if values.len().is_multiple_of(4) => {
                 singles.extend_from_slice(values)
             }
-            (8, value) => unique(&mut key, value.text()?)?,
+            (8, value) => unique(&mut key, text(value)?)?,
             (9, value) => unique(&mut raw, value.bytes()?)?,
             (10, WireValue::Fixed64(value)) => doubles.extend_from_slice(&value),
             (10, WireValue::Bytes(values)) if values.len().is_multiple_of(8) => {
