@@ -126,7 +126,10 @@ fn image_input_default_mean_is_initialized_without_mutating_the_layer() {
     let Value::Object(network) = network.value() else {
         panic!("image input network")
     };
-    assert_eq!(layers_of(network), Value::Num(0.0));
+    let Value::Tensor(initialized_mean) = layers_of(network) else {
+        panic!("initialized mean")
+    };
+    assert_eq!(initialized_mean.as_f32_slice(), Some([0.0].as_slice()));
     assert_eq!(object.property("Mean"), Some(&Value::Tensor(mean.clone())));
     let values = vec![-0.0, 2., 4., -5., 7., 3.];
     let output = block_on(predict_deep_learning_object(
@@ -184,7 +187,22 @@ fn image_input_uses_fixed_channel_and_full_image_means_per_batch() {
         else {
             panic!("single image input")
         };
-        assert_eq!(layer.property("Mean"), Some(&mean));
+        let Some(Value::Tensor(stored_mean)) = layer.property("Mean") else {
+            panic!("initialized mean")
+        };
+        let Value::Tensor(mean) = mean else {
+            panic!("supplied mean")
+        };
+        assert_eq!(stored_mean.shape(), mean.shape());
+        assert_eq!(
+            stored_mean
+                .as_f32_slice()
+                .unwrap()
+                .iter()
+                .map(|&v| f64::from(v))
+                .collect::<Vec<_>>(),
+            mean.materialize_f64()
+        );
         let shape = vec![2, 1, 2, 2];
         let input = Value::Tensor(
             Tensor::from_f32(vec![11., 12., 23., 24., 15., 16., 27., 28.], shape.clone()).unwrap(),
@@ -197,6 +215,51 @@ fn image_input_uses_fixed_channel_and_full_image_means_per_batch() {
         assert_eq!(output.shape(), shape.as_slice());
         assert_eq!(output.as_f32_slice(), Some(expected.as_slice()));
     }
+}
+
+#[test]
+fn image_input_rounds_statistics_once_at_network_initialization() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    let supplied = 1.0 + f64::from(f32::EPSILON) * 0.25;
+    let layer = block_on(image_input_layer_builtin(
+        Value::Tensor(Tensor::new(vec![1., 2.], vec![1, 2]).unwrap()),
+        builtin_arguments(vec![Value::string("Mean"), Value::Num(supplied)]),
+    ))
+    .unwrap();
+    let Value::Object(raw_layer) = &layer else {
+        panic!("uninitialized image layer")
+    };
+    assert_eq!(raw_layer.property("Mean"), Some(&Value::Num(supplied)));
+    let network = block_on(dlnetwork_builtin(vec![Value::Cell(
+        CellArray::new(vec![layer.clone()], 1, 1).unwrap(),
+    )]))
+    .unwrap();
+    let Value::Object(network) = network.value() else {
+        panic!("image network")
+    };
+    let [Value::Object(layer)] =
+        super::super::layer_collection::stored_layers(network, "test").unwrap()
+    else {
+        panic!("single image input")
+    };
+    let Some(Value::Tensor(mean)) = layer.property("Mean") else {
+        panic!("initialized image Mean")
+    };
+    assert_eq!(mean.as_f32_slice(), Some([1.0].as_slice()));
+    let output = block_on(predict_deep_learning_object(
+        network.clone(),
+        Value::Tensor(Tensor::new(vec![supplied, 2.0], vec![1, 2]).unwrap()),
+        vec![],
+    ))
+    .unwrap();
+    let [Value::Tensor(output)] = output.as_slice() else {
+        panic!("double prediction")
+    };
+    assert_eq!(
+        output.as_f64_slice(),
+        Some([supplied - 1.0, 1.0].as_slice())
+    );
+    assert_eq!(raw_layer.property("Mean"), Some(&Value::Num(supplied)));
 }
 
 #[test]
@@ -231,6 +294,11 @@ fn image_input_training_fits_on_all_observations_or_keeps_fixed_statistics() {
         };
         layer.property("Mean").cloned().unwrap()
     };
+    let initial_mean = mean_of(original_network);
+    let Value::Tensor(original_mean) = &initial_mean else {
+        panic!("initialized mean")
+    };
+    assert_eq!(original_mean.as_f32_slice(), Some([2.0].as_slice()));
     let train = |reset: Option<bool>, source| {
         let mut args = vec![
             Value::string("MaxEpochs"),
@@ -272,7 +340,7 @@ fn image_input_training_fits_on_all_observations_or_keeps_fixed_statistics() {
         };
         assert_eq!(loss.materialize_f64(), vec![expected_loss]);
         if reset == Some(false) {
-            assert_eq!(mean_of(trained), Value::Num(2.0));
+            assert_eq!(mean_of(trained), initial_mean);
         } else {
             let Value::Tensor(mean) = mean_of(trained) else {
                 panic!("fitted image Mean")
@@ -280,7 +348,7 @@ fn image_input_training_fits_on_all_observations_or_keeps_fixed_statistics() {
             assert_eq!(mean.shape(), &[1, 1, 1]);
             assert_eq!(mean.as_f32_slice(), Some([3.5].as_slice()));
         }
-        assert_eq!(mean_of(original_network), Value::Num(2.0));
+        assert_eq!(mean_of(original_network), initial_mean);
     }
 }
 

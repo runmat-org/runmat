@@ -8,6 +8,7 @@ use crate::builtins::deep_learning::arguments::DeepLearningObjectEdit as _;
 use crate::execution::{RootedValue, RootedValueLease};
 
 mod generate;
+mod image_statistics;
 mod plan;
 
 #[cfg(test)]
@@ -19,6 +20,12 @@ struct StagedParameter {
     value: RootedValue,
     generated: bool,
     existing_precision: Option<NumericDType>,
+}
+
+struct StagedImageStatistic {
+    layer_index: usize,
+    property: &'static str,
+    value: RootedValue,
 }
 
 #[cfg(test)]
@@ -47,14 +54,27 @@ pub(in crate::builtins::deep_learning) async fn initialise_layers_in_runtime<
         }
     };
     let tasks = plan::tasks(layers.layers(), function)?;
-    let mut default_image_means = Vec::new();
+    let mut statistics = Vec::new();
     for (index, value) in layers.layers().iter().enumerate() {
         if let Value::Object(layer) = value {
-            if image_zero_center_mean(layer, function)?.is_some_and(empty_image_statistic) {
-                default_image_means.try_reserve(1).map_err(|_| {
-                    deep_learning_error(function, "cannot reserve image normalization defaults")
-                })?;
-                default_image_means.push(index);
+            if let Some(mean) = image_zero_center_mean(layer, function)? {
+                let default = Value::Num(0.0);
+                let pending = empty_image_statistic(mean);
+                if pending || function == "dlnetwork" {
+                    let source = if pending { &default } else { mean };
+                    let value = image_statistics::single(source, runtime, function).await?;
+                    statistics.try_reserve(1).map_err(|_| {
+                        deep_learning_error(
+                            function,
+                            "cannot reserve image normalization initialization",
+                        )
+                    })?;
+                    statistics.push(StagedImageStatistic {
+                        layer_index: index,
+                        property: "Mean",
+                        value: RootedValue::in_optional_context(value, runtime)?,
+                    });
+                }
             }
         }
     }
@@ -193,21 +213,14 @@ pub(in crate::builtins::deep_learning) async fn initialise_layers_in_runtime<
             .map_err(|error| error.into_runtime_error())?;
         }
     }
-    let roots = publish_staged_parameters(runtime, layers, replacements)?;
-    for index in default_image_means {
-        layers.edit_layer(index, |layer| {
-            layer
-                .replace_dl_property("Mean", Value::Num(0.0))
-                .map(|_| ())
-        })?;
-    }
-    Ok(roots)
+    publish_staged_parameters(runtime, layers, replacements, statistics)
 }
 
 fn publish_staged_parameters<L: LayerSlots + ?Sized>(
     runtime: Option<&crate::context::RuntimeContext>,
     layers: &mut L,
     replacements: Vec<StagedParameter>,
+    statistics: Vec<StagedImageStatistic>,
 ) -> BuiltinResult<RootedValueLease> {
     // Register the complete old/new graph before the first mutation. This
     // registration cannot fail after a partial publication, and it survives
@@ -215,7 +228,8 @@ fn publish_staged_parameters<L: LayerSlots + ?Sized>(
     let inputs = layers
         .layers()
         .iter()
-        .chain(replacements.iter().map(|staged| staged.value.value()));
+        .chain(replacements.iter().map(|staged| staged.value.value()))
+        .chain(statistics.iter().map(|staged| staged.value.value()));
     let publication_roots = match runtime {
         Some(runtime) => RootedValueLease::for_values_iterator_in_context(inputs, runtime)?,
         None => {
@@ -227,6 +241,14 @@ fn publish_staged_parameters<L: LayerSlots + ?Sized>(
         layers.edit_layer(staged.layer_index, |layer| {
             staged.value.with_owned(|value| {
                 layer.replace_dl_property(staged.role.name(), value)?;
+                Ok(())
+            })
+        })?;
+    }
+    for staged in statistics {
+        layers.edit_layer(staged.layer_index, |layer| {
+            staged.value.with_owned(|value| {
+                layer.replace_dl_property(staged.property, value)?;
                 Ok(())
             })
         })?;

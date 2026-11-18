@@ -382,6 +382,7 @@ fn staged_dlarray_extra_handle_survives_collecting_publication_retirement() {
                 generated: false,
                 existing_precision: None,
             }],
+            vec![],
         )
         .expect("publish one initialized parameter");
         assert!(observed.load(Ordering::SeqCst));
