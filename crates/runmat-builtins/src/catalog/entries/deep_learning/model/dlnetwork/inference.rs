@@ -176,10 +176,25 @@ pub(in crate::catalog::entries::deep_learning::model) fn state_rows_table_fact(
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.is_empty() || request.arguments.len().is_multiple_of(2) {
+    let option_start = 1 + request
+        .arguments
+        .iter()
+        .skip(1)
+        .take_while(|value| {
+            matches!(&value.kind, ValueKindFact::Object(object)
+            if object.runtime_class.as_ref().is_some_and(|class| class.is(standard::DL_ARRAY)))
+        })
+        .count();
+    if request.arguments.is_empty()
+        || !request
+            .arguments
+            .len()
+            .saturating_sub(option_start)
+            .is_multiple_of(2)
+    {
         diagnostics.push(argument_error(
             "RM-DL-DLNETWORK-ARITY",
-            "dlnetwork requires a layer collection followed by complete name-value pairs",
+            "dlnetwork requires a layer collection, optional example dlarrays, and complete name-value pairs",
             request.arguments.len().saturating_sub(1),
         ));
     }
@@ -200,7 +215,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             0,
         ));
     }
-    for index in (1..request.arguments.len()).step_by(2) {
+    for index in (option_start..request.arguments.len()).step_by(2) {
         let name = &request.arguments[index];
         if !matches!(
             &name.kind,
@@ -302,15 +317,18 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             properties.insert(name.into(), text(ShapeFact::from(vec![Some(1), Some(1)])));
         }
     }
-    if (1..request.arguments.len()).step_by(2).any(|index| {
-        request
-            .literals
-            .literal_string_at(index)
-            .is_some_and(|name| {
-                DeepLearningNetworkOption::from_name(&name)
-                    == Some(DeepLearningNetworkOption::Initialize)
-            })
-    }) {
+    if (option_start..request.arguments.len())
+        .step_by(2)
+        .any(|index| {
+            request
+                .literals
+                .literal_string_at(index)
+                .is_some_and(|name| {
+                    DeepLearningNetworkOption::from_name(&name)
+                        == Some(DeepLearningNetworkOption::Initialize)
+                })
+        })
+    {
         properties.insert(
             "Initialize".into(),
             ValueFact::scalar(ValueKindFact::Logical),

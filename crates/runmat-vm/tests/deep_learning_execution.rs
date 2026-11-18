@@ -69,13 +69,13 @@ fn compiled_gru_binds_named_hidden_ports_and_differentiates_the_supplied_state()
             'InputWeights', single([0;0;1]), 'RecurrentWeights', single([0;0;0]), ...
             'Bias', single([0;0;0]), 'Name', 'memory', ...
             'HasStateInputs', true, 'HasStateOutputs', true);
-        net = dlnetwork({sequenceInputLayer(1, 'Name', 'sequence'); gru});
+        x = dlarray(single(reshape([1 1 2 2], 1, 2, 2)), 'CBT');
+        h0 = dlarray(single([0.5 1.5]), 'CB');
+        net = dlnetwork({sequenceInputLayer(1, 'Name', 'sequence'); gru}, x, h0);
         assert(strcmp(net.InputNames(1), 'sequence'));
         assert(strcmp(net.InputNames(2), 'memory/hidden'));
         assert(strcmp(net.OutputNames(1), 'memory/out'));
         assert(strcmp(net.OutputNames(2), 'memory/hidden'));
-        x = dlarray(single(reshape([1 1 2 2], 1, 2, 2)), 'CBT');
-        h0 = dlarray(single([0.5 1.5]), 'CB');
         [y, h, state] = forward(net, x, h0);
         assert(strcmp(y.Format, 'CBT') && strcmp(h.Format, 'CB'));
         assert(isequal(h.Data, single([1.375 1.625])));
@@ -84,7 +84,7 @@ fn compiled_gru_binds_named_hidden_ports_and_differentiates_the_supplied_state()
         [predHidden, predSequence, predState] = predict(net, x, h0, 'Outputs', ["memory/hidden", "memory/out"]);
         assert(isequal(h.Data, predHidden.Data) && isequal(y.Data, predSequence.Data));
         assert(isempty(predState.Value));
-        hiddenFirst = dlnetwork({sequenceInputLayer(1); gru}, 'OutputNames', "memory/hidden");
+        hiddenFirst = dlnetwork({sequenceInputLayer(1); gru}, x, h0, 'OutputNames', "memory/hidden");
         onlyHidden = forward(hiddenFirst, x, h0);
         assert(isequal(onlyHidden.Data, h.Data));
         [dx, dh0] = dlfeval(@hiddenGradient, net, x, h0);
