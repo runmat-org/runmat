@@ -1,4 +1,5 @@
 use super::*;
+use runmat_value::{format_number, get_display_presentation, DisplaySpacing};
 
 pub fn table_display_text(value: &Value) -> BuiltinResult<String> {
     let object = match value {
@@ -39,13 +40,28 @@ pub fn table_display_text(value: &Value) -> BuiltinResult<String> {
     if names.is_empty() {
         return Ok(lines.join("\n"));
     }
+    let presentation = get_display_presentation();
     let header = names
         .iter()
         .enumerate()
-        .map(|(idx, name)| format!("{name:<width$}", width = widths[idx]))
+        .map(|(idx, name)| {
+            let padded = format!("{name:<width$}", width = widths[idx]);
+            if presentation.markup {
+                let text = padded
+                    .replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;");
+                format!("<b>{text}</b>")
+            } else {
+                padded
+            }
+        })
         .collect::<Vec<_>>()
         .join("  ");
     lines.push(header);
+    if presentation.spacing == DisplaySpacing::Loose && preview != 0 {
+        lines.push(String::new());
+    }
     for row in 0..preview {
         lines.push(
             rendered_cols
@@ -83,8 +99,11 @@ pub fn table_summary_text(value: &Value) -> BuiltinResult<String> {
 pub(super) fn render_table_cell(value: &Value, row: usize) -> String {
     match value {
         Value::Tensor(tensor) => tensor
-            .get2(row, 0)
-            .map(format_table_number)
+            .numeric_value_at(row)
+            .map(|value| match value.into_int_value() {
+                Some(integer) => integer.decimal_string(),
+                None => format_number(value.materialize_f64()),
+            })
             .unwrap_or_default(),
         Value::StringArray(array) => array
             .data()
@@ -94,8 +113,9 @@ pub(super) fn render_table_cell(value: &Value, row: usize) -> String {
         Value::LogicalArray(array) => array
             .data
             .get(row)
-            .map(|value| if *value != 0 { "true" } else { "false" }.to_string())
+            .map(|value| get_display_presentation().logical(*value != 0).to_owned())
             .unwrap_or_default(),
+        Value::Bool(value) => get_display_presentation().logical(*value).to_owned(),
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
             crate::builtins::datetime::datetime_string_array(value)
                 .ok()
@@ -122,16 +142,6 @@ pub(crate) fn categorical_label_at(object: &ObjectInstance, row: usize) -> Optio
     match object.properties().get("Categories")? {
         Value::StringArray(array) => array.data().get(idx).map(|text| text.display().to_string()),
         _ => None,
-    }
-}
-
-pub(super) fn format_table_number(value: f64) -> String {
-    if value.is_nan() {
-        "NaN".to_string()
-    } else if value.fract() == 0.0 && value.abs() < 1e15 {
-        format!("{}", value as i64)
-    } else {
-        trim_float(format!("{value:.6}"))
     }
 }
 

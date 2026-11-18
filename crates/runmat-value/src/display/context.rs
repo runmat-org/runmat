@@ -1,13 +1,46 @@
-//! Poll-local selection of the session's numeric presentation mode.
+//! Poll-local selection of the session's display presentation.
 
 use super::FormatMode;
 use runmat_thread_local::runmat_thread_local;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-/// The mutable format for one session, shared by its nested invocation frames.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DisplaySpacing {
+    #[default]
+    Compact,
+    Loose,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DisplayPresentation {
+    pub numeric: FormatMode,
+    pub spacing: DisplaySpacing,
+    pub logical_words: bool,
+    pub markup: bool,
+}
+
+impl DisplayPresentation {
+    const DEFAULT: Self = Self {
+        numeric: FormatMode::Short,
+        spacing: DisplaySpacing::Compact,
+        logical_words: false,
+        markup: false,
+    };
+
+    pub fn logical(self, value: bool) -> &'static str {
+        match (self.logical_words, value) {
+            (true, true) => "true",
+            (true, false) => "false",
+            (false, true) => "1",
+            (false, false) => "0",
+        }
+    }
+}
+
+/// The mutable presentation for one session, shared by nested invocations.
 #[derive(Clone, Debug)]
-pub struct DisplayFormatOwner(Rc<Cell<FormatMode>>);
+pub struct DisplayFormatOwner(Rc<Cell<DisplayPresentation>>);
 
 impl Default for DisplayFormatOwner {
     fn default() -> Self {
@@ -17,21 +50,30 @@ impl Default for DisplayFormatOwner {
 
 impl DisplayFormatOwner {
     pub fn new(mode: FormatMode) -> Self {
-        Self(Rc::new(Cell::new(mode)))
+        Self::with_presentation(DisplayPresentation {
+            numeric: mode,
+            ..DisplayPresentation::DEFAULT
+        })
+    }
+
+    pub fn with_presentation(presentation: DisplayPresentation) -> Self {
+        Self(Rc::new(Cell::new(presentation)))
     }
 
     pub fn get(&self) -> FormatMode {
-        self.0.get()
+        self.0.get().numeric
     }
 
     pub fn set(&self, mode: FormatMode) {
-        self.0.set(mode);
+        let mut presentation = self.0.get();
+        presentation.numeric = mode;
+        self.0.set(presentation);
     }
 }
 
 runmat_thread_local! {
     static SELECTED_OWNER: RefCell<Option<DisplayFormatOwner>> = const { RefCell::new(None) };
-    static BARE_FORMAT: Cell<FormatMode> = const { Cell::new(FormatMode::Short) };
+    static BARE_FORMAT: Cell<DisplayPresentation> = const { Cell::new(DisplayPresentation::DEFAULT) };
 }
 
 /// Restore the previous selection after one synchronous poll or nested call.
@@ -63,17 +105,33 @@ pub fn select_optional_display_format_owner(
 }
 
 pub fn set_display_format(mode: FormatMode) {
-    let selected = SELECTED_OWNER.with(|slot| slot.borrow().clone());
-    if let Some(owner) = selected {
-        owner.set(mode);
-    } else {
-        BARE_FORMAT.with(|slot| slot.set(mode));
-    }
+    let mut presentation = get_display_presentation();
+    presentation.numeric = mode;
+    set_display_presentation(presentation);
 }
 
 pub fn get_display_format() -> FormatMode {
+    get_display_presentation().numeric
+}
+
+pub fn set_display_spacing(spacing: DisplaySpacing) {
+    let mut presentation = get_display_presentation();
+    presentation.spacing = spacing;
+    set_display_presentation(presentation);
+}
+
+pub fn get_display_presentation() -> DisplayPresentation {
     let selected = SELECTED_OWNER.with(|slot| slot.borrow().clone());
-    selected.map_or_else(|| BARE_FORMAT.with(Cell::get), |owner| owner.get())
+    selected.map_or_else(|| BARE_FORMAT.with(Cell::get), |owner| owner.0.get())
+}
+
+fn set_display_presentation(presentation: DisplayPresentation) {
+    let selected = SELECTED_OWNER.with(|slot| slot.borrow().clone());
+    if let Some(owner) = selected {
+        owner.0.set(presentation);
+    } else {
+        BARE_FORMAT.with(|slot| slot.set(presentation));
+    }
 }
 
 #[cfg(test)]

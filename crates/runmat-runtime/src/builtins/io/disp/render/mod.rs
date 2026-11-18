@@ -92,7 +92,7 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
         Value::StringArray(array) => format_string_array(array, mode),
         Value::Num(n) => vec![format_scalar_number(*n)],
         Value::Int(i) => vec![format_int(i)],
-        Value::Bool(flag) => vec![if *flag { "1".into() } else { "0".into() }],
+        Value::Bool(flag) => vec![get_display_presentation().logical(*flag).to_owned()],
         Value::Tensor(tensor) => match mode {
             RenderMode::TopLevel => format_numeric_tensor(tensor),
             RenderMode::Nested => format_numeric_tensor_nested(tensor),

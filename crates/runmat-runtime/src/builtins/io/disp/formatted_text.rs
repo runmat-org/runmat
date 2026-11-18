@@ -1,0 +1,125 @@
+//! Capture the shared console renderer using call-local presentation options.
+
+use runmat_builtins::FormatCommand;
+use runmat_value::{
+    get_display_presentation, select_display_format_owner, DisplayFormatOwner, DisplayPresentation,
+    DisplaySpacing, Value,
+};
+
+use crate::builtins::strings::common::text_match::as_scalar_text;
+use crate::call::BuiltinArguments;
+use crate::context::host_allocation::require_unbounded_workspace;
+use crate::context::RuntimeContext;
+use crate::{BuiltinResult, RuntimeError};
+
+const NAME: &str = "formattedDisplayText";
+
+#[runmat_macros::runtime_builtin(
+    name = "formattedDisplayText",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::io::disp::formatted_text"
+)]
+pub(super) async fn formatted_display_text_builtin(
+    runtime: Option<RuntimeContext>,
+    value: Value,
+    rest: BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let runtime = runtime.as_ref();
+    if crate::output_count::current_output_count_in(runtime).is_some_and(|n| n > 1) {
+        return Err(invalid("expected at most one output"));
+    }
+    let style = presentation(&rest, runtime)?;
+    require_unbounded_workspace(
+        runtime,
+        NAME,
+        "display rendering and capture require an unbounded workspace",
+    )?;
+    let value = crate::gather_if_needed_async(&value).await?;
+    require_unbounded_workspace(
+        runtime,
+        NAME,
+        "host allocation policy changed before display capture",
+    )?;
+    let owner = DisplayFormatOwner::with_presentation(style);
+    let _selection = select_display_format_owner(&owner);
+    let lines = super::format_for_disp(&value);
+    if lines.is_empty() {
+        return Ok(Value::string(""));
+    }
+    let mut captured = lines.join("\n");
+    captured.push('\n');
+    Ok(Value::string(captured))
+}
+
+fn presentation(
+    rest: &BuiltinArguments,
+    runtime: Option<&RuntimeContext>,
+) -> BuiltinResult<DisplayPresentation> {
+    if !rest.len().is_multiple_of(2) {
+        return Err(invalid("expected name-value pairs after the display value"));
+    }
+    let mut style = DisplayPresentation {
+        markup: true,
+        logical_words: false,
+        ..get_display_presentation()
+    };
+    let mut seen = [false; 4];
+    for index in (0..rest.len()).step_by(2) {
+        let name = as_scalar_text(NAME, &rest[index], runtime)?
+            .ok_or_else(|| invalid("option names must be nonmissing text"))?;
+        let name = name.as_str();
+        let value = &rest[index + 1];
+        let slot = [
+            "NumericFormat",
+            "LineSpacing",
+            "SuppressMarkup",
+            "UseTrueFalseforLogical",
+        ]
+        .into_iter()
+        .position(|label| name.eq_ignore_ascii_case(label))
+        .ok_or_else(|| invalid("unrecognized display option"))?;
+        if std::mem::replace(&mut seen[slot], true) {
+            return Err(invalid("each display option may be supplied once"));
+        }
+        match slot {
+            0 => {
+                let text = as_scalar_text(NAME, value, runtime)?
+                    .ok_or_else(|| invalid("NumericFormat must be nonmissing text"))?;
+                match FormatCommand::decode(text.as_str()) {
+                    Some(FormatCommand::Numeric(mode)) => style.numeric = mode,
+                    _ => return Err(invalid("NumericFormat must name a numeric display mode")),
+                }
+            }
+            1 => {
+                let text = as_scalar_text(NAME, value, runtime)?
+                    .ok_or_else(|| invalid("LineSpacing must be nonmissing text"))?;
+                style.spacing = match FormatCommand::decode(text.as_str()) {
+                    Some(FormatCommand::Compact) => DisplaySpacing::Compact,
+                    Some(FormatCommand::Loose) => DisplaySpacing::Loose,
+                    _ => return Err(invalid("LineSpacing must be compact or loose")),
+                };
+            }
+            2 => style.markup = !logical_flag(value, "SuppressMarkup")?,
+            3 => style.logical_words = logical_flag(value, "UseTrueFalseforLogical")?,
+            _ => unreachable!("recognized display option"),
+        }
+    }
+    Ok(style)
+}
+
+fn logical_flag(value: &Value, name: &str) -> BuiltinResult<bool> {
+    match value {
+        Value::Bool(flag) => Ok(*flag),
+        Value::LogicalArray(array) if array.data.len() == 1 => Ok(array.data[0] != 0),
+        _ => Err(invalid(&format!("{name} must be a logical scalar"))),
+    }
+}
+
+fn invalid(detail: &str) -> RuntimeError {
+    crate::build_runtime_error(format!("{NAME}: {detail}"))
+        .with_builtin(NAME)
+        .with_identifier("RunMat:formattedDisplayText:InvalidArgument")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+}

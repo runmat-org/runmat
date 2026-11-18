@@ -87,6 +87,58 @@ fn disp_rejects_outputs_and_prints_nothing_for_empty_builtin_values() {
 fn string_scalar_without_quotes() {
     let lines = format_for_disp(&Value::String("Simulation complete.".into()));
     assert_eq!(lines, vec!["Simulation complete.".to_string()]);
+    let text = Value::string("<b>User text</b>");
+    let captured = futures::executor::block_on(formatted_text::formatted_display_text_builtin(
+        None,
+        text,
+        test_support::builtin_arguments(vec![Value::string("SuppressMarkup"), Value::Bool(true)]),
+    ))
+    .unwrap();
+    assert_eq!(captured, Value::string("<b>User text</b>\n"));
+}
+
+#[test]
+fn formatted_display_text_scopes_all_options_and_does_not_emit_console_output() {
+    use runmat_value::{select_display_format_owner, DisplayFormatOwner};
+    let owner = DisplayFormatOwner::new(FormatMode::Long);
+    let _scope = select_display_format_owner(&owner);
+    let table = crate::builtins::table::table_from_columns(
+        vec!["Amount".into(), "Enabled".into()],
+        vec![Value::Num(12.5), Value::Bool(true)],
+    )
+    .unwrap();
+    let capture = |suppress, spacing: &str| {
+        let result = futures::executor::block_on(formatted_text::formatted_display_text_builtin(
+            None,
+            table.clone(),
+            test_support::builtin_arguments(vec![
+                Value::string("NumericFormat"),
+                Value::string("bank"),
+                Value::string("LineSpacing"),
+                Value::string(spacing),
+                Value::string("SuppressMarkup"),
+                Value::Bool(suppress),
+                Value::string("UseTrueFalseforLogical"),
+                Value::Bool(true),
+            ]),
+        ))
+        .unwrap();
+        let Value::String(text) = result else {
+            panic!("expected a string scalar")
+        };
+        text.as_str().unwrap().to_owned()
+    };
+    crate::console::reset_thread_buffer();
+    let rich = capture(false, "loose");
+    let plain = capture(true, "compact");
+    assert!(rich.contains("<b>Amount"), "{rich}");
+    assert!(rich.contains("\n\n"), "{rich}");
+    assert!(!plain.contains("<b>"), "{plain}");
+    assert!(!plain.contains("\n\n"), "{plain}");
+    assert!(plain.contains("12.50") && plain.contains("true"), "{plain}");
+    assert_eq!(get_display_format(), FormatMode::Long);
+    assert_eq!(get_display_presentation().spacing, DisplaySpacing::Compact);
+    assert!(crate::console::take_thread_buffer().is_empty());
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

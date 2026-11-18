@@ -6,7 +6,7 @@ use runmat_builtins::{
     BuiltinErrorDescriptor, FormatCommand, FORMAT_ERROR_ARG_CONFIG, FORMAT_ERROR_UNKNOWN_MODE,
 };
 use runmat_macros::runtime_builtin;
-use runmat_value::{set_display_format, FormatMode, Tensor, Value};
+use runmat_value::{set_display_format, set_display_spacing, DisplaySpacing, FormatMode, Tensor, Value};
 
 use crate::{build_runtime_error, BuiltinResult};
 
@@ -58,8 +58,10 @@ async fn format_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Va
             ),
         )
     })?;
-    if let FormatCommand::Numeric(mode) = command {
-        set_display_format(mode);
+    match command {
+        FormatCommand::Numeric(mode) => set_display_format(mode),
+        FormatCommand::Compact => set_display_spacing(DisplaySpacing::Compact),
+        FormatCommand::Loose => set_display_spacing(DisplaySpacing::Loose),
     }
     Ok(empty_value())
 }

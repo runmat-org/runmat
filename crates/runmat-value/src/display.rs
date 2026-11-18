@@ -4,8 +4,9 @@ use std::fmt;
 
 mod context;
 pub use context::{
-    get_display_format, select_display_format_owner, select_optional_display_format_owner,
-    set_display_format, DisplayFormatOwner, DisplayFormatSelectionGuard,
+    get_display_format, get_display_presentation, select_display_format_owner,
+    select_optional_display_format_owner, set_display_format, set_display_spacing,
+    DisplayFormatOwner, DisplayFormatSelectionGuard, DisplayPresentation, DisplaySpacing,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]

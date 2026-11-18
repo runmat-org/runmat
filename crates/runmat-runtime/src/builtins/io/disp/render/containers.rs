@@ -138,7 +138,7 @@ pub(super) fn summarize_for_cell(value: &Value) -> String {
     match value {
         Value::Num(n) => format!("[{}]", format_scalar_number(*n)),
         Value::Int(i) => format!("[{}]", format_int(i)),
-        Value::Bool(flag) => format!("[{}]", if *flag { 1 } else { 0 }),
+        Value::Bool(flag) => format!("[{}]", get_display_presentation().logical(*flag)),
         Value::Complex(re, im) => format!("[{}]", Value::Complex(*re, *im)),
         Value::Tensor(tensor) => {
             let len = tensor::tensor_element_len(tensor);
@@ -185,7 +185,7 @@ pub(super) fn summarize_for_cell(value: &Value) -> String {
             if logical.data.is_empty() {
                 "[]".to_string()
             } else if logical.data.len() == 1 {
-                format!("[{}]", if logical.data[0] != 0 { 1 } else { 0 })
+                format!("[{}]", get_display_presentation().logical(logical.data[0] != 0))
             } else {
                 format!(
                     "[{} logical]",

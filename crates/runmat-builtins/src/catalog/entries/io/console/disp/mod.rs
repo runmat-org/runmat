@@ -1,5 +1,6 @@
 mod contract;
 mod documentation;
+mod formatted_text;
 mod inference;
 #[cfg(test)]
 mod tests;
@@ -8,6 +9,7 @@ use crate::*;
 use runmat_types::{EffectKind, ExecutionStackRequirement};
 
 pub use contract::*;
+pub use formatted_text::FORMATTED_DISPLAY_TEXT_CATALOG_ENTRY;
 
 pub const DISP_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
@@ -56,4 +58,5 @@ pub const DISP_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: true,
 };
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&DISP_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&DISP_CATALOG_ENTRY, &FORMATTED_DISPLAY_TEXT_CATALOG_ENTRY];

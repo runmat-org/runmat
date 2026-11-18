@@ -9,8 +9,9 @@ use runmat_macros::runtime_builtin;
 #[cfg(test)]
 use runmat_value::set_display_format;
 use runmat_value::{
-    get_display_format, CellArray, CharArray, ComplexTensor, FormatMode, IntValue, IntegerStorage,
-    LogicalArray, StringArray, StructValue, Tensor, Value,
+    get_display_format, get_display_presentation, CellArray, CharArray, ComplexTensor,
+    DisplaySpacing, FormatMode, IntValue, IntegerStorage, LogicalArray, StringArray, StructValue,
+    Tensor, Value,
 };
 
 use crate::builtins::common::tensor;
@@ -94,6 +95,7 @@ async fn disp_builtin(
 }
 
 mod render;
+pub(crate) mod formatted_text;
 #[cfg(test)]
 use render::render_value;
 pub(crate) use render::{format_for_disp, format_for_display};
