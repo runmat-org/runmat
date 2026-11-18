@@ -38,6 +38,8 @@ pub(in crate::builtins::deep_learning) mod protobuf;
 mod properties;
 pub(in crate::builtins::deep_learning) mod state;
 mod table_rows;
+#[cfg(test)]
+mod tensorflow;
 pub(super) mod topology;
 
 use admission::require_network_object;
