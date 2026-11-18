@@ -601,10 +601,13 @@ fn setting_validator_reentrant_replacement_refuses_commit_without_replaying_effe
             ];
             if !inherited {
                 inputs.extend([Value::string("ValidationFcn"), callback]);
+            } else {
+                drop(callback);
             }
             let setting = add_setting_builtin(Some(runtime.clone()), args(&runtime, &inputs))
                 .await
                 .unwrap();
+            drop(inputs);
             assert_eq!(
                 calls.get(),
                 0,
@@ -719,10 +722,13 @@ fn setting_validator_freezes_before_poll_and_releases_pending_authority_on_drop(
             ];
             if !inherited {
                 inputs.extend([Value::string("ValidationFcn"), callback]);
+            } else {
+                drop(callback);
             }
             let setting = add_setting_builtin(Some(runtime.clone()), args(&runtime, &inputs))
                 .await
                 .unwrap();
+            drop(inputs);
             let receiver =
                 language::required(&runtime, setting.value(), SettingsReceiverKind::Setting)
                     .unwrap();
