@@ -177,6 +177,7 @@ fn batch_rejects_unsupported_forms_before_submitting_work() {
             "RunMat:batch:UnsupportedSignature",
         ),
         ("batch(@plus,1,[2 3]);", "RunMat:batch:InvalidArguments"),
+        ("batch(@plus,'1',{2,3});", "InvalidOutputCount"),
         (
             "batch(['plus';'size'],1,{2,3});",
             "RunMat:InvalidParallelCallable",

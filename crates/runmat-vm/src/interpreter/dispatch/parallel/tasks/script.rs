@@ -27,8 +27,8 @@ pub(super) async fn submit(
     }
     if !context.runtime.execution().supports_script_jobs() {
         return Err(crate::interpreter::errors::mex(
-            "RunMat:batch:ScriptCaptureUnavailable",
-            "this execution service has no selected Script admission",
+            "RunMat:batch:UnsupportedSignature",
+            "batch Script requires an execution service with selected Script admission",
         ));
     }
     runmat_runtime::context::host_allocation::require_unbounded_workspace(

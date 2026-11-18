@@ -250,7 +250,11 @@ pub(super) async fn submit_batch(
         target =
             runmat_runtime::parallel::cluster::job_target(&context.runtime, &values.remove(0))?;
     }
-    if values.len() == 1 || (values.len() >= 3 && batch_profile_text(&values[1])) {
+    // Callable handles always use the ordinary function form, including its
+    // output-count diagnostic when an invalid text value is supplied for N.
+    if values.first().is_some_and(batch_profile_text)
+        && (values.len() == 1 || (values.len() >= 3 && batch_profile_text(&values[1])))
+    {
         return script::submit(stack, context, values, explicit_cluster, target).await;
     }
     // Validate all inputs before admitting work. In particular a script name
