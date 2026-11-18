@@ -238,7 +238,7 @@ impl<'a> Parser<'a> {
                     match bytes.get(self.offset).copied() {
                         Some(byte) if byte == first => break,
                         Some(b'\n' | b'\r') | None => {
-                            return Err(error(at, "unterminated quoted string"))
+                            return Err(error(at, "unterminated quoted string"));
                         }
                         Some(b'\\') => {
                             self.offset += 1;
@@ -428,7 +428,7 @@ fn unescape(text: &str, at: usize) -> Result<Cow<'_, str>> {
             b'0'..=b'7' => {
                 let mut value = u16::from(escaped - b'0');
                 for _ in 0..2 {
-                    let Some(&(digit @ b'0'..=b'7')) = bytes.get(index) else {
+                    let Some(&digit @ b'0'..=b'7') = bytes.get(index) else {
                         break;
                     };
                     value = value * 8 + u16::from(digit - b'0');
