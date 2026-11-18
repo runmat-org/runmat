@@ -174,3 +174,116 @@ macro_rules! current_documentation {
 current_documentation!(GET_CURRENT_TASK_DOCUMENTATION, "getCurrentTask", "Return the task assigned to the current invocation.", "`getCurrentTask` returns a read-only task identity inside scheduled work and `[]` when no task is active.", &["parallel", "current", "task", "assignment", "attempt"], &["getCurrentJob", "getCurrentWorker", "parfeval", "parpool"], TASK_EXAMPLES);
 current_documentation!(GET_CURRENT_WORKER_DOCUMENTATION, "getCurrentWorker", "Return the worker assigned to the current invocation.", "`getCurrentWorker` returns a read-only worker identity inside scheduled work and `[]` when no worker is active.", &["parallel", "current", "worker", "pool", "backend"], &["getCurrentJob", "getCurrentTask", "parpool"], WORKER_EXAMPLES);
 current_documentation!(GET_CURRENT_JOB_DOCUMENTATION, "getCurrentJob", "Return the durable job assigned to the current invocation.", "`getCurrentJob` returns a read-only durable-job identity when one is active and `[]` otherwise.", &["parallel", "current", "job", "assignment", "durable"], &["getCurrentTask", "getCurrentWorker", "parpool"], JOB_EXAMPLES);
+
+pub(in super::super) const GET_CURRENT_CLUSTER_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("getCurrentCluster"),
+    slug: Some("getCurrentCluster"),
+    summary: "Return the cluster associated with the current worker invocation.",
+    description: "Use `c = getCurrentCluster()` inside scheduled local work to inspect its cluster association. An ordinary client call returns a 0-by-0 double matrix.",
+    keywords: &["parallel", "cluster", "current", "worker", "scope"],
+    related: &["getCurrentTask", "getCurrentWorker", "getCurrentJob", "parcluster", "batch"],
+    sections: &[
+        BuiltinDocumentationSection {
+            heading: "Inspect the worker's cluster",
+            paragraphs: &[
+                "The function takes no inputs and returns one cluster object on a supported worker. Native local-process and serial scheduled invocations return the existing parallel.cluster.Local adapter with Profile set to Processes. The adapter retains the exact scheduler execution scope installed for that invocation. Leaving the invocation restores the previous association; the client does not inherit the worker's cluster.",
+                "Reading the association does not contact a scheduler, select a remote endpoint, load credentials or create a pool. A cluster object does not grant submission privileges. Passing it to batch still requires the invoking execution service to support durable jobs and to own the cluster's scope. Portable workers currently have no nested-job submission service, so batch from those workers raises the existing capability error.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Current compatibility limits",
+            paragraphs: &[
+                "The complete MATLAB interface returns a parallel.Cluster object on workers and allows supported job submission through it. This checkpoint provides the local association and client-empty behavior. Other cluster properties such as Host, JobStorageLocation and credential-related properties, nested submission, and the full parallel.Cluster method interface remain unfinished. Unreported properties raise ordinary member errors rather than invented metadata.",
+                "Remote and browser-worker assignments currently contain pool, task and worker identities, but no authenticated parent-cluster selection. A detached batch driver can likewise carry only a job identity, without a task assignment or parent-cluster selection. In those contexts getCurrentCluster raises RunMat:getCurrentCluster:ClusterAuthorityUnavailable. It does not treat that job driver as an ordinary client or turn a backend name or identifier into a remote cluster token. These paths remain incomplete until the execution host carries the selected cluster authority through its existing typed invocation transport.",
+            ],
+        },
+    ],
+    examples: &[
+        BuiltinExample {
+            id: "driver-is-empty",
+            title: "Check whether the client is a cluster worker",
+            program: "cluster = getCurrentCluster();",
+            display_output: None,
+            compatibility: BuiltinExampleCompatibility::Matlab,
+            harness: BuiltinExampleHarness::Native,
+            fixture: crate::BuiltinExampleFixture::None,
+            requirements: crate::BuiltinExampleRequirements::NONE,
+            verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(size(cluster),[0 0])); assert(isa(cluster,'double'));" },
+        },
+        BuiltinExample {
+            id: "local-worker-cluster",
+            title: "Inspect a cluster association inside local work",
+            program: "pool = parpool(2);\nseen = false(1,4);\nparfor (index = 1:4,2)\n  cluster = getCurrentCluster();\n  seen(index) = ~isempty(cluster);\nend",
+            display_output: None,
+            compatibility: BuiltinExampleCompatibility::Matlab,
+            harness: BuiltinExampleHarness::Native,
+            fixture: crate::BuiltinExampleFixture::None,
+            requirements: crate::BuiltinExampleRequirements::NONE,
+            verification: BuiltinExampleVerification::Assertions { source: "assert(all(seen)); delete(pool); assert(isempty(getCurrentCluster()));" },
+        },
+    ],
+    faqs: &[],
+    links: &[BuiltinDocumentationLink {
+        label: "MATLAB R2026a getCurrentCluster",
+        target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/parallel-computing/getcurrentcluster.html"),
+    }],
+    introduced: Some("0.7.3"),
+    status: Some(BuiltinDocumentationStatus::Partial),
+    ..GET_CURRENT_TASK_DOCUMENTATION
+};
+
+pub(in super::super) const GET_ATTACHED_FILES_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("getAttachedFilesFolder"),
+    slug: Some("getAttachedFilesFolder"),
+    summary: "Locate explicitly captured job attachments on the current worker.",
+    description: "Use `folder = getAttachedFilesFolder()` to read the worker-local attachment root. Use `folder = getAttachedFilesFolder(filename)` to find explicitly attached files or folders whose captured names end with filename. Client calls return an empty character vector.",
+    keywords: &["parallel", "worker", "attachments", "files", "folder"],
+    related: &["getCurrentTask", "getCurrentJob", "getCurrentCluster", "batch"],
+    sections: &[
+        BuiltinDocumentationSection {
+            heading: "Find a captured file or folder",
+            paragraphs: &[
+                "The optional filename is a nonmissing scalar string or character vector. With no filename, the result is the retained attachment root as a character vector. With a filename, one match returns a character-vector path, multiple matches return a cell array of character-vector paths, and no matches return an empty cell array. An ordinary client invocation returns an empty character vector for either form.",
+                "Matching examines the explicitly captured top-level attachment names. Attaching a directory does not make its children independent matches: find the directory first, then use fullfile to refer to a child. Matching uses literal suffixes, not wildcard expansion or filesystem traversal. The host preserves captured selection order in a row cell array for multiple matches; the exact MATLAB multi-match cell geometry still requires pinned qualification.",
+                "Returned paths belong to this worker's captured attachment root. Reading them does not copy files, change the current directory, enumerate ambient storage or expose the client's source path. A host-issued receipt retains the materialized root and binds it to the exact task assignment and durable-job identity. Nested attempts cannot borrow another invocation's root, and leaving a nested extent restores the prior view.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Attachment capture and current limits",
+            paragraphs: &[
+                "The host-side view and lookup rules are implemented. Production batch/pool attachment capture, authenticated manifest transport and dedicated attachment staging are not yet wired, so ordinary workers currently raise RunMat:getAttachedFilesFolder:AttachmentRootUnavailable. A job identity without a task assignment is still a worker context and requires its own issued receipt. Source-project roots, foreign-library materialization and process scratch are never substituted for an attachment folder.",
+                "Finite-allocation path metadata projection and worker-local paths that cannot be represented as MATLAB text remain unsupported. Queries are bounded to 4096 UTF-8 bytes and cannot contain NUL. The host view permits at most 4096 explicit entries, 32 KiB per local path and 16 MiB total path/name bytes. Capture/wire limits require a separate authenticated contract before staging is enabled. Full documented R2026a worker behavior and multi-match result geometry remain qualification requirements.",
+            ],
+        },
+    ],
+    examples: &[BuiltinExample {
+        id: "client-empty-character-vector",
+        title: "Check an ordinary client invocation",
+        program: "folder = getAttachedFilesFolder();\nmatch = getAttachedFilesFolder('data.csv');",
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Native,
+        fixture: crate::BuiltinExampleFixture::None,
+        requirements: crate::BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(ischar(folder) && isempty(folder)); assert(ischar(match) && isempty(match));" },
+    }],
+    faqs: &[],
+    links: &[BuiltinDocumentationLink {
+        label: "MATLAB R2026a getAttachedFilesFolder",
+        target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/parallel-computing/getattachedfilesfolder.html"),
+    }],
+    introduced: Some("0.7.3"),
+    status: Some(BuiltinDocumentationStatus::Partial),
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[
+            BuiltinDocumentationLink { label: "Invocation-bound host attachment receipts", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/context/worker_attachments.rs") },
+            BuiltinDocumentationLink { label: "Current attachment path projection", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/parallel/current.rs") },
+        ],
+        verification: &[
+            BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Top-level suffix lookup, retained root and exact invocation", location: "crates/runmat-runtime/src/parallel/current.rs::tests::attachment_lookup_uses_only_top_level_host_receipts_and_exact_invocation" },
+            BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Client empty char and detached worker capability error", location: "crates/runmat-cli/tests/parallel_execution.rs::batch_local_supervisor_preserves_callable_outputs_and_failures" },
+        ],
+        notes: &["Source-only checkpoint. Production attachment capture/transport and R2026a oracle qualification are pending."],
+    },
+    ..GET_CURRENT_TASK_DOCUMENTATION
+};

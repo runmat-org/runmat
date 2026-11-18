@@ -25,12 +25,34 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     )
 }
 
+pub(super) fn infer_attachments(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let diagnostics = if request.arguments.len() > 1 {
+        vec![argument_error(
+            "RM-CATALOG-ATTACHMENTS-ARITY",
+            "getAttachedFilesFolder accepts at most one filename",
+            1,
+        )]
+    } else {
+        vec![]
+    };
+    // Worker/client identity and match cardinality determine char versus cell.
+    finish_fixed(
+        entry,
+        request,
+        ValueFact::unknown(DynamicReason::RuntimeValue),
+        diagnostics,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::catalog::entries::parallel::current_execution::{
-        GET_CURRENT_JOB_CATALOG_ENTRY, GET_CURRENT_TASK_CATALOG_ENTRY,
-        GET_CURRENT_WORKER_CATALOG_ENTRY,
+        GET_CURRENT_CLUSTER_CATALOG_ENTRY, GET_CURRENT_JOB_CATALOG_ENTRY,
+        GET_CURRENT_TASK_CATALOG_ENTRY, GET_CURRENT_WORKER_CATALOG_ENTRY,
     };
     use runmat_types::{
         CapabilityRequirement, EffectKind, LiteralContext, OutputSelection, RequestedOutputCount,
@@ -48,6 +70,7 @@ mod tests {
     #[test]
     fn assignment_dependent_results_do_not_claim_an_object_or_empty_matrix() {
         for entry in [
+            &GET_CURRENT_CLUSTER_CATALOG_ENTRY,
             &GET_CURRENT_JOB_CATALOG_ENTRY,
             &GET_CURRENT_TASK_CATALOG_ENTRY,
             &GET_CURRENT_WORKER_CATALOG_ENTRY,
@@ -67,6 +90,7 @@ mod tests {
     #[test]
     fn source_arity_and_destination_count_are_checked_for_each_identity() {
         for entry in [
+            &GET_CURRENT_CLUSTER_CATALOG_ENTRY,
             &GET_CURRENT_JOB_CATALOG_ENTRY,
             &GET_CURRENT_TASK_CATALOG_ENTRY,
             &GET_CURRENT_WORKER_CATALOG_ENTRY,
@@ -82,5 +106,29 @@ mod tests {
                 .any(|diagnostic| { diagnostic.code == "RM-CATALOG-CURRENT-EXECUTION-ARITY" }));
             assert!(!infer(&request(Vec::new(), 2), entry).diagnostics.is_empty());
         }
+    }
+
+    #[test]
+    fn attachment_lookup_retains_both_forms_and_runtime_dependent_result_type() {
+        let entry =
+            &crate::catalog::entries::parallel::current_execution::GET_ATTACHED_FILES_CATALOG_ENTRY;
+        let unknown = ValueFact::unknown(DynamicReason::RuntimeValue);
+        for arguments in [vec![], vec![unknown.clone()]] {
+            let result = infer_attachments(&request(arguments, 1), entry);
+            assert!(result.diagnostics.is_empty());
+            assert_eq!(result.outputs[0].kind, ValueKindFact::Unknown);
+        }
+        assert!(
+            !infer_attachments(&request(vec![unknown.clone(), unknown], 1), entry)
+                .diagnostics
+                .is_empty()
+        );
+        assert!(!infer_attachments(&request(vec![], 2), entry)
+            .diagnostics
+            .is_empty());
+        assert_eq!(
+            entry.contract.maturity,
+            crate::BuiltinContractMaturity::Incomplete
+        );
     }
 }

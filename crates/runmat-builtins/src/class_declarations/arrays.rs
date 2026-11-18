@@ -82,7 +82,9 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
                 payload: ClassArrayPayload::NumericOrLogical,
             },
             vec![DLARRAY_DATA_PROPERTY, "Format", "Labels"],
-            vec!["plus", "minus", "times", "rdivide", "mtimes", "sum"],
+            vec![
+                "plus", "minus", "times", "rdivide", "mtimes", "sum", "softmax",
+            ],
         )
     } else {
         return None;

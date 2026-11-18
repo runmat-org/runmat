@@ -73,7 +73,7 @@ impl DeepLearningLayerStructuralProperty {
             Self::Alpha => matches!(kind, K::Elu),
             Self::Probability => matches!(kind, K::Dropout),
             Self::NumInputs | Self::InputNames | Self::NumOutputs | Self::OutputNames => {
-                matches!(kind, K::Input | K::Dropout | K::Gru)
+                matches!(kind, K::Input | K::Dropout | K::Gru | K::Softmax)
             }
         }
     }

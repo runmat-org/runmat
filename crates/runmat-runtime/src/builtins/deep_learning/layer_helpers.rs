@@ -28,7 +28,9 @@ pub(in crate::builtins) fn layer_object(
     owned_properties.push(("Type".to_string(), Value::string(type_name.to_string())));
     let name = if matches!(
         kind,
-        DeepLearningLayerKind::Input | DeepLearningLayerKind::Dropout
+        DeepLearningLayerKind::Input
+            | DeepLearningLayerKind::Dropout
+            | DeepLearningLayerKind::Softmax
     ) {
         owned_properties
             .extend(port_properties(kind, function)?.map(|(name, value)| (name.into(), value)));

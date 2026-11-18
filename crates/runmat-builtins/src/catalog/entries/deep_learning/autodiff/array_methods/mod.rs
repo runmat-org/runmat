@@ -7,6 +7,7 @@ mod minus;
 mod mtimes;
 mod plus;
 mod rdivide;
+mod softmax;
 mod sum;
 mod times;
 #[cfg(test)]
@@ -21,5 +22,8 @@ pub use minus::DLARRAY_MINUS_CATALOG_ENTRY;
 pub use mtimes::DLARRAY_MTIMES_CATALOG_ENTRY;
 pub use plus::DLARRAY_PLUS_CATALOG_ENTRY;
 pub use rdivide::DLARRAY_RDIVIDE_CATALOG_ENTRY;
+pub use softmax::{
+    DLARRAY_SOFTMAX_CATALOG_ENTRY, SOFTMAX_FUNCTION_CATALOG_ENTRY, SOFTMAX_INVALID_INPUT,
+};
 pub use sum::DLARRAY_SUM_CATALOG_ENTRY;
 pub use times::DLARRAY_TIMES_CATALOG_ENTRY;

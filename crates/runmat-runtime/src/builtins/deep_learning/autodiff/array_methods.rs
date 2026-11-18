@@ -1,5 +1,7 @@
 use super::*;
 
+pub(crate) mod softmax;
+
 #[runtime_builtin(
     name = "dlarray.plus",
     binding_variant = "default",
