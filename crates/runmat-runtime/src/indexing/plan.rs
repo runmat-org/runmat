@@ -475,6 +475,50 @@ pub fn build_index_plan_in_context(
     )
 }
 
+/// Plan a contiguous selection of the leading axis, keeping every trailing
+/// axis. Use the ordinary admitted selector and indexing owners so that
+/// sparse, device, and host readers retain their normal storage contracts.
+pub(crate) fn build_row_span_plan(
+    context: Option<&crate::context::RuntimeContext>,
+    shape: &[usize],
+    rows: std::ops::Range<usize>,
+) -> VmResult<IndexPlan> {
+    let owner = admission::Owner::new(context)?;
+    let extent = shape.first().copied().unwrap_or(1);
+    if rows.start > rows.end || rows.end > extent {
+        return Err(mex(
+            "IndexOutOfBounds",
+            "Row selection exceeds array dimensions",
+        ));
+    }
+    let selector = if rows.start == 0 && rows.end == extent {
+        SliceSelector::Colon
+    } else if rows.len() == 1 {
+        SliceSelector::Scalar(rows.end)
+    } else {
+        SliceSelector::Indices(admission::array(context, rows.len(), |index| {
+            Ok(rows.start + index + 1)
+        })?)
+    };
+    let rank = shape.len().max(2);
+    let selectors = admission::array(context, rank, |axis| {
+        Ok(if axis == 0 {
+            selector.clone()
+        } else {
+            SliceSelector::Colon
+        })
+    })?;
+    let plan = build_index_plan_with_context(
+        context,
+        selectors.as_slice(),
+        rank,
+        shape,
+        LinearShapePolicy::Read,
+    )?;
+    owner.check()?;
+    Ok(plan)
+}
+
 fn selector_len(selector: Option<&SliceSelector>, extent: usize) -> usize {
     selector.map_or(0, |selector| selector.selection_len(extent))
 }

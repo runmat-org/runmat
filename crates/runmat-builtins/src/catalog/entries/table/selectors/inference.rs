@@ -4,10 +4,23 @@ use runmat_types::*;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
+    let tail = entry.identity.name == "tail";
+    let count_code = if tail {
+        "RM-TAIL-COUNT"
+    } else {
+        "RM-HEAD-COUNT"
+    };
     if !(1..=2).contains(&request.arguments.len()) {
         diagnostics.push(argument_error(
-            "RM-HEAD-ARITY",
-            "head requires an input and an optional positive row count",
+            if tail {
+                "RM-TAIL-ARITY"
+            } else {
+                "RM-HEAD-ARITY"
+            },
+            format!(
+                "{} requires an input and an optional positive row count",
+                entry.identity.name
+            ),
             0,
         ));
     }
@@ -23,7 +36,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ) || (count.shape.element_count().is_some_and(|n| n != 1))
         {
             diagnostics.push(argument_error(
-                "RM-HEAD-COUNT",
+                count_code,
                 "row count must be a positive numeric scalar",
                 1,
             ));
@@ -32,10 +45,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             if !value.is_finite()
                 || value < 1.0
                 || value.fract() != 0.0
-                || value >= usize::MAX as f64
+                || (!tail && value >= usize::MAX as f64)
             {
                 diagnostics.push(argument_error(
-                    "RM-HEAD-COUNT",
+                    count_code,
                     "row count must be a positive integer",
                     1,
                 ));
@@ -50,14 +63,15 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             | ValueKindFact::Logical
             | ValueKindFact::Character
             | ValueKindFact::String
-            | ValueKindFact::Cell(_) => {
+            | ValueKindFact::Cell(_)
+            | ValueKindFact::Struct(_) => {
                 if !input.is_scalar() {
                     output.shape = selected_shape(
                         &input.shape,
                         if request.arguments.len() == 1 {
                             Some(8)
                         } else {
-                            count_literal(request)
+                            count_literal(request, tail)
                         },
                     );
                 }
@@ -84,14 +98,19 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     finish_fixed(entry, request, output, diagnostics)
 }
 
-fn count_literal(request: &CallRequest) -> Option<usize> {
+fn count_literal(request: &CallRequest, saturate: bool) -> Option<usize> {
     match request.literals.literal_args.get(1) {
+        Some(LiteralValue::Integer { text, .. }) if saturate => text
+            .parse::<u128>()
+            .ok()
+            .filter(|&value| value > 0)
+            .map(|value| usize::try_from(value).unwrap_or(usize::MAX)),
         Some(LiteralValue::Integer { text, .. }) => text.parse().ok(),
         _ => request.literals.numeric_at(1).and_then(|number| {
             (number.is_finite()
                 && number >= 1.0
                 && number.fract() == 0.0
-                && number < usize::MAX as f64)
+                && (saturate || number < usize::MAX as f64))
                 .then_some(number as usize)
         }),
     }

@@ -2,24 +2,21 @@ use crate::*;
 
 mod documentation;
 mod inference;
+mod tail;
+pub use tail::*;
 #[cfg(test)]
 mod tests;
 
-const INPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+const DATA: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "A",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
     description: "Table, timetable, or array to select from.",
-}];
+};
+const INPUT: [BuiltinParamDescriptor; 1] = [DATA];
 const INPUT_COUNT: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "A",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Table, timetable, or array to select from.",
-    },
+    DATA,
     BuiltinParamDescriptor {
         name: "n",
         ty: BuiltinParamType::IntegerScalar,
@@ -141,4 +138,4 @@ pub const HEAD_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: false,
 };
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&HEAD_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&HEAD_ENTRY, &TAIL_ENTRY];

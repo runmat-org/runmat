@@ -2,6 +2,22 @@ use super::*;
 use runmat_builtins::HEAD_GPU_COUNT_EXTENSION;
 use runmat_macros::runtime_builtin;
 
+mod tail;
+
+#[runtime_builtin(
+    name = "tail",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn tail_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    tail::evaluate(runtime.as_ref(), value, &rest).await
+}
+
 #[runtime_builtin(
     name = "head",
     binding_variant = "default",
@@ -60,26 +76,25 @@ pub(crate) async fn head_builtin(
     let rows = value_row_count(&value)?;
     let selected = (0..rows.min(n)).collect::<Vec<_>>();
     if let Some(object) = table_object(&value) {
-        let names = table_variable_names_from_object(object)?;
-        let variables = table_variables(object)?;
-        let mut columns = Vec::with_capacity(names.len());
-        for name in &names {
-            columns.push(select_rows_in_context(
-                runtime.as_ref(),
-                variables
-                    .fields
-                    .get(name)
-                    .ok_or_else(|| invalid_variable(format!("head: missing variable '{name}'")))?,
-                &selected,
-            )?);
-        }
-        return subset_tabular_object_in_context(
-            runtime.as_ref(),
-            object,
-            names,
-            columns,
-            &selected,
-        );
+        return select_tabular_preview(runtime.as_ref(), object, &selected, "head");
     }
     select_rows_in_context(runtime.as_ref(), &value, &selected)
+}
+
+fn select_tabular_preview(
+    runtime: Option<&crate::context::RuntimeContext>,
+    object: &ObjectInstance,
+    selected: &[usize],
+    name: &str,
+) -> BuiltinResult<Value> {
+    let names = table_variable_names_from_object(object)?;
+    let variables = table_variables_ref(object)?;
+    let mut columns = Vec::with_capacity(names.len());
+    for variable in &names {
+        let value = variables
+            .and_then(|variables| variables.fields.get(variable))
+            .ok_or_else(|| invalid_variable(format!("{name}: missing variable '{variable}'")))?;
+        columns.push(select_rows_in_context(runtime, value, selected)?);
+    }
+    subset_tabular_object_in_context(runtime, object, names, columns, selected)
 }

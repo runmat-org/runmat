@@ -1,0 +1,140 @@
+//! Select the last rows through the array and tabular indexing owners.
+use super::*;
+use crate::context::{host_allocation::require_unbounded_workspace, RuntimeContext};
+use crate::indexing::{plan, value as indexing};
+use runmat_value::NumericScalar;
+
+pub(super) async fn evaluate(
+    runtime: Option<&RuntimeContext>,
+    value: Value,
+    rest: &crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let outputs = crate::output_count::current_output_count_in(runtime);
+    crate::output_count::validate_bounded_outputs_in(
+        &runmat_builtins::TAIL_DESCRIPTOR,
+        &runmat_builtins::TAIL_TOO_MANY_OUTPUTS,
+        "tail",
+        runtime,
+    )?;
+    if rest.len() > 1 {
+        return Err(invalid(
+            "expected an array and an optional positive row count",
+        ));
+    }
+    let limit = rest.first().map(row_limit).transpose()?.unwrap_or(8);
+    if outputs == Some(0) {
+        require_unbounded_workspace(
+            runtime,
+            "tail",
+            "row preview formatting requires an unrestricted workspace",
+        )?;
+    }
+    let selected = select(runtime, value, limit)?;
+    if outputs == Some(0) {
+        let host = if matches!(selected, Value::GpuTensor(_)) {
+            Some(crate::dispatcher::gather_if_needed_in_context_async(&selected, runtime).await?)
+        } else {
+            None
+        };
+        let _scope = runtime.map(RuntimeContext::enter);
+        let lines = crate::builtins::io::disp::format_for_disp(host.as_ref().unwrap_or(&selected));
+        if !lines.is_empty() {
+            crate::console::record_console_line(
+                crate::console::ConsoleStream::Stdout,
+                lines.join("\n"),
+            )?;
+        }
+        Ok(Value::output_list(Vec::<Value>::new()))
+    } else {
+        Ok(selected)
+    }
+}
+
+fn select(runtime: Option<&RuntimeContext>, value: Value, limit: usize) -> BuiltinResult<Value> {
+    let owner = plan::admission::Owner::new(runtime)?;
+    if let Some(object) = table_object(&value) {
+        let rows = table_height(object)?;
+        if rows <= limit {
+            return Ok(value);
+        }
+        require_unbounded_workspace(
+            runtime,
+            "tail",
+            "table subset metadata requires an unrestricted workspace",
+        )?;
+        let selected = plan::admission::array(runtime, limit, |index| Ok(rows - limit + index))?;
+        let result = select_tabular_preview(runtime, object, selected.as_slice(), "tail")?;
+        owner.check()?;
+        return Ok(result);
+    }
+    if matches!(&value, Value::Object(object) if object.is_class(runmat_types::standard::DATETIME)
+        || object.is_class(runmat_types::standard::DURATION)
+        || object.is_class(CATEGORICAL_CLASS))
+    {
+        let rows = value_row_count(&value)?;
+        if rows <= limit {
+            return Ok(value);
+        }
+        require_unbounded_workspace(
+            runtime,
+            "tail",
+            "temporal or categorical subset metadata requires an unrestricted workspace",
+        )?;
+        let selected = plan::admission::array(runtime, limit, |index| Ok(rows - limit + index))?;
+        let result = select_rows_in_context(runtime, &value, selected.as_slice())?;
+        owner.check()?;
+        return Ok(result);
+    }
+    if let Value::Complex(..) = value {
+        return Ok(value);
+    }
+    if indexing::shape_borrowed(&value).is_none() {
+        return Err(invalid("expected an indexable array, table, or timetable"));
+    }
+    let dimensions = crate::builtins::common::shape::value_dimensions_borrowed(&value)?;
+    let rows = dimensions.first().copied().unwrap_or(1);
+    if rows <= limit {
+        return Ok(value);
+    }
+    let plan = plan::build_row_span_plan(runtime, dimensions.as_slice(), rows - limit..rows)?;
+    let result = indexing::read_with_plan_in_context(runtime, value, &plan)?;
+    owner.check()?;
+    Ok(result)
+}
+
+fn row_limit(value: &Value) -> BuiltinResult<usize> {
+    let error = || invalid("row count must be a positive real integer scalar");
+    let value = match value {
+        Value::Num(value) => Some(NumericScalar::F64(*value)),
+        Value::Int(value) => Some(value.clone().into()),
+        Value::Tensor(value) if value.len() == 1 => value.numeric_value_at(0),
+        Value::SparseTensor(value) if value.rows == 1 && value.cols == 1 && !value.is_logical() => {
+            value.numeric_value_at(0)
+        }
+        _ => None,
+    }
+    .ok_or_else(error)?;
+    if let Some(integer) = value.into_int_value() {
+        let exact = integer.to_i128();
+        return if exact > 0 {
+            Ok(usize::try_from(exact).unwrap_or(usize::MAX))
+        } else {
+            Err(error())
+        };
+    }
+    let number = value.materialize_f64();
+    if number.is_finite() && number >= 1.0 && number.fract() == 0.0 {
+        // A count above the platform's possible row count selects every row.
+        Ok(number as usize)
+    } else {
+        Err(error())
+    }
+}
+
+fn invalid(message: &str) -> crate::RuntimeError {
+    crate::build_runtime_error(format!("tail: {message}"))
+        .with_builtin("tail")
+        .with_identifier("RunMat:tail:InvalidArgument")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+}

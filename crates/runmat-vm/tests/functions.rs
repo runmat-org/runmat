@@ -2321,6 +2321,30 @@ fn compiled_isapprox_uses_tolerance_options_and_implicit_expansion() {
 }
 
 #[test]
+fn compiled_tail_preserves_rows_classes_and_the_existing_ans() {
+    execute_source_with_catalog(
+        r#"
+        A = reshape(uint64(1:12), [3 2 2]);
+        B = tail(A, uint64(2));
+        assert(isa(B, 'uint64') && isequal(size(B), [2 2 2]));
+        assert(B(1,1,1) == uint64(2) && B(2,2,2) == uint64(12));
+        assert(isequal(tail(A, intmax('uint64')), A));
+        assert(isequal(tail((1:10)'), (3:10)'));
+        assert(isequal(tail({1, 'a'; 2, 'b'}, 1), {2, 'b'}));
+        S = tail(sparse([0, 1; 0, 2; 3, 4]), 2);
+        assert(issparse(S) && isequal(full(S), [0, 2; 3, 4]));
+        T = table([1; 2; 3], 'VariableNames', {'Measurement'});
+        R = tail(T, 2);
+        assert(istable(R) && isequal(R.Measurement, [2; 3]));
+        ans = 73;
+        printed = evalc("tail([11; 21; 31], 1);");
+        assert(contains(printed, "31") && ~contains(printed, "21") && ans == 73);
+        "#,
+        "/tmp/runmat_vm_tail_forms.m",
+    );
+}
+
+#[test]
 fn compiled_compatibility_release_queries_preserve_result_types_and_comparison_depth() {
     execute_source(
         r#"
