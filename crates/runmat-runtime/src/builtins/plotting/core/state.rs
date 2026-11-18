@@ -524,7 +524,11 @@ struct FigureState {
 
 impl FigureState {
     fn new(handle: FigureHandle) -> Self {
-        let state = Self::new_unowned(handle);
+        let receiver = issue_graphics_receiver(GraphicsReceiverKind::Figure {
+            figure: handle.as_u32(),
+        })
+        .ok();
+        let state = Self::new_unowned(handle, receiver);
         #[cfg(target_arch = "wasm32")]
         let state = {
             let mut state = state;
@@ -534,17 +538,14 @@ impl FigureState {
         state
     }
 
-    fn new_unowned(handle: FigureHandle) -> Self {
+    fn new_unowned(handle: FigureHandle, figure_receiver: Option<GraphicsReceiverRef>) -> Self {
         let figure = default_figure("", "", "");
         Self {
             figure: figure.into(),
             #[cfg(target_arch = "wasm32")]
             invocation_owner: None,
             scene_lease: GraphicsSceneLease::candidate(handle.as_u32()),
-            figure_receiver: issue_graphics_receiver(GraphicsReceiverKind::Figure {
-                figure: handle.as_u32(),
-            })
-            .ok(),
+            figure_receiver,
             axes_receivers: HashMap::new(),
             active_axes: 0,
             tag: String::new(),
@@ -4526,7 +4527,9 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
             .figures
             .get_mut(&handle)
             .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
-        let successor = FigureState::new_unowned(handle);
+        // Clearing replaces the contents and their scene lease. The figure
+        // object stays live while child receivers and old scene pins retire.
+        let successor = FigureState::new_unowned(handle, state.figure_receiver.take());
         #[cfg(target_arch = "wasm32")]
         let successor = {
             let mut successor = successor;

@@ -496,10 +496,27 @@ mod tests {
                 .is_some()
         );
 
+        clear_figure(Some(handle)).expect("clear figure contents");
+        let cleared = figure_graphics_receiver(handle).unwrap().unwrap();
+        assert!(receiver.shares_lease(&cleared));
+        assert!(
+            axes_graphics_receiver_for_scene(&receiver, &current.entries[0].scene_lease, 0)
+                .expect("cleared scene checked")
+                .is_none()
+        );
+        let after_clear = capture_figure_persistence_snapshot(&[handle], 1, usize::MAX)
+            .expect("pin cleared scene");
+        let cleared_scene = &after_clear.entries[0].scene_lease;
+        assert!(
+            axes_graphics_receiver_for_scene(&receiver, cleared_scene, 0)
+                .expect("cleared figure remains a live receiver")
+                .is_some()
+        );
+
         close_figure(Some(handle)).expect("close figure");
         select_figure(handle);
         assert!(
-            axes_graphics_receiver_for_scene(&receiver, &current.entries[0].scene_lease, 0)
+            axes_graphics_receiver_for_scene(&receiver, cleared_scene, 0)
                 .expect("reused numeric handle checked")
                 .is_none()
         );
