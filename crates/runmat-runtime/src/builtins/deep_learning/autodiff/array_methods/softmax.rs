@@ -13,28 +13,33 @@ fn invalid(detail: impl std::fmt::Display) -> crate::RuntimeError {
 #[runtime_builtin(
     name = "softmax",
     binding_variant = "default",
+    context = true,
     builtin_path = "crate::builtins::deep_learning::autodiff::array_methods::softmax"
 )]
 pub(crate) async fn softmax_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
     input: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    invoke(input, rest.view(), false)
+    invoke(runtime.as_ref(), input, rest.view(), false).await
 }
 
 #[runtime_builtin(
     name = "dlarray.softmax",
     binding_variant = "default",
+    context = true,
     builtin_path = "crate::builtins::deep_learning::autodiff::array_methods::softmax"
 )]
 pub(crate) async fn dlarray_softmax_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
     input: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    invoke(input, rest.view(), true)
+    invoke(runtime.as_ref(), input, rest.view(), true).await
 }
 
-fn invoke(
+async fn invoke(
+    runtime: Option<&crate::context::RuntimeContext>,
     input: Value,
     args: crate::call::FunctionArgumentView<'_>,
     method_only: bool,
@@ -104,6 +109,25 @@ fn invoke(
             "input data must be a dense real single or double array",
         ));
     }
+    if let Value::GpuTensor(handle) = data {
+        let axes = channel_axes(format, is_dlarray, handle.shape())?;
+        if dlarray_node_id(&input).is_some() {
+            return Err(unsupported_error(
+                FUNCTION,
+                "softmax: standalone resident dlarray adjoints are not supported",
+            ));
+        }
+        let output = model::gpu::softmax_resident(handle, &axes, runtime, FUNCTION).await?;
+        let output = crate::builtins::common::gpu_helpers::resident_gpu_value(output)?;
+        if is_dlarray {
+            let (format, labels) = dlarray_format_and_labels(&input);
+            return crate::builtins::deep_learning::object_with_identity(
+                DLARRAY_CLASS,
+                [("Data", output), ("Format", format), ("Labels", labels)],
+            );
+        }
+        return Ok(output);
+    }
     let payload = Payload::parse(input, FUNCTION)?;
     let original_shape = payload.tensor.shape();
     let tensor = if !is_dlarray && original_shape.is_empty() {
@@ -115,7 +139,34 @@ fn invoke(
     } else {
         payload.tensor.clone()
     };
-    let shape = tensor.shape();
+    let axes = channel_axes(format, is_dlarray, tensor.shape())?;
+    let output = if tensor.is_empty() {
+        tensor
+    } else {
+        model::execution::host::softmax::forward(&tensor, &axes).map_err(invalid)?
+    };
+    if !is_dlarray {
+        let output = if original_shape != output.shape() {
+            output.reshape(original_shape.to_vec()).map_err(invalid)?
+        } else {
+            output
+        };
+        return Ok(Value::Tensor(output));
+    }
+    let node = payload
+        .node
+        .map(|input| push_node(output.clone(), NodeKind::Softmax { input, axes }))
+        .transpose()?;
+    // The payload owns the result format: formatted inputs keep their
+    // labels, while DataFormat only controls the operation's axes.
+    wrap_result(&payload, output, node)
+}
+
+fn channel_axes(
+    format: String,
+    is_dlarray: bool,
+    shape: &[usize],
+) -> BuiltinResult<model::plan::axes::AxisPlan> {
     let layout = if is_dlarray {
         // MATLAB arrays can have unlabeled trailing singleton dimensions.
         let mut format = format;
@@ -142,28 +193,8 @@ fn invoke(
     {
         return Err(invalid("input format must contain a channel (C) dimension"));
     }
-    let axes = model::plan::axes::AxisPlan::new(layout, shape)
-        .map_err(|error| invalid(format!("invalid dimensions: {error:?}")))?;
-    let output = if tensor.is_empty() {
-        tensor
-    } else {
-        model::execution::host::softmax::forward(&tensor, &axes).map_err(invalid)?
-    };
-    if !is_dlarray {
-        let output = if original_shape != output.shape() {
-            output.reshape(original_shape.to_vec()).map_err(invalid)?
-        } else {
-            output
-        };
-        return Ok(Value::Tensor(output));
-    }
-    let node = payload
-        .node
-        .map(|input| push_node(output.clone(), NodeKind::Softmax { input, axes }))
-        .transpose()?;
-    // The payload owns the result format: formatted inputs keep their
-    // labels, while DataFormat only controls the operation's axes.
-    wrap_result(&payload, output, node)
+    model::plan::axes::AxisPlan::new(layout, shape)
+        .map_err(|error| invalid(format!("invalid dimensions: {error:?}")))
 }
 
 fn information(code: &str) -> BuiltinResult<Value> {
