@@ -51,6 +51,20 @@ fn render(
     };
     let displayed_color = || -> BuiltinResult<Value> { Ok(limit_value(color_limits)) };
     let displayed_z = || -> BuiltinResult<Value> { Ok(limit_value(z_limits.or(Some((0.0, 1.0))))) };
+    let parent = || -> BuiltinResult<Value> {
+        if meta.presentation == runmat_plot::plots::figure::AxesPresentation::Ui {
+            if let Some(selection) = &selection {
+                return super::super::state::graphics_receiver_object(
+                    selection.figure_receiver().clone(),
+                )
+                .map_err(|error| plotting_error_with_source(builtin, error.to_string(), error))?
+                .ok_or_else(|| {
+                    map_figure_error(builtin, super::super::state::FigureError::StalePlotSnapshot)
+                });
+            }
+        }
+        Ok(Value::Num(handle.as_u32() as f64))
+    };
     let result = match property.map(canonical_property_name).as_deref() {
         None => {
             let mut st = runmat_value::UnboundedStructValueBuilder::new();
@@ -128,8 +142,11 @@ fn render(
             );
             st.insert("LegendVisible", Value::Bool(meta.legend_enabled));
             st.insert("Type", Value::String("axes".into()));
-            st.insert("Parent", Value::Num(handle.as_u32() as f64));
+            st.insert("Parent", parent()?);
             st.insert("Position", figure_position_value(meta.position));
+            if meta.presentation == runmat_plot::plots::figure::AxesPresentation::Ui {
+                st.insert("OuterPosition", figure_position_value(meta.position));
+            }
             st.insert("Units", Value::string(meta.units.clone()));
             st.insert(
                 "Children",
@@ -373,8 +390,13 @@ fn render(
         Some("yaxislocation") => Ok(Value::string(meta.y_axis_location)),
         Some("ydir") => Ok(Value::String(meta.y_direction.as_str().into())),
         Some("type") => Ok(Value::String("axes".into())),
-        Some("parent") => Ok(Value::Num(handle.as_u32() as f64)),
+        Some("parent") => parent(),
         Some("position") => Ok(figure_position_value(meta.position)),
+        Some("outerposition")
+            if meta.presentation == runmat_plot::plots::figure::AxesPresentation::Ui =>
+        {
+            Ok(figure_position_value(meta.position))
+        }
         Some("units") => Ok(Value::string(meta.units)),
         Some("legendvisible") => Ok(Value::Bool(meta.legend_enabled)),
         Some("children") => Ok(handles_value(vec![

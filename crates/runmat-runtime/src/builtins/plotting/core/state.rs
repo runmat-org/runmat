@@ -1048,6 +1048,9 @@ mod chart_identity;
 #[path = "state/property_selection.rs"]
 mod property_selection;
 pub(crate) use property_selection::{GraphicsPropertySelection, GraphicsPropertySnapshot};
+#[path = "state/app_axes.rs"]
+mod app_axes;
+pub(crate) use app_axes::create_app_axes;
 #[path = "state/property_snapshot.rs"]
 mod property_snapshot;
 pub(crate) use property_snapshot::{
@@ -4278,13 +4281,23 @@ pub(crate) fn create_app_figure(
     tag: String,
     check: impl FnOnce() -> BuiltinResult<()>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    const BUILTIN: &str = "uifigure";
+    publish_app_figure(initial, tag, None, "uifigure", check)
+}
+
+/// Publish a complete prepared Figure and return the requested live object.
+fn publish_app_figure(
+    initial: Figure,
+    tag: String,
+    axes_output: Option<usize>,
+    builtin: &'static str,
+    check: impl FnOnce() -> BuiltinResult<()>,
+) -> BuiltinResult<crate::execution::RootedValue> {
     let handle = {
         let mut reg = registry();
         let mut candidate = reg.next_handle;
         loop {
             let next = candidate.as_u32().checked_add(1).ok_or_else(|| {
-                super::plotting_error(BUILTIN, "figure identifier space exhausted")
+                super::plotting_error(builtin, "figure identifier space exhausted")
             })?;
             if !reg.figures.contains_key(&candidate) {
                 // Reserve this ID for fresh allocation without changing
@@ -4298,17 +4311,23 @@ pub(crate) fn create_app_figure(
     let receiver = issue_graphics_receiver(GraphicsReceiverKind::Figure {
         figure: handle.as_u32(),
     })
-    .map_err(|error| map_figure_error(BUILTIN, error.into()))?;
-    // Do not allocate managed memory while holding the registry lock.
-    let value = graphics_receiver::materialize_receiver_object(
-        runmat_types::standard::FIGURE,
-        receiver.clone(),
-    )
-    .map_err(|error| plotting_error_with_source(BUILTIN, error.to_string(), error))?;
-    let rooted =
-        crate::execution::RootedValue::new(value).map_err(|error| error.into_runtime_error())?;
+    .map_err(|error| map_figure_error(builtin, error.into()))?;
     let mut state = FigureState::new_unowned(handle, Some(receiver.clone()), initial);
     state.tag = tag;
+    let (class, output_receiver) = match axes_output {
+        Some(index) => {
+            let axes = app_axes::issue_axes(handle, index, builtin)?;
+            state.active_axes = index;
+            state.axes_receivers.insert(index, AxesReceiverEntry::new(axes.clone()));
+            (runmat_types::standard::UI_AXES, axes)
+        }
+        None => (runmat_types::standard::FIGURE, receiver.clone()),
+    };
+    // Do not allocate managed memory while holding the registry lock.
+    let value = graphics_receiver::materialize_receiver_object(class, output_receiver)
+        .map_err(|error| plotting_error_with_source(builtin, error.to_string(), error))?;
+    let rooted =
+        crate::execution::RootedValue::new(value).map_err(|error| error.into_runtime_error())?;
     let figure = state.figure.clone();
     let scene = state.scene_lease.clone();
     {
@@ -4316,7 +4335,7 @@ pub(crate) fn create_app_figure(
         check()?;
         let Entry::Vacant(slot) = reg.figures.entry(handle) else {
             return Err(super::plotting_error(
-                BUILTIN,
+                builtin,
                 "figure route was selected before publication",
             ));
         };

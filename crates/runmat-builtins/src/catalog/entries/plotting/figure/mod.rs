@@ -3,10 +3,12 @@ mod contract;
 mod documentation;
 mod inference;
 mod theme;
+mod uiaxes;
 mod uifigure;
 #[cfg(test)]
 mod tests;
 pub use contract::*;
+pub use uiaxes::{UIAXES_DESCRIPTOR, UIAXES_ERROR_TOO_MANY_OUTPUTS};
 pub use uifigure::{UIFIGURE_DESCRIPTOR, UIFIGURE_ERROR_TOO_MANY_OUTPUTS};
 pub const FIGURE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
@@ -57,5 +59,6 @@ pub const FIGURE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &FIGURE_CATALOG_ENTRY,
     &theme::THEME_CATALOG_ENTRY,
+    &uiaxes::UIAXES_CATALOG_ENTRY,
     &uifigure::UIFIGURE_CATALOG_ENTRY,
 ];

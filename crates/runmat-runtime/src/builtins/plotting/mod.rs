@@ -96,6 +96,8 @@ pub(crate) mod fcontour;
 pub(crate) mod figure;
 #[path = "ops/uifigure.rs"]
 pub(crate) mod uifigure;
+#[path = "ops/uiaxes.rs"]
+pub(crate) mod uiaxes;
 #[path = "ops/app_data.rs"]
 pub(crate) mod app_data;
 pub(crate) mod figure_persistence;

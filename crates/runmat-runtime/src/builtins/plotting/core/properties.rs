@@ -21,6 +21,9 @@ mod read_source;
 use read_source::PropertyReadSource;
 #[path = "properties/axes_read.rs"]
 mod axes_read;
+#[path = "properties/app_axes_plan.rs"]
+mod app_axes_plan;
+pub(crate) use app_axes_plan::prepare_app_axes;
 #[path = "properties/figure_plan.rs"]
 mod figure_plan;
 pub(crate) use figure_plan::prepare_app_figure;
@@ -1240,18 +1243,8 @@ fn apply_text_property(
         }
         "color" => style.color = Some(parse_color_value(&opts, value)?),
         "fontsize" => {
-            let font_size = value_as_f64(value).ok_or_else(|| {
-                plotting_error(builtin, format!("{builtin}: FontSize must be numeric"))
-            })?;
-            if !font_size.is_finite() || font_size <= 0.0 || font_size > MAX_AXES_FONT_SIZE_POINTS {
-                return Err(plotting_error(
-                    builtin,
-                    format!(
-                        "{builtin}: FontSize must be a positive finite value no larger than {MAX_AXES_FONT_SIZE_POINTS}"
-                    ),
-                ));
-            }
-            style.font_size = Some(font_size as f32);
+            let font_size = parse_plot_font_size(value, builtin)?;
+            style.font_size = Some(font_size);
         }
         "fontweight" => {
             style.font_weight = Some(text_input.text().ok_or_else(|| {
@@ -1575,22 +1568,12 @@ fn apply_axes_property(
             Ok(())
         }
         "fontsize" => {
-            let font_size = value_as_f64(value).ok_or_else(|| {
-                plotting_error(builtin, format!("{builtin}: FontSize must be numeric"))
-            })?;
-            if !font_size.is_finite() || font_size <= 0.0 || font_size > MAX_AXES_FONT_SIZE_POINTS {
-                return Err(plotting_error(
-                    builtin,
-                    format!(
-                        "{builtin}: FontSize must be a positive finite value no larger than {MAX_AXES_FONT_SIZE_POINTS}"
-                    ),
-                ));
-            }
+            let font_size = parse_plot_font_size(value, builtin)?;
             let meta =
                 super::state::axes_metadata_snapshot_for_property(authority, handle, axes_index)
                     .map_err(|err| map_figure_error(builtin, err))?;
             let mut style = meta.axes_style;
-            style.font_size = Some(font_size as f32);
+            style.font_size = Some(font_size);
             super::state::set_axes_style_for_axes_for_property(
                 authority, handle, axes_index, style,
             )
@@ -2004,7 +1987,15 @@ fn apply_axes_property(
             .map_err(|err| map_figure_error(builtin, err))?;
             Ok(())
         }
-        "position" => {
+        "position" | "outerposition" => {
+            if key == "outerposition"
+                && super::state::axes_metadata_snapshot_for_property(authority, handle, axes_index)
+                    .map_err(|error| map_figure_error(builtin, error))?
+                    .presentation
+                    != runmat_plot::plots::figure::AxesPresentation::Ui
+            {
+                return Err(plotting_error(builtin, format!("{builtin}: unsupported axes property `{key}`")));
+            }
             let position = parse_figure_position(value, builtin)?;
             super::state::set_axes_position_for_axes_for_property(
                 authority, handle, axes_index, position,
@@ -2013,20 +2004,7 @@ fn apply_axes_property(
             Ok(())
         }
         "units" => {
-            let units = text_input
-                .text()
-                .ok_or_else(|| plotting_error(builtin, format!("{builtin}: Units must be text")))?
-                .trim()
-                .to_ascii_lowercase();
-            if !matches!(
-                units.as_str(),
-                "normalized" | "pixels" | "inches" | "centimeters" | "points" | "characters"
-            ) {
-                return Err(plotting_error(
-                    builtin,
-                    format!("{builtin}: unsupported axes Units `{units}`"),
-                ));
-            }
+            let units = parse_axes_units(text_input, builtin)?;
             super::state::set_axes_units_for_axes_for_property(
                 authority, handle, axes_index, units,
             )
@@ -2670,6 +2648,38 @@ fn parse_figure_position(value: &Value, builtin: &'static str) -> BuiltinResult<
 fn is_figure_position_vector_shape(tensor: &Tensor) -> bool {
     tensor.shape().len() <= 1
         || (tensor.shape().len() == 2 && (tensor.rows() == 1 || tensor.cols() == 1))
+}
+
+fn parse_plot_font_size(value: &Value, builtin: &'static str) -> BuiltinResult<f32> {
+    let size = value_as_f64(value).ok_or_else(|| {
+        plotting_error(builtin, format!("{builtin}: FontSize must be numeric"))
+    })?;
+    if !size.is_finite() || size <= 0.0 || size > MAX_AXES_FONT_SIZE_POINTS {
+        return Err(plotting_error(
+            builtin,
+            format!("{builtin}: FontSize must be a positive finite value no larger than {MAX_AXES_FONT_SIZE_POINTS}"),
+        ));
+    }
+    Ok(size as f32)
+}
+
+fn parse_axes_units(value: ValidatedStyleValue<'_>, builtin: &'static str) -> BuiltinResult<String> {
+    let units = value
+        .text()
+        .ok_or_else(|| plotting_error(builtin, format!("{builtin}: Units must be text")))?
+        .trim()
+        .to_ascii_lowercase();
+    if matches!(
+        units.as_str(),
+        "normalized" | "pixels" | "inches" | "centimeters" | "points" | "characters"
+    ) {
+        Ok(units)
+    } else {
+        Err(plotting_error(
+            builtin,
+            format!("{builtin}: unsupported axes Units `{units}`"),
+        ))
+    }
 }
 
 fn text_position_value(position: glam::Vec3) -> Value {

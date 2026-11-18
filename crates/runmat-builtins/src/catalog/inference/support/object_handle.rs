@@ -21,10 +21,13 @@ pub(crate) fn known_invalid_scalar_object_handle(
         ValueKindFact::Unknown => false,
         ValueKindFact::Object(object) => {
             object.handle_semantics == Some(false)
-                || object
-                    .runtime_class
-                    .as_ref()
-                    .is_some_and(|class| !allowed.iter().any(|allowed| class.is(*allowed)))
+                || object.runtime_class.as_ref().is_some_and(|class| {
+                    !allowed.iter().any(|allowed| {
+                        class.is(*allowed)
+                            || (*allowed == runmat_types::standard::AXES
+                                && class.is(runmat_types::standard::UI_AXES))
+                    })
+                })
         }
         _ => true,
     }

@@ -679,13 +679,17 @@ impl Figure {
         self.dirty = true;
     }
 
-    /// Add an app axes to this figure without replacing a live axes.
-    pub fn add_ui_axes(&mut self) -> usize {
-        let index = self
-            .axes_metadata
+    /// The slot used by the next app axes added to this scene.
+    pub fn next_ui_axes_slot(&self) -> usize {
+        self.axes_metadata
             .iter()
             .position(|metadata| metadata.retired)
-            .unwrap_or(self.axes_metadata.len());
+            .unwrap_or(self.axes_metadata.len())
+    }
+
+    /// Add an app axes to this figure without replacing a live axes.
+    pub fn add_ui_axes(&mut self) -> usize {
+        let index = self.next_ui_axes_slot();
         self.ensure_axes_metadata_capacity(index + 1);
         let mut metadata = self.inherited_axes_metadata();
         metadata.presentation = AxesPresentation::Ui;
