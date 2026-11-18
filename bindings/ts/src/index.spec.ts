@@ -37,6 +37,7 @@ import {
   FEA_RUN_DATASET_SCHEMA_VERSION,
   type RunMatSessionHandle,
   type InputDialogHandler,
+  type ClipboardHandler,
   type QuestionDialogHandler,
   type RunMatFilesystemProvider,
   type ExecuteRequest,
@@ -185,6 +186,7 @@ interface NativeSession {
   cancelExecution?: () => void;
   setInputHandler?: (handler: ((req: InputRequest) => unknown) | null) => void;
   setInputDialogHandler?: (handler: InputDialogHandler | null) => void;
+  setClipboardHandler?: (handler: ClipboardHandler | null) => void;
   setQuestionDialogHandler?: (handler: QuestionDialogHandler | null) => void;
   setLanguageCompat?: (mode: string) => void;
   setErrorNamespace?: (namespace: string) => void;
@@ -244,7 +246,8 @@ describe("initRunMat wiring", () => {
   it("forwards session dialog presenters without replacing the request abort signal", async () => {
     const setInputDialogHandler = vi.fn();
     const setQuestionDialogHandler = vi.fn();
-    const native = createMockNativeSession({ setInputDialogHandler, setQuestionDialogHandler });
+    const setClipboardHandler = vi.fn();
+    const native = createMockNativeSession({ setInputDialogHandler, setQuestionDialogHandler, setClipboardHandler });
     __internals.setNativeModuleOverride({
       stringElementWireSchemaVersion: () => 1, default: async () => {},
       initRunMat: async () => native,
@@ -266,6 +269,18 @@ describe("initRunMat wiring", () => {
       defaults_provided: true, resize: false, window_style: "modal", interpreter: "plain" }, controller.signal))
       .toEqual({ kind: "submitted", values: ["after"] });
     expect(controller.signal.aborted).toBe(false);
+    const clipboard: ClipboardHandler = (request, signal) => {
+      expect(signal).toBe(controller.signal);
+      return request.kind === "read_text" ? { kind: "text", text: "fake clipboard" } : { kind: "written" };
+    };
+    await session.setClipboardHandler!(clipboard);
+    expect(setClipboardHandler).toHaveBeenCalledWith(clipboard);
+    const installedClipboard = setClipboardHandler.mock.calls[0][0] as ClipboardHandler;
+    expect(await installedClipboard({ kind: "read_text" }, controller.signal)).toEqual({ kind: "text", text: "fake clipboard" });
+    await session.setClipboardHandler!(null);
+    expect(setClipboardHandler).toHaveBeenLastCalledWith(null);
+    native.setClipboardHandler = undefined;
+    await expect(session.setClipboardHandler!(clipboard)).rejects.toThrow("does not expose setClipboardHandler");
     await session.setInputDialogHandler!(null);
     expect(setInputDialogHandler).toHaveBeenLastCalledWith(null);
     expect(setQuestionDialogHandler).toHaveBeenCalledTimes(1);
@@ -273,6 +288,7 @@ describe("initRunMat wiring", () => {
     await expect(session.setInputDialogHandler!(input)).rejects.toThrow("does not expose setInputDialogHandler");
     session.dispose();
     await expect(session.setInputDialogHandler!(input)).rejects.toThrow("disposed");
+    await expect(session.setClipboardHandler!(clipboard)).rejects.toThrow("disposed");
   });
 
   it("rejects absent, stale, or future string-wire schemas before creating a session", async () => {

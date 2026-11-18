@@ -611,6 +611,16 @@ pub trait RuntimeHostService {
     ) -> RuntimeServiceFuture<Result<super::InputDialogResponse, RuntimeError>> {
         Box::pin(async { Err(super::host_dialog::input_unavailable()) })
     }
+
+    /// Clipboard authority is explicitly installed by the owning application.
+    /// Start on first poll and retire queued work on drop. Once a platform has
+    /// accepted a write, cancellation cannot promise to undo that OS effect.
+    fn request_clipboard(
+        &self,
+        _request: Rc<super::ClipboardRequest>,
+    ) -> RuntimeServiceFuture<Result<super::ClipboardResponse, RuntimeError>> {
+        Box::pin(async { Err(super::host_clipboard::unavailable()) })
+    }
 }
 
 /// Host-owned asynchronous HTTP authority. The returned future must not start

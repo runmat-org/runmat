@@ -774,6 +774,20 @@ export type InputDialogHandler = (
   signal: AbortSignal
 ) => InputDialogResponse | Promise<InputDialogResponse>;
 
+export type ClipboardRequest =
+  | { readonly kind: "read_text" }
+  | { readonly kind: "write_text"; readonly text: string };
+
+export type ClipboardResponse =
+  | { kind: "text"; text: string | null }
+  | { kind: "written" };
+
+/** Window-owned clipboard authority; null text means no retrievable text, not denied permission. */
+export type ClipboardHandler = (
+  request: ClipboardRequest,
+  signal: AbortSignal
+) => ClipboardResponse | Promise<ClipboardResponse>;
+
 export interface AxesInfo {
   handle: number;
   axesRows: number;
@@ -1344,6 +1358,7 @@ export interface RunMatSessionHandle {
   setInputHandler(handler: InputHandler | null): Promise<void>;
   setQuestionDialogHandler?(handler: QuestionDialogHandler | null): Promise<void>;
   setInputDialogHandler?(handler: InputDialogHandler | null): Promise<void>;
+  setClipboardHandler?(handler: ClipboardHandler | null): Promise<void>;
   materializeVariable(
     selector: WorkspaceMaterializeSelector,
     options?: MaterializeVariableOptions
@@ -1470,6 +1485,7 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
   setInputHandler?: (handler: InputHandler | null) => void;
   setQuestionDialogHandler?: (handler: QuestionDialogHandler | null) => void;
   setInputDialogHandler?: (handler: InputDialogHandler | null) => void;
+  setClipboardHandler?: (handler: ClipboardHandler | null) => void;
   materializeVariable?: (
     selector: WorkspaceMaterializeSelectorWire,
     options?: MaterializeVariableOptionsWire
@@ -3116,6 +3132,14 @@ class WebRunMatSession implements RunMatSessionHandle {
       throw new Error("The loaded runmat-wasm module does not expose setInputDialogHandler.");
     }
     this.native.setInputDialogHandler(handler);
+  }
+
+  async setClipboardHandler(handler: ClipboardHandler | null): Promise<void> {
+    this.ensureActive();
+    if (typeof this.native.setClipboardHandler !== "function") {
+      throw new Error("The loaded runmat-wasm module does not expose setClipboardHandler.");
+    }
+    this.native.setClipboardHandler(handler);
   }
 
   async materializeVariable(

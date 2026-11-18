@@ -36,6 +36,7 @@ pub use settings::{SettingsReceiver, SettingsReceiverKind};
 #[cfg(not(target_arch = "wasm32"))]
 mod foreign_callback_lineage;
 pub mod host_allocation;
+mod host_clipboard;
 mod host_dialog;
 mod host_document;
 pub mod host_effect;
@@ -149,6 +150,8 @@ pub use graphics_presentation::{
 };
 #[cfg(feature = "plot-core")]
 pub use graphics_presentation::{RuntimeGraphicsScene, RuntimeGraphicsSceneProposal};
+pub(crate) use host_clipboard::{request as request_clipboard, unavailable as clipboard_unavailable};
+pub use host_clipboard::{ClipboardRequest, ClipboardResponse};
 pub(crate) use host_dialog::{
     ask_question, input_unavailable, question_unavailable, request_input, select_directory,
     select_file_open, select_file_save,

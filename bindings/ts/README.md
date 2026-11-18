@@ -281,6 +281,31 @@ while the session is idle. Pass `null` to clear a handler. A missing presenter
 or older Wasm module reports an explicit error; this browser hook does not
 establish native or worker dialog support.
 
+Text clipboard operations use the same selected session host:
+
+```ts
+await session.setClipboardHandler!(presentClipboardOperation);
+```
+
+`presentClipboardOperation` is supplied by your application. It receives
+`{kind:"read_text"}` or `{kind:"write_text",text:string}` and the Runtime's
+`AbortSignal`. Return `{kind:"text",text:string|null}` for a read or
+`{kind:"written"}` after an accepted write. Null text means a successful
+observation of no retrievable text. Reject permission and transport failures;
+do not return null for them. Extra response fields are rejected.
+
+Desktop browser execution commonly runs in a Worker. Clipboard access and
+user activation belong to the Window, so route this handler through your
+existing out-of-queue Window bridge. The SDK does not call an ambient Worker
+clipboard or provide native clipboard access. A bridge does not grant
+permission or preserve transient user activation; the presenter must obtain
+them through the browser's actual interaction rules. The bridge must retire queued
+operations on abort. An already accepted system write cannot be undone by
+cancelling its Runtime caller. Handler replacement/reset/disposal follows the
+same session ownership as input and question dialogs. Numeric copy formatting
+and the interactive `pastespecial` Import Tool remain unsupported in this
+checkpoint. All verification uses fake clipboard data.
+
 ## Browser Worker Execution
 
 An embedding host supplies isolated browser workers through `initRunMat({ executionHost })`. The host transports requests and responses; the Rust runtime owns task scheduling, callable selection, resource admission, and result validation. Without a worker host, a session does not advertise isolated worker execution.

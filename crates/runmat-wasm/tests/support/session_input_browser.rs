@@ -243,3 +243,145 @@ async fn question_dialogs_use_the_selected_host_after_filesystem_replacement_and
     assert!(refuse_input.error.is_some());
     runtime.dispose();
 }
+
+/// No navigator, OS clipboard, real clipboard text or user permission is used.
+#[wasm_bindgen_test(async)]
+async fn clipboard_uses_fake_selected_host_and_shared_request_retirement() {
+    use runmat_runtime::context::{ClipboardRequest, ClipboardResponse};
+    use std::cell::RefCell;
+    let options = js_sys::Object::new();
+    js_sys::Reflect::set(&options, &"enableGpu".into(), &JsValue::FALSE).unwrap();
+    let runtime = runmat_wasm::init_runmat(options.into()).await.unwrap();
+    let text = Rc::new(RefCell::new(None::<String>));
+    let mode = Rc::new(Cell::new(0));
+    let fake_text = Rc::clone(&text);
+    let selected_mode = Rc::clone(&mode);
+    let handler = Closure::<dyn FnMut(JsValue, web_sys::AbortSignal) -> JsValue>::new(
+        move |request: JsValue, signal: web_sys::AbortSignal| {
+            assert!(!signal.aborted());
+            let request: ClipboardRequest = serde_wasm_bindgen::from_value(request).unwrap();
+            if selected_mode.get() == 1 {
+                let denied = js_sys::Error::new("private fake text must not appear in diagnostics");
+                denied.set_name("NotAllowedError");
+                return js_sys::Promise::reject(&denied).into();
+            }
+            if selected_mode.get() == 3 {
+                let invalid = js_sys::Object::new();
+                js_sys::Reflect::set(&invalid, &"kind".into(), &"text".into()).unwrap();
+                js_sys::Reflect::set(
+                    &invalid,
+                    &"text".into(),
+                    &js_sys::JsString::from_char_code(&[0xd800]),
+                )
+                .unwrap();
+                return js_sys::Promise::resolve(&invalid).into();
+            }
+            let response = if selected_mode.get() == 2 {
+                ClipboardResponse::Written
+            } else {
+                match request {
+                    ClipboardRequest::WriteText { text } => {
+                        fake_text.replace(Some(text));
+                        ClipboardResponse::Written
+                    }
+                    ClipboardRequest::ReadText => ClipboardResponse::Text {
+                        text: fake_text.borrow().clone(),
+                    },
+                }
+            };
+            let response = serde::Serialize::serialize(
+                &response,
+                &serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true),
+            )
+            .unwrap();
+            js_sys::Promise::resolve(&response).into()
+        },
+    );
+    runtime
+        .set_clipboard_handler(handler.as_ref().clone())
+        .unwrap();
+    runtime.set_fs_provider(shared::test_fs_provider()).unwrap();
+    let copied = shared::execute_script_with_runtime(&runtime,
+        "clipboard('copy','FAKE_CLIPBOARD'); answer=clipboard('paste'); assert(ischar(answer) && strcmp(answer,'FAKE_CLIPBOARD'));").await;
+    assert!(copied.error.is_none(), "{:?}", copied.error);
+    let peer_options = js_sys::Object::new();
+    js_sys::Reflect::set(&peer_options, &"enableGpu".into(), &JsValue::FALSE).unwrap();
+    let peer = runmat_wasm::init_runmat(peer_options.into()).await.unwrap();
+    peer.set_clipboard_handler(handler.as_ref().clone())
+        .unwrap();
+    peer.set_clipboard_handler(JsValue::NULL).unwrap();
+    peer.dispose();
+    runtime.reset_session().unwrap();
+    let retained = shared::execute_script_with_runtime(
+        &runtime,
+        "assert(strcmp(clipboard('paste'),'FAKE_CLIPBOARD'));",
+    )
+    .await;
+    assert!(retained.error.is_none(), "{:?}", retained.error);
+    text.replace(None);
+    let empty = shared::execute_script_with_runtime(
+        &runtime,
+        "answer=clipboard('paste'); assert(ischar(answer) && isempty(answer));",
+    )
+    .await;
+    assert!(empty.error.is_none(), "{:?}", empty.error);
+    mode.set(1);
+    let denied = shared::execute_script_with_runtime(&runtime,
+        "caught=false; try; clipboard('paste'); catch err; caught=strcmp(err.identifier,'RunMat:host:ClipboardPermissionDenied') && ~contains(err.message,'private'); end; assert(caught);").await;
+    assert!(denied.error.is_none(), "{:?}", denied.error);
+    mode.set(2);
+    let mismatch = shared::execute_script_with_runtime(&runtime,
+        "caught=false; try; clipboard('paste'); catch err; caught=strcmp(err.identifier,'RunMat:clipboard:InvalidHostResponse'); end; assert(caught);").await;
+    assert!(mismatch.error.is_none(), "{:?}", mismatch.error);
+    mode.set(3);
+    let invalid_unicode = shared::execute_script_with_runtime(&runtime,
+        "caught=false; try; clipboard('paste'); catch err; caught=strcmp(err.identifier,'RunMat:host:ClipboardFailed'); end; assert(caught);").await;
+    assert!(
+        invalid_unicode.error.is_none(),
+        "{:?}",
+        invalid_unicode.error
+    );
+
+    let (started, waiting) = futures::channel::oneshot::channel();
+    let mut started = Some(started);
+    let pending = Closure::<dyn FnMut(JsValue, web_sys::AbortSignal) -> JsValue>::new(
+        move |_, signal: web_sys::AbortSignal| {
+            js_sys::Promise::new(&mut |resolve, _| {
+                started
+                    .take()
+                    .unwrap()
+                    .send((signal.clone(), resolve))
+                    .unwrap();
+            })
+            .into()
+        },
+    );
+    runtime
+        .set_clipboard_handler(pending.as_ref().clone())
+        .unwrap();
+    let run = Box::pin(shared::execute_script_with_runtime(
+        &runtime,
+        "clipboard('paste');",
+    ));
+    let (signal, resolve, run) = match futures::future::select(run, waiting).await {
+        futures::future::Either::Right((Ok((signal, resolve)), run)) => (signal, resolve, run),
+        _ => panic!("fake clipboard did not suspend"),
+    };
+    assert!(runtime.set_clipboard_handler(JsValue::NULL).is_err());
+    runtime.cancel_execution();
+    assert!(run.await.error.is_some());
+    assert!(signal.aborted());
+    resolve
+        .call1(
+            &JsValue::UNDEFINED,
+            &serde_wasm_bindgen::to_value(&ClipboardResponse::Text {
+                text: Some("late fake".into()),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+    runtime.set_clipboard_handler(JsValue::NULL).unwrap();
+    let absent = shared::execute_script_with_runtime(&runtime, "clipboard('paste');").await;
+    assert!(absent.error.is_some());
+    runtime.dispose();
+}

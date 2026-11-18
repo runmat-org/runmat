@@ -9,6 +9,8 @@ use crate::{BuiltinResult, RuntimeError};
 pub(crate) mod inputdlg;
 #[path = "questdlg.rs"]
 pub(crate) mod questdlg;
+#[path = "clipboard.rs"]
+pub(crate) mod clipboard;
 
 #[cfg(test)]
 mod selected_context_tests;

@@ -1,0 +1,160 @@
+use crate::*;
+use runmat_types::{
+    CallInference, CallRequest, CapabilityRequirement, DynamicReason, EffectKind, ValueFact,
+};
+
+const ACTION: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "action",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "'copy', 'paste', or 'pastespecial'.",
+};
+const DATA: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "data", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required,
+    default: None, description: "Character vector or nonmissing string scalar. Documented numeric formatting remains unsupported.",
+};
+const TEXT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "contents",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description:
+        "Character vector; empty characters when the selected host confirms no retrievable text.",
+}];
+const IMPORTED: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "importedcontents", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required,
+    default: None, description: "Documented structure-array Import Tool result; no presenter/result transport is implemented yet.",
+}];
+const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "clipboard('copy',data)",
+            inputs: &[ACTION, DATA],
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "contents = clipboard('paste')",
+            inputs: &[ACTION],
+            outputs: TEXT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "importedcontents = clipboard('pastespecial')",
+            inputs: &[ACTION],
+            outputs: IMPORTED,
+        },
+    ],
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[
+        BuiltinErrorDescriptor {
+            code: "RM.CLIPBOARD.ARGUMENT",
+            identifier: Some("RunMat:clipboard:InvalidArgument"),
+            when: "Action, data, arity, UTF-16 text or output count is invalid.",
+            message: "invalid clipboard arguments",
+        },
+        BuiltinErrorDescriptor {
+            code: "RM.CLIPBOARD.UNAVAILABLE",
+            identifier: Some("RunMat:host:ClipboardUnavailable"),
+            when: "The exact session host has no clipboard bridge.",
+            message: "selected clipboard host unavailable",
+        },
+        BuiltinErrorDescriptor {
+            code: "RM.CLIPBOARD.PERMISSION",
+            identifier: Some("RunMat:host:ClipboardPermissionDenied"),
+            when: "The browser bridge reports NotAllowedError or SecurityError.",
+            message: "selected clipboard host denied permission",
+        },
+        BuiltinErrorDescriptor {
+            code: "RM.CLIPBOARD.RESPONSE",
+            identifier: Some("RunMat:clipboard:InvalidHostResponse"),
+            when: "A read receives a write acknowledgement or a write receives text.",
+            message: "clipboard response differs from action",
+        },
+        BuiltinErrorDescriptor {
+            code: "RM.CLIPBOARD.NUMERIC",
+            identifier: Some("RunMat:clipboard:NumericFormattingUnavailable"),
+            when: "Numeric copy requires unimplemented pinned clipboard formatting.",
+            message: "numeric clipboard formatting unavailable",
+        },
+        BuiltinErrorDescriptor {
+            code: "RM.CLIPBOARD.IMPORT",
+            identifier: Some("RunMat:clipboard:ImportToolUnavailable"),
+            when:
+                "pastespecial requires the unimplemented selected Import Tool and result transport.",
+            message: "clipboard Import Tool unavailable",
+        },
+    ],
+};
+
+fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let diagnostics = if !(1..=2).contains(&request.arguments.len()) {
+        vec![crate::catalog::inference::argument_error(
+            "RM.CLIPBOARD.ARITY",
+            "clipboard accepts action and optional copy data",
+            0,
+        )]
+    } else {
+        vec![]
+    };
+    let outputs = if request
+        .literals
+        .literal_string_at(0)
+        .is_some_and(|action| action == "copy")
+    {
+        vec![]
+    } else {
+        vec![ValueFact::unknown(DynamicReason::RuntimeValue)]
+    };
+    crate::catalog::inference::finish_fixed_outputs(entry, request, outputs, diagnostics)
+}
+
+pub(in super::super) const CLIPBOARD_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    identity: BuiltinCatalogIdentity { name: "clipboard" },
+    descriptor: &DESCRIPTOR,
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog, title: Some("clipboard"), slug: Some("clipboard"),
+        summary: "Copy text to or read text from the selected application clipboard.",
+        description: "Use `clipboard('copy','results')` to copy text and `text = clipboard('paste')` to read it. These operations require an explicitly installed session clipboard host.",
+        keywords: &["clipboard", "copy", "paste", "host"], related: &["inputdlg", "questdlg", "importdata"],
+        sections: &[
+            BuiltinDocumentationSection { heading: "Text calling forms", paragraphs: &[
+                "Copy accepts a character vector or nonmissing string scalar and returns no outputs. Paste returns a character row; a successful host report of no retrievable text returns empty characters. Invalid action, shape, malformed UTF-16, input count and output count are refused before host effects. Text is not reformatted or printed to the console.",
+                "The host owns its actual capacity and permission rules. Current host transport/text allocation requires an unrestricted workspace; managed finite calls fail before host access. No artificial clipboard-size compatibility limit is imposed.",
+            ] },
+            BuiltinDocumentationSection { heading: "Selected host and platform behavior", paragraphs: &[
+                "An embedding application supplies clipboard authority through its existing session host. Browser SDK users install setClipboardHandler on that same host. Browser Desktop execution commonly runs in a Worker, while clipboard permission and user activation belong to the Window. The application must use its out-of-queue Window bridge. Runtime does not call navigator.clipboard from the Worker or create an ambient operating-system fallback.",
+                "A missing bridge, permission denial, failed transport or rejected operation is an error. It is not converted to empty text. A null text response is reserved for a successful observation of no retrievable text. Browser NotAllowedError and SecurityError produce ClipboardPermissionDenied without echoing clipboard data. Other host errors retain their existing Runtime error ownership.",
+                "Cancellation retires pending host requests and discards late reads. Hosts must stop queued writes when the supplied signal aborts. If the platform already accepted a write, cancellation cannot undo that effect or promise that the clipboard is unchanged. The default native CLI and portable workers have no installed clipboard presenter; they report unavailable. No real user clipboard is accessed by the test fixtures.",
+            ] },
+            BuiltinDocumentationSection { heading: "Remaining documented forms", paragraphs: &[
+                "MATLAB documents numeric-array copy and clipboard('pastespecial'). Numeric class, complex, shape, separator and precision formatting require pinned evidence and remain unsupported; convert data explicitly to the desired text before copying. pastespecial requires the interactive Import Tool and its structure-array result contract. It reports ImportToolUnavailable until that real presenter and result transport exist. Automatic CSV parsing is not substituted for the Import Tool.",
+                "The R2026a direct reference could not be retrieved in this checkpoint. The accessible official reference currently identifies R2026b. Whole-row compatibility, numeric formatting, Import Tool behavior, platform clipboard implementations and pinned edge/output comparisons remain open.",
+            ] },
+        ],
+        example_exemption: Some("Examples require an explicitly selected clipboard host. Verification uses isolated fake hosts and never accesses a user's clipboard."),
+        evidence: BuiltinDocumentationEvidence {
+            verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Selected fake clipboard host and cancellation", location: "crates/runmat-runtime/src/builtins/io/repl_fs/clipboard/tests.rs" }],
+            ..BuiltinDocumentationEvidence::EMPTY
+        },
+        links: &[BuiltinDocumentationLink { label: "MathWorks R2026a clipboard reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/matlab/ref/clipboard.html") }],
+        status: Some(BuiltinDocumentationStatus::Partial), ..BuiltinDocumentation::EMPTY
+    },
+    contract: BuiltinContractDeclaration {
+        maturity: BuiltinContractMaturity::Incomplete,
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
+        capabilities: &[CapabilityRequirement::HostRuntime],
+        effects: &[EffectKind::EnvironmentRead, EffectKind::EnvironmentWrite, EffectKind::HostCallback, EffectKind::MaySuspend, EffectKind::MayThrow],
+        ..super::super::uigetdir::UIGETDIR_CATALOG_ENTRY.contract
+    },
+    integer_capabilities: &[BuiltinIntegerCapabilityDescriptor {
+        form: "clipboard('copy',data)",
+        inputs: &[BuiltinIntegerInputCapability { name: "data", classes: &ALL_INTEGER_CLASSES, availability: BuiltinIntegerInputAvailability::Rejected, scalar_double: BuiltinIntegerScalarDoubleRule::Rejected,
+            notes: "Numeric clipboard formatting is documented by MATLAB but remains unimplemented; integer payloads are refused before host access." }],
+        computation_domain: BuiltinIntegerComputationDomain::FunctionSpecific, output_class: BuiltinIntegerOutputClassRule::NotApplicable,
+        overflow: BuiltinIntegerOverflowRule::EvidenceOpen, backend: BuiltinIntegerBackendRule::HostOnly,
+        overload: BuiltinIntegerOverloadKind::FunctionSpecific, notes: "Text-only selected-host checkpoint; no numeric representation is guessed.",
+    }], integer_audit: None,
+    ..super::super::uigetdir::UIGETDIR_CATALOG_ENTRY
+};

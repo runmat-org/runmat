@@ -3,8 +3,8 @@ use runmat_filesystem::{
     OpenFileDialogSelection, SaveFileDialogRequest, SaveFileDialogSelection,
 };
 use runmat_runtime::context::{
-    HostInteraction, InputDialogRequest, InputDialogResponse, QuestionDialogRequest,
-    QuestionDialogResponse, RuntimeHostService, RuntimeServiceFuture,
+    ClipboardRequest, ClipboardResponse, HostInteraction, InputDialogRequest, InputDialogResponse,
+    QuestionDialogRequest, QuestionDialogResponse, RuntimeHostService, RuntimeServiceFuture,
 };
 use runmat_runtime::{interaction::InteractionResponse, RuntimeError};
 use std::cell::RefCell;
@@ -29,6 +29,7 @@ pub(crate) struct JsDialogHost {
     provider: Option<Arc<JsFsProvider>>,
     question: RefCell<Option<js_sys::Function>>,
     input: RefCell<Option<js_sys::Function>>,
+    clipboard: RefCell<Option<js_sys::Function>>,
 }
 
 impl JsDialogHost {
@@ -46,6 +47,12 @@ impl JsDialogHost {
 
     pub(crate) fn input_handler(&self) -> Option<js_sys::Function> {
         self.input.borrow().clone()
+    }
+    pub(crate) fn set_clipboard_handler(&self, handler: Option<js_sys::Function>) {
+        self.clipboard.replace(handler);
+    }
+    pub(crate) fn clipboard_handler(&self) -> Option<js_sys::Function> {
+        self.clipboard.borrow().clone()
     }
 }
 
@@ -127,12 +134,19 @@ impl RuntimeHostService for JsDialogHost {
     ) -> RuntimeServiceFuture<Result<InputDialogResponse, RuntimeError>> {
         present_dialog(self.input_handler(), request, DialogKind::Input)
     }
+    fn request_clipboard(
+        &self,
+        request: Rc<ClipboardRequest>,
+    ) -> RuntimeServiceFuture<Result<ClipboardResponse, RuntimeError>> {
+        present_dialog(self.clipboard_handler(), request, DialogKind::Clipboard)
+    }
 }
 
 #[derive(Clone, Copy)]
 enum DialogKind {
     Question,
     Input,
+    Clipboard,
 }
 
 impl DialogKind {
@@ -140,6 +154,7 @@ impl DialogKind {
         match self {
             Self::Question => "question dialog",
             Self::Input => "input dialog",
+            Self::Clipboard => "clipboard operation",
         }
     }
 
@@ -153,6 +168,10 @@ impl DialogKind {
                 "The active host does not provide input dialogs",
                 "RunMat:host:InputDialogUnavailable",
             ),
+            Self::Clipboard => (
+                "The selected host does not provide clipboard access",
+                "RunMat:host:ClipboardUnavailable",
+            ),
         };
         runmat_runtime::build_runtime_error(message)
             .with_identifier(identifier)
@@ -162,15 +181,73 @@ impl DialogKind {
         let identifier = match self {
             Self::Question => "RunMat:host:QuestionDialogFailed",
             Self::Input => "RunMat:host:InputDialogFailed",
+            Self::Clipboard => "RunMat:host:ClipboardFailed",
         };
         runmat_runtime::build_runtime_error(message)
             .with_identifier(identifier)
             .build()
     }
+    fn failed_js(self, message: String, cause: JsValue) -> RuntimeError {
+        if matches!(self, Self::Clipboard)
+            && js_sys::Reflect::get(&cause, &"name".into())
+                .ok()
+                .and_then(|name| name.as_string())
+                .is_some_and(|name| matches!(name.as_str(), "NotAllowedError" | "SecurityError"))
+        {
+            return runmat_runtime::build_runtime_error(
+                "The selected clipboard host denied permission",
+            )
+            .with_identifier("RunMat:host:ClipboardPermissionDenied")
+            .build();
+        }
+        self.failed(message)
+    }
+
+    fn validate_response(self, response: &JsValue) -> Result<(), RuntimeError> {
+        if !matches!(self, Self::Clipboard) {
+            return Ok(());
+        }
+        let invalid = || {
+            self.failed("The clipboard host returned invalid Unicode text or a non-null, non-string text result".into())
+        };
+        let field =
+            |name: &str| js_sys::Reflect::get(response, &name.into()).map_err(|_| invalid());
+        if field("kind")?.as_string().as_deref() != Some("text") {
+            return Ok(());
+        }
+        let text = field("text")?;
+        if text.is_null() {
+            return Ok(());
+        }
+        if !text.is_string() {
+            return Err(invalid());
+        }
+        // Validate raw JavaScript UTF-16 before serde's UTF-8 conversion can
+        // replace a lone surrogate. Do not include clipboard content in errors.
+        let text = js_sys::JsString::from(text);
+        let mut high = false;
+        for index in 0..text.length() {
+            let unit = text.char_code_at(index) as u16;
+            if high {
+                if !(0xdc00..=0xdfff).contains(&unit) {
+                    return Err(invalid());
+                }
+                high = false;
+            } else if (0xd800..=0xdbff).contains(&unit) {
+                high = true;
+            } else if (0xdc00..=0xdfff).contains(&unit) {
+                return Err(invalid());
+            }
+        }
+        if high {
+            return Err(invalid());
+        }
+        Ok(())
+    }
 }
 
-/// Both presenters share the one browser request/retirement owner. An input
-/// handler must not install a second cancellation listener or controller.
+/// Dialog and clipboard presenters share the browser request/retirement owner.
+/// A handler must not install a second cancellation listener or controller.
 fn present_dialog<
     Request: serde::Serialize + 'static,
     Response: serde::de::DeserializeOwned + 'static,
@@ -190,13 +267,24 @@ fn present_dialog<
         let signal = retirement.0.as_ref().expect("new request").signal();
         let pending = handler
             .call2(&JsValue::UNDEFINED, &request, signal.as_ref())
-            .map_err(|_| kind.failed(format!("The browser host could not open the {label}")))?;
+            .map_err(|cause| {
+                kind.failed_js(
+                    format!("The browser host could not open the {label}"),
+                    cause,
+                )
+            })?;
         let response = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&pending))
             .await
-            .map_err(|_| kind.failed(format!("The browser host could not complete the {label}")))?;
+            .map_err(|cause| {
+                kind.failed_js(
+                    format!("The browser host could not complete the {label}"),
+                    cause,
+                )
+            })?;
         // The host resolved the request; do not dispatch a second terminal
         // action. Drop before resolution instead aborts the host's request.
         retirement.0.take();
+        kind.validate_response(&response)?;
         serde_wasm_bindgen::from_value(response).map_err(|_| {
             kind.failed(format!(
                 "The browser host returned an invalid {label} response"
