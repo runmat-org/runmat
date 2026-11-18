@@ -6,6 +6,44 @@ mod bytes;
 mod replacement;
 
 impl RunMatSession {
+    /// Bind host-captured, canonical project-only policy to this installed
+    /// frozen revision. A session without a remote transport declines it;
+    /// policy bytes never come from merged user settings or a worker CWD.
+    pub fn install_remote_job_project_policy(
+        &self,
+        revision: &runmat_package::ProjectRevision,
+        canonical_policy_object: std::sync::Arc<[u8]>,
+    ) -> Result<bool, RuntimeError> {
+        if !self.runtime_context.execution().supports_remote_jobs() {
+            return Ok(false);
+        }
+        if self
+            .project_handoff
+            .as_ref()
+            .map(|handoff| handoff.revision())
+            .as_ref()
+            != Some(revision)
+        {
+            return Err(runmat_runtime::runtime_error::semantic_error(
+                "RunMat:batch:ProjectPolicyRevision",
+                "remote job policy does not belong to the installed frozen project",
+            ));
+        }
+        let program = self
+            .program_revision_for_handoff(revision)
+            .map_err(|error| {
+                runmat_runtime::runtime_error::semantic_error(
+                    "RunMat:batch:ProjectPolicyRevision",
+                    error.to_string(),
+                )
+            })?;
+        self.runtime_context
+            .execution()
+            .install_remote_job_policy(program, canonical_policy_object)
+            .map_err(|error| error.into_runtime_error())?;
+        Ok(true)
+    }
+
     /// Keep the exact validated project bytes bound to every foreign owner
     /// before installing a handoff that may load or invoke those bytes.
     #[cfg(not(target_arch = "wasm32"))]

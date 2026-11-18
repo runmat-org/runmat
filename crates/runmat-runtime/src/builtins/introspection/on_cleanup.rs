@@ -135,7 +135,26 @@ async fn on_cleanup_cancel_builtin(
         "cancel",
     )
     .map_err(operation_error)?;
-    cancel_target(runtime.as_ref(), &value).map_err(operation_error)?;
+    if matches!(&value, Value::Job(_)) {
+        let context = runtime.as_ref().ok_or_else(|| {
+            cancel_error(
+                &CANCEL_ERROR_RUNTIME_CONTEXT,
+                CANCEL_ERROR_RUNTIME_CONTEXT.message,
+            )
+        })?;
+        context
+            .execution()
+            .cancel_in_context(&value, runmat_execution::CancellationReason::User, context)
+            .map_err(|error| {
+                cancel_error(&CANCEL_ERROR_EXECUTION_SERVICE, format!("cancel: {error}"))
+            })?
+            .await
+            .map_err(|error| {
+                cancel_error(&CANCEL_ERROR_EXECUTION_SERVICE, format!("cancel: {error}"))
+            })?;
+    } else {
+        cancel_target(runtime.as_ref(), &value).map_err(operation_error)?;
+    }
     Ok(Value::Num(0.0))
 }
 

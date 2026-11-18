@@ -36,8 +36,8 @@ fn unary_calendar_duration_negates_both_components_without_changing_geometry() {
             let output = block_on(evaluate(operation, input.clone())).unwrap();
             assert!(is_calendar_duration_object(&output));
             let (out_months, out_days) = calendar_duration_tensors_from_value(&output).unwrap();
-            assert_eq!(out_months.shape, shape);
-            assert_eq!(out_days.shape, shape);
+            assert_eq!(out_months.shape(), shape);
+            assert_eq!(out_days.shape(), shape);
             assert_eq!(
                 out_months.materialize_f64(),
                 months.iter().map(|value| sign * value).collect::<Vec<_>>()

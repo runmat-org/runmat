@@ -6,7 +6,7 @@ use crate::context::host_allocation::{
 use crate::context::RuntimeContext;
 use runmat_types::standard;
 
-pub(super) async fn evaluate(
+pub(crate) async fn evaluate(
     runtime: Option<&RuntimeContext>,
     operation: UnaryArithmeticOperation,
     value: Value,
@@ -18,10 +18,13 @@ pub(super) async fn evaluate(
     let invalid = |message: &str| {
         crate::build_runtime_error(format!("{name}: {message}"))
             .with_builtin(name)
-            .with_identifier(format!("RunMat:{name}:InvalidTableInput"))
+            .with_identifier("RunMat:UnaryTable:InvalidInput")
             .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
             .build()
     };
+    if crate::output_count::current_output_count().is_some_and(|count| count > 1) {
+        return Err(invalid("expected at most one output"));
+    }
     let allocation = |message: &'static str, cause: HostAllocationError| {
         let mut error = host_allocation_runtime_error(
             runtime,
@@ -52,6 +55,9 @@ pub(super) async fn evaluate(
     let Value::Object(object) = source.value() else {
         return Err(invalid("expected a table or timetable"));
     };
+    if !crate::builtins::table::is_tabular_object(object) {
+        return Err(invalid("expected a table or timetable"));
+    }
     let variables = crate::builtins::table::table_variables_ref(object)?
         .ok_or_else(|| invalid("missing table variable storage"))?;
     let (mut destination, mut roots) =

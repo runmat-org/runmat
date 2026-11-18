@@ -129,10 +129,18 @@ pub struct NativeExecutionService {
     driver: Arc<LocalDriver>,
     durable: DurableJobBridge,
     local_job_resources: runmat_execution::resource::ResourceRequest,
+    remote_jobs: Option<crate::remote_jobs::RemoteJobs>,
     state: Mutex<State>,
 }
 
 impl NativeExecutionService {
+    pub fn with_remote_job_transport(
+        mut self,
+        transport: Rc<dyn crate::RemoteJobTransport>,
+    ) -> Self {
+        self.remote_jobs = Some(crate::remote_jobs::RemoteJobs::new(transport));
+        self
+    }
     fn sweep_completed_graph_cancellations(&self) {
         let mut state = self.state.lock().expect("native service poisoned");
         let retired = retire_verified_graph_cancellations(&mut state);
@@ -166,6 +174,7 @@ impl NativeExecutionService {
             durable: DurableJobBridge::start()
                 .map_err(|error| crate::NativeExecutionError::Configuration(error.to_string()))?,
             local_job_resources,
+            remote_jobs: None,
             state: Mutex::new(State {
                 next_future: 0,
                 next_task: 0,
@@ -230,6 +239,9 @@ impl NativeExecutionService {
 
 impl RuntimeExecutionServices for NativeExecutionService {
     fn visit_retained_values(&self, visitor: &mut dyn FnMut(&Value) -> Option<()>) -> Option<()> {
+        if let Some(remote) = &self.remote_jobs {
+            remote.visit_retained_values(visitor)?;
+        }
         let mut state = self.state.try_lock().ok()?;
         let retired = retire_verified_graph_cancellations(&mut state);
         drop(state);
@@ -457,6 +469,11 @@ impl RuntimeExecutionServices for NativeExecutionService {
         ExecutionServiceError,
     > {
         if let Value::Job(handle) = value {
+            if let Some(remote) = &self.remote_jobs {
+                if let Some(record) = remote.receipt(handle)? {
+                    return remote.wait(record, runtime).map(Some);
+                }
+            }
             let record = self.durable_receipt(handle)?;
             return Ok(Some(job_output::wait(
                 record,
@@ -714,6 +731,121 @@ impl RuntimeExecutionServices for NativeExecutionService {
         true
     }
 
+    fn supports_remote_jobs(&self) -> bool {
+        self.remote_jobs.is_some()
+    }
+
+    fn install_remote_job_policy(
+        &self,
+        revision: runmat_execution::ProgramRevision,
+        canonical_policy: Arc<[u8]>,
+    ) -> Result<(), ExecutionServiceError> {
+        self.remote_jobs
+            .as_ref()
+            .ok_or_else(|| {
+                ExecutionServiceError::Failed("remote job transport unavailable".into())
+            })?
+            .transport
+            .install_project_policy(revision, canonical_policy)
+    }
+
+    fn resolve_remote_cluster_in_context<'a>(
+        &'a self,
+        profile: &'a str,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<
+            'a,
+            runmat_runtime::execution::RemoteJobCluster,
+            ExecutionServiceError,
+        >,
+        ExecutionServiceError,
+    > {
+        self.remote_jobs
+            .as_ref()
+            .ok_or_else(|| {
+                ExecutionServiceError::Failed("remote job transport unavailable".into())
+            })?
+            .transport
+            .resolve_cluster(profile, runtime)
+    }
+
+    fn submit_remote_job_in_context<'a>(
+        &'a self,
+        cluster: &'a str,
+        call: DeferredCall,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<
+            'a,
+            JobHandle,
+            ExecutionServiceError,
+        >,
+        ExecutionServiceError,
+    > {
+        self.remote_jobs
+            .as_ref()
+            .ok_or_else(|| {
+                ExecutionServiceError::Failed("remote job transport unavailable".into())
+            })?
+            .submit(self.scope_id, cluster, call, runtime)
+    }
+
+    fn job_external_run_id(
+        &self,
+        job: &runmat_value::SharedJobHandle,
+    ) -> Result<Option<String>, ExecutionServiceError> {
+        Ok(match &self.remote_jobs {
+            Some(remote) => remote.receipt(job)?.map(|record| record.run.clone()),
+            None => None,
+        })
+    }
+
+    fn inspect_job_in_context<'a>(
+        &'a self,
+        job: &'a runmat_value::SharedJobHandle,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<
+            'a,
+            ExecutionHandleSnapshot,
+            ExecutionServiceError,
+        >,
+        ExecutionServiceError,
+    > {
+        if let Some(remote) = &self.remote_jobs {
+            if let Some(record) = remote.receipt(job)? {
+                return remote.inspect(record, runtime);
+            }
+        }
+        runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
+            self.inspect_job(job)
+        })
+    }
+
+    fn cancel_in_context<'a>(
+        &'a self,
+        value: &'a Value,
+        reason: CancellationReason,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<'a, (), ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        if let (Some(remote), Value::Job(job)) = (&self.remote_jobs, value) {
+            if let Some(record) = remote.receipt(job)? {
+                record.check_context(runtime)?;
+                return runmat_runtime::execution::admit_execution_supervisor_with(
+                    runtime,
+                    move || async move { remote.transport.cancel(&record.run, runtime)?.await },
+                );
+            }
+        }
+        runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
+            self.cancel(value, reason)
+        })
+    }
+
     fn local_job_options(&self) -> Result<DurableJobOptions, ExecutionServiceError> {
         Ok(DurableJobOptions {
             idempotency_key: None,
@@ -726,6 +858,13 @@ impl RuntimeExecutionServices for NativeExecutionService {
         &self,
         job: &runmat_value::SharedJobHandle,
     ) -> Result<runmat_execution::ExecutionHandleSnapshot, ExecutionServiceError> {
+        if let Some(remote) = &self.remote_jobs {
+            if remote.receipt(job)?.is_some() {
+                return Err(ExecutionServiceError::Failed(
+                    "remote job state requires issuing-context async inspection".into(),
+                ));
+            }
+        }
         use crate::supervisor::LocalJobState;
         use runmat_execution::ExecutionHandleState;
         self.prune_expired_job_receipt(job.id)?;
@@ -992,6 +1131,11 @@ impl RuntimeExecutionServices for NativeExecutionService {
     ) -> Result<AwaitAction, ExecutionServiceError> {
         self.sweep_completed_graph_cancellations();
         if let Value::Job(handle) = &value {
+            if let Some(remote) = &self.remote_jobs {
+                if let Some(record) = remote.receipt(handle)? {
+                    return record.begin_await(runtime, value);
+                }
+            }
             self.prune_expired_job_receipt(handle.id)?;
             let record = self.durable_receipt(handle)?;
             record.authority.check_context(runtime)?;

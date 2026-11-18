@@ -127,6 +127,96 @@ async fn calendar_duration_uminus(
     .await
 }
 
+async fn tabular_method(
+    runtime: Option<crate::context::RuntimeContext>,
+    operation: UnaryArithmeticOperation,
+    value: Value,
+    expected: runmat_types::StaticClassIdentity,
+) -> BuiltinResult<RootedValue> {
+    if !matches!(&value, Value::Object(object) if object.is_class(expected)) {
+        return Err(crate::build_runtime_error(
+            "tabular unary operation: incorrect receiver class",
+        )
+        .with_identifier("RunMat:UnaryTable:InvalidInput")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build());
+    }
+    crate::unary_arithmetic::tabular::evaluate(runtime.as_ref(), operation, value).await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "table.uplus",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::math::elementwise::binary_arithmetic::unary"
+)]
+async fn table_uplus(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<RootedValue> {
+    tabular_method(
+        runtime,
+        UnaryArithmeticOperation::Plus,
+        value,
+        runmat_types::standard::TABLE,
+    )
+    .await
+}
+#[runmat_macros::runtime_builtin(
+    name = "table.uminus",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::math::elementwise::binary_arithmetic::unary"
+)]
+async fn table_uminus(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<RootedValue> {
+    tabular_method(
+        runtime,
+        UnaryArithmeticOperation::Minus,
+        value,
+        runmat_types::standard::TABLE,
+    )
+    .await
+}
+#[runmat_macros::runtime_builtin(
+    name = "timetable.uplus",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::math::elementwise::binary_arithmetic::unary"
+)]
+async fn timetable_uplus(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<RootedValue> {
+    tabular_method(
+        runtime,
+        UnaryArithmeticOperation::Plus,
+        value,
+        runmat_types::standard::TIMETABLE,
+    )
+    .await
+}
+#[runmat_macros::runtime_builtin(
+    name = "timetable.uminus",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::math::elementwise::binary_arithmetic::unary"
+)]
+async fn timetable_uminus(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<RootedValue> {
+    tabular_method(
+        runtime,
+        UnaryArithmeticOperation::Minus,
+        value,
+        runmat_types::standard::TIMETABLE,
+    )
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,7 +231,7 @@ mod tests {
         let Value::Tensor(output) = &*output else {
             panic!("single tensor")
         };
-        assert_eq!(output.shape, vec![2, 1]);
+        assert_eq!(output.shape(), vec![2, 1]);
         assert_eq!(output.numeric_dtype(), runmat_value::NumericDType::F32);
         assert_eq!(output.materialize_f64(), vec![-1.0, 2.0]);
         assert_eq!(
@@ -197,7 +287,7 @@ mod tests {
             let Value::Tensor(tensor) = &*result else {
                 panic!("double character codes")
             };
-            assert_eq!(tensor.shape, vec![1, 3]);
+            assert_eq!(tensor.shape(), vec![1, 3]);
             assert_eq!(tensor.numeric_dtype(), runmat_value::NumericDType::F64);
             assert_eq!(tensor.materialize_f64(), expected);
         }

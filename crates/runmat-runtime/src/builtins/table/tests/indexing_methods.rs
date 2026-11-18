@@ -35,6 +35,73 @@ fn table_methods_preserve_typed_variable_and_return_updated_value() {
         ]),
     ))
     .expect("table");
+    let row_times = crate::builtins::duration::duration_object_from_days_tensor(
+        None,
+        Tensor::new(vec![0.0, 1.0], vec![2, 1]).unwrap(),
+        "hh:mm:ss",
+    )
+    .unwrap();
+    let timetable = block_on(timetable_builtin(vec![
+        row_times,
+        Value::Tensor(
+            Tensor::new_integer(
+                IntegerStorage::U64(vec![u64::MAX - 1, u64::MAX]),
+                vec![2, 1],
+            )
+            .unwrap(),
+        ),
+        Value::from("VariableNames"),
+        Value::Cell(CellArray::new(vec![Value::from("Count")], 1, 1).unwrap()),
+    ]))
+    .unwrap();
+    for receiver in [table.clone(), timetable] {
+        let Value::Object(object) = &receiver else {
+            panic!("tabular receiver")
+        };
+        for name in ["subsref", "subsasgn", "uplus", "uminus"] {
+            let (method, _) =
+                crate::class_registry::lookup_method(object.class_name(), &name.into())
+                    .expect("registered tabular method");
+            let expected_class = if matches!(name, "subsref" | "subsasgn") {
+                "table"
+            } else {
+                object.class_name().display_name()
+            };
+            assert_eq!(method.function_name, format!("{expected_class}.{name}"));
+        }
+        for (name, expected) in [
+            ("uplus", vec![u64::MAX - 1, u64::MAX]),
+            ("uminus", vec![0, 0]),
+        ] {
+            let transformed = block_on(
+                crate::builtins::introspection::call_bound_method::call_bound_method_builtin(
+                    None,
+                    receiver.clone(),
+                    name.into(),
+                    Value::from(""),
+                    crate::builtins::common::test_support::builtin_arguments(vec![]),
+                ),
+            )
+            .expect("bound unary method");
+            let selected = block_on(transformed.with_owned_async(|value| {
+                crate::builtins::introspection::call_bound_method::call_bound_method_builtin(
+                    None,
+                    value,
+                    "subsref".into(),
+                    Value::from(""),
+                    crate::builtins::common::test_support::builtin_arguments(vec![member("Count")]),
+                )
+            }))
+            .expect("bound indexing after unary operation");
+            let Value::Tensor(column) = selected.value() else {
+                panic!("typed unary column")
+            };
+            assert_eq!(
+                column.integer_storage(),
+                Some(&IntegerStorage::U64(expected))
+            );
+        }
+    }
     let selected =
         block_on(table_subsref(None, table.clone(), member("Count"))).expect("read variable");
     let Value::Tensor(selected) = selected.value() else {

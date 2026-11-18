@@ -236,11 +236,13 @@ pub(super) async fn submit_batch(
     arg_count: usize,
 ) -> Result<(), RuntimeError> {
     let mut values = crate::call::builtins::collect_call_args(stack, arg_count)?;
+    let mut target = runmat_runtime::parallel::cluster::BatchJobTarget::Local;
     if values
         .first()
         .is_some_and(runmat_runtime::parallel::cluster::is_cluster)
     {
-        runmat_runtime::parallel::cluster::validate(&context.runtime, &values.remove(0))?;
+        target =
+            runmat_runtime::parallel::cluster::job_target(&context.runtime, &values.remove(0))?;
     }
     // Validate all inputs before admitting work. In particular a script name
     // cannot accidentally become a zero-argument function submission.
@@ -270,7 +272,6 @@ pub(super) async fn submit_batch(
             "batch function arguments must be supplied in a cell array",
         ));
     };
-    runmat_runtime::parallel::cluster::require_local_jobs(&context.runtime)?;
     let descriptor = resolved_feval_descriptor(
         callable,
         arguments.data().to_vec(),
@@ -278,18 +279,31 @@ pub(super) async fn submit_batch(
         function_registry,
     )?;
     let call = prepare_deferred_call(context, descriptor, function_registry)?;
-    let options = context
-        .runtime
-        .execution()
-        .local_job_options()
-        .map_err(execution_error)?;
-    let job = context
-        .runtime
-        .execution()
-        .submit_job_in_context(call, options, &context.runtime)
-        .map_err(execution_error)?
-        .await
-        .map_err(execution_error)?;
+    let job = match target {
+        runmat_runtime::parallel::cluster::BatchJobTarget::Remote(token) => context
+            .runtime
+            .execution()
+            .submit_remote_job_in_context(&token, call, &context.runtime)
+            .map_err(execution_error)?
+            .await
+            .map_err(execution_error)?,
+        runmat_runtime::parallel::cluster::BatchJobTarget::Local => {
+            runmat_runtime::parallel::cluster::require_local_jobs(&context.runtime)?;
+            let options = context
+                .runtime
+                .execution()
+                .local_job_options()
+                .map_err(execution_error)?;
+            let job = context
+                .runtime
+                .execution()
+                .submit_job_in_context(call, options, &context.runtime)
+                .map_err(execution_error)?
+                .await
+                .map_err(execution_error)?;
+            job
+        }
+    };
     stack.try_push(Value::Job(job.into()))?;
     Ok(())
 }

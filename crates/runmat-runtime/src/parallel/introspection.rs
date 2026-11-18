@@ -4,6 +4,33 @@ use runmat_value::Value;
 use crate::context::RuntimeContext;
 use crate::RuntimeError;
 
+pub async fn load_member_in_context(
+    context: &RuntimeContext,
+    value: &Value,
+    property: &str,
+) -> Option<Result<Value, RuntimeError>> {
+    if let Value::Job(handle) = value {
+        if property.eq_ignore_ascii_case("state") {
+            return Some(
+                match context.execution().inspect_job_in_context(handle, context) {
+                    Ok(pending) => pending
+                        .await
+                        .map(|snapshot| {
+                            Value::string(if snapshot.state == ExecutionHandleState::Cancelled {
+                                "finished"
+                            } else {
+                                state_name(snapshot.state)
+                            })
+                        })
+                        .map_err(|error| service_error("job", error)),
+                    Err(error) => Err(service_error("job", error)),
+                },
+            );
+        }
+    }
+    load_member(context, value, property)
+}
+
 /// Resolve a property on an execution handle.
 ///
 /// `None` means the value is not an execution handle. Handle properties are
@@ -58,7 +85,13 @@ pub fn load_member(
                 })
                 .map_err(|error| service_error("job", error)),
             "id" => Ok(Value::string(handle.id.to_string())),
-            "runid" => Ok(Value::string(handle.run_id.to_string())),
+            "runid" => context
+                .execution()
+                .job_external_run_id(handle)
+                .map(|external| {
+                    Value::string(external.unwrap_or_else(|| handle.run_id.to_string()))
+                })
+                .map_err(|error| service_error("job", error)),
             "numoutputarguments" => Ok(Value::Num(f64::from(handle.outputs.requested_outputs))),
             _ => Err(unknown_property("job", property)),
         }),

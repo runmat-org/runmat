@@ -42,7 +42,10 @@ pub(crate) fn create_session_with_graphics(
         runmat_execution_runner_native::NativeExecutionConfig::for_current_executable()
             .context("failed to configure local process execution")?,
     )
-    .context("failed to initialize local process execution")?;
+    .context("failed to initialize local process execution")?
+    .with_remote_job_transport(std::rc::Rc::new(
+        crate::commands::job::runtime_transport::CliRemoteJobs::default(),
+    ));
     engine.install_execution_services(std::rc::Rc::new(execution));
     engine.install_analysis_service(std::rc::Rc::new(
         crate::commands::fea::NativeAnalysisService::new(parser_compat(config.language.compat)),

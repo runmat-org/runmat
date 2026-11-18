@@ -34,6 +34,52 @@ const RETENTION_SECONDS: u64 = 7 * 24 * 60 * 60;
 const MEDIA_TYPE: &str = "application/vnd.runmat.execution+ciphertext";
 const DRIVER_MEMORY_BYTES: i64 = 1024 * 1024 * 1024;
 
+pub(super) struct SelectedRemoteSubmission {
+    pub client: runmat_server_client::execution::ExecutionClient,
+    pub server_url: String,
+    pub project_id: runmat_server_client::ids::ProjectId,
+    pub cluster_id: runmat_server_client::ids::ClusterId,
+}
+
+pub(super) async fn select_remote_submission(
+    project: Option<Uuid>,
+    cluster: &str,
+) -> Result<SelectedRemoteSubmission> {
+    let (client, server_url, project_id) = super::client(project).await?;
+    let cluster_id = runmat_server_client::execution::project_cluster_by_name(
+        client.api(),
+        &project_id,
+        cluster,
+    )
+    .await?;
+    Ok(SelectedRemoteSubmission {
+        client,
+        server_url,
+        project_id,
+        cluster_id,
+    })
+}
+
+async fn refresh_selected_submission(
+    selected: &SelectedRemoteSubmission,
+) -> Result<SelectedRemoteSubmission> {
+    use runmat_server_client::auth::{
+        resolve_auth_token, resolve_public_project_id, resolve_server_url, RemoteConfig,
+    };
+    let mut config = RemoteConfig::load()?;
+    let server = resolve_server_url(&config, None)?;
+    let project = resolve_public_project_id(&config, None)?;
+    anyhow::ensure!(server.trim_end_matches('/') == selected.server_url.trim_end_matches('/') && project == selected.project_id,
+        "active Server/project changed after parcluster selection; select the intended cluster again");
+    let token = resolve_auth_token(&mut config, &server).await?;
+    Ok(SelectedRemoteSubmission {
+        client: runmat_server_client::execution::ExecutionClient::new(&server, &token)?,
+        server_url: server,
+        project_id: selected.project_id.clone(),
+        cluster_id: selected.cluster_id.clone(),
+    })
+}
+
 pub(crate) struct PreparedRemoteExecution {
     pub revision: ProgramRevision,
     pub bundle_archive: Vec<u8>,
@@ -295,6 +341,7 @@ pub(crate) async fn submit_prepared(
         },
         options,
         accelerators,
+        None,
     )
     .await
 }
@@ -318,6 +365,43 @@ where
         prepare,
         options,
         accelerators,
+        None,
+    )
+    .await
+}
+
+/// The session has already selected this authenticated project/cluster pair.
+/// Reuse the ordinary signed-admission/encrypted-content pipeline without
+/// re-resolving a different active project or server during submission.
+pub(super) async fn submit_prepared_selected(
+    prepared: PreparedRemoteExecution,
+    options: RemoteSubmissionOptions,
+    selected: &SelectedRemoteSubmission,
+) -> Result<types::RunResponse> {
+    let selected = refresh_selected_submission(selected).await?;
+    let program: runmat_execution_artifact::RemoteProgramObject =
+        serde_json::from_slice(&prepared.descriptor)?;
+    program.validate()?;
+    let accelerators = match program {
+        runmat_execution_artifact::RemoteProgramObject::Graph(request) => {
+            request.recipe.accelerators
+        }
+        _ => bail!("runtime remote jobs require an exact selected graph"),
+    };
+    let revision = prepared.revision.clone();
+    let size = prepared.bundle_archive.len();
+    let mut prepared = Some(prepared);
+    submit_scoped_with_accelerators(
+        revision,
+        size,
+        move |_| {
+            prepared
+                .take()
+                .context("selected remote job was prepared more than once")
+        },
+        options,
+        accelerators,
+        Some(&selected),
     )
     .await
 }
@@ -328,6 +412,7 @@ async fn submit_scoped_with_accelerators<F>(
     prepare: F,
     mut options: RemoteSubmissionOptions,
     accelerators: Vec<runmat_execution::resource::AcceleratorRequest>,
+    selected: Option<&SelectedRemoteSubmission>,
 ) -> Result<types::RunResponse>
 where
     F: FnOnce(&str) -> Result<PreparedRemoteExecution>,
@@ -347,13 +432,18 @@ where
     } else {
         (Vec::new(), accelerator_bodies)
     };
-    let (client, server_url, project_id) = super::client(options.project).await?;
-    let cluster_id = runmat_server_client::execution::project_cluster_by_name(
-        client.api(),
-        &project_id,
-        &options.cluster,
-    )
-    .await?;
+    let owned_selection;
+    let selected = match selected {
+        Some(selected) => selected,
+        None => {
+            owned_selection = select_remote_submission(options.project, &options.cluster).await?;
+            &owned_selection
+        }
+    };
+    let client = &selected.client;
+    let server_url = selected.server_url.clone();
+    let project_id = &selected.project_id;
+    let cluster_id = &selected.cluster_id;
     let recovery_recipient = client
         .api()
         .get_project_execution_policy(project_id.as_str())

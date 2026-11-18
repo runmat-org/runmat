@@ -355,6 +355,49 @@ pub trait RuntimeExecutionServices {
     fn supports_local_jobs(&self) -> bool {
         false
     }
+    fn supports_remote_jobs(&self) -> bool {
+        false
+    }
+    fn install_remote_job_policy(
+        &self,
+        _revision: runmat_execution::ProgramRevision,
+        _canonical_policy_object: std::sync::Arc<[u8]>,
+    ) -> Result<(), ExecutionServiceError> {
+        Err(ExecutionServiceError::Failed(
+            "remote job transport unavailable".into(),
+        ))
+    }
+    fn resolve_remote_cluster_in_context<'a>(
+        &'a self,
+        _profile: &'a str,
+        _runtime: &'a crate::context::RuntimeContext,
+    ) -> Result<
+        super::AdmittedExecutionSupervisor<'a, super::RemoteJobCluster, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        Err(ExecutionServiceError::Failed(
+            "remote cluster selection unavailable".into(),
+        ))
+    }
+    fn submit_remote_job_in_context<'a>(
+        &'a self,
+        _cluster: &'a str,
+        _call: DeferredCall,
+        _runtime: &'a crate::context::RuntimeContext,
+    ) -> Result<
+        super::AdmittedExecutionSupervisor<'a, JobHandle, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        Err(ExecutionServiceError::Failed(
+            "remote job submission unavailable".into(),
+        ))
+    }
+    fn job_external_run_id(
+        &self,
+        _job: &runmat_value::SharedJobHandle,
+    ) -> Result<Option<String>, ExecutionServiceError> {
+        Ok(None)
+    }
     fn local_job_options(&self) -> Result<DurableJobOptions, ExecutionServiceError> {
         Err(ExecutionServiceError::Failed(
             "local durable-job resource policy is unavailable".into(),
@@ -365,6 +408,32 @@ pub trait RuntimeExecutionServices {
         _job: &runmat_value::SharedJobHandle,
     ) -> Result<ExecutionHandleSnapshot, ExecutionServiceError> {
         Err(ExecutionServiceError::UnknownHandle)
+    }
+    fn inspect_job_in_context<'a>(
+        &'a self,
+        job: &'a runmat_value::SharedJobHandle,
+        runtime: &'a crate::context::RuntimeContext,
+    ) -> Result<
+        super::AdmittedExecutionSupervisor<'a, ExecutionHandleSnapshot, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        super::admit_execution_supervisor_with(
+            runtime,
+            move || async move { self.inspect_job(job) },
+        )
+    }
+    fn cancel_in_context<'a>(
+        &'a self,
+        value: &'a Value,
+        reason: CancellationReason,
+        runtime: &'a crate::context::RuntimeContext,
+    ) -> Result<
+        super::AdmittedExecutionSupervisor<'a, (), ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        super::admit_execution_supervisor_with(runtime, move || async move {
+            self.cancel(value, reason)
+        })
     }
     fn submit_job(
         &self,

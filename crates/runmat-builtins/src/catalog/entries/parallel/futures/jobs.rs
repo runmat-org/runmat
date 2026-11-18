@@ -1,4 +1,4 @@
-//! Initial local batch lifecycle. Required MATLAB extensions remain incomplete.
+//! Local and authenticated remote batch lifecycle. Required MATLAB forms remain incomplete.
 use super::*;
 use crate::*;
 use runmat_types::{
@@ -75,7 +75,7 @@ const CLUSTER_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDesc
         ty: BuiltinParamType::StringScalar,
         arity: BuiltinParamArity::Optional,
         default: Some("'Processes'"),
-        description: "Processes or local; omission selects Processes.",
+        description: "Processes or local, or an explicit remote cluster name in the authenticated project; omission selects Processes.",
     }],
     outputs: OUTPUTS,
 }];
@@ -107,12 +107,18 @@ job_descriptor!(WAIT_DESCRIPTOR, WAIT_SIGNATURES);
 const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection { heading: "Run a function in a local job", paragraphs: &[
         "Create a selector with `c = parcluster()` or `parcluster('Processes')`, submit `j = batch(c,@myFunction,N,{arguments})`, call `wait(j)`, then retrieve `data = fetchOutputs(j)`. The result is a 1-by-N cell array. `cancel(j)` requests cancellation through the existing supervisor. `j.State` queries that supervisor. Completed tasks, including tasks with runtime errors and cancelled tasks, expose the job state `finished`; scheduler failures expose `failed`. Fetching outputs preserves the original worker error or cancellation.",
-        "Submission captures the selected executable, callable, arguments, environment and source authority through the same admission path as parfeval. Jobs run through the native local-process supervisor independently of the interactive pool. parcluster does not create a pool or start a job. The selector belongs to its issuing execution session.",
+        "Submission captures the selected executable, callable, arguments, environment and source authority through the same admission path as parfeval. Local jobs use the native process supervisor independently of the interactive pool. parcluster does not create a pool or start a job. Each selector and result handle belongs to its issuing execution session.",
+    ] },
+    BuiltinDocumentationSection { heading: "Submit to a remote cluster", paragraphs: &[
+        "In the native CLI, run from a resolved frozen project, sign in and select the remote project using the ordinary CLI configuration, then use `c = parcluster('engineering')` with the cluster's name. Submit `j = batch(c,@myFunction,N,{arguments})`, call `wait(j)` and read `data = fetchOutputs(j)`. `j.RunID` is the Server run ID. This explicit remote form currently supports CPU-only selected callable graphs on the default queue with one driver allocation and no additional pool workers.",
+        "Remote selection retains the authenticated Server, project and resolved cluster identity. Submission shares the CLI's signed endpoint admission, optional RUNMAT_TRUST_IDENTITY pin, encryption, run-key storage, cancellation and validated result download. It does not create another scheduler. The selected callable's exact executable/capture graph is transferred; typed results and failures are reconstructed only under its issuing source receipt.",
+        "The host captures project-only runtime policy from the explicit frozen manifest document at project installation and binds its canonical digest to that program revision. A missing policy, changed policy for the same revision, language-policy mismatch or incompatible foreign authority is rejected. Merged user settings and worker filesystem configuration do not substitute for that policy. Saved-run result access retains the ordinary CLI checks against the active Server and project. If you change either, restore the issuing selection before fetching.",
+        "Remote State reads await the actual scheduler. wait blocks without blocking the async executor; cancel sends the normal authenticated run cancellation. Interrupting a remote wait stops that client wait and leaves the run's scheduler disposition unchanged. A later wait/fetch in the issuing session can retry a transport read. Results and console output are validated before publication, and repeated fetches reuse the retained completion.",
     ] },
     BuiltinDocumentationSection { heading: "Current limits", paragraphs: &[
-        "This initial adapter supports scalar function-handle jobs with positional inputs supplied in a cell array. Script and expression jobs, name-value options, batch pools, attachment staging, scheduler callbacks, job discovery/deletion and saved MATLAB profiles remain unsupported. Unknown options and profiles raise errors before submission. wait currently supports only one scalar job without state or timeout options.",
-        "The adapter uses the local supervisor. It does not submit remote runs through `runmat ... --cluster` or provision workers through `runmat cluster join`. Remote authentication, placement, source capture and result integration remain required work. Browser and other hosts without durable-job service report a capability error.",
-        "Jobs request the native configuration's worker CPU, memory, scratch and message limits, a 24-hour wall-time limit and 24-hour result retention. The supervisor owns admission. A job handle retains issuing-session result authority; reconnecting by job ID from another session and loading MATLAB job storage are not supported.",
+        "The adapter supports scalar function-handle jobs with positional inputs supplied in a cell array. Script and expression jobs, function-name text, name-value options, batch pools, attachment staging, scheduler callbacks, job discovery/deletion, saved MATLAB profiles, cluster class hierarchy/methods and property mutation remain unsupported. Unknown options are rejected before submission. wait supports only one scalar job without state, timeout or output options.",
+        "The native CLI supplies the current remote transport. Browser and other embeddings must explicitly install their own equivalent host transport and project policy; an absent service reports a capability error. Accelerator graphs, externalized result objects and nested remote batch submission from a remote driver remain unsupported. This API does not enroll nodes: existing nodes join through `runmat cluster join`, and the same Server scheduler selects their allocations for both batch and `runmat ... --cluster`.",
+        "Local jobs request native worker CPU, memory, scratch and message limits, a 24-hour wall-time limit and 24-hour result retention. Remote jobs use the ordinary CLI admission budgets and artifact retention, including its one-hour maximum run duration. The selected scheduler owns admission. Handles retain issuing-session result authority; reconnecting a MATLAB job object by run ID from another session and loading MATLAB job storage remain unsupported.",
     ] },
 ];
 const EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
@@ -145,7 +151,10 @@ parallel_entry!(
     BATCH_CATALOG_ENTRY,
     "batch",
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_job)),
-    job_documentation!("batch", "Submit a function as a durable local-process job."),
+    job_documentation!(
+        "batch",
+        "Submit a function as a durable local or selected remote job."
+    ),
     BATCH_DESCRIPTOR,
     BuiltinContractMaturity::Incomplete,
     BuiltinAsyncBehavior::MaySuspend,
@@ -161,7 +170,7 @@ parallel_entry!(
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_dynamic)),
     job_documentation!(
         "parcluster",
-        "Select the current session's local-process job supervisor."
+        "Select the current session's local supervisor or an authenticated remote cluster."
     ),
     CLUSTER_DESCRIPTOR,
     BuiltinContractMaturity::Incomplete,

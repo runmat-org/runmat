@@ -5,6 +5,7 @@ mod recovery;
 mod result;
 pub(crate) mod secret;
 pub(crate) mod submit;
+pub(crate) mod runtime_transport;
 
 use anyhow::{Context, Result};
 use runmat_server_client::auth::{

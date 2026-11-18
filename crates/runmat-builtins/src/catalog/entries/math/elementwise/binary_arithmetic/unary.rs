@@ -118,7 +118,7 @@ const fn documentation(name: &'static str, minus: bool) -> BuiltinDocumentation 
         keywords: &["uplus", "uminus", "unary", "operator"], related: &["uplus", "uminus", "plus", "minus"],
         sections: &[
             BuiltinDocumentationSection { heading: "Integer and object behavior", paragraphs: &["All eight integer classes retain exact native storage. Unary minus saturates at class bounds: the signed minimum negates to the signed maximum, and unsigned values negate to zero. Complex integer inputs are rejected.", "Registered object and handle methods run before numeric fallback. Method errors propagate once. Objects without a corresponding unary method and string, cell or structure inputs report an unsupported-input error."] },
-            BuiltinDocumentationSection { heading: "Execution and remaining compatibility work", paragraphs: &["Unary plus reuses numeric storage; unary minus and logical or character promotion use the canonical scalar multiplication path. Host resource and provider ownership rules of that path apply.", "Duration and calendarDuration arrays retain their class, shape and metadata. Unary minus negates each stored temporal component through typed numeric arithmetic and uses exact object replacement; unary plus retains the existing value.", "Tables and timetables apply the operation to every variable, preserving variable order, row names, row times and Properties. Each variable must support the requested operation and preserve the table row count. Unsupported variables produce an error without mutating the input. Structure and object replacement use their exact managed allocation owners.", "Distributed unary execution remains unfinished. The datetime unary-minus reference behavior and source-level tabular method declarations still require separate qualification. This entry does not claim complete compatibility."] },
+            BuiltinDocumentationSection { heading: "Execution and remaining compatibility work", paragraphs: &["Unary plus reuses numeric storage; unary minus and logical or character promotion use the canonical scalar multiplication path. Host resource and provider ownership rules of that path apply.", "Duration and calendarDuration arrays retain their class, shape and metadata. Unary minus negates each stored temporal component through typed numeric arithmetic and uses exact object replacement; unary plus retains the existing value.", "Tables and timetables apply the operation to every variable, preserving variable order, row names, row times and Properties. Each variable must support the requested operation and preserve the table row count. Unsupported variables produce an error without mutating the input. Structure and object replacement use their exact managed allocation owners.", "Distributed numeric and logical arrays use the existing partition-local mapping service and preserve execution ownership and distribution. Numeric operators and callable forms share that route. Distributed temporal or tabular schemas still require qualification.", "The datetime unary-minus reference behavior and source-level tabular method declarations still require separate qualification. This entry does not claim complete compatibility."] },
         ],
         examples: &[BuiltinExample { id: "integer-and-logical", title: "Apply callable unary operations", program: "x = int8([-128 2]); p = uplus(x); n = uminus(x); codes = uplus('AZ');", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(p, x)); assert(isequal(n, int8([127 -2]))); assert(isequal(codes, [65 90])); assert(isequal(uplus(true), 1)); assert(isequal(uminus(true), -1));" } }],
         example_exemption: None, faqs: &[],
@@ -126,7 +126,7 @@ const fn documentation(name: &'static str, minus: bool) -> BuiltinDocumentation 
             BuiltinDocumentationLink { label: "MathWorks uplus reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/double.uplus.html") },
             BuiltinDocumentationLink { label: "MathWorks uminus reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/double.uminus.html") },
         ],
-        evidence: BuiltinDocumentationEvidence { implementation: &[BuiltinDocumentationLink { label: "Shared unary operator implementation", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/unary_arithmetic.rs") }], verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Callable unary and shared operator regressions", location: "crates/runmat-runtime/src/builtins/math/elementwise/binary_arithmetic/unary.rs" }, BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Operator class and overload behavior", location: "crates/runmat-runtime/src/unary_arithmetic/tests.rs" }], notes: &["Tabular and distributed required behaviors and datetime unary-minus qualification remain unfinished."] },
+        evidence: BuiltinDocumentationEvidence { implementation: &[BuiltinDocumentationLink { label: "Shared unary operator implementation", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/unary_arithmetic.rs") }], verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Callable unary and shared operator regressions", location: "crates/runmat-runtime/src/builtins/math/elementwise/binary_arithmetic/unary.rs" }, BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Operator class and overload behavior", location: "crates/runmat-runtime/src/unary_arithmetic/tests.rs" }], notes: &["Distributed temporal/tabular schemas, datetime unary-minus behavior and end-to-end execution qualification remain open."] },
         ..super::TIMES_CATALOG_ENTRY.documentation
     }
 }
@@ -155,7 +155,7 @@ const fn entry(
         placement: BuiltinPlacementContract {
             preparation: BuiltinOperandPreparation::RuntimeOwned,
             fusion: BuiltinFusionPolicy::Boundary,
-            distributed: BuiltinDistributedPolicy::Unsupported,
+            distributed: BuiltinDistributedPolicy::MapUnary,
             ..super::TIMES_CATALOG_ENTRY.placement
         },
         extensions: &[],
@@ -172,11 +172,18 @@ pub const UPLUS_CATALOG_ENTRY: BuiltinCatalogEntry = entry("uplus", &UPLUS_DESCR
 pub const UMINUS_CATALOG_ENTRY: BuiltinCatalogEntry = entry("uminus", &UMINUS_DESCRIPTOR, true);
 
 fn temporal_infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let output = request
+    let mut output = request
         .arguments
         .first()
         .cloned()
         .unwrap_or_else(|| ValueFact::unknown(DynamicReason::RuntimeValue));
+    if entry.identity.name.starts_with("table.") || entry.identity.name.starts_with("timetable.") {
+        if let ValueKindFact::Object(object) = &mut output.kind {
+            // Variable methods may promote classes or alter inner widths.
+            object.properties.clear();
+            object.properties_complete = false;
+        }
+    }
     let mut contract = CallContract::fixed(vec![output]);
     contract.effects = entry.contract.effect_set();
     let mut result = infer_call(&contract, request);
@@ -237,6 +244,7 @@ macro_rules! temporal_entry {
             contract: BuiltinContractDeclaration { maturity: BuiltinContractMaturity::Complete, inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(temporal_infer)), ..UPLUS_CATALOG_ENTRY.contract },
             integer_capabilities: &[],
             integer_audit: Some(&BuiltinIntegerAuditDescriptor { kind: BuiltinIntegerAuditKind::NotApplicable, canonical_builtin: None, notes: "The unary receiver is a duration or calendarDuration object with real floating temporal component storage. Native integer inputs are not temporal aliases." }),
+            placement: BuiltinPlacementContract { distributed: BuiltinDistributedPolicy::Unsupported, ..UPLUS_CATALOG_ENTRY.placement },
             ..UPLUS_CATALOG_ENTRY
         };
     };
@@ -270,6 +278,59 @@ temporal_entry!(
     true
 );
 
+macro_rules! tabular_entry {
+    ($entry:ident,$descriptor:ident,$name:literal,$minus:literal) => {
+        pub const $descriptor: BuiltinDescriptor = BuiltinDescriptor {
+            signatures: &[BuiltinSignatureDescriptor { label:if $minus { "C = T.uminus()" } else { "C = T.uplus()" },inputs:INPUTS,outputs:OUTPUTS }],
+            output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::MethodOnly,
+            errors:&[BuiltinErrorDescriptor { code:"RM.TABULAR_UNARY.INVALID_INPUT",identifier:Some("RunMat:UnaryTable:InvalidInput"),when:"Receiver class, variable storage or result row count is invalid, or excess outputs are requested.",message:"tabular unary operation: invalid receiver or variable result" }],
+        };
+        pub const $entry: BuiltinCatalogEntry = BuiltinCatalogEntry {
+            identity:BuiltinCatalogIdentity { name:$name },descriptor:&$descriptor,
+            documentation:BuiltinDocumentation {
+                title:Some($name),slug:Some($name),summary:"Apply unary arithmetic to each tabular variable.",
+                description:"The bound unary method applies unary arithmetic once to each variable and preserves the table or timetable class, variable ordering, Properties, row names and row times. Every variable must support the operation and preserve its row count. Errors leave the input unchanged. Exact structure and object replacement retain managed ownership across variable calls.",
+                sections:&[],
+                examples:&[BuiltinExample {
+                    id:"bound-tabular-unary",title:"Call a bound tabular unary method",
+                    program:if $minus { "T = table([1;-2]); U = T.uminus();" } else { "T = table([1;-2]); U = T.uplus();" },
+                    display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Portable,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,
+                    verification:BuiltinExampleVerification::Assertions { source:if $minus { "assert(isequal(U.Var1, [-1;2])); assert(isequal(T.Var1, [1;-2]));" } else { "assert(isequal(U.Var1, [1;-2]));" } },
+                }],
+                ..documentation($name,$minus)
+            },
+            contract:BuiltinContractDeclaration { maturity:BuiltinContractMaturity::Complete,inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(temporal_infer)),..UPLUS_CATALOG_ENTRY.contract },
+            placement:BuiltinPlacementContract { distributed:BuiltinDistributedPolicy::Unsupported,..UPLUS_CATALOG_ENTRY.placement },
+            integer_capabilities:&[],integer_audit:Some(&BuiltinIntegerAuditDescriptor { kind:BuiltinIntegerAuditKind::NotApplicable,canonical_builtin:None,notes:"The receiver is a tabular value object. Integer variables use the ordinary uplus/uminus integer contract; the receiver is not an integer alias." }),
+            ..UPLUS_CATALOG_ENTRY
+        };
+    };
+}
+tabular_entry!(
+    TABLE_UPLUS_CATALOG_ENTRY,
+    TABLE_UPLUS_DESCRIPTOR,
+    "table.uplus",
+    false
+);
+tabular_entry!(
+    TABLE_UMINUS_CATALOG_ENTRY,
+    TABLE_UMINUS_DESCRIPTOR,
+    "table.uminus",
+    true
+);
+tabular_entry!(
+    TIMETABLE_UPLUS_CATALOG_ENTRY,
+    TIMETABLE_UPLUS_DESCRIPTOR,
+    "timetable.uplus",
+    false
+);
+tabular_entry!(
+    TIMETABLE_UMINUS_CATALOG_ENTRY,
+    TIMETABLE_UMINUS_DESCRIPTOR,
+    "timetable.uminus",
+    true
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,6 +359,55 @@ mod tests {
                 assert_eq!(result.outputs[0].shape, input.shape);
                 assert_eq!(
                     result.outputs[0].numeric().unwrap().class,
+                    if logical {
+                        NumericClass::Double
+                    } else {
+                        NumericClass::Int64
+                    }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn distributed_unary_preserves_owner_and_partition_schema_through_existing_map_policy() {
+        for entry in [&UPLUS_CATALOG_ENTRY, &UMINUS_CATALOG_ENTRY] {
+            for logical in [false, true] {
+                let local = ValueFact::scalar(if logical {
+                    ValueKindFact::Logical
+                } else {
+                    ValueKindFact::Numeric(NumericFact {
+                        class: NumericClass::Int64,
+                        domain: NumericDomain::Real,
+                    })
+                });
+                let distributed = DistributedFact {
+                    id: DistributedValueId {
+                        function: ProgramFunctionId(11),
+                        ordinal: 0,
+                    },
+                    owner: DistributedOwner::Client(ProgramFunctionId(11)),
+                    scheme: Some(DistributionScheme::Replicated),
+                    value: Box::new(local),
+                    materializable: true,
+                };
+                let request = CallRequest {
+                    arguments: vec![ValueFact::scalar(ValueKindFact::Distributed(
+                        distributed.clone(),
+                    ))],
+                    literals: LiteralContext::default(),
+                    outputs: OutputSelection::new(RequestedOutputCount::One),
+                };
+                let result = infer_catalog_call(entry, &request);
+                assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+                let ValueKindFact::Distributed(output) = &result.outputs[0].kind else {
+                    panic!("distributed output")
+                };
+                assert_eq!(output.id, distributed.id);
+                assert_eq!(output.owner, distributed.owner);
+                assert_eq!(output.scheme, distributed.scheme);
+                assert_eq!(
+                    output.value.numeric().unwrap().class,
                     if logical {
                         NumericClass::Double
                     } else {

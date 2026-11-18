@@ -165,10 +165,12 @@ async fn load_scalar_member_with_context(
     caller_function_name: MemberCaller<'_>,
     dispatch: ProtocolDispatch,
 ) -> Result<RootedValue, RuntimeError> {
-    if let Some(result) = context
-        .and_then(|context| crate::parallel::introspection::load_member(context, &base, &field))
-    {
-        return RootedValue::in_optional_context(result?, context);
+    if let Some(runtime) = context {
+        if let Some(result) =
+            crate::parallel::introspection::load_member_in_context(runtime, &base, &field).await
+        {
+            return RootedValue::in_optional_context(result?, context);
+        }
     }
     match base {
         Value::Object(obj) => {

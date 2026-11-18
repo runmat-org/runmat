@@ -124,8 +124,8 @@ fn batch_rejects_unsupported_forms_before_submitting_work() {
         ),
         ("batch(@plus,1,[2 3]);", "RunMat:batch:InvalidArguments"),
         (
-            "parcluster('remote');",
-            "RunMat:parcluster:UnsupportedProfile",
+            "parcluster('Processes',2);",
+            "RunMat:parcluster:InvalidInput",
         ),
     ]
     .into_iter()
@@ -138,6 +138,66 @@ fn batch_rejects_unsupported_forms_before_submitting_work() {
         assert!(!output.status.success(), "{source} unexpectedly succeeded");
         assert!(stderr.contains(identifier), "{source}: {stderr}");
     }
+}
+
+#[test]
+#[ignore = "requires coordinator-scheduled authenticated project and pre-provisioned RUNMAT_CLUSTER_TEST_NAME"]
+fn batch_uses_the_normal_authenticated_remote_scheduler_and_result_authority() {
+    let cluster = std::env::var("RUNMAT_CLUSTER_TEST_NAME").expect("explicit remote test cluster");
+    assert!(
+        !cluster.is_empty()
+            && cluster.len() <= 256
+            && cluster
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')),
+        "the remote witness accepts a bounded simple cluster name"
+    );
+    let workspace = TempDir::new().expect("temporary project");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(&config, "[package]\nname = 'remote-batch-witness'\n[sources]\nroots = ['src']\n[runtime.accelerate]\nenabled = false\nprovider = 'inprocess'\n")
+        .expect("write frozen project manifest");
+    fs::create_dir(workspace.path().join("src")).expect("source directory");
+    let script = workspace.path().join("src/main.m");
+    fs::write(
+        &script,
+        format!(
+            r#"
+c = parcluster('{cluster}');
+offset = 4;
+j = batch(c,@(x) x + offset,1,{{3}});
+wait(j); data = fetchOutputs(j);
+assert(data{{1}} == 7); assert(isequal(data,fetchOutputs(j)));
+assert(strlength(j.RunID) > 0); assert(strcmp(j.State,'finished'));
+j = batch(c,@size,2,{{[1 2 3]}});
+wait(j); data = fetchOutputs(j); assert(isequal(size(data),[1 2]));
+assert(data{{1}} == 1); assert(data{{2}} == 3);
+j = batch(c,@error,0,{{'Cluster:RemoteWitness','original remote failure'}});
+wait(j); caught = false;
+try
+  fetchOutputs(j);
+catch err
+  caught = strcmp(err.identifier,'Cluster:RemoteWitness');
+end
+assert(caught); assert(strcmp(j.State,'finished'));
+j = batch(c,@pause,0,{{30}}); cancel(j); wait(j);
+assert(strcmp(j.State,'finished'));
+assert(isempty(gcp('nocreate')));
+fprintf('REMOTE_BATCH_LIFECYCLE_OK\n');
+"#
+        ),
+    )
+    .expect("write remote batch witness");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "remote batch failed. stdout: {stdout} stderr: {stderr}"
+    );
+    assert!(
+        stdout.contains("REMOTE_BATCH_LIFECYCLE_OK"),
+        "stdout: {stdout} stderr: {stderr}"
+    );
 }
 
 #[test]

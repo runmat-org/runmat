@@ -38,7 +38,7 @@ fn unary_tabular_operations_preserve_all_metadata_and_variable_order() {
                 let Value::Tensor(after) = &columns.fields[name] else {
                     panic!("numeric output")
                 };
-                assert_eq!(after.shape, before.shape);
+                assert_eq!(after.shape(), before.shape());
                 assert_eq!(
                     after.materialize_f64(),
                     before
