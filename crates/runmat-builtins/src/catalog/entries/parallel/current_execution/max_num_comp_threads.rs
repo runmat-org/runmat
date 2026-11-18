@@ -132,4 +132,3 @@ pub const MAX_NUM_COMP_THREADS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatal
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&MAX_NUM_COMP_THREADS_CATALOG_ENTRY];

@@ -6,6 +6,8 @@ use super::documentation::{
 use super::*;
 
 mod inference;
+mod max_num_comp_threads;
+pub use max_num_comp_threads::*;
 
 const CURRENT_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "context",
@@ -201,4 +203,5 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &GET_CURRENT_JOB_CATALOG_ENTRY,
     &GET_CURRENT_TASK_CATALOG_ENTRY,
     &GET_CURRENT_WORKER_CATALOG_ENTRY,
+    &MAX_NUM_COMP_THREADS_CATALOG_ENTRY,
 ];
