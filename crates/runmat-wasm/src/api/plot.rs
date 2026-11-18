@@ -741,6 +741,8 @@ fn figure_error_to_js(err: FigureError) -> JsValue {
             "InvalidSubplotIndex"
         }
         FigureError::InvalidAxesHandle => "InvalidAxesHandle",
+        FigureError::AxesCharacterUnitsUnavailable => "AxesCharacterUnitsUnavailable",
+        FigureError::UnconvertibleAxesPosition => "UnconvertibleAxesPosition",
         FigureError::InvalidPlotObjectHandle => "InvalidPlotObjectHandle",
         FigureError::StalePlotSnapshot => "StalePlotSnapshot",
         FigureError::RenderFailure { source } => {
@@ -771,22 +773,40 @@ mod error_tests {
     use super::*;
 
     #[wasm_bindgen_test::wasm_bindgen_test]
-    fn stale_plot_snapshot_preserves_public_error() {
-        let error = figure_error_to_js(FigureError::StalePlotSnapshot);
-        assert_eq!(
-            Reflect::get(&error, &JsValue::from_str("code"))
-                .unwrap()
-                .as_string()
-                .as_deref(),
-            Some("StalePlotSnapshot")
-        );
-        assert_eq!(
-            Reflect::get(&error, &JsValue::from_str("message"))
-                .unwrap()
-                .as_string()
-                .as_deref(),
-            Some("plot changed while reading its GPU data")
-        );
+    fn scene_and_axes_position_errors_keep_their_public_codes() {
+        for (error, code, message) in [
+            (
+                FigureError::StalePlotSnapshot,
+                "StalePlotSnapshot",
+                "plot changed while reading its GPU data",
+            ),
+            (
+                FigureError::AxesCharacterUnitsUnavailable,
+                "AxesCharacterUnitsUnavailable",
+                "UIAxes character units require host control-font metrics",
+            ),
+            (
+                FigureError::UnconvertibleAxesPosition,
+                "UnconvertibleAxesPosition",
+                "axes position cannot be represented in the requested units",
+            ),
+        ] {
+            let error = figure_error_to_js(error);
+            assert_eq!(
+                Reflect::get(&error, &JsValue::from_str("code"))
+                    .unwrap()
+                    .as_string()
+                    .as_deref(),
+                Some(code)
+            );
+            assert_eq!(
+                Reflect::get(&error, &JsValue::from_str("message"))
+                    .unwrap()
+                    .as_string()
+                    .as_deref(),
+                Some(message)
+            );
+        }
     }
 
     #[wasm_bindgen_test::wasm_bindgen_test]
