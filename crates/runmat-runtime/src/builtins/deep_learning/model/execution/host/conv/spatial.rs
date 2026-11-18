@@ -204,11 +204,6 @@ pub(in crate::builtins::deep_learning) fn admit(
     bias: Option<&[usize]>,
     spec: Spec,
 ) -> Result<AxisPlan, ConvError> {
-    if spec.groups.is_some() {
-        return Err(ConvError::Invalid(
-            "grouped 2-D convolution execution is not yet supported",
-        ));
-    }
     let image = ImageAxes::from_plan(axes).ok_or(ConvError::Invalid(
         "2-D convolution requires SS, SSC or SSCB image axes",
     ))?;
@@ -277,6 +272,13 @@ fn correlate<T: Real>(
     let [out_h, out_w] = [output.shape()[0], output.shape()[1]];
     let channels = axes.axis_size(A::Channel).unwrap_or(1);
     let batches = axes.axis_size(A::Batch).unwrap_or(1);
+    let (channels_per_group, filters_per_group) = match spec.groups {
+        Some(group) => (
+            group.channels_per_group.get(),
+            spec.filters / group.count.get(),
+        ),
+        None => (channels, spec.filters),
+    };
     let [kh, kw] = spec.kernel;
     let mut values = Vec::new();
     values
@@ -285,10 +287,14 @@ fn correlate<T: Real>(
     for batch in 0..batches {
         for filter in 0..spec.filters {
             let bias = bias.map(|bias| bias[filter]);
+            // Admission has proved the group extents. The global filter index
+            // orders local filters before groups in the compact weight array.
+            let first_channel = (filter / filters_per_group) * channels_per_group;
             for x in 0..out_w {
                 for y in 0..out_h {
                     let mut total = T::zero();
-                    for channel in 0..channels {
+                    for local_channel in 0..channels_per_group {
+                        let channel = first_channel + local_channel;
                         for ky in 0..kh {
                             for kx in 0..kw {
                                 // Checked padded geometry bounds the origin
@@ -304,8 +310,9 @@ fn correlate<T: Real>(
                                     }
                                     _ => T::zero(),
                                 };
-                                let weight =
-                                    weights[ky + kh * (kx + kw * (channel + channels * filter))];
+                                let weight = weights[ky
+                                    + kh * (kx
+                                        + kw * (local_channel + channels_per_group * filter))];
                                 total += sample * weight;
                             }
                         }

@@ -196,7 +196,11 @@ fn grouped_image_convolution_has_distinct_compact_learnable_axes() {
                 Tensor::from_f32(vec![1.; 12 * groups], vec![2, 1, 2, 3, groups]).unwrap(),
             ),
             Some(Value::Tensor(
-                Tensor::from_f32(vec![0.; 3 * groups], vec![1, 1, 3, groups]).unwrap(),
+                Tensor::from_f32(
+                    (0..3 * groups).map(|bias| bias as f32).collect(),
+                    vec![1, 1, 3, groups],
+                )
+                .unwrap(),
             )),
             "predict",
         )
@@ -228,10 +232,45 @@ fn grouped_image_convolution_has_distinct_compact_learnable_axes() {
                 ParameterShape::Dimensions(dimensions.into_iter().map(Some).collect())
             );
         }
-        let error = view_layers(&[image((2 * groups + 1) as f64), grouped], "predict")
-            .err()
-            .expect("groups cannot be inferred from mismatched input channels");
+        let error = view_layers(
+            &[image((2 * groups + 1) as f64), grouped.clone()],
+            "predict",
+        )
+        .err()
+        .expect("groups cannot be inferred from mismatched input channels");
         assert!(error.message().contains("must match its group geometry"));
+
+        let network = block_on(dlnetwork_builtin(vec![Value::Cell(
+            CellArray::new(vec![image((2 * groups) as f64), grouped], 2, 1).unwrap(),
+        )]))
+        .unwrap();
+        let Value::Object(network) = network.value() else {
+            panic!("typed grouped convolution network")
+        };
+        let mut data = Vec::new();
+        let mut expected = Vec::new();
+        for batch in [1., 0.5] {
+            for channel in [1., 2., 4., 8.].into_iter().take(2 * groups) {
+                data.extend([batch * channel; 6]);
+            }
+            for (group, sum) in [6., 24.].into_iter().take(groups).enumerate() {
+                for local_filter in 0..3 {
+                    expected.extend([batch * sum + (3 * group + local_filter) as f32; 3]);
+                }
+            }
+        }
+        let input = Tensor::from_f32(data, vec![2, 3, 2 * groups, 2]).unwrap();
+        let result = block_on(predict_deep_learning_object(
+            network.clone(),
+            Value::Tensor(input),
+            vec![],
+        ))
+        .unwrap();
+        let [Value::Tensor(result)] = result.as_slice() else {
+            panic!("numeric grouped convolution output")
+        };
+        assert_eq!(result.shape(), [1, 3, 3 * groups, 2]);
+        assert_eq!(result.as_f32_slice().unwrap(), expected);
     }
 }
 
