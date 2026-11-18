@@ -94,7 +94,7 @@ pub(crate) async fn clip_tabular(
             .to_ascii_lowercase()
             .as_str()
         {
-            "datavariables" if data_variables.is_none() => data_variables = Some(&pair[1]),
+            "datavariables" if data_variables.is_none() => data_variables = pair.get(1),
             "replacevalues" if replace.is_none() => {
                 replace = Some(match &pair[1] {
                     Value::LogicalArray(value) if value.data.len() == 1 => value.data[0] != 0,
