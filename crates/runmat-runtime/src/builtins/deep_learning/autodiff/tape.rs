@@ -247,6 +247,10 @@ pub(super) enum NodeKind {
         input: usize,
         input_shape: Vec<usize>,
     },
+    Softmax {
+        input: usize,
+        axes: model::plan::axes::AxisPlan,
+    },
 }
 
 pub(in crate::builtins::deep_learning) fn tape_is_active() -> bool {

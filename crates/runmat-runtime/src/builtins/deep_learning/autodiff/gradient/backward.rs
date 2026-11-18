@@ -105,6 +105,18 @@ pub(super) fn backward(loss_node: usize) -> BuiltinResult<HashMap<usize, Tensor>
                 "dlgradient: resident node requires resident reverse",
             )
         })?;
+        if let NodeKind::Softmax { input, axes } = &node.kind {
+            let seed = model::precision::project_owned(grad, value.numeric_dtype(), "dlgradient")?;
+            let gradient = if value.is_empty() {
+                seed
+            } else {
+                model::execution::host::softmax::backward(value, &seed, axes).map_err(|error| {
+                    deep_learning_error("dlgradient", format!("dlgradient: {error}"))
+                })?
+            };
+            accumulate_parent(&mut grads, Some(*input), gradient);
+            continue;
+        }
         let grad_values = floating_tensor_values(&grad, "dlgradient")?;
         match &node.kind {
             NodeKind::Leaf => {}
@@ -115,6 +127,7 @@ pub(super) fn backward(loss_node: usize) -> BuiltinResult<HashMap<usize, Tensor>
                 ));
             }
             NodeKind::Network { .. } => unreachable!("network uses its native typed reverse path"),
+            NodeKind::Softmax { .. } => unreachable!("softmax uses its native typed reverse path"),
             NodeKind::Add {
                 lhs,
                 rhs,

@@ -4,6 +4,36 @@ mod test_helpers;
 use test_helpers::execute_source;
 
 #[test]
+fn standalone_softmax_matches_the_network_and_keeps_axes_and_tape_provenance() {
+    execute_source(
+        r#"
+        n = single([1000 2; 1000 2]);
+        assert(isequal(softmax(n), single([0.5 0.5; 0.5 0.5])));
+        assert(isequal(softmax('output'), [0 1]) && softmax('fullderiv') == 1);
+        assert(iscell(softmax('fpnames')) && isempty(softmax('fpnames')));
+        layer = softmaxLayer(Name="prob");
+        assert(layer.NumInputs == 1 && layer.NumOutputs == 1);
+        assert(strcmp(layer.InputNames{1}, 'in') && strcmp(layer.OutputNames{1}, 'out'));
+        x = dlarray(single([0 0; 0 0; 0 0]), 'BC');
+        [y, dx] = dlfeval(@softmaxGradient, x);
+        assert(strcmp(y.Format, 'BC') && isequal(y.Data, single(0.5*ones(3,2))));
+        assert(isequal(dx.Data, single([0.25 -0.25; 1 -1; -0.5 0.5])));
+        xraw = dlarray(x.Data);
+        p = softmax(xraw, 'DataFormat', "BC");
+        assert(strcmp(p.Format, '') && isequal(p.Data, y.Data));
+        net = dlnetwork({inputLayer([NaN 2], "BC"); layer});
+        pn = predict(net, x);
+        assert(isequal(pn.Data, y.Data));
+        function [y, dx] = softmaxGradient(x)
+            y = x.softmax();
+            dx = dlgradient(sum(y .* single([1 0; 4 0; -2 0]), 'all'), x);
+        end
+        "#,
+    )
+    .expect("standalone softmax, constructor, network and host reverse use one channel kernel");
+}
+
+#[test]
 fn configured_input_with_dropout_preserves_axes_and_reuses_the_rng_mask_in_reverse() {
     execute_source(
         r#"

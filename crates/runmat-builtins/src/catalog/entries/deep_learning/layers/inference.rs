@@ -401,7 +401,10 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
         _ => {}
     }
     properties.extend(supplied_options);
-    if matches!(kind, LayerKind::Input | LayerKind::Dropout | LayerKind::Gru) {
+    if matches!(
+        kind,
+        LayerKind::Input | LayerKind::Dropout | LayerKind::Gru | LayerKind::Softmax
+    ) {
         properties.insert("Name".into(), character_row());
         properties.insert("NumInputs".into(), number());
         properties.insert("NumOutputs".into(), number());
