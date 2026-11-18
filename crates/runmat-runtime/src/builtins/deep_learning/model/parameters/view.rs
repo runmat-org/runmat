@@ -246,6 +246,9 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
             ) => {
                 let preceding_width = if kind == DeepLearningLayerKind::Gru {
                     channels
+                        // A formatted input with only batch, time, and/or
+                        // spatial axes contributes one implicit channel.
+                        .or_else(|| input_geometry.map(|_| 1))
                         .zip(spatial_elements)
                         .and_then(|(channels, spatial)| channels.checked_mul(spatial))
                 } else {

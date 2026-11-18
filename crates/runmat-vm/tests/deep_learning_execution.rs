@@ -100,6 +100,25 @@ fn compiled_gru_binds_named_hidden_ports_and_differentiates_the_supplied_state()
 }
 
 #[test]
+fn compiled_gru_initializes_one_implicit_channel_for_bt_inputs() {
+    execute_source(
+        r#"
+        inp = inputLayer([NaN NaN], 'BT');
+        gru = gruLayer(1, 'StateActivationFunction', 'relu', ...
+            'InputWeightsInitializer', 'ones', 'RecurrentWeights', [0;0;0], ...
+            'Bias', [0;0;0]);
+        net = dlnetwork({inp; gru});
+        x = dlarray([1 2;1 2], 'BT');
+        y = forward(net, x);
+        assert(net.Initialized && strcmp(y.Format, 'CBT'));
+        assert(isequal(size(y.Data), [1 2 2]));
+        assert(y.Data(1,1,2) > y.Data(1,1,1));
+        "#,
+    )
+    .expect("a documented BT input uses one implicit channel in GRU initialization and execution");
+}
+
+#[test]
 fn configured_input_with_dropout_passes_training_mask_to_the_supervised_loss() {
     execute_source(
         r#"
