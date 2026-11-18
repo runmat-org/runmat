@@ -168,9 +168,9 @@ publication can still fail after a real commit; the error forbids gather replay
 and does not imply rollback. Removed-identity receipts also retire only the
 matching local temporary roots, including descendant groups and settings.
 
-The source checkpoint adds canonical catalog leaves for settings, six group
-operations and seven setting-layer methods. Parent composition and centralized
-registration are deliberately unchanged. The owning language fixture exercises
+The language root, six group operations and eight setting-layer methods share
+canonical catalog leaves. Module composition owns parent aggregation and
+centralized registration. The owning language fixture exercises
 real bound-method dispatch, property dispatch, U64 precision, temporary versus
 personal precedence, serialization rejection, forged targets, host switches,
 class replacement, cancellation, session retirement and the finite fence. These
@@ -184,6 +184,18 @@ and counted definition authority come from the existing source issuer; a
 matching display name or numeric function ID cannot supply them. Anonymous,
 nested, local, unknown-role, unbound and portable-only source handles reject.
 Primary lexical carriers must have no captures or lexical environment.
+
+Compiled validators use the existing canonical callable descriptor and
+zero-output declaration owner. They must declare no outputs and expose a
+signature accepting one input. For example, `assert` is eligible; `sqrt`
+declares an output, and `mustBeGreaterThan` requires a second input. Invalid
+compiled definitions fail before group or setting publication, even without
+an initial personal value. Fresh-session recipe reacquisition repeats these
+checks before invoking anything. A same-named bound source function keeps its
+actual source authority; builtin signature facts never apply to its spelling.
+Runtime still lacks a general exact-definition input/output declaration query
+for source validators. Source invocation uses one candidate and zero requested
+outputs, but formal source-declaration validation remains open.
 
 `addGroup(...,ValidationFcn=@validateValue)` stores a default on the group.
 It applies to immediate settings that lack their own validator. An explicit
@@ -295,7 +307,9 @@ The API remains open for these owners and qualifications:
   personal or temporary layer currently rejects explicitly, including settings
   with group defaults. No callback runs for these unsupported forms.
   Registration-time checks of formal callback input/output declarations also
-  need qualification; invocation supplies one value and requests zero outputs.
+  need a selected source-definition signature owner for source functions.
+  Compiled builtin declarations are checked before publication and reacquisition;
+  invocation supplies one value and requests zero outputs.
 
 Finite-managed host transport remains unsupported. The hierarchy and codec
 require an unrestricted workspace; no admitted-memory completion is claimed.
@@ -304,7 +318,37 @@ property reads, object display/introspection and exact R2026a method behavior
 remain open. The current official method pages now identify R2026b; archived
 R2026a SettingsGroup/addGroup/addSetting/hasFactoryValue requests, including the
 UK addSetting archive, failed to load during this checkpoint. These current
-pages are supporting implementation evidence, not a substitute for a pinned
-oracle. The current regional addGroup/addSetting references identify their
-introduction as R2019b; the root and Setting class references identify R2018a.
-Catalog introduction fields remain unset until each method is pinned.
+pages support the implementation; they do not replace a pinned oracle.
+The current regional addGroup/addSetting references identify their introduction
+as R2019b; the root and Setting class references identify R2018a. Except for
+hasActiveValue's documented R2024a introduction, catalog introduction fields
+remain unset until each method is pinned.
+
+## Qualify validator calls when clearing a value
+
+The current [clearTemporaryValue](https://www.mathworks.com/help/matlab/ref/matlab.settings.setting.cleartemporaryvalue.html)
+and [clearPersonalValue](https://www.mathworks.com/help/matlab/ref/matlab.settings.setting.clearpersonalvalue.html)
+references require an existing writable layer and show fallback to a factory
+value. They do not describe validator calls, callback arguments or clearing the
+last custom value. Their R2026a archive pages were unavailable. These examples
+do not establish whether clearing validates the exposed layer, the removed
+layer, an empty candidate or no candidate. Runtime therefore retains the
+callback-sensitive clear fence and does not synthesize factory authority.
+
+The minimal R2026a oracle uses a named primary-path validator that records each
+candidate's value and class and can be switched to throw an identifying error.
+Prepare each scenario while it accepts, reset the call log, enable rejection,
+then clear the indicated layer. Record the diagnostic, call count and candidates,
+remaining layer-presence flags, and ActiveValue or its missing-value result:
+
+- Personal value 11 and temporary value 22: clear temporary to expose personal.
+- Temporary value 22 with no lower value: clear temporary to expose no value.
+- Personal value 11 and temporary value 22: clear personal while temporary masks it.
+- Personal value 11 with no other value: clear personal to expose no value.
+
+Repeat with an immediate-group validator rather than a setting validator. A
+separate legitimately installed isolated factory definition must probe factory
+fallback, with installation storage absent. Capture successful-clear cases too,
+including whether a callback failure leaves the removed layer intact. Until
+those observations exist, no callback or value-publication rule is inferred
+from the factory-fallback display examples.

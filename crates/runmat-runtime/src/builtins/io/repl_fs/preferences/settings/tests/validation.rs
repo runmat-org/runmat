@@ -25,6 +25,79 @@ fn primary_validator(
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
+fn compiled_validator_arity_rejects_invalid_definitions_and_reopen_before_publication() {
+    block_on(async {
+        let (runtime, host) = runtime();
+        let _scope = runtime.enter();
+        let root = settings_builtin(Some(runtime.clone()), args(&runtime, &[]))
+            .await
+            .unwrap();
+        for (name, diagnostic) in [
+            ("sqrt", "no declared outputs"),
+            ("mustBeGreaterThan", "accept one proposed value"),
+        ] {
+            let before = host.document_bytes().await.unwrap();
+            for setting in [false, true] {
+                let inputs = [
+                    root.value().clone(),
+                    Value::string("invalidValidator"),
+                    Value::string("ValidationFcn"),
+                    Value::function_handle(name.into()),
+                ];
+                let rejected = if setting {
+                    add_setting_builtin(Some(runtime.clone()), args(&runtime, &inputs)).await
+                } else {
+                    add_group_builtin(Some(runtime.clone()), args(&runtime, &inputs)).await
+                }
+                .unwrap_err();
+                assert_eq!(rejected.identifier(), Some("RunMat:settings:ValidationFcn"));
+                assert!(rejected.to_string().contains(diagnostic), "{rejected}");
+                assert_eq!(host.document_bytes().await.unwrap(), before);
+            }
+            // Trusted host administration may store an inert recipe without
+            // a value. A new language session must check the selected actual
+            // builtin contract again, rather than invoking an invalid recipe.
+            host.mutate_custom_settings(
+                runtime.clone(),
+                CustomSettingsMutation::AddSetting {
+                    parent: vec![],
+                    name: name.into(),
+                    hidden: false,
+                    read_only: false,
+                    personal_value: None,
+                    validation_function: Some(name.into()),
+                },
+            )
+            .await
+            .unwrap();
+            let fresh = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+                .with_service_ports(runtime.service_ports().clone());
+            let receiver = SettingsReceiver::root(&fresh)
+                .await
+                .unwrap()
+                .child(&fresh, name)
+                .await
+                .unwrap();
+            let before = host.document_bytes().await.unwrap();
+            let rejected = receiver
+                .mutate(
+                    &fresh,
+                    CustomSettingsMutation::SetPersonalValue {
+                        parent: vec![],
+                        name: name.into(),
+                        value: Value::Bool(true),
+                    },
+                )
+                .await
+                .unwrap_err();
+            assert!(rejected.to_string().contains(diagnostic), "{rejected}");
+            assert_eq!(host.document_bytes().await.unwrap(), before);
+        }
+    });
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
 fn group_validation_uses_defining_authority_and_explicit_setting_precedence() {
     block_on(async {
         let (runtime, host) = runtime();
@@ -650,6 +723,16 @@ fn setting_validator_freezes_before_poll_and_releases_pending_authority_on_drop(
             let Value::BoundFunctionHandle(handle) = &callback else {
                 panic!("exact source fixture")
             };
+            let mut source_alias = handle.clone().into_data();
+            source_alias.name = "sqrt".into();
+            let source_alias = crate::context::settings::validation::SettingsValidator::prepare(
+                &runtime,
+                Value::BoundFunctionHandle(runmat_value::BoundFunctionHandle::from_data(
+                    source_alias,
+                )),
+            )
+            .unwrap();
+            drop(source_alias); // a source spelling never selects builtin signature metadata
             for role in [
                 runmat_types::FunctionSourceRole::Nested,
                 runmat_types::FunctionSourceRole::Anonymous,

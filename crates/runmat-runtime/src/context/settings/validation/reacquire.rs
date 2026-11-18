@@ -51,6 +51,7 @@ impl SettingsValidator {
                 if builtin.0 != function {
                     return Err(error("settings: observed builtin differs from its validator recipe"));
                 }
+                check_compiled_validator(&builtin.0)?;
                 Rc::new(Self {
                     name: function.to_owned(),
                     callable: RepeatableCallable::from_compiled_builtin(runtime, builtin.clone())?,

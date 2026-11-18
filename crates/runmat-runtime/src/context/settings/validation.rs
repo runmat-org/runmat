@@ -90,6 +90,34 @@ fn admits(runtime: &RuntimeContext, binding: &BoundFunctionBinding) -> bool {
         BoundFunctionAuthority::Portable { .. } => false,
     }
 }
+/// Check the actual compiled callable contract without invoking a candidate.
+/// Source-function declaration facts require their exact definition owner;
+/// compiled catalog metadata must never be applied to a same-named source.
+fn check_compiled_validator(name: &str) -> BuiltinResult<()> {
+    use runmat_builtins::BuiltinParamArity;
+    let descriptor = runmat_builtins::builtin_descriptor_by_name(name)
+        .ok_or_else(|| error("settings: compiled validator has no callable descriptor"))?;
+    if !runmat_builtins::builtin_declares_zero_outputs(name) {
+        return Err(error(
+            "settings: ValidationFcn must have no declared outputs",
+        ));
+    }
+    let accepts_one = descriptor.signatures.iter().any(|signature| {
+        !signature.inputs.is_empty()
+            && signature
+                .inputs
+                .iter()
+                .filter(|input| input.arity == BuiltinParamArity::Required)
+                .count()
+                <= 1
+    });
+    if !accepts_one {
+        return Err(error(
+            "settings: ValidationFcn must accept one proposed value",
+        ));
+    }
+    Ok(())
+}
 impl SettingsValidator {
     /// Freeze the original canonical target synchronously, before any callback
     /// or mutation future can poll. Unknown source provenance never becomes a
@@ -126,6 +154,12 @@ impl SettingsValidator {
             return Err(error("settings: ValidationFcn has no canonical path name"));
         }
         let name = name.to_owned();
+        if matches!(
+            &target,
+            Value::FunctionHandle(_) | Value::ExternalFunctionHandle(_)
+        ) {
+            check_compiled_validator(&name)?;
+        }
         let callable = RepeatableCallable::select_rooted(
             Some(runtime),
             RootedValue::in_context(target, runtime)?,
