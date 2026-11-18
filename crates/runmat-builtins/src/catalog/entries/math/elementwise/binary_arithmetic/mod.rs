@@ -7,6 +7,7 @@ mod plus;
 mod power;
 mod rdivide;
 mod times;
+mod unary;
 
 use crate::{BinaryArithmeticInferenceRule, BuiltinCatalogEntry};
 use runmat_types::{CallInference, CallRequest};
@@ -50,6 +51,7 @@ pub use plus::*;
 pub use power::*;
 pub use rdivide::*;
 pub use times::*;
+pub use unary::*;
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     ldivide::ldivide_entry(),
@@ -58,4 +60,6 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     plus::plus_entry(),
     rdivide::rdivide_entry(),
     times::times_entry(),
+    &unary::UPLUS_CATALOG_ENTRY,
+    &unary::UMINUS_CATALOG_ENTRY,
 ];
