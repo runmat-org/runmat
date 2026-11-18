@@ -675,6 +675,9 @@ pub(crate) async fn restore_mat_object_element(
             class.display_name(),
             fields.fields.iter(),
         )?;
+        if let Value::Object(object) = object.value() {
+            crate::builtins::table::validate_persisted_tabular_geometry(object)?;
+        }
         if handle {
             let Value::Object(instance) = object.value() else {
                 unreachable!("constructed restored object")
@@ -858,6 +861,7 @@ pub(crate) fn reconcile_mat_object_product(
 fn object_properties_payload(value: &Value) -> crate::BuiltinResult<StructValue> {
     match value {
         Value::Object(object) => {
+            crate::builtins::table::validate_persisted_tabular_geometry(object)?;
             if object.has_native_payload()
                 && !(object.is_class(crate::builtins::math::linalg::factor::decomposition::DECOMPOSITION_CLASS_IDENTITY)
                     && object.numeric_factor_data().is_some())

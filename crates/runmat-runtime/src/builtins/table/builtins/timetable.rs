@@ -83,11 +83,15 @@ pub(crate) async fn timetable_builtin(
             .table
             .variable_names
             .unwrap_or_else(|| generated_variable_names(variables.len()));
-        let height = variables
-            .first()
-            .map(value_row_count)
-            .transpose()?
-            .unwrap_or(0);
+        let height = if let Some(first) = variables.first() {
+            value_row_count(first)?
+        } else {
+            explicit_row_times
+                .as_ref()
+                .map(value_row_count)
+                .transpose()?
+                .unwrap_or(0)
+        };
         (names, variables, options.table.row_names, height)
     };
 
@@ -128,12 +132,13 @@ pub(crate) async fn timetable_builtin(
         )?;
     }
 
-    let mut value = table_from_retained_columns_with_class(
+    let mut value = table_from_retained_columns_with_class_and_height(
         runtime.as_ref(),
         TIMETABLE_CLASS,
         names,
         variables.iter(),
         row_names,
+        Some(height),
     )?;
     if let Value::Object(object) = &mut value {
         set_timetable_row_times(runtime.as_ref(), object, row_times)?;
@@ -166,24 +171,21 @@ pub(crate) async fn array2timetable_builtin(
     let value = gather_retained_value(&value, runtime.as_ref()).await?;
     let rest = gather_retained_values(&rest, runtime.as_ref()).await?;
     let options = parse_array2timetable_options(rest.view())?;
+    let height = value_row_count(&value)?;
     let columns = split_value_columns(value)?;
     let names = options
         .variable_names
         .clone()
         .unwrap_or_else(|| generated_variable_names(columns.len()));
     validate_array2timetable_names(&names, options.dimension_names.as_deref())?;
-    let height = columns
-        .first()
-        .map(value_row_count)
-        .transpose()?
-        .unwrap_or(0);
     let row_times = array2timetable_row_times(&options, height)?;
-    let mut out = table_from_retained_columns_with_class(
+    let mut out = table_from_retained_columns_with_class_and_height(
         runtime.as_ref(),
         TIMETABLE_CLASS,
         names,
         columns.iter(),
         None,
+        Some(height),
     )?;
     if let Value::Object(object) = &mut out {
         set_timetable_row_times(runtime.as_ref(), object, Some(row_times))?;
@@ -295,12 +297,13 @@ pub(crate) async fn table2timetable_builtin(
             .get(name)
             .expect("validated output variable")
     });
-    let mut out = table_from_retained_columns_with_class(
+    let mut out = table_from_retained_columns_with_class_and_height(
         runtime.as_ref(),
         TIMETABLE_CLASS,
         out_names.clone(),
         out_columns,
         row_names,
+        Some(height),
     )?;
     if let Value::Object(object) = &mut out {
         set_timetable_row_times(runtime.as_ref(), object, times)?;
@@ -388,7 +391,14 @@ pub(crate) async fn timetable2table_builtin(
             .expect("validated source variable")
     }));
     let row_names = selected_row_names(&object, &(0..table_height(&object)?).collect::<Vec<_>>())?;
-    table_from_retained_columns_with_class(runtime.as_ref(), TABLE_CLASS, names, columns, row_names)
+    table_from_retained_columns_with_class_and_height(
+        runtime.as_ref(),
+        TABLE_CLASS,
+        names,
+        columns,
+        row_names,
+        Some(table_height(&object)?),
+    )
 }
 
 fn parse_timetable2table_convert_row_times(

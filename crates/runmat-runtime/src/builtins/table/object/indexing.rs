@@ -58,7 +58,14 @@ pub(in crate::builtins::table) fn table_member_set(
     let mut names = table_variable_names_from_object(object)?;
     let height = table_height(object)?;
     let rhs_rows = value_row_count(&rhs)?;
-    if !variables.fields.is_empty() && rhs_rows != height {
+    if variables.fields.is_empty() && height != 0 {
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "table",
+            "first-column variable-name metadata requires an unrestricted workspace",
+        )?;
+    }
+    if (!variables.fields.is_empty() || height != 0) && rhs_rows != height {
         return Err(invalid_variable(format!(
             "table: variable '{field}' has {rhs_rows} rows but table has {height}"
         )));
@@ -74,11 +81,16 @@ pub(in crate::builtins::table) fn table_member_set(
         (TABLE_PROPERTIES_FIELD, Value::Struct(props.clone())),
         (PROPERTIES_MEMBER, Value::Struct(props)),
     ];
+    let mut destination = object.clone();
+    remove_obsolete_height(runtime, &mut destination, 1, rhs_rows)?;
     replace_table_properties(
         runtime,
-        object,
+        &mut destination,
         updates.iter().map(|(name, value)| (*name, value)),
-    )
+    )?;
+    validate_tabular_geometry(&destination)?;
+    *object = destination;
+    Ok(())
 }
 
 pub(in crate::builtins::table) fn table_paren_get(
@@ -122,12 +134,25 @@ pub(in crate::builtins::table) fn subset_tabular_object_in_context(
 }
 
 pub(in crate::builtins::table) fn table_brace_get(
+    runtime: Option<&crate::context::RuntimeContext>,
     object: &ObjectInstance,
     payload: &Value,
 ) -> BuiltinResult<Value> {
+    // Row/variable selector vectors and subset metadata still use the
+    // ordinary indexing owner, including the empty-width Tensor shape below.
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        "table.subsref",
+        "table brace selector and subset metadata require an unrestricted workspace",
+    )?;
     let subset = table_paren_get(object, payload)?;
     let object = into_table_object(subset, "table brace indexing")?;
     let variables = table_variables(&object)?;
+    if variables.fields.is_empty() {
+        return Tensor::new(Vec::new(), vec![table_height(&object)?, 0])
+            .map(Value::Tensor)
+            .map_err(invalid_variable);
+    }
     if variables.fields.len() == 1 {
         return variables
             .fields

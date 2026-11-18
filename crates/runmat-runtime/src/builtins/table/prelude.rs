@@ -40,6 +40,7 @@ pub(in crate::builtins::table) const UITABLE_CLASS: runmat_types::StaticClassIde
     runmat_types::StaticClassIdentity::new("uitable");
 
 pub(in crate::builtins::table) const TABLE_VARIABLES_FIELD: &str = "__table_variables";
+pub(in crate::builtins::table) const TABLE_EMPTY_HEIGHT_FIELD: &str = "__table_empty_height";
 pub(in crate::builtins::table) const TABLE_PROPERTIES_FIELD: &str = "__table_properties";
 pub(in crate::builtins::table) const PROPERTIES_MEMBER: &str = "Properties";
 pub(in crate::builtins::table) const ROW_TIMES: &str = "RowTimes";

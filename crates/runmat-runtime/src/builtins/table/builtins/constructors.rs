@@ -30,8 +30,9 @@ fn preallocated_table(
     variables: Vec<Value>,
     options: TableConstructorOptions,
 ) -> BuiltinResult<Value> {
-    let (names, columns, row_names, _) = preallocated_table_columns(variables, options, "table")?;
-    table_from_columns_with_properties(names, columns, row_names)
+    let (names, columns, row_names, height) =
+        preallocated_table_columns(variables, options, "table")?;
+    table_from_columns_with_class_and_height(TABLE_CLASS, names, columns, row_names, Some(height))
 }
 
 pub(in crate::builtins::table) type PreallocatedTableColumns =

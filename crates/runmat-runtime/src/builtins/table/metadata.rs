@@ -8,6 +8,8 @@ pub(crate) use super::containers::clip_categorical;
 pub(crate) use super::containers::extend_regular_duration_row_times;
 pub(crate) use super::object::clip_tabular;
 pub(crate) use super::object::table_replace_observations_owned;
+pub(crate) use super::object::validate_persisted_tabular_geometry;
+pub(crate) use super::object::validate_tabular_geometry;
 
 use runmat_builtins::{
     BuiltinCompletionPolicy, BuiltinDescriptor, BuiltinErrorDescriptor, BuiltinOutputMode,

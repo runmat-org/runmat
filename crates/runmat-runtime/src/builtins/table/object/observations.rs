@@ -57,11 +57,6 @@ pub(crate) fn table_replace_observations_owned(
             "table observation replacement must preserve variable names and order",
         ));
     }
-    if columns.fields.is_empty() && height != 0 {
-        return Err(invalid_variable(
-            "nonzero height without variables needs canonical table geometry support",
-        ));
-    }
     for ((original_name, _), (name, column)) in original.fields.iter().zip(columns.fields.iter()) {
         authority()?;
         if original_name != name || value_row_count(column)? != height {
@@ -131,6 +126,12 @@ pub(crate) fn table_replace_observations_owned(
         RootedValue::in_optional_context(Value::Struct(props.clone()), runtime)?
     };
     let mut destination = source.clone();
+    remove_obsolete_height(runtime, &mut destination, columns.fields.len(), height)?;
+    let height_value = if columns.fields.is_empty() && height != 0 {
+        Some(empty_height(height)?)
+    } else {
+        None
+    };
     crate::execution::object::replacement::replace_properties(
         runtime,
         &mut destination,
@@ -139,11 +140,17 @@ pub(crate) fn table_replace_observations_owned(
             (TABLE_PROPERTIES_FIELD, properties.value()),
             (PROPERTIES_MEMBER, properties.value()),
         ]
-        .into_iter(),
+        .into_iter()
+        .chain(
+            height_value
+                .iter()
+                .map(|value| (TABLE_EMPTY_HEIGHT_FIELD, value)),
+        ),
         allocation,
         invalid_variable,
     )?;
     authority()?;
+    validate_tabular_geometry(&destination)?;
     let output = RootedValue::in_optional_context(Value::Object(destination), runtime)?;
     drop(source_root);
     Ok(output)

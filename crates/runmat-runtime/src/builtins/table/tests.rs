@@ -2003,6 +2003,236 @@ fn table_properties_variable_names_rename_columns() {
 }
 
 #[test]
+fn ordinary_height_reads_first_column_while_ingress_and_mutation_validate_full_geometry() {
+    let column = Value::Tensor(Tensor::new(vec![1., 2.], vec![2, 1]).unwrap());
+    let valid = object(
+        table_from_columns(vec!["A".into(), "B".into()], vec![column.clone(), column]).unwrap(),
+    );
+    let mut fields = runmat_value::UnboundedStructValueBuilder::new();
+    fields.insert(
+        "A",
+        Value::Tensor(Tensor::new(vec![1., 2.], vec![2, 1]).unwrap()),
+    );
+    fields.insert("B", Value::Num(3.));
+    // A raw Rust adapter can forge an invalid value, so it must use the full
+    // validator at ingress rather than treating table_height as validation.
+    let mut forged = valid.clone();
+    forged.replace_property_unbounded(TABLE_VARIABLES_FIELD.into(), Value::Struct(fields.finish()));
+    assert_eq!(table_height(&forged).unwrap(), 2);
+    assert!(validate_tabular_geometry(&forged).is_err());
+    assert!(crate::execution::value_codec::encode_durable_value(&Value::Object(forged)).is_err());
+    let Some(Value::Struct(props)) = valid.property(PROPERTIES_MEMBER) else {
+        panic!("properties")
+    };
+    let mut bad_props = runmat_value::UnboundedStructValueBuilder::from_structure(props.clone());
+    bad_props.insert(
+        ROW_NAMES,
+        Value::StringArray(StringArray::new(vec!["only_one".to_string()], vec![1, 1]).unwrap()),
+    );
+    let mut edited = valid.clone();
+    assert!(table_member_set(
+        None,
+        &mut edited,
+        PROPERTIES_MEMBER,
+        Value::Struct(bad_props.finish())
+    )
+    .is_err());
+    assert_eq!(
+        edited, valid,
+        "unpublished inconsistent metadata is rejected before mutation"
+    );
+}
+
+#[test]
+fn empty_width_tables_preserve_height_across_construction_slicing_and_first_assignment() {
+    let from_array = block_on(array2table_builtin(
+        Value::Tensor(Tensor::new(Vec::new(), vec![3, 0]).unwrap()),
+        vec![],
+    ))
+    .unwrap();
+    let empty_args = crate::call::BuiltinArguments::from_borrowed(&[], None).unwrap();
+    let from_cell = block_on(super::builtins::cell2table_builtin(
+        None,
+        Value::Cell(CellArray::new(Vec::new(), 3, 0).unwrap()),
+        empty_args,
+    ))
+    .unwrap();
+    let options = [
+        Value::from("Size"),
+        Value::Tensor(Tensor::new(vec![3., 0.], vec![1, 2]).unwrap()),
+        Value::from("VariableTypes"),
+        Value::StringArray(StringArray::new(Vec::<String>::new(), vec![1, 0]).unwrap()),
+    ];
+    let options = crate::call::BuiltinArguments::from_borrowed(&options, None).unwrap();
+    let preallocated = block_on(super::builtins::table_builtin(None, options)).unwrap();
+    for value in [from_array.clone(), from_cell, preallocated] {
+        let table = object(value.clone());
+        assert_eq!(table_height(&table).unwrap(), 3);
+        assert_eq!(table_width(&table).unwrap(), 0);
+        assert_eq!(
+            table.property(TABLE_EMPTY_HEIGHT_FIELD),
+            Some(&Value::Int(IntValue::U64(3)))
+        );
+        let Some(Value::Struct(props)) = table.property(PROPERTIES_MEMBER) else {
+            panic!("properties")
+        };
+        assert!(!props.fields.contains_key(TABLE_EMPTY_HEIGHT_FIELD));
+        let Value::Tensor(array) = block_on(table2array_builtin(value.clone())).unwrap() else {
+            panic!("array")
+        };
+        assert_eq!(array.shape(), &[3, 0]);
+        let Value::Cell(cell) = block_on(table2cell_builtin(value)).unwrap() else {
+            panic!("cell")
+        };
+        assert_eq!(&*cell.shape, &[3, 0]);
+        let mut copy = table.clone();
+        assert!(table_member_set(
+            None,
+            &mut copy,
+            "Wrong",
+            Value::Tensor(Tensor::new(vec![1., 2.], vec![2, 1]).unwrap())
+        )
+        .is_err());
+        table_member_set(
+            None,
+            &mut copy,
+            "X",
+            Value::Tensor(Tensor::new(vec![1., 2., 3.], vec![3, 1]).unwrap()),
+        )
+        .unwrap();
+        assert_eq!(table_height(&copy).unwrap(), 3);
+        assert!(copy.property(TABLE_EMPTY_HEIGHT_FIELD).is_none());
+        assert_eq!(table_width(&table).unwrap(), 0);
+    }
+    let populated = object(
+        table_from_columns(
+            vec!["X".into()],
+            vec![Value::Tensor(
+                Tensor::new(vec![1., 2., 3.], vec![3, 1]).unwrap(),
+            )],
+        )
+        .unwrap(),
+    );
+    let selectors = Value::Cell(
+        CellArray::new(
+            vec![
+                Value::Tensor(Tensor::new(vec![3., 1., 1.], vec![1, 3]).unwrap()),
+                Value::Tensor(Tensor::new(vec![], vec![1, 0]).unwrap()),
+            ],
+            1,
+            2,
+        )
+        .unwrap(),
+    );
+    let subset = object(table_paren_get(&populated, &selectors).unwrap());
+    assert_eq!(table_height(&subset).unwrap(), 3);
+    assert_eq!(table_width(&subset).unwrap(), 0);
+    let smaller =
+        object(subset_tabular_object_in_context(None, &subset, vec![], vec![], &[2, 0]).unwrap());
+    assert_eq!(table_height(&smaller).unwrap(), 2);
+    // Preserve the previous 0-by-0 first-variable adoption behavior.
+    let mut zero = object(table_from_columns(vec![], vec![]).unwrap());
+    table_member_set(
+        None,
+        &mut zero,
+        "X",
+        Value::Tensor(Tensor::new(vec![1., 2.], vec![2, 1]).unwrap()),
+    )
+    .unwrap();
+    assert_eq!(table_height(&zero).unwrap(), 2);
+}
+
+#[test]
+fn empty_width_geometry_round_trips_existing_durable_and_mat_property_records() {
+    let value = block_on(array2table_builtin(
+        Value::Tensor(Tensor::new(Vec::new(), vec![3, 0]).unwrap()),
+        vec![],
+    ))
+    .unwrap();
+    let payload = crate::execution::value_codec::encode_durable_value(&value).unwrap();
+    let decoded = crate::execution::value_codec::decode_durable_value(&payload).unwrap();
+    assert_eq!(table_height(&object(decoded)).unwrap(), 3);
+    assert!(
+        crate::execution::value_codec::encode_inline_value(&value).is_err(),
+        "V2 execution transport retains its existing durable-object fence"
+    );
+    let bytes = block_on(
+        crate::builtins::io::mat::save::encode_workspace_to_mat_bytes(&[(
+            "empty_width".to_string(),
+            value,
+        )]),
+    )
+    .unwrap();
+    let decoded = crate::builtins::io::mat::load::decode_workspace_from_mat_bytes(&bytes).unwrap();
+    assert_eq!(
+        table_height(&object(decoded.value().0[0].1.clone())).unwrap(),
+        3
+    );
+}
+
+#[test]
+fn empty_width_geometry_recovers_legacy_axes_and_rejects_inconsistent_persisted_counts() {
+    let mut props = runmat_value::UnboundedStructValueBuilder::new();
+    props.insert(
+        ROW_NAMES,
+        Value::StringArray(
+            StringArray::new(
+                vec!["a".to_string(), "b".to_string(), "c".to_string()],
+                vec![3, 1],
+            )
+            .unwrap(),
+        ),
+    );
+    let props = Value::Struct(props.finish());
+    let mut legacy = runmat_value::UnboundedObjectBuilder::with_property_capacity(TABLE_CLASS, 3);
+    legacy.insert(TABLE_VARIABLES_FIELD, Value::Struct(StructValue::new()));
+    legacy.insert(TABLE_PROPERTIES_FIELD, props.clone());
+    legacy.insert(PROPERTIES_MEMBER, props);
+    let mut legacy = legacy.finish();
+    assert_eq!(table_height(&legacy).unwrap(), 3);
+    let payload =
+        crate::execution::value_codec::encode_durable_value(&Value::Object(legacy.clone()))
+            .unwrap();
+    assert_eq!(
+        table_height(&object(
+            crate::execution::value_codec::decode_durable_value(&payload).unwrap()
+        ))
+        .unwrap(),
+        3
+    );
+    legacy.replace_property_unbounded(
+        TABLE_EMPTY_HEIGHT_FIELD.into(),
+        Value::Int(IntValue::U64(2)),
+    );
+    assert!(table_height(&legacy).is_err());
+    assert!(crate::execution::value_codec::encode_durable_value(&Value::Object(legacy)).is_err());
+
+    let valid = block_on(array2table_builtin(
+        Value::Tensor(Tensor::new(Vec::new(), vec![3, 0]).unwrap()),
+        vec![],
+    ))
+    .unwrap();
+    let mut payload = crate::execution::value_codec::encode_durable_value(&valid).unwrap();
+    let runmat_execution::value::InlineValue::DurablePlainObject(encoded) = payload.as_mut() else {
+        panic!("durable table")
+    };
+    encoded
+        .properties
+        .iter_mut()
+        .find(|field| field.name == TABLE_EMPTY_HEIGHT_FIELD)
+        .unwrap()
+        .value = crate::execution::value_codec::encode_durable_value(&Value::Num(3.)).unwrap();
+    assert!(crate::execution::value_codec::decode_durable_value(&payload).is_err());
+    assert!(
+        crate::execution::value_codec::encode_durable_value(&Value::Object(ObjectInstance::new(
+            TABLE_CLASS.display_name()
+        )))
+        .is_err(),
+        "unqualified native/external table property layout is fenced"
+    );
+}
+
+#[test]
 fn table_paren_selects_rows_and_named_variables() {
     let a = Value::Tensor(Tensor::new(vec![1.0, 2.0, 3.0], vec![3, 1]).unwrap());
     let b = Value::Tensor(Tensor::new(vec![4.0, 5.0, 6.0], vec![3, 1]).unwrap());
@@ -2930,6 +3160,52 @@ fn array2timetable_duration_row_times(days: Vec<f64>) -> Value {
         "hh:mm:ss".to_string(),
     )
     .unwrap()
+}
+
+#[test]
+fn empty_width_timetables_keep_explicit_axes_and_recover_legacy_height() {
+    let times = array2timetable_duration_row_times(vec![0., 1., 2.]);
+    let timetable = block_on(array2timetable_builtin(
+        Value::Tensor(Tensor::new(Vec::new(), vec![3, 0]).unwrap()),
+        vec![Value::from("RowTimes"), times],
+    ))
+    .unwrap();
+    let timetable_object = object(timetable.clone());
+    assert_eq!(table_height(&timetable_object).unwrap(), 3);
+    assert_eq!(table_width(&timetable_object).unwrap(), 0);
+    assert_array2timetable_duration_row_times(&timetable, &[0., 1., 2.]);
+    let converted = block_on(timetable2table_builtin(
+        timetable.clone(),
+        vec![Value::from("ConvertRowTimes"), Value::Bool(false)],
+    ))
+    .unwrap();
+    assert_eq!(table_height(&object(converted)).unwrap(), 3);
+    let selected =
+        table_from_columns_like(None, &timetable_object, vec![], vec![], None, Some(&[2, 0]))
+            .unwrap();
+    assert_eq!(table_height(&object(selected.clone())).unwrap(), 2);
+    assert_array2timetable_duration_row_times(&selected, &[2., 0.]);
+    let mut legacy =
+        runmat_value::UnboundedObjectBuilder::with_property_capacity(TIMETABLE_CLASS, 3);
+    for (name, value) in timetable_object
+        .properties()
+        .iter()
+        .filter(|(name, _)| *name != TABLE_EMPTY_HEIGHT_FIELD)
+    {
+        legacy.insert(name, value.clone());
+    }
+    let legacy = legacy.finish();
+    assert!(legacy.property(TABLE_EMPTY_HEIGHT_FIELD).is_none());
+    assert_eq!(table_height(&legacy).unwrap(), 3);
+    let payload =
+        crate::execution::value_codec::encode_durable_value(&Value::Object(legacy)).unwrap();
+    assert_eq!(
+        table_height(&object(
+            crate::execution::value_codec::decode_durable_value(&payload).unwrap()
+        ))
+        .unwrap(),
+        3
+    );
 }
 
 fn assert_array2timetable_duration_row_times(value: &Value, expected_days: &[f64]) {

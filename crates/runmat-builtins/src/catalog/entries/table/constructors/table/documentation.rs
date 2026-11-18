@@ -11,6 +11,8 @@ BuiltinDocumentationSection {
 "Each input variable keeps its own class, shape after the row dimension, and exact values.",
 "Preallocation currently supports `double`, `single`, and all eight built-in integer variable types. Integer columns are initialized with same-class zeros.",
 "`Size` accepts floating or any built-in integer class, must contain exactly two nonnegative integer values, and must request the same number of variables listed by `VariableTypes`.",
+"Zero-variable tables retain their requested or selected row count. Converting an N-by-0 array or cell array and selecting no variables from a table preserve N. Adding the first variable to a nonzero-height empty-width table must match that height; an ordinary 0-by-0 table keeps its existing first-variable height adoption behavior.",
+"Current RunMat durable values and its saved-property MAT wrapper preserve empty-width geometry. Native external MATLAB table layouts remain unsupported. Legacy values recover height from consistent row names or row times when available; a discarded unnamed row count cannot be recovered.",
 "`VariableNames` and `RowNames` can label the variables and rows. Names must satisfy the table naming and uniqueness rules.",
 "Other documented preallocation types, including logical, string, categorical, datetime, duration, and calendar duration, remain implementation gaps.",
 ],

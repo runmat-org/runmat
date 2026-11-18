@@ -8,6 +8,10 @@ mod rows;
 mod selectors;
 mod structure;
 mod observations;
+mod geometry;
+pub(crate) use geometry::validate_persisted_tabular_geometry;
+pub(crate) use geometry::validate_tabular_geometry;
+pub(super) use geometry::{empty_height, height as geometry_height, remove_obsolete_height};
 pub(crate) use observations::table_replace_observations_owned;
 
 pub use analytics::sortrows_table;
@@ -37,6 +41,8 @@ pub(in crate::builtins::table) use selectors::{
 pub(crate) use structure::table_from_columns_like;
 pub(crate) use structure::table_variables_ref;
 pub(super) use structure::{
-    into_table_object, into_timetable_object, is_tabular_class, table_from_columns_with_properties,
-    table_from_retained_columns_with_class, table_object,
+    into_table_object, into_timetable_object, is_tabular_class,
+    table_from_columns_with_class_and_height, table_from_columns_with_properties,
+    table_from_retained_columns_with_class, table_from_retained_columns_with_class_and_height,
+    table_object,
 };

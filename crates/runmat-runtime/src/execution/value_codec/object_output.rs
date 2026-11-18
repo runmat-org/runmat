@@ -386,6 +386,8 @@ impl<'a> ObjectOutput<'a> {
                 .checkpoint(self.runtime.expect("managed runtime"))
                 .map_err(|e| ValueCodecError::allocation(path, e))?;
         }
+        crate::builtins::table::validate_persisted_tabular_geometry(&object)
+            .map_err(|error| ValueCodecError::runtime(path, error))?;
         Ok(object)
     }
 }

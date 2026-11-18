@@ -117,9 +117,10 @@ pub(in crate::builtins::table) fn replace_table_property(
     name: &str,
     value: Value,
 ) -> BuiltinResult<Option<Value>> {
-    crate::execution::object::replacement::replace_property(
+    let mut destination = object.clone();
+    let old = crate::execution::object::replacement::replace_property(
         runtime,
-        object,
+        &mut destination,
         name,
         value,
         |message, source| {
@@ -131,7 +132,10 @@ pub(in crate::builtins::table) fn replace_table_property(
             )
         },
         invalid_variable,
-    )
+    )?;
+    validate_tabular_geometry(&destination)?;
+    *object = destination;
+    Ok(old)
 }
 
 pub(in crate::builtins::table) fn replace_table_properties<'a, I>(
@@ -142,9 +146,10 @@ pub(in crate::builtins::table) fn replace_table_properties<'a, I>(
 where
     I: Iterator<Item = (&'a str, &'a Value)> + Clone,
 {
+    let mut destination = object.clone();
     crate::execution::object::replacement::replace_properties(
         runtime,
-        object,
+        &mut destination,
         updates,
         |message, source| {
             crate::context::host_allocation::host_allocation_runtime_error(
@@ -155,7 +160,10 @@ where
             )
         },
         invalid_variable,
-    )
+    )?;
+    validate_tabular_geometry(&destination)?;
+    *object = destination;
+    Ok(())
 }
 
 pub(in crate::builtins::table) fn set_table_dimension_names(
