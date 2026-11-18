@@ -19,6 +19,18 @@ const READER: BuiltinDocumentationLink = BuiltinDocumentationLink {
     label: "Bounded ONNX ModelProto decoder",
     target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/deep_learning/onnx/read.rs"),
 };
+const NETWORK_REFERENCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
+    label: "MathWorks R2026a ONNX network import options and output mapping",
+    target: BuiltinDocumentationLinkTarget::External(
+        "https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importonnxnetwork.html",
+    ),
+};
+const LAYERS_REFERENCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
+    label: "MathWorks ONNX layer graph and default Classes",
+    target: BuiltinDocumentationLinkTarget::External(
+        "https://www.mathworks.com/help/deeplearning/ref/importonnxlayers.html",
+    ),
+};
 const INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "modelfile",
     ty: BuiltinParamType::StringScalar,
@@ -32,6 +44,10 @@ const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Optional TargetNetwork, InputDataFormats, OutputDataFormats, ImageInputSize, OutputLayerType, GenerateCustomLayers, Namespace, and FoldConstants controls for the supported subset.",
+};
+const NETWORK_OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    description: "Optional TargetNetwork, InputDataFormats, OutputDataFormats, ImageInputSize, OutputLayerType, Classes, GenerateCustomLayers, Namespace, and FoldConstants controls for the supported subset.",
+    ..OPTIONS
 };
 const OUT_LAYERS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "lgraph",
@@ -59,7 +75,7 @@ const UNSUPPORTED: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
 };
 
 macro_rules! descriptor {
-    ($plain:literal, $options:literal, $output:expr) => {
+    ($plain:literal, $options:literal, $params:expr, $output:expr) => {
         BuiltinDescriptor {
             signatures: &[
                 BuiltinSignatureDescriptor {
@@ -69,7 +85,7 @@ macro_rules! descriptor {
                 },
                 BuiltinSignatureDescriptor {
                     label: $options,
-                    inputs: &[INPUT, OPTIONS],
+                    inputs: &[INPUT, $params],
                     outputs: &[$output],
                 },
             ],
@@ -83,11 +99,13 @@ macro_rules! descriptor {
 const LAYERS_DESCRIPTOR: BuiltinDescriptor = descriptor!(
     "lgraph = importONNXLayers(modelfile)",
     "lgraph = importONNXLayers(modelfile, Name=Value)",
+    OPTIONS,
     OUT_LAYERS
 );
 const NETWORK_DESCRIPTOR: BuiltinDescriptor = descriptor!(
     "net = importONNXNetwork(modelfile)",
     "net = importONNXNetwork(modelfile, Name=Value)",
+    NETWORK_OPTIONS,
     OUT_NETWORK
 );
 
@@ -124,8 +142,9 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Options and limits",
         paragraphs: &[
-            "TargetNetwork defaults to dagnetwork. An image chain that ends in BC features can use that target with numbered categorical classes by default. The existing feature-input route uses a classification layer after Softmax and otherwise uses a regression layer. OutputLayerType selects classification or regression explicitly. Use dlnetwork for an image-shaped output or a network without an added terminal layer. InputDataFormats and OutputDataFormats accept a single BC or BCSS format that agrees with the model, or an empty value for inference.",
-            "GenerateCustomLayers, Namespace, and FoldConstants are accepted for the supported built-in mapping. Import does not generate custom code or run a general constant-folding engine. Models requiring external tensors, plugins, custom or placeholder layers, local ONNX functions, sparse or quantized weights, or data branches raise an error. Classes, legacy image-shaped output layers, other flattening axes, fully padded or index-output pooling, and spatial GPU or differentiable execution are outside this profile.",
+            "TargetNetwork defaults to dagnetwork. A BC result selects classification unless you specify OutputLayerType='regression'. This also applies when an image input becomes BC features. InputDataFormats and OutputDataFormats accept a single BC or BCSS format that agrees with the model, or an empty value for inference. Use dlnetwork for an image-shaped output or a network without an added terminal layer. The dlnetwork target ignores OutputLayerType.",
+            "For a classification DAGNetwork, importONNXNetwork accepts one label per output score channel as a categorical vector, string vector, or cell vector of character vectors. It preserves label order and supports up to 4,096 output classes. Classes='auto' gives categorical labels 1 through N. The dlnetwork target ignores Classes, and RunMat accepts Classes only for classification when targeting dagnetwork. importONNXLayers does not take the Classes option; its classification layer retains Classes='auto'.",
+            "GenerateCustomLayers, Namespace, and FoldConstants are accepted for the supported built-in mapping. Import does not generate custom code or run a general constant-folding engine. Models requiring external tensors, plugins, custom or placeholder layers, local ONNX functions, sparse or quantized weights, or data branches raise an error. This profile does not interpret MATLAB-specific output-layer annotations, legacy image-shaped output layers, other flattening axes, fully padded or index-output pooling, or spatial GPU and differentiable execution.",
         ],
     },
 ];
@@ -143,7 +162,7 @@ macro_rules! docs {
                 question: "Does the importer download models, load external weights, or write custom layers?",
                 answer: "No. It reads one model file through the active filesystem and creates built-in layers in memory.",
             }],
-            links: &[SOURCE, READER, BuiltinDocumentationLink {
+            links: &[SOURCE, READER, NETWORK_REFERENCE, LAYERS_REFERENCE, BuiltinDocumentationLink {
                 label: "exportONNXNetwork", target: BuiltinDocumentationLinkTarget::Builtin("exportONNXNetwork")
             }],
             media: &[],

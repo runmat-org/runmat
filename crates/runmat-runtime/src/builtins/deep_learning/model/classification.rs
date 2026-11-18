@@ -111,7 +111,8 @@ fn distinct_labels(names: &[String]) -> BuiltinResult<()> {
 impl Classes {
     fn read(value: Option<&Value>) -> BuiltinResult<Option<Self>> {
         let Some(value) = value else { return Ok(None) };
-        if matches!(value, Value::CharArray(_) | Value::String(_))
+        if (matches!(value, Value::CharArray(_) | Value::String(_))
+            || matches!(value, Value::StringArray(array) if vector(&array.shape) && array.data().len() == 1))
             && scalar_text(value, FUNCTION).is_ok_and(|text| text.eq_ignore_ascii_case("auto"))
         {
             return Ok(None);
@@ -262,7 +263,7 @@ pub(in crate::builtins::deep_learning) fn imported_classes(
     let classified = if let Some(labels) = read {
         if labels.names.len() != count {
             return Err(input_error(
-                "Classes length must equal the number of Softmax score channels",
+                "Classes length must equal the number of output score channels",
             ));
         }
         let value = value.expect("explicit labels");

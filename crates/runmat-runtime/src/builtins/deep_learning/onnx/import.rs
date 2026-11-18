@@ -66,12 +66,13 @@ enum Format {
 }
 
 #[derive(Default)]
-struct Options {
+struct Options<'a> {
     target: Target,
     output: Option<OutputLayer>,
     input_format: Option<Format>,
     output_format: Option<Format>,
     image_input_size: Option<ImageInputSize>,
+    classes: Option<&'a Value>,
 }
 
 fn fail(function: &'static str, message: impl std::fmt::Display) -> crate::RuntimeError {
@@ -89,10 +90,11 @@ fn decode_error(function: &'static str, error: read::ReadError) -> crate::Runtim
     }
 }
 
-fn parse_options(
-    mut args: FunctionArgumentView<'_>,
-    function: &'static str,
-) -> BuiltinResult<Options> {
+fn parse_options<'a>(
+    mut args: FunctionArgumentView<'a>,
+    kind: ResultKind,
+) -> BuiltinResult<Options<'a>> {
+    let function = kind.name();
     if !args.len().is_multiple_of(2) {
         return Err(fail(function, "name-value options must be paired"));
     }
@@ -123,6 +125,17 @@ fn parse_options(
                         _ => return Err(fail(function, "unknown OutputLayerType")),
                     },
                 );
+            }
+            "classes" => {
+                if matches!(kind, ResultKind::Layers) {
+                    return Err(unsupported(
+                        function,
+                        "Classes is an importONNXNetwork option",
+                    ));
+                }
+                if options.classes.replace(value).is_some() {
+                    return Err(fail(function, "duplicate Classes option"));
+                }
             }
             "imageinputsize" => {
                 let normalized;
@@ -222,7 +235,7 @@ pub(super) async fn from_file(
     if file.is_empty() || file.as_bytes().contains(&0) {
         return Err(fail(function, "invalid model filename"));
     }
-    let options = parse_options(rest, function)?;
+    let options = parse_options(rest, kind)?;
     if options.target == Target::Dag && options.output == Some(OutputLayer::PixelClassification) {
         return Err(unsupported(
             function,
@@ -243,7 +256,7 @@ pub(super) async fn from_file(
         })?;
     cancellation(runtime, function)?;
     let graph = read::model(&bytes).map_err(|error| decode_error(function, error))?;
-    let plan = admit_graph(&graph, &options, function)?;
+    let plan = admit_graph(&graph, &options, kind, function)?;
     cancellation(runtime, function)?;
     let result = publish(plan, kind, options.target, runtime, function)?;
     cancellation(runtime, function)?;
@@ -384,10 +397,8 @@ enum Layer {
     Relu,
     Elu(f64),
     Softmax,
-    Output {
-        kind: OutputLayer,
-        classes: Option<Value>,
-    },
+    Classification(Value),
+    Regression,
 }
 
 struct NamedLayer {
@@ -413,7 +424,8 @@ fn normalize_name(base: &str, fallback: &str, used: &mut BTreeSet<String>) -> St
 
 fn admit_graph(
     graph: &read::Graph<'_>,
-    options: &Options,
+    options: &Options<'_>,
+    result: ResultKind,
     function: &'static str,
 ) -> BuiltinResult<Vec<NamedLayer>> {
     let mut graph_names = BTreeSet::new();
@@ -468,7 +480,6 @@ fn admit_graph(
     let mut geometry =
         Geometry::from_input(input_shape, options.image_input_size.as_ref(), function)?;
     geometry.check_format(options.input_format, "InputDataFormats", function)?;
-    let image_input = geometry.format() == Format::Bcss;
     let mut used = BTreeSet::new();
     let mut layers = vec![NamedLayer {
         name: normalize_name(input.name, "input", &mut used),
@@ -676,30 +687,45 @@ fn admit_graph(
             return Err(unsupported(function,
                 "BCSS output requires TargetNetwork='dlnetwork'; legacy pixel output layers are unsupported"));
         };
-        let inferred = if image_input
-            || matches!(
-                layers.last().map(|entry| &entry.layer),
-                Some(Layer::Softmax)
-            ) {
-            OutputLayer::Classification
-        } else {
-            OutputLayer::Regression
-        };
-        let kind = options.output.unwrap_or(inferred);
-        let classes = if image_input && kind == OutputLayer::Classification {
-            if width > 4_096 {
+        // BC describes a classification output in the documented import
+        // mapping. An explicit output layer type takes precedence over this
+        // default; an ONNX tensor operator does not specify a MATLAB layer.
+        let layer = match options.output.unwrap_or(OutputLayer::Classification) {
+            OutputLayer::Classification => match result {
+                ResultKind::Layers => Layer::Classification(Value::string("auto")),
+                ResultKind::Network => {
+                    if width > 4_096 {
+                        return Err(unsupported(
+                            function,
+                            "legacy classification supports at most 4096 output channels",
+                        ));
+                    }
+                    Layer::Classification(model::imported_classes(
+                        options.classes,
+                        width,
+                        function,
+                    )?)
+                }
+            },
+            OutputLayer::Regression => {
+                if options.classes.is_some() {
+                    return Err(unsupported(
+                        function,
+                        "Classes requires a classification output",
+                    ));
+                }
+                Layer::Regression
+            }
+            OutputLayer::PixelClassification => {
                 return Err(unsupported(
                     function,
-                    "legacy classification supports at most 4096 output channels",
+                    "pixel-classification networks are not supported",
                 ));
             }
-            Some(model::imported_classes(None, width, function)?)
-        } else {
-            None
         };
         layers.push(NamedLayer {
             name: normalize_name(output.name, "output", &mut used),
-            layer: Layer::Output { kind, classes },
+            layer,
         });
     }
     Ok(layers)
@@ -772,7 +798,7 @@ mod tests {
             target: Target::Dl,
             ..Options::default()
         };
-        let plan = admit_graph(&graph, &options, "test").unwrap();
+        let plan = admit_graph(&graph, &options, ResultKind::Network, "test").unwrap();
         assert_eq!(plan.len(), 3, "MatMul and its bias become one dense layer");
         let network = publish(plan, ResultKind::Network, Target::Dl, None, "test").unwrap();
         let Value::Object(net) = network.value() else {
@@ -800,7 +826,7 @@ mod tests {
             );
         }
         graph.nodes.swap(1, 2);
-        let error = admit_graph(&graph, &options, "test")
+        let error = admit_graph(&graph, &options, ResultKind::Network, "test")
             .err()
             .expect("forward references must fail");
         assert!(error.message().contains("constant initializer 'bias'"));
@@ -1143,24 +1169,12 @@ fn publish(
                 Layer::Relu => (K::Relu, "ReLU", vec![]),
                 Layer::Elu(alpha) => (K::Elu, "ELU", vec![("Alpha", Value::Num(alpha))]),
                 Layer::Softmax => (K::Softmax, "Softmax", vec![]),
-                Layer::Output {
-                    kind: OutputLayer::Classification,
-                    classes,
-                } => (
+                Layer::Classification(classes) => (
                     K::ClassificationOutput,
                     "Classification Output",
-                    vec![("Classes", classes.unwrap_or_else(|| Value::string("auto")))],
+                    vec![("Classes", classes)],
                 ),
-                Layer::Output {
-                    kind: OutputLayer::Regression,
-                    ..
-                } => (K::RegressionOutput, "Regression Output", vec![]),
-                Layer::Output {
-                    kind: OutputLayer::PixelClassification,
-                    ..
-                } => {
-                    unreachable!("preflight rejects pixel-classification")
-                }
+                Layer::Regression => (K::RegressionOutput, "Regression Output", vec![]),
             };
             layer_object(
                 kind.class(),

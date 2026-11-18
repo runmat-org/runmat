@@ -3,7 +3,9 @@
 
 use futures::executor::block_on;
 use runmat_builtins::DeepLearningLayerKind as K;
-use runmat_value::{NumericDType, NumericStorage, Tensor, Value};
+use runmat_value::{
+    CellArray, CharArray, NumericDType, NumericStorage, ObjectInstance, StringArray, Tensor, Value,
+};
 
 use crate::dispatcher::{call_builtin_async, call_builtin_async_with_outputs};
 
@@ -137,6 +139,173 @@ fn encode_model(graph: Vec<u8>) -> Vec<u8> {
     bytes(&mut model, 7, &graph);
     bytes(&mut model, 8, b"\x10\x11"); // Standard opset 17.
     model
+}
+
+fn feature_model(op: &str) -> Vec<u8> {
+    let mut graph = Vec::new();
+    bytes(&mut graph, 2, b"OutputContractWitness");
+    bytes(&mut graph, 1, &node(op, &["x"], "y", &[]));
+    bytes(&mut graph, 11, &info("x", &[Some(3)]));
+    bytes(&mut graph, 12, &info("y", &[Some(3)]));
+    encode_model(graph)
+}
+
+fn last_layer(graph: &Value) -> &ObjectInstance {
+    let Value::Object(graph) = graph else {
+        panic!("typed import")
+    };
+    let layers = match graph.property("Layers") {
+        Some(Value::ObjectArray(layers)) => layers.data(),
+        Some(Value::Cell(layers)) => layers.data(),
+        _ => panic!("imported Layers"),
+    };
+    let Some(Value::Object(layer)) = layers.last() else {
+        panic!("terminal layer")
+    };
+    layer
+}
+
+#[test]
+fn imports_onnx_legacy_output_options_and_preserves_class_order() {
+    use crate::{
+        builtins::table::{categorical_from_args, categorical_observation_labels},
+        call::FunctionArgumentView,
+    };
+
+    const LAYERS: &str = "importONNXLayers";
+    const NETWORK: &str = "importONNXNetwork";
+    let _provider = runmat_filesystem::provider_override_lock();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("output.onnx");
+    std::fs::write(&path, feature_model("Identity")).unwrap();
+    let file = Value::string(path.to_string_lossy().into_owned());
+    let format = [
+        file.clone(),
+        Value::string("OutputDataFormats"),
+        Value::string("BC"),
+    ];
+    let graph = block_on(call_builtin_async(LAYERS, &format)).unwrap();
+    let layer = last_layer(graph.value());
+    assert!(layer.class_name().is(K::ClassificationOutput.class()));
+    assert_eq!(layer.property("Classes"), Some(&Value::string("auto")));
+
+    let image = Value::Tensor(Tensor::new(vec![4., 0., 1., 1., 0., 3.], vec![2, 3]).unwrap());
+    let classify = |network: &Value| {
+        let labels = block_on(call_builtin_async_with_outputs(
+            "classify",
+            &[network.clone(), image.clone()],
+            1,
+        ))
+        .unwrap();
+        let Value::Object(labels) = labels.value() else {
+            panic!("categorical prediction")
+        };
+        categorical_observation_labels(labels).unwrap()
+    };
+    let auto = block_on(call_builtin_async(NETWORK, &format)).unwrap();
+    assert!(last_layer(auto.value())
+        .class_name()
+        .is(K::ClassificationOutput.class()));
+    assert_eq!(classify(auto.value()), [Some("1".into()), Some("3".into())]);
+
+    let strings = |labels: &[&str]| {
+        Value::StringArray(
+            StringArray::new(
+                labels.iter().map(|label| (*label).into()).collect(),
+                vec![1, labels.len()],
+            )
+            .unwrap(),
+        )
+    };
+    let names = strings(&["zebra", "cat", "ant"]);
+    let category_args = [
+        names.clone(),
+        strings(&["ant", "zebra", "cat"]),
+        Value::string("Ordinal"),
+        Value::Bool(true),
+    ];
+    let categorical =
+        categorical_from_args(FunctionArgumentView::from_slice(&category_args)).unwrap();
+    let chars = |text| Value::CharArray(CharArray::new_row(text));
+    let cells = Value::Cell(
+        CellArray::new(vec![chars("zebra"), chars("cat"), chars("ant")], 3, 1).unwrap(),
+    );
+    for classes in [names, cells, categorical.clone(), strings(&["auto"])] {
+        let auto = matches!(&classes, Value::StringArray(array) if array.data().len() == 1);
+        let args = [
+            file.clone(),
+            Value::string("OutputLayerType"),
+            Value::string("classification"),
+            Value::string("Classes"),
+            classes.clone(),
+        ];
+        let result = block_on(call_builtin_async(NETWORK, &args)).unwrap();
+        let class = last_layer(result.value()).property("Classes").unwrap();
+        if classes == categorical {
+            assert_eq!(
+                class, &categorical,
+                "retain the supplied dictionary, codes, and ordinal flag"
+            );
+        }
+        let expected = if auto { ["1", "3"] } else { ["zebra", "ant"] };
+        assert_eq!(
+            classify(result.value()),
+            expected.map(|value| Some(value.to_owned()))
+        );
+    }
+    let wrong_count = [
+        file.clone(),
+        Value::string("Classes"),
+        strings(&["zebra", "cat"]),
+    ];
+    let error = block_on(call_builtin_async(NETWORK, &wrong_count)).unwrap_err();
+    assert!(error.message().contains("number of output score channels"));
+    let error = block_on(call_builtin_async(LAYERS, &wrong_count)).unwrap_err();
+    assert!(error
+        .message()
+        .contains("Classes is an importONNXNetwork option"));
+
+    let ignored = [
+        file.clone(),
+        Value::string("Classes"),
+        Value::Num(42.),
+        Value::string("OutputLayerType"),
+        Value::string("pixelclassification"),
+        Value::string("TargetNetwork"),
+        Value::string("dlnetwork"),
+    ];
+    let result = block_on(call_builtin_async(NETWORK, &ignored)).unwrap();
+    assert!(last_layer(result.value())
+        .class_name()
+        .is(K::FeatureInput.class()));
+
+    let mut graph_ignored = vec![file.clone()];
+    graph_ignored.extend_from_slice(&ignored[3..]);
+    let result = block_on(call_builtin_async(LAYERS, &graph_ignored)).unwrap();
+    assert!(last_layer(result.value())
+        .class_name()
+        .is(K::FeatureInput.class()));
+
+    std::fs::write(&path, feature_model("Softmax")).unwrap();
+    let regression = [
+        file,
+        Value::string("OutputDataFormats"),
+        Value::string("BC"),
+        Value::string("OutputLayerType"),
+        Value::string("regression"),
+    ];
+    for builtin in [LAYERS, NETWORK] {
+        let result = block_on(call_builtin_async(builtin, &regression)).unwrap();
+        let layer = last_layer(result.value());
+        assert!(layer.class_name().is(K::RegressionOutput.class()));
+        assert!(layer.property("Classes").is_none());
+    }
+    let mut reg_with_classes = regression.to_vec();
+    reg_with_classes.extend([Value::string("Classes"), categorical]);
+    let error = block_on(call_builtin_async(NETWORK, &reg_with_classes)).unwrap_err();
+    assert!(error
+        .message()
+        .contains("Classes requires a classification output"));
 }
 
 fn flatten_model(axis: i64, with_head: bool) -> Vec<u8> {
