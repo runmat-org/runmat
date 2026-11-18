@@ -129,7 +129,9 @@ async fn run_cli_inner(
         );
         #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
         if super::native_graphics::applies(&cli)
-            && select_native_graphics(&config, display_available(), gui_disabled_by_environment())?
+            && select_native_graphics(
+                &config, display_available(), gui_disabled_by_environment(), graphics_owner.is_some(),
+            )?
         {
             let owner = graphics_owner.as_ref().context(
                 "interactive CLI execution requires its OS-main graphics owner; use headless mode when embedding",
@@ -450,9 +452,16 @@ fn gui_disabled_by_environment() -> bool {
 
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 fn display_advertised() -> bool {
-    ["DISPLAY", "WAYLAND_DISPLAY"]
+    display_advertised_from(|name| std::env::var(name).ok())
+}
+
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+fn display_advertised_from(mut lookup: impl FnMut(&str) -> Option<String>) -> bool {
+    // Match pinned Winit's nonempty UTF-8 environment selection. A socket is
+    // only a candidate here; Winit/Wayland owns its validation and connection.
+    ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
         .iter()
-        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+        .any(|name| lookup(name).is_some_and(|value| !value.is_empty()))
 }
 
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -472,15 +481,17 @@ fn select_native_graphics(
     config: &RunMatRuntimeConfig,
     display: bool,
     disabled: bool,
+    has_owner: bool,
 ) -> Result<bool> {
     if config.plotting.force_headless {
         return Ok(false);
     }
     match config.plotting.mode {
         PlotMode::Headless => Ok(false),
-        PlotMode::Auto => Ok(display && !disabled),
-        PlotMode::Gui if display => Ok(true),
-        PlotMode::Gui => anyhow::bail!("GUI plotting requires DISPLAY or WAYLAND_DISPLAY; select headless mode without a display"),
+        PlotMode::Auto => Ok(display && !disabled && has_owner),
+        PlotMode::Gui if !display => anyhow::bail!("GUI plotting requires DISPLAY, WAYLAND_DISPLAY or WAYLAND_SOCKET; select headless mode without a display"),
+        PlotMode::Gui if !has_owner => anyhow::bail!("interactive CLI execution requires its OS-main graphics owner; use headless mode when embedding"),
+        PlotMode::Gui => Ok(true),
     }
 }
 
@@ -492,16 +503,34 @@ mod graphics_policy_tests {
     fn auto_uses_display_and_environment_without_a_stdout_tty_requirement() {
         let mut config = RunMatRuntimeConfig::default();
         config.plotting.mode = PlotMode::Auto;
-        assert!(select_native_graphics(&config, true, false).unwrap());
-        assert!(!select_native_graphics(&config, false, false).unwrap());
-        assert!(!select_native_graphics(&config, true, true).unwrap());
+        assert!(select_native_graphics(&config, true, false, true).unwrap());
+        assert!(!select_native_graphics(&config, false, false, true).unwrap());
+        assert!(!select_native_graphics(&config, true, true, true).unwrap());
+        // Public run_cli embeddings have no native host unless they supply it.
+        assert!(!select_native_graphics(&config, true, false, false).unwrap());
         config.plotting.mode = PlotMode::Gui;
-        assert!(select_native_graphics(&config, true, true).unwrap());
-        assert!(select_native_graphics(&config, false, false).is_err());
+        assert!(select_native_graphics(&config, true, true, true).unwrap());
+        assert!(select_native_graphics(&config, false, false, true).is_err());
+        assert!(select_native_graphics(&config, true, false, false).is_err());
         config.plotting.force_headless = true;
-        assert!(!select_native_graphics(&config, true, false).unwrap());
+        assert!(!select_native_graphics(&config, true, false, true).unwrap());
         config.plotting.force_headless = false;
         config.plotting.mode = PlotMode::Headless;
-        assert!(!select_native_graphics(&config, true, false).unwrap());
+        assert!(!select_native_graphics(&config, true, false, true).unwrap());
+    }
+
+    #[test]
+    fn display_candidates_match_winit_nonempty_values_including_inherited_socket() {
+        assert!(!display_advertised_from(|_| None));
+        assert!(!display_advertised_from(|_| Some(String::new())));
+        for (variable, value) in [
+            ("DISPLAY", ":0"),
+            ("WAYLAND_DISPLAY", "wayland-0"),
+            ("WAYLAND_SOCKET", "3"),
+        ] {
+            assert!(display_advertised_from(
+                |name| (name == variable).then(|| value.into())
+            ));
+        }
     }
 }

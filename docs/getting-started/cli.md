@@ -286,15 +286,18 @@ Common options:
 Local scripts and the REPL use one native window host on the OS main thread.
 Command and interpreter lanes each use a 64 MiB stack. In `auto` mode,
 redirecting stdout preserves native plotting when a display is available.
-On Linux and other Unix platforms except macOS, a nonempty `DISPLAY` or
-`WAYLAND_DISPLAY` selects that display. `CI`, `GITHUB_ACTIONS`, `HEADLESS`,
+On Linux and other Unix platforms except macOS, a nonempty `DISPLAY`,
+`WAYLAND_DISPLAY`, or `WAYLAND_SOCKET` selects a display candidate. The window
+backend validates and connects to it. `CI`, `GITHUB_ACTIONS`, `HEADLESS`,
 and `NO_GUI` disable automatic native plotting when present.
-An SSH session without either display variable also uses static rendering.
+An SSH session without a display candidate also uses static rendering.
 `--plot-mode gui` explicitly selects native plotting and reports a missing
 Unix display as an error. `--plot-headless` and `--plot-mode headless` create
 no native event loop and use static rendering. Static export still requires
 a supported graphics provider. Remote execution and hidden worker modes do
 not acquire the CLI's native window host.
+Library callers of `run_cli` use static rendering in Auto mode unless they
+supply the explicit OS-main owner; explicit Gui requires that owner.
 
 Configuration is resolved from built-in defaults, project files, environment variables, and CLI flags. CLI flags have the highest precedence. See [Configuration Reference](/docs/runtime/getting-started/config).
 
