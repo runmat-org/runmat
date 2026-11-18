@@ -36,7 +36,11 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
             is_static: false,
             is_constant: false,
             is_dependent: false,
-            get_access: MemberAccess::Public,
+            get_access: if name == P::WindowPolicy.canonical_name() {
+                MemberAccess::Private
+            } else {
+                MemberAccess::Public
+            },
             set_access,
             default_value: None,
         }
@@ -100,6 +104,12 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
             }
             for option in [O::Weights, O::Bias] {
                 add(option.canonical_name(), MemberAccess::Public);
+            }
+        }
+        if kind.is_spatial_pool() {
+            add(O::Stride.canonical_name(), MemberAccess::Private);
+            if kind == runmat_builtins::DeepLearningLayerKind::AveragePooling2D {
+                add(O::PaddingValue.canonical_name(), MemberAccess::Private);
             }
         }
         for property in P::ALL

@@ -1,6 +1,7 @@
 //! Propagate known Caffe NCHW shapes; no layer or checkpoint is published here.
 
 use super::{error, unsupported, ImageShape, Op, Result};
+use crate::builtins::deep_learning::model::execution::host::pooling::spatial as pool;
 
 impl Op {
     pub(in crate::builtins::deep_learning::model::caffe) fn image_output(
@@ -38,24 +39,22 @@ impl Op {
                 (outputs, [geometry(0, height)?, geometry(1, width)?])
             }
             Self::Pooling {
+                average,
                 kernel,
                 stride,
                 pad,
-                ..
             } => {
                 let kernel = kernel.unwrap_or([height, width]);
-                if kernel[0]
-                    .checked_mul(kernel[1])
-                    .and_then(|count| i32::try_from(count).ok())
-                    .is_none()
-                {
-                    return Err(error(at, "Caffe pooling kernel area exceeds signed int32"));
-                }
-                let clipped = pad != [0; 2];
-                let geometry = |axis, input| {
-                    pooling_extent(input, kernel[axis], stride[axis], pad[axis], clipped, at)
-                };
-                (channels, [geometry(0, height)?, geometry(1, width)?])
+                let spatial = pool::Spec::ceil_clipped(kernel, stride, pad, average)
+                    .output_spatial([height, width])
+                    .map_err(|source| match source {
+                        pool::Error::Invalid(message) => error(at, message),
+                        pool::Error::Unsupported(message) => unsupported(at, message),
+                        pool::Error::Storage(_) => {
+                            unreachable!("pool geometry allocates no storage")
+                        }
+                    })?;
+                (channels, spatial)
             }
             Self::Relu { .. } | Self::Dropout { .. } | Self::Softmax { .. } => {
                 return Ok(Some(input));
@@ -117,39 +116,4 @@ fn convolution_extent(
         ));
     }
     Ok(((padded - effective) / stride + 1) as usize)
-}
-
-fn pooling_extent(
-    input: usize,
-    kernel: usize,
-    stride: usize,
-    pad: usize,
-    clipped: bool,
-    at: usize,
-) -> Result<usize> {
-    let [input, kernel, stride, pad] = signed([input, kernel, stride, pad], at)?;
-    let virtual_input = padded(input, pad, at)?;
-    // Caffe 1.0 computes the quotient in single precision and rounds up.
-    let windows = (((virtual_input - kernel) as f32 / stride as f32).ceil() as i32)
-        .checked_add(1)
-        .ok_or_else(|| error(at, "Caffe pooling window count overflows"))?;
-    let last_start = |count: i32| {
-        (count - 1)
-            .checked_mul(stride)
-            .ok_or_else(|| error(at, "Caffe pooling start offset overflows"))
-    };
-    let mut count = windows;
-    if count <= 0 {
-        return Err(error(at, "Pooling has no output windows"));
-    }
-    if clipped && last_start(count)? >= input + pad {
-        count -= 1;
-    }
-    if count <= 0 || last_start(count)? >= input + pad {
-        return Err(unsupported(at, "Pooling windows must overlap the image"));
-    }
-    (last_start(count)? - pad)
-        .checked_add(kernel)
-        .ok_or_else(|| error(at, "Caffe pooling window end overflows"))?;
-    Ok(count as usize)
 }

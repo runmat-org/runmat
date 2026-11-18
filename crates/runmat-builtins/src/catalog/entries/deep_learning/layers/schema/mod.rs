@@ -50,9 +50,9 @@ mod tests {
             "classificationLayer",
             "regressionLayer",
         ];
-        let constructors = DeepLearningLayerKind::ALL
-            .into_iter()
-            .filter(|kind| *kind != DeepLearningLayerKind::Convolution2D);
+        let constructors = DeepLearningLayerKind::ALL.into_iter().filter(|kind| {
+            *kind != DeepLearningLayerKind::Convolution2D && !kind.is_spatial_pool()
+        });
         for (name, kind) in names.into_iter().zip(constructors) {
             assert_eq!(DeepLearningLayerKind::from_constructor(name), Some(kind));
             assert_eq!(

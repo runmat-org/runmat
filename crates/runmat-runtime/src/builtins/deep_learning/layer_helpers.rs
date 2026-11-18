@@ -34,7 +34,8 @@ pub(in crate::builtins) fn layer_object(
             | DeepLearningLayerKind::Convolution2D
             | DeepLearningLayerKind::Dropout
             | DeepLearningLayerKind::Softmax
-    ) {
+    ) || kind.is_spatial_pool()
+    {
         owned_properties
             .extend(port_properties(kind, function)?.map(|(name, value)| (name.into(), value)));
         character_row(&name)

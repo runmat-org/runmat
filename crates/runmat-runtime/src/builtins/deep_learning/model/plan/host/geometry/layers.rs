@@ -111,6 +111,7 @@ pub(super) fn admit(
             spec,
         )
         .map_err(|error| fail(function, error)),
+        Controls::SpatialPooling(spec) => spec.admit(axes).map_err(|error| fail(function, error)),
         Controls::Recurrent(options) => recurrent::admit(
             axes,
             recurrent::RecurrentParameterShapes {

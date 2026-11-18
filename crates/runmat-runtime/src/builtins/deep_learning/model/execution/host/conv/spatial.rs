@@ -1,9 +1,12 @@
 //! Real 2-D cross-correlation for the canonical image convolution layer.
 
-use runmat_builtins::{DeepLearningAxisLabel as A, DeepLearningAxisLayout};
+use runmat_builtins::DeepLearningAxisLabel as A;
 use runmat_value::{ObjectInstance, Tensor};
 
-use crate::builtins::deep_learning::model::{execution::host::numeric::Real, plan::axes::AxisPlan};
+use crate::builtins::deep_learning::model::{
+    execution::host::{numeric::Real, spatial::ImageAxes},
+    plan::axes::AxisPlan,
+};
 use crate::builtins::deep_learning::{
     deep_learning_error, numeric_scalar, numeric_values, numeric_vector, positive_usize,
     scalar_text,
@@ -110,36 +113,22 @@ pub(in crate::builtins::deep_learning) fn admit(
     bias: &[usize],
     spec: Spec,
 ) -> Result<AxisPlan, ConvError> {
-    let (height, width, channels, batch) = match (axes.layout().axes(), axes.shape()) {
-        ([A::Spatial, A::Spatial], [h, w]) => (*h, *w, 1, None),
-        ([A::Spatial, A::Spatial, A::Channel], [h, w, c]) => (*h, *w, *c, None),
-        ([A::Spatial, A::Spatial, A::Channel, A::Batch], [h, w, c, b]) => (*h, *w, *c, Some(*b)),
-        _ => {
-            return Err(ConvError::Invalid(
-                "2-D convolution requires SS, SSC or SSCB image axes",
-            ))
-        }
-    };
-    if channels == 0
+    let image = ImageAxes::from_plan(axes).ok_or(ConvError::Invalid(
+        "2-D convolution requires SS, SSC or SSCB image axes",
+    ))?;
+    if image.channels == 0
         || spec.filters == 0
-        || batch == Some(0)
-        || weights != spec.weight_shape(channels)
+        || image.batch == Some(0)
+        || weights != spec.weight_shape(image.channels)
         || bias != spec.bias_shape()
     {
         return Err(ConvError::Invalid(
             "2-D convolution Weights/Bias must match the image channels and filter geometry",
         ));
     }
-    let [height, width] = spec.output_spatial([height, width])?;
-    let mut shape = vec![height, width, spec.filters];
-    let mut labels = vec![A::Spatial, A::Spatial, A::Channel];
-    if let Some(batch) = batch {
-        shape.push(batch);
-        labels.push(A::Batch);
-    }
-    let layout = DeepLearningAxisLayout::from_axes(&labels)
-        .map_err(|error| ConvError::Axes(error.into()))?;
-    AxisPlan::new(layout, &shape).map_err(Into::into)
+    image
+        .output(spec.output_spatial(image.spatial)?, spec.filters, true)
+        .map_err(Into::into)
 }
 
 pub(in crate::builtins::deep_learning) fn forward(

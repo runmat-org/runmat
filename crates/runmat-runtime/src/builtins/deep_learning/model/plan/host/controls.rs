@@ -9,7 +9,9 @@ use runmat_builtins::{
 };
 use runmat_value::{NumericScalar, ObjectInstance, Value};
 
-use crate::builtins::deep_learning::model::execution::host::{conv, normalization, recurrent};
+use crate::builtins::deep_learning::model::execution::host::{
+    conv, normalization, pooling, recurrent,
+};
 use crate::builtins::deep_learning::{
     deep_learning_error, logical_scalar, numeric_scalar, positive_usize, scalar_text,
 };
@@ -26,6 +28,7 @@ pub(in crate::builtins::deep_learning) enum Controls {
     Dense,
     Convolution(conv::ConvOptions),
     SpatialConvolution(conv::spatial::Spec),
+    SpatialPooling(pooling::spatial::Spec),
     Recurrent(recurrent::RecurrentOptions),
     Normalization(normalization::NormalizationOptions),
     Pooling,
@@ -183,6 +186,16 @@ pub(super) fn decode(
         }
         K::Convolution2D => {
             Controls::SpatialConvolution(conv::spatial::Spec::from_layer(layer, function)?)
+        }
+        K::MaxPooling2D | K::AveragePooling2D => {
+            let reduction = if kind == K::AveragePooling2D {
+                pooling::spatial::Reduction::Average
+            } else {
+                pooling::spatial::Reduction::Maximum
+            };
+            Controls::SpatialPooling(pooling::spatial::Spec::from_layer(
+                layer, reduction, function,
+            )?)
         }
         K::Lstm | K::Bilstm | K::Gru => {
             for option in [O::HasStateInputs, O::HasStateOutputs] {

@@ -212,3 +212,57 @@ fn caffe_layer_import_leaves_inner_product_learnables_empty_until_initialization
         );
     }
 }
+
+#[test]
+fn caffe_layer_import_pooling_preserves_negative_maxima_and_global_windows() {
+    for (settings, kind, expected) in [
+        (
+            "pool:MAX kernel_h:1 kernel_w:3 stride_h:1 stride_w:2 pad_h:0 pad_w:1",
+            K::MaxPooling2D,
+            vec![-2., -4., -16.],
+        ),
+        (
+            "pool:AVE global_pooling:true",
+            K::AveragePooling2D,
+            vec![-7.5],
+        ),
+    ] {
+        let document = format!(
+            r#"
+            input:"x" input_dim:[1,1,1,4]
+            layer {{name:"pool" type:"Pooling" bottom:"x" top:"out" pooling_param {{ {settings} }} }}
+        "#
+        );
+        let layers = from_bytes(document.as_bytes(), None, None).unwrap();
+        let Value::ObjectArray(row) = layers.value() else {
+            panic!("typed layer row")
+        };
+        let layer = check_layer(&row.data()[1], kind, "pool");
+        if kind == K::MaxPooling2D {
+            assert_eq!(
+                layer.property("HasUnpoolingOutputs"),
+                Some(&Value::Bool(false))
+            );
+        }
+        let net = block_on(dlnetwork_builtin(vec![layers.value().clone()])).unwrap();
+        let Value::Object(net) = net.value() else {
+            panic!("typed network")
+        };
+        let input = Value::Tensor(Tensor::new(vec![-2., -4., -8., -16.], vec![1, 4]).unwrap());
+        let output = block_on(predict_deep_learning_object(net.clone(), input, vec![])).unwrap();
+        let [Value::Tensor(output)] = output.as_slice() else {
+            panic!("numeric pooled image")
+        };
+        assert_eq!(output.shape(), [1, expected.len()]);
+        assert_eq!(output.as_f64_slice(), Some(expected.as_slice()));
+        if kind == K::MaxPooling2D {
+            // The Caffe 1.0 maximum starts from -FLT_MAX even for f64 input.
+            let low = Value::Tensor(Tensor::new(vec![-1e50; 4], vec![1, 4]).unwrap());
+            let output = block_on(predict_deep_learning_object(net.clone(), low, vec![])).unwrap();
+            let [Value::Tensor(output)] = output.as_slice() else {
+                panic!("numeric pooled image")
+            };
+            assert_eq!(output.as_f64_slice().unwrap(), [-f64::from(f32::MAX); 3]);
+        }
+    }
+}

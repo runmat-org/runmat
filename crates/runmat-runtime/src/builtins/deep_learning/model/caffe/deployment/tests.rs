@@ -165,6 +165,14 @@ fn caffe_deploy_rejects_malformed_or_unsupported_graphs_without_publication() {
             "Pooling padding must be smaller than its kernel",
         ),
         (
+            r#"layer { name:"n" type:"Pooling" bottom:"x" top:"y" pooling_param {pool:STOCHASTIC kernel_size:2} }"#,
+            "only maximum and average Pooling are supported",
+        ),
+        (
+            r#"layer { name:"n" type:"Pooling" bottom:"x" top:["y","mask"] pooling_param {kernel_size:2} }"#,
+            "layer input/output count is unsupported",
+        ),
+        (
             r#"layer { name:"n" type:"Data" include {phase:TRAIN} example: 1broken }"#,
             "invalid or oversized numeric token",
         ),

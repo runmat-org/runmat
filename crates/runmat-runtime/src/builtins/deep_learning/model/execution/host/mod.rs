@@ -7,6 +7,7 @@ pub(in crate::builtins::deep_learning) mod numeric;
 pub(in crate::builtins::deep_learning) mod pooling;
 pub(in crate::builtins::deep_learning) mod recurrent;
 pub(in crate::builtins::deep_learning) mod softmax;
+pub(in crate::builtins::deep_learning) mod spatial;
 
 pub(in crate::builtins::deep_learning) mod network;
 

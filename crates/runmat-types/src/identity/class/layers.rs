@@ -38,6 +38,10 @@ pub const CONVOLUTION_1D_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.Convolution1DLayer");
 pub const CONVOLUTION_2D_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.Convolution2DLayer");
+pub const MAX_POOLING_2D_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.cnn.layer.MaxPooling2DLayer");
+pub const AVERAGE_POOLING_2D_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.cnn.layer.AveragePooling2DLayer");
 
 pub const LAYER_CLASS: StaticClassIdentity = StaticClassIdentity::new("nnet.cnn.layer.Layer");
 
@@ -66,6 +70,8 @@ pub fn layer_array_leaf(identity: &ClassIdentity) -> Option<StaticClassIdentity>
         BILSTM_LAYER_CLASS,
         CONVOLUTION_1D_LAYER_CLASS,
         CONVOLUTION_2D_LAYER_CLASS,
+        MAX_POOLING_2D_LAYER_CLASS,
+        AVERAGE_POOLING_2D_LAYER_CLASS,
     ]
     .into_iter()
     .find(|leaf| identity.is(*leaf))

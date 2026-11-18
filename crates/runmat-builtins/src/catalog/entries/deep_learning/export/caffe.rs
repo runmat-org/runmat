@@ -113,7 +113,8 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Supported deployments",
             paragraphs: &[
-                "Start with one grayscale or RGB image input, followed by a single chain of Convolution, ReLU, Dropout, channel-wise Softmax, or InnerProduct layers. Convolution must be ungrouped and bias-enabled; it supports explicit zero padding, stride, and dilation. ReLU requires a zero negative slope. InnerProduct requires bias, the channel axis, and the default non-transposed layout.",
+                "Start with one grayscale or RGB image input, followed by a single chain of Convolution, Pooling, ReLU, Dropout, channel-wise Softmax, or InnerProduct layers. Convolution must be ungrouped and bias-enabled; it supports explicit zero padding, stride, and dilation. ReLU requires a zero negative slope. InnerProduct requires bias, the channel axis, and the default non-transposed layout.",
+                "Pooling accepts single-output MAX and AVE with a local or global window. It preserves the Caffe stride, declared padding, and clipped final windows. Spatial layers run on real host images.",
                 "Convolution and InnerProduct return typed layers with empty learnables. The shared network initializer fills their weights and biases using the declared image geometry. Spatial convolution in this profile runs on real host images.",
                 "Softmax uses Caffe axis 1 or its negative equivalent (-3 for images, -1 after InnerProduct). If Softmax operates directly on images, supply an explicit channel axis when you run the network. The image layer uses no normalization. Imported Dropout keeps the declared probability and is inactive during prediction.",
                 "The importer reads UTF-8 Caffe 1.0 deployment text up to 8 MiB. It selects the TEST phase and preserves layer names and in-place blob connections. A relative or absolute path selects a file directly; a bare filename searches the current directory and then the MATLAB search path.",
@@ -122,7 +123,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Limits",
             paragraphs: &[
-                "An RGB chain requires a Convolution or InnerProduct before any Softmax. Import rejects branches, transforms, pooling, classification output, grouped or bias-free convolution, and conflicting overrides of declared dimensions. This profile requires an unmanaged host context. It does not read weights or referenced resources, install add-ons, or download models.",
+                "An RGB chain requires a Convolution or InnerProduct before any Softmax. Import rejects branches, transforms, stochastic or mask-output pooling, classification output, grouped or bias-free convolution, and conflicting overrides of declared dimensions. This profile requires an unmanaged host context. It does not read weights or referenced resources, install add-ons, or download models.",
             ],
         },
     ],

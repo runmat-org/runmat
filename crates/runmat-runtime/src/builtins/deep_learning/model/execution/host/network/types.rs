@@ -34,6 +34,7 @@ pub(in crate::builtins::deep_learning) enum HostStep<'a> {
         bias: &'a Tensor,
         spec: conv::spatial::Spec,
     },
+    Pooling2d(pooling::spatial::Spec),
     LayerNormalization {
         scale: &'a Tensor,
         offset: &'a Tensor,
@@ -131,7 +132,8 @@ impl PinnedStep {
             HostStep::Input
             | HostStep::ClassificationOutput
             | HostStep::RegressionOutput
-            | HostStep::Convolution2d { .. } => return None,
+            | HostStep::Convolution2d { .. }
+            | HostStep::Pooling2d(_) => return None,
             HostStep::FullyConnected { weights, bias } => Self::FullyConnected {
                 weights: (**weights).clone(),
                 bias: (**bias).clone(),
@@ -198,6 +200,7 @@ pub(in crate::builtins::deep_learning) enum HostError {
     Convolution(conv::ConvError),
     Normalization(normalization::NormalizationError),
     Pooling(pooling::PoolError),
+    SpatialPooling(pooling::spatial::Error),
     Recurrent(recurrent::RecurrentError),
     Random(crate::RuntimeError),
     ImageNormalization(crate::RuntimeError),
@@ -217,6 +220,7 @@ impl std::fmt::Display for HostError {
             Self::Convolution(error) => error.fmt(f),
             Self::Normalization(error) => error.fmt(f),
             Self::Pooling(error) => error.fmt(f),
+            Self::SpatialPooling(error) => error.fmt(f),
             Self::Recurrent(error) => error.fmt(f),
             Self::Random(error) => error.fmt(f),
             Self::ImageNormalization(error) => error.fmt(f),

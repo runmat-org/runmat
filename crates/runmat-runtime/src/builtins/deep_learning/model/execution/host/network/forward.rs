@@ -20,12 +20,15 @@ pub(in crate::builtins::deep_learning) fn execute(
     function: &'static str,
 ) -> Result<HostExecutionResult, HostError> {
     if capture
-        && steps
-            .iter()
-            .any(|step| matches!(step, HostStep::Convolution2d { .. }))
+        && steps.iter().any(|step| {
+            matches!(
+                step,
+                HostStep::Convolution2d { .. } | HostStep::Pooling2d(_)
+            )
+        })
     {
         return Err(HostError::Invalid(
-            "2-D convolution does not yet support network differentiation",
+            "2-D convolution and pooling do not yet support network differentiation",
         ));
     }
     if !matches_payload_axes(&input, &input_axes) {
@@ -168,6 +171,16 @@ fn apply(
             HostValue::Real(input),
         ) => {
             let (tensor, output_axes) = conv::spatial::forward(input, weights, bias, axes, *spec)?;
+            Ok((
+                HostValue::Real(tensor),
+                output_axes,
+                StepCache::None,
+                Vec::new(),
+            ))
+        }
+        (HostStep::Pooling2d(spec), HostValue::Real(input)) => {
+            let (tensor, output_axes) =
+                pooling::spatial::forward(input, axes, *spec).map_err(HostError::SpatialPooling)?;
             Ok((
                 HostValue::Real(tensor),
                 output_axes,

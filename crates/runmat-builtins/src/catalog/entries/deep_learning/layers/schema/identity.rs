@@ -19,6 +19,8 @@ pub enum DeepLearningLayerKind {
     FullyConnected,
     Convolution1D,
     Convolution2D,
+    MaxPooling2D,
+    AveragePooling2D,
     Lstm,
     Bilstm,
     Gru,
@@ -44,6 +46,10 @@ impl DeepLearningLayerKind {
         matches!(self, Self::ClassificationOutput | Self::RegressionOutput)
     }
 
+    pub const fn is_spatial_pool(self) -> bool {
+        matches!(self, Self::MaxPooling2D | Self::AveragePooling2D)
+    }
+
     pub const fn recurrent_gate_count(self) -> Option<usize> {
         match self {
             Self::Lstm => Some(4),
@@ -53,7 +59,7 @@ impl DeepLearningLayerKind {
         }
     }
 
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 20] = [
         Self::Input,
         Self::FeatureInput,
         Self::SequenceInput,
@@ -61,6 +67,8 @@ impl DeepLearningLayerKind {
         Self::FullyConnected,
         Self::Convolution1D,
         Self::Convolution2D,
+        Self::MaxPooling2D,
+        Self::AveragePooling2D,
         Self::Lstm,
         Self::Bilstm,
         Self::Gru,
@@ -83,6 +91,8 @@ impl DeepLearningLayerKind {
             Self::FullyConnected => FULLY_CONNECTED_LAYER_CLASS,
             Self::Convolution1D => CONVOLUTION_1D_LAYER_CLASS,
             Self::Convolution2D => runmat_types::standard::CONVOLUTION_2D_LAYER_CLASS,
+            Self::MaxPooling2D => runmat_types::standard::MAX_POOLING_2D_LAYER_CLASS,
+            Self::AveragePooling2D => runmat_types::standard::AVERAGE_POOLING_2D_LAYER_CLASS,
             Self::Lstm => LSTM_LAYER_CLASS,
             Self::Bilstm => BILSTM_LAYER_CLASS,
             Self::Gru => GRU_LAYER_CLASS,

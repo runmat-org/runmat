@@ -73,6 +73,10 @@ fn fail(function: &'static str, detail: impl std::fmt::Display) -> crate::Runtim
     deep_learning_error(function, format!("{function}: {detail}"))
 }
 
+fn host_inference_only(kind: K) -> bool {
+    kind == K::Convolution2D || kind.is_spatial_pool()
+}
+
 impl<'a> HostNetworkPlan<'a> {
     pub(in crate::builtins::deep_learning) fn steps(&self) -> &[StepDescriptor] {
         &self.steps
@@ -101,10 +105,10 @@ impl<'a> HostNetworkPlan<'a> {
     }
 
     pub(in crate::builtins::deep_learning) fn require_adjoint(&self) -> BuiltinResult<()> {
-        if self.steps.iter().any(|step| step.kind == K::Convolution2D) {
+        if self.steps.iter().any(|step| host_inference_only(step.kind)) {
             return Err(crate::builtins::deep_learning::unsupported_error(
                 self.function,
-                "2-D convolution does not yet support network differentiation",
+                "2-D convolution and pooling do not yet support network differentiation",
             ));
         }
         Ok(())
@@ -361,11 +365,11 @@ fn admit_uninitialized_geometry(
     )?;
     validate_hidden_batches(&steps, &batches, function)?;
     if matches!(invocation, UninitializedInput::Training { .. })
-        && steps.iter().any(|step| step.kind == K::Convolution2D)
+        && steps.iter().any(|step| host_inference_only(step.kind))
     {
         return Err(crate::builtins::deep_learning::unsupported_error(
             function,
-            "2-D convolution does not yet support training",
+            "2-D convolution and pooling do not yet support training",
         ));
     }
     if matches!(invocation, UninitializedInput::Training { .. })
@@ -570,10 +574,10 @@ fn admit_layers(
         };
         let kind = K::from_identity(layer.class_name())
             .ok_or_else(|| fail(function, "unsupported layer"))?;
-        if resident && kind == K::Convolution2D {
+        if resident && host_inference_only(kind) {
             return Err(crate::builtins::deep_learning::unsupported_error(
                 function,
-                "2-D convolution requires host predictors",
+                "2-D convolution and pooling require host predictors",
             ));
         }
         if first_kind == K::ImageInput

@@ -12,6 +12,9 @@ pub enum DeepLearningLayerStructuralProperty {
     NumFilters,
     PaddingSize,
     PaddingMode,
+    PoolSize,
+    HasUnpoolingOutputs,
+    WindowPolicy,
     NumHiddenUnits,
     Alpha,
     Probability,
@@ -31,6 +34,9 @@ impl DeepLearningLayerStructuralProperty {
         Self::NumFilters,
         Self::PaddingSize,
         Self::PaddingMode,
+        Self::PoolSize,
+        Self::HasUnpoolingOutputs,
+        Self::WindowPolicy,
         Self::NumHiddenUnits,
         Self::Alpha,
         Self::Probability,
@@ -50,6 +56,9 @@ impl DeepLearningLayerStructuralProperty {
             Self::NumFilters => "NumFilters",
             Self::PaddingSize => "PaddingSize",
             Self::PaddingMode => "PaddingMode",
+            Self::PoolSize => "PoolSize",
+            Self::HasUnpoolingOutputs => "HasUnpoolingOutputs",
+            Self::WindowPolicy => "_WindowPolicy",
             Self::NumHiddenUnits => "NumHiddenUnits",
             Self::Alpha => "Alpha",
             Self::Probability => "Probability",
@@ -77,7 +86,11 @@ impl DeepLearningLayerStructuralProperty {
             Self::FilterSize | Self::NumFilters => {
                 matches!(kind, K::Convolution1D | K::Convolution2D)
             }
-            Self::PaddingSize | Self::PaddingMode => matches!(kind, K::Convolution2D),
+            Self::PaddingSize | Self::PaddingMode => {
+                matches!(kind, K::Convolution2D) || kind.is_spatial_pool()
+            }
+            Self::PoolSize | Self::WindowPolicy => kind.is_spatial_pool(),
+            Self::HasUnpoolingOutputs => matches!(kind, K::MaxPooling2D),
             Self::NumHiddenUnits => matches!(kind, K::Lstm | K::Bilstm | K::Gru),
             Self::Alpha => matches!(kind, K::Elu),
             Self::Probability => matches!(kind, K::Dropout),
@@ -85,7 +98,7 @@ impl DeepLearningLayerStructuralProperty {
                 matches!(
                     kind,
                     K::Input | K::ImageInput | K::Convolution2D | K::Dropout | K::Gru | K::Softmax
-                )
+                ) || kind.is_spatial_pool()
             }
         }
     }

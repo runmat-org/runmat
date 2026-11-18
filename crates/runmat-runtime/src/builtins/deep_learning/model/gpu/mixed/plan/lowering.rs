@@ -437,7 +437,9 @@ fn lower_for_purpose(
                     .with_shape(physical.shape().to_vec())
                     .with_layout(GpuTensorLayout::Contiguous);
             }
-            Controls::Recurrent(_) | Controls::SpatialConvolution(_) => {
+            Controls::Recurrent(_)
+            | Controls::SpatialConvolution(_)
+            | Controls::SpatialPooling(_) => {
                 let Value::Object(layer) = &layers[step.index] else {
                     unreachable!("host plan admitted layer objects")
                 };

@@ -431,6 +431,30 @@ fn caffe_network_import_classifies_with_trained_weights_and_documented_classes()
     // Caffe selects the top-right blue and twice the bottom-left red, then
     // adds bias. The feature row is [25.5, 46.5]; the logits are [46.5/16, 3].
     infer(network.value(), &image, 5, "2", 0.476_579_67);
+
+    std::fs::write(
+        &caffemodel,
+        single_layer(b"dense", 3, 2, &[0., 0., 1. / 8., 0., 0., 0.], &[0., 1.5]),
+    )
+    .unwrap();
+    for (method, label, first_score) in [("AVE", "2", 0.377_540_68), ("MAX", "1", 0.622_459_35)] {
+        std::fs::write(
+            &prototxt,
+            format!(r#"
+                input:"x" input_dim:[1,1,1,4]
+                layer {{name:"pool" type:"Pooling" bottom:"x" top:"regions"
+                  pooling_param {{pool:{method} kernel_h:1 kernel_w:3 stride_h:1 stride_w:2 pad_h:0 pad_w:1 }} }}
+                layer {{name:"dense" type:"InnerProduct" bottom:"regions" top:"scores"
+                  inner_product_param {{ num_output:2 }} }}
+                layer {{name:"prob" type:"Softmax" bottom:"scores" top:"prob"}}
+            "#),
+        ).unwrap();
+        let input = Value::Tensor(Tensor::from_f32(vec![2., 4., 8., 16.], vec![1, 4]).unwrap());
+        let network = block_on(call_builtin_async(NETWORK, &files)).unwrap();
+        // The last ceil window contains 16 plus one declared pad zero.
+        // AVE divides by two (not three or one); MAX keeps 16.
+        infer(network.value(), &input, 5, label, first_score);
+    }
 }
 
 #[test]

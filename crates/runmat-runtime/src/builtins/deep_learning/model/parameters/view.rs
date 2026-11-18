@@ -298,6 +298,28 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
                 })?);
             }
             Some(
+                kind @ (DeepLearningLayerKind::MaxPooling2D
+                | DeepLearningLayerKind::AveragePooling2D),
+            ) => {
+                use super::super::execution::host::pooling::spatial::{Reduction, Spec};
+                let reduction = if kind == DeepLearningLayerKind::AveragePooling2D {
+                    Reduction::Average
+                } else {
+                    Reduction::Maximum
+                };
+                let spec = Spec::from_layer(layer, reduction, function)?;
+                let input = image_extents.ok_or_else(|| {
+                    deep_learning_error(function, "2-D pooling requires image input geometry")
+                })?;
+                let [h, w] = spec
+                    .output_spatial(input)
+                    .map_err(|error| deep_learning_error(function, error.to_string()))?;
+                image_extents = Some([h, w]);
+                spatial_elements = Some(h.checked_mul(w).ok_or_else(|| {
+                    deep_learning_error(function, "2-D pooling output size overflows")
+                })?);
+            }
+            Some(
                 kind @ (DeepLearningLayerKind::Lstm
                 | DeepLearningLayerKind::Bilstm
                 | DeepLearningLayerKind::Gru),

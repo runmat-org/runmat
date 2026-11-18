@@ -196,6 +196,8 @@ impl Encoder {
             DeepLearningLayerKind::Gru => 15,
             DeepLearningLayerKind::ImageInput => 16,
             DeepLearningLayerKind::Convolution2D => 17,
+            DeepLearningLayerKind::MaxPooling2D => 18,
+            DeepLearningLayerKind::AveragePooling2D => 19,
         });
     }
 
@@ -242,6 +244,23 @@ impl Encoder {
                     self.number(extent);
                 }
                 self.number(spec.filters);
+            }
+            Controls::SpatialPooling(spec) => {
+                use crate::builtins::deep_learning::model::execution::host::pooling::spatial::{
+                    Reduction, WindowPolicy,
+                };
+                self.tag(17);
+                for extent in spec.kernel.into_iter().chain(spec.stride).chain(spec.pad) {
+                    self.number(extent);
+                }
+                self.tag(match spec.reduction {
+                    Reduction::Maximum => 0,
+                    Reduction::Average => 1,
+                });
+                self.tag(match spec.policy {
+                    WindowPolicy::Full => 0,
+                    WindowPolicy::CeilClipped => 1,
+                });
             }
             Controls::Recurrent(options) => {
                 self.tag(3);

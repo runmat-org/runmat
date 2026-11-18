@@ -10,7 +10,10 @@ use crate::{
     builtins::deep_learning::{
         layer_helpers::character_row,
         layer_object,
-        layers::{fully_connected_object, image_input, spatial::convolution_2d},
+        layers::{
+            fully_connected_object, image_input,
+            spatial::{convolution_2d, pooling_2d},
+        },
     },
     context::RuntimeContext,
     execution::RootedValue,
@@ -18,7 +21,9 @@ use crate::{
 };
 
 use super::super::{
-    execution::host::conv::spatial::Spec, input_spec::ImageInputSize, layer_collection,
+    execution::host::{conv::spatial::Spec, pooling::spatial as pool},
+    input_spec::ImageInputSize,
+    layer_collection,
 };
 use super::{
     deployment::Deployment,
@@ -182,12 +187,37 @@ pub(super) enum Learnables {
     Conv(Conv),
 }
 
+fn admit_spatial_output(
+    operation: &Op,
+    input: [usize; 3],
+    at: usize,
+    function: &'static str,
+) -> BuiltinResult<DenseInput> {
+    let [height, width, channels] = input;
+    let ImageShape([_, channels, height, width]) = operation
+        .image_output(ImageShape([1, channels, height, width]), at)
+        .map_err(|source| {
+            if source.kind == super::text::ErrorKind::Unsupported {
+                unsupported(function, source)
+            } else {
+                invalid(function, source)
+            }
+        })?
+        .expect("admitted spatial operator produces an NCHW image");
+    Ok(DenseInput::Image {
+        height,
+        width,
+        channels,
+    })
+}
+
 enum Step {
     Relu,
     Dropout(f64),
     Softmax,
     Dense(Dense),
     Conv(Conv),
+    Pool(pool::Spec),
 }
 
 pub(super) fn admit<'a>(
@@ -265,16 +295,8 @@ pub(super) fn admit<'a>(
                         "Convolution requires a spatial image input",
                     ));
                 };
-                let ImageShape([_, _, out_h, out_w]) = operation
-                    .image_output(ImageShape([1, channels, height, width]), node.at)
-                    .map_err(|source| {
-                        if source.kind == super::text::ErrorKind::Unsupported {
-                            unsupported(function, source)
-                        } else {
-                            invalid(function, source)
-                        }
-                    })?
-                    .expect("Convolution produces an NCHW image");
+                geometry =
+                    admit_spatial_output(operation, [height, width, channels], node.at, function)?;
                 let conv = Conv {
                     spec: Spec {
                         kernel,
@@ -287,12 +309,33 @@ pub(super) fn admit<'a>(
                     bgr_input,
                 };
                 bgr_input = false;
-                geometry = DenseInput::Image {
-                    height: out_h,
-                    width: out_w,
-                    channels: outputs,
-                };
                 Step::Conv(conv)
+            }
+            Op::Pooling {
+                average,
+                kernel,
+                stride,
+                pad,
+            } => {
+                let DenseInput::Image {
+                    height,
+                    width,
+                    channels,
+                } = geometry
+                else {
+                    return Err(unsupported(
+                        function,
+                        "Pooling requires a spatial image input",
+                    ));
+                };
+                geometry =
+                    admit_spatial_output(operation, [height, width, channels], node.at, function)?;
+                Step::Pool(pool::Spec::ceil_clipped(
+                    kernel.unwrap_or([height, width]),
+                    stride,
+                    pad,
+                    average,
+                ))
             }
             _ => {
                 return Err(unsupported(
@@ -328,6 +371,7 @@ impl Plan<'_> {
                 Step::Softmax => ("Softmax", None),
                 Step::Dense(dense) => ("InnerProduct", Some(Learnables::Dense(dense))),
                 Step::Conv(conv) => ("Convolution", Some(Learnables::Conv(conv))),
+                Step::Pool(_) => ("Pooling", None),
             };
             (*name, kind, dense)
         }))
@@ -445,6 +489,10 @@ fn materialize(
                     bias,
                     function,
                 )?);
+                continue;
+            }
+            Step::Pool(spec) => {
+                values.push(pooling_2d(spec, name, function)?);
                 continue;
             }
         };
