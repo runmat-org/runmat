@@ -25,7 +25,7 @@ use crate::telemetry::AccelTelemetry;
 #[path = "init/timestamp_features.rs"]
 mod timestamp_features;
 #[path = "init/adapter.rs"]
-mod adapter;
+pub(super) mod adapter;
 #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
 #[path = "init/windows_shader_compiler.rs"]
 mod windows_shader_compiler;
@@ -154,7 +154,7 @@ impl WgpuProvider {
         }
     }
 
-    pub async fn new_async(opts: WgpuProviderOptions) -> Result<Self> {
+    pub(super) fn instance_descriptor() -> Result<wgpu::InstanceDescriptor> {
         let mut instance_desc = wgpu::InstanceDescriptor::default();
         #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
         {
@@ -177,8 +177,19 @@ impl WgpuProvider {
             instance_desc.backends = wgpu::Backends::BROWSER_WEBGPU;
         }
 
-        let (instance, adapter) = adapter::request(instance_desc, &opts).await?;
+        Ok(instance_desc)
+    }
 
+    pub async fn new_async(opts: WgpuProviderOptions) -> Result<Self> {
+        let (instance, adapter) = adapter::request(Self::instance_descriptor()?, &opts).await?;
+        Self::from_retained_adapter(opts, instance, adapter).await
+    }
+
+    pub(super) async fn from_retained_adapter(
+        opts: WgpuProviderOptions,
+        instance: Arc<wgpu::Instance>,
+        adapter: Arc<wgpu::Adapter>,
+    ) -> Result<Self> {
         let adapter_info = adapter.get_info();
         let adapter_features = adapter.features();
         let requested_precision = match opts.precision {
@@ -276,7 +287,6 @@ impl WgpuProvider {
         access.with_profiled_shared(&emission_authority, |emission| {
             install_device_error_handlers(emission.device(), device_health.clone())
         })?;
-        let adapter = Arc::new(adapter);
         let satisfied_limits = access
             .with_profiled_shared(&emission_authority, |emission| emission.device().limits())?;
         let enabled_features = access

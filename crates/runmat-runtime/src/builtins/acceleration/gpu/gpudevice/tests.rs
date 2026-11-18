@@ -151,6 +151,71 @@ mod native {
     }
     static DEVICE: DeviceFixture = DeviceFixture::new(0xD275);
     static OTHER: DeviceFixture = DeviceFixture::new(0xD276);
+    #[test]
+    fn physical_inventory_preserves_unsupported_indices_missing_capability_and_selection() {
+        fixture(|runtime, _, _| {
+            use runmat_accelerate_api::{GpuDeviceInventoryRow, GpuDeviceSupport};
+            let _selected = runtime.enter();
+            let mut rows = vec![GpuDeviceInventoryRow {
+                index: 1,
+                driver: "fixture".into(),
+                selector: "physical-0".into(),
+                name: "typed fixture".into(),
+                compute_capability: None,
+                support: GpuDeviceSupport::Supported(&DEVICE),
+            }];
+            rows.push(GpuDeviceInventoryRow {
+                index: 2,
+                driver: "fixture".into(),
+                selector: "physical-1".into(),
+                name: "detected unsupported hardware".into(),
+                compute_capability: Some(runmat_accelerate_api::GpuComputeCapability {
+                    major: 8,
+                    minor: 9,
+                }),
+                support: GpuDeviceSupport::Unsupported {
+                    reason: "not supported by fixture computation backend".into(),
+                },
+            });
+            assert_eq!(
+                inventory::selected_indices(Some(&runtime), &rows, "all"),
+                [1, 2]
+            );
+            assert_eq!(
+                inventory::selected_indices(Some(&runtime), &rows, "supported"),
+                [1]
+            );
+            assert_eq!(
+                inventory::selected_indices(Some(&runtime), &rows, "available"),
+                [1]
+            );
+            let Value::StringArray(capabilities) =
+                inventory::column(Some(&runtime), &rows, "ComputeCapability").unwrap()
+            else {
+                panic!("capability string column")
+            };
+            assert!(capabilities.data()[0].is_missing());
+            assert_eq!(capabilities.data()[1].as_str(), Some("8.9"));
+            assert!(inventory::column(Some(&runtime), &rows[..1], "AvailableMemory").is_err());
+            let Value::LogicalArray(selected) =
+                inventory::column(Some(&runtime), &rows, "DeviceSelected").unwrap()
+            else {
+                panic!("selection logical column")
+            };
+            // The fixture's inherited placement owner is already the active
+            // device; table inspection does not create a new selection.
+            assert_eq!(selected.data.as_slice(), &[1, 0]);
+            assert!(runtime.select_gpu_device_without_reset(&DEVICE));
+            let Value::LogicalArray(selected) =
+                inventory::column(Some(&runtime), &rows, "DeviceSelected").unwrap()
+            else {
+                panic!("selection logical column")
+            };
+            assert_eq!(selected.data.as_slice(), &[1, 0]);
+            assert_eq!(DEVICE.resets.load(Ordering::SeqCst), 0);
+            assert_eq!(DEVICE.waits.load(Ordering::SeqCst), 0);
+        });
+    }
     #[derive(Debug, thiserror::Error)]
     #[error("injected physical device failure")]
     struct PhysicalFailure;
@@ -325,7 +390,7 @@ mod native {
     fn gpu_device_public_member_getters_preserve_issued_handle_identity() {
         fixture(|runtime, supervisor, host| {
             let _compat = crate::compatibility::push_runmat_extensions_enabled(false);
-            let (selected, index) = current_device(&runtime).unwrap();
+            let (selected, index) = futures::executor::block_on(current_device(&runtime)).unwrap();
             assert!(runmat_accelerate_api::same_provider_instance(
                 selected, &DEVICE
             ));
@@ -462,7 +527,9 @@ mod native {
             OTHER.scopes.lock().unwrap().extend([scope, peer]);
             let index = {
                 let _selected = runtime.enter();
-                current_device(&runtime).unwrap().1
+                futures::executor::block_on(current_device(&runtime))
+                    .unwrap()
+                    .1
             };
             let value = call(
                 &runtime,

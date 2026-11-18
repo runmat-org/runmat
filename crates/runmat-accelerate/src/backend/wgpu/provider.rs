@@ -34,8 +34,7 @@ pub fn registered_wgpu_provider() -> Option<&'static WgpuProvider> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn register_wgpu_provider(opts: WgpuProviderOptions) -> Result<&'static WgpuProvider> {
     let leaked: &'static WgpuProvider = *INSTANCE.get_or_try_init(move || {
-        let provider = WgpuProvider::new(opts)?;
-        let leaked: &'static WgpuProvider = Box::leak(Box::new(provider));
+        let leaked = pollster::block_on(backend::inventory::preferred_provider(opts))?;
         #[cfg(not(test))]
         unsafe {
             runmat_accelerate_api::register_provider(leaked)
@@ -49,6 +48,29 @@ pub fn register_wgpu_provider(opts: WgpuProviderOptions) -> Result<&'static Wgpu
     };
     runmat_accelerate_api::set_thread_provider(Some(leaked));
     Ok(leaked)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn device_inventory(
+    query: runmat_accelerate_api::GpuInventoryQuery,
+) -> runmat_accelerate_api::AccelProviderFuture<
+    'static,
+    runmat_accelerate_api::GpuDeviceInventorySnapshot,
+> {
+    Box::pin(backend::inventory::snapshot(query))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn inventory_registered_provider(
+    index: u32,
+) -> Option<&'static dyn runmat_accelerate_api::AccelProvider> {
+    backend::inventory::registered_provider(index)
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn inventory_registered_index(
+    provider: &dyn runmat_accelerate_api::AccelProvider,
+) -> Option<u32> {
+    backend::inventory::registered_index(provider)
 }
 
 #[cfg(target_arch = "wasm32")]

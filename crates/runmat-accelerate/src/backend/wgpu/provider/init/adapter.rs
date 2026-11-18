@@ -1,47 +1,57 @@
 //! Initialize preferred native backends before opening a secondary driver.
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+#[cfg(target_arch = "wasm32")]
+use anyhow::anyhow;
+use anyhow::Result;
 
 use super::super::WgpuProviderOptions;
 
 pub(super) async fn request(
-    mut descriptor: wgpu::InstanceDescriptor,
+    descriptor: wgpu::InstanceDescriptor,
     options: &WgpuProviderOptions,
-) -> Result<(Arc<wgpu::Instance>, wgpu::Adapter)> {
-    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
-    let (preferred, fallback) = backend_candidates(wgpu::Backends::from_env());
-    #[cfg(any(target_arch = "wasm32", target_os = "windows"))]
-    let (preferred, fallback) = (descriptor.backends, None);
+) -> Result<(Arc<wgpu::Instance>, Arc<wgpu::Adapter>)> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        return super::super::inventory::request(descriptor, options).await;
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut descriptor = descriptor;
+        #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
+        let (preferred, fallback) = backend_candidates(wgpu::Backends::from_env());
+        #[cfg(any(target_arch = "wasm32", target_os = "windows"))]
+        let (preferred, fallback) = (descriptor.backends, None);
 
-    descriptor.backends = preferred;
-    let adapter_options = wgpu::RequestAdapterOptions {
-        power_preference: options.power_preference,
-        force_fallback_adapter: options.force_fallback_adapter,
-        compatible_surface: None,
-    };
-    let instance = Arc::new(crate::backend::wgpu::compat::instance_new(
-        descriptor.clone(),
-    ));
-    if let Some(adapter) = instance.request_adapter(&adapter_options).await {
-        return Ok((instance, adapter));
-    }
-    // No device or progress owner exists yet. Retire the unsuccessful instance
-    // before creating the secondary backend, rather than retaining two drivers
-    // in every successful native provider's shared WGPU context.
-    drop(instance);
-    if let Some(fallback) = fallback {
-        descriptor.backends = fallback;
-        let instance = Arc::new(crate::backend::wgpu::compat::instance_new(descriptor));
+        descriptor.backends = preferred;
+        let adapter_options = wgpu::RequestAdapterOptions {
+            power_preference: options.power_preference,
+            force_fallback_adapter: options.force_fallback_adapter,
+            compatible_surface: None,
+        };
+        let instance = Arc::new(crate::backend::wgpu::compat::instance_new(
+            descriptor.clone(),
+        ));
         if let Some(adapter) = instance.request_adapter(&adapter_options).await {
-            return Ok((instance, adapter));
+            return Ok((instance, Arc::new(adapter)));
         }
+        // No device or progress owner exists yet. Retire the unsuccessful instance
+        // before creating the secondary backend, rather than retaining two drivers
+        // in every successful native provider's shared WGPU context.
+        drop(instance);
+        if let Some(fallback) = fallback {
+            descriptor.backends = fallback;
+            let instance = Arc::new(crate::backend::wgpu::compat::instance_new(descriptor));
+            if let Some(adapter) = instance.request_adapter(&adapter_options).await {
+                return Ok((instance, Arc::new(adapter)));
+            }
+        }
+        Err(anyhow!("wgpu: no compatible adapter found"))
     }
-    Err(anyhow!("wgpu: no compatible adapter found"))
 }
 
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
-fn backend_candidates(
+pub(crate) fn backend_candidates(
     explicit: Option<wgpu::Backends>,
 ) -> (wgpu::Backends, Option<wgpu::Backends>) {
     match explicit {

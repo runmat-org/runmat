@@ -1,4 +1,7 @@
 use anyhow::{anyhow, ensure, Result};
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "inventory.rs"]
+pub(super) mod inventory;
 #[path = "allocation_state.rs"]
 mod allocation_state;
 #[path = "moments_cache.rs"]

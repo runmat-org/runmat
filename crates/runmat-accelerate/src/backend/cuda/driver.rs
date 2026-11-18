@@ -13,6 +13,8 @@ const MEMORY_TYPE_DEVICE: i32 = 2;
 
 type Init = unsafe extern "C" fn(u32) -> ResultCode;
 type DeviceGet = unsafe extern "C" fn(*mut Device, i32) -> ResultCode;
+type DeviceGetCount = unsafe extern "C" fn(*mut i32) -> ResultCode;
+type DeviceComputeCapability = unsafe extern "C" fn(*mut i32, *mut i32, Device) -> ResultCode;
 type DeviceGetName = unsafe extern "C" fn(*mut c_char, i32, Device) -> ResultCode;
 type DeviceTotalMemory = unsafe extern "C" fn(*mut usize, Device) -> ResultCode;
 type PrimaryContextRetain = unsafe extern "C" fn(*mut ContextHandle, Device) -> ResultCode;
@@ -54,6 +56,8 @@ pub(super) struct CudaDriver {
     _library: Library,
     init: Init,
     device_get: DeviceGet,
+    device_get_count: DeviceGetCount,
+    device_compute_capability: Option<DeviceComputeCapability>,
     device_get_name: DeviceGetName,
     device_total_memory: DeviceTotalMemory,
     primary_context_retain: PrimaryContextRetain,
@@ -125,6 +129,14 @@ impl CudaDriver {
         Ok(Self {
             init: symbol!("cuInit", Init),
             device_get: symbol!("cuDeviceGet", DeviceGet),
+            device_get_count: symbol!("cuDeviceGetCount", DeviceGetCount),
+            // This deprecated metadata query is optional. Missing capability
+            // metadata must not disable otherwise usable CUDA driver services.
+            device_compute_capability: unsafe {
+                library.get::<DeviceComputeCapability>(b"cuDeviceComputeCapability\0")
+            }
+            .ok()
+            .map(|symbol| *symbol),
             device_get_name: symbol!("cuDeviceGetName", DeviceGetName),
             device_total_memory,
             primary_context_retain: symbol!("cuDevicePrimaryCtxRetain", PrimaryContextRetain),
@@ -168,6 +180,54 @@ impl CudaDriver {
             (self.primary_context_retain)(&mut context, device)
         })?;
         Ok((device, context as usize, name, total_memory))
+    }
+
+    /// Driver metadata only: never retain a primary context or allocate data.
+    pub(super) fn detected_devices(
+        &self,
+    ) -> Result<Vec<(String, Option<runmat_accelerate_api::GpuComputeCapability>)>> {
+        let initialized = unsafe { (self.init)(0) };
+        // CUDA_ERROR_NO_DEVICE is an explicit driver result, not a missing
+        // library, query failure or unsupported inventory implementation.
+        if initialized == 100 {
+            return Ok(Vec::new());
+        }
+        self.call("cuInit", initialized)?;
+        let mut count = 0i32;
+        self.call("cuDeviceGetCount", unsafe {
+            (self.device_get_count)(&mut count)
+        })?;
+        anyhow::ensure!(
+            count >= 0 && count as usize <= runmat_accelerate_api::MAX_GPU_INVENTORY_DEVICES,
+            "CUDA device count exceeds the inventory bound"
+        );
+        let mut rows = Vec::with_capacity(count as usize);
+        for ordinal in 0..count {
+            let mut device = 0;
+            self.call("cuDeviceGet", unsafe {
+                (self.device_get)(&mut device, ordinal)
+            })?;
+            let mut name = [0_i8; 256];
+            self.call("cuDeviceGetName", unsafe {
+                (self.device_get_name)(name.as_mut_ptr(), name.len() as i32, device)
+            })?;
+            // SAFETY: the successful driver query writes a bounded NUL-terminated name.
+            let name = unsafe { CStr::from_ptr(name.as_ptr()) }
+                .to_string_lossy()
+                .into_owned();
+            let (mut major, mut minor) = (0, 0);
+            let queried = self
+                .device_compute_capability
+                .map(|query| unsafe { query(&mut major, &mut minor, device) });
+            let capability = (queried == Some(SUCCESS) && major > 0 && minor >= 0).then_some(
+                runmat_accelerate_api::GpuComputeCapability {
+                    major: major as u32,
+                    minor: minor as u32,
+                },
+            );
+            rows.push((name, capability));
+        }
+        Ok(rows)
     }
 
     pub(super) fn release_primary_context(&self, device: i32) -> Result<()> {

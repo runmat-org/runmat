@@ -7,6 +7,7 @@ mod inference;
 mod selector;
 mod properties;
 mod methods;
+mod inventory;
 pub use properties::{GpuDeviceProperty, GPU_DEVICE_CLASS};
 #[cfg(test)]
 mod tests;
@@ -14,6 +15,8 @@ mod tests;
 pub use contract::*;
 pub use methods::LIFECYCLE_ERROR as GPU_DEVICE_ERROR_LIFECYCLE;
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &inventory::COUNT,
+    &inventory::TABLE,
     &GPU_DEVICE_CATALOG_ENTRY,
     &methods::NAME,
     &methods::INDEX,
