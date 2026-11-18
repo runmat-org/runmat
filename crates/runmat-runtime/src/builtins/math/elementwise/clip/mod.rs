@@ -38,7 +38,7 @@ async fn clip_builtin(
             &args[0],
             &args[1],
             &args[2],
-            &args.as_slice()[3..],
+            args.view().range(3..)?,
         )
         .await;
     }

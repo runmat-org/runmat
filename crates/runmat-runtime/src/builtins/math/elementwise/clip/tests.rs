@@ -152,7 +152,7 @@ fn default_tabular_clipping_reuses_exact_field_owners_under_finite_admission() {
         &x,
         &lower,
         &upper,
-        &[],
+        crate::call::FunctionArgumentView::from_slice(&[]),
     ))
     .unwrap();
     let Value::Object(object) = result.value() else {

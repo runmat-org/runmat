@@ -57,7 +57,7 @@ pub(crate) async fn clip_tabular(
     x: &Value,
     lower: &Value,
     upper: &Value,
-    options: &[Value],
+    options: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
     if options.is_empty() {
         return replace_default(runtime, x, lower, upper).await;
@@ -363,6 +363,23 @@ mod tests {
     use super::*;
     use futures::executor::block_on;
     use runmat_value::IntValue;
+
+    async fn clip_tabular(
+        runtime: Option<&RuntimeContext>,
+        x: &Value,
+        lower: &Value,
+        upper: &Value,
+        options: &[Value],
+    ) -> BuiltinResult<RootedValue> {
+        super::clip_tabular(
+            runtime,
+            x,
+            lower,
+            upper,
+            crate::call::FunctionArgumentView::from_slice(options),
+        )
+        .await
+    }
 
     fn column(values: &[f64]) -> Value {
         Value::Tensor(Tensor::new(values.to_vec(), vec![values.len(), 1]).unwrap())
