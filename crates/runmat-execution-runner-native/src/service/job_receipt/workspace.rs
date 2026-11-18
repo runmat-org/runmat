@@ -3,6 +3,78 @@ use super::*;
 use runmat_value::SharedJobHandle;
 
 impl super::super::NativeExecutionService {
+    /// Host-only route. The configured bridge retains the exact selected
+    /// supervisor profile; neither incoming graph fields nor ambient defaults
+    /// can enable it. The original receipt remains on this caller thread.
+    pub(crate) fn submit_script_capture_in_context<'a>(
+        &'a self,
+        capture: runmat_vm::SelectedScriptWorkspaceCapture,
+        options: runmat_runtime::execution::DurableJobOptions,
+        project: Option<&'a runmat_config::runtime::ClusterRuntimePolicy>,
+        runtime: &'a RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<
+            'a,
+            JobHandle,
+            ExecutionServiceError,
+        >,
+        ExecutionServiceError,
+    > {
+        capture
+            .check_issuing_context(runtime)
+            .map_err(ExecutionServiceError::from)?;
+        if !self.selected_script_jobs {
+            return Err(ExecutionServiceError::Infrastructure(
+                "no explicit selected Script supervisor profile".into(),
+            ));
+        }
+        super::super::job_output::require_local_bridge_workspace(runtime)?;
+        runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
+            let (mut request, receipt) = capture
+                .materialize(
+                    runtime,
+                    runmat_execution_artifact::ProgramTarget::portable(format!(
+                        "{}-{}-interpreter-bytecode-v2",
+                        std::env::consts::ARCH,
+                        std::env::consts::OS
+                    )),
+                )
+                .map_err(ExecutionServiceError::from)?;
+            if let Some(project) = project {
+                request =
+                    runmat_core::cluster_settings::prepare_graph_for_cluster(request, project)
+                        .map_err(ExecutionServiceError::Failed)?;
+            }
+            let outputs = request.recipe.outputs.clone();
+            let submitted = self.durable.submit_script_graph(request, options)?;
+            if submitted.handle.outputs != outputs {
+                return Err(ExecutionServiceError::InvalidOutputContract);
+            }
+            self.retain_accepted_script_result(runtime, submitted, receipt)
+        })
+    }
+
+    /// The operation must have admitted its unbounded local control store
+    /// before the external exchange. Once accepted, preserve its original
+    /// receipt even if the caller fence/cancellation changed during transport.
+    pub(in crate::service) fn retain_accepted_script_result(
+        &self,
+        runtime: &RuntimeContext,
+        submitted: crate::durable::SubmittedJob,
+        receipt: Rc<dyn GraphResultReceipt>,
+    ) -> Result<JobHandle, ExecutionServiceError> {
+        if submitted.handle.outputs.requested_outputs != 0
+            || submitted.handle.outputs.owned_work.is_some()
+        {
+            return Err(ExecutionServiceError::InvalidOutputContract);
+        }
+        let record =
+            self.retain_durable_receipt(submitted, JobResultAuthority::SelectedScript(receipt))?;
+        record.authority.check_context(runtime)?;
+        super::super::job_output::require_local_bridge_workspace(runtime)?;
+        Ok(record.handle.clone())
+    }
+
     /// A selected producer keeps its original local receipt with the accepted
     /// job. Persistent bytes cannot reconstruct this source/session authority.
     /// This does not submit a job or enable a language calling form.

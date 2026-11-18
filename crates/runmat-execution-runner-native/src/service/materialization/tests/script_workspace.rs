@@ -232,8 +232,39 @@ pub(super) fn named_receipt_scope_cache_and_positional_refusal(
     assert!(service
         .poll_script_workspace_in_context(&shared, &stopped)
         .is_err());
+    let mut accepted_cancel = submitted(JobSubmissionDisposition::Created);
+    accepted_cancel.handle.id = JobId::derive(&[b"accepted-script-before-cancel"]);
+    let cancelled_id = accepted_cancel.handle.id;
+    assert!(service
+        .retain_accepted_script_result(&stopped, accepted_cancel, receipt.clone())
+        .is_err());
+    assert!(
+        service
+            .state
+            .lock()
+            .unwrap()
+            .durable_jobs
+            .contains_key(&cancelled_id),
+        "accepted receipt must survive a late caller cancellation"
+    );
     assert_eq!(receipt.decodes.get(), 2);
     receipt.live.set(false);
+    let mut accepted_fence = submitted(JobSubmissionDisposition::Created);
+    accepted_fence.handle.id = JobId::derive(&[b"accepted-script-before-fence"]);
+    let fenced_id = accepted_fence.handle.id;
+    assert!(matches!(
+        service.retain_accepted_script_result(&runtime, accepted_fence, receipt.clone()),
+        Err(ExecutionServiceError::ForeignScope)
+    ));
+    assert!(
+        service
+            .state
+            .lock()
+            .unwrap()
+            .durable_jobs
+            .contains_key(&fenced_id),
+        "accepted receipt must survive a late caller fence refusal"
+    );
     assert!(matches!(
         service.poll_script_workspace_in_context(&shared, &runtime),
         Err(ExecutionServiceError::ForeignScope)

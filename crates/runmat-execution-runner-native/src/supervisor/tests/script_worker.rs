@@ -331,6 +331,15 @@ async fn selected_profile_ipc(
             .unwrap();
         assert_eq!(returned.handle.id, job);
         assert_eq!(disposition, JobSubmissionDisposition::Duplicate);
+        let mut foreign_acceptance = returned.clone();
+        foreign_acceptance.request_digest = Digest::sha256(b"foreign accepted batch");
+        assert!(super::super::client::validate_script_acceptance(
+            &foreign_acceptance,
+            returned.request_digest,
+            &returned.handle.outputs,
+            returned.local_fea_organization
+        )
+        .is_err());
         assert!(
             returned.driver_process_id.is_none(),
             "duplicate acceptance cannot launch a new worker"

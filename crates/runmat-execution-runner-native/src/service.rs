@@ -128,6 +128,7 @@ pub struct NativeExecutionService {
     scope_id: ExecutionScopeId,
     driver: Arc<LocalDriver>,
     durable: DurableJobBridge,
+    selected_script_jobs: bool,
     local_job_resources: runmat_execution::resource::ResourceRequest,
     remote_jobs: Option<crate::remote_jobs::RemoteJobs>,
     state: Mutex<State>,
@@ -151,7 +152,23 @@ impl NativeExecutionService {
         drop(retired);
     }
 
-    pub fn new(mut config: NativeExecutionConfig) -> NativeExecutionResult<Self> {
+    pub fn new(config: NativeExecutionConfig) -> NativeExecutionResult<Self> {
+        Self::new_with_job_client(config, None)
+    }
+
+    pub(crate) fn new_with_selected_script_profile(
+        config: NativeExecutionConfig,
+        profile: crate::supervisor::LocalSupervisorConfig,
+    ) -> NativeExecutionResult<Self> {
+        let client =
+            crate::supervisor::LocalSupervisorClient::for_selected_script_profile(profile)?;
+        Self::new_with_job_client(config, Some(client))
+    }
+
+    fn new_with_job_client(
+        mut config: NativeExecutionConfig,
+        client: Option<crate::supervisor::LocalSupervisorClient>,
+    ) -> NativeExecutionResult<Self> {
         let nonce = NEXT_NATIVE_SCOPE.fetch_add(1, Ordering::Relaxed);
         let scope_id = fresh_scope_id(b"native-session", nonce);
         config.scope_store(scope_id);
@@ -168,11 +185,18 @@ impl NativeExecutionService {
                 runmat_execution::resource::Capability::ProcessIsolation,
             ]),
         };
+        let selected_script_jobs = client.is_some();
+        let driver = LocalDriver::new(config, scope_id)?;
+        let durable = match client {
+            Some(client) => DurableJobBridge::start_selected(client),
+            None => DurableJobBridge::start(),
+        }
+        .map_err(|error| crate::NativeExecutionError::Configuration(error.to_string()))?;
         Ok(Self {
             scope_id,
-            driver: LocalDriver::new(config, scope_id)?,
-            durable: DurableJobBridge::start()
-                .map_err(|error| crate::NativeExecutionError::Configuration(error.to_string()))?,
+            driver,
+            durable,
+            selected_script_jobs,
             local_job_resources,
             remote_jobs: None,
             state: Mutex::new(State {

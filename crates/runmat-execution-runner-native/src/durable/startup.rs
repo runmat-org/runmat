@@ -20,7 +20,7 @@ fn reject(command: Command, error: &ExecutionServiceError) {
         Command::Submit { response, .. } => {
             let _ = response.send(Err(error.clone()));
         }
-        Command::SubmitGraph { response, .. } => {
+        Command::SubmitGraph { response, .. } | Command::SubmitScript { response, .. } => {
             let _ = response.send(Err(error.clone()));
         }
         Command::Inspect { response, .. } => {

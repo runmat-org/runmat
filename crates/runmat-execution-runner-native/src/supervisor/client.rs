@@ -82,13 +82,20 @@ impl LocalSupervisorClient {
             ));
         }
         submission.validate_retained()?;
+        let expected = super::store::bind_organization(
+            submission.request_digest()?,
+            self.local_fea_organization,
+        );
+        let outputs = submission.request.recipe.outputs.clone();
         self.connect_or_start().await?;
-        submitted(
+        let result = submitted(
             self.request(SupervisorCommand::SubmitGraph {
                 submission: Box::new(submission),
             })
             .await?,
-        )
+        )?;
+        validate_script_acceptance(&result.0, expected, &outputs, self.local_fea_organization)?;
+        Ok(result)
     }
 
     pub async fn connect_or_start(&self) -> NativeExecutionResult<()> {
@@ -449,6 +456,25 @@ fn submitted(
         )),
         response => unexpected(response),
     }
+}
+
+pub(super) fn validate_script_acceptance(
+    record: &LocalJobRecord,
+    digest: runmat_execution::Digest,
+    outputs: &runmat_execution::OutputContract,
+    organization: runmat_runtime::analysis::fea_run_admission::FeaLocalOrganization,
+) -> NativeExecutionResult<()> {
+    if record.schema_version != 1
+        || record.request_digest != digest
+        || record.handle.outputs != *outputs
+        || record.local_fea_organization != organization
+        || record.workload_kind != super::LocalJobWorkloadKind::Graph
+    {
+        return Err(NativeExecutionError::Protocol(
+            "Script acceptance differs from the exact original batch and organization".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn unexpected<T>(response: SupervisorResponse) -> NativeExecutionResult<T> {

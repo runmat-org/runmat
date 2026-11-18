@@ -195,8 +195,27 @@ after the Core issuer check; later caller changes cannot rewrite them. V15 stays
 selected when controls require V14. The selected host attaches its project-only
 policy through the existing digest-bound policy owner before assignment.
 Materialization supplies no worker or submission permission and adds no
-serializer. Selected-host submission remains a private integration gap. The
-named-cache fixture uses a synthetic receipt and does not prove that transfer.
+serializer.
+
+A host-only native constructor can select an exact frozen supervisor profile
+that grants both Script V15 and process isolation. Its bridge reuses that client
+for submission, output, cancellation and results. Default and ambient clients do
+not opt in; generic Graph submission still refuses Script even on a selected
+client. The existing private IPC checks the profile identity, token and local
+peer before the server's config-issued admission dispatches Script through the
+existing durable owner. The incoming role selects a handler and grants no
+permission. The server authorizes the opted-in profile, not an in-memory client
+marker or a serialized claim of Core source authority.
+
+The private caller entry consumes the opaque producer, applies an explicitly
+supplied project-only policy when present, and keeps the original result receipt
+on the caller thread. Once a job is accepted, that receipt remains retained even
+if the caller fence or cancellation changes before the reply is consumed.
+Idempotency cannot substitute a fresh selected issuance. Public batch admission
+and default advertisements remain closed. The native profile fixture exercises
+real private IPC duplicate acceptance without launching another worker; the
+named-cache fixture uses a synthetic receipt. A complete authentic producer to
+fresh durable worker to caller load still needs integration and qualification.
 
 `parfeval` schedules one function invocation and returns a future:
 
