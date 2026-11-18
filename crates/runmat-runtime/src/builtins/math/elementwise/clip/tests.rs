@@ -299,6 +299,29 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
     assert_eq!(measure.materialize_f64(), [2.0, 3.0]);
     drop(result);
     drop(predicate);
+    for options in [
+        vec![Value::from("ReplaceValues"), Value::Bool(false)],
+        vec![
+            Value::from("DataVariables"),
+            crate::builtins::strings::core::compat::pattern_object_in_context(None, "Count")
+                .unwrap(),
+        ],
+        vec![
+            Value::from("DataVariables"),
+            Value::function_handle("numel"),
+        ],
+    ] {
+        let result = block_on(crate::builtins::table::clip_tabular(
+            Some(&runtime),
+            &x,
+            &Value::Num(2.0),
+            &Value::Num(4.0),
+            crate::call::FunctionArgumentView::from_slice(&options),
+        ));
+        assert!(result.is_err());
+        drop(result);
+        drop(options);
+    }
     drop(x);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
