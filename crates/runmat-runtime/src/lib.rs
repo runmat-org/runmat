@@ -119,22 +119,19 @@ pub(crate) fn is_handle_target_valid(handle: &runmat_value::HandleRef) -> bool {
     .ok()
     .flatten();
     match target {
-        Some((true, true, Some(receiver))) => {
-            let admitted_class = match receiver.kind() {
-                runmat_value::GraphicsReceiverKind::Figure { .. } => {
-                    handle.class_name == runmat_types::standard::FIGURE
-                        || runmat_types::standard::is_graphics_property_control(&handle.class_name)
-                }
-                runmat_value::GraphicsReceiverKind::Axes { .. } => {
-                    handle.class_name == runmat_types::standard::AXES
-                }
-                runmat_value::GraphicsReceiverKind::PlotChild { .. } => {
-                    plotting_hooks::graphics_receiver_class(&receiver)
-                        .is_some_and(|class| handle.class_name == class)
-                }
-            };
-            admitted_class && plotting_hooks::graphics_receiver_valid(&receiver)
-        }
+        Some((true, true, Some(receiver))) => match receiver.kind() {
+            runmat_value::GraphicsReceiverKind::Figure { .. } => {
+                (handle.class_name == runmat_types::standard::FIGURE
+                    || runmat_types::standard::is_graphics_property_control(&handle.class_name))
+                    && plotting_hooks::graphics_receiver_valid(&receiver)
+            }
+            runmat_value::GraphicsReceiverKind::Axes { .. }
+            | runmat_value::GraphicsReceiverKind::PlotChild { .. } => {
+                // Exact class lookup also authenticates the registry lease.
+                plotting_hooks::graphics_receiver_class(&receiver)
+                    .is_some_and(|class| handle.class_name == class)
+            }
+        },
         Some((valid, exact_class, None)) => valid && exact_class,
         Some((_, _, Some(_))) => false,
         None => false,
