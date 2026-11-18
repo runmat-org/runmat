@@ -2,7 +2,8 @@ mod executed;
 mod resident;
 
 pub(in crate::builtins::deep_learning) use executed::{
-    annotate_outputs as annotate_network_outputs, record_execution as record_network_execution,
+    annotate_outputs as annotate_network_outputs, attach as attach_network_output,
+    record_with_ports as record_network_execution,
 };
 pub(super) use executed::{reverse as reverse_execution, NetworkOutput, NetworkTapeRecord};
 pub(in crate::builtins::deep_learning) use resident::{

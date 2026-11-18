@@ -35,3 +35,17 @@ pub(in crate::catalog) fn known_state_rows(network: Option<&ValueFact>) -> Optio
         .all(|(kind, _)| kind.recurrent_gate_count().is_none())
         .then_some(0)
 }
+
+/// Without a static endpoint inventory, let runtime bind named recurrent ports.
+pub(in crate::catalog) fn known_default_output_count(network: Option<&ValueFact>) -> Option<usize> {
+    let ValueKindFact::Object(object) = &network?.kind else {
+        return None;
+    };
+    if let Some(names) = object.properties.get("OutputNames") {
+        return names.shape.element_count();
+    }
+    known_layers(network)?
+        .iter()
+        .all(|(kind, _)| *kind != crate::DeepLearningLayerKind::Gru)
+        .then_some(1)
+}

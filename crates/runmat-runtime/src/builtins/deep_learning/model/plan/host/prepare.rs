@@ -124,6 +124,14 @@ impl<'a> HostNetworkPlan<'a> {
             )?;
             state.insert((row.key.layer_index, row.key.role), prepared);
         }
+        for &(index, value) in &self.hidden_inputs {
+            let prepared = project_owned(
+                host_tensor(value, self.function).await?,
+                self.precision,
+                self.function,
+            )?;
+            state.insert((index, StateRole::HiddenState), prepared);
+        }
         Ok(PreparedHostNetwork {
             plan: self,
             parameters,

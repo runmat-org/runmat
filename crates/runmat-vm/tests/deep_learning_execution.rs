@@ -62,6 +62,44 @@ fn compiled_gru_uses_one_owned_state_and_differentiates_last_output() {
 }
 
 #[test]
+fn compiled_gru_binds_named_hidden_ports_and_differentiates_the_supplied_state() {
+    execute_source(
+        r#"
+        gru = gruLayer(1, 'StateActivationFunction', 'relu', ...
+            'InputWeights', single([0;0;1]), 'RecurrentWeights', single([0;0;0]), ...
+            'Bias', single([0;0;0]), 'Name', 'memory', ...
+            'HasStateInputs', true, 'HasStateOutputs', true);
+        net = dlnetwork({sequenceInputLayer(1, 'Name', 'sequence'); gru});
+        assert(strcmp(net.InputNames(1), 'sequence'));
+        assert(strcmp(net.InputNames(2), 'memory/hidden'));
+        assert(strcmp(net.OutputNames(1), 'memory/out'));
+        assert(strcmp(net.OutputNames(2), 'memory/hidden'));
+        x = dlarray(single(reshape([1 1 2 2], 1, 2, 2)), 'CBT');
+        h0 = dlarray(single([0.5 1.5]), 'CB');
+        [y, h, state] = forward(net, x, h0);
+        assert(strcmp(y.Format, 'CBT') && strcmp(h.Format, 'CB'));
+        assert(isequal(h.Data, single([1.375 1.625])));
+        initialState = net.State;
+        assert(isempty(state.Value) && isempty(initialState.Value));
+        [predHidden, predSequence, predState] = predict(net, x, h0, 'Outputs', ["memory/hidden", "memory/out"]);
+        assert(isequal(h.Data, predHidden.Data) && isequal(y.Data, predSequence.Data));
+        assert(isempty(predState.Value));
+        hiddenFirst = dlnetwork({sequenceInputLayer(1); gru}, 'OutputNames', "memory/hidden");
+        onlyHidden = forward(hiddenFirst, x, h0);
+        assert(isequal(onlyHidden.Data, h.Data));
+        [dx, dh0] = dlfeval(@hiddenGradient, net, x, h0);
+        assert(isequal(dh0.Data, single([0.25 0.25])));
+        assert(isequal(dx.Data, single(reshape([0.25 0.25 0.5 0.5], 1, 2, 2))));
+        function [dx, dh0] = hiddenGradient(net, x, h0)
+            h = forward(net, x, h0, 'Outputs', "memory/hidden");
+            [dx, dh0] = dlgradient(sum(h, 'all'), x, h0);
+        end
+        "#,
+    )
+    .expect("named GRU outputs, external hidden input, and host tape use one recurrent trace");
+}
+
+#[test]
 fn configured_input_with_dropout_passes_training_mask_to_the_supervised_loss() {
     execute_source(
         r#"

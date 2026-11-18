@@ -47,11 +47,12 @@ const OUTPUT_NAME_INPUTS: [BuiltinParamDescriptor; 3] = [
         description: "The OutputNames name-value key.",
     },
     BuiltinParamDescriptor {
-        name: "name",
-        ty: BuiltinParamType::StringScalar,
+        name: "names",
+        ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Required,
         default: None,
-        description: "The final layer name in the supported single-output sequential network.",
+        description:
+            "One or more supported output names, in the order that forward and predict return them.",
     },
 ];
 const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
@@ -78,7 +79,7 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
         outputs: &OUTPUTS,
     },
     BuiltinSignatureDescriptor {
-        label: "net = dlnetwork(layers, 'OutputNames', name)",
+        label: "net = dlnetwork(layers, 'OutputNames', names)",
         inputs: &OUTPUT_NAME_INPUTS,
         outputs: &OUTPUTS,
     },

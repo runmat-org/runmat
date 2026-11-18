@@ -1,0 +1,148 @@
+use crate::*;
+use runmat_types::*;
+
+const INPUTS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "X",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Input data; output preserves its size and class.",
+    },
+    BuiltinParamDescriptor {
+        name: "lower",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Lower bounds compatible with X; lower must not exceed upper.",
+    },
+    BuiltinParamDescriptor {
+        name: "upper",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Upper bounds compatible with X; positive infinity removes upper clipping.",
+    },
+];
+pub const CLIP_DESCRIPTOR:BuiltinDescriptor=BuiltinDescriptor{
+    signatures:&[BuiltinSignatureDescriptor{label:"C = clip(X,lower,upper)",inputs:INPUTS,outputs:&[BuiltinParamDescriptor{name:"C",ty:BuiltinParamType::Any,arity:BuiltinParamArity::Required,default:None,description:"Class- and size-preserving clipped data."}]}],
+    output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,
+    errors:&[BuiltinErrorDescriptor{code:"RM.CLIP.INVALID_INPUT",identifier:Some("RunMat:clip:InvalidInput"),when:"Inputs, bounds, shape or output count are invalid, or a required unfinished domain form is requested.",message:"clip: invalid input or unsupported domain form"}],
+};
+fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let output = request
+        .arguments
+        .first()
+        .cloned()
+        .unwrap_or_else(|| ValueFact::unknown(DynamicReason::RuntimeValue));
+    let mut contract = CallContract::fixed(vec![output.clone()]);
+    contract.effects = entry.contract.effect_set();
+    let mut result = infer_call(&contract, request);
+    let error =
+        |message, index| crate::catalog::inference::argument_error("RM.CLIP.INPUT", message, index);
+    if request.arguments.len() != 3 {
+        result
+            .diagnostics
+            .push(error("expected X, lower and upper", 0));
+    }
+    for (index, input) in request.arguments.iter().enumerate() {
+        let temporal = matches!(&input.kind, ValueKindFact::Object(object) if object.runtime_class.as_ref().is_some_and(|class| class == &standard::DATETIME.owned() || class == &standard::DURATION.owned()));
+        if !temporal
+            && !matches!(
+                input.kind,
+                ValueKindFact::Unknown
+                    | ValueKindFact::Logical
+                    | ValueKindFact::Numeric(NumericFact {
+                        domain: NumericDomain::Real,
+                        ..
+                    })
+            )
+        {
+            result.diagnostics.push(error(
+                "expected real numeric, logical, datetime or duration data in this checkpoint",
+                index,
+            ));
+        }
+        if index > 0 {
+            if let Ok(shape) = broadcast_shape_checked(&output.shape, &input.shape) {
+                if shape.element_count().is_some()
+                    && output.shape.element_count().is_some()
+                    && !shape.is_proven_equivalent(&output.shape)
+                {
+                    result
+                        .diagnostics
+                        .push(error("bounds must not expand the size of X", index));
+                }
+            } else {
+                result
+                    .diagnostics
+                    .push(error("incompatible bound shape", index));
+            }
+        }
+    }
+    result
+}
+pub const CLIP_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
+    provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),identity:BuiltinCatalogIdentity{name:"clip"},descriptor:&CLIP_DESCRIPTOR,
+    documentation:BuiltinDocumentation{
+        title:Some("clip"),slug:Some("clip"),summary:"Clip values to inclusive lower and upper bounds.",
+        description:"`clip(X,lower,upper)` replaces values below the lower bound or above the upper bound and preserves the size and class of X. Missing input values stay unchanged. Bounds broadcast into the existing input geometry; they cannot expand the result.",
+        keywords:&["clip","bounds","range","clipping"],related:&["min","max","isbetween","rescale"],
+        sections:&[
+            BuiltinDocumentationSection{heading:"Implemented host selection",paragraphs:&["Real dense double, single, logical and all eight integer classes use borrowed native storage. Comparisons preserve wide integer ordering. Only selected bound values are converted to the input class, using the ordinary integer rounding and saturation rules. Negative and positive infinity remove lower and upper clipping respectively.","Every lower bound must compare less than or equal to its upper bound; missing bounds report an error. NaN input elements are preserved."]},
+            BuiltinDocumentationSection{heading:"Temporal data",paragraphs:&["Datetime and duration inputs clip their canonical real floating components using bounds of the same temporal class. Scalar negative and positive infinity remove a clipping side. The result keeps the input shape, Format, class and retained object metadata. Missing NaT and duration components stay missing.","Finite numeric bounds and calendarDuration inputs are not accepted. Time-zone compatibility and infinite temporal edge cases remain under reference qualification."]},
+            BuiltinDocumentationSection{heading:"Ownership and remaining forms",paragraphs:&["Managed host execution admits broadcast metadata and exact final output storage before selection. Temporal results use exact object-field replacement with all source and result values rooted. The scan checks cancellation and resource authority at bounded work intervals.","This checkpoint is incomplete. Required categorical, table and timetable forms remain unfinished, including DataVariables selection and ReplaceValues=false append behavior. Sparse and provider-resident data also remain unqualified.","The pinned R2026a reference specifies one-row table bounds. Larger table or timetable bound forms shown in the current R2026b English reference are not claimed by this checkpoint."]},
+        ],
+        examples:&[BuiltinExample{id:"native-bounds",title:"Clip matrix columns",program:"X = [1 1; 3 3; 7 7]; C = clip(X,[2 4],6);",display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Portable,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,verification:BuiltinExampleVerification::Assertions{source:"assert(isequal(C, [2 4;3 4;6 6])); assert(isequal(size(C),size(X)));"}}],
+        example_exemption:None,faqs:&[],links:&[BuiltinDocumentationLink{label:"MathWorks R2026a clip reference",target:BuiltinDocumentationLinkTarget::Source("https://jp.mathworks.com/help/matlab/ref/clip.html")}],
+        evidence:BuiltinDocumentationEvidence{implementation:&[BuiltinDocumentationLink{label:"Runtime host selection",target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/math/elementwise/clip/numeric.rs")}],verification:&[BuiltinEvidenceReference{kind:BuiltinEvidenceKind::UnitTest,label:"Native clipping and managed ownership",location:"crates/runmat-runtime/src/builtins/math/elementwise/clip/tests.rs"}],notes:&["Categorical and tabular forms remain unfinished; NaN-bound, temporal and mixed-class edge cases require reference qualification."]},
+        ..crate::TIMES_CATALOG_ENTRY.documentation
+    },
+    contract:BuiltinContractDeclaration{maturity:BuiltinContractMaturity::Incomplete,inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),..crate::TIMES_CATALOG_ENTRY.contract},
+    placement:BuiltinPlacementContract{preparation:BuiltinOperandPreparation::RuntimeOwned,accelerator:BuiltinAcceleratorPolicy::Forbidden,residency:BuiltinResidencyPolicy::Host,fusion:BuiltinFusionPolicy::Boundary,distributed:BuiltinDistributedPolicy::Unsupported,..crate::TIMES_CATALOG_ENTRY.placement},
+    extensions:&[],integer_audit:None,
+    integer_capabilities:&[BuiltinIntegerCapabilityDescriptor{form:"C = clip(X,lower,upper)",inputs:&[
+        BuiltinIntegerInputCapability{name:"X",classes:&ALL_INTEGER_CLASSES,availability:BuiltinIntegerInputAvailability::Documented,scalar_double:BuiltinIntegerScalarDoubleRule::Allowed,notes:"Clipping preserves all native integer classes and exact 64-bit ordering."},
+        BuiltinIntegerInputCapability{name:"lower",classes:&ALL_INTEGER_CLASSES,availability:BuiltinIntegerInputAvailability::Documented,scalar_double:BuiltinIntegerScalarDoubleRule::Allowed,notes:"Bounds are compared in authoritative native representation before selected values are converted to X's class."},
+        BuiltinIntegerInputCapability{name:"upper",classes:&ALL_INTEGER_CLASSES,availability:BuiltinIntegerInputAvailability::Documented,scalar_double:BuiltinIntegerScalarDoubleRule::Allowed,notes:"Upper bounds use the same exact comparison and class-preserving selection contract."},
+    ],computation_domain:BuiltinIntegerComputationDomain::ExactInteger,output_class:BuiltinIntegerOutputClassRule::PreserveInput,overflow:BuiltinIntegerOverflowRule::Saturate,backend:BuiltinIntegerBackendRule::HostOnly,overload:BuiltinIntegerOverloadKind::ElementwiseShapePreserving,notes:"Native integer selection never converts unchanged payloads through double. Chosen bounds use canonical rounding and saturating assignment conversion."}],
+    ..crate::TIMES_CATALOG_ENTRY
+};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&CLIP_CATALOG_ENTRY];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn clipping_inference_preserves_data_class_and_geometry_and_rejects_expansion() {
+        let input = ValueFact::proven(
+            ValueKindFact::Numeric(NumericFact {
+                class: NumericClass::Int64,
+                domain: NumericDomain::Real,
+            }),
+            ShapeFact::from(vec![Some(2), Some(3)]),
+            StorageFact::Dense,
+        );
+        let mut request = CallRequest {
+            arguments: vec![
+                input.clone(),
+                ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+                    class: NumericClass::Double,
+                    domain: NumericDomain::Real,
+                })),
+                ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+                    class: NumericClass::Double,
+                    domain: NumericDomain::Real,
+                })),
+            ],
+            literals: LiteralContext::default(),
+            outputs: OutputSelection::new(RequestedOutputCount::One),
+        };
+        let result = infer(&request, &CLIP_CATALOG_ENTRY);
+        assert!(result.diagnostics.is_empty());
+        assert_eq!(result.outputs[0].kind, input.kind);
+        assert_eq!(result.outputs[0].shape, input.shape);
+        request.arguments[1].shape = ShapeFact::from(vec![Some(2), Some(3), Some(2)]);
+        assert!(!infer(&request, &CLIP_CATALOG_ENTRY).diagnostics.is_empty());
+    }
+}

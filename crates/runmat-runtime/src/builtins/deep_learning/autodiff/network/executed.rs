@@ -3,6 +3,7 @@ use super::super::*;
 use model::execution::host::network::{HostExecutionResult, HostTrace, HostValue};
 use model::execution::NetworkCaller;
 use model::parameters::ParameterRole;
+use model::ports::{CallPorts, Port};
 use model::state::{StateKey, StateRole};
 use std::collections::HashMap;
 
@@ -14,6 +15,7 @@ pub(in crate::builtins::deep_learning::autodiff) use reverse::reverse;
 pub(in crate::builtins::deep_learning) struct NetworkOutputNodes {
     pub prediction: Option<usize>,
     pub state: Vec<(StateKey, usize)>,
+    pub hidden: HashMap<usize, usize>,
 }
 
 pub(super) struct ParentBinding {
@@ -53,17 +55,18 @@ fn parent(value: &Value) -> BuiltinResult<Option<ParentBinding>> {
 }
 
 /// Record the numerical trace once; no layer operation is evaluated again.
-pub(in crate::builtins::deep_learning) fn record_execution(
+pub(in crate::builtins::deep_learning) fn record_with_ports(
     network: &ObjectInstance,
     input: &Value,
     execution: &mut HostExecutionResult,
-    capture_state: bool,
+    ports: &CallPorts<'_>,
     caller: NetworkCaller,
 ) -> BuiltinResult<NetworkOutputNodes> {
     let function = caller.function();
     let mut outputs = NetworkOutputNodes {
         prediction: None,
         state: Vec::new(),
+        hidden: HashMap::new(),
     };
     if !tape_is_active() {
         return Ok(outputs);
@@ -86,6 +89,11 @@ pub(in crate::builtins::deep_learning) fn record_execution(
         }
         keys.insert(identity, row.key);
     }
+    for &(index, value) in &ports.hidden_inputs {
+        if let Some(binding) = parent(value)? {
+            states.insert((index, StateRole::HiddenState), binding);
+        }
+    }
     let input = parent(input)?;
     if input.is_none() && parameters.is_empty() && states.is_empty() {
         return Ok(outputs);
@@ -96,14 +104,13 @@ pub(in crate::builtins::deep_learning) fn record_execution(
             format!("{function}: complex network tape values require complex adjoint support"),
         ));
     };
-    for update in execution.next_state.iter().filter(|_| capture_state) {
-        if !keys.contains_key(&(update.layer_index, update.role)) {
-            return Err(deep_learning_error(
-                function,
-                format!("{function}: traced State result has no canonical row"),
-            ));
-        }
-    }
+    let visible_hidden = |index, role| {
+        role == StateRole::HiddenState && ports.outputs.contains(&Port::Hidden(index))
+    };
+    let recorded_state = |update: &&model::state::StateUpdate| {
+        visible_hidden(update.layer_index, update.role)
+            || ports.state && keys.contains_key(&(update.layer_index, update.role))
+    };
     let trace = execution.trace.take().ok_or_else(|| {
         deep_learning_error(
             function,
@@ -115,11 +122,7 @@ pub(in crate::builtins::deep_learning) fn record_execution(
         .borrow()
         .nodes
         .len();
-    let output_count = if capture_state {
-        execution.next_state.len()
-    } else {
-        0
-    };
+    let output_count = execution.next_state.iter().filter(recorded_state).count();
     let end = first_node
         .checked_add(output_count)
         .and_then(|end| end.checked_add(1))
@@ -147,10 +150,7 @@ pub(in crate::builtins::deep_learning) fn record_execution(
             output: NetworkOutput::Prediction,
         },
     )?);
-    for update in execution.next_state.iter().filter(|_| capture_state) {
-        let key = keys
-            .remove(&(update.layer_index, update.role))
-            .expect("admitted State output");
+    for update in execution.next_state.iter().filter(recorded_state) {
         let node = push_node(
             update.value.clone(),
             NodeKind::Network {
@@ -161,7 +161,14 @@ pub(in crate::builtins::deep_learning) fn record_execution(
                 },
             },
         )?;
-        outputs.state.push((key, node));
+        if ports.state {
+            if let Some(key) = keys.get(&(update.layer_index, update.role)) {
+                outputs.state.push((key.clone(), node));
+            }
+        }
+        if visible_hidden(update.layer_index, update.role) {
+            outputs.hidden.insert(update.layer_index, node);
+        }
     }
     Ok(outputs)
 }
@@ -204,7 +211,11 @@ pub(in crate::builtins::deep_learning) fn annotate_outputs(
     Ok((prediction, Some(state)))
 }
 
-fn attach(mut value: Value, node: usize, caller: NetworkCaller) -> BuiltinResult<Value> {
+pub(in crate::builtins::deep_learning) fn attach(
+    mut value: Value,
+    node: usize,
+    caller: NetworkCaller,
+) -> BuiltinResult<Value> {
     let function = caller.function();
     if let Value::Object(object) = &mut value {
         if object.class_name().is(DLARRAY_CLASS) {

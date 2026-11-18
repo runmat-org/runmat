@@ -2,6 +2,7 @@
 use super::*;
 use std::collections::HashMap;
 
+#[derive(Clone)]
 pub(in crate::builtins::deep_learning) struct StateUpdate {
     pub layer_index: usize,
     pub role: StateRole,

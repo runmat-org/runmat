@@ -345,6 +345,13 @@ impl NetworkWorkload<'_> {
             encoder.number(resource.key.channels);
             encoder.payload(&resource.payload);
         }
+        if !self.hidden_inputs.is_empty() {
+            encoder.number(self.hidden_inputs.len());
+            for (layer, payload) in &self.hidden_inputs {
+                encoder.number(*layer);
+                encoder.payload(payload);
+            }
+        }
         Digest::sha256(encoder.bytes)
     }
 }

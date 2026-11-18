@@ -1,7 +1,7 @@
 use crate::{
     catalog::inference::{
         argument_error,
-        deep_learning::{infer_network_output, NetworkInferenceCaller},
+        deep_learning::{infer_network_output, known_default_output_count, NetworkInferenceCaller},
     },
     BuiltinCatalogEntry,
 };
@@ -75,12 +75,27 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             0,
         ));
     }
+    let requested = request.outputs.requested.known_count();
+    let has_output_option = (2..request.arguments.len()).any(|index| {
+        request
+            .literals
+            .literal_string_at(index)
+            .is_some_and(|value| value.eq_ignore_ascii_case("Outputs"))
+    });
     let max_outputs = match model {
-        ModelKind::Linear
-        | ModelKind::Classifier
-        | ModelKind::Network {
+        ModelKind::Linear | ModelKind::Classifier => 2,
+        ModelKind::Network {
             supports_state: true,
-        } => 2,
+        } => {
+            let default = if has_output_option {
+                None
+            } else {
+                known_default_output_count(request.arguments.first())
+            };
+            default
+                .map(|count| count + 1)
+                .unwrap_or(requested.unwrap_or(1))
+        }
         ModelKind::Tree => 4,
         ModelKind::Network {
             supports_state: false,
@@ -88,7 +103,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         | ModelKind::Unsupported => 1,
         ModelKind::Unknown => 4,
     };
-    let requested = request.outputs.requested.known_count();
     if requested.is_some_and(|count| count > max_outputs) {
         diagnostics.push(argument_error(
             "RM-PREDICT-OUTPUTS",
@@ -101,6 +115,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ModelKind::Tree | ModelKind::Classifier | ModelKind::Unknown | ModelKind::Unsupported => {
             ValueFact::unknown(DynamicReason::RuntimeValue)
         }
+        ModelKind::Network {
+            supports_state: true,
+        } if has_output_option => ValueFact::unknown(DynamicReason::RuntimeValue),
         ModelKind::Network { .. } => {
             let output = infer_network_output(
                 request.arguments.first(),

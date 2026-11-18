@@ -243,21 +243,24 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 Some(DeepLearningNetworkOption::OutputNames) => {
                     matches!(
                         &value.kind,
-                        ValueKindFact::String | ValueKindFact::Character | ValueKindFact::Unknown
-                    ) && value.shape.element_count().is_none_or(|count| count == 1)
+                        ValueKindFact::String
+                            | ValueKindFact::Character
+                            | ValueKindFact::Cell(_)
+                            | ValueKindFact::Unknown
+                    ) && value.shape.element_count().is_none_or(|count| count != 0)
                 }
                 None => true,
             };
             if !admissible {
                 diagnostics.push(argument_error(
                     "RM-DL-DLNETWORK-OPTION-VALUE",
-                    "Initialize must be a scalar logical-like control; OutputNames must be one text name",
+                    "Initialize must be a scalar logical-like control; OutputNames must contain text names",
                     index + 1,
                 ));
             }
         }
     }
-    let mut properties = BTreeMap::from([
+    let mut properties: BTreeMap<String, ValueFact> = BTreeMap::from([
         (
             "Layers".into(),
             stored_layers(request.arguments.first(), count),
@@ -265,11 +268,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ("LayerNames".into(), text(column(count))),
         (
             "InputNames".into(),
-            text(ShapeFact::from(vec![Some(1), Some(1)])),
+            text(ShapeFact::from(vec![Some(1), None])),
         ),
         (
             "OutputNames".into(),
-            text(ShapeFact::from(vec![Some(1), Some(1)])),
+            text(ShapeFact::from(vec![Some(1), None])),
         ),
         ("Connections".into(), empty_struct()),
         ("Learnables".into(), network_rows_table_fact()),
@@ -280,6 +283,24 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ),
         ("SupportedExecution".into(), text(ShapeFact::Scalar)),
     ]);
+    let fact = ValueFact::proven(
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(standard::DL_NETWORK.owned()),
+            properties: BTreeMap::from([("Layers".into(), properties["Layers"].clone())]),
+            properties_complete: false,
+            handle_semantics: Some(false),
+        }),
+        ShapeFact::Scalar,
+        StorageFact::Opaque,
+    );
+    if let Some(1) =
+        crate::catalog::inference::deep_learning::known_default_output_count(Some(&fact))
+    {
+        for name in ["InputNames", "OutputNames"] {
+            properties.insert(name.into(), text(ShapeFact::from(vec![Some(1), Some(1)])));
+        }
+    }
     if (1..request.arguments.len()).step_by(2).any(|index| {
         request
             .literals

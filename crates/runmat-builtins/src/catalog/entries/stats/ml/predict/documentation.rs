@@ -28,7 +28,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "Deep-learning prediction uses the same admitted sequential layer execution as `forward`. A formatted dlarray input returns a formatted dlarray in the output axis order; an unformatted dlarray returns an unformatted dlarray; raw numeric input returns a numeric score array.",
                 "For an unformatted dlarray, same-rank output retains the input axis order. If rank changes, batch precedes the remaining output axes. Raw numeric predictions use observation-major presentation.",
                 "`ObservationsIn` accepts `rows` or `columns`. A formatted dlarray with incompatible labels is rejected instead of relabeled; the input dlarray and differentiation provenance are preserved.",
-                "A dlnetwork can return updated State as a second output. Current SeriesNetwork and DAGNetwork compatibility routes return one output. Supported single- and double-precision resident GPU network inputs execute without gathering; unsupported explicit gpuArray routes return an error.",
+                "For a dlnetwork with explicit GRU hidden inputs, supply the values after the data input in `InputNames` order. Outputs follow `OutputNames` unless you select and order them with `Outputs`. Request one extra output after those results for the updated State table. Current SeriesNetwork and DAGNetwork compatibility routes return one output. Supported resident routes execute without gathering; resident GRU execution is not supported.",
                 "Supported deep-learning networks retain their documented integer-input contract, separate from the statistical-model integer extensions.",
             ],
         },

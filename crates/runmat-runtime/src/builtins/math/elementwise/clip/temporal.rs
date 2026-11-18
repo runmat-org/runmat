@@ -1,0 +1,86 @@
+//! Clip borrowed canonical temporal components and retain receiver metadata.
+use super::*;
+use crate::context::host_allocation::{host_allocation_runtime_error, HostAllocationError};
+use crate::context::RuntimeContext;
+use crate::execution::RootedValue;
+use runmat_types::standard;
+
+fn component<'a>(value: &'a Value, datetime: bool) -> BuiltinResult<&'a Value> {
+    let Value::Object(object) = value else {
+        return Err(invalid(
+            "temporal bounds must have the input class or be infinite scalar bounds",
+        ));
+    };
+    let class = if datetime {
+        standard::DATETIME
+    } else {
+        standard::DURATION
+    };
+    if !object.is_class(class) {
+        return Err(invalid("temporal bounds must have the input class"));
+    }
+    let field = if datetime {
+        runmat_builtins::DATETIME_SERIAL_PROPERTY
+    } else {
+        runmat_builtins::DURATION_DAYS_PROPERTY
+    };
+    match object.property(field) {
+        Some(value @ Value::Num(_)) => Ok(value),
+        Some(value @ Value::Tensor(tensor)) if tensor.integer_storage().is_none() => Ok(value),
+        _ => Err(invalid(
+            "temporal values require real floating host component storage",
+        )),
+    }
+}
+
+fn bound(value: &Value, datetime: bool) -> BuiltinResult<&Value> {
+    if matches!(value, Value::Num(number) if number.is_infinite()) {
+        Ok(value)
+    } else {
+        component(value, datetime)
+    }
+}
+
+pub(super) async fn evaluate(
+    runtime: Option<&RuntimeContext>,
+    x: &Value,
+    lower: &Value,
+    upper: &Value,
+) -> BuiltinResult<RootedValue> {
+    // All three objects remain live while selection cooperatively yields.
+    let x = RootedValue::in_optional_context(x.clone(), runtime)?;
+    let lower = RootedValue::in_optional_context(lower.clone(), runtime)?;
+    let upper = RootedValue::in_optional_context(upper.clone(), runtime)?;
+    let Value::Object(object) = x.value() else {
+        unreachable!("temporal dispatcher")
+    };
+    let datetime = object.is_class(standard::DATETIME);
+    let result = numeric::evaluate(
+        runtime,
+        component(x.value(), datetime)?,
+        bound(lower.value(), datetime)?,
+        bound(upper.value(), datetime)?,
+    )
+    .await?;
+    let result = RootedValue::in_optional_context(result, runtime)?;
+    let mut destination = object.clone();
+    let field = if datetime {
+        runmat_builtins::DATETIME_SERIAL_PROPERTY
+    } else {
+        runmat_builtins::DURATION_DAYS_PROPERTY
+    };
+    let allocation = |message: &'static str, cause: HostAllocationError| {
+        let mut error =
+            host_allocation_runtime_error(runtime, "RunMat:clip:AllocationFailed", message, cause);
+        error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+        error
+    };
+    crate::execution::object::replacement::replace_properties(
+        runtime,
+        &mut destination,
+        [(field, result.value())],
+        allocation,
+        invalid,
+    )?;
+    RootedValue::in_optional_context(Value::Object(destination), runtime)
+}

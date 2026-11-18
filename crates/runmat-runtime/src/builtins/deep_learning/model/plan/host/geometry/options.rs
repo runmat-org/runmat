@@ -49,9 +49,10 @@ pub(super) fn consumed(requirement: &LayerOptionRequirement) -> bool {
         | ResetGateMode
         | Epsilon => true,
         OperationDimension => matches!(requirement.kind, K::LayerNormalization),
+        HasStateInputs | HasStateOutputs => requirement.kind == K::Gru,
         // Output metadata is not a numerical forward transform.
         Classes | ClassWeights | ResponseNames => requirement.kind.is_output(),
-        // Input transforms, callable controls, state I/O, and any future option
+        // Input transforms, callable controls, and any future option
         // need an owning consumer before they may be admitted here.
         _ => false,
     }

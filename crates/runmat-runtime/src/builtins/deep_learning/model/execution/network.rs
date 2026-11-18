@@ -16,11 +16,20 @@ use crate::builtins::deep_learning::model::{
 use crate::builtins::deep_learning::{autodiff, deep_learning_error, unsupported_error};
 use crate::BuiltinResult;
 
+#[cfg(test)]
 pub(in crate::builtins::deep_learning) async fn execute_network(
     request: NetworkExecutionRequest<'_>,
 ) -> BuiltinResult<NetworkExecutionOutcome> {
+    execute_network_with_ports(request, &[]).await
+}
+
+pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
+    request: NetworkExecutionRequest<'_>,
+    hidden_inputs: &[(usize, &Value)],
+) -> BuiltinResult<NetworkExecutionOutcome> {
     let function = request.caller.function();
-    let plan = HostNetworkPlan::admit(request.network, request.input, function)?;
+    let plan =
+        HostNetworkPlan::admit_with_ports(request.network, request.input, hidden_inputs, function)?;
     let output_layout = request.output_layout.resolve(
         plan.input_axes().shape().len(),
         plan.output_axes().shape().len(),
@@ -44,6 +53,15 @@ pub(in crate::builtins::deep_learning) async fn execute_network(
         .build());
     }
     let active_tape = autodiff::tape_is_active();
+    if hidden_inputs
+        .iter()
+        .any(|(_, value)| resident_input_handle(value).is_some())
+    {
+        return Err(unsupported_error(
+            function,
+            format!("{function}: resident explicit GRU hidden inputs are not supported"),
+        ));
+    }
     gpu::preflight_network_compute_owners(&plan, resident_input_handle(request.input), function)?;
     if let Some(handle) = resident_input_handle(request.input) {
         let resident_tape_admission = if active_tape {
