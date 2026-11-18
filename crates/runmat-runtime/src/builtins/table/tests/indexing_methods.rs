@@ -181,11 +181,25 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
             Some(self.0.clone())
         }
     }
-    let source = nominal_from_args(crate::call::FunctionArgumentView::from_slice(&[
-        Value::StringArray(StringArray::new(vec!["α".into(), "😀".into()], vec![2, 1]).unwrap()),
-    ]))
-    .unwrap();
     for budget in [1, 1024 * 1024] {
+        // Each ledger owns its own source metadata promotion. A successful
+        // exact object copy shares that metadata with this still-live input.
+        let source = nominal_from_args(crate::call::FunctionArgumentView::from_slice(&[
+            Value::StringArray(
+                StringArray::new(vec!["α".into(), "😀".into()], vec![2, 1]).unwrap(),
+            ),
+        ]))
+        .unwrap();
+        let Value::Object(object) = &source else {
+            panic!("nominal input")
+        };
+        let quote = object.unclaimed_metadata_quote().unwrap();
+        let source_metadata_bytes =
+            crate::context::host_allocation::HostAllocationPlan::retained_exact_output_bytes(
+                quote.requested_bytes as u64,
+                quote.retained_claims,
+            )
+            .unwrap();
         let ledger = ManagedHostEffectLedger::new(budget);
         let runtime =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
@@ -228,7 +242,13 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
                 assert!(ledger.snapshot().live_reserved_bytes > 0);
                 drop(selected);
             }
-            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+            let source_bytes = if budget == 1 {
+                0
+            } else {
+                source_metadata_bytes
+            };
+            assert_eq!(ledger.snapshot().live_claimed_bytes, source_bytes);
+            assert_eq!(ledger.snapshot().live_reserved_bytes, source_bytes);
         }
         let dotted = crate::object::indexing::ObjectSubscriptPath::new(
             crate::object::indexing::ObjectSubscript::dotted_invoke("getlabels", vec![]).into(),
@@ -240,6 +260,14 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
             dotted.to_standard_substruct_value().unwrap()
         ))
         .is_err());
+        let source_bytes = if budget == 1 {
+            0
+        } else {
+            source_metadata_bytes
+        };
+        assert_eq!(ledger.snapshot().live_reserved_bytes, source_bytes);
+        drop(source);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
 }

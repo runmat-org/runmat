@@ -52,6 +52,16 @@ fn contextual_standard_substruct_preserves_shapes_and_retires_physical_claims() 
     ];
     for steps in paths {
         let path = ObjectSubscriptPath::new(steps).unwrap();
+        // Decoding retains/promotes the original member text rather than
+        // copying it. Both path and expected remain owners of those bytes.
+        let source_member_bytes = path.steps().iter().map(|step| match step.selector() {
+            ObjectIndexSelector::Member(name) =>
+                crate::context::host_allocation::HostAllocationPlan::retained_exact_output_bytes(
+                    runmat_value::Utf8Text::requested_bytes_for_capacity(name.capacity()).unwrap() as u64,
+                    usize::from(!name.is_empty()),
+                ).unwrap(),
+            _ => 0,
+        }).sum::<u64>();
         let expected = path.to_standard_substruct_value().unwrap();
         let ledger = ManagedHostEffectLedger::new(1 << 20);
         let runtime = context(&ledger);
@@ -65,8 +75,8 @@ fn contextual_standard_substruct_preserves_shapes_and_retires_physical_claims() 
         assert_eq!(decoded, path);
         drop(decoded);
         drop(result);
-        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
-        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, source_member_bytes);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, source_member_bytes);
 
         let denied = ManagedHostEffectLedger::new(1);
         assert!(path
@@ -75,6 +85,10 @@ fn contextual_standard_substruct_preserves_shapes_and_retires_physical_claims() 
         assert!(parse_standard_substruct_with_context(Some(&context(&denied)), &expected).is_err());
         assert_eq!(denied.snapshot().live_claimed_bytes, 0);
         assert_eq!(denied.snapshot().live_reserved_bytes, 0);
+        drop(expected);
+        drop(path);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
     let descriptor = Value::Struct(runmat_value::StructValue::from_fields_unbounded([
         (
