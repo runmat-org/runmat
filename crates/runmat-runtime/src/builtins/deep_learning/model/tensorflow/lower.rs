@@ -619,9 +619,6 @@ impl<'a> Lowering<'a, '_> {
                 let [Operand::Flow(flow)] = values.as_slice() else {
                     return Err(Unsupported("expected a TensorFlow tensor activation"));
                 };
-                if node.op == "Softmax" && matches!(flow.geometry, Geometry::Image(_)) {
-                    return Err(Unsupported("TensorFlow spatial Softmax is unsupported"));
-                }
                 if dtype(&node, "T")? != flow.dtype {
                     return Err(Invalid(
                         "TensorFlow activation dtype disagrees with its operand",
@@ -632,6 +629,9 @@ impl<'a> Lowering<'a, '_> {
                     if node.op == "Relu" {
                         Step::Relu
                     } else {
+                        // Raw Softmax always normalizes the last source axis.
+                        // The admitted BC and NHWC forms put channels there,
+                        // so the existing softmaxLayer needs no new axis mode.
                         Step::Softmax
                     },
                     flow.geometry,

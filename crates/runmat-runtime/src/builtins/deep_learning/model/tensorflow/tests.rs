@@ -842,6 +842,7 @@ const IMAGE_BIAS: &str = "conv2d/bias/.ATTRIBUTES/VARIABLE_VALUE";
 #[cfg(not(target_arch = "wasm32"))]
 enum SpatialTail<'a> {
     Pool(&'a str),
+    Softmax,
     Classifier { batch: i64, int64_content: bool },
 }
 
@@ -1015,6 +1016,10 @@ fn spatial_model(
     }
     serving.push(unary("relu", "Relu", relu_input));
     let (tail, output_dims): (&str, &[i64]) = match tail {
+        Some(SpatialTail::Softmax) => {
+            serving.push(unary("probabilities", "Softmax", "relu:activations:0"));
+            ("probabilities:softmax:0", &dims)
+        }
         Some(SpatialTail::Pool(mode)) => {
             let mut avg = unary("avg", "AvgPool", "relu:activations:0");
             for (key, values) in [("ksize", [1, 2, 2, 1]), ("strides", [1, 1, 2, 1])] {
@@ -1407,6 +1412,56 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
     }
 
     let model_path = directory.path().join("saved_model.pb");
+    std::fs::write(
+        &model_path,
+        spatial_model(&hwio, None, false, Some(SpatialTail::Softmax)),
+    )
+    .unwrap();
+    let softmax = import("dlnetwork", Some(image_size(3.))).unwrap();
+    let Value::Object(network) = softmax.value() else {
+        panic!("typed spatial probabilities network");
+    };
+    let Some(Value::ObjectArray(layers)) = network.property("Layers") else {
+        panic!("typed layer column");
+    };
+    assert!(
+        matches!(layers.data().last(), Some(Value::Object(layer)) if layer.class_name().is(K::Softmax.class()))
+    );
+    let image_words = [1., 2., 3., 4., 5., 6., 10., 20., 30., 40., 50., 60.];
+    let mut logits_input = image_words.map(|value| value * 16.).to_vec();
+    logits_input.extend(image_words.map(|value| value * 0.125));
+    logits_input[12] = f32::NAN;
+    let image_batch = Value::Tensor(Tensor::from_f32(logits_input, vec![2, 3, 2, 2]).unwrap());
+    let probabilities = block_on(call_builtin_async(
+        "predict",
+        &[softmax.value().clone(), image_batch],
+    ))
+    .unwrap();
+    let Value::Tensor(probabilities) = probabilities.value() else {
+        panic!("SSCB probabilities");
+    };
+    assert_eq!(probabilities.shape(), [2, 3, 2, 2]);
+    let words = probabilities.as_f32_slice().unwrap();
+    // Conv/ReLU logits from the two independently verified channel planes.
+    // The first observation needs a stable exponential; the second has one
+    // NaN corner that must not contaminate the other pixels or observation.
+    for (batch, scale) in [16.0f32, 0.125].into_iter().enumerate() {
+        for (pixel, (left, right)) in [27., 42., 39., 64., 0., 6.]
+            .into_iter()
+            .zip([9., 18., 27., 36., 45., 54.])
+            .enumerate()
+        {
+            let base = batch * 12 + pixel;
+            let actual = [words[base], words[base + 6]];
+            if batch == 1 && pixel == 0 {
+                assert!(actual.into_iter().all(f32::is_nan));
+            } else {
+                let expected = (1f32 + ((right - left) * scale).exp()).recip();
+                assert!((actual[0] - expected).abs() < 1e-6);
+                assert!((actual[1] - (1. - expected)).abs() < 1e-6);
+            }
+        }
+    }
     let write_classifier = |batch, int64_content| {
         std::fs::write(
             &model_path,
