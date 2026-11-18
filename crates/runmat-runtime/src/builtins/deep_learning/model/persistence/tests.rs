@@ -1,0 +1,193 @@
+use super::*;
+use crate::builtins::{
+    common::test_support::builtin_arguments, deep_learning::model::layer_collection::stored_layers,
+};
+use futures::executor::block_on;
+
+async fn fixture(class: runmat_types::StaticClassIdentity) -> Value {
+    use crate::builtins::deep_learning::layers::{
+        feature_input_layer_builtin, fully_connected_layer_builtin,
+    };
+    let input = feature_input_layer_builtin(
+        Value::Num(2.),
+        builtin_arguments(vec![
+            Value::string("Name"),
+            Value::string("features"),
+            Value::string("Normalization"),
+            Value::string("none"),
+        ]),
+    )
+    .await
+    .unwrap();
+    let projection = fully_connected_layer_builtin(
+        None,
+        Value::Num(1.),
+        builtin_arguments(vec![
+            Value::string("Name"),
+            Value::string("projection"),
+            Value::string("Weights"),
+            Value::Tensor(Tensor::new(vec![2., 3.], vec![1, 2]).unwrap()),
+            Value::string("Bias"),
+            Value::Num(1.),
+        ]),
+    )
+    .await
+    .unwrap();
+    let values = [input, projection];
+    let connections = (class == DAG_NETWORK_CLASS)
+        .then(|| super::super::topology::sequential_connections(&values, "test").unwrap());
+    super::super::network_object_from_layer_graph(
+        class,
+        CellArray::new(Vec::from(values), 2, 1).unwrap(),
+        connections,
+        std::collections::BTreeMap::new(),
+        "test",
+    )
+    .unwrap()
+}
+
+fn assert_layer_column(value: &Value) -> &ObjectInstance {
+    let Value::Object(network) = value else {
+        panic!("canonical network");
+    };
+    let Some(Value::ObjectArray(layers)) = network.property("Layers") else {
+        panic!("typed Layers property");
+    };
+    assert!(layers.class_name().is(runmat_types::standard::LAYER_CLASS));
+    assert_eq!(layers.shape(), [2, 1]);
+    assert!(
+        matches!(&layers.data()[0], Value::Object(layer) if layer.class_name().is(runmat_builtins::FEATURE_INPUT_LAYER_CLASS))
+    );
+    assert!(
+        matches!(&layers.data()[1], Value::Object(layer) if layer.class_name().is(runmat_builtins::FULLY_CONNECTED_LAYER_CLASS))
+    );
+    network
+}
+
+#[test]
+fn legacy_network_mat_cells_upgrade_without_creating_missing_metadata() {
+    for class in [SERIES_NETWORK_CLASS, DAG_NETWORK_CLASS] {
+        let value = block_on(fixture(class));
+        let network = assert_layer_column(&value);
+        let stored = stored_layers(network, "test").unwrap();
+        let mut old = ObjectInstance::new(class.owned());
+        old.replace_dl_property(
+            "Layers",
+            Value::Cell(CellArray::new(stored.to_vec(), 2, 1).unwrap()),
+        )
+        .unwrap();
+        reconcile_serialized_network(&mut old, None).unwrap();
+        let old = Value::Object(old);
+        let old = assert_layer_column(&old);
+        assert_eq!(stored_layers(old, "test").unwrap(), stored);
+        assert!(old.property("LayerNames").is_none());
+        assert!(old
+            .property(super::super::state::STORAGE_PROPERTY)
+            .is_none());
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn legacy_network_mat_roundtrip_restores_typed_layers_and_prediction() {
+    use crate::{
+        builtins::io::mat::matfile::{matfile_builtin, matfile_subsasgn},
+        context::RuntimeContext,
+        execution::RuntimeExecutionService,
+        object::indexing::standard_substruct_fixture_from_parts,
+    };
+
+    let _provider = runmat_filesystem::provider_override_lock();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("legacy-networks.mat");
+    let file = Value::string(path.to_string_lossy().into_owned());
+    let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
+    {
+        let writer = runtime();
+        block_on(writer.scope(async {
+            let series = fixture(SERIES_NETWORK_CLASS).await;
+            let dag = fixture(DAG_NETWORK_CLASS).await;
+            let mut legacy_dag = assert_layer_column(&dag).clone();
+            let series_payload =
+                mat_network_properties(assert_layer_column(&series), Some(&writer))
+                    .unwrap()
+                    .expect("SeriesNetwork property projection");
+            let dag_payload = mat_network_properties(&legacy_dag, Some(&writer))
+                .unwrap()
+                .expect("DAGNetwork property projection");
+            for payload in [&series_payload, &dag_payload] {
+                let Value::Struct(fields) = payload.value() else {
+                    panic!("MAT property envelope");
+                };
+                assert!(matches!(
+                    fields.fields.get("Layers"),
+                    Some(Value::Cell(layers)) if layers.shape == [2, 1]
+                ));
+            }
+            let Value::Struct(fields) = dag_payload.value() else {
+                unreachable!("MAT property envelope");
+            };
+            // Reproduce the pre-migration MAT writer input for DAGNetwork.
+            legacy_dag
+                .replace_dl_property("Layers", fields.fields.get("Layers").unwrap().clone())
+                .unwrap();
+            assert!(mat_network_properties(&legacy_dag, Some(&writer))
+                .unwrap()
+                .is_none());
+            let handle = matfile_builtin(
+                Some(writer.clone()),
+                file.clone(),
+                builtin_arguments(vec![Value::string("Writable"), Value::Bool(true)]),
+            )
+            .await
+            .unwrap();
+            for (name, value) in [("series", series), ("dag", Value::Object(legacy_dag))] {
+                let member =
+                    standard_substruct_fixture_from_parts(".", Value::string(name)).unwrap();
+                matfile_subsasgn(Some(writer.clone()), handle.value().clone(), member, value)
+                    .await
+                    .unwrap();
+            }
+        }));
+    }
+    let reader = runtime();
+    let restored = block_on(
+        crate::dispatcher::call_builtin_async_with_outputs_in_context(&reader, "load", &[file], 1),
+    )
+    .expect("fresh-session MAT load");
+    let Value::Struct(loaded) = restored.value() else {
+        panic!("imported variables");
+    };
+    for (name, class) in [("series", SERIES_NETWORK_CLASS), ("dag", DAG_NETWORK_CLASS)] {
+        let net = assert_layer_column(loaded.fields.get(name).unwrap());
+        assert!(net.class_name().is(class));
+        assert_eq!(net.property("Initialized"), Some(&Value::Bool(true)));
+        assert!(matches!(
+            net.property("LayerNames"),
+            Some(Value::StringArray(_))
+        ));
+        assert!(matches!(
+            net.property("InputNames"),
+            Some(Value::StringArray(_))
+        ));
+        assert!(matches!(
+            net.property("OutputNames"),
+            Some(Value::StringArray(_))
+        ));
+        let x = Value::Tensor(Tensor::new(vec![1., 2., 4., 5.], vec![2, 2]).unwrap());
+        let y = block_on(
+            reader.scope(super::super::predict_deep_learning_object_in_runtime(
+                Some(&reader),
+                Some(1),
+                net.clone(),
+                x,
+                builtin_arguments(vec![]),
+            )),
+        )
+        .unwrap();
+        let [Value::Tensor(y)] = y.as_slice() else {
+            panic!("numeric prediction");
+        };
+        assert_eq!(y.as_f64_slice().unwrap(), &[15., 20.]);
+    }
+}

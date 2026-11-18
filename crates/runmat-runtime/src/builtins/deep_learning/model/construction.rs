@@ -182,14 +182,9 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
         requested_initialize.unwrap_or(true),
         function,
     )?;
-    let (layers_value, published_roots) = if class_name == DLNETWORK_CLASS {
-        let (value, roots) =
-            super::layer_collection::layer_vector(context.as_ref(), layers.data(), function)?
-                .into_value_and_lease();
-        (value, Some(roots))
-    } else {
-        (Value::Cell(layers), None)
-    };
+    let (layers_value, published_roots) =
+        super::layer_collection::layer_vector(context.as_ref(), layers_data, function)?
+            .into_value_and_lease();
     let mut properties = vec![
         ("Layers".to_string(), layers_value),
         (

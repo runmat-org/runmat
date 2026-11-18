@@ -2060,8 +2060,14 @@ fn export_and_import_onnx_preserve_the_supported_feedforward_graph() {
     for model in [assembled.value(), imported.value(), dag.value()] {
         assert_eq!(predict(model), expected);
     }
+    let Value::Object(dag) = dag.value() else {
+        panic!("canonical DAGNetwork");
+    };
+    assert!(dag.class_name().is(DAG_NETWORK_CLASS));
     assert!(
-        matches!(dag.value(), Value::Object(object) if object.class_name().is(DAG_NETWORK_CLASS))
+        matches!(dag.property("Layers"), Some(Value::ObjectArray(layers))
+        if layers.class_name().is(runmat_types::standard::LAYER_CLASS)
+        && layers.shape() == [layers.len(), 1])
     );
 }
 
@@ -2494,6 +2500,11 @@ fn train_network_regression_updates_weights_and_predicts() {
         panic!("expected trained network object");
     };
     assert_eq!(object.class_name().display_name(), "SeriesNetwork");
+    assert!(
+        matches!(object.property("Layers"), Some(Value::ObjectArray(layers))
+        if layers.class_name().is(runmat_types::standard::LAYER_CLASS)
+        && layers.shape() == [3, 1])
+    );
     assert!(matches!(
         object.properties().get("TrainingInfo"),
         Some(Value::Struct(_))
@@ -3412,8 +3423,8 @@ fn supervised_l2_regularizes_weights_but_not_default_bias() {
     let Value::Object(network) = trained.value() else {
         panic!("expected trained network")
     };
-    let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
-        panic!("expected canonical Layers")
+    let Some(Value::ObjectArray(layers)) = network.properties().get("Layers") else {
+        panic!("expected typed Layers")
     };
     let Value::Object(dense) = &layers.data()[1] else {
         panic!("expected trained fully connected layer")
@@ -3467,8 +3478,8 @@ fn train_network_rmsprop_executes_native_optimizer_step() {
         network.properties().get("TrainedWith"),
         Some(&Value::String("rmsprop".into()))
     );
-    let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
-        panic!("expected canonical Layers")
+    let Some(Value::ObjectArray(layers)) = network.properties().get("Layers") else {
+        panic!("expected typed Layers")
     };
     let Value::Object(dense) = &layers.data()[1] else {
         panic!("expected fully connected layer")

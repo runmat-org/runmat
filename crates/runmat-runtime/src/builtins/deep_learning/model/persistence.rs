@@ -9,7 +9,7 @@ pub(crate) fn mat_network_properties(
     object: &ObjectInstance,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<Option<RootedValue>> {
-    if !object.class_name().is(DLNETWORK_CLASS)
+    if !is_deep_learning_network_object(object)
         || !matches!(object.property("Layers"), Some(Value::ObjectArray(_)))
     {
         return Ok(None);
@@ -41,21 +41,54 @@ pub(crate) fn reconcile_serialized_network(
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<()> {
     const FUNCTION: &str = "load";
-    let typed = object.class_name().is(DLNETWORK_CLASS);
-    if !typed && !matches!(object.property("Layers"), Some(Value::Cell(_))) {
+    if !is_deep_learning_network_object(object) {
+        return Ok(());
+    }
+    let legacy = !object.class_name().is(DLNETWORK_CLASS);
+    let cell = matches!(object.property("Layers"), Some(Value::Cell(_)));
+    if legacy && !cell {
+        // The legacy RunMat MAT envelope always carries a cell. Preserve
+        // unrelated pre-existing payloads instead of inferring a new schema.
         return Ok(());
     }
     let layers = super::layer_collection::stored_layers(object, FUNCTION)?;
-    if !typed
-        && !layers.iter().any(|layer| {
+    let _entry = runtime.map(crate::context::RuntimeContext::enter);
+    let active = crate::context::legacy::active();
+    let runtime = runtime.or(active.as_ref());
+    if legacy {
+        let configured = layers.iter().any(|layer| {
             matches!(layer, Value::Object(layer) if
             layer.class_name().is(runmat_builtins::INPUT_LAYER_CLASS)
             || layer.class_name().is(runmat_builtins::DROPOUT_LAYER_CLASS))
-        })
-    {
-        return Ok(());
+        });
+        let canonical_metadata = object
+            .property("SupportedExecution")
+            .and_then(|value| scalar_text(value, FUNCTION).ok())
+            .is_some_and(|kind| kind == "sequential-feedforward")
+            && [
+                "LayerNames",
+                "InputNames",
+                "OutputNames",
+                super::state::STORAGE_PROPERTY,
+            ]
+            .into_iter()
+            .all(|name| object.property(name).is_some());
+        if !configured {
+            // Older legacy values may have only the layer cell, or leaves
+            // outside the builtin layer family. Upgrade recognizable cells
+            // without manufacturing any missing metadata.
+            if runmat_value::ObjectArray::common_builtin_layer_class(layers.iter().map(Some))
+                .is_none()
+            {
+                return Ok(());
+            }
+            if !canonical_metadata {
+                let published = super::layer_collection::layer_vector(runtime, layers, FUNCTION)?;
+                return published
+                    .with_owned(|value| object.replace_dl_property("Layers", value).map(drop));
+            }
+        }
     }
-    let _entry = runtime.map(crate::context::RuntimeContext::enter);
     let topology = super::topology::Topology::from_object(object, FUNCTION)?;
     let ports = super::ports::from_layers(layers, FUNCTION)?.with_topology(&topology);
     let layer_names = layer_names(layers, FUNCTION)?;
@@ -95,7 +128,7 @@ pub(crate) fn reconcile_serialized_network(
     )?;
     let layer_names = string_array(layer_names, layer_shape.to_vec(), FUNCTION)?;
     let input_names = string_array(input_names, input_shape.to_vec(), FUNCTION)?;
-    if typed && matches!(object.property("Layers"), Some(Value::Cell(_))) {
+    if cell {
         let published = super::layer_collection::layer_vector(runtime, layers, FUNCTION)?;
         published.with_owned(|value| object.replace_dl_property("Layers", value))?;
     }
@@ -105,6 +138,9 @@ pub(crate) fn reconcile_serialized_network(
     object.replace_dl_property(super::state::STORAGE_PROPERTY, state)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
 
 /// MAT encodes a scalar string as a character vector and an array of
 /// strings as a cell. Require the intended typed destination geometry.

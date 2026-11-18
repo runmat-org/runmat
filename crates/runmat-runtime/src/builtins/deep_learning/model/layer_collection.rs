@@ -16,8 +16,8 @@ pub(in crate::builtins::deep_learning) fn stored_layers<'a>(
         {
             Ok(array.data())
         }
-        // Legacy network, graph, and old-file input. dlnetwork publication
-        // always upgrades this storage to the same typed Layer vector.
+        // Legacy network and graph input, including the MAT property envelope.
+        // Canonical network publication always uses a typed Layer column.
         Some(Value::Cell(cell)) if cell.shape == [cell.data().len(), 1] => Ok(cell.data()),
         _ => Err(deep_learning_error(
             function,
@@ -106,7 +106,7 @@ impl LayerSlots for [Value] {
 }
 
 pub(in crate::builtins::deep_learning) struct EditedLayers {
-    slots: Value,
+    slots: ObjectArray,
     _roots: RootedValueLease,
 }
 
@@ -121,12 +121,11 @@ impl EditedLayers {
             Some(Value::ObjectArray(array)) => {
                 crate::execution::object_array::copy_source(array, runtime)?.into_value_and_lease()
             }
-            Some(Value::Cell(cell)) if !network.class_name().is(DLNETWORK_CLASS) => {
-                let (cell, roots) = crate::execution::structure::replacement::cell(cell, runtime)?;
-                (Value::Cell(cell), roots)
-            }
             Some(Value::Cell(_)) => layer_vector(runtime, layers, function)?.into_value_and_lease(),
             _ => unreachable!("stored_layers admitted the backing"),
+        };
+        let Value::ObjectArray(slots) = slots else {
+            unreachable!("network edits always take ownership of typed slots")
         };
         Ok(Self {
             slots,
@@ -138,18 +137,14 @@ impl EditedLayers {
         self,
         network: &mut ObjectInstance,
     ) -> BuiltinResult<()> {
-        network.replace_dl_property("Layers", self.slots)?;
+        network.replace_dl_property("Layers", Value::ObjectArray(self.slots))?;
         Ok(())
     }
 }
 
 impl LayerSlots for EditedLayers {
     fn layers(&self) -> &[Value] {
-        match &self.slots {
-            Value::ObjectArray(array) => array.data(),
-            Value::Cell(cell) => cell.data(),
-            _ => unreachable!("admitted Layer slots"),
-        }
+        self.slots.data()
     }
 
     fn edit_layer(
@@ -157,28 +152,19 @@ impl LayerSlots for EditedLayers {
         index: usize,
         edit: impl FnOnce(&mut ObjectInstance) -> BuiltinResult<()>,
     ) -> BuiltinResult<()> {
-        match &mut self.slots {
-            Value::ObjectArray(array) => {
-                let Value::Object(source) = &array.data()[index] else {
-                    unreachable!("layer preflight admitted every object");
-                };
-                let mut layer = source.clone();
-                edit(&mut layer)?;
-                array
-                    .try_replace_linear_unique(index, Value::Object(layer))
-                    .map_err(|_| {
-                        deep_learning_error(
-                            "Layers",
-                            "edited layer changed class or lost its private slot",
-                        )
-                    })?;
-                Ok(())
-            }
-            Value::Cell(cell) => cell
-                .try_data_mut_unique()
-                .expect("private legacy Layers destination")
-                .edit_layer(index, edit),
-            _ => unreachable!("admitted Layer slots"),
-        }
+        let Value::Object(source) = &self.slots.data()[index] else {
+            unreachable!("layer preflight admitted every object");
+        };
+        let mut layer = source.clone();
+        edit(&mut layer)?;
+        self.slots
+            .try_replace_linear_unique(index, Value::Object(layer))
+            .map(drop)
+            .map_err(|_| {
+                deep_learning_error(
+                    "Layers",
+                    "edited layer changed class or lost its private slot",
+                )
+            })
     }
 }
