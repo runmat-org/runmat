@@ -8,9 +8,8 @@ impl super::super::NativeExecutionService {
     /// can enable it. The original receipt remains on this caller thread.
     pub(crate) fn submit_script_capture_in_context<'a>(
         &'a self,
-        capture: runmat_vm::SelectedScriptWorkspaceCapture,
+        capture: Box<dyn runmat_runtime::execution::SelectedScriptSubmission>,
         options: runmat_runtime::execution::DurableJobOptions,
-        project: Option<&'a runmat_config::runtime::ClusterRuntimePolicy>,
         runtime: &'a RuntimeContext,
     ) -> Result<
         runmat_runtime::execution::AdmittedExecutionSupervisor<
@@ -20,15 +19,15 @@ impl super::super::NativeExecutionService {
         >,
         ExecutionServiceError,
     > {
-        capture
-            .check_issuing_context(runtime)
-            .map_err(ExecutionServiceError::from)?;
         if !self.selected_script_jobs {
             return Err(ExecutionServiceError::Infrastructure(
                 "no explicit selected Script supervisor profile".into(),
             ));
         }
         super::super::job_output::require_local_bridge_workspace(runtime)?;
+        capture
+            .check_issuing_context(runtime)
+            .map_err(ExecutionServiceError::from)?;
         runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
             let (mut request, receipt) = capture
                 .materialize(
@@ -40,11 +39,23 @@ impl super::super::NativeExecutionService {
                     )),
                 )
                 .map_err(ExecutionServiceError::from)?;
-            if let Some(project) = project {
+            receipt.check_issuing_context(runtime)?;
+            request
+                .validate_v15_script_target()
+                .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
+            if request.requested_outputs != 0
+                || request.recipe.outputs.requested_outputs != 0
+                || request.recipe.outputs.owned_work.is_some()
+            {
+                return Err(ExecutionServiceError::InvalidOutputContract);
+            }
+            if let Some(project) = self.selected_script_project.as_ref() {
                 request =
                     runmat_core::cluster_settings::prepare_graph_for_cluster(request, project)
                         .map_err(ExecutionServiceError::Failed)?;
             }
+            receipt.check_issuing_context(runtime)?;
+            super::super::job_output::require_local_bridge_workspace(runtime)?;
             let outputs = request.recipe.outputs.clone();
             let submitted = self.durable.submit_script_graph(request, options)?;
             if submitted.handle.outputs != outputs {

@@ -24,7 +24,6 @@ pub enum SelectedScriptHostError {
 pub struct SelectedNativeScriptController {
     session: RunMatSession,
     execution: Rc<NativeExecutionService>,
-    project: Option<runmat_config::runtime::ClusterRuntimePolicy>,
 }
 
 impl SelectedNativeScriptController {
@@ -41,13 +40,10 @@ impl SelectedNativeScriptController {
         let execution = Rc::new(NativeExecutionService::new_with_selected_script_profile(
             profile.execution.clone(),
             profile,
+            project,
         )?);
         session.install_execution_services(execution.clone());
-        Ok(Self {
-            session,
-            execution,
-            project,
-        })
+        Ok(Self { session, execution })
     }
 
     pub fn session(&self) -> &RunMatSession {
@@ -81,7 +77,7 @@ impl SelectedNativeScriptController {
         let options = self.execution.local_job_options()?;
         Ok(self
             .execution
-            .submit_script_capture_in_context(capture, options, self.project.as_ref(), &runtime)?
+            .submit_script_in_context(Box::new(capture), options, &runtime)?
             .await?)
     }
 
@@ -91,10 +87,7 @@ impl SelectedNativeScriptController {
     pub async fn load(&mut self, job: &SharedJobHandle) -> Result<(), SelectedScriptHostError> {
         let runtime = self.context()?;
         loop {
-            if let Some(values) = self
-                .execution
-                .poll_script_workspace_in_context(job, &runtime)?
-            {
+            if let Some(values) = self.execution.poll_named_job_in_context(job, &runtime)? {
                 self.context()?;
                 self.session.load_selected_script_workspace(&values)?;
                 return Ok(());

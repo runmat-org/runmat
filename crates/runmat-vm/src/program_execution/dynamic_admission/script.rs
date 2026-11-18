@@ -11,6 +11,26 @@ pub struct SelectedScriptWorkspaceCapture {
     controls: runmat_execution_artifact::GraphInvocationControls,
 }
 
+impl runmat_runtime::execution::SelectedScriptSubmission for SelectedScriptWorkspaceCapture {
+    fn check_issuing_context(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
+        SelectedScriptWorkspaceCapture::check_issuing_context(self, runtime)
+    }
+
+    fn materialize(
+        self: Box<Self>,
+        runtime: &RuntimeContext,
+        target: runmat_execution_artifact::ProgramTarget,
+    ) -> Result<
+        (
+            runmat_execution_artifact::GraphExecutionRequest,
+            Rc<dyn runmat_runtime::execution::GraphResultReceipt>,
+        ),
+        RuntimeError,
+    > {
+        SelectedScriptWorkspaceCapture::materialize(*self, runtime, target)
+    }
+}
+
 impl SelectedScriptWorkspaceCapture {
     /// Consume the original snapshot and invocation controls through Graph's
     /// canonical builder. Project-only policy is attached by its existing

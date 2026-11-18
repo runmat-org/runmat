@@ -17,6 +17,29 @@ pub use named_workspace::RootedNamedWorkspace;
 mod reentry;
 pub use reentry::AdmittedCallableReentry;
 
+/// Host-local selected producer, consumed exactly once by the selected service.
+/// The production VM implementation retains its opaque original capture and
+/// materializes the request and result receipt together through Graph's builder.
+/// This is neither serialized worker authority nor an independent receipt port.
+pub trait SelectedScriptSubmission {
+    fn check_issuing_context(
+        &self,
+        runtime: &crate::context::RuntimeContext,
+    ) -> Result<(), crate::RuntimeError>;
+
+    fn materialize(
+        self: Box<Self>,
+        runtime: &crate::context::RuntimeContext,
+        target: runmat_execution_artifact::ProgramTarget,
+    ) -> Result<
+        (
+            runmat_execution_artifact::GraphExecutionRequest,
+            Rc<dyn GraphResultReceipt>,
+        ),
+        crate::RuntimeError,
+    >;
+}
+
 /// Exact accepted-task result authority. The implementation retains admitted
 /// selected products and source/definition leases, never a strong execution
 /// context. A fetch supplies its explicit issuing RuntimeContext and receives

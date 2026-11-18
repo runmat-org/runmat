@@ -114,6 +114,7 @@ pub(super) async fn run() {
     drop(rejected);
     execute(selected.session_mut(), "assert(input == 7); assert(created == 8); assert(unrelated == 23); afterLoad = created + 1; assert(afterLoad == 9);").await;
     let runtime = selected.session().selected_script_host_context().unwrap();
+    assert!(runtime.execution().supports_script_jobs());
     assert!(
         matches!(
             runtime
@@ -125,6 +126,7 @@ pub(super) async fn run() {
     );
     let other = RunMatSession::with_options(false, false).unwrap();
     let foreign = other.selected_script_host_context().unwrap();
+    assert!(!foreign.execution().supports_script_jobs());
     assert!(
         matches!(
             runtime

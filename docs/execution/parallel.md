@@ -226,6 +226,16 @@ target. The next compilation reconciles binding metadata from that canonical
 workspace. Replacing the session's execution service revokes controller access.
 The controller adds no worker launcher, future lifecycle or transport.
 
+The controller now submits through a default-refusing Runtime service boundary.
+It transfers a consuming `SelectedScriptSubmission`, implemented by the existing
+VM opaque capture. The selected native service chooses its real target and
+materializes the paired request and original receipt together. It rechecks the
+issuer, V15 Script role, zero positional output contract and selected project
+policy before durable admission. The frozen project policy belongs to that
+explicitly selected service. Ordinary services do not acquire Script support
+from a serialized role or caller-provided graph. Named polling uses the same
+service and original durable receipt.
+
 The existing `supervisor_process_conformance` fixture now includes a fresh Core
 file capture, selected authenticated submission, an actual stdio worker process,
 durable terminal adoption and original-caller load. It checks snapshot inputs
@@ -242,6 +252,20 @@ load target and the same named receipt. That integration must preserve caller
 scope and documented script option, global and task-hook semantics before
 enabling those public forms. Remote Script submission and default worker V15
 advertisement remain unsupported.
+
+Active VM frames still need a retained current-workspace capture compatible
+with this producer. The VM's existing current-frame dynamic-evaluation capture
+and its service completion forwarding are separate owners: the installed
+`VmWorkspaceService` does not yet issue `capture_dynamic_workspace_target_with_context`.
+Reading the session Base instead would miss isolated function locals and could
+observe a different caller state. Public script admission must remain closed
+until the exact frame issues an immutable read view and current completion
+authority. Script submission also needs the documented exclusion of client Job
+and Task variables. Job `load` must reject unfinished jobs, preserve failed-job
+errors, distinguish statement assignment from Struct output, and implement its
+documented variable/wildcard/regular-expression selection through the ordinary
+load owner. The host controller's explicit wait-and-load operation does not
+establish those language semantics.
 
 `parfeval` schedules one function invocation and returns a future:
 

@@ -129,6 +129,7 @@ pub struct NativeExecutionService {
     driver: Arc<LocalDriver>,
     durable: DurableJobBridge,
     selected_script_jobs: bool,
+    selected_script_project: Option<runmat_config::runtime::ClusterRuntimePolicy>,
     local_job_resources: runmat_execution::resource::ResourceRequest,
     remote_jobs: Option<crate::remote_jobs::RemoteJobs>,
     state: Mutex<State>,
@@ -159,10 +160,13 @@ impl NativeExecutionService {
     pub(crate) fn new_with_selected_script_profile(
         config: NativeExecutionConfig,
         profile: crate::supervisor::LocalSupervisorConfig,
+        project: Option<runmat_config::runtime::ClusterRuntimePolicy>,
     ) -> NativeExecutionResult<Self> {
         let client =
             crate::supervisor::LocalSupervisorClient::for_selected_script_profile(profile)?;
-        Self::new_with_job_client(config, Some(client))
+        let mut service = Self::new_with_job_client(config, Some(client))?;
+        service.selected_script_project = project;
+        Ok(service)
     }
 
     fn new_with_job_client(
@@ -197,6 +201,7 @@ impl NativeExecutionService {
             driver,
             durable,
             selected_script_jobs,
+            selected_script_project: None,
             local_job_resources,
             remote_jobs: None,
             state: Mutex::new(State {
@@ -262,6 +267,34 @@ impl NativeExecutionService {
 }
 
 impl RuntimeExecutionServices for NativeExecutionService {
+    fn supports_script_jobs(&self) -> bool {
+        self.selected_script_jobs
+    }
+
+    fn submit_script_in_context<'a>(
+        &'a self,
+        capture: Box<dyn runmat_runtime::execution::SelectedScriptSubmission>,
+        options: DurableJobOptions,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<
+            'a,
+            JobHandle,
+            ExecutionServiceError,
+        >,
+        ExecutionServiceError,
+    > {
+        self.submit_script_capture_in_context(capture, options, runtime)
+    }
+
+    fn poll_named_job_in_context(
+        &self,
+        job: &runmat_value::SharedJobHandle,
+        runtime: &runmat_runtime::context::RuntimeContext,
+    ) -> Result<Option<Rc<runmat_runtime::execution::RootedNamedWorkspace>>, ExecutionServiceError>
+    {
+        self.poll_script_workspace_in_context(job, runtime)
+    }
     fn visit_retained_values(&self, visitor: &mut dyn FnMut(&Value) -> Option<()>) -> Option<()> {
         if let Some(remote) = &self.remote_jobs {
             remote.visit_retained_values(visitor)?;
