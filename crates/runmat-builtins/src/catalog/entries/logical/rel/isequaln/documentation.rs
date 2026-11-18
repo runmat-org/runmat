@@ -11,6 +11,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
             "Sparse values compare to full values, and real values compare to complex values when the imaginary component is zero.",
             "Structs and struct arrays compare matching field names and values regardless of field insertion order.",
             "Complex scalars and one-element complex arrays compare component values exactly across storage classes.",
+            "Datetime arrays compare their shape and stored times; the display format does not affect equality. Corresponding `NaT` values compare equal.",
             "Nested cells, structs and struct arrays are compared recursively; unsupported object, callable, symbolic, foreign and other value kinds return false without invoking user code.",
             "Zero requested outputs evaluates and discards the result; more than one output fails before any provider access. At least two inputs are required."
         ]

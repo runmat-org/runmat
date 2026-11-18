@@ -188,6 +188,24 @@ fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
                 })
         }
 
+        (a @ Value::Object(_), b @ Value::Object(_))
+            if crate::builtins::datetime::is_datetime_object(a)
+                && crate::builtins::datetime::is_datetime_object(b) =>
+        {
+            use crate::builtins::datetime::serials_from_datetime_value;
+            match (
+                serials_from_datetime_value(a),
+                serials_from_datetime_value(b),
+            ) {
+                (Ok(a), Ok(b)) => real_numeric_views_equal(
+                    &RealNumericView::Tensor(&a),
+                    &RealNumericView::Tensor(&b),
+                    nan_equal,
+                ),
+                _ => false,
+            }
+        }
+
         // Different types are not equal
         _ => false,
     }

@@ -1,6 +1,37 @@
 use super::*;
 
 #[test]
+fn datetime_equality_uses_shape_and_stored_times_instead_of_display_format() {
+    use crate::builtins::datetime::datetime_object_from_serial_tensor;
+
+    let dates = |values, shape, format| {
+        datetime_object_from_serial_tensor(None, Tensor::new(values, shape).unwrap(), format)
+            .unwrap()
+    };
+    let a = dates(vec![736758.0, 736761.0], vec![2, 1], "dd-MMM-yyyy");
+    let b = dates(vec![736758.0, 736761.0], vec![2, 1], "yyyy-MM-dd");
+    assert_eq!(run_isequal(vec![a.clone(), b]).unwrap(), Value::Bool(true));
+    for other in [
+        dates(vec![736758.0, 736761.0], vec![1, 2], "dd-MMM-yyyy"),
+        dates(vec![736758.0, 736762.0], vec![2, 1], "dd-MMM-yyyy"),
+    ] {
+        assert_eq!(
+            run_isequal(vec![a.clone(), other]).unwrap(),
+            Value::Bool(false)
+        );
+    }
+    let nat = dates(vec![f64::NAN, 736761.0], vec![2, 1], "dd-MMM-yyyy");
+    assert_eq!(
+        run_isequal(vec![nat.clone(), nat.clone()]).unwrap(),
+        Value::Bool(false)
+    );
+    assert_eq!(
+        run_isequaln(vec![nat.clone(), nat]).unwrap(),
+        Value::Bool(true)
+    );
+}
+
+#[test]
 fn string_missing_equality_is_operation_owned_for_scalars_arrays_and_nested_values() {
     use runmat_builtins::RelationalOperator;
     use runmat_value::StringElement;
