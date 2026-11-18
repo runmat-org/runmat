@@ -210,6 +210,9 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
                 .with_foreign(foreign.clone())
                 .with_host(console.clone()),
         );
+        // Pin the issuer explicitly: the fixture verifies an exact policy
+        // match, independently of the test process's default language mode.
+        runtime.set_language_mode(runmat_runtime::context::RuntimeLanguageMode::RunMat);
         runtime
             .install_environment_snapshot(vec![("SCRIPT_FREEZE_ENV".into(), "at-freeze".into())])
             .unwrap();
@@ -478,6 +481,10 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             runmat_config::document::RunmatConfigFormat::Toml,
         )
         .unwrap();
+        assert_eq!(
+            policy.language.compat,
+            runmat_config::runtime::LanguageCompatMode::RunMat
+        );
         let incompatible = runmat_config::runtime::ClusterRuntimePolicy::from_project_document(
             "[language]\ncompat = \"strict\"\n",
             runmat_config::document::RunmatConfigFormat::Toml,
