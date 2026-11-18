@@ -7,7 +7,7 @@ fn constructorless_class_has_admitted_declaration_product_without_callable_entry
         ExecutableSource::new(
             "declaration-only@1",
             "NoBodyBase.m",
-            "classdef NoBodyBase < handle\n properties\n seed = 13\n end\nend\n",
+            "classdef NoBodyBase < handle\n properties (Hidden)\n seed = 13\n end\nend\n",
         ),
         None,
     ))
@@ -32,6 +32,48 @@ fn constructorless_class_has_admitted_declaration_product_without_callable_entry
     assert_eq!(admitted.declaration_class(), Some(&class));
     assert!(admitted.entrypoint_function().is_none());
     assert!(admitted.entrypoint_origin().is_err());
+
+    fn property_visibility(unit: &runmat_vm::AdmittedExecutableUnit) -> Option<bool> {
+        let properties = unit
+            .bytecode()
+            .instructions
+            .iter()
+            .find_map(|instruction| match instruction {
+                runmat_vm::Instr::RegisterClass { properties, .. } => Some(properties),
+                _ => None,
+            })
+            .expect("admitted class properties");
+        properties[0].is_hidden
+    }
+
+    assert_eq!(property_visibility(&admitted), Some(true));
+    let kind = runmat_execution::ExecutableComponentKind::Bytecode;
+    let mut payload: serde_json::Value =
+        serde_json::from_slice(&envelope.component(kind).unwrap().bytes).unwrap();
+    let class_index = payload["instructions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|instruction| instruction.get("RegisterClass").is_some())
+        .expect("class instruction in bytecode payload");
+    payload["instructions"][class_index]["RegisterClass"]["properties"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("is_hidden");
+    let mut omitted = envelope.clone();
+    replace_component(&mut omitted, kind, &payload);
+    let omitted = runmat_vm::admit_executable_unit(&omitted.canonical_bytes().unwrap())
+        .expect("admit omitted visibility as unknown");
+    assert_eq!(property_visibility(&omitted), None);
+
+    payload["instructions"][class_index]["RegisterClass"]["properties"][0]["is_hidden"] =
+        serde_json::Value::Null;
+    let mut explicit_null = envelope.clone();
+    replace_component(&mut explicit_null, kind, &payload);
+    assert!(matches!(
+        runmat_vm::admit_executable_unit(&explicit_null.canonical_bytes().unwrap()),
+        Err(runmat_vm::ExecutableUnitAdmissionError::InvalidBytecode(_))
+    ));
 
     let mut forged = envelope.clone();
     let foreign = runmat_types::ClassIdentity::new("ForeignBase").unwrap();

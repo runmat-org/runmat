@@ -106,22 +106,42 @@ The selected foreign interop receipt does not solve this problem. Its authority
 covers archived foreign policy, and pure units generally have no such receipt.
 Do not attach class display facts to that unrelated capability.
 
-The bytecode component stays at revision 27 and the function registry at 19.
-This follows their existing optional-metadata convention: `serde(default)` plus
-omission of `None`. Earlier bytes at these same revisions decode with
-`is_hidden = None` and re-encode byte for byte. Absence never means public or
-nonhidden. Explicit JSON null is rejected by canonical normalization because
-the typed absent form serializes without the field. Prior component revisions
-remain rejected before body decoding. This change adds no upgrade of published
-0.7.2 artifacts or historical fixture bytes.
+The field parser accepts booleans and decodes omission as unknown. It rejects
+explicit null in both interpreter V2 and the executable unit's selected-class
+admission path. The latter verifies the envelope but does not reserialize its
+nested bytecode, so it needs the field parser to enforce this rule. The existing
+declaration-only portable fixture exercises both omission and explicit null in
+the actual bytecode component. This parser change leaves revision checks alone.
 
 Known visibility enters canonical instruction serialization, so existing local
 bytecode and function fingerprints distinguish the products automatically.
 Canonical component bytes also differ; the executable component's existing
 SHA-256 identity therefore changes without a second identity mechanism. Source
-and constructor occurrence checks remain required. An earlier reader at these
-same revisions rejects a new known field through its typed canonical
-normalization rather than silently discarding it.
+and constructor occurrence checks remain required. Earlier interpreter V2
+readers reject the new field through typed canonical normalization. Earlier
+executable-unit readers can silently discard it because they decode nested
+components without that check. Do not use the current revision pair to publish
+known visibility to other workers.
+
+### Portable migration gate
+
+The published 0.7.1 format already uses bytecode revision 27 and function
+registry revision 19. Preserve their existing read support. Before shipping
+known visibility, admit exact executable-unit pairs 27/19 and 28/20. Validate
+all class instructions in the bytecode and function registry: the old pair
+requires omitted visibility; the new pair accepts omission or a boolean. Keep
+mixed pairs invalid. Apply the corresponding revision rules in interpreter V2
+script and program payloads. This version split lets older workers reject new
+components before decoding them; deploy a matching runtime for newly compiled
+components.
+
+Core import also checks that a reconstructed unit regenerates the exact incoming
+envelope. Preserve the admitted component revisions through that re-emission
+and through the selected-unit registry rewrite before enabling dual reads.
+Recompiling from the original declaration can supply visibility missing from a
+legacy artifact; re-encoding legacy bytes cannot recover it. This prerequisite
+does not change the producer revision, add dual reads, or enable portable
+visibility or `details`.
 
 For Runtime retention, bind each occurrence to its exact
 selected unit, declaration position/class and source issuance. Attach the receipt

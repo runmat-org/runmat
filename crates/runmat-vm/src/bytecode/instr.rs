@@ -230,7 +230,11 @@ pub struct BytecodeClassProperty {
     pub name: runmat_types::MemberName,
     /// Exact normalized declaration evidence. Earlier same-version payloads
     /// omit this metadata; absence means Unknown, never visible by default.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_class_visibility",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_hidden: Option<bool>,
     pub is_static: bool,
     pub is_constant: bool,
@@ -238,6 +242,14 @@ pub struct BytecodeClassProperty {
     pub default_literal: Option<PropertyDefaultLiteral>,
     pub get_access: runmat_types::MemberAccess,
     pub set_access: runmat_types::MemberAccess,
+}
+
+fn deserialize_present_class_visibility<'de, D>(deserializer: D) -> Result<Option<bool>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    // Omission is the only wire representation of unknown visibility.
+    bool::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
