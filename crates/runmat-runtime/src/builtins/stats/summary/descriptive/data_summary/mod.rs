@@ -329,8 +329,17 @@ async fn reduction(
     statistic: Statistic,
 ) -> BuiltinResult<RootedValue> {
     if crate::builtins::duration::is_duration_object(value) {
-        return Box::pin(duration::reduction(runtime, value, axis, statistic)).await;
+        return duration::reduction(runtime, value, axis, statistic).await;
     }
+    reduce_component(runtime, value, axis, statistic).await
+}
+
+async fn reduce_component(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+    axis: &Value,
+    statistic: Statistic,
+) -> BuiltinResult<RootedValue> {
     let omit = Value::string("omitmissing");
     let empty = Value::Tensor(Tensor::new(vec![], vec![0, 0]).map_err(invalid)?);
     match statistic {
@@ -389,8 +398,8 @@ async fn reduction(
             .await
         }
         Statistic::Range => {
-            let min = Box::pin(reduction(runtime, value, axis, Statistic::Min)).await?;
-            let max = Box::pin(reduction(runtime, value, axis, Statistic::Max)).await?;
+            let min = Box::pin(reduce_component(runtime, value, axis, Statistic::Min)).await?;
+            let max = Box::pin(reduce_component(runtime, value, axis, Statistic::Max)).await?;
             call(
                 runtime,
                 "minus",

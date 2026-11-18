@@ -38,7 +38,7 @@ pub(super) async fn reduction(
     // Missingness has the same NaN observation domain as the linear component.
     // Counts remain numeric; elapsed-time statistics retain native duration
     // identity and the original Format through the canonical replacement.
-    let result = Box::pin(super::reduction(runtime, component, axis, statistic)).await?;
+    let result = super::reduce_component(runtime, component, axis, statistic).await?;
     if matches!(
         statistic,
         Statistic::Missing | Statistic::Unique | Statistic::Nonzero
