@@ -56,6 +56,13 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     output.view = ViewFact::Unknown;
     output.layout = LayoutFact::Unknown;
     output.contiguity = ContiguityFact::Unknown;
+    if request.arguments.len() > 2 {
+        if let ValueKindFact::Numeric(numeric) = &mut output.kind {
+            if matches!(numeric.class, NumericClass::Single | NumericClass::Double) {
+                numeric.domain = NumericDomain::Complex;
+            }
+        }
+    }
     if output.storage == StorageFact::Scalar {
         output.storage = StorageFact::Dense;
     }
@@ -77,8 +84,8 @@ pub const PADDATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         keywords:&["padding","extend","array size"], related:&["resize","trimdata","reshape","repmat"],
         sections:&[
             BuiltinDocumentationSection { heading:"Choose dimensions and sides", paragraphs:&["A scalar target uses the first nonsingleton dimension. A target vector selects dimensions 1 through numel(m). Dimension selects an explicit dimension vector; this implementation requires one target per selected dimension.","Side accepts trailing, leading or both. Both splits new elements evenly and places an odd extra element on the trailing side."] },
-            BuiltinDocumentationSection { heading:"Choose padding values", paragraphs:&["Pattern accepts constant, edge, circular, flip or reflect. Flip repeats endpoints; reflect omits repeated endpoints. FillValue supplies a scalar instead and cannot be combined with Pattern. The default numeric fill is zero. Native integer, single and logical storage are retained."] },
-            BuiltinDocumentationSection { heading:"Check available data owners", paragraphs:&["Real dense numeric and logical host arrays have exact managed output and shape-workspace admission. Complex, character, string, cell, structure, temporal, categorical, tabular, sparse, GPU and distributed routes are unfinished."] },
+            BuiltinDocumentationSection { heading:"Choose padding values", paragraphs:&["Pattern accepts constant, edge, circular, flip or reflect. Flip repeats endpoints; reflect omits repeated endpoints. FillValue supplies a scalar instead and cannot be combined with Pattern. The default numeric fill is zero. Native integer, single and logical storage are retained. Floating complex input keeps both components; complex fill promotes floating real output to complex."] },
+            BuiltinDocumentationSection { heading:"Check available data owners", paragraphs:&["Dense numeric and logical host arrays have exact managed output and shape-workspace admission. Complex fill for integer or logical arrays and complex integer storage remain unqualified. Character, string, cell, structure, temporal, categorical, tabular, sparse, GPU and distributed routes are unfinished."] },
         ],
         examples:&[BuiltinExample { id:"pad-row", title:"Extend a row vector", program:"B = paddata([2 4 6 8],6);", display_output:None, compatibility:BuiltinExampleCompatibility::Matlab, harness:BuiltinExampleHarness::Portable, fixture:BuiltinExampleFixture::None, requirements:BuiltinExampleRequirements::NONE, verification:BuiltinExampleVerification::Assertions { source:"assert(isequal(B,[2 4 6 8 0 0]));" } }],
         links:&[BuiltinDocumentationLink { label:"MathWorks paddata reference", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/paddata.html") }],

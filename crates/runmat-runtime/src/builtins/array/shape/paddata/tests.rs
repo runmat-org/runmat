@@ -205,6 +205,43 @@ fn invalid_controls_fail_before_publication() {
     }
 }
 
+#[test]
+fn floating_complex_padding_retains_both_components_and_promotes_complex_fill() {
+    let input = Value::ComplexTensor(
+        runmat_value::ComplexTensor::from_f32(vec![(1., 2.), (3., -4.)], vec![1, 2]).unwrap(),
+    );
+    let Value::ComplexTensor(output) = run(
+        &input,
+        &Value::Num(5.),
+        &[Value::from("Pattern"), Value::from("flip")],
+    )
+    .unwrap() else {
+        panic!("complex single")
+    };
+    assert_eq!(output.numeric_dtype(), NumericDType::F32);
+    assert_eq!(
+        output.materialize_f64(),
+        [(1., 2.), (3., -4.), (3., -4.), (1., 2.), (1., 2.)]
+    );
+    let input = Value::Tensor(Tensor::from_f32(vec![1., 2.], vec![1, 2]).unwrap());
+    let Value::ComplexTensor(output) = run(
+        &input,
+        &Value::Num(3.),
+        &[Value::from("FillValue"), Value::Complex(3., 4.)],
+    )
+    .unwrap() else {
+        panic!("promoted complex single")
+    };
+    assert_eq!(output.numeric_dtype(), NumericDType::F32);
+    assert_eq!(output.materialize_f64(), [(1., 0.), (2., 0.), (3., 4.)]);
+    assert!(run(
+        &Value::Int(IntValue::U64(1)),
+        &Value::Num(3.),
+        &[Value::from("FillValue"), Value::Complex(3., 4.)]
+    )
+    .is_err());
+}
+
 use crate::context::{
     host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeParallelResources,
     RuntimeParallelService, RuntimeServicePorts,
@@ -254,6 +291,47 @@ fn managed_padding_retains_only_exact_final_output_and_releases_alias_claims() {
     drop(output);
     assert_eq!(ledger.snapshot().live_reserved_bytes, bytes);
     drop(alias);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
+fn managed_complex_padding_keeps_single_nan_payload_and_signed_zero() {
+    let nan = f32::from_bits(0x7fc00123);
+    let input = Value::ComplexTensor(
+        runmat_value::ComplexTensor::from_f32(vec![(nan, -0.0)], vec![1, 1]).unwrap(),
+    );
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let options = [Value::from("Pattern"), Value::from("edge")];
+    let result = block_on(numeric::evaluate(
+        Some(&runtime),
+        &input,
+        &Value::Num(4.),
+        controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&options)).unwrap(),
+    ))
+    .unwrap();
+    let Value::ComplexTensor(output) = &result else {
+        panic!("complex")
+    };
+    for index in 0..4 {
+        let (runmat_value::NumericScalar::F32(real), runmat_value::NumericScalar::F32(imaginary)) =
+            output.numeric_value_at(index).unwrap()
+        else {
+            panic!("single components")
+        };
+        assert_eq!(real.to_bits(), nan.to_bits());
+        assert_eq!(imaginary.to_bits(), (-0.0f32).to_bits());
+    }
+    let bytes = crate::context::host_allocation::HostAllocationPlan::retained_complex_tensor_bytes(
+        NumericDType::F32,
+        &[4, 1],
+    )
+    .unwrap();
+    assert_eq!(ledger.snapshot().live_reserved_bytes, bytes);
+    drop(result);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 #[test]
