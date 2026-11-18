@@ -129,6 +129,43 @@ fn current_calendar_output_class_shape_and_arity_are_exact() {
             domain: NumericDomain::Real,
         })
     ));
+    let scalar = ValueFact::scalar(ValueKindFact::Unknown);
+    let vector = |rows, cols| {
+        ValueFact::proven(
+            ValueKindFact::Unknown,
+            shape(rows, cols),
+            StorageFact::Dense,
+        )
+    };
+    let mut years = vector(3, 1);
+    years.shape = vec![Some(3), Some(1), Some(1)].into();
+    let date_vector = infer(
+        &request(
+            vec![scalar.clone(), vector(1, 1), years, scalar.clone()],
+            vec![],
+        ),
+        &NWEEKDATE_CATALOG_ENTRY,
+    );
+    assert!(date_vector.diagnostics.is_empty());
+    assert_eq!(date_vector.outputs[0].shape, shape(3, 1));
+    let invalid_vectors = infer(
+        &request(
+            vec![vector(3, 1), vector(1, 2), vector(2, 2), scalar],
+            vec![],
+        ),
+        &NWEEKDATE_CATALOG_ENTRY,
+    );
+    assert!(invalid_vectors
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "RM-NWEEKDATE-VECTOR-LENGTH"
+            && diagnostic.argument == Some(1)));
+    assert!(invalid_vectors
+        .diagnostics
+        .iter()
+        .any(
+            |diagnostic| diagnostic.code == "RM-NWEEKDATE-VECTOR" && diagnostic.argument == Some(2)
+        ));
     let text = ValueFact::scalar(ValueKindFact::String);
     let today = infer(
         &request(
@@ -142,7 +179,11 @@ fn current_calendar_output_class_shape_and_arity_are_exact() {
         matches!(&today.outputs[0].kind, ValueKindFact::Object(object)
         if object.runtime_class.as_ref() == Some(&runmat_types::standard::DATETIME.owned()))
     );
-    for entry in [&NOW_CATALOG_ENTRY, &CLOCK_CATALOG_ENTRY, &DATE_CATALOG_ENTRY] {
+    for entry in [
+        &NOW_CATALOG_ENTRY,
+        &CLOCK_CATALOG_ENTRY,
+        &DATE_CATALOG_ENTRY,
+    ] {
         let invalid = request(vec![ValueFact::scalar(ValueKindFact::Unknown)], vec![]);
         assert!(infer(&invalid, entry)
             .diagnostics

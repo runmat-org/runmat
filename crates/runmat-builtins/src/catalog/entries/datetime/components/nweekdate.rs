@@ -2,9 +2,9 @@ use super::{calendar::CALENDAR_CATALOG_ENTRY, contracts::TodayOutputType};
 use crate::catalog::inference::{argument_error, finish_fixed};
 use crate::*;
 use runmat_types::{
-    CallInference, CallRequest, DimensionFact, DynamicReason, EffectKind, NumericClass,
-    NumericDomain, NumericFact, ObjectFact, ResidencyFact, ShapeFact, StorageFact, ValueFact,
-    ValueKindFact,
+    CallInference, CallRequest, DimensionFact, DynamicReason, EffectKind, InferenceDiagnostic,
+    NumericClass, NumericDomain, NumericFact, ObjectFact, ResidencyFact, ShapeFact, StorageFact,
+    ValueFact, ValueKindFact,
 };
 
 const fn control(
@@ -64,7 +64,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("nweekdate"),
     slug: Some("nweekdate"),
     summary: "Find the nth occurrence of a weekday in a month.",
-    description: "Pass an occurrence number, weekday number, year, and month. By default, nweekdate returns double serial date numbers. Pass 0 and 'datetime' as the final arguments to get datetime values.",
+    description: "Pass an occurrence number, a weekday (Sunday is 1), a year, and a month. nweekdate returns a double serial date by default. To get a datetime value, pass the companion weekday as the fifth argument (0 if none) and 'datetime' as the sixth. For new code that works with datetime values, use dateshift.",
     keywords: &["weekday", "nweekdate", "datetime", "calendar"],
     related: &["calendar", "dateshift", "datetime", "weekday"],
     sections: &[
@@ -131,12 +131,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             0,
         ));
     }
-    let shape = request
-        .arguments
-        .iter()
-        .take(5)
-        .find(|argument| argument.shape.element_count() != Some(1))
-        .map_or(ShapeFact::Scalar, |argument| argument.shape.clone());
+    let shape = infer_vector_shape(&request.arguments, &mut diagnostics);
     let output_type = if request.arguments.len() < 6 {
         Some(TodayOutputType::Datenum)
     } else if let Some(text) = request.literals.literal_string_at(5) {
@@ -193,4 +188,57 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     };
     output.residency = ResidencyFact::Host;
     finish_fixed(entry, request, output, diagnostics)
+}
+
+fn infer_vector_shape(
+    arguments: &[ValueFact],
+    diagnostics: &mut Vec<InferenceDiagnostic>,
+) -> ShapeFact {
+    let mut first_vector = None;
+    let mut vector_len = None;
+    for (index, argument) in arguments.iter().take(5).enumerate() {
+        let shape = &argument.shape;
+        if let ShapeFact::Shaped { dims } = shape {
+            let nonvector = dims
+                .iter()
+                .take(2)
+                .filter(|extent| matches!(extent, DimensionFact::Known(n) if *n > 1))
+                .count()
+                > 1
+                || dims
+                    .iter()
+                    .skip(2)
+                    .any(|extent| matches!(extent, DimensionFact::Known(n) if *n != 1));
+            if nonvector {
+                diagnostics.push(argument_error(
+                    "RM-NWEEKDATE-VECTOR",
+                    "date inputs must be scalars or vectors",
+                    index,
+                ));
+            }
+        }
+        let len = shape.element_count();
+        if let Some(len) = len.filter(|len| *len != 1) {
+            let expected = *vector_len.get_or_insert(len);
+            if len != expected {
+                diagnostics.push(argument_error(
+                    "RM-NWEEKDATE-VECTOR-LENGTH",
+                    "non-scalar date inputs must have the same number of elements",
+                    index,
+                ));
+            }
+        }
+        if len != Some(1) && first_vector.is_none() {
+            first_vector = Some(match shape {
+                ShapeFact::Shaped { dims } if shape.is_definitely_nonscalar() => {
+                    let axis = |index| dims.get(index).cloned().unwrap_or(DimensionFact::Known(1));
+                    ShapeFact::Shaped {
+                        dims: vec![axis(0), axis(1)],
+                    }
+                }
+                _ => ShapeFact::Ranked { rank: 2 },
+            });
+        }
+    }
+    first_vector.unwrap_or(ShapeFact::Scalar)
 }
