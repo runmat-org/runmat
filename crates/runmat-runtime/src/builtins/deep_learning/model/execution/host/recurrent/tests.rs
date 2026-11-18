@@ -74,7 +74,7 @@ fn gru_reset_modes_apply_the_gate_at_distinct_points() {
 #[test]
 fn gru_bptt_matches_finite_differences_for_all_reset_and_output_modes() {
     let axes = axis("TCB", &[3, 2, 2]);
-    let make = |rows, columns, shift| {
+    let make = |rows: usize, columns: usize, shift: f64| {
         tensor(
             (0..rows * columns)
                 .map(|i| (i as f64 * 1.29 + shift).sin() * 0.27)

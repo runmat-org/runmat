@@ -616,7 +616,7 @@ mod tests {
         );
         let selected = block_on(parse_data_variable_selector(
             None,
-            &Value::function_handle("isnumeric"),
+            &Value::function_handle("isnumeric".into()),
             object,
             &names,
         ))
@@ -636,7 +636,7 @@ mod tests {
         ));
         assert!(block_on(parse_data_variable_selector(
             None,
-            &Value::function_handle("numel"),
+            &Value::function_handle("numel".into()),
             object,
             &names
         ))

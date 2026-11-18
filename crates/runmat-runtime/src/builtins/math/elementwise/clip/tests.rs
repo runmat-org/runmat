@@ -277,7 +277,7 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
     }
     let predicate = [
         Value::from("DataVariables"),
-        Value::function_handle("isnumeric"),
+        Value::function_handle("isnumeric".into()),
     ];
     let result = block_on(crate::builtins::table::clip_tabular(
         Some(&runtime),
@@ -308,7 +308,7 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
         ],
         vec![
             Value::from("DataVariables"),
-            Value::function_handle("numel"),
+            Value::function_handle("numel".into()),
         ],
     ] {
         let result = block_on(crate::builtins::table::clip_tabular(
