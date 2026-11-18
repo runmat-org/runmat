@@ -290,7 +290,10 @@ fn script_worker_fork_isolates_mutable_owners_without_increasing_numerical_or_lo
                     .with_workspace(base.clone())
                     .with_base_workspace(base)
                     .with_host(Rc::new(NonCapturingPortableHost)),
-            );
+            )
+            .with_search_path(std::sync::Arc::new(
+                crate::builtins::common::path_state::SearchPath::new("caller-only".into()),
+            ));
     context
         .session_variable_authority()
         .store_global_with_context(&context, "caller_global", runmat_value::Value::Num(7.))
@@ -321,12 +324,22 @@ fn script_worker_fork_isolates_mutable_owners_without_increasing_numerical_or_lo
         .contains_global("caller_global")
         .unwrap());
     assert!(child.environment_snapshot().is_empty());
+    assert!(child.search_path().is_some());
+    assert!(child.search_path().unwrap().current_string().is_empty());
+    assert_eq!(
+        context.search_path().unwrap().current_string(),
+        "caller-only"
+    );
     assert_eq!(lease.source_ref().resolve_in(&child), None);
     assert!(child.service_ports().workspace().is_none());
     assert!(child.service_ports().base_workspace().is_none());
     assert!(child.service_ports().host().is_none());
     assert!(child.service_ports().source_evaluation().is_none());
     assert!(child.service_ports().program().is_none());
+    assert!(matches!(
+        child.native_resolution_scope(),
+        crate::user_functions::NativeResolutionScope::SelectedClosed
+    ));
     assert!(child
         .service_ports()
         .check_selected_local_effect(runmat_types::EffectKind::FilesystemRead)

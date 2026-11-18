@@ -519,6 +519,12 @@ impl SelectedWorkerGraph {
             ))
         };
         let required_schema = match request.roots {
+            Some(runmat_execution::value::GraphInvocationRoots::ScriptWorkspace { .. }) => {
+                // Worker admission reaches this private owner only after the
+                // explicit host token and language-name gate in prepare.
+                // Captured-callable admission has no invocation roots.
+                runmat_execution::value::GraphRequiredSchema::ScriptWorkspaceV15
+            }
             Some(roots) => crate::selected_graph_execution_required_schema(
                 roots,
                 request.graph,

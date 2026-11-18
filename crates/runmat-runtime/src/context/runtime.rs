@@ -2084,6 +2084,13 @@ impl RuntimeContext {
         };
         child.acceleration_policy = self.acceleration_policy;
         if !inherit_language_state {
+            // Selected units may later install their own exact native route.
+            // A fresh worker never reopens the host's Session name fallback.
+            child.native_resolution_scope =
+                crate::user_functions::NativeResolutionScope::SelectedClosed;
+            child.search_path = Some(Arc::new(
+                crate::builtins::common::path_state::SearchPath::new(String::new()),
+            ));
             child.dense_evd_thread_limit = self.dense_evd_thread_limit;
             child
                 .state

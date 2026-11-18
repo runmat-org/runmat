@@ -348,6 +348,7 @@ impl RuntimeServicePorts {
     /// Effect admission for ordinary Runtime helpers reached from an already
     /// selected native invocation. Absence is meaningful only in that scope;
     /// ordinary host sessions retain their existing compatibility behavior.
+    /// Isolated Script workers also deny a missing local-effect witness.
     pub fn require_selected_local_effect(
         &self,
         effect: EffectKind,

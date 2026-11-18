@@ -128,6 +128,7 @@ impl runmat_runtime::context::RuntimeForeignService for UncalledForeign {
 }
 
 #[test]
+#[cfg(not(target_arch = "wasm32"))]
 fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
     runmat_gc::gc_test_context(|| {
         use runmat_execution::value::{GraphNode, InlineValue, ValueLimits, ValuePayload};
@@ -251,6 +252,114 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             &foreign
         ));
         let captured = frozen.into_graph_capture(&runtime).unwrap();
+        // This is the real selected-file producer and the actual opt-in VM
+        // worker. Only transport materialization is explicit here; public
+        // batch submission and default worker capability sets remain closed.
+        let envelope =
+            runmat_execution::ExecutableUnitEnvelope::from_canonical_bytes(&captured.primary_unit)
+                .unwrap();
+        let (recipe, artifact) =
+            runmat_execution_artifact::ProgramArtifact::materialize_executable_unit(
+                &envelope,
+                runmat_execution::OutputContract {
+                    requested_outputs: 0,
+                    owned_work: None,
+                },
+                runmat_execution_artifact::ProgramTarget::portable(
+                    "selected-script-worker-fixture",
+                ),
+            )
+            .unwrap();
+        let request = runmat_execution_artifact::GraphExecutionRequest {
+            schema_version: runmat_execution::value::GRAPH_REQUEST_SCHEMA_V15,
+            invocation_controls: None,
+            project_runtime_policy: None,
+            recipe,
+            artifact,
+            retained_units: captured
+                .retained_units
+                .iter()
+                .map(|unit| unit.to_vec())
+                .collect(),
+            class_dependencies: captured.class_dependencies.clone(),
+            class_method_dependencies: captured.class_method_dependencies.clone(),
+            static_dependencies: captured.static_dependencies.clone(),
+            selected_bundle_archives: captured
+                .selected_bundle_archives
+                .iter()
+                .map(|unit| unit.as_ref().map(|bytes| bytes.to_vec()))
+                .collect(),
+            selected_foreign_policies: captured.selected_foreign_policies.clone(),
+            graph: captured.graph.clone(),
+            roots: captured.roots.clone(),
+            context: runmat_execution::ProgramInvocationContext::Direct,
+            assignment: None,
+            job_id: None,
+            requested_outputs: 0,
+        };
+        let validated = request.into_validated().unwrap();
+        let response_authority = validated.response_authority().unwrap();
+        let (admitted, bundles) = validated.into_admitted_with_bundles();
+        let host = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let response = host.block_on(async {
+            let driver = Rc::new(runmat_runtime::context::RuntimeLocalTaskSupervisor::new());
+            let worker_parent = runtime.clone().with_service_ports(
+                runtime
+                    .service_ports()
+                    .clone()
+                    .with_local_tasks(driver.submission_port(runtime.local_identity())),
+            );
+            driver
+                .participate_foreground(async {
+                    let capabilities =
+                        [runmat_execution::resource::Capability::GraphScriptWorkspaceV15]
+                            .into_iter()
+                            .collect();
+                    let admission = runmat_vm::SelectedScriptWorkerAdmission::for_selected_host(
+                        &worker_parent,
+                        &admitted,
+                        &capabilities,
+                    )
+                    .unwrap();
+                    let (prepared, cleanup) =
+                        runmat_vm::prepare_graph_request_with_worker_admission_recording(
+                            admitted,
+                            bundles,
+                            worker_parent,
+                            None,
+                            admission,
+                            &runmat_vm::GraphFailureSourceRecorder::new(),
+                        )
+                        .unwrap_or_else(|response| {
+                            panic!("worker preparation refused: {response:?}")
+                        });
+                    assert_eq!(cleanup.len(), 1);
+                    let identity = cleanup
+                        .with_unit_context(0, |context| async move { context.local_identity() })
+                        .await
+                        .unwrap();
+                    assert_ne!(identity, runtime.local_identity());
+                    runmat_vm::execute_prepared_graph_request(prepared).await
+                })
+                .await
+                .unwrap()
+        });
+        response_authority.validate_response(&response).unwrap();
+        let runmat_execution_artifact::ProgramExecutionResponse::GraphSuccess {
+            graph: worker_graph,
+        } = response
+        else {
+            panic!("real Script worker did not return a named success: {response:?}")
+        };
+        assert_eq!(workspace.revision().unwrap(), revision);
+        assert!(workspace.snapshot().unwrap().get("created").is_none());
+        assert_eq!(
+            workspace.snapshot().unwrap().get("input"),
+            Some(&runmat_value::Value::Num(99.))
+        );
         let wrong_caller = RuntimeContext::new(Rc::new(
             runmat_runtime::execution::RuntimeExecutionService::new(),
         ));
@@ -274,9 +383,10 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
         ));
         let decoded = captured
             .receipt
-            .decode_workspace_in_context(&runtime, &captured.graph)
+            .decode_workspace_in_context(&runtime, &worker_graph)
             .unwrap();
         assert_eq!(decoded.get("input"), Some(&runmat_value::Value::Num(7.)));
+        assert_eq!(decoded.get("created"), Some(&runmat_value::Value::Num(8.)));
         let empty_graph = runmat_execution::value::PayloadGraph {
             roots: vec![runmat_execution::value::GraphNodeRef(0)],
             nodes: vec![GraphNode::Struct { fields: Vec::new() }],
@@ -310,6 +420,10 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
         assert_eq!(
             workspace.snapshot().unwrap().get("input"),
             Some(&runmat_value::Value::Num(7.))
+        );
+        assert_eq!(
+            workspace.snapshot().unwrap().get("created"),
+            Some(&runmat_value::Value::Num(8.))
         );
         // The same issued completion cannot be replayed after publication.
         assert!(decoded

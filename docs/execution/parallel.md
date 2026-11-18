@@ -99,28 +99,49 @@ binding and named result consumption in addition to the portable snapshot.
 The Graph V15 protocol prerequisite assigns separate named-workspace input and
 result roles to an admitted primary Script product. It reuses the existing
 value graph and does not transfer caller mutation authority. This protocol is
-not an advertised execution capability: current producers, schedulers and
-worker dispatch refuse script-workspace execution until the actual capture,
-language-name admission, independent worker workspace and result-consumption
-owners are connected. V10–V14 callable and region contracts keep their existing
+not an advertised execution capability: public producers, schedulers and
+default worker dispatch refuse script-workspace execution. The opt-in host
+boundary below is separate from public batch admission. V10–V14 callable and
+region contracts keep their existing
 wire meanings. Core has a data-only selected-file freeze prerequisite: the
 shared `run` chooser issues the original immutable file text, content digest
 and session source lease. Core compiles that text and snapshots a retained
 named read view without publishing caller definitions or installing a foreign
 host. This synchronous callback requires unbounded control storage and creates
 no callable result receipt or submit-ready job. Protocol names are lossless
-bounded text; the worker must apply the pinned source language's identifier
-and keyword rules before binding them.
+bounded text; the worker independently applies the pinned source language's
+identifier and keyword rules before binding them.
 
 The selected script capture has a separate named-result receipt. It checks the
 original caller before decoding, validates field names with the selected
 language's lexer/parser and identifier limits, and refuses positional output
 fetch. Decoded named fields retain their existing rooted Struct owner and can
 feed the normal whole-workspace completion transaction only with a separately
-issued current target. This prerequisite does not expose a language `load`
-operation or enable a worker route. Default worker admission still refuses
-V15 until explicit selected-host capability admission and the independent
-worker/result round trip are connected.
+issued current target. The named decoder does not expose a language `load`
+operation. Existing callable worker entrypoints refuse V15 without the
+explicit selected-host admission below.
+
+An opt-in VM preparation boundary accepts a nonserialized selected-host Script
+admission, fenced to the original host Runtime and exact primary bytes. The
+default entrypoints still refuse Script roots. The opt-in path creates a fresh
+worker Runtime, Base projection and lifecycle scope. Inputs come from the
+immutable graph; the interpreter publishes its actual staged effects through
+the existing terminal owner, and the worker snapshots and validates one named
+V15 result before draining and closing its workspace. Native child scopes use
+the selected host's existing task driver with a distinct task owner.
+
+Worker forks retain cancellation, numerical restrictions and compute/resource
+owners. They do not inherit caller globals, classes, source/program services,
+preferences, presenters, network handles or mutable working-directory owners.
+Explicit selected local permissions retain their original verified issuers and
+provider; the worker owns a separate directory snapshot. Missing selected local
+permission refuses ambient filesystem/environment fallback. Selected-foreign
+Script lifecycles and inherited console/presenter routes remain unsupported at
+this boundary. Assigned job/task requests also remain refused until the
+existing durable attempt owner can issue their scope into the fresh worker;
+wire job IDs and placement fields alone do not issue that authority. Public
+submission, scheduler labels and default worker
+capability advertising remain closed pending integration and qualification.
 
 `parfeval` schedules one function invocation and returns a future:
 

@@ -274,6 +274,61 @@ async fn script_worker_admission_requires_selected_capability_runtime_and_exact_
         matches!(rejected, Err(ProgramExecutionResponse::Failure { message })
         if message.contains("selected Runtime or primary program"))
     );
+    let mut job_request = request.clone();
+    job_request.job_id = Some(runmat_execution::JobId::from_bytes([17; 16]));
+    let (job, bundles) = job_request
+        .into_validated()
+        .unwrap()
+        .into_admitted_with_bundles();
+    let admission =
+        SelectedScriptWorkerAdmission::for_selected_host(&runtime, &job, &capabilities).unwrap();
+    let rejected = runmat_vm::prepare_graph_request_with_worker_admission_recording(
+        job,
+        bundles,
+        runtime.clone(),
+        None,
+        admission,
+        &GraphFailureSourceRecorder::new(),
+    );
+    assert!(
+        matches!(rejected, Err(ProgramExecutionResponse::Failure { message })
+        if message.contains("owned durable worker host"))
+    );
+
+    struct FiniteResources;
+    impl runmat_runtime::context::RuntimeParallelService for FiniteResources {
+        fn supports(&self, _: runmat_runtime::context::ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> runmat_runtime::context::RuntimeParallelResources {
+            runmat_runtime::context::RuntimeParallelResources {
+                cpu_millicores_available: 1000,
+                memory_available_bytes: Some(4096),
+                epoch: 0,
+            }
+        }
+    }
+    let finite = runtime.clone().with_service_ports(
+        runtime
+            .service_ports()
+            .clone()
+            .with_parallel(Rc::new(FiniteResources)),
+    );
+    let (checked, _) = request
+        .clone()
+        .into_validated()
+        .unwrap()
+        .into_admitted_with_bundles();
+    assert!(
+        SelectedScriptWorkerAdmission::for_selected_host(&finite, &checked, &capabilities).is_err()
+    );
+    let source = runmat_execution::CancellationSource::new();
+    let stopped = runtime.clone().with_cancellation_token(source.token());
+    source.cancel(runmat_execution::CancellationReason::User);
+    let error = SelectedScriptWorkerAdmission::for_selected_host(&stopped, &checked, &capabilities)
+        .err()
+        .expect("cancelled host admission must refuse");
+    assert!(runmat_runtime::runtime_error::error_has_control_cancellation_origin(&error));
     let (admitted, _) = request
         .into_validated()
         .unwrap()
