@@ -74,12 +74,16 @@ pub(super) const DATE: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("date"),
     slug: Some("date"),
     summary: "Return today's date as a character vector.",
-    description: "Use date() to get the current date in dd-MMM-yyyy format, such as '05-Jan-2026'. Month abbreviations are in English.",
+    description: "Use `c = date` or `c = date()` to read today's date as a character row in `dd-MMM-yyyy` format, such as `'05-Jan-2026'`. Month abbreviations are in English.",
     keywords: &["date", "today", "calendar"],
     related: &["datetime", "today", "datestr"],
     sections: &[BuiltinDocumentationSection {
         heading: "Clock and time zone",
-        paragraphs: &["RunMat takes the date from the execution environment's calendar. Use datetime(\"today\") if you need a datetime value for calculations."],
+        paragraphs: &["RunMat reads the calendar selected for the current execution. The date follows that calendar's time zone. Use `datetime(\"today\")` to work with a datetime value."],
+    }],
+    links: &[BuiltinDocumentationLink {
+        label: "MathWorks date reference",
+        target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/date.html"),
     }],
     examples: &[BuiltinExample {
         id: "date-character-vector",

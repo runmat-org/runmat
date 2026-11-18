@@ -22,6 +22,13 @@ pub(super) fn date_builtin(
     };
     use std::io::Write;
 
+    crate::output_count::validate_bounded_outputs_in(
+        runmat_builtins::DATE_CATALOG_ENTRY.descriptor,
+        &runmat_builtins::DATE_ERROR_TOO_MANY_OUTPUTS,
+        "date",
+        runtime.as_ref(),
+    )?;
+
     fn allocation(
         runtime: &crate::context::RuntimeContext,
         cause: HostAllocationError,

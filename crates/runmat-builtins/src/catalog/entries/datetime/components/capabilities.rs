@@ -1,5 +1,12 @@
 use crate::*;
 
+pub const DATE_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.DATE.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:date:TooManyOutputs"),
+    when: "The caller requests more than one output.",
+    message: "date: too many output arguments",
+};
+
 pub const HOUR_TYPED_LEGACY_NUMERIC_EXTENSION: BuiltinExtensionDescriptor =
     BuiltinExtensionDescriptor {
         id: "hour-typed-legacy-serial-input",

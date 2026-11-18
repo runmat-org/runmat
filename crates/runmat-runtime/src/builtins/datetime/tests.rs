@@ -73,7 +73,8 @@ async fn datetime_builtin(args: Vec<Value>) -> crate::BuiltinResult<Value> {
     super::constructor_builtin::datetime_builtin_source(None, args).await
 }
 
-#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
 fn owned_clock_drives_current_relative_and_timezone_calendar_consumers() {
     use crate::builtins::common::test_support::builtin_arguments;
     use crate::context::{DeterministicTimingService, RuntimeContext, RuntimeServicePorts};
@@ -194,6 +195,12 @@ fn owned_clock_drives_current_relative_and_timezone_calendar_consumers() {
         expected + Duration::seconds(7),
         "invalid today options are rejected before reading the clock"
     );
+    {
+        let _active = runtime.enter();
+        let _two_outputs = crate::output_count::push_output_count(Some(2)).unwrap();
+        let error = date_builtin(Some(runtime.clone())).unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:date:TooManyOutputs"));
+    }
     assert_eq!(
         date_builtin(Some(runtime.clone())).unwrap(),
         Value::CharArray(CharArray::new_row("15-Nov-2023"))
@@ -201,7 +208,7 @@ fn owned_clock_drives_current_relative_and_timezone_calendar_consumers() {
     assert_eq!(
         current_naive_local(Some(&runtime)).unwrap(),
         expected + Duration::seconds(9),
-        "date consumes exactly one calendar read"
+        "a valid date call reads the clock once; an invalid call does not"
     );
     assert!(
         current_naive_local(None).is_err(),
