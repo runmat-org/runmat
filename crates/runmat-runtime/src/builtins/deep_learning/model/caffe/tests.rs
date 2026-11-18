@@ -587,14 +587,14 @@ fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() 
     assert!((scores.as_f32_slice().unwrap()[0] - 0.993_307_2).abs() <= 1e-6);
 
     let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
-    let saved = Value::string(
-        directory
-            .path()
-            .join("branch.mat")
-            .to_string_lossy()
-            .into_owned(),
-    );
-    {
+    let save_and_load = |network: &Value, filename: &str| {
+        let saved = Value::string(
+            directory
+                .path()
+                .join(filename)
+                .to_string_lossy()
+                .into_owned(),
+        );
         let writer = runtime();
         block_on(writer.scope(async {
             let handle = matfile_builtin(
@@ -610,20 +610,22 @@ fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() 
                 Some(writer.clone()),
                 handle.value().clone(),
                 member,
-                result.value().clone(),
+                network.clone(),
             )
             .await
             .unwrap();
         }));
-    }
-    let reader = runtime();
-    let loaded = block_on(call_builtin_async_with_outputs_in_context(
-        &reader,
-        "load",
-        &[saved],
-        1,
-    ))
-    .expect("fresh-session branched MAT load");
+        let reader = runtime();
+        let loaded = block_on(call_builtin_async_with_outputs_in_context(
+            &reader,
+            "load",
+            &[saved],
+            1,
+        ))
+        .expect("fresh-session branched MAT load");
+        (reader, loaded)
+    };
+    let (reader, loaded) = save_and_load(result.value(), "branch.mat");
     let Value::Struct(fields) = loaded.value() else {
         panic!("MAT variables")
     };
@@ -661,7 +663,7 @@ fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() 
     let roundtrip = block_on(call_builtin_async_with_outputs_in_context(
         &reader,
         "classify",
-        &[restored.clone(), input],
+        &[restored.clone(), input.clone()],
         2,
     ))
     .expect("classify restored branch");
@@ -684,6 +686,44 @@ fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() 
     let gated = block_on(call_builtin_async(NETWORK, &files)).unwrap_err();
     assert_eq!(gated.identifier(), Some("RunMat:deepLearning:Unsupported"));
     assert!(gated.message().contains("not a single image-input chain"));
+
+    // A single-category dictionary and its 1-by-1 code each use a
+    // scalar MAT carrier. Classification still needs the typed array pair.
+    std::fs::write(&prototxt, SOURCE.replace("num_output:2", "num_output:1")).unwrap();
+    std::fs::write(
+        &caffemodel,
+        [
+            single_layer(b"right", 3, 1, &[3., 0., 0.], &[0.]),
+            single_layer(b"left", 3, 1, &[1., 0., 0.], &[0.]),
+        ]
+        .concat(),
+    )
+    .unwrap();
+    let single = import().unwrap();
+    let (reader, single) = save_and_load(single.value(), "single-class.mat");
+    let Value::Struct(fields) = single.value() else {
+        panic!("single-class MAT variables")
+    };
+    let single = fields.fields.get("network").unwrap();
+    let prediction = block_on(call_builtin_async_with_outputs_in_context(
+        &reader,
+        "classify",
+        &[single.clone(), input],
+        2,
+    ))
+    .expect("classify restored single-category graph");
+    let Value::OutputList(outputs) = prediction.value() else {
+        panic!("single-class classification outputs")
+    };
+    let [Value::Object(single_labels), Value::Tensor(single_score)] = outputs.as_slice() else {
+        panic!("single-class label and score")
+    };
+    assert_eq!(
+        categorical_observation_labels(single_labels).unwrap(),
+        [Some("1".into())]
+    );
+    assert_eq!(single_score.as_f32_slice().unwrap(), [1.0]);
+
     std::fs::write(&prototxt, SOURCE.replace("coeff:[1,1]", "coeff:[1,.5]")).unwrap();
     let coefficient = import().unwrap_err();
     assert!(coefficient

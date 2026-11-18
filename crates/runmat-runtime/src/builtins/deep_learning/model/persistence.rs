@@ -178,6 +178,14 @@ pub(crate) fn reconcile_serialized_network(
     object.replace_dl_property("OutputNames", outputs)?;
     object.replace_dl_property(super::state::STORAGE_PROPERTY, state)?;
     if let Some(initialized) = initialized {
+        let parameters_filled = super::parameters::all_filled(object, FUNCTION)?;
+        let state_filled = super::state::all_filled(object, FUNCTION)?;
+        if initialized && !(parameters_filled && state_filled) {
+            return Err(deep_learning_error(
+                FUNCTION,
+                "load: initialized host DAG is missing learnable parameters or state",
+            ));
+        }
         object.replace_dl_property("Initialized", Value::Bool(initialized))?;
         object.replace_dl_property("SupportedExecution", Value::string(HOST_DAG_FEEDFORWARD))?;
     }

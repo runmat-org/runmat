@@ -493,7 +493,7 @@ pub(crate) async fn resolve_mat_object_class(
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::builtins::math::optim::integer_constraint::ensure_registered();
     }
-    if class.is(runmat_types::standard::TABLE) {
+    if class.is(runmat_types::standard::TABLE) || class.is(runmat_types::standard::CATEGORICAL) {
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::builtins::table::ensure_table_class_registered();
     }
@@ -631,6 +631,30 @@ pub(crate) async fn restore_mat_object_element(
                     format!("registered {class}.loadobj did not resolve"),
                 )
             });
+    }
+    if class.is(runmat_types::standard::CATEGORICAL)
+        && matches!(
+            product,
+            crate::context::CurrentClassProductResolution::RegisteredBuiltin(_)
+        )
+    {
+        return payload.with_owned(|payload| {
+            let Value::Struct(fields) = payload else {
+                return Err(serialization_error(
+                    LOADOBJ_METHOD.display_name(),
+                    &SERIALIZATION_ERROR_ARGUMENT,
+                    "categorical requires its saved property structure",
+                ));
+            };
+            if handle {
+                return Err(serialization_error(
+                    LOADOBJ_METHOD.display_name(),
+                    &SERIALIZATION_ERROR_ARGUMENT,
+                    "categorical is a value class",
+                ));
+            }
+            crate::builtins::table::restore_categorical_mat(runtime, &fields)
+        });
     }
     if !handle
         && matches!(

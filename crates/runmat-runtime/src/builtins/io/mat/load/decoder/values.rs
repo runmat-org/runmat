@@ -9,6 +9,9 @@ use runmat_value::{
 };
 
 pub(in super::super) fn mat_array_to_value(array: MatArray) -> BuiltinResult<Value> {
+    // An ordinary scalar uses the 1-by-1 carrier. Higher-rank singleton
+    // tensors still carry physical axes used by typed values such as weights.
+    let scalar_shape = array.dims.as_slice() == [1, 1];
     match array.data {
         MatData::Numeric { real, imag } => {
             let len = real.len();
@@ -20,7 +23,7 @@ pub(in super::super) fn mat_array_to_value(array: MatArray) -> BuiltinResult<Val
                 }
                 return match (real, imag) {
                     (NumericStorage::F64(real), NumericStorage::F64(imag)) => {
-                        if len == 1 {
+                        if len == 1 && scalar_shape {
                             Ok(Value::Complex(real[0], imag[0]))
                         } else {
                             let pairs = real.into_iter().zip(imag).collect();
@@ -51,7 +54,7 @@ pub(in super::super) fn mat_array_to_value(array: MatArray) -> BuiltinResult<Val
                 };
             }
             match real {
-                NumericStorage::F64(real) if len == 1 => Ok(Value::Num(real[0])),
+                NumericStorage::F64(real) if len == 1 && scalar_shape => Ok(Value::Num(real[0])),
                 NumericStorage::F64(real) => Tensor::new(real, array.dims)
                     .map(Value::Tensor)
                     .map_err(|error| load_error(format!("load: {error}"))),
@@ -62,7 +65,7 @@ pub(in super::super) fn mat_array_to_value(array: MatArray) -> BuiltinResult<Val
                     let storage = storage
                         .into_integer_storage()
                         .map_err(|_| load_error("load: unsupported real numeric storage"))?;
-                    if len == 1 {
+                    if len == 1 && scalar_shape {
                         Ok(Value::Int(integer_storage_scalar(&storage, 0)))
                     } else {
                         Tensor::new_integer(storage, array.dims)
@@ -87,7 +90,7 @@ pub(in super::super) fn mat_array_to_value(array: MatArray) -> BuiltinResult<Val
             if data.len() != total {
                 return Err(load_error("load: logical data length mismatch"));
             }
-            if total == 1 {
+            if total == 1 && scalar_shape {
                 Ok(Value::Bool(data.first().copied().unwrap_or(0) != 0))
             } else {
                 let logical = LogicalArray::new(data, array.dims.clone())
@@ -250,4 +253,30 @@ fn utf16_codes_to_string(data: &[u16]) -> String {
         .rposition(|&code| code != 0)
         .map_or(0, |index| index + 1);
     String::from_utf16_lossy(&data[..end])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mat_double_singleton_retains_explicit_higher_rank_axes() {
+        let decode = |dims| {
+            mat_array_to_value(MatArray {
+                class: MatClass::Double,
+                dims,
+                data: MatData::Numeric {
+                    real: NumericStorage::F64(vec![7.0]),
+                    imag: None,
+                },
+            })
+            .unwrap()
+        };
+        assert_eq!(decode(vec![1, 1]), Value::Num(7.0));
+        let Value::Tensor(array) = decode(vec![1, 1, 1, 1]) else {
+            panic!("higher-rank singleton must retain its axes")
+        };
+        assert_eq!(array.shape(), [1, 1, 1, 1]);
+        assert_eq!(array.as_f64_slice(), Some([7.0].as_slice()));
+    }
 }
