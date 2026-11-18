@@ -332,9 +332,7 @@ fn tensor_flow_saved_model_rejects_missing_or_ambiguous_ports_and_constant_exten
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn tensor_flow_saved_model_folder_initializes_real_dense_for_dl_and_legacy_networks() {
-    use crate::builtins::{
-        common::test_support::builtin_arguments, table::categorical_observation_labels,
-    };
+    use crate::builtins::table::categorical_observation_labels;
     use crate::dispatcher::{call_builtin_async, call_builtin_async_with_outputs};
     use futures::executor::block_on;
     use runmat_value::{StringArray, Tensor, Value};
@@ -355,10 +353,10 @@ fn tensor_flow_saved_model_folder_initializes_real_dense_for_dl_and_legacy_netwo
         let args = std::iter::once(folder.clone())
             .chain(options)
             .collect::<Vec<_>>();
-        block_on(super::super::import_tensor_flow_network_builtin(
-            None,
-            Some(1),
-            builtin_arguments(args),
+        block_on(call_builtin_async_with_outputs(
+            "importTensorFlowNetwork",
+            &args,
+            1,
         ))
     };
     let features =

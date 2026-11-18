@@ -4,13 +4,16 @@
 mod caffe;
 mod keras;
 mod onnx;
+mod tensorflow;
 
 pub use self::caffe::*;
 pub use self::keras::*;
 pub use self::onnx::*;
+pub use self::tensorflow::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
     values.extend(caffe::ENTRIES.iter().copied());
     values.extend(keras::ENTRIES.iter().copied());
     values.extend(onnx::ENTRIES.iter().copied());
+    values.extend(tensorflow::ENTRIES.iter().copied());
 }
