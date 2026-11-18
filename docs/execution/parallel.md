@@ -245,27 +245,41 @@ process qualification; the earlier in-process and synthetic fixtures alone do
 not prove this route.
 
 Normal CLI and GUI sessions still install the unselected native service. The
-MATLAB-facing `batch(script, ...)` and script-job `load` forms remain gated.
-Their next integration seam is the existing invocation admission port's opaque
-Core capture into selected native submission, followed by a current lexical
-load target and the same named receipt. That integration must preserve caller
-scope and documented script option, global and task-hook semantics before
-enabling those public forms. Remote Script submission and default worker V15
-advertisement remain unsupported.
+explicit controller's service also admits `batch(script)` and
+`batch(localCluster,script)` from a publishing caller, with a local/Processes
+`Profile` option when no cluster argument is supplied. Core uses the same
+selected-file freeze helper for host and language calls. Its source service
+retains the actual caller's generation and epoch before source selection and
+checks both afterward. The original workspace service must remain active and
+effect-authorized across that await.
 
-Active VM frames still need a retained current-workspace capture compatible
-with this producer. The VM's existing current-frame dynamic-evaluation capture
-and its service completion forwarding are separate owners: the installed
-`VmWorkspaceService` does not yet issue `capture_dynamic_workspace_target_with_context`.
-Reading the session Base instead would miss isolated function locals and could
-observe a different caller state. Public script admission must remain closed
-until the exact frame issues an immutable read view and current completion
-authority. Script submission also needs the documented exclusion of client Job
-and Task variables. Job `load` must reject unfinished jobs, preserve failed-job
-errors, distinguish statement assignment from Struct output, and implement its
-documented variable/wildcard/regular-expression selection through the ordinary
-load owner. The host controller's explicit wait-and-load operation does not
-establish those language semantics.
+Publishing VM frames return a retained read-only view through their exact
+delegate, after their existing context, lifecycle and detach checks. The view
+does not retain a lower Base mutation issuer. Isolated frames return no view;
+the implementation never substitutes the session Base for their locals.
+Script inputs omit top-level typed Job and Task variables, as the pinned
+[`batch` reference](https://www.mathworks.com/help/releases/R2026a/parallel-computing/batch.html)
+requires. Nested handles and unrelated unsupported values retain their normal
+serialization errors. The general named codec and worker-result codec do not
+apply this input-only exclusion.
+
+The ordinary `load` owner dispatches Job arguments to the issuing service and
+keeps its filename path unchanged. An unfinished job raises
+`RunMat:load:JobNotFinished`; failed jobs preserve their original error.
+`S = load(job)` returns the rooted named Struct without caller writes.
+`load(job)` merges through the current caller's guarded whole-workspace
+completion port. Terminal console draining uses the existing output waiter;
+the operation does not wait for an unfinished job. The native process fixture
+includes these language calls and a subsequent job that observes prior Job
+variables were excluded, plus failed-job load without partial publication.
+These assertions still require native qualification.
+
+The full MATLAB forms remain incomplete. Isolated caller capture/completion,
+expressions, job variable/wildcard/regular-expression selection, other batch
+options, saved profiles, global and task-hook compatibility, attachment staging
+and remote Script execution remain pending. Default worker V15 advertisement
+is unchanged. The host controller's separate explicit wait-and-load method
+does not replace the terminal-only language `load` contract.
 
 `parfeval` schedules one function invocation and returns a future:
 

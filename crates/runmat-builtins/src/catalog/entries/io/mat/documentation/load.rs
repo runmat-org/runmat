@@ -4,11 +4,15 @@ pub(in super::super) const LOAD: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("load"),
     slug: Some("load"),
-    summary: "Load variables from a Level-5 MAT-file.",
+    summary: "Load variables from a Level-5 MAT-file or an issuing session's selected script job.",
     description: "`S = load(filename)` returns a scalar struct containing selected variables. A zero-output statement `load(filename)` instead assigns the selected variables into the caller workspace. Bare `load()` uses `matlab.mat` or the `RUNMAT_LOAD_DEFAULT_PATH` override.",
     keywords: &["load", "MAT-file", "workspace", "Level-5", "variables"],
     related: &["save", "matfile", "fileread", "loadobj"],
     sections: &[
+        BuiltinDocumentationSection { heading: "Selected script jobs", paragraphs: &[
+            "An explicitly selected native Script service supports load(job) after a script job finishes. A statement merges its named variables through the current publishing caller's guarded completion; S = load(job) returns a Struct without caller writes. Unfinished jobs reject rather than implicitly waiting, and failed jobs preserve their original failure. The original issuing session and retained receipt are required, including for cached results. Non-Job arguments retain the existing MAT-file path.",
+            "Ordinary CLI/GUI and remote services do not acquire Script support from a job ID. Isolated caller frames lack this whole-workspace completion route. Job variable, wildcard and regular-expression selection remain unsupported and raise an explicit error; MAT-file selection is unchanged. The selected native language route requires process qualification and does not complete the full R2026a batch/load API.",
+        ] },
         BuiltinDocumentationSection { heading: "Selection and outputs", paragraphs: &[
             "Use variable names after the filename, or `-regexp` with one or more patterns. `-mat` is accepted; ASCII/text loading and HDF5-backed v7.3 MAT-files are not supported. A missing requested variable or invalid regex raises a typed error. The zero-output form overwrites matching workspace bindings; capturing one output does not mutate the workspace. More than one output rejects before reading the file.",
             "A filename without an extension gains `.mat`. The default path is read from `RUNMAT_LOAD_DEFAULT_PATH` only for the bare/default form. Relative paths use the provider and working folder captured for this invocation.",

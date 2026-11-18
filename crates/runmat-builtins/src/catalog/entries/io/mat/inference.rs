@@ -81,7 +81,13 @@ fn check_receiver(request: &CallRequest, diagnostics: &mut Vec<InferenceDiagnost
 
 pub(super) fn load(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !request.arguments.is_empty() {
+    let job = request.arguments.first().is_some_and(|value| {
+        matches!(
+            value.kind,
+            ValueKindFact::Execution(ExecutionFact::Job { .. })
+        )
+    });
+    if !request.arguments.is_empty() && !job {
         check_text(request, 0, &mut diagnostics);
     }
     for index in 1..request.arguments.len() {

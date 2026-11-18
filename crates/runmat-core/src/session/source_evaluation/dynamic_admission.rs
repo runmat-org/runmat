@@ -233,6 +233,12 @@ impl CoreDynamicEvalAdmission {
         let generation = evaluator.current_generation();
         let bindings = view
             .iter()
+            .filter(|(_, value)| {
+                !matches!(
+                    value,
+                    runmat_value::Value::Job(_) | runmat_value::Value::Task(_)
+                )
+            })
             .enumerate()
             .map(|(slot, (name, _))| (name.to_owned(), slot))
             .collect();

@@ -14,6 +14,38 @@ pub struct RootedNamedWorkspace {
 }
 
 impl RootedNamedWorkspace {
+    pub fn apply_to_completion_in_context(
+        &self,
+        runtime: &RuntimeContext,
+        service: &dyn crate::context::RuntimeWorkspaceService,
+        identity: crate::workspace::WorkspaceCompletionIdentity,
+    ) -> Result<(), crate::RuntimeError> {
+        self.check_context(runtime)?;
+        service.apply_workspace_completion_with_context(runtime, identity, self)
+    }
+
+    pub fn first_output_in_context(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<crate::execution::RootedValue, crate::RuntimeError> {
+        self.check_context(runtime)?;
+        crate::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "load",
+            "named job output root storage requires unrestricted workspace",
+        )?;
+        crate::execution::RootedValue::new(self.values.values()[0].clone())
+            .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))
+    }
+
+    fn check_context(&self, runtime: &RuntimeContext) -> Result<(), crate::RuntimeError> {
+        if self.context != runtime.local_identity() {
+            return Err(
+                ExecutionServiceError::ForeignScope.into_runtime_error_in_context(Some(runtime))
+            );
+        }
+        Ok(())
+    }
     /// Language-name admission belongs to the selected program's decoder.
     /// This constructor checks only decoded shape and canonical field order.
     pub fn from_rooted_struct_in_context(

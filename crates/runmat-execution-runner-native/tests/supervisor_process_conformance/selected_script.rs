@@ -113,6 +113,36 @@ pub(super) async fn run() {
     rejected.session().close_gracefully().await.unwrap();
     drop(rejected);
     execute(selected.session_mut(), "assert(input == 7); assert(created == 8); assert(unrelated == 23); afterLoad = created + 1; assert(afterLoad == 9);").await;
+    let language_source = root.parent().unwrap().join("language_snapshot.m");
+    std::fs::write(&language_source, "languageCreated = input + 2;\n").unwrap();
+    let script_name = language_source
+        .with_extension("")
+        .to_string_lossy()
+        .replace('\'', "''");
+    execute(
+        selected.session_mut(),
+        &format!("languageJob = batch('{script_name}');"),
+    )
+    .await;
+    execute(selected.session_mut(), "wait(languageJob); named = load(languageJob); assert(named.languageCreated == 9); assert(~exist('languageCreated','var')); load(languageJob); assert(languageCreated == 9);").await;
+    std::fs::write(
+        &language_source,
+        "assert(~exist('languageJob','var')); again = input + 3;\n",
+    )
+    .unwrap();
+    execute(selected.session_mut(), &format!("another = batch('{script_name}','Profile','Processes'); wait(another); result = load(another); assert(result.again == 10);")).await;
+    let failure_source = root.parent().unwrap().join("failure_snapshot.m");
+    std::fs::write(
+        &failure_source,
+        "workerOnly = 1; error('RunMat:ScriptTest:Failed','script failure');\n",
+    )
+    .unwrap();
+    let failure_name = failure_source
+        .with_extension("")
+        .to_string_lossy()
+        .replace('\'', "''");
+    execute(selected.session_mut(), &format!("failedJob = batch('{failure_name}'); try; wait(failedJob); catch; end; caught = false; try; load(failedJob); catch ME; caught = strcmp(ME.identifier,'RunMat:ScriptTest:Failed'); end; assert(caught); assert(~exist('workerOnly','var'));")).await;
+    execute(selected.session_mut(), &format!("clear ME; poison = {{languageJob}}; rejected = false; try; bad = batch('{script_name}'); catch ME; rejected = strcmp(ME.identifier,'RunMat:DynamicEval:SelectedProduct'); end; assert(rejected); clear poison ME;")).await;
     let runtime = selected.session().selected_script_host_context().unwrap();
     assert!(runtime.execution().supports_script_jobs());
     assert!(
