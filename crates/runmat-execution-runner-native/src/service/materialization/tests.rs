@@ -48,6 +48,26 @@ fn service_fixture() -> (tempfile::TempDir, super::NativeExecutionService) {
 }
 
 #[cfg(unix)]
+#[test]
+fn pool_ranges_use_configured_capacity_without_mutating_on_rejection() {
+    use runmat_runtime::execution::RuntimeExecutionServices;
+
+    let (_temporary, service) = service_fixture();
+    assert!(service.ensure_pool_range(None, 2, 4).is_err());
+    assert!(service.current_pool().unwrap().is_none());
+    let pool = service.ensure_pool_range(None, 1, 4).unwrap();
+    assert_eq!(pool.workers, 1);
+    for (minimum, maximum) in [(2, 4), (0, 1), (4, 1)] {
+        assert!(service.ensure_pool_range(None, minimum, maximum).is_err());
+        assert_eq!(service.current_pool().unwrap().unwrap(), pool);
+    }
+    assert!(service
+        .ensure_pool_range(Some(runmat_execution::PoolBackend::Remote), 1, 4)
+        .is_err());
+    assert_eq!(service.current_pool().unwrap().unwrap(), pool);
+}
+
+#[cfg(unix)]
 fn admitted_program_call() -> DeferredCall {
     let program = b"unexecuted checkpoint witness".to_vec();
     let digest = runmat_execution::Digest::sha256(&program);

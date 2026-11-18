@@ -232,6 +232,25 @@ pub trait RuntimeExecutionServices {
     }
     fn current_pool(&self) -> Result<Option<PoolSnapshot>, ExecutionServiceError>;
     fn ensure_pool(&self, request: PoolRequest) -> Result<PoolSnapshot, ExecutionServiceError>;
+    /// Select the largest supported size in an inclusive range before opening
+    /// or resizing a pool. Adapters without a capacity owner reject ranges.
+    /// This host-side operation does not extend the serialized pool request.
+    fn ensure_pool_range(
+        &self,
+        backend: Option<PoolBackend>,
+        minimum: u32,
+        maximum: u32,
+    ) -> Result<PoolSnapshot, ExecutionServiceError> {
+        if minimum > 0 && minimum == maximum {
+            return self.ensure_pool(PoolRequest {
+                backend,
+                workers: Some(minimum),
+            });
+        }
+        Err(ExecutionServiceError::Failed(
+            "this execution backend cannot select a worker count from a range".into(),
+        ))
+    }
     fn close_pool(&self, pool: &PoolHandle) -> Result<(), ExecutionServiceError>;
     fn execute_spmd_gang<'a>(
         &'a self,
@@ -665,6 +684,23 @@ impl RuntimeExecutionServices for RuntimeExecutionService {
         Ok(self.pool_snapshot(state.pool_generation))
     }
 
+    fn ensure_pool_range(
+        &self,
+        backend: Option<PoolBackend>,
+        minimum: u32,
+        maximum: u32,
+    ) -> Result<PoolSnapshot, ExecutionServiceError> {
+        if minimum != 1 || maximum < minimum {
+            return Err(ExecutionServiceError::Failed(
+                "the serial execution backend provides exactly one worker".into(),
+            ));
+        }
+        self.ensure_pool(PoolRequest {
+            backend,
+            workers: Some(1),
+        })
+    }
+
     fn close_pool(&self, pool: &PoolHandle) -> Result<(), ExecutionServiceError> {
         self.validate_scope(pool.scope_id)?;
         let mut state = self.state.lock().expect("execution service state poisoned");
@@ -1022,6 +1058,23 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use std::sync::Arc;
+
+    #[test]
+    fn serial_pool_ranges_reject_before_changing_pool_state() {
+        let service = RuntimeExecutionService::new();
+        for (minimum, maximum) in [(2, 4), (0, 1), (4, 1)] {
+            assert!(service.ensure_pool_range(None, minimum, maximum).is_err());
+            assert!(service.current_pool().unwrap().is_none());
+        }
+        let first = service.ensure_pool_range(None, 1, 4).unwrap();
+        assert_eq!(first.workers, 1);
+        assert!(service.ensure_pool_range(None, 2, 4).is_err());
+        assert_eq!(service.current_pool().unwrap().unwrap(), first);
+        assert!(service
+            .ensure_pool_range(Some(PoolBackend::LocalProcesses), 1, 4)
+            .is_err());
+        assert_eq!(service.current_pool().unwrap().unwrap(), first);
+    }
 
     thread_local! {
         static REENTRANT_DEFERRED_SERVICE: RefCell<Option<Rc<RuntimeExecutionService>>> =

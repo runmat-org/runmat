@@ -22,7 +22,8 @@ const PARPOOL_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Variadic,
     default: None,
-    description: "Optional pool kind and worker count.",
+    description:
+        "Optional pool kind and positive worker count or inclusive two-element worker range.",
 }];
 const GCP_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "option",
@@ -71,7 +72,7 @@ parallel_entry!(
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(inference::infer_parpool)),
     PARPOOL_DOCUMENTATION,
     PARPOOL_DESCRIPTOR,
-    BuiltinContractMaturity::Complete,
+    BuiltinContractMaturity::Incomplete,
     BuiltinAsyncBehavior::MaySuspend,
     BuiltinPurity::Impure,
     &POOL_WRITE_EFFECTS,

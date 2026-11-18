@@ -381,6 +381,24 @@ impl RuntimeExecutionServices for NativeExecutionService {
         })
     }
 
+    fn ensure_pool_range(
+        &self,
+        backend: Option<PoolBackend>,
+        minimum: u32,
+        maximum: u32,
+    ) -> Result<PoolSnapshot, ExecutionServiceError> {
+        let workers = maximum.min(self.driver.max_workers());
+        if minimum == 0 || minimum > maximum || workers < minimum {
+            return Err(ExecutionServiceError::Failed(
+                "the requested worker range exceeds this session's process pool capacity".into(),
+            ));
+        }
+        self.ensure_pool(PoolRequest {
+            backend,
+            workers: Some(workers),
+        })
+    }
+
     fn close_pool(&self, pool: &PoolHandle) -> Result<(), ExecutionServiceError> {
         self.validate_scope(pool.scope_id)?;
         let mut state = self.state.lock().expect("native service poisoned");

@@ -1,5 +1,5 @@
 use runmat_execution::{PoolBackend, PoolRequest};
-use runmat_value::{Tensor, Value};
+use runmat_value::{NumericScalar, Tensor, Value};
 
 use crate::context::RuntimeContext;
 use crate::RuntimeError;
@@ -11,15 +11,20 @@ pub fn ensure(
     context: &RuntimeContext,
     arguments: crate::call::FunctionArgumentView<'_>,
 ) -> Result<Value, RuntimeError> {
-    let request = parse_pool_request(arguments)?;
+    let (request, minimum) = parse_pool_request(arguments)?;
     let previous = context
         .execution()
         .current_pool()
         .map_err(|error| execution_error("parpool", error))?;
-    let snapshot = context
-        .execution()
-        .ensure_pool(request)
-        .map_err(|error| execution_error("parpool", error))?;
+    let snapshot = match minimum {
+        Some(minimum) => context.execution().ensure_pool_range(
+            request.backend,
+            minimum,
+            request.workers.expect("parsed range has an upper bound"),
+        ),
+        None => context.execution().ensure_pool(request),
+    }
+    .map_err(|error| execution_error("parpool", error))?;
     if let Some(previous) = previous.filter(|previous| previous.handle != snapshot.handle) {
         crate::parallel::lease::retire_pool(context, &previous.handle)?;
     }
@@ -71,26 +76,32 @@ pub fn close(
 
 fn parse_pool_request(
     arguments: crate::call::FunctionArgumentView<'_>,
-) -> Result<PoolRequest, RuntimeError> {
+) -> Result<(PoolRequest, Option<u32>), RuntimeError> {
     match (arguments.len(), arguments.get(0), arguments.get(1)) {
-        (0, _, _) => Ok(PoolRequest::automatic()),
+        (0, _, _) => Ok((PoolRequest::automatic(), None)),
         (1, Some(value), _) => {
-            if let Some(workers) = worker_count(value) {
-                return Ok(PoolRequest {
-                    backend: None,
-                    workers: Some(workers),
-                });
+            if let Some((minimum, workers)) = worker_size(value) {
+                return Ok((
+                    PoolRequest {
+                        backend: None,
+                        workers: Some(workers),
+                    },
+                    minimum,
+                ));
             }
             let backend = text(value).and_then(|name| backend(&name)).ok_or_else(|| {
                 crate::runtime_error::semantic_error(
                     IDENT_PARPOOL_INVALID_INPUT,
-                    "parpool expects a positive worker count or a supported pool kind",
+                    "parpool expects a positive worker count, ordered worker range, or supported pool kind",
                 )
             })?;
-            Ok(PoolRequest {
-                backend,
-                workers: None,
-            })
+            Ok((
+                PoolRequest {
+                    backend,
+                    workers: None,
+                },
+                None,
+            ))
         }
         (2, Some(kind), Some(workers)) => {
             let kind = text(kind).ok_or_else(|| {
@@ -99,10 +110,10 @@ fn parse_pool_request(
                     "parpool pool kind must be text",
                 )
             })?;
-            let workers = worker_count(workers).ok_or_else(|| {
+            let (minimum, workers) = worker_size(workers).ok_or_else(|| {
                 crate::runtime_error::semantic_error(
                     IDENT_PARPOOL_INVALID_INPUT,
-                    "parpool worker count must be a positive integer scalar",
+                    "parpool worker size must be a positive integer scalar or ordered two-element vector",
                 )
             })?;
             let backend = backend(&kind).ok_or_else(|| {
@@ -111,10 +122,13 @@ fn parse_pool_request(
                     format!("parpool does not support pool kind '{kind}' in this host"),
                 )
             })?;
-            Ok(PoolRequest {
-                backend,
-                workers: Some(workers),
-            })
+            Ok((
+                PoolRequest {
+                    backend,
+                    workers: Some(workers),
+                },
+                minimum,
+            ))
         }
         _ => Err(crate::runtime_error::semantic_error(
             IDENT_PARPOOL_INVALID_INPUT,
@@ -135,20 +149,47 @@ fn backend(name: &str) -> Option<Option<PoolBackend>> {
     }
 }
 
-fn worker_count(value: &Value) -> Option<u32> {
-    match value {
-        Value::Num(value)
-            if value.is_finite()
-                && *value >= 1.0
-                && value.fract() == 0.0
-                && *value <= u32::MAX as f64 =>
+fn worker_size(value: &Value) -> Option<(Option<u32>, u32)> {
+    if let Value::Tensor(tensor) = value {
+        let shape = tensor.shape();
+        if shape.iter().skip(2).any(|&size| size != 1)
+            || shape.iter().take(2).filter(|&&size| size != 1).count() > 1
         {
-            Some(*value as u32)
+            return None;
         }
-        Value::Int(value) => value
+        return match tensor.len() {
+            1 => Some((None, numeric_worker_count(tensor.numeric_value_at(0)?)?)),
+            2 => {
+                let minimum = numeric_worker_count(tensor.numeric_value_at(0)?)?;
+                let maximum = numeric_worker_count(tensor.numeric_value_at(1)?)?;
+                (minimum <= maximum).then_some((Some(minimum), maximum))
+            }
+            _ => None,
+        };
+    }
+    let count = match value {
+        Value::Num(value) => numeric_worker_count(NumericScalar::F64(*value)),
+        Value::Int(value) => numeric_worker_count(value.clone().into()),
+        _ => None,
+    }?;
+    Some((None, count))
+}
+
+fn numeric_worker_count(value: NumericScalar) -> Option<u32> {
+    match value {
+        NumericScalar::F32(value) => numeric_worker_count(NumericScalar::F64(value as f64)),
+        NumericScalar::F64(value)
+            if value.is_finite()
+                && value >= 1.0
+                && value.fract() == 0.0
+                && value <= u32::MAX as f64 =>
+        {
+            Some(value as u32)
+        }
+        value => value
+            .into_int_value()?
             .try_to_u64()
             .and_then(|value| (value > 0).then(|| u32::try_from(value).ok()).flatten()),
-        _ => None,
     }
 }
 
@@ -176,4 +217,37 @@ fn execution_error(
         .with_builtin(operation)
         .with_identifier(identifier)
         .build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_ranges_validate_shape_order_and_exact_values() {
+        let range = |values: Vec<f64>, shape: Vec<usize>| {
+            Value::Tensor(Tensor::new(values, shape).unwrap())
+        };
+        assert_eq!(
+            worker_size(&range(vec![1., 4.], vec![1, 2])),
+            Some((Some(1), 4))
+        );
+        assert_eq!(
+            worker_size(&range(vec![2., 4.], vec![2, 1])),
+            Some((Some(2), 4))
+        );
+        for value in [
+            range(vec![4., 1.], vec![1, 2]),
+            range(vec![0., 1.], vec![1, 2]),
+            range(vec![1., 2.5], vec![1, 2]),
+            range(vec![1., f64::INFINITY], vec![1, 2]),
+            range(vec![1., 2.], vec![1, 1, 2]),
+            range(vec![1., 2., 3., 4.], vec![2, 2]),
+        ] {
+            assert_eq!(worker_size(&value), None);
+        }
+        assert_eq!(numeric_worker_count(NumericScalar::U64(u64::MAX)), None);
+        assert_eq!(numeric_worker_count(NumericScalar::I64(-1)), None);
+        assert_eq!(numeric_worker_count(NumericScalar::F32(2.)), Some(2));
+    }
 }

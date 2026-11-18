@@ -34,6 +34,8 @@ const PARPOOL_SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
         "`parpool()` returns the compatible execution pool owned by the current session or creates one using the host's automatic worker count. A numeric argument requests a worker count; a pool-kind string can select a supported host backend.",
         "Native CLI and Desktop hosts use isolated worker processes. Browser hosts use browser workers when available, and remote execution can install a cluster-backed pool. A host rejects pool kinds or worker counts it cannot provide.",
+        "`parpool([minimum maximum])` and `parpool(kind,[minimum maximum])` request an inclusive range of positive integer worker counts. The native process adapter selects the largest count within its configured capacity; the serial adapter selects one worker when the range includes one. Unsupported adapters reject ranges before changing the pool. A range above the host's capacity leaves the current pool unchanged.",
+        "Cluster-object resources, arbitrary profile names, thread pools, and MATLAB name-value pool options remain unsupported. These forms report an error; they do not silently fall back to an automatic pool.",
         "Calling `delete(pool)` closes that pool generation and cancels unfinished child work. A later pool has a new generation; futures, distributed values, and other execution handles from the retired generation cannot be reused.",
     ] },
     BuiltinDocumentationSection { heading: "Execution placement", paragraphs: &[

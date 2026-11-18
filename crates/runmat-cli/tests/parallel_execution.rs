@@ -319,6 +319,16 @@ parfor (index = 1:8, 0)
   serial_random(index) = rand();
 end
 initial_workers = pool.NumWorkers;
+ranged = parpool('Processes', [1 2]);
+assert(ranged.NumWorkers == 2);
+rejected_range = false;
+try
+  parpool([2000 2000]);
+catch
+  rejected_range = true;
+end
+assert(rejected_range);
+assert(gcp('nocreate').NumWorkers == 2);
 resized = parpool(1);
 fprintf("PARFOR_VALUES %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f\n", values);
 fprintf("PARFOR_TOTAL %.0f\n", total);

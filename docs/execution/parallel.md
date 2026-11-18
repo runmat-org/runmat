@@ -10,9 +10,20 @@ RunMat supports `parfor`, process and browser worker pools, and asynchronous fun
 pool = parpool();             % use the host's automatic worker count
 pool = parpool(4);            % request four workers
 pool = parpool("processes", 4);
+pool = parpool("processes", [2 8]); % largest supported size in this range
 ```
 
 The available backend depends on the host. Native CLI and Desktop sessions use isolated local processes. The web runtime uses browser workers when the browser host provides them. Cluster execution installs a remote pool for work admitted to customer-managed or hosted nodes. A host rejects a pool kind or worker count that it cannot provide.
+
+Worker ranges contain two ordered positive integers. The native adapter chooses the smaller of the requested maximum and its configured process-pool capacity. If that count is below the requested minimum, the call fails without resizing the pool. The serial adapter can satisfy a range containing one worker. Other adapters must implement capacity selection to accept a multi-size range; a singleton range uses their existing exact-count operation. Selection reuses the existing pool lifecycle, including generation retirement on resize.
+
+The [R2026a reference](https://www.mathworks.com/help/releases/R2026a/parallel-computing/parpool.html) also documents cluster-object resources, arbitrary profile names, thread pools, and name-value options. Those forms remain unsupported in this interface and report errors. Pool ranges do not add those capabilities.
+
+### Pending Session Configuration and Startup Provenance
+
+[`pctconfig`](https://www.mathworks.com/help/releases/R2026a/parallel-computing/pctconfig.html) configures session-local communication settings and returns their current values. Its documented hostname and port-range settings require a transport that owns an advertised hostname and listening-port allocation. RunMat's native execution workers currently communicate through the existing stdio transport (`run_worker_stdio`); `NativeExecutionConfig` has no corresponding listener settings. Recording text in Runtime would not configure that transport. A future implementation needs a session-owned configuration operation on the selected transport, with validation before binding and an authoritative readback. It must preserve capability and resource admission. The reference's example also shows `poolstarttimeout`, whose exact setting contract still needs verification.
+
+[`batchStartupOptionUsed`](https://www.mathworks.com/help/releases/R2026a/matlab/ref/batchstartupoptionused.html) reports whether the process started with MATLAB's literal `-batch` option. A scheduled batch job does not establish that provenance. RunMat's selected process entrypoints distinguish internal worker modes, but they do not carry a compatible batch startup-mode contract into Runtime. Implementing this predicate requires startup provenance issued by the actual CLI or embedding entrypoint and installed immutably in the session. Hosts must define their supported startup modes before the predicate can report them. Neither API is implemented by this checkpoint.
 
 Use `gcp` to inspect the session pool:
 
