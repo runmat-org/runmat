@@ -2303,6 +2303,23 @@ fn display_script_surface_uses_variable_header() {
 }
 
 #[test]
+fn compiled_compatibility_release_queries_preserve_result_types_and_comparison_depth() {
+    execute_source(
+        r#"
+        info = matlabRelease;
+        assert(isa(info, 'matlabRelease') && isequal(info.Release, "R2026a"));
+        assert(isequal(info.Stage, "release") && isa(info.Update, 'double') && info.Update == 0);
+        assert(isdatetime(info.Date) && isscalar(info.Date));
+        newer = isMATLABReleaseOlderThan('R2026b');
+        assert(islogical(newer) && isscalar(newer) && newer);
+        assert(~isMATLABReleaseOlderThan("R2026a", "prerelease"));
+        assert(~isMATLABReleaseOlderThan("R2026a", "release", uint64(0)));
+        assert(isMATLABReleaseOlderThan("R2026a", "release", uint64(1)));
+        "#,
+    );
+}
+
+#[test]
 fn mfilename_reads_current_source_context() {
     let source = r#"
         name = mfilename();
