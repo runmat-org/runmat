@@ -26,6 +26,27 @@ impl Default for GpuRandomSnapshot {
     }
 }
 
+impl GpuRandomSnapshot {
+    /// Describe a subrange of the as-yet uncommitted range beginning at this
+    /// snapshot. This does not change or authorize use of the child stream.
+    pub(crate) fn proposed_subrange(
+        self,
+        offset: usize,
+        items: usize,
+    ) -> Option<GpuRandomReservation> {
+        let count = u64::try_from(items).ok()?;
+        let first = self.position.checked_add(u128::try_from(offset).ok()?)?;
+        first.checked_add(u128::from(count))?;
+        Some(GpuRandomReservation {
+            algorithm: self.algorithm,
+            seed: self.seed,
+            first,
+            count,
+            normal_transform: self.normal_transform,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct GpuRandomStream {
     snapshot: GpuRandomSnapshot,
@@ -56,15 +77,7 @@ impl GpuRandomStream {
     }
 
     fn proposed_range(&self, items: usize) -> Option<GpuRandomReservation> {
-        let count = u64::try_from(items).ok()?;
-        self.snapshot.position.checked_add(u128::from(count))?;
-        Some(GpuRandomReservation {
-            algorithm: self.snapshot.algorithm,
-            seed: self.snapshot.seed,
-            first: self.snapshot.position,
-            count,
-            normal_transform: self.snapshot.normal_transform,
-        })
+        self.snapshot.proposed_subrange(0, items)
     }
 
     fn commit_range(&mut self, reservation: GpuRandomReservation) -> Option<()> {
