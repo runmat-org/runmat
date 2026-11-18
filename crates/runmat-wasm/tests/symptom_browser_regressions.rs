@@ -55,6 +55,14 @@ group = [1;2;1;2];
 [sums, keys] = grouptransform([3;10;7;14], group, @sum);
 assert(isequal(sums, [10;24;10;24]));
 assert(isequal(keys, group));
+dates = datetime([2017 3 4; 2017 3 7; 2017 4 1; 2017 3 11]);
+profit = [3;1;4;2];
+T = table(dates, profit, 'VariableNames', {'Date', 'Profit'});
+R = grouptransform(T, 'Date', {'dayname', 'monthname'}, 'meancenter');
+assert(isequal(R.Date, dates));
+assert(isequal(R.Profit, [0.5;0;0;-0.5]));
+assert(iscategorical(R.dayname_Date));
+assert(iscategorical(R.monthname_Date));
 "#,
     )
     .await;
