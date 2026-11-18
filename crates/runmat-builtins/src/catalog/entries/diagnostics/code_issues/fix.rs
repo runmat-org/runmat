@@ -91,6 +91,7 @@ pub(super) const ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         slug: Some("codeissues-fix"),
         summary: "Apply selected fixes from a checked source report.",
         description: "Internal method target for codeIssues fix.",
+        keywords: &["source analysis", "code analyzer", "automatic fixes"],
         example_exemption: Some("The codeIssues documentation describes this hidden method target and the compiled analyzer fixture calls its public forms."),
         ..BuiltinDocumentation::EMPTY
     },
