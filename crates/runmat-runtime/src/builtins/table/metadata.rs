@@ -1,4 +1,7 @@
 use runmat_builtins::TABLE_ERRORS;
+
+/// Canonical variable payload slot for identity-preserving table transforms.
+pub(crate) const TABLE_VARIABLES_PROPERTY: &str = super::prelude::TABLE_VARIABLES_FIELD;
 use runmat_builtins::{
     BuiltinCompletionPolicy, BuiltinDescriptor, BuiltinErrorDescriptor, BuiltinOutputMode,
     BuiltinParamArity, BuiltinParamDescriptor, BuiltinParamType, BuiltinSignatureDescriptor,

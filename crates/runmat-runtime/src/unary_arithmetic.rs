@@ -5,6 +5,7 @@ use runmat_value::Value;
 use crate::execution::RootedValue;
 use crate::BuiltinResult;
 pub(crate) mod temporal;
+mod tabular;
 
 #[derive(Clone, Copy, Debug)]
 pub enum UnaryArithmeticOperation {
@@ -72,6 +73,10 @@ pub async fn evaluate_in_context(
         );
     }
 
+    if matches!(&value, Value::Object(object) if crate::builtins::table::is_tabular_object(object))
+    {
+        return tabular::evaluate(context, operation, value).await;
+    }
     if !matches!(
         &value,
         Value::Num(_)
