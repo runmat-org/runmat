@@ -20,6 +20,7 @@ impl LocalSupervisor {
             return Err(invalid("raw output ordinal exceeds the attempt inventory"));
         }
         let store = self.store.lock().await;
+        let _request_snapshot = self.prepare_request(&store, handle.id).await?;
         let record = store.record(handle.id)?;
         if record.handle != handle {
             return Err(invalid("raw output handle differs from original job"));
@@ -75,6 +76,7 @@ impl LocalSupervisor {
     ) -> NativeExecutionResult<Option<RawProcessOutputPage>> {
         let (root, identity, maximum) = {
             let store = self.store.lock().await;
+            let _request_snapshot = self.prepare_request(&store, handle.id).await?;
             if store.record(handle.id)?.handle != handle {
                 return Err(invalid("raw output handle differs from original job"));
             }

@@ -684,6 +684,26 @@ async fn persisted_graph_failure_keeps_its_typed_workload_identity() {
     );
     let request_path = store.job_dir(record.handle.id).join("request.json");
     let original_request = std::fs::read(&request_path).unwrap();
+    {
+        let snapshot =
+            JobStore::read_request_snapshot(store.job_dir(record.handle.id), record.handle.id)
+                .unwrap();
+        let _request = store.install_request(snapshot);
+        let first = store.validated_request(record.handle.id).unwrap();
+        let second = store.validated_request(record.handle.id).unwrap();
+        assert!(
+            std::sync::Arc::ptr_eq(&first, &second),
+            "one locked operation must reuse its validated request owner"
+        );
+        assert_eq!(
+            store.record(record.handle.id).unwrap().workload_kind,
+            LocalJobWorkloadKind::Graph
+        );
+    }
+    assert!(
+        store.prepared_request(record.handle.id).is_none(),
+        "request ownership must not leak across operations"
+    );
     let mut changed_request: serde_json::Value = serde_json::from_slice(&original_request).unwrap();
     changed_request["workload"]["submission"]["request"]["roots"]["name"] =
         serde_json::Value::String("not_sum".into());
@@ -692,7 +712,7 @@ async fn persisted_graph_failure_keeps_its_typed_workload_identity() {
         store.record(record.handle.id).is_err(),
         "the stored digest field cannot authenticate changed Graph request content",
     );
-    std::fs::write(&request_path, original_request).unwrap();
+    std::fs::write(&request_path, &original_request).unwrap();
 
     let failure = ProgramRuntimeFailure {
         message: "selected graph failed".into(),
@@ -717,6 +737,68 @@ async fn persisted_graph_failure_keeps_its_typed_workload_identity() {
         store.completion(record.handle.id).unwrap(),
         Some(completion)
     );
+
+    // Exercise the post-completion wait/attach phase, not only submission.
+    // A saturated bulk preparation slot must suspend this exact request read
+    // without blocking the event loop's independently admitted Ping path.
+    {
+        let config = test_config(&temp);
+        let config = LocalSupervisorConfig::new(
+            config.execution,
+            SupervisorPaths::new(temp.path().join("completed-graph-state")).unwrap(),
+        )
+        .unwrap();
+        let supervisor = LocalSupervisor::open(config).unwrap();
+        let persisted: super::store::PersistedRequest =
+            serde_json::from_slice(&original_request).unwrap();
+        let super::store::PersistedWorkload::Graph { submission } = persisted.workload else {
+            unreachable!();
+        };
+        let (completed, _) = supervisor
+            .store
+            .lock()
+            .await
+            .create_graph(*submission, 1)
+            .unwrap();
+        write_completion(
+            &supervisor.store.lock().await.job_dir(completed.handle.id),
+            &store.completion(record.handle.id).unwrap().unwrap(),
+        )
+        .unwrap();
+        let preparation = supervisor.preparation.clone();
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let blocking = tokio::spawn(async move {
+            preparation
+                .run(move || {
+                    let _ = started_tx.send(());
+                    release_rx.recv().unwrap();
+                    Ok(())
+                })
+                .await
+        });
+        started_rx.await.unwrap();
+        let attachment = supervisor.attach(completed.handle.id, 0, 0);
+        futures::pin_mut!(attachment);
+        assert!(futures::poll!(&mut attachment).is_pending());
+        let ping = tokio::time::timeout(
+            Duration::from_secs(5),
+            supervisor.command(super::protocol::SupervisorCommand::Ping, Default::default()),
+        )
+        .await;
+        release_tx.send(()).unwrap();
+        blocking.await.unwrap().unwrap();
+        assert!(
+            ping.unwrap().is_ok(),
+            "reconciliation preparation blocked Ping"
+        );
+        let attachment = attachment.await.unwrap();
+        assert_eq!(attachment.record.state, LocalJobState::Failed);
+        assert!(matches!(
+            attachment.response,
+            Some(ProgramExecutionResponse::RuntimeFailure { .. })
+        ));
+    }
 
     let record_path = store.job_dir(record.handle.id).join("record.json");
     let mut legacy = serde_json::to_value(&record).unwrap();

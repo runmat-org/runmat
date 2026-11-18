@@ -64,7 +64,7 @@ where
         max_message_bytes: SUPERVISOR_MAX_MESSAGE_BYTES,
     };
     let response = match read_payload(&mut stream, limits).await {
-        Ok(payload) => match serde_json::from_slice::<SupervisorRequest>(&payload) {
+        Ok(payload) => match decode_request(&supervisor.preparation, payload).await {
             Ok(request)
                 if request.protocol_version == SUPERVISOR_PROTOCOL_VERSION
                     && supervisor
@@ -100,6 +100,25 @@ where
     };
     if let Err(error) = write_payload(&mut stream, &payload, limits).await {
         tracing::warn!(error = %error, "supervisor response could not be delivered");
+    }
+}
+
+async fn decode_request(
+    preparation: &super::preparation::Preparation,
+    payload: Vec<u8>,
+) -> NativeExecutionResult<SupervisorRequest> {
+    // Bounded control frames (including Ping) never queue behind a bulk Graph
+    // decode/read. Large frames use the single bulk preparation slot.
+    const INLINE_CONTROL_BYTES: usize = 64 * 1024;
+    let inline = payload.len() <= INLINE_CONTROL_BYTES;
+    let decode = move || {
+        serde_json::from_slice::<SupervisorRequest>(&payload)
+            .map_err(|error| NativeExecutionError::Protocol(error.to_string()))
+    };
+    if inline {
+        decode()
+    } else {
+        preparation.run(decode).await
     }
 }
 

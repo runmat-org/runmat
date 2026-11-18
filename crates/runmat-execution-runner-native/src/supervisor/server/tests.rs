@@ -55,3 +55,72 @@ async fn oversized_response_delivers_a_bounded_failure_on_the_original_frame() {
     assert!(matches!(decoded, SupervisorResponse::Error { code, .. }
         if code == "response_encoding_failed"));
 }
+
+#[tokio::test]
+async fn ping_decode_does_not_wait_for_bulk_preparation_capacity() {
+    use super::*;
+    let preparation = super::super::preparation::Preparation::new();
+    let other = preparation.clone();
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let work = tokio::spawn(async move {
+        other
+            .run(move || {
+                let _ = started_tx.send(());
+                release_rx.recv().unwrap();
+                Ok(())
+            })
+            .await
+    });
+    started_rx.await.unwrap();
+    let request = SupervisorRequest {
+        protocol_version: SUPERVISOR_PROTOCOL_VERSION,
+        config_identity: runmat_execution::Digest::sha256(b"test config"),
+        authentication_token: "test token".into(),
+        local_fea_organization: Default::default(),
+        command: super::super::protocol::SupervisorCommand::Ping,
+    };
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        decode_request(&preparation, serde_json::to_vec(&request).unwrap()),
+    )
+    .await;
+    release_tx.send(()).unwrap();
+    work.await.unwrap().unwrap();
+    assert!(matches!(
+        result.unwrap().unwrap().command,
+        super::super::protocol::SupervisorCommand::Ping
+    ));
+}
+
+#[tokio::test]
+async fn dropping_preparation_waiter_releases_authority_before_readonly_work_finishes() {
+    let temp = tempfile::tempdir().unwrap();
+    let config = crate::supervisor::tests::test_config(&temp);
+    let paths = config.paths.clone();
+    let supervisor = crate::supervisor::LocalSupervisor::open(config).unwrap();
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let (finished_tx, finished_rx) = tokio::sync::oneshot::channel();
+    let waiter = tokio::spawn(async move {
+        supervisor
+            .preparation
+            .run(move || {
+                let _ = started_tx.send(());
+                release_rx.recv().unwrap();
+                let _ = finished_tx.send(());
+                Ok(())
+            })
+            .await
+    });
+    started_rx.await.unwrap();
+    waiter.abort();
+    assert!(waiter.await.unwrap_err().is_cancelled());
+    let authority = runmat_filesystem::ExclusiveFileLock::try_acquire(&paths.lock).unwrap();
+    release_tx.send(()).unwrap();
+    finished_rx.await.unwrap();
+    assert!(
+        authority.is_some(),
+        "read-only preparation retained the durable owner after its waiter dropped"
+    );
+}

@@ -16,6 +16,7 @@ pub(crate) use filesystem::unix_millis;
 mod model;
 mod ownership;
 mod program_store;
+mod preparation;
 mod retained;
 pub(crate) mod protocol;
 mod scheduler;

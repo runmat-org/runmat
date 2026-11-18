@@ -27,6 +27,7 @@ impl LocalSupervisor {
     ) -> NativeExecutionResult<LocalJobRecord> {
         self.reconcile().await?;
         let mut store = self.store.lock().await;
+        let _request_snapshot = self.prepare_request(&store, job_id).await?;
         let mut record = store.record(job_id)?;
         if expected
             .as_ref()

@@ -265,6 +265,7 @@ impl LocalSupervisor {
             match action {
                 DriverAction::Launch(request) => {
                     let id = scheduler.route(request.task_id)?;
+                    let _request_snapshot = self.prepare_request(store, id).await?;
                     let record = store.record(id)?;
                     if super::ownership::is_owned(&store.job_dir(id), &request)? {
                         continue;
@@ -300,6 +301,7 @@ impl LocalSupervisor {
                 }
                 DriverAction::Cancel(request) | DriverAction::Terminate(request) => {
                     let id = scheduler.route(request.task_id)?;
+                    let _request_snapshot = self.prepare_request(store, id).await?;
                     store.require_program_assignment(id, &request)?;
                     // The original fenced cancellation reaches the provider's normal
                     // process-control seam. Escalation remains a shared Driver decision.

@@ -23,9 +23,35 @@ pub struct LocalSupervisor {
     pub(super) config: LocalSupervisorConfig,
     pub(super) store: Mutex<JobStore>,
     pub(super) scheduler: Mutex<super::scheduler::DurableScheduler>,
+    pub(super) preparation: super::preparation::Preparation,
 }
 
 impl LocalSupervisor {
+    pub(super) async fn prepare_request(
+        &self,
+        store: &JobStore,
+        id: JobId,
+    ) -> NativeExecutionResult<super::store::RequestSnapshotGuard> {
+        let snapshot = if let Some(snapshot) = store.prepared_request(id) {
+            snapshot
+        } else {
+            let path = store.job_dir(id);
+            self.preparation
+                .run(move || JobStore::read_request_snapshot(path, id))
+                .await?
+        };
+        Ok(store.install_request(snapshot))
+    }
+
+    async fn list_records(&self, store: &JobStore) -> NativeExecutionResult<Vec<LocalJobRecord>> {
+        let mut records = Vec::new();
+        for id in store.job_ids()? {
+            let _request = self.prepare_request(store, id).await?;
+            records.push(store.recover_record(id)?);
+        }
+        records.sort_by_key(|record| (record.submitted_unix_millis, record.handle.id));
+        Ok(records)
+    }
     pub fn open(config: LocalSupervisorConfig) -> NativeExecutionResult<Arc<Self>> {
         config.validate()?;
         secure_directory(&config.paths.root)?;
@@ -37,6 +63,7 @@ impl LocalSupervisor {
             config,
             store: Mutex::new(store),
             scheduler: Mutex::new(scheduler),
+            preparation: super::preparation::Preparation::new(),
         }))
     }
 
@@ -139,12 +166,15 @@ impl LocalSupervisor {
 
     pub async fn list(&self) -> NativeExecutionResult<Vec<LocalJobRecord>> {
         self.reconcile().await?;
-        self.store.lock().await.list()
+        let store = self.store.lock().await;
+        self.list_records(&store).await
     }
 
     pub async fn show(&self, job_id: JobId) -> NativeExecutionResult<LocalJobRecord> {
         self.reconcile().await?;
-        self.store.lock().await.record(job_id)
+        let store = self.store.lock().await;
+        let _request = self.prepare_request(&store, job_id).await?;
+        store.record(job_id)
     }
 
     pub async fn attach(
@@ -155,6 +185,7 @@ impl LocalSupervisor {
     ) -> NativeExecutionResult<super::model::JobAttachment> {
         self.reconcile().await?;
         let store = self.store.lock().await;
+        let _request = self.prepare_request(&store, job_id).await?;
         let mut attachment = store.attachment(job_id, stdout_offset, stderr_offset)?;
         self.attach_program(&store, &mut attachment).await?;
         Ok(attachment)
@@ -163,14 +194,16 @@ impl LocalSupervisor {
     pub async fn reconcile(&self) -> NativeExecutionResult<()> {
         let mut store = self.store.lock().await;
         let now = unix_millis();
-        let records = store.list()?;
+        let ids = store.job_ids()?;
         {
             let mut scheduler = self.scheduler.lock().await;
             let actions = scheduler.tick_if_active()?;
             self.dispatch_program_actions(&mut store, &mut scheduler, actions)
                 .await?;
         }
-        for mut record in records {
+        for id in ids {
+            let _request = self.prepare_request(&store, id).await?;
+            let mut record = store.recover_record(id)?;
             if store.retained_submission(record.handle.id)?.is_some() {
                 self.reconcile_program(&mut store, &mut record).await?;
                 continue;
@@ -248,10 +281,14 @@ impl LocalSupervisor {
                 | LocalJobState::Indeterminate => {}
             }
         }
-        let scheduler = self.scheduler.lock().await;
-        let _ = store.gc(now, |job| {
-            scheduler.job_has_provider(&store, job).map(|owned| !owned)
-        })?;
+        for id in store.expired_candidates(now)? {
+            let _request = self.prepare_request(&store, id).await?;
+            let record = store.recover_record(id)?;
+            let scheduler = self.scheduler.lock().await;
+            store.gc_record(&record, now, |job| {
+                scheduler.job_has_provider(&store, job).map(|owned| !owned)
+            })?;
+        }
         Ok(())
     }
 

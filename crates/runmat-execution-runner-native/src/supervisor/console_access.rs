@@ -18,6 +18,7 @@ impl LocalSupervisor {
         // complete final fields, transcripts, argument inventories or histories.
         let plan = {
             let store = self.store.lock().await;
+            let _request_snapshot = self.prepare_request(&store, handle.id).await?;
             let record = store.record(handle.id)?;
             if record.handle != handle {
                 return Err(NativeExecutionError::Protocol(

@@ -2,6 +2,7 @@ use std::borrow::Borrow;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use runmat_execution::{Digest, JobHandle, JobId, OutputContract, RunId};
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,24 @@ use crate::{NativeExecutionError, NativeExecutionResult};
 mod retention_tests;
 
 const ATTACH_CHUNK_BYTES: usize = 1024 * 1024;
+
+/// One immutable validated request for the current locked service operation.
+/// Never survives an operation or substitutes filesystem metadata for digest
+/// validation. Nested dispatch restores the caller's original snapshot.
+pub(super) struct RequestSnapshot(Arc<PersistedRequest>);
+pub(super) struct RequestSnapshotGuard {
+    slot: Arc<Mutex<Option<Arc<PersistedRequest>>>>,
+    previous: Option<Arc<PersistedRequest>>,
+}
+impl Drop for RequestSnapshotGuard {
+    fn drop(&mut self) {
+        let retired = std::mem::replace(
+            &mut *self.slot.lock().expect("request snapshot poisoned"),
+            self.previous.take(),
+        );
+        drop(retired);
+    }
+}
 
 struct LocalJobRequestIdentity {
     request_digest: Digest,
@@ -218,13 +237,67 @@ impl<P: Borrow<ProgramBatchSubmission>> PersistedWorkload<P> {
 
 pub(super) struct JobStore {
     paths: SupervisorPaths,
+    request_snapshot: Arc<Mutex<Option<Arc<PersistedRequest>>>>,
 }
 
 impl JobStore {
     pub(super) fn open(paths: SupervisorPaths) -> NativeExecutionResult<Self> {
         secure_directory(&paths.root)?;
         secure_directory(&paths.jobs)?;
-        Ok(Self { paths })
+        Ok(Self {
+            paths,
+            request_snapshot: Arc::new(Mutex::new(None)),
+        })
+    }
+
+    pub(super) fn prepared_request(&self, id: JobId) -> Option<RequestSnapshot> {
+        self.request_snapshot
+            .lock()
+            .expect("request snapshot poisoned")
+            .as_ref()
+            .filter(|request| request.handle.id == id)
+            .map(|request| RequestSnapshot(Arc::clone(request)))
+    }
+
+    pub(super) fn install_request(&self, snapshot: RequestSnapshot) -> RequestSnapshotGuard {
+        let previous = self
+            .request_snapshot
+            .lock()
+            .expect("request snapshot poisoned")
+            .replace(snapshot.0);
+        RequestSnapshotGuard {
+            slot: Arc::clone(&self.request_snapshot),
+            previous,
+        }
+    }
+
+    pub(super) fn read_request_snapshot(
+        path: PathBuf,
+        id: JobId,
+    ) -> NativeExecutionResult<RequestSnapshot> {
+        let request: PersistedRequest = read_json(&path.join("request.json"))?;
+        if request.schema_version != 1 || request.handle.id != id {
+            return Err(NativeExecutionError::Protocol(
+                "durable routing request identity is invalid".into(),
+            ));
+        }
+        request.validate_content_digest(&path)?;
+        match &request.workload {
+            PersistedWorkload::Program { submission } => submission.validate()?,
+            PersistedWorkload::Graph { submission } => submission.validate()?,
+            PersistedWorkload::Script { .. } => {}
+        }
+        Ok(RequestSnapshot(Arc::new(request)))
+    }
+
+    pub(super) fn validated_request(
+        &self,
+        id: JobId,
+    ) -> NativeExecutionResult<Arc<PersistedRequest>> {
+        if let Some(snapshot) = self.prepared_request(id) {
+            return Ok(snapshot.0);
+        }
+        Ok(Self::read_request_snapshot(self.job_dir(id), id)?.0)
     }
 
     pub(super) fn create_script(
@@ -386,7 +459,7 @@ impl JobStore {
                 "durable job record is stored under the wrong identity".into(),
             ));
         }
-        let request: PersistedRequest = read_json(&self.job_dir(job_id).join("request.json"))?;
+        let request = self.validated_request(job_id)?;
         if request.schema_version != 1
             || request.handle != record.handle
             || request.request_digest != record.request_digest
@@ -396,7 +469,6 @@ impl JobStore {
                 "durable job workload differs from its stored identity".into(),
             ));
         }
-        request.validate_content_digest(&self.job_dir(job_id))?;
         let selected_kind = request.workload.kind();
         if record.workload_kind == LocalJobWorkloadKind::Legacy {
             record.workload_kind = selected_kind;
@@ -410,7 +482,17 @@ impl JobStore {
     }
 
     pub(super) fn list(&self) -> NativeExecutionResult<Vec<LocalJobRecord>> {
-        let mut records = Vec::new();
+        let mut records = self
+            .job_ids()?
+            .into_iter()
+            .map(|id| self.recover_record(id))
+            .collect::<NativeExecutionResult<Vec<_>>>()?;
+        records.sort_by_key(|record| (record.submitted_unix_millis, record.handle.id));
+        Ok(records)
+    }
+
+    pub(super) fn job_ids(&self) -> NativeExecutionResult<Vec<JobId>> {
+        let mut ids = Vec::new();
         for entry in fs::read_dir(&self.paths.jobs).map_err(io_error)? {
             let entry = entry.map_err(io_error)?;
             if !entry.file_type().map_err(io_error)?.is_dir() {
@@ -422,10 +504,9 @@ impl JobStore {
             let Ok(job_id) = name.parse::<JobId>() else {
                 continue;
             };
-            records.push(self.recover_record(job_id)?);
+            ids.push(job_id);
         }
-        records.sort_by_key(|record| (record.submitted_unix_millis, record.handle.id));
-        Ok(records)
+        Ok(ids)
     }
 
     pub(super) fn write_record(&self, record: &mut LocalJobRecord) -> NativeExecutionResult<()> {
@@ -433,8 +514,7 @@ impl JobStore {
             // Read the original policy without constructing or cloning its program
             // payload. Retention starts at terminal persistence, not submission;
             // merely inspecting an unchanged terminal record does not renew it.
-            let request: PersistedRequest<serde::de::IgnoredAny> =
-                read_json(&self.job_dir(record.handle.id).join("request.json"))?;
+            let request = self.validated_request(record.handle.id)?;
             if request.schema_version != 1
                 || request.handle != record.handle
                 || request.request_digest != record.request_digest
@@ -470,7 +550,7 @@ impl JobStore {
             return Ok(None);
         };
         completion.validate()?;
-        let request: PersistedRequest = read_json(&self.job_dir(job_id).join("request.json"))?;
+        let request = self.validated_request(job_id)?;
         match (&request.workload, &completion.response) {
             (PersistedWorkload::Script { .. }, None) => {}
             // A detached Graph driver that fails before execution commits no response.
@@ -548,6 +628,7 @@ impl JobStore {
         self.paths.jobs.join(job_id.to_string())
     }
 
+    #[cfg(test)]
     pub(super) fn gc(
         &self,
         now: u64,
@@ -559,23 +640,50 @@ impl JobStore {
             .into_iter()
             .filter(|record| record.state.is_terminal() && record.retain_until_unix_millis <= now)
         {
-            if can_collect(record.handle.id)? {
-                fs::remove_dir_all(self.job_dir(record.handle.id)).map_err(io_error)?;
+            if self.gc_record(&record, now, &mut can_collect)? {
                 collected.push(record.handle.id);
             }
         }
         Ok(collected)
     }
 
-    fn recover_record(&self, job_id: JobId) -> NativeExecutionResult<LocalJobRecord> {
+    // Untrusted small records only select candidates. Full request/record and
+    // provider validation still precede every collection in gc_record's caller.
+    pub(super) fn expired_candidates(&self, now: u64) -> NativeExecutionResult<Vec<JobId>> {
+        let mut candidates = Vec::new();
+        for id in self.job_ids()? {
+            let record: LocalJobRecord = read_json(&self.job_dir(id).join("record.json"))?;
+            if record.state.is_terminal() && record.retain_until_unix_millis <= now {
+                candidates.push(id);
+            }
+        }
+        Ok(candidates)
+    }
+
+    pub(super) fn gc_record(
+        &self,
+        record: &LocalJobRecord,
+        now: u64,
+        mut can_collect: impl FnMut(JobId) -> NativeExecutionResult<bool>,
+    ) -> NativeExecutionResult<bool> {
+        if record.state.is_terminal()
+            && record.retain_until_unix_millis <= now
+            && can_collect(record.handle.id)?
+        {
+            fs::remove_dir_all(self.job_dir(record.handle.id)).map_err(io_error)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    pub(super) fn recover_record(&self, job_id: JobId) -> NativeExecutionResult<LocalJobRecord> {
         match self.record(job_id) {
             Ok(record) => Ok(record),
             Err(record_error) => {
-                let request: PersistedRequest =
-                    match read_json(&self.job_dir(job_id).join("request.json")) {
-                        Ok(request) => request,
-                        Err(_) => return Err(record_error),
-                    };
+                let request = match self.validated_request(job_id) {
+                    Ok(request) => request,
+                    Err(_) => return Err(record_error),
+                };
                 if request.schema_version != 1 || request.handle.id != job_id {
                     return Err(record_error);
                 }
@@ -587,7 +695,7 @@ impl JobStore {
                 let mut record = LocalJobRecord {
                     local_fea_organization: request.local_fea_organization,
                     schema_version: 1,
-                    handle: request.handle,
+                    handle: request.handle.clone(),
                     workload_kind: request.workload.kind(),
                     state: LocalJobState::Indeterminate,
                     request_digest: request.request_digest,

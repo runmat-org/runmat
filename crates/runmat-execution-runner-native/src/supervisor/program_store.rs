@@ -3,7 +3,7 @@ use super::filesystem::{atomic_json, immutable_json, read_json, read_optional_js
 #[cfg(all(test, unix))]
 use super::model::ProgramBatchSubmission;
 use super::model::{DurableProgramAttempt, ProgramBatchExecution};
-use super::store::{JobStore, PersistedRequest, PersistedWorkload};
+use super::store::{JobStore, PersistedWorkload};
 use crate::{NativeExecutionError, NativeExecutionResult};
 use runmat_execution::{identity::AttemptId, JobId};
 use runmat_execution_runner::AttemptReport;
@@ -27,8 +27,8 @@ impl JobStore {
         &self,
         id: JobId,
     ) -> NativeExecutionResult<Option<ProgramBatchSubmission>> {
-        Ok(match self.retained_submission(id)? {
-            Some(super::retained::RetainedSubmission::Direct(s)) => Some(*s),
+        Ok(match &self.validated_request(id)?.workload {
+            PersistedWorkload::Program { submission } => Some((**submission).clone()),
             _ => None,
         })
     }
@@ -36,45 +36,13 @@ impl JobStore {
         &self,
         id: JobId,
     ) -> NativeExecutionResult<Option<super::retained::RetainedSubmission>> {
-        let request: PersistedRequest = read_json(&self.job_dir(id).join("request.json"))?;
-        if request.schema_version != 1 || request.handle.id != id {
-            return Err(invalid("durable routing request identity is invalid"));
-        }
-        match request.workload {
-            PersistedWorkload::Script { .. } => Ok(None),
-            PersistedWorkload::Program { submission } => {
-                submission.validate()?;
-                if super::store::bind_organization(
-                    submission.request_digest()?,
-                    request.local_fea_organization,
-                ) != request.request_digest
-                {
-                    return Err(invalid(
-                        "durable program differs from its original invocation",
-                    ));
-                }
-                Ok(Some(super::retained::RetainedSubmission::Direct(
-                    submission,
-                )))
-            }
-            PersistedWorkload::Graph { submission } => {
-                submission.validate()?;
-                if super::store::bind_organization(
-                    submission.request_digest()?,
-                    request.local_fea_organization,
-                ) != request.request_digest
-                {
-                    return Err(invalid(
-                        "durable Graph differs from its original invocation",
-                    ));
-                }
-                if submission.task.is_some() {
-                    Ok(Some(super::retained::RetainedSubmission::Graph(submission)))
-                } else {
-                    Ok(None)
-                }
-            }
-        }
+        let request = self.validated_request(id)?;
+        let retained = match &request.workload {
+            PersistedWorkload::Script { .. } => false,
+            PersistedWorkload::Program { .. } => true,
+            PersistedWorkload::Graph { submission } => submission.task.is_some(),
+        };
+        Ok(retained.then(|| super::retained::RetainedSubmission(request)))
     }
 
     pub(super) fn assign_program(
