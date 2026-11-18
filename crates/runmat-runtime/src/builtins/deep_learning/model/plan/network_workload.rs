@@ -142,6 +142,11 @@ impl PayloadFacts {
                 vec![1, 1],
                 PayloadOrigin::Host,
             ),
+            Value::Complex(_, _) => (
+                PayloadKind::Complex(NumericDType::F64),
+                vec![1, 1],
+                PayloadOrigin::Host,
+            ),
             Value::Int(value) => (
                 PayloadKind::Real(value.numeric_dtype()),
                 vec![1, 1],

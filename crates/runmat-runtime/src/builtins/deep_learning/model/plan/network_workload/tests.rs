@@ -214,6 +214,11 @@ fn byte_geometry_is_checked_and_complex_lanes_are_counted() {
     let facts = PayloadFacts::from_admitted(&complex, "forward").unwrap();
     assert_eq!(facts.kind, PayloadKind::Complex(NumericDType::F64));
     assert_eq!(facts.logical_bytes, 96);
+    let scalar = PayloadFacts::from_admitted(&Value::Complex(3.0, -2.0), "forward").unwrap();
+    assert_eq!(scalar.kind, PayloadKind::Complex(NumericDType::F64));
+    assert_eq!(scalar.shape, [1, 1]);
+    assert_eq!(scalar.logical_bytes, 16);
+    assert_eq!(scalar.origin, PayloadOrigin::Host);
 }
 
 fn invocation() -> NetworkInvocationFacts {
