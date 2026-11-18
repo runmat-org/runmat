@@ -10,7 +10,10 @@ mod lines;
 mod language;
 mod snapshot;
 mod script;
+mod identity;
 pub use control::*;
+use identity::DefinitionIdentity;
+pub use identity::{ProfilerDefinitionSource, ProfilerDefinitionTarget};
 pub use language::*;
 pub use lines::{ProfilerLineKind, ProfilerLineObservation};
 pub use script::{ProfilerScriptDefinition, ProfilerScriptSource, ProfilerScriptSourceEvidence};
@@ -117,7 +120,7 @@ struct Invocation {
 }
 #[derive(Clone)]
 struct SemanticIdentity {
-    _definition: runmat_value::FunctionDefinitionLease,
+    _definition: DefinitionIdentity,
     source: Option<(
         crate::source_context::SelectedProgramSourceOwner,
         crate::source_context::RuntimeSourceRef,
@@ -211,6 +214,7 @@ pub struct ProfilerCollectorStatus {
     pub history_truncated: bool,
     pub completed: usize,
     pub failed: usize,
+    /// Frames with retained function or immutable-script definition identity.
     pub semantic: usize,
     pub source_backed: usize,
     pub parented: usize,
@@ -633,7 +637,7 @@ impl RuntimeContext {
                         entry
                             .semantic
                             .as_ref()
-                            .is_some_and(|identity| identity.source.is_some())
+                            .is_some_and(|identity| identity.source_facts().is_some())
                             || entry
                                 .script_definition
                                 .as_ref()
@@ -750,7 +754,7 @@ impl RuntimeContext {
                 .as_mut()
                 .expect("issued invocation has collector");
             collector.invocations[guard.id.ordinal].semantic = Some(SemanticIdentity {
-                _definition: definition,
+                _definition: DefinitionIdentity::Function(definition),
                 source,
             });
         }

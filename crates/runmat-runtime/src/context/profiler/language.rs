@@ -50,7 +50,7 @@ impl ProfilerInfoProjection {
                 .snapshot
                 .invocations()
                 .iter()
-                .filter(|entry| entry.script_definition().is_some())
+                .filter(|entry| entry.script_definition().is_some() && entry.function.is_none())
                 .count(),
             function_names_unavailable: true,
             matlab_line_counts_unqualified: !self.snapshot.matlab_line_counts_qualified(),

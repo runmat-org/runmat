@@ -52,10 +52,10 @@ fn region_exit(span: &InstrSpan, executed_pc: usize, next_pc: usize) -> RegionEx
 impl FusionRegionObservations {
     /// The selected region skipped ordinary VM dispatch. Keep its numerical
     /// route unchanged and report missing source-line coverage, never timing.
-    pub(super) fn profiler_unavailable_span(
+    pub(super) fn profiler_unavailable_span<'a>(
         &self,
         runtime: &runmat_runtime::context::RuntimeContext,
-        definition: &std::sync::Arc<runmat_value::FunctionDefinitionOwner>,
+        definition: impl Into<runmat_runtime::context::ProfilerDefinitionTarget<'a>>,
         start: usize,
         end: usize,
     ) -> Result<(), runmat_runtime::RuntimeError> {

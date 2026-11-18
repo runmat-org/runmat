@@ -1330,6 +1330,9 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
     script.complete(&script_runtime, Ok(())).unwrap();
     context.pause_profiler_collector().unwrap();
     let script_snapshot = futures::executor::block_on(context.snapshot_stopped_profiler()).unwrap();
+    assert_eq!(script_snapshot.functions().len(), 1);
+    assert_eq!(script_snapshot.invocations()[0].function, Some(0));
+    assert!(script_snapshot.functions()[0].source_facts().is_none());
     assert!(script_snapshot.invocations()[0]
         .script_definition()
         .unwrap()

@@ -251,12 +251,16 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             Some(context.runtime.cpu_cooperation())
         }
     };
-    let mut profiler_lines =
-        super::profiler::LineSites::prepare(bytecode, catch_runtime).map_err(|error| {
-            #[cfg(feature = "native-accel")]
-            fusion_observations.abort();
-            error
-        })?;
+    let mut profiler_lines = super::profiler::LineSites::prepare(
+        bytecode,
+        catch_runtime,
+        context.bytecode_owner.as_ref(),
+    )
+    .map_err(|error| {
+        #[cfg(feature = "native-accel")]
+        fusion_observations.abort();
+        error
+    })?;
     while *pc < bytecode.instructions.len() {
         #[cfg(feature = "wgpu")]
         if let Some(route) = fusion_observations.take_completed_original() {

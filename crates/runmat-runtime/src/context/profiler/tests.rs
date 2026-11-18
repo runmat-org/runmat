@@ -36,11 +36,15 @@ fn nested_invocations_keep_parent_identity_and_history_saturation_keeps_timings(
         let mut state = runtime.state().profiler.borrow_mut();
         let collector = state.collector.as_mut().unwrap();
         collector.invocations[parent_id.ordinal].semantic = Some(SemanticIdentity {
-            _definition: runmat_value::FunctionDefinitionOwner::issue(&definition, 1),
+            _definition: DefinitionIdentity::Function(
+                runmat_value::FunctionDefinitionOwner::issue(&definition, 1),
+            ),
             source: None,
         });
         collector.invocations[child_id.ordinal].semantic = Some(SemanticIdentity {
-            _definition: runmat_value::FunctionDefinitionOwner::issue(&child_definition, 2),
+            _definition: DefinitionIdentity::Function(
+                runmat_value::FunctionDefinitionOwner::issue(&child_definition, 2),
+            ),
             source: None,
         });
     }

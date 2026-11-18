@@ -165,8 +165,8 @@ entry and controls enabled midway through a script remain separate coverage gaps
 
 The existing source-frame fixture includes a compiled script/local-function
 call and an exceptional workspace exit. Its snapshot retains script intervals,
-parent links and the selected script receipt below, while leaving its function
-index absent. It does not
+parent links and the selected script receipt below. The same aggregation now
+assigns script and function row indices in actual first-invocation order. It does not
 qualify compiled calls to a registered `profile` builtin; registration remains
 closed.
 
@@ -203,8 +203,57 @@ The compiled source-frame witness checks exact source text/name, absent absolute
 path, shared-lease identity, new-product distinction, foreign-session refusal
 and retained snapshot facts. The managed ledger witness checks receipt retention
 through clear and final-zero release. These fixtures remain unrun in this lane.
-Script FunctionTable grouping and script line-target observation remain the next
-owner extensions. Full report and MATLAB ExecutedLines publication stay closed.
+## Group scripts and target their actual instruction stream
+
+The existing identity, snapshot aggregation and line owners accept either an
+issued function definition or the same immutable script receipt. They build one
+row sequence in first-invocation order; parent/child edges and history refer to
+those same indices. Scripts use the existing checked inclusive/nonrecursive
+totals. No independent reducer or second source store is introduced.
+
+Line planning clones the cached receipt from the actual VM execution context's
+BytecodeLease. The current frame must match that exact receipt before observation
+begins. Ordinary dispatch uses the existing compiler StatementPcProjection and
+retained source text to resolve physical lines; instruction completion/errors use
+the same interval owner. A source-less or locally issued-but-unselected script
+records an unavailable VM span, with absent instruction/time metrics. Fusion
+and image skips keep their numerical routes and use that same gap owner.
+
+Function rows and line receipts expose borrowed source facts. A present fullpath
+is actual retained file evidence; an absent path stays absent. This does not
+derive FunctionName or CompleteName from a display string. The fixture checks
+script-before-child row order, aligned history/edge indices, the real source line,
+and explicit missing-line records for both unavailable-source cases. The finite
+ledger fixture covers script-row snapshot retention and final release.
+
+## Finish report projection from authoritative metadata
+
+Script grouping and source-line targeting are implemented source seams. A full
+MATLAB info report remains refused. R2026a names FileName, CompleteName,
+FunctionName and Type, and defines ExecutedLines as line, execution count and
+time. Retained source facts can support an available FileName; they do not
+establish qualified/local function names, script naming/type spelling or empty
+field shapes. Function metadata must be frozen with the selected definition
+owner, using canonical lexical parent/source-role facts and admitted backing.
+Copying FunctionBytecode display strings per call would escape that contract.
+Snapshot row indices are zero-based Rust data. A MATLAB history producer must
+check conversion to one-based exact double indices. The reference establishes
+two history rows for sequence mode and four for timestamp mode; empty geometry
+and sub-microsecond epoch rounding still need a pinned observation before that
+matrix is published. The raw physical samples remain retained without rounding.
+
+Internal line visits and completed instruction intervals remain observable,
+including gaps and child overlap. They are not yet qualified MATLAB execution
+counts. An independent R2026a receipt is needed for semicolon-separated
+statements, repeated same-line loop/control sites and suspended/exceptional
+instructions before publishing ExecutedLines. Source modification/clear semantics
+also need a reviewed mapping to PartialData; generic missing coverage is not that
+field. Full-path absence, unspecified empty/history shapes, incomplete native and
+resume call routes, live-frame controls and managed cross-command authority stay
+explicit gates. Physical clock precision and CPU speed need real selected host
+capabilities or a verified unavailable-field policy. They cannot be inferred from
+Duration's unit, a sampled zero delta or unrelated telemetry. No publication or
+registration gate changes in this slice.
 
 This lane continues `b42ff953d3` on `0a29e9308d` and incorporates the API behavior
 from coordinator `7751d1d4c6`: live `ProfilerHistoryObservation`, frame-safe

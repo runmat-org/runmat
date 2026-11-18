@@ -62,7 +62,13 @@ impl ProfilerLineObservation {
         &self,
         definition: &Arc<runmat_value::FunctionDefinitionOwner>,
     ) -> bool {
-        self.record.identity._definition.matches(definition)
+        self.record.identity._definition.matches(definition.into())
+    }
+    pub fn matches_script(&self, definition: &ProfilerScriptDefinition) -> bool {
+        self.record.identity._definition.matches(definition.into())
+    }
+    pub fn source_facts(&self) -> Option<ProfilerDefinitionSource<'_>> {
+        self.record.identity.source_facts()
     }
     pub fn same_source_as(&self, other: &Self) -> bool {
         same_source(&self.record.identity, &other.record.identity)
@@ -72,13 +78,16 @@ impl ProfilerLineObservation {
 fn same_source(left: &SemanticIdentity, right: &SemanticIdentity) -> bool {
     match (&left.source, &right.source) {
         (Some((a, ar)), Some((b, br))) => ar == br && a.same_issuance(b),
-        (None, None) => false,
-        _ => false,
+        _ => left
+            .source_reference()
+            .zip(right.source_reference())
+            .is_some_and(|(left, right)| left == right),
     }
 }
 pub(super) fn same_identity(left: &SemanticIdentity, right: &SemanticIdentity) -> bool {
-    left._definition == right._definition
-        && (same_source(left, right) || (left.source.is_none() && right.source.is_none()))
+    left._definition.same_definition(&right._definition)
+        && (same_source(left, right)
+            || (left.source_reference().is_none() && right.source_reference().is_none()))
 }
 fn fault(
     collector: &mut Collector,
@@ -131,10 +140,7 @@ impl RuntimeContext {
         }
         Ok(())
     }
-    fn line_frame(
-        &self,
-        definition: &Arc<runmat_value::FunctionDefinitionOwner>,
-    ) -> Option<ProfilerInvocationId> {
+    fn line_frame(&self, definition: ProfilerDefinitionTarget<'_>) -> Option<ProfilerInvocationId> {
         let id = self.profiler_parent?;
         let state = self.state().profiler.borrow();
         if id.generation != state.generation {
@@ -148,17 +154,17 @@ impl RuntimeContext {
         (entry.id == id && entry.active && entry.semantic.as_ref()?._definition.matches(definition))
             .then_some(id)
     }
-    pub fn profiler_observes_lines_for_definition(
+    pub fn profiler_observes_lines_for_definition<'a>(
         &self,
-        definition: &Arc<runmat_value::FunctionDefinitionOwner>,
+        definition: impl Into<ProfilerDefinitionTarget<'a>>,
     ) -> bool {
-        self.line_frame(definition).is_some()
+        self.line_frame(definition.into()).is_some()
     }
-    pub fn profiler_definition_has_line_source(
+    pub fn profiler_definition_has_line_source<'a>(
         &self,
-        definition: &Arc<runmat_value::FunctionDefinitionOwner>,
+        definition: impl Into<ProfilerDefinitionTarget<'a>>,
     ) -> bool {
-        let Some(id) = self.line_frame(definition) else {
+        let Some(id) = self.line_frame(definition.into()) else {
             return false;
         };
         self.state()
@@ -171,14 +177,14 @@ impl RuntimeContext {
             .semantic
             .as_ref()
             .unwrap()
-            .source
+            .source_facts()
             .is_some()
     }
-    pub fn profiler_install_line_sites(
+    pub fn profiler_install_line_sites<'a>(
         &self,
-        definition: &Arc<runmat_value::FunctionDefinitionOwner>,
+        definition: impl Into<ProfilerDefinitionTarget<'a>>,
     ) {
-        if let Some(id) = self.line_frame(definition) {
+        if let Some(id) = self.line_frame(definition.into()) {
             self.state()
                 .profiler
                 .borrow_mut()
@@ -213,13 +219,13 @@ impl RuntimeContext {
 
     /// Called only at an ordinary dispatch site, after fast-path selection.
     /// None is compiler control/prologue work, without a physical source line.
-    pub fn profiler_begin_line_instruction(
+    pub fn profiler_begin_line_instruction<'a>(
         &self,
-        definition: &Arc<runmat_value::FunctionDefinitionOwner>,
+        definition: impl Into<ProfilerDefinitionTarget<'a>>,
         pc: usize,
         span: Option<(usize, usize)>,
     ) -> Result<bool, crate::RuntimeError> {
-        let Some(id) = self.line_frame(definition) else {
+        let Some(id) = self.line_frame(definition.into()) else {
             return Ok(false);
         };
         let Some(span) = span else {
@@ -243,19 +249,15 @@ impl RuntimeContext {
                 .semantic
                 .as_ref()
                 .unwrap();
-            let info = identity.source.as_ref().and_then(|(owner, source)| {
-                owner
-                    .source_ordinal_for(*source)
-                    .and_then(|ordinal| owner.issued_source_info_for(ordinal))
-            });
-            info.filter(|info| {
+            let text = identity.source_facts().map(|info| info.text());
+            text.filter(|text| {
                 span.0 < span.1
-                    && span.1 <= info.text.len()
-                    && info.text.is_char_boundary(span.0)
-                    && info.text.is_char_boundary(span.1)
+                    && span.1 <= text.len()
+                    && text.is_char_boundary(span.0)
+                    && text.is_char_boundary(span.1)
             })
-            .and_then(|info| {
-                crate::CallFrameDiagnosticSource::line_column_from_text(&info.text, Some(span))
+            .and_then(|text| {
+                crate::CallFrameDiagnosticSource::line_column_from_text(text, Some(span))
             })
             .map(|(line, _)| line)
         };
@@ -427,13 +429,13 @@ impl RuntimeContext {
 
     /// Existing region observation owners report actual skipped spans. This
     /// records missing coverage without sampling or assigning region time.
-    pub fn profiler_unavailable_line_span(
+    pub fn profiler_unavailable_line_span<'a>(
         &self,
-        definition: &Arc<runmat_value::FunctionDefinitionOwner>,
+        definition: impl Into<ProfilerDefinitionTarget<'a>>,
         start: usize,
         end: usize,
     ) -> Result<(), crate::RuntimeError> {
-        let Some(id) = self.line_frame(definition) else {
+        let Some(id) = self.line_frame(definition.into()) else {
             return Ok(());
         };
         self.line_authority(id)?;

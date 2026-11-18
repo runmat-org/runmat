@@ -25,14 +25,17 @@ pub enum ProfilerScriptSourceEvidence {
 pub struct ProfilerScriptSource<'a> {
     info: &'a crate::source_context::SourceInfo,
 }
-impl ProfilerScriptSource<'_> {
-    pub fn name(&self) -> &str {
+impl<'a> ProfilerScriptSource<'a> {
+    pub(super) fn from_info(info: &'a crate::source_context::SourceInfo) -> Self {
+        Self { info }
+    }
+    pub fn name(&self) -> &'a str {
         &self.info.name
     }
-    pub fn text(&self) -> &str {
+    pub fn text(&self) -> &'a str {
         &self.info.text
     }
-    pub fn fullpath_name(&self) -> Option<&str> {
+    pub fn fullpath_name(&self) -> Option<&'a str> {
         self.info.fullpath_name.as_deref()
     }
 }
@@ -136,7 +139,11 @@ impl RuntimeContext {
             let mut state = self.state().profiler.borrow_mut();
             let entry = &mut state.collector.as_mut().unwrap().invocations[guard.id.ordinal];
             entry.script = true;
-            entry.script_definition = Some(definition);
+            entry.script_definition = Some(definition.clone());
+            entry.semantic = Some(SemanticIdentity {
+                _definition: DefinitionIdentity::Script(definition),
+                source: None,
+            });
         }
         self.profiler_parent = Some(guard.id);
         Ok((self, RuntimeProfilerFrame { guard }))

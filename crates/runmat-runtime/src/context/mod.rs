@@ -50,6 +50,7 @@ pub use profiler::{
     ProfilerLineObservation, ProfilerOptions, ProfilerReportPrerequisites, ProfilerSnapshot,
     ProfilerSnapshotHistoryObservation, RuntimeProfilerFrame,
     ProfilerScriptDefinition, ProfilerScriptSource, ProfilerScriptSourceEvidence,
+    ProfilerDefinitionSource, ProfilerDefinitionTarget,
 };
 pub(crate) mod host_presentation;
 mod local_task_admission;

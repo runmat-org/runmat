@@ -40,6 +40,11 @@ impl Deref for BytecodeLease {
 }
 
 impl BytecodeLease {
+    pub(crate) fn observed_script_definition(
+        &self,
+    ) -> Option<&runmat_runtime::context::ProfilerScriptDefinition> {
+        self.0.get().profiler_script.get()
+    }
     pub fn display_name(&self) -> &str {
         &self.0.get().display_name
     }

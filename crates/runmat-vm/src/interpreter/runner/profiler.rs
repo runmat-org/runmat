@@ -63,10 +63,22 @@ pub(super) fn enter(
 
 /// A borrowed compiler projection follows forward PCs without a plan Vec.
 /// Backedges restart only this immutable cursor, not the invocation identity.
+pub(super) enum LineDefinition<'a> {
+    Function(&'a std::sync::Arc<runmat_value::FunctionDefinitionOwner>),
+    Script(runmat_runtime::context::ProfilerScriptDefinition),
+}
+impl LineDefinition<'_> {
+    fn target(&self) -> runmat_runtime::context::ProfilerDefinitionTarget<'_> {
+        match self {
+            Self::Function(definition) => (*definition).into(),
+            Self::Script(definition) => definition.into(),
+        }
+    }
+}
 pub(super) enum LineSites<'a> {
     Disabled,
     Active {
-        definition: &'a std::sync::Arc<runmat_value::FunctionDefinitionOwner>,
+        definition: LineDefinition<'a>,
         projection: crate::bytecode::StatementPcProjection<'a>,
         cursor: crate::bytecode::StatementPcRanges<'a>,
         current: Option<crate::bytecode::StatementPcRange>,
@@ -78,29 +90,33 @@ impl<'a> LineSites<'a> {
     pub(super) fn prepare(
         bytecode: &'a Bytecode,
         runtime: &RuntimeContext,
+        script_owner: Option<&crate::interpreter::bytecode_owner::BytecodeLease>,
     ) -> Result<Self, RuntimeError> {
         if !runtime.profiler_observes_semantic_frames() {
             return Ok(Self::Disabled);
         }
-        let Some(body) = bytecode
-            .active_function
-            .and_then(|function| bytecode.function_registry.get(function))
-        else {
-            return Ok(Self::Disabled);
+        let definition = if let Some(function) = bytecode.active_function {
+            let Some(body) = bytecode.function_registry.get(function) else {
+                return Ok(Self::Disabled);
+            };
+            LineDefinition::Function(&body.definition_owner)
+        } else {
+            let Some(definition) = script_owner
+                .and_then(|owner| owner.observed_script_definition())
+                .cloned()
+            else {
+                return Ok(Self::Disabled);
+            };
+            LineDefinition::Script(definition)
         };
-        let definition = &body.definition_owner;
-        if !runtime.profiler_observes_lines_for_definition(definition) {
+        let target = definition.target();
+        if !runtime.profiler_observes_lines_for_definition(target) {
             return Ok(Self::Disabled);
         }
-        if !runtime.profiler_definition_has_line_source(definition)
-            || bytecode.resume_points.is_empty()
+        if !runtime.profiler_definition_has_line_source(target) || bytecode.resume_points.is_empty()
         {
             if !bytecode.instructions.is_empty() {
-                runtime.profiler_unavailable_line_span(
-                    definition,
-                    0,
-                    bytecode.instructions.len(),
-                )?;
+                runtime.profiler_unavailable_line_span(target, 0, bytecode.instructions.len())?;
             }
             return Ok(Self::Disabled);
         }
@@ -130,7 +146,7 @@ impl<'a> LineSites<'a> {
                 .build());
             }
         }
-        runtime.profiler_install_line_sites(definition);
+        runtime.profiler_install_line_sites(target);
         Ok(Self::Active {
             definition,
             projection,
@@ -142,10 +158,10 @@ impl<'a> LineSites<'a> {
     }
     pub(super) fn definition(
         &self,
-    ) -> Option<&std::sync::Arc<runmat_value::FunctionDefinitionOwner>> {
+    ) -> Option<runmat_runtime::context::ProfilerDefinitionTarget<'_>> {
         match self {
             Self::Disabled => None,
-            Self::Active { definition, .. } => Some(definition),
+            Self::Active { definition, .. } => Some(definition.target()),
         }
     }
     pub(super) fn before_instruction(
@@ -189,9 +205,9 @@ impl<'a> LineSites<'a> {
         if span.is_none() {
             // A dispatch outside a compiler statement has no qualified line.
             // Retain that coverage gap instead of silently inventing line 1.
-            runtime.profiler_unavailable_line_span(definition, pc, pc + 1)?;
+            runtime.profiler_unavailable_line_span(definition.target(), pc, pc + 1)?;
         }
-        runtime.profiler_begin_line_instruction(definition, pc, span)
+        runtime.profiler_begin_line_instruction(definition.target(), pc, span)
     }
 }
 

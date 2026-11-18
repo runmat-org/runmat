@@ -19,10 +19,20 @@ impl ProfilerFunctionTotals {
         &self,
         definition: &std::sync::Arc<runmat_value::FunctionDefinitionOwner>,
     ) -> bool {
-        self.identity._definition.matches(definition)
+        self.identity._definition.matches(definition.into())
     }
     pub fn has_selected_source(&self) -> bool {
-        self.identity.source.is_some()
+        self.identity.source_facts().is_some()
+    }
+    pub fn script_definition(&self) -> Option<&ProfilerScriptDefinition> {
+        match &self.identity._definition {
+            DefinitionIdentity::Script(definition) => Some(definition),
+            _ => None,
+        }
+    }
+    /// Exact retained source facts, without inferring MATLAB function names.
+    pub fn source_facts(&self) -> Option<ProfilerDefinitionSource<'_>> {
+        self.identity.source_facts()
     }
 }
 

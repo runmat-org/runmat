@@ -406,7 +406,7 @@ fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_chil
             ProfilerCapacities {
                 invocations: 4,
                 history: 8,
-                lines: 8,
+                lines: 64,
             },
             ProfilerHistoryMode::Timestamp,
         )
@@ -433,12 +433,12 @@ fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_chil
             status.unidentified_scripts,
             status.parented
         ),
-        (1, 0, 1)
+        (2, 0, 1)
     );
     assert_eq!(status.fault, None);
     runtime.pause_profiler_collector().unwrap();
     let snapshot = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
-    assert_eq!(snapshot.functions().len(), 1);
+    assert_eq!(snapshot.functions().len(), 2);
     assert_eq!(snapshot.invocations().len(), 2);
     assert!(!snapshot.invocations()[0].unidentified_script);
     let script = snapshot.invocations()[0].script_definition().unwrap();
@@ -464,18 +464,38 @@ fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_chil
         !first.is_issued_in(&selected_runtime_for(text)),
         "source text does not authenticate another session"
     );
-    assert_eq!(snapshot.invocations()[0].function, None);
+    assert_eq!(snapshot.invocations()[0].function, Some(0));
     assert_eq!(snapshot.invocations()[1].parent, Some(0));
-    assert_eq!(snapshot.invocations()[1].function, Some(0));
+    assert_eq!(snapshot.invocations()[1].function, Some(1));
+    assert!(snapshot.functions()[0]
+        .script_definition()
+        .unwrap()
+        .same_definition(script));
+    assert_eq!(snapshot.functions()[0].source_facts().unwrap().text(), text);
+    assert!(snapshot.functions()[1].script_definition().is_none());
+    let source_line = snapshot
+        .lines()
+        .iter()
+        .find(|line| {
+            line.matches_script(script)
+                && line.kind() == runmat_runtime::context::ProfilerLineKind::SourceLine(1)
+        })
+        .expect("compiled script statement retains exact selected line");
+    assert!(source_line.visits() > 0);
+    let (started, completed, failed) = source_line.instructions().unwrap();
+    assert_eq!(started, completed);
+    assert_eq!(failed, 0);
+    assert_eq!(source_line.source_facts().unwrap().text(), text);
+    assert_eq!(source_line.completed_elapsed().is_some(), true);
     assert!(snapshot
         .invocations()
         .iter()
         .all(|entry| entry.completed_elapsed.is_some()));
     assert_eq!(snapshot.history().len(), 4);
-    assert_eq!(snapshot.history()[0].function, None);
-    assert_eq!(snapshot.history()[1].function, Some(0));
-    assert_eq!(snapshot.history()[2].function, Some(0));
-    assert_eq!(snapshot.history()[3].function, None);
+    assert_eq!(snapshot.history()[0].function, Some(0));
+    assert_eq!(snapshot.history()[1].function, Some(1));
+    assert_eq!(snapshot.history()[2].function, Some(1));
+    assert_eq!(snapshot.history()[3].function, Some(0));
     assert_eq!(
         snapshot
             .history()
@@ -484,9 +504,18 @@ fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_chil
             .collect::<Vec<_>>(),
         [false, false, true, true]
     );
-    assert!(
-        snapshot.edges().is_empty(),
-        "script FunctionTable projection remains separate from its genuine product identity"
+    assert_eq!(snapshot.edges().len(), 1);
+    assert_eq!(
+        (snapshot.edges()[0].parent, snapshot.edges()[0].child),
+        (0, 1)
+    );
+    assert_eq!(
+        snapshot.edges()[0].elapsed,
+        snapshot.invocations()[1].completed_elapsed.unwrap()
+    );
+    assert_eq!(
+        snapshot.functions()[0].child_elapsed,
+        snapshot.edges()[0].elapsed
     );
     assert!(!snapshot.complete_call_coverage());
     runtime.resume_profiler_collector().unwrap();
@@ -520,6 +549,30 @@ fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_chil
         snapshot.status.completed, 2,
         "retained snapshot is immutable"
     );
+    runtime.pause_profiler_collector().unwrap();
+    let failed_snapshot = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
+    let no_source = failed_snapshot
+        .invocations()
+        .last()
+        .unwrap()
+        .script_definition()
+        .unwrap();
+    assert_eq!(
+        no_source.source_evidence(),
+        runmat_runtime::context::ProfilerScriptSourceEvidence::Unavailable
+    );
+    assert!(no_source.source_info().is_none());
+    let missing_lines = failed_snapshot
+        .lines()
+        .iter()
+        .filter(|line| line.matches_script(no_source))
+        .collect::<Vec<_>>();
+    assert!(!missing_lines.is_empty());
+    assert!(missing_lines.iter().all(|line| matches!(
+        line.kind(),
+        runmat_runtime::context::ProfilerLineKind::UnavailableVmSpan { .. }
+    ) && line.completed_elapsed().is_none()
+        && line.instructions().is_none()));
     runtime.clear_profiler_collector().unwrap();
     assert_eq!(snapshot.status.unidentified_scripts, 0);
     // Locally issued sources are valid execution inputs without a selected
@@ -545,7 +598,7 @@ fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_chil
             ProfilerCapacities {
                 invocations: 2,
                 history: 2,
-                lines: 0,
+                lines: 2,
             },
             ProfilerHistoryMode::Sequence,
         )
@@ -574,6 +627,18 @@ fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_chil
         runmat_runtime::context::ProfilerScriptSourceEvidence::IssuedWithoutSelectedLease
     );
     assert!(definition.source_info().is_none());
+    assert_eq!(observed.functions().len(), 1);
+    assert_eq!(observed.invocations()[0].function, Some(0));
+    assert!(observed.functions()[0].source_facts().is_none());
+    assert!(
+        !observed.lines().is_empty(),
+        "unavailable source has an explicit coverage record"
+    );
+    assert!(observed.lines().iter().all(|line| matches!(
+        line.kind(),
+        runmat_runtime::context::ProfilerLineKind::UnavailableVmSpan { .. }
+    ) && line.completed_elapsed().is_none()
+        && line.instructions().is_none()));
     assert!(
         matches!(
             local_runtime.prepare_profiler_script_definition(script.source_ref()),
