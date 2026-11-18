@@ -61,6 +61,10 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
             "/analyzer/support/policy.m",
             "value = abs(-1);\nvalue = abs(-2); %#ok<NoNumericCalls>\nquoted = \"abs(-3)\";\nsize = value;\nmedian = [1, 2, 3];\nvalue = median(1);\nvalue = selected_fixture_helper(size);\n",
         ),
+        (
+            "/analyzer/support/outputs.m",
+            "x = ('é'), y = 2;\nz = 3 %#ok<NOPTS>\nfunction result = local(x)\nresult = x\nend\n",
+        ),
     ] {
         files.write_project_path(path, content.as_bytes()).unwrap();
     }
@@ -118,6 +122,14 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(sum(vars) == 1 && custom.Issues.LineStart(vars) == 4);
         defaults = codeIssues('support/limits.m', CodeAnalyzerConfiguration='factory');
         assert(~any(strcmp(defaults.Issues.CheckID, 'LLMNC')));
+        outputs = codeIssues('support/outputs.m', CodeAnalyzerConfiguration='factory');
+        nopts = strcmp(outputs.Issues.CheckID, 'NOPTS');
+        noprt = strcmp(outputs.Issues.CheckID, 'NOPRT');
+        assert(sum(nopts) == 1 && outputs.Issues.LineStart(nopts) == 1);
+        assert(strcmp(outputs.Issues.Fixability(nopts), 'auto'));
+        assert(sum(noprt) == 1 && outputs.Issues.LineStart(noprt) == 4);
+        assert(strcmp(outputs.Issues.Fixability(noprt), 'auto'));
+        assert(sum(strcmp(outputs.SuppressedIssues.CheckID, 'NOPTS')) == 1);
         export(issues, 'report.json');
         issues.export('report', SourceRoot='/analyzer');
         export(issues, 'external', FileFormat='sonarqube');
@@ -159,6 +171,44 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
     assert!(issues.iter().all(|issue| {
         issue["ruleId"] != "RM-RES0001" && rules.iter().any(|rule| rule["id"] == issue["ruleId"])
     }));
+    let path = std::path::Path::new("/analyzer/support/outputs.m");
+    let bytes = futures::executor::block_on(files.read(path)).unwrap();
+    let policy = policy::AnalyzerPolicy::default();
+    let checked = futures::executor::block_on(host::check_source_for_policy(
+        SourceCheckRequest {
+            target: CheckTarget::Script { path: path.into() },
+            user_settings_json: None,
+            policy: Default::default(),
+            deny_warnings: false,
+            search_paths: Vec::new(),
+            input_manifest: None,
+        },
+        |settings| settings.resolve().map_err(|error| error.to_string()),
+        &policy,
+    ))
+    .unwrap();
+    let document = &checked.documents[0];
+    assert_eq!(
+        document.analyzer.as_ref().unwrap().source_revision,
+        runmat_execution::Digest::sha256(&bytes)
+    );
+    let candidates = document
+        .diagnostics
+        .iter()
+        .flat_map(|diagnostic| &diagnostic.suggestions)
+        .collect::<Vec<_>>();
+    assert_eq!(candidates.len(), 3);
+    assert!(candidates
+        .iter()
+        .all(|candidate| candidate.replacement == ";"));
+    assert_eq!(
+        &bytes[candidates[0].span.start..candidates[0].span.end],
+        b","
+    );
+    for (candidate, following) in candidates[1..].iter().zip([b' ', b'\n']) {
+        assert_eq!(candidate.span.start, candidate.span.end);
+        assert_eq!(bytes[candidate.span.start], following);
+    }
 }
 
 #[test]

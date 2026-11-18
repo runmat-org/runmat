@@ -105,6 +105,7 @@ pub struct CheckedDocument {
 
 #[derive(Debug)]
 pub struct AnalyzerFacts {
+    pub source_revision: runmat_execution::Digest,
     pub complexity: Vec<AnalyzerComplexity>,
     pub suppressed: Vec<SuppressedDiagnostic>,
 }

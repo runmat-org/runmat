@@ -82,7 +82,12 @@ fn table(
         (
             "Fixability",
             text_column(rows, |row| {
-                if row.detail.fixable { "auto" } else { "manual" }.into()
+                if row.detail.replacement.is_some() {
+                    "auto"
+                } else {
+                    "manual"
+                }
+                .into()
             })?,
         ),
         (
@@ -160,7 +165,7 @@ impl RuntimeContext {
                     &detail.message,
                     detail.location,
                     detail.severity,
-                    detail.fixable,
+                    detail.replacement.is_some(),
                     detail.suppression,
                 )) {
                     continue;

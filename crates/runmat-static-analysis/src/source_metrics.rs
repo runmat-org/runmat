@@ -51,10 +51,18 @@ pub struct ControlNesting {
     pub depth: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnsuppressedAssignment {
+    pub end: usize,
+    pub in_function: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct Measurements<'source> {
     pub bodies: Vec<BodyComplexity<'source>>,
     pub controls: Vec<ControlNesting>,
+    pub unsuppressed_assignments: Vec<UnsuppressedAssignment>,
+    in_function: bool,
 }
 
 /// Measure each executable source body in source order. Deferred function and
@@ -100,12 +108,33 @@ fn statements<'source>(
     }
 }
 
+fn callable_statements<'source>(
+    block: &'source [Stmt],
+    counts: &mut DecisionCounts,
+    result: &mut Measurements<'source>,
+) {
+    let previous = std::mem::replace(&mut result.in_function, true);
+    statements(block, counts, 0, result);
+    result.in_function = previous;
+}
+
 fn statement<'source>(
     stmt: &'source Stmt,
     counts: &mut DecisionCounts,
     enclosing_controls: usize,
     result: &mut Measurements<'source>,
 ) {
+    if let Stmt::Assign(_, _, false, span)
+    | Stmt::AssignLValue(_, _, false, span)
+    | Stmt::MultiAssign(_, _, false, span) = stmt
+    {
+        result
+            .unsuppressed_assignments
+            .push(UnsuppressedAssignment {
+                end: span.end,
+                in_function: result.in_function,
+            });
+    }
     let depth = if matches!(
         stmt,
         Stmt::If { .. }
@@ -237,7 +266,7 @@ fn statement<'source>(
                     }
                 }
             }
-            statements(body, &mut counts, 0, result);
+            callable_statements(body, &mut counts, result);
             result.bodies.push(BodyComplexity {
                 kind: BodyKind::Function(name),
                 span: *span,
@@ -253,7 +282,7 @@ fn statement<'source>(
                 match member {
                     ClassMember::Methods { body, .. } => {
                         let mut counts = DecisionCounts::BASE;
-                        statements(body, &mut counts, 0, result);
+                        callable_statements(body, &mut counts, result);
                     }
                     ClassMember::Properties { names, .. } => {
                         for default in names

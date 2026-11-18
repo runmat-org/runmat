@@ -113,7 +113,7 @@ pub mod preparation;
 
 pub use source_analyzer::{
     AnalyzedSource, AnalyzerBody, AnalyzerComplexity, AnalyzerConfiguration, AnalyzerDiagnostic,
-    AnalyzerLocation, AnalyzerPathMode, AnalyzerSeverity, AnalyzerSuppression,
+    AnalyzerLocation, AnalyzerPathMode, AnalyzerReplacement, AnalyzerSeverity, AnalyzerSuppression,
     AnalyzerSuppressionScope, RuntimeSourceAnalyzer,
 };
 

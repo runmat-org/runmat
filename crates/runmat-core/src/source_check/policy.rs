@@ -1,5 +1,6 @@
 //! Read configuration through the selected provider and apply source-only checks.
 mod custom;
+mod statement_output;
 
 use runmat_hir::{HirDiagnostic, HirDiagnosticSeverity, LoweringResult, Span};
 use runmat_runtime::context::AnalyzerConfiguration;
@@ -26,6 +27,10 @@ const POLICY_DIAGNOSTIC_CATEGORY: &str = "analyzer-policy";
 pub(super) fn is_policy_diagnostic(diagnostic: &HirDiagnostic) -> bool {
     !diagnostic.blocks_execution()
         && diagnostic.category.as_deref() == Some(POLICY_DIAGNOSTIC_CATEGORY)
+}
+
+pub(super) fn permits_automatic_replacement(category: Option<&str>, id: &str) -> bool {
+    category == Some(POLICY_DIAGNOSTIC_CATEGORY) && statement_output::is_check(id)
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
@@ -67,6 +72,10 @@ struct Checks {
     function_length: LimitSettings,
     #[serde(rename = "MNCSN", default)]
     nesting: LimitSettings,
+    #[serde(rename = "NOPTS", default)]
+    script_output: statement_output::Rule,
+    #[serde(rename = "NOPRT", default)]
+    function_output: statement_output::Rule,
     #[serde(flatten)]
     custom: BTreeMap<String, custom::Settings>,
 }
@@ -133,6 +142,8 @@ pub(super) struct AnalyzerPolicy {
     output_count: Option<LimitRule>,
     function_length: Option<LimitRule>,
     nesting: Option<LimitRule>,
+    script_output: statement_output::Rule,
+    function_output: statement_output::Rule,
     custom: Arc<custom::CustomChecks>,
 }
 
@@ -187,6 +198,8 @@ impl AnalyzerPolicy {
                     output_count: child.output_count.overlay(inherited.output_count),
                     function_length: child.function_length.overlay(inherited.function_length),
                     nesting: child.nesting.overlay(inherited.nesting),
+                    script_output: child.script_output.overlay(inherited.script_output),
+                    function_output: child.function_output.overlay(inherited.function_output),
                     custom: inherited.custom,
                 }
             });
@@ -196,6 +209,8 @@ impl AnalyzerPolicy {
             output_count: merged.output_count.effective(OUTPUT_COUNT_CHECK)?,
             function_length: merged.function_length.effective(FUNCTION_LENGTH_CHECK)?,
             nesting: merged.nesting.effective(NESTING_CHECK)?,
+            script_output: merged.script_output,
+            function_output: merged.function_output,
             custom: Arc::new(custom::CustomChecks::compile(merged.custom)?),
         })
     }
@@ -277,6 +292,15 @@ impl AnalyzerPolicy {
                     }));
                 }
             }
+        }
+        if let Some(annotations) = annotations {
+            statement_output::append(
+                text,
+                &annotations.unsuppressed_assignments,
+                &self.script_output,
+                &self.function_output,
+                &mut diagnostics,
+            );
         }
         self.custom.append(text, lowering, &mut diagnostics);
         diagnostics

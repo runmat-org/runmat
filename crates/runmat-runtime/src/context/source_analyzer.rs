@@ -70,8 +70,16 @@ pub struct AnalyzerDiagnostic {
     pub severity: AnalyzerSeverity,
     pub source: Option<PathBuf>,
     pub location: Option<AnalyzerLocation>,
-    pub fixable: bool,
+    /// A reviewed edit in the primary file, using byte offsets in its
+    /// exact analyzed revision. Advisory suggestions do not authorize edits.
+    pub replacement: Option<AnalyzerReplacement>,
     pub suppression: Option<AnalyzerSuppression>,
+}
+
+#[derive(Debug)]
+pub struct AnalyzerReplacement {
+    pub range: std::ops::Range<usize>,
+    pub text: String,
 }
 
 #[derive(Debug)]
@@ -94,6 +102,7 @@ pub struct AnalyzerComplexity {
 pub struct AnalyzedSource {
     /// Absolute path in the original provider's namespace.
     pub path: PathBuf,
+    pub source_revision: runmat_execution::Digest,
     pub diagnostics: Vec<AnalyzerDiagnostic>,
     pub complexity: Vec<AnalyzerComplexity>,
 }

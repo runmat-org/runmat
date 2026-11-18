@@ -1,5 +1,7 @@
 //! Source-local analyzer directives and metrics from the canonical parser.
-use crate::source_metrics::{measure, BodyKind, ControlNesting, DecisionCounts, DeclaredArity};
+use crate::source_metrics::{
+    measure, BodyKind, ControlNesting, DecisionCounts, DeclaredArity, UnsuppressedAssignment,
+};
 use runmat_parser::{ParserOptions, Program, Span, SyntaxError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +36,7 @@ pub struct SuppressionDirective {
 pub struct SourceAnnotations {
     pub complexity: Vec<ComplexityEntry>,
     pub control_nesting: Vec<ControlNesting>,
+    pub unsuppressed_assignments: Vec<UnsuppressedAssignment>,
     suppressions: Vec<SuppressionDirective>,
 }
 
@@ -93,6 +96,7 @@ pub(crate) fn parse_annotated(
     annotations.suppressions = suppressions;
     let measured = parsed.as_ref().map(measure).unwrap_or_default();
     annotations.control_nesting = measured.controls;
+    annotations.unsuppressed_assignments = measured.unsuppressed_assignments;
     annotations.complexity = measured
         .bodies
         .into_iter()

@@ -396,6 +396,7 @@ async fn check_document(
             })
             .collect();
         AnalyzerFacts {
+            source_revision: runmat_execution::Digest::sha256(&project.sources[0].text),
             complexity: annotations
                 .complexity
                 .into_iter()

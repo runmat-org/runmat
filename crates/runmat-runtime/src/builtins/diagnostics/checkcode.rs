@@ -289,6 +289,7 @@ mod tests {
             let path = std::path::PathBuf::from("/project/sample.m");
             AnalyzedSource {
                 path: path.clone(),
+                source_revision: runmat_execution::Digest::sha256(b""),
                 diagnostics: vec![AnalyzerDiagnostic {
                     code: "RM-TEST".into(),
                     message: "Sample notice.".into(),
@@ -300,7 +301,7 @@ mod tests {
                         start_column: 4,
                         end_column: 9,
                     }),
-                    fixable: false,
+                    replacement: None,
                     suppression: Some(AnalyzerSuppression {
                         directive_line: 3,
                         scope: AnalyzerSuppressionScope::Line,

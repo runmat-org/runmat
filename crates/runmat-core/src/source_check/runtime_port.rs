@@ -1,7 +1,8 @@
 //! The session's read-only adapter to the ordinary Core project checker.
 use super::{
-    host::check_source_for_policy, policy::AnalyzerPolicyLoader, CheckTarget, CheckedDocument,
-    SourceCheckRequest,
+    host::check_source_for_policy,
+    policy::{permits_automatic_replacement, AnalyzerPolicyLoader},
+    CheckTarget, CheckedDocument, SourceCheckRequest,
 };
 use futures::future::{select, Either};
 use runmat_config::runtime::LanguageCompatMode;
@@ -9,8 +10,9 @@ use runmat_filesystem::CapturedReadScope;
 use runmat_runtime::{
     context::{
         AnalyzedSource, AnalyzerConfiguration, AnalyzerDiagnostic, AnalyzerLocation,
-        AnalyzerSeverity, AnalyzerSuppression, AnalyzerSuppressionScope, RuntimeContext,
-        RuntimeContextLocalId, RuntimeLanguageMode, RuntimeServiceFuture, RuntimeSourceAnalyzer,
+        AnalyzerReplacement, AnalyzerSeverity, AnalyzerSuppression, AnalyzerSuppressionScope,
+        RuntimeContext, RuntimeContextLocalId, RuntimeLanguageMode, RuntimeServiceFuture,
+        RuntimeSourceAnalyzer,
     },
     RuntimeError,
 };
@@ -151,6 +153,23 @@ fn project(document: CheckedDocument) -> Result<AnalyzedSource, RuntimeError> {
             None
         };
         let point = diagnostic.primary;
+        let replacement = match diagnostic.suggestions.as_slice() {
+            [candidate]
+                if permits_automatic_replacement(
+                    diagnostic.category.as_deref(),
+                    &diagnostic.code,
+                ) && point.path.as_deref() == Some(document.path.as_path())
+                    && candidate.span.path == point.path
+                    && candidate.span.source_id == point.source_id
+                    && candidate.span.start <= candidate.span.end =>
+            {
+                Some(AnalyzerReplacement {
+                    range: candidate.span.start..candidate.span.end,
+                    text: candidate.replacement.clone(),
+                })
+            }
+            _ => None,
+        };
         let location = match (point.line, point.column, point.end_line, point.end_column) {
             (Some(start_line), Some(start_column), Some(end_line), Some(end_column)) => {
                 Some(AnalyzerLocation {
@@ -180,12 +199,13 @@ fn project(document: CheckedDocument) -> Result<AnalyzedSource, RuntimeError> {
             severity,
             source: point.path,
             location,
-            fixable: !diagnostic.suggestions.is_empty(),
+            replacement,
             suppression,
         });
     }
     Ok(AnalyzedSource {
         path: document.path,
+        source_revision: facts.source_revision,
         diagnostics,
         complexity: facts.complexity,
     })
