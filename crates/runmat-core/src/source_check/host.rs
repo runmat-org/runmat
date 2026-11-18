@@ -3,7 +3,9 @@ use runmat_config::runtime::{HostConfigDocument, HostRuntimeSettings, ResolvedRu
 use runmat_hir::{HirDiagnostic, HirDiagnosticSeverity, Span};
 use runmat_package::{DiscoveredSourceSymbols, FrozenProject};
 use runmat_static_analysis::project::{
-    analyze_project_source, check_report::project_diagnostic, ProjectSource,
+    analyze_project_source, analyze_project_source_with_annotations,
+    check_report::{project_diagnostic, CheckStage},
+    ProjectSource,
 };
 use std::{
     path::{Path, PathBuf},
@@ -24,8 +26,31 @@ pub async fn check_source(request: SourceCheckRequest) -> Result<SourceCheckRepo
 /// without substituting source inputs or relabelling resolved project settings
 /// as the user layer. The default browser/SDK checker uses `settings.resolve()`.
 pub async fn check_source_with_runtime_settings<F>(
+    request: SourceCheckRequest,
+    resolve: F,
+) -> Result<SourceCheckReport, String>
+where
+    F: FnOnce(HostRuntimeSettings) -> Result<ResolvedRuntimeConfig, String>,
+{
+    check_source_impl(request, resolve, false).await
+}
+
+/// Read analyzer facts from the same captured project/path and selected
+/// language mode as a normal check. No diagnostic is removed from the report.
+pub async fn check_source_for_analyzer<F>(
+    request: SourceCheckRequest,
+    resolve: F,
+) -> Result<SourceCheckReport, String>
+where
+    F: FnOnce(HostRuntimeSettings) -> Result<ResolvedRuntimeConfig, String>,
+{
+    check_source_impl(request, resolve, true).await
+}
+
+async fn check_source_impl<F>(
     mut request: SourceCheckRequest,
     resolve: F,
+    annotate: bool,
 ) -> Result<SourceCheckReport, String>
 where
     F: FnOnce(HostRuntimeSettings) -> Result<ResolvedRuntimeConfig, String>,
@@ -40,7 +65,7 @@ where
     scope
         .run(async {
             let provider = runmat_filesystem::current_provider();
-            check_captured(request, path, provider, resolve).await
+            check_captured(request, path, provider, resolve, annotate).await
         })
         .await
         .map_err(display)?
@@ -51,6 +76,7 @@ async fn check_captured<F>(
     path: PathBuf,
     provider: Arc<dyn runmat_filesystem::FsProvider>,
     resolve: F,
+    annotate: bool,
 ) -> Result<SourceCheckReport, String>
 where
     F: FnOnce(HostRuntimeSettings) -> Result<ResolvedRuntimeConfig, String>,
@@ -151,7 +177,7 @@ where
                 &request,
                 project.as_ref(),
                 provider.clone(),
-                compat,
+                DocumentAnalysisOptions { compat, annotate },
             )
             .await?,
         );
@@ -189,6 +215,12 @@ async fn captured_content(
     }
 }
 
+#[derive(Clone, Copy)]
+struct DocumentAnalysisOptions {
+    compat: crate::CompatMode,
+    annotate: bool,
+}
+
 async fn check_document(
     path: &Path,
     content: String,
@@ -196,7 +228,7 @@ async fn check_document(
     request: &SourceCheckRequest,
     frozen: Option<&FrozenProject>,
     provider: Arc<dyn runmat_filesystem::FsProvider>,
-    compat: crate::CompatMode,
+    options: DocumentAnalysisOptions,
 ) -> Result<CheckedDocument, String> {
     let directory = path
         .parent()
@@ -222,21 +254,33 @@ async fn check_document(
             runmat_package::source_symbols_from_index(&index, &root, path, None),
         );
     }
-    let mut project = analyze_project_source(
-        ProjectSource {
-            path: path.to_path_buf(),
-            text: content,
-        },
-        provider.path_namespace(),
-        compat,
-        catalog.as_ref(),
-        |definition| {
-            let provider = provider.clone();
-            async move { read(provider.as_ref(), &definition.source_path).await }
-        },
-    )
-    .await
-    .map_err(display)?;
+    let primary = ProjectSource {
+        path: path.to_path_buf(),
+        text: content,
+    };
+    let namespace = provider.path_namespace();
+    let load = |definition: runmat_package::ProjectSymbolDefinition| {
+        let provider = provider.clone();
+        async move { read(provider.as_ref(), &definition.source_path).await }
+    };
+    let (mut project, annotations) = if options.annotate {
+        let (project, annotations) = analyze_project_source_with_annotations(
+            primary,
+            namespace,
+            options.compat,
+            catalog.as_ref(),
+            load,
+        )
+        .await
+        .map_err(display)?;
+        (project, Some(annotations))
+    } else {
+        let project =
+            analyze_project_source(primary, namespace, options.compat, catalog.as_ref(), load)
+                .await
+                .map_err(display)?;
+        (project, None)
+    };
     if let (Some(function), Some(lowering)) = (&function, &project.analysis.lowering) {
         let assembly = &lowering.assembly;
         let matches = assembly.primary_source.map_or(0, |primary| {
@@ -278,7 +322,7 @@ async fn check_document(
         .filter(|d| d.severity == HirDiagnosticSeverity::Error)
         .count();
     let warnings = project.analysis.warning_count();
-    let diagnostics = project
+    let diagnostics: Vec<_> = project
         .analysis
         .diagnostics
         .iter()
@@ -291,6 +335,34 @@ async fn check_document(
             })
         })
         .collect();
+    let analyzer = annotations.map(|annotations| {
+        let suppressed = diagnostics
+            .iter()
+            .enumerate()
+            .filter_map(|(index, diagnostic)| {
+                if diagnostic.severity == "error"
+                    || matches!(
+                        diagnostic.stage,
+                        CheckStage::Syntax | CheckStage::Compile | CheckStage::MirLowering
+                    )
+                    || diagnostic.primary.path.as_deref() != Some(path)
+                {
+                    return None;
+                }
+                let directive =
+                    annotations.suppression(&diagnostic.code, diagnostic.primary.line?)?;
+                Some(SuppressedDiagnostic {
+                    index,
+                    directive_line: directive.line,
+                    directive: directive.comment,
+                })
+            })
+            .collect();
+        AnalyzerFacts {
+            complexity: annotations.complexity,
+            suppressed,
+        }
+    });
     Ok(CheckedDocument {
         path: path.to_path_buf(),
         function,
@@ -315,6 +387,7 @@ async fn check_document(
             warnings,
             warnings_denied: request.deny_warnings,
         },
+        analyzer,
     })
 }
 

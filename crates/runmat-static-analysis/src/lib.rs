@@ -1,6 +1,7 @@
 pub mod frontend;
 pub mod project;
 pub mod semantic;
+pub mod source_annotations;
 pub mod source_metrics;
 pub mod testing;
 

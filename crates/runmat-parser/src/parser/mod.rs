@@ -32,6 +32,16 @@ pub fn parse(input: &str) -> Result<Program, SyntaxError> {
 }
 
 pub fn parse_with_options(input: &str, options: ParserOptions) -> Result<Program, SyntaxError> {
+    parse_with_options_observing_line_comments(input, options, |_, _| {})
+}
+
+/// Pass genuine lexer line comments to a source tooling consumer during the
+/// canonical parse. Strings, section markers and block comments stay separate.
+pub fn parse_with_options_observing_line_comments(
+    input: &str,
+    options: ParserOptions,
+    mut observe: impl FnMut(Span, &str),
+) -> Result<Program, SyntaxError> {
     use runmat_lexer::tokenize_detailed;
 
     let toks = tokenize_detailed(input);
@@ -40,6 +50,15 @@ pub fn parse_with_options(input: &str, options: ParserOptions) -> Result<Program
     let mut skip_newlines = false;
 
     for t in toks {
+        if t.token == Token::LineComment {
+            observe(
+                Span {
+                    start: t.start,
+                    end: t.end,
+                },
+                &t.lexeme,
+            );
+        }
         if matches!(t.token, Token::Error) {
             return Err(SyntaxError {
                 message: format!("Invalid token: '{}'", t.lexeme),

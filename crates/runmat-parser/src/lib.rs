@@ -13,6 +13,6 @@ pub use ast::{
 };
 pub use error::SyntaxError;
 pub use options::{CompatMode, ParserOptions};
-pub use parser::{parse, parse_with_options};
+pub use parser::{parse, parse_with_options, parse_with_options_observing_line_comments};
 pub use runmat_types::{IntegerLiteral, IntegerLiteralClass};
 pub use span::Span;

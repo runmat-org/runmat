@@ -16,6 +16,7 @@ use runmat_parser::{CompatMode, ParserOptions};
 use runmat_types::ProgramSourceId;
 
 use crate::frontend::{self, AnalysisCompleteness, FrontendAnalysis};
+use crate::source_annotations::SourceAnnotations;
 
 #[derive(Debug)]
 pub struct ProjectSource {
@@ -91,7 +92,49 @@ pub async fn analyze_project_source<F, Fut>(
     namespace: FsPathNamespace,
     compat: CompatMode,
     catalog: Option<&DiscoveredSourceSymbols>,
+    load: F,
+) -> Result<ProjectAnalysis, ProjectAnalysisError>
+where
+    F: FnMut(ProjectSymbolDefinition) -> Fut,
+    Fut: Future<Output = Result<String, String>>,
+{
+    analyze_project_source_impl(primary, namespace, compat, catalog, load, None).await
+}
+
+/// Analyze the same reached closure and retain annotations for the original
+/// primary file. Annotations are separate from project diagnostics so hosts
+/// can show suppressed issues or request all messages without losing any.
+pub async fn analyze_project_source_with_annotations<F, Fut>(
+    primary: ProjectSource,
+    namespace: FsPathNamespace,
+    compat: CompatMode,
+    catalog: Option<&DiscoveredSourceSymbols>,
+    load: F,
+) -> Result<(ProjectAnalysis, SourceAnnotations), ProjectAnalysisError>
+where
+    F: FnMut(ProjectSymbolDefinition) -> Fut,
+    Fut: Future<Output = Result<String, String>>,
+{
+    let mut annotations = SourceAnnotations::default();
+    let analysis = analyze_project_source_impl(
+        primary,
+        namespace,
+        compat,
+        catalog,
+        load,
+        Some(&mut annotations),
+    )
+    .await?;
+    Ok((analysis, annotations))
+}
+
+async fn analyze_project_source_impl<F, Fut>(
+    primary: ProjectSource,
+    namespace: FsPathNamespace,
+    compat: CompatMode,
+    catalog: Option<&DiscoveredSourceSymbols>,
     mut load: F,
+    annotations: Option<&mut SourceAnnotations>,
 ) -> Result<ProjectAnalysis, ProjectAnalysisError>
 where
     F: FnMut(ProjectSymbolDefinition) -> Fut,
@@ -106,7 +149,13 @@ where
     let project_aliases = composition::project_symbol_aliases(catalog);
     let mut sources = vec![primary];
     let options = ParserOptions::new(compat);
-    let mut program = match runmat_parser::parse_with_options(&sources[0].text, options) {
+    let parsed = match annotations {
+        Some(annotations) => {
+            crate::source_annotations::parse_annotated(&sources[0].text, options, annotations)
+        }
+        None => runmat_parser::parse_with_options(&sources[0].text, options),
+    };
+    let mut program = match parsed {
         Ok(program) => program,
         Err(_) => {
             let analysis = frontend::analyze_source_with_catalog(

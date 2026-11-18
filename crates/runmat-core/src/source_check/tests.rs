@@ -29,7 +29,7 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
         b"function y=secret(x)\ny=x+1;\nend\n",
     )
     .unwrap();
-    let provider: Arc<dyn FsProvider> = fs;
+    let provider: Arc<dyn FsProvider> = fs.clone();
     let _provider = runmat_filesystem::replace_provider(provider.clone());
     for (target, kind) in [
         (
@@ -162,6 +162,53 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
         LanguageCompatMode::Strict
     );
     assert_eq!(native_report.project_revision, syntax.project_revision);
+
+    // Analyzer presentation keeps the complete ordinary diagnostic inventory.
+    // Only actual directives on the primary source can mark a warning.
+    fs.write_project_path(
+        "/project/src/annotated.m",
+        b"x = missing_analyzer_fixture_function(3); %#ok<RM-RES0001>\n",
+    )
+    .unwrap();
+    fs.write_project_path(
+        "/project/src/invalid_annotated.m",
+        b"%#ok<*RunMat:ParseError>\nx = ;\n",
+    )
+    .unwrap();
+    for (file, malformed) in [("annotated.m", false), ("invalid_annotated.m", true)] {
+        let path = format!("/project/src/{file}");
+        let request = || {
+            serde_json::from_value(serde_json::json!({
+                "target":{"kind":"script","path":path}
+            }))
+            .unwrap()
+        };
+        let plain = futures::executor::block_on(check_source(request())).unwrap();
+        let annotated =
+            futures::executor::block_on(check_source_for_analyzer(request(), |settings| {
+                settings.resolve().map_err(|error| error.to_string())
+            }))
+            .unwrap();
+        assert!(plain.documents[0].analyzer.is_none());
+        assert_eq!(
+            serde_json::to_value(&plain).unwrap(),
+            serde_json::to_value(&annotated).unwrap(),
+        );
+        let document = &annotated.documents[0];
+        let facts = document.analyzer.as_ref().unwrap();
+        if malformed {
+            assert_eq!(document.outcome, CheckOutcome::Failed);
+            assert!(facts.complexity.is_empty());
+            assert!(facts.suppressed.is_empty());
+        } else {
+            assert_eq!(facts.complexity.len(), 1);
+            assert_eq!(facts.suppressed.len(), 1);
+            let candidate = &facts.suppressed[0];
+            assert_eq!(candidate.directive_line, 1);
+            assert_eq!(document.diagnostics[candidate.index].code, "RM-RES0001");
+        }
+    }
+
     // The selected version does not exist: an unavailable immutable input
     // must reject instead of silently falling back to the live workspace bytes.
     let pinned: SourceCheckRequest = serde_json::from_value(serde_json::json!({

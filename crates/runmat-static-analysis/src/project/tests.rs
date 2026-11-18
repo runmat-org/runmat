@@ -63,15 +63,52 @@ fn check_catalog(
     ready_project(future)
 }
 
-fn ready_project(
-    future: impl Future<Output = Result<ProjectAnalysis, ProjectAnalysisError>>,
-) -> Result<ProjectAnalysis, ProjectAnalysisError> {
+fn ready_project<T>(
+    future: impl Future<Output = Result<T, ProjectAnalysisError>>,
+) -> Result<T, ProjectAnalysisError> {
     let mut future = std::pin::pin!(future);
     let waker = Waker::from(Arc::new(ReadyOnly));
     match future.as_mut().poll(&mut Context::from_waker(&waker)) {
         Poll::Ready(result) => result,
         Poll::Pending => panic!("fixture loader is always ready"),
     }
+}
+
+#[test]
+fn analyzer_annotations_share_primary_parse_without_hiding_diagnostics() {
+    let text = "x = 1; %#ok<MAYBE,*WHOLE>\n\
+                s = \"%#ok<FORGED>\";\n\
+                %{\n%#ok<*BLOCK>\n%}\n\
+                y = true && false; %#ok explanation\n\
+                z = 2; %#ok<BROKEN,>\n";
+    let read_nothing = |_| std::future::ready(Err("no source reads expected".into()));
+    let analyze = |text: &str| {
+        analyze_project_source_with_annotations(
+            ProjectSource {
+                path: "/project/driver.m".into(),
+                text: text.into(),
+            },
+            FsPathNamespace::VirtualRooted,
+            CompatMode::default(),
+            None,
+            read_nothing,
+        )
+    };
+    let (analysis, annotations) = ready_project(analyze(text)).unwrap();
+    assert!(!analysis.analysis.has_errors());
+    assert_eq!(annotations.complexity.len(), 1);
+    assert_eq!(annotations.complexity[0].counts.mccabe, 2);
+    assert_eq!(annotations.suppression("maybe", 1).unwrap().line, 1);
+    assert!(annotations.suppression("MAYBE", 2).is_none());
+    assert_eq!(annotations.suppression("whole", 7).unwrap().line, 1);
+    assert!(annotations.suppression("FORGED", 2).is_none());
+    assert!(annotations.suppression("BLOCK", 7).is_none());
+    assert_eq!(annotations.suppression("LOCAL", 6).unwrap().line, 6);
+    assert!(annotations.suppression("BROKEN", 7).is_none());
+    let (broken, annotations) = ready_project(analyze("%#ok<*RunMat:ParseError>\nx = ;")).unwrap();
+    assert!(broken.analysis.has_errors());
+    assert!(annotations.complexity.is_empty());
+    assert!(annotations.suppression("RunMat:ParseError", 2).is_some());
 }
 
 #[test]

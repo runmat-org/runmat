@@ -4,11 +4,12 @@ mod host;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
 
-pub use host::{check_source, check_source_with_runtime_settings};
+pub use host::{check_source, check_source_for_analyzer, check_source_with_runtime_settings};
 use runmat_config::runtime::{ConfigurationPolicy, LanguageCompatMode};
 use runmat_static_analysis::{
     frontend::{AnalysisDomains, ResolutionEvidence},
     project::check_report::CheckDiagnostic,
+    source_annotations::ComplexityEntry,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -93,6 +94,24 @@ pub struct CheckedDocument {
     pub call_context_budget_exhausted: bool,
     pub call_context_precision_withheld: bool,
     pub summary: CheckSummary,
+    /// Presentation facts for a Code Analyzer caller. The ordinary source
+    /// check schema and diagnostic inventory stay unchanged.
+    #[serde(skip)]
+    pub analyzer: Option<AnalyzerFacts>,
+}
+
+#[derive(Debug)]
+pub struct AnalyzerFacts {
+    pub complexity: Vec<ComplexityEntry>,
+    pub suppressed: Vec<SuppressedDiagnostic>,
+}
+
+#[derive(Debug)]
+pub struct SuppressedDiagnostic {
+    /// Index in this document's full `diagnostics` array.
+    pub index: usize,
+    pub directive_line: usize,
+    pub directive: runmat_types::Span,
 }
 
 #[derive(Debug, Serialize)]
