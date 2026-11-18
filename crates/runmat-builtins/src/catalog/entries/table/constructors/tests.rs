@@ -13,12 +13,13 @@ fn constructors_preserve_distinct_object_and_code_geometry() {
     for (entry, class) in [
         (&CATEGORICAL_CATALOG_ENTRY, standard::CATEGORICAL),
         (&ORDINAL_CATALOG_ENTRY, standard::CATEGORICAL),
+        (&NOMINAL_CATALOG_ENTRY, standard::NOMINAL),
         (&DICTIONARY_CATALOG_ENTRY, standard::DICTIONARY),
         (&TABLE_CATALOG_ENTRY, standard::TABLE),
     ] {
         let result = infer_catalog_call(
             entry,
-            &call(if entry.identity.name == "ordinal" {
+            &call(if matches!(entry.identity.name, "ordinal" | "nominal") {
                 vec![ValueFact::proven(
                     ValueKindFact::String,
                     ShapeFact::from(vec![Some(2), Some(1), Some(3)]),
@@ -33,6 +34,12 @@ fn constructors_preserve_distinct_object_and_code_geometry() {
         };
         assert_eq!(object.runtime_class, Some(class.owned()));
         assert_eq!(result.outputs[0].shape, ShapeFact::Scalar);
+        if entry.identity.name == "nominal" {
+            assert_eq!(
+                object.properties["Codes"].shape,
+                ShapeFact::from(vec![Some(2), Some(1), Some(3)])
+            );
+        }
         assert!(result.effects.0.contains(&EffectKind::MaySuspend));
         assert_eq!(entry.placement.fusion, BuiltinFusionPolicy::Boundary);
     }

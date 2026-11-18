@@ -62,7 +62,7 @@ const SOURCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
     target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/table/containers/categorical.rs"),
 };
 
-const NOMINAL_CONSTRUCTOR: BuiltinCatalogEntry = entry::entry(entry::Definition {
+const DEFINITION: entry::Definition = entry::Definition {
     name: "nominal",
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
     descriptor: &NOMINAL_DESCRIPTOR,
@@ -116,14 +116,12 @@ const NOMINAL_CONSTRUCTOR: BuiltinCatalogEntry = entry::entry(entry::Definition 
     inference: infer,
     extensions: &[],
     integer_capabilities: &[],
-});
+};
 
-pub const NOMINAL_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
-    placement: BuiltinPlacementContract {
-        residency: BuiltinResidencyPolicy::Host,
-        ..NOMINAL_CONSTRUCTOR.placement
-    },
-    ..NOMINAL_CONSTRUCTOR
+pub const NOMINAL_CATALOG_ENTRY: BuiltinCatalogEntry = {
+    let mut entry = entry::entry(DEFINITION);
+    entry.placement.residency = BuiltinResidencyPolicy::Host;
+    entry
 };
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
