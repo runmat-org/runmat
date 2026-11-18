@@ -243,6 +243,33 @@ describe("initRunMat wiring", () => {
     vi.restoreAllMocks();
   });
 
+  it("selects graphics only by explicit session attachment and propagates refusal", async () => {
+    const attachGraphicsSurface = vi.fn();
+    const detachGraphicsSurface = vi.fn();
+    const native = createMockNativeSession({ attachGraphicsSurface, detachGraphicsSurface });
+    __internals.setNativeModuleOverride({
+      stringElementWireSchemaVersion: () => 1, default: async () => {},
+      initRunMat: async () => native,
+    } as NativeModule);
+    const session = await initRunMat({ enableGpu: false });
+    expect(attachGraphicsSurface).not.toHaveBeenCalled();
+    await session.attachGraphicsSurface!(7);
+    expect(attachGraphicsSurface).toHaveBeenCalledTimes(1);
+    expect(attachGraphicsSurface).toHaveBeenCalledWith(7);
+    await session.detachGraphicsSurface!();
+    expect(detachGraphicsSurface).toHaveBeenCalledTimes(1);
+    const retired = new Error("selected surface retired");
+    attachGraphicsSurface.mockImplementation(() => { throw retired; });
+    await expect(session.attachGraphicsSurface!(7)).rejects.toBe(retired);
+    native.attachGraphicsSurface = undefined;
+    await expect(session.attachGraphicsSurface!(7)).rejects.toThrow("attachGraphicsSurface");
+    native.detachGraphicsSurface = undefined;
+    await expect(session.detachGraphicsSurface!()).rejects.toThrow("detachGraphicsSurface");
+    session.dispose();
+    await expect(session.attachGraphicsSurface!(7)).rejects.toThrow("disposed");
+    await expect(session.detachGraphicsSurface!()).rejects.toThrow("disposed");
+  });
+
   it("forwards session dialog presenters without replacing the request abort signal", async () => {
     const setInputDialogHandler = vi.fn();
     const setQuestionDialogHandler = vi.fn();
