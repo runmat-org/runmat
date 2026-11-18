@@ -1,0 +1,125 @@
+use crate::*;
+use runmat_types::*;
+
+const INPUTS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "A",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Array to grow without trimming existing elements.",
+    },
+    BuiltinParamDescriptor {
+        name: "m",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Nonnegative integer target sizes.",
+    },
+    BuiltinParamDescriptor {
+        name: "NameValue",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Dimension, FillValue, Pattern and Side controls.",
+    },
+];
+pub const PADDATA_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "B = paddata(A,m,Name=Value)",
+        inputs: INPUTS,
+        outputs: &[BuiltinParamDescriptor {
+            name: "B",
+            ty: BuiltinParamType::Any,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description: "Padded array retaining the input numeric class.",
+        }],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[BuiltinErrorDescriptor {
+        code: "RM.PADDATA.INVALID_INPUT",
+        identifier: Some("RunMat:paddata:InvalidInput"),
+        when: "Controls are invalid or an unfinished input owner is requested.",
+        message: "paddata: invalid input or unavailable domain form",
+    }],
+};
+fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut output = request
+        .arguments
+        .first()
+        .cloned()
+        .unwrap_or_else(|| ValueFact::unknown(DynamicReason::RuntimeValue));
+    output.shape = ShapeFact::Unknown;
+    output.alias = AliasFact::Unknown;
+    output.view = ViewFact::Unknown;
+    output.layout = LayoutFact::Unknown;
+    output.contiguity = ContiguityFact::Unknown;
+    if output.storage == StorageFact::Scalar {
+        output.storage = StorageFact::Dense;
+    }
+    let mut diagnostics = Vec::new();
+    if request.arguments.len() < 2 || request.arguments.len() % 2 != 0 {
+        diagnostics.push(crate::catalog::inference::argument_error(
+            "RM.PADDATA.ARITY",
+            "expected A, m and complete name-value pairs",
+            0,
+        ));
+    }
+    crate::catalog::inference::finish_fixed(entry, request, output, diagnostics)
+}
+pub const PADDATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    provenance:BuiltinCatalogProvenance::new(file!(),module_path!()), identity:BuiltinCatalogIdentity{name:"paddata"}, descriptor:&PADDATA_DESCRIPTOR,
+    documentation:BuiltinDocumentation {
+        title:Some("paddata"), slug:Some("paddata"), summary:"Grow data by padding selected dimensions.",
+        description:"`paddata(A,m)` adds trailing elements until the selected dimensions reach their target sizes. Targets below the current size leave existing data unchanged.",
+        keywords:&["padding","extend","array size"], related:&["resize","trimdata","reshape","repmat"],
+        sections:&[
+            BuiltinDocumentationSection { heading:"Choose dimensions and sides", paragraphs:&["A scalar target uses the first nonsingleton dimension. A target vector selects dimensions 1 through numel(m). Dimension selects an explicit dimension vector; this implementation requires one target per selected dimension.","Side accepts trailing, leading or both. Both splits new elements evenly and places an odd extra element on the trailing side."] },
+            BuiltinDocumentationSection { heading:"Choose padding values", paragraphs:&["Pattern accepts constant, edge, circular, flip or reflect. Flip repeats endpoints; reflect omits repeated endpoints. FillValue supplies a scalar instead and cannot be combined with Pattern. The default numeric fill is zero. Native integer, single and logical storage are retained."] },
+            BuiltinDocumentationSection { heading:"Check available data owners", paragraphs:&["Real dense numeric and logical host arrays have exact managed output and shape-workspace admission. Complex, character, string, cell, structure, temporal, categorical, tabular, sparse, GPU and distributed routes are unfinished."] },
+        ],
+        examples:&[BuiltinExample { id:"pad-row", title:"Extend a row vector", program:"B = paddata([2 4 6 8],6);", display_output:None, compatibility:BuiltinExampleCompatibility::Matlab, harness:BuiltinExampleHarness::Portable, fixture:BuiltinExampleFixture::None, requirements:BuiltinExampleRequirements::NONE, verification:BuiltinExampleVerification::Assertions { source:"assert(isequal(B,[2 4 6 8 0 0]));" } }],
+        links:&[BuiltinDocumentationLink { label:"MathWorks paddata reference", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/paddata.html") }],
+        evidence:BuiltinDocumentationEvidence { implementation:&[BuiltinDocumentationLink { label:"Host padding owner", target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/array/shape/paddata/numeric.rs") }], verification:&[BuiltinEvidenceReference { kind:BuiltinEvidenceKind::UnitTest, label:"Patterns, native classes and managed output", location:"crates/runmat-runtime/src/builtins/array/shape/paddata/tests.rs" }], notes:&["The current official reference is R2026b; R2026a archive access and pin-specific control edge cases remain unverified. Explicit scalar-target expansion over a dimension vector, empty targets, empty-source nonconstant patterns and mixed-class fill edges need oracle qualification."] },
+        ..crate::REPMAT_CATALOG_ENTRY.documentation
+    },
+    contract:BuiltinContractDeclaration { maturity:BuiltinContractMaturity::Incomplete, inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)), ..crate::REPMAT_CATALOG_ENTRY.contract },
+    placement:BuiltinPlacementContract { preparation:BuiltinOperandPreparation::RuntimeOwned, accelerator:BuiltinAcceleratorPolicy::Forbidden, residency:BuiltinResidencyPolicy::Host, fusion:BuiltinFusionPolicy::Boundary, distributed:BuiltinDistributedPolicy::Unsupported, ..crate::REPMAT_CATALOG_ENTRY.placement },
+    extensions:&[], integer_audit:None, integer_capabilities:&[BuiltinIntegerCapabilityDescriptor {
+        form:"B = paddata(A,m)", inputs:&[BuiltinIntegerInputCapability { name:"A", classes:&ALL_INTEGER_CLASSES, availability:BuiltinIntegerInputAvailability::Documented, scalar_double:BuiltinIntegerScalarDoubleRule::Allowed, notes:"Original integer elements retain their native representation." }, BuiltinIntegerInputCapability { name:"m", classes:&ALL_INTEGER_CLASSES, availability:BuiltinIntegerInputAvailability::Documented, scalar_double:BuiltinIntegerScalarDoubleRule::Allowed, notes:"Integer size controls are checked exactly against platform limits." }], computation_domain:BuiltinIntegerComputationDomain::ExactInteger, output_class:BuiltinIntegerOutputClassRule::PreserveInput, overflow:BuiltinIntegerOverflowRule::Saturate, backend:BuiltinIntegerBackendRule::HostOnly, overload:BuiltinIntegerOverloadKind::FunctionSpecific, notes:"Padding changes geometry; scalar fill assignment uses canonical integer rounding and saturation." }],
+    ..crate::REPMAT_CATALOG_ENTRY
+};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&PADDATA_CATALOG_ENTRY];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn padding_inference_retains_class_without_claiming_unchanged_geometry() {
+        let source = ValueFact::proven(
+            ValueKindFact::Numeric(NumericFact {
+                class: NumericClass::UInt64,
+                domain: NumericDomain::Real,
+            }),
+            ShapeFact::from(vec![Some(1), Some(3)]),
+            StorageFact::Dense,
+        );
+        let request = CallRequest {
+            arguments: vec![
+                source.clone(),
+                ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+                    class: NumericClass::Double,
+                    domain: NumericDomain::Real,
+                })),
+            ],
+            literals: LiteralContext::default(),
+            outputs: OutputSelection::new(RequestedOutputCount::One),
+        };
+        let result = infer(&request, &PADDATA_CATALOG_ENTRY);
+        assert!(result.diagnostics.is_empty());
+        assert_eq!(result.outputs[0].kind, source.kind);
+        assert_eq!(result.outputs[0].shape, ShapeFact::Unknown);
+    }
+}

@@ -4,6 +4,39 @@ use runmat_value::{IntValue, Value};
 
 use crate::builtins::common::tensor;
 
+/// Compare a scalar option keyword without allocating a decoded text buffer.
+pub(crate) fn scalar_keyword_eq(
+    value: &Value,
+    expected: &str,
+    builtin: &'static str,
+) -> crate::BuiltinResult<bool> {
+    let text = match value {
+        Value::String(text) => text.as_str(),
+        Value::StringArray(array) if array.data().len() == 1 => array.data()[0].as_str(),
+        Value::CharArray(array)
+            if array.rows == 1 && array.shape().iter().skip(2).all(|&extent| extent == 1) =>
+        {
+            array.validate_layout().map_err(|message| {
+                crate::runtime_error::semantic_error("InvalidArgument", message)
+            })?;
+            let fold = |unit: u16| {
+                if unit <= 127 {
+                    (unit as u8).to_ascii_lowercase() as u16
+                } else {
+                    unit
+                }
+            };
+            return Ok(array
+                .data()
+                .iter()
+                .map(|unit| fold(unit.raw()))
+                .eq(expected.encode_utf16().map(fold)));
+        }
+        _ => None,
+    };
+    text.map(|text| text.eq_ignore_ascii_case(expected)).ok_or_else(|| crate::runtime_error::semantic_error("InvalidArgument", format!("{builtin}: option keywords must be nonmissing text scalars or character row vectors")))
+}
+
 /// Runtime-only scalar keyword admission for array creators. Static literal
 /// inference below remains speculative and cannot issue a runtime failure.
 pub(crate) fn scalar_keyword_of(
@@ -175,6 +208,24 @@ mod tests {
     use super::*;
     use runmat_builtins::{LiteralValue, ResolveContext};
     use runmat_value::{IntValue, IntegerStorage, NumericStorage, Tensor};
+
+    #[test]
+    fn borrowed_scalar_keywords_match_without_decoded_text_storage() {
+        for value in [
+            Value::from("CiRcUlAr"),
+            Value::CharArray(runmat_value::CharArray::new_row("CiRcUlAr")),
+        ] {
+            assert!(scalar_keyword_eq(&value, "circular", "paddata").unwrap());
+            assert!(!scalar_keyword_eq(&value, "edge", "paddata").unwrap());
+        }
+        assert!(scalar_keyword_eq(&Value::Num(1.0), "edge", "paddata").is_err());
+        assert!(scalar_keyword_eq(
+            &Value::String(runmat_value::StringElement::Missing),
+            "edge",
+            "paddata"
+        )
+        .is_err());
+    }
 
     #[test]
     fn tokens_from_context_lowercases_strings() {

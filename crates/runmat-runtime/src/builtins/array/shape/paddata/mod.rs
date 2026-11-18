@@ -1,0 +1,66 @@
+//! Grow arrays without trimming existing elements.
+mod controls;
+mod numeric;
+#[cfg(test)]
+mod tests;
+use crate::context::host_allocation::{
+    host_allocation_runtime_error, HostAllocationError, HostAllocationPolicy, HostAllocationReceipt,
+};
+use crate::context::RuntimeContext;
+use crate::{BuiltinResult, RuntimeError};
+use runmat_value::Value;
+
+fn invalid(message: impl std::fmt::Display) -> RuntimeError {
+    crate::build_runtime_error(format!("paddata: {message}"))
+        .with_builtin("paddata")
+        .with_identifier("RunMat:paddata:InvalidInput")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+}
+fn allocation(runtime: Option<&RuntimeContext>, cause: HostAllocationError) -> RuntimeError {
+    let mut error = host_allocation_runtime_error(
+        runtime,
+        "RunMat:paddata:AllocationFailed",
+        "paddata: host padding admission failed",
+        cause,
+    );
+    error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+    error
+}
+fn check(
+    runtime: Option<&RuntimeContext>,
+    receipt: Option<&HostAllocationReceipt>,
+) -> BuiltinResult<()> {
+    match receipt {
+        Some(receipt) => receipt.checkpoint(runtime.expect("receipt has runtime")),
+        None => HostAllocationReceipt::policy(runtime).and_then(|policy| {
+            if policy == HostAllocationPolicy::Unbounded {
+                Ok(())
+            } else {
+                Err(HostAllocationError::StaleAuthority)
+            }
+        }),
+    }
+    .map_err(|cause| allocation(runtime, cause))
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "paddata",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::array::shape::paddata"
+)]
+async fn paddata_builtin(
+    runtime: Option<RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    if args.len() < 2 {
+        return Err(invalid("expected A and target size m"));
+    }
+    if crate::output_count::current_output_count().is_some_and(|count| count > 1) {
+        return Err(invalid("expected at most one output"));
+    }
+    let options = controls::Options::parse(args.view().range(2..)?)?;
+    let result = numeric::evaluate(runtime.as_ref(), &args[0], &args[1], options).await?;
+    crate::execution::RootedValue::in_optional_context(result, runtime.as_ref())
+}
