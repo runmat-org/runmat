@@ -42,6 +42,19 @@ pub fn proves_no_graph_demand(canonical: &Bytecode) -> bool {
 
 /// Selected code admission for one VM invocation, never a global registry.
 pub trait DynamicEvalProductAdmission {
+    fn freeze_prepared_script_workspace(
+        &self,
+        _runtime: &RuntimeContext,
+        _selected: &runmat_runtime::builtins::io::repl_fs::run::SelectedRunScriptSource,
+        _expected_revision: &runmat_execution::Digest,
+        _inputs: runmat_runtime::execution::value_codec::PreparedBatchScriptWorkspace<'_>,
+        _inherited: &FunctionRegistry,
+        _limits: runmat_execution::value::ValueLimits,
+    ) -> Result<runmat_runtime::execution::DeferredGraphCapture, RuntimeError> {
+        Err(script::unavailable(
+            "selected host cannot freeze prepared Script inputs",
+        ))
+    }
     /// Freeze an already-issued Script source and immutable caller view
     /// without publishing definitions or executing the source. Existing hosts
     /// refuse this separate selected producer unless they implement its owner.

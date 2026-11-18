@@ -144,6 +144,15 @@ pub(super) async fn run() {
         .replace('\'', "''");
     execute(selected.session_mut(), &format!("failedJob = batch('{failure_name}'); try; wait(failedJob); catch; end; caught = false; try; load(failedJob); catch ME; caught = strcmp(ME.identifier,'RunMat:ScriptTest:Failed'); end; assert(caught); assert(~exist('workerOnly','var'));")).await;
     execute(selected.session_mut(), &format!("clear ME; poison = {{languageJob}}; rejected = false; try; bad = batch('{script_name}'); catch ME; rejected = strcmp(ME.identifier,'RunMat:DynamicEval:SelectedProduct'); end; assert(rejected); clear poison ME;")).await;
+    let explicit_source = root.parent().unwrap().join("explicit_workspace.m");
+    std::fs::write(&explicit_source, "explicitCreated = input + a + z; assert(~exist('unrelated','var')); assert(~exist('poison','var')); assert(~exist('ignored','var')); assert(~exist('privateOnly','var'));\n").unwrap();
+    let explicit_name = explicit_source
+        .with_extension("")
+        .to_string_lossy()
+        .replace('\'', "''");
+    execute(selected.session_mut(), &format!("poison = {{languageJob}}; explicitWorkspace = struct('z',2,'input',41,'a',5,'ignored',languageJob); explicitJob = batch('{explicit_name}','Workspace',explicitWorkspace,'Profile','Processes'); explicitWorkspace.input = 99; wait(explicitJob); explicitResult = load(explicitJob); assert(explicitResult.input == 41); assert(explicitResult.explicitCreated == 48); assert(~isfield(explicitResult,'unrelated')); assert(input == 7); clear poison;")).await;
+    execute(selected.session_mut(), "function j = submitExplicit(name,ws); privateOnly = 17; j = batch(name,'Workspace',ws); end").await;
+    execute(selected.session_mut(), &format!("isolatedWorkspace = struct('z',2,'a',5,'input',50); isolatedJob = submitExplicit('{explicit_name}',isolatedWorkspace); wait(isolatedJob); isolatedResult = load(isolatedJob); assert(isolatedResult.explicitCreated == 57); assert(~isfield(isolatedResult,'privateOnly'));")).await;
     let runtime = selected.session().selected_script_host_context().unwrap();
     assert!(runtime.execution().supports_script_jobs());
     assert!(

@@ -15,7 +15,7 @@ pub(super) async fn submit(
             "batch Script must be nonempty nonmissing scalar text",
         ));
     }
-    let profile = batch_profile_option(&values[1..], explicit_cluster)?;
+    let (profile, workspace) = script_options(&values[1..], explicit_cluster)?;
     if !matches!(
         target,
         runmat_runtime::parallel::cluster::BatchJobTarget::Local
@@ -56,7 +56,7 @@ pub(super) async fn submit(
         .require_source_evaluation("batch Script capture")
         .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?;
     let capture = source
-        .capture_batch_script(&context.runtime, script)?
+        .capture_batch_script(&context.runtime, script, workspace)?
         .await?;
     let options = context
         .runtime
@@ -72,4 +72,35 @@ pub(super) async fn submit(
         .map_err(execution_error)?;
     stack.try_push(Value::Job(job.into()))?;
     Ok(())
+}
+
+fn script_options(
+    values: &[Value],
+    explicit_cluster: bool,
+) -> Result<(Option<&Value>, Option<&Value>), RuntimeError> {
+    if values.len() % 2 != 0 {
+        return Err(crate::interpreter::errors::mex(
+            "RunMat:batch:UnsupportedSignature",
+            "batch Script options require name-value pairs",
+        ));
+    }
+    let mut profile = None;
+    let mut workspace = None;
+    for pair in values.chunks_exact(2) {
+        if batch_option_name(&pair[0], "Profile") && profile.is_none() {
+            profile = batch_profile_option(pair, explicit_cluster)?;
+        } else if batch_option_name(&pair[0], "Workspace") && workspace.is_none() {
+            if !matches!(pair[1], Value::Struct(_)) {
+                return Err(crate::interpreter::errors::mex(
+                    "RunMat:batch:InvalidWorkspace",
+                    "batch Workspace must be a scalar Struct",
+                ));
+            }
+            workspace = Some(&pair[1]);
+        } else {
+            return Err(crate::interpreter::errors::mex("RunMat:batch:UnsupportedSignature",
+                "batch Script accepts one Workspace and one Profile option; other or repeated options are unsupported"));
+        }
+    }
+    Ok((profile, workspace))
 }

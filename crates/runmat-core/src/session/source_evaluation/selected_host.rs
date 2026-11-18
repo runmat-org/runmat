@@ -29,6 +29,7 @@ impl RunMatSession {
             .capture_script_for_runtime(
                 &runtime,
                 script,
+                None,
                 self.source_evaluator.current_generation(),
                 self.source_evaluator.dynamic_admission_port(),
             )
@@ -63,6 +64,7 @@ impl SessionSourceEvaluator {
         self: Rc<Self>,
         runtime: &'a RuntimeContext,
         script: &'a Value,
+        explicit_workspace: Option<&'a Value>,
         generation: Rc<FunctionRegistryGeneration>,
         admission: runmat_vm::DynamicEvalAdmissionPort,
     ) -> Result<
@@ -78,11 +80,26 @@ impl SessionSourceEvaluator {
             "batch",
             "Script source and graph capture require unrestricted workspace",
         )?;
+        let explicit_root = explicit_workspace
+            .map(|value| {
+                runmat_runtime::execution::RootedValueLease::for_values_iterator_in_context(
+                    std::iter::once(value),
+                    runtime,
+                )
+            })
+            .transpose()?;
         runmat_runtime::execution::admit_native_hostcall_with_contextual_error(
             runtime,
             move || async move {
+                let _explicit_root = explicit_root;
                 let capture = self
-                    .capture_script_for_runtime(runtime, script, generation, admission)
+                    .capture_script_for_runtime(
+                        runtime,
+                        script,
+                        explicit_workspace,
+                        generation,
+                        admission,
+                    )
                     .await?;
                 runmat_runtime::context::host_allocation::require_unbounded_workspace(
                     Some(runtime),
@@ -101,6 +118,7 @@ impl SessionSourceEvaluator {
         &self,
         runtime: &RuntimeContext,
         script: &Value,
+        explicit_workspace: Option<&Value>,
         generation: Rc<FunctionRegistryGeneration>,
         admission: runmat_vm::DynamicEvalAdmissionPort,
     ) -> Result<runmat_vm::SelectedScriptWorkspaceCapture, RuntimeError> {
@@ -124,14 +142,40 @@ impl SessionSourceEvaluator {
             .require_workspace("selected Script caller snapshot")
             .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?
             .clone();
-        let view = workspace
-            .clone()
-            .capture_named_workspace_read_view_with_context(runtime)?
-            .ok_or_else(|| {
-                build_runtime_error("current caller has no retained named workspace capture")
-                    .with_identifier("RunMat:batch:ScriptCaptureUnavailable")
-                    .build()
-            })?;
+        workspace.ensure_effect_authority_with_context(runtime)?;
+        let view = if explicit_workspace.is_none() {
+            Some(
+                workspace
+                    .clone()
+                    .capture_named_workspace_read_view_with_context(runtime)?
+                    .ok_or_else(|| {
+                        build_runtime_error(
+                            "current caller has no retained named workspace capture",
+                        )
+                        .with_identifier("RunMat:batch:ScriptCaptureUnavailable")
+                        .build()
+                    })?,
+            )
+        } else {
+            None
+        };
+        let issuer =
+            runmat_runtime::execution::value_codec::GraphSourceIssuer::capture_session(runtime);
+        let limits = runmat_execution::value::ValueLimits::default();
+        let inputs = match explicit_workspace {
+            Some(value) => {
+                runmat_runtime::execution::value_codec::prepare_explicit_batch_script_inputs(
+                    value, runtime, &issuer, limits,
+                )
+            }
+            None => runmat_runtime::execution::value_codec::prepare_batch_script_inputs(
+                view.as_ref().expect("caller view"),
+                runtime,
+                &issuer,
+                limits,
+            ),
+        }
+        .map_err(|error| super::dynamic_admission::script_snapshot_error(runtime, error))?;
         let selected =
             runmat_runtime::builtins::io::repl_fs::run::resolve_selected_run_source_in_context(
                 &runtime, script,
@@ -146,11 +190,11 @@ impl SessionSourceEvaluator {
             .with_identifier("RunMat:batch:ScriptCaptureUnavailable")
             .build());
         }
-        admission.freeze_selected_script_workspace(
+        admission.freeze_prepared_script_workspace(
             &runtime,
             &selected,
             selected.revision(),
-            &view,
+            inputs,
             &registry,
             runmat_execution::value::ValueLimits::default(),
         )

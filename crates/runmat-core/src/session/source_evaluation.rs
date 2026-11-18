@@ -572,6 +572,7 @@ impl RuntimeSourceEvaluationService for SessionSourceEvaluator {
         &'a self,
         runtime: &'a RuntimeContext,
         script: &'a runmat_value::Value,
+        workspace: Option<&'a runmat_value::Value>,
     ) -> Result<
         runmat_runtime::execution::RuntimeContinuationFuture<
             'a,
@@ -591,6 +592,7 @@ impl RuntimeSourceEvaluationService for SessionSourceEvaluator {
         evaluator.capture_batch_for_service(
             runtime,
             script,
+            workspace,
             self.current_generation(),
             self.dynamic_admission_port(),
         )
@@ -674,6 +676,7 @@ impl RuntimeSourceEvaluationService for BoundSessionSourceEvaluator {
         &'a self,
         runtime: &'a RuntimeContext,
         script: &'a runmat_value::Value,
+        workspace: Option<&'a runmat_value::Value>,
     ) -> Result<
         runmat_runtime::execution::RuntimeContinuationFuture<
             'a,
@@ -706,7 +709,13 @@ impl RuntimeSourceEvaluationService for BoundSessionSourceEvaluator {
                 foreign_issuance_source.clone(),
             ),
         };
-        evaluator.capture_batch_for_service(runtime, script, self.generation.clone(), admission)
+        evaluator.capture_batch_for_service(
+            runtime,
+            script,
+            workspace,
+            self.generation.clone(),
+            admission,
+        )
     }
     fn bind_background_authority(
         &self,

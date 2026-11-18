@@ -31,10 +31,11 @@ pub use error::ValueCodecError;
 pub use graph::{
     decode_payload_graph_in_context, decode_payload_graph_with_selected_classes_in_context,
     decode_payload_graph_with_source_issuer_in_context, deferred_invocation_requires_graph,
-    encode_payload_graph_in_context, encode_payload_graph_with_issuer,
-    prepare_batch_script_workspace_graph, prepare_callable_targets,
-    prepare_deferred_invocation_graph, prepare_named_workspace_graph, prepare_payload_graph,
-    GraphFrameSourceRequirement, GraphSourceIssuer, GraphSourceUnitFacts, PreparedPayloadGraph,
+    encode_payload_graph_in_context, encode_payload_graph_with_issuer, prepare_batch_script_inputs,
+    prepare_callable_targets, prepare_deferred_invocation_graph,
+    prepare_explicit_batch_script_inputs, prepare_named_workspace_graph, prepare_payload_graph,
+    GraphFrameSourceRequirement, GraphSourceIssuer, GraphSourceUnitFacts,
+    PreparedBatchScriptWorkspace, PreparedPayloadGraph,
 };
 pub use graph::{GraphCallableProof, GraphCaptureProof, GraphNestedZeroCopy};
 pub use immutable_class::{

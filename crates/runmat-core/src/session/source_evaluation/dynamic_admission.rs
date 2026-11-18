@@ -54,6 +54,11 @@ struct DynamicSelectedPublication {
     _selected_sources: Vec<runmat_value::BoundFunctionBinding>,
 }
 
+enum ScriptWorkspaceData<'a> {
+    Caller(&'a runmat_runtime::workspace::CapturedWorkspaceReadView),
+    Prepared(runmat_runtime::execution::value_codec::PreparedBatchScriptWorkspace<'a>),
+}
+
 impl DynamicEvalPublication for DynamicSelectedPublication {}
 
 impl CoreDynamicEvalAdmission {
@@ -85,7 +90,7 @@ fn invalid_attachment(error: SelectedExecutableAttachmentError) -> RuntimeError 
         .build()
 }
 
-fn script_snapshot_error(
+pub(super) fn script_snapshot_error(
     runtime: &RuntimeContext,
     error: runmat_runtime::execution::value_codec::ValueCodecError,
 ) -> RuntimeError {
@@ -197,6 +202,25 @@ impl CoreDynamicEvalAdmission {
         inherited: &FunctionRegistry,
         limits: runmat_execution::value::ValueLimits,
     ) -> Result<super::selected_graph::FrozenScriptWorkspace, RuntimeError> {
+        self.freeze_script_inputs(
+            runtime,
+            selected,
+            expected_revision,
+            ScriptWorkspaceData::Caller(view),
+            inherited,
+            limits,
+        )
+    }
+
+    fn freeze_script_inputs(
+        &self,
+        runtime: &RuntimeContext,
+        selected: &runmat_runtime::builtins::io::repl_fs::run::SelectedRunScriptSource,
+        expected_revision: &runmat_execution::Digest,
+        inputs: ScriptWorkspaceData<'_>,
+        inherited: &FunctionRegistry,
+        limits: runmat_execution::value::ValueLimits,
+    ) -> Result<super::selected_graph::FrozenScriptWorkspace, RuntimeError> {
         runmat_runtime::context::host_allocation::require_unbounded_workspace(
             Some(runtime),
             "batch",
@@ -225,23 +249,26 @@ impl CoreDynamicEvalAdmission {
         }
         let issuer =
             runmat_runtime::execution::value_codec::GraphSourceIssuer::capture_session(runtime);
-        let (prepared_graph, roots) =
-            runmat_runtime::execution::value_codec::prepare_batch_script_workspace_graph(
-                view, runtime, &issuer, limits,
-            )
+        let inputs = match inputs {
+            ScriptWorkspaceData::Caller(view) => {
+                runmat_runtime::execution::value_codec::prepare_batch_script_inputs(
+                    view, runtime, &issuer, limits,
+                )
+                .map_err(|error| script_snapshot_error(runtime, error))?
+            }
+            ScriptWorkspaceData::Prepared(prepared) => prepared,
+        };
+        inputs
+            .check_issuing_context(runtime)
             .map_err(|error| script_snapshot_error(runtime, error))?;
         let generation = evaluator.current_generation();
-        let bindings = view
-            .iter()
-            .filter(|(_, value)| {
-                !matches!(
-                    value,
-                    runmat_value::Value::Job(_) | runmat_value::Value::Task(_)
-                )
-            })
-            .enumerate()
-            .map(|(slot, (name, _))| (name.to_owned(), slot))
+        let bindings = inputs
+            .binding_names()
+            .map(|(name, slot)| (name.to_owned(), slot))
             .collect();
+        let (prepared_graph, roots) = inputs
+            .into_parts(runtime)
+            .map_err(|error| script_snapshot_error(runtime, error))?;
         let product = runmat_vm::compile_dynamic_workspace_eval_product(
             "run",
             &source.text,
@@ -633,6 +660,26 @@ impl CoreDynamicEvalAdmission {
 }
 
 impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
+    fn freeze_prepared_script_workspace(
+        &self,
+        runtime: &RuntimeContext,
+        selected: &runmat_runtime::builtins::io::repl_fs::run::SelectedRunScriptSource,
+        expected_revision: &runmat_execution::Digest,
+        inputs: runmat_runtime::execution::value_codec::PreparedBatchScriptWorkspace<'_>,
+        inherited: &FunctionRegistry,
+        limits: runmat_execution::value::ValueLimits,
+    ) -> Result<runmat_runtime::execution::DeferredGraphCapture, RuntimeError> {
+        self.freeze_script_inputs(
+            runtime,
+            selected,
+            expected_revision,
+            ScriptWorkspaceData::Prepared(inputs),
+            inherited,
+            limits,
+        )?
+        .into_graph_capture(runtime)
+        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))
+    }
     fn freeze_selected_script_workspace(
         &self,
         runtime: &RuntimeContext,

@@ -104,6 +104,33 @@ impl SelectedScriptWorkspaceCapture {
 }
 
 impl DynamicEvalAdmissionPort {
+    pub fn freeze_prepared_script_workspace(
+        &self,
+        runtime: &RuntimeContext,
+        selected: &runmat_runtime::builtins::io::repl_fs::run::SelectedRunScriptSource,
+        expected_revision: &runmat_execution::Digest,
+        inputs: runmat_runtime::execution::value_codec::PreparedBatchScriptWorkspace<'_>,
+        inherited: &FunctionRegistry,
+        limits: runmat_execution::value::ValueLimits,
+    ) -> Result<SelectedScriptWorkspaceCapture, RuntimeError> {
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "batch",
+            "selected Script freeze requires admitted control storage",
+        )?;
+        inputs
+            .check_issuing_context(runtime)
+            .map_err(|error| unavailable(error.to_string()))?;
+        let capture = self.host.freeze_prepared_script_workspace(
+            runtime,
+            selected,
+            expected_revision,
+            inputs,
+            inherited,
+            limits,
+        )?;
+        finish_script_capture(runtime, capture)
+    }
     /// Borrow the original source witness, retained snapshot and inherited
     /// registry from this invocation. The host must preserve their exact
     /// provenance; it cannot reselect a file or read a later caller workspace.
@@ -129,42 +156,48 @@ impl DynamicEvalAdmissionPort {
             inherited,
             limits,
         )?;
-        capture
-            .receipt
-            .check_issuing_context(runtime)
-            .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
-        if capture.required_schema
-            != runmat_execution::value::GraphRequiredSchema::ScriptWorkspaceV15
-            || !matches!(
-                &capture.roots,
-                runmat_execution::value::GraphInvocationRoots::ScriptWorkspace { .. }
-            )
-        {
-            return Err(unavailable("selected host returned a non-Script capture"));
-        }
-        // This callback is synchronous and cannot run the source or publish
-        // caller effects. Check its actual issuer before observing controls.
-        runmat_runtime::context::host_allocation::require_unbounded_workspace(
-            Some(runtime),
-            "batch",
-            "selected Script controls require admitted storage",
-        )?;
-        let controls = runmat_execution_artifact::GraphInvocationControls {
-            environment: runmat_runtime::execution::capture_deferred_environment(runtime)?,
-            console: runtime
-                .service_ports()
-                .host()
-                .and_then(|host| host.console_limits()),
-        };
-        controls
-            .validate()
-            .map_err(|error| unavailable(error.to_string()))?;
-        Ok(SelectedScriptWorkspaceCapture {
-            context: runtime.local_identity(),
-            capture,
-            controls,
-        })
+        finish_script_capture(runtime, capture)
     }
+}
+
+fn finish_script_capture(
+    runtime: &RuntimeContext,
+    capture: DeferredGraphCapture,
+) -> Result<SelectedScriptWorkspaceCapture, RuntimeError> {
+    capture
+        .receipt
+        .check_issuing_context(runtime)
+        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
+    if capture.required_schema != runmat_execution::value::GraphRequiredSchema::ScriptWorkspaceV15
+        || !matches!(
+            &capture.roots,
+            runmat_execution::value::GraphInvocationRoots::ScriptWorkspace { .. }
+        )
+    {
+        return Err(unavailable("selected host returned a non-Script capture"));
+    }
+    // This callback is synchronous and cannot run the source or publish
+    // caller effects. Check its actual issuer before observing controls.
+    runmat_runtime::context::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        "batch",
+        "selected Script controls require admitted storage",
+    )?;
+    let controls = runmat_execution_artifact::GraphInvocationControls {
+        environment: runmat_runtime::execution::capture_deferred_environment(runtime)?,
+        console: runtime
+            .service_ports()
+            .host()
+            .and_then(|host| host.console_limits()),
+    };
+    controls
+        .validate()
+        .map_err(|error| unavailable(error.to_string()))?;
+    Ok(SelectedScriptWorkspaceCapture {
+        context: runtime.local_identity(),
+        capture,
+        controls,
+    })
 }
 
 pub(super) fn unavailable(message: impl Into<String>) -> RuntimeError {

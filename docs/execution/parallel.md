@@ -278,20 +278,32 @@ includes these language calls and a subsequent job that observes prior Job
 variables were excluded, plus failed-job load without partial publication.
 These assertions still require native qualification.
 
-The full MATLAB forms remain incomplete. Isolated caller capture/completion,
+The full MATLAB forms remain incomplete. Default isolated caller capture and
+isolated caller completion,
 expressions, job wildcard/regular-expression selection, other batch
 options, saved profiles, global and task-hook compatibility, attachment staging
 and remote Script execution remain pending. Default worker V15 advertisement
 is unchanged. The host controller's separate explicit wait-and-load method
 does not replace the terminal-only language `load` contract.
 
-The R2026a `Workspace` batch option takes a scalar struct whose fields replace
-the default client inputs. It remains rejected by this checkpoint. The current
-source port accepts an issued retained caller read view; it has no typed
-explicit-Struct input owner. Supporting the option requires retaining and
-canonically encoding that supplied struct through the same Script producer,
-with matching compiler names and Job/Task exclusion. A temporary Base workspace
-would introduce a different workspace authority and is not used.
+The selected service accepts `batch(script,'Workspace',S)` with a scalar struct.
+Its fields replace the default client inputs; they are not merged with caller
+variables. A single local `Profile` option can accompany it in either order.
+Repeated options remain explicitly unsupported. The original argument is rooted
+and its container, shared activation and binding traversal completes before the
+file chooser awaits. Immutable leaf encoding then uses the final selected source
+mapping. The prepared owner supplies both graph fields and dense compiler input
+names from one canonical projection. Top-level Job/Task exclusion applies to the
+supplied fields too. No temporary Base or copied Value map is created.
+
+An isolated function can submit explicit inputs only under its actual live
+dispatch workspace service, current selected source generation/epoch and an
+already admitted host. This path never requests a caller read view or falls back
+to Base. A missing, retired or mismatched authority refuses before submission.
+Without an explicit Workspace, isolated caller capture remains unsupported.
+The process fixture includes override, exclusion of unrelated nonportable caller
+values, mutation after submission and an admitted function caller; these source
+assertions require native qualification.
 
 `parfeval` schedules one function invocation and returns a future:
 

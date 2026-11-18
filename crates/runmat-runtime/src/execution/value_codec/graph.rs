@@ -20,6 +20,76 @@ mod snapshot;
 pub use issuer::{GraphSourceIssuer, GraphSourceUnitFacts};
 pub use route::deferred_invocation_requires_graph;
 pub use snapshot::{prepare_callable_targets, GraphFrameSourceRequirement, PreparedPayloadGraph};
+
+/// One rooted traversal frozen before async source selection. Compiler input
+/// names are projected from the same encoded fields, not reconstructed from a
+/// live caller or a second Struct. No completion authority is retained.
+pub struct PreparedBatchScriptWorkspace<'a> {
+    prepared: PreparedPayloadGraph<'a>,
+    roots: GraphInvocationRoots,
+    context: crate::context::RuntimeContextLocalId,
+}
+
+impl<'a> PreparedBatchScriptWorkspace<'a> {
+    pub fn check_issuing_context(
+        &self,
+        runtime: &crate::context::RuntimeContext,
+    ) -> Result<(), ValueCodecError> {
+        if self.context != runtime.local_identity() {
+            return Err(invalid(
+                "prepared Script workspace belongs to another caller",
+            ));
+        }
+        Ok(())
+    }
+    pub fn binding_names(&self) -> impl Iterator<Item = (&str, usize)> {
+        let GraphInvocationRoots::ScriptWorkspace { workspace } = &self.roots else {
+            unreachable!("issued Script roots")
+        };
+        self.prepared
+            .named_fields(*workspace)
+            .iter()
+            .enumerate()
+            .map(|(slot, field)| (field.name.as_str(), slot))
+    }
+
+    pub fn into_parts(
+        self,
+        runtime: &crate::context::RuntimeContext,
+    ) -> Result<(PreparedPayloadGraph<'a>, GraphInvocationRoots), ValueCodecError> {
+        self.check_issuing_context(runtime)?;
+        Ok((self.prepared, self.roots))
+    }
+}
+
+pub fn prepare_batch_script_inputs<'a>(
+    view: &'a crate::workspace::CapturedWorkspaceReadView,
+    runtime: &crate::context::RuntimeContext,
+    issuer: &'a GraphSourceIssuer,
+    limits: ValueLimits,
+) -> Result<PreparedBatchScriptWorkspace<'a>, ValueCodecError> {
+    let (prepared, roots) =
+        snapshot::prepare_batch_script_workspace(view, runtime, issuer, limits)?;
+    Ok(PreparedBatchScriptWorkspace {
+        prepared,
+        roots,
+        context: runtime.local_identity(),
+    })
+}
+
+pub fn prepare_explicit_batch_script_inputs<'a>(
+    value: &'a Value,
+    runtime: &crate::context::RuntimeContext,
+    issuer: &'a GraphSourceIssuer,
+    limits: ValueLimits,
+) -> Result<PreparedBatchScriptWorkspace<'a>, ValueCodecError> {
+    let (prepared, roots) = snapshot::prepare_struct_workspace(value, runtime, issuer, limits)?;
+    Ok(PreparedBatchScriptWorkspace {
+        prepared,
+        roots,
+        context: runtime.local_identity(),
+    })
+}
 #[cfg(test)]
 mod tests;
 
@@ -175,17 +245,6 @@ pub fn prepare_named_workspace_graph<'a>(
     limits: ValueLimits,
 ) -> Result<(PreparedPayloadGraph<'a>, GraphInvocationRoots), ValueCodecError> {
     snapshot::prepare_named_workspace(view, runtime, issuer, limits)
-}
-
-/// MATLAB batch inputs omit top-level typed Job and Task variables. Result
-/// snapshots and the general named codec retain their original strict behavior.
-pub fn prepare_batch_script_workspace_graph<'a>(
-    view: &'a crate::workspace::CapturedWorkspaceReadView,
-    runtime: &crate::context::RuntimeContext,
-    issuer: &'a GraphSourceIssuer,
-    limits: ValueLimits,
-) -> Result<(PreparedPayloadGraph<'a>, GraphInvocationRoots), ValueCodecError> {
-    snapshot::prepare_batch_script_workspace(view, runtime, issuer, limits)
 }
 
 /// Prepare one typed deferred call, preserving its selected callable target
