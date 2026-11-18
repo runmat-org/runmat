@@ -71,19 +71,61 @@ internal receiver identities, not extra MATLAB properties. Native and browser
 reopen fixtures, isolated transaction checks and an older-reader shape witness
 were added to the existing owning suites. They have not been executed here.
 
-## Complete the language and session owners
+## Retain the original host and session
+
+`SettingsReceiver` is the opaque Rust owner for a future language receiver. It
+retains the original selected preference service, a weak issuing-session owner,
+and a private receiver identity. Its constructors query the real service; they
+cannot create child authority from public path properties. Every operation
+checks the original session and selected host. Invocation clones share it;
+another session, a parallel-lab fork or a different selected host cannot reuse
+it. Mutations use the checked transaction and return its definitive result
+without a post-commit cancellation check that could imply rollback.
+
+RuntimeContextState now owns temporary values as original rooted Values. Reads
+resolve current host data rather than cached setting-value structs. Temporary
+values override personal values for these custom settings, and absent values
+remain absent. Personal edits do not clear a temporary override. A revision
+fence retries host reads if the temporary overlay changed during I/O, preventing
+an old personal value from being combined with a new overlay. A focused fixture
+pauses a real host snapshot and exercises that interleaving.
+
+Setting replacement, group removal and document reset revoke stale identities.
+Temporary entries for removed identities are pruned before the next settings
+observation; externally removed nodes are discovered on that observation. Session
+resource retirement revokes every receiver and drops all temporary owners.
+Replaced/pruned values drop outside the state borrow. Receivers hold the session
+weakly, so retaining a receiver does not extend the session's lifetime.
+
+Temporary values currently use the durable codec's supported value subset for
+validation, but retain the original rooted Value and never persist its encoding.
+This leaves some legal nonpersistent values unqualified. The mutation entry
+retains raw input roots before its first poll; temporary assignment requires an
+already rooted Value. The owning fixtures cover that GC boundary, separate
+session/lab state, byte-for-byte persistence independence, read-only/cancellation
+failures, host switches, recreated nodes and resource retirement. They remain
+unrun in this source-only lane.
+
+The current receiver read requests a full custom-tree snapshot, and temporary
+validation can copy an encoded value before discarding it. These operations
+require unrestricted allocation. A selected-node query and nonserializing
+validation owner remain performance and allocation follow-ups before claiming
+high-frequency or finite-managed support.
+
+## Complete language value publication
 
 The public API remains open. Its next coherent source slice needs the following
 owners before registration and canonical user examples can claim support:
 
-- Bind real SettingsGroup/Setting receivers to the original preference host and
-  session lease. Declare the actual classes and their properties and methods in
-  the existing class registry, including global and bound method calls. Do not
-  use copied structs or a public path field as authority.
-- Add a session-local temporary-value owner to RuntimeContextState. Invocation
-  projections share it; a new context or parallel-lab fork does not. Retained
-  values must use the existing root/trace mechanism. Never place this overlay
-  in a shared preference service or its persisted document.
+- Publish the opaque Rust receivers through the canonical Value/class owner.
+  Declare actual SettingsGroup/Setting classes, properties and methods in the
+  existing registry, including global and bound calls. Do not use copied structs,
+  foreign-runtime classification or a public path field as authority. First
+  qualify the actual MATLAB class names, handle/value behavior, alias equality
+  and stale-object behavior; the accessible references do not establish those
+  carrier details. A typed issuance token must remain nonforgeable and expire
+  with the issuing session, without retaining that session through a registry
+  cycle.
 - Supply factory definitions and installation-write authority from the product
   host. No MATLAB Editor or other product inventory has been invented. Merge
   the custom namespace with that host inventory without name collisions and

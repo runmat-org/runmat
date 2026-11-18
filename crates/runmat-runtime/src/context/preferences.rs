@@ -27,13 +27,13 @@ pub use browser::BrowserPreferenceService;
 
 pub type PreferenceValues = BTreeMap<String, Value>;
 pub type PreferenceGroups = BTreeMap<String, PreferenceValues>;
-mod settings;
+pub(super) mod settings;
 pub use settings::{
     CustomSetting, CustomSettingsGroup, CustomSettingsMutation, CustomSettingsSnapshot,
     SettingsReceiverIdentity,
 };
 
-async fn encode_selected_preference(
+pub(super) async fn encode_selected_preference(
     value: &Value,
     budget: &mut crate::execution::CpuCooperationBudget,
     runtime: &RuntimeContext,

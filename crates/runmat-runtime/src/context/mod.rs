@@ -31,6 +31,8 @@ mod catch;
 #[cfg(test)]
 pub(crate) mod document_test_support;
 mod environment;
+mod settings;
+pub use settings::{SettingsReceiver, SettingsReceiverKind};
 #[cfg(not(target_arch = "wasm32"))]
 mod foreign_callback_lineage;
 pub mod host_allocation;

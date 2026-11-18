@@ -1,0 +1,441 @@
+//! Original-host receiver and temporary-value lifetime for language settings.
+//! These opaque Rust receivers are not snapshot structs exposed as MATLAB objects.
+use super::{
+    CustomSettingsGroup, CustomSettingsMutation, CustomSettingsSnapshot, PreferenceServiceError,
+    RuntimeContext, RuntimeContextState, RuntimePreferenceService, SettingsReceiverIdentity,
+};
+use crate::execution::RootedValue;
+use std::rc::{Rc, Weak};
+
+#[cfg(test)]
+mod tests;
+
+struct TemporaryValue {
+    host: Weak<dyn RuntimePreferenceService>,
+    identity: SettingsReceiverIdentity,
+    value: RootedValue,
+}
+
+#[derive(Default)]
+pub(crate) struct SettingsSessionState {
+    cleanup_registered: bool,
+    retired: bool,
+    revision: u64,
+    temporary: Vec<TemporaryValue>,
+}
+impl SettingsSessionState {
+    fn advance(&mut self) -> Result<(), PreferenceServiceError> {
+        self.revision = self
+            .revision
+            .checked_add(1)
+            .ok_or_else(|| invalid("settings temporary revision is exhausted"))?;
+        Ok(())
+    }
+}
+impl std::fmt::Debug for SettingsSessionState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SettingsSessionState")
+            .field("retired", &self.retired)
+            .field("temporary_values", &self.temporary.len())
+            .finish()
+    }
+}
+
+/// The selected service is retained; the issuing session is only weakly held.
+/// Private identity cannot be reconstructed from public object properties.
+#[derive(Clone)]
+pub struct SettingsReceiver {
+    session: Weak<RuntimeContextState>,
+    host: Rc<dyn RuntimePreferenceService>,
+    identity: SettingsReceiverIdentity,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SettingsReceiverKind {
+    Group,
+    Setting,
+}
+impl std::fmt::Debug for SettingsReceiver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SettingsReceiver")
+            .field("identity", &self.identity)
+            .finish_non_exhaustive()
+    }
+}
+enum Node<'a> {
+    Group(&'a CustomSettingsGroup),
+    Setting(&'a super::CustomSetting),
+}
+fn invalid(message: &str) -> PreferenceServiceError {
+    PreferenceServiceError::InvalidTransaction(message.into())
+}
+fn resolve<'a>(
+    snapshot: &'a CustomSettingsSnapshot,
+    identity: &SettingsReceiverIdentity,
+) -> Result<Node<'a>, PreferenceServiceError> {
+    let (incarnation, path, name, expected) = match identity {
+        SettingsReceiverIdentity::Root => return Ok(Node::Group(&snapshot.root)),
+        SettingsReceiverIdentity::Group {
+            incarnation,
+            path,
+            identity,
+        } => (incarnation, path, None, identity),
+        SettingsReceiverIdentity::Setting {
+            incarnation,
+            parent,
+            name,
+            identity,
+        } => (incarnation, parent, Some(name), identity),
+    };
+    if snapshot.incarnation.as_ref() != Some(incarnation) {
+        return Err(invalid("settings receiver document was reset"));
+    }
+    let mut group = &snapshot.root;
+    for part in path {
+        group = group
+            .groups
+            .get(part)
+            .ok_or_else(|| invalid("settings receiver group was removed"))?;
+    }
+    match name {
+        Some(name) => {
+            let setting = group
+                .settings
+                .get(name)
+                .ok_or_else(|| invalid("settings receiver was removed"))?;
+            if setting.identity != *expected {
+                return Err(invalid("settings receiver was replaced"));
+            }
+            Ok(Node::Setting(setting))
+        }
+        None if group.identity == *expected => Ok(Node::Group(group)),
+        None => Err(invalid("settings receiver group was replaced")),
+    }
+}
+fn same_host(
+    host: &Weak<dyn RuntimePreferenceService>,
+    selected: &Rc<dyn RuntimePreferenceService>,
+) -> bool {
+    host.upgrade()
+        .is_some_and(|host| Rc::ptr_eq(&host, selected))
+}
+
+impl SettingsReceiver {
+    pub fn kind(&self) -> SettingsReceiverKind {
+        match self.identity {
+            SettingsReceiverIdentity::Root | SettingsReceiverIdentity::Group { .. } => {
+                SettingsReceiverKind::Group
+            }
+            SettingsReceiverIdentity::Setting { .. } => SettingsReceiverKind::Setting,
+        }
+    }
+    pub async fn root(runtime: &RuntimeContext) -> Result<Self, PreferenceServiceError> {
+        super::preferences::settings::preflight(runtime)?;
+        let host = runtime
+            .service_ports()
+            .preferences()
+            .cloned()
+            .ok_or(PreferenceServiceError::SettingsUnavailable)?;
+        let receiver = Self {
+            session: Rc::downgrade(runtime.state()),
+            host,
+            identity: SettingsReceiverIdentity::Root,
+        };
+        {
+            let mut settings = runtime.state().settings.borrow_mut();
+            if settings.retired {
+                return Err(invalid("settings session was retired"));
+            }
+            if !settings.cleanup_registered {
+                settings.cleanup_registered = true;
+                let session = receiver.session.clone();
+                runtime.register_session_resource_cleanup(move || {
+                    if let Some(session) = session.upgrade() {
+                        let retired = {
+                            let mut settings = session.settings.borrow_mut();
+                            settings.retired = true;
+                            std::mem::take(&mut settings.temporary)
+                        };
+                        drop(retired);
+                    }
+                });
+            }
+        }
+        receiver.snapshot(runtime).await?;
+        Ok(receiver)
+    }
+    fn check(&self, runtime: &RuntimeContext) -> Result<(), PreferenceServiceError> {
+        super::preferences::settings::preflight(runtime)?;
+        if runtime.is_cancelled() {
+            return Err(PreferenceServiceError::Execution(
+                crate::execution::ExecutionServiceError::Cancelled,
+            ));
+        }
+        let session = self
+            .session
+            .upgrade()
+            .ok_or_else(|| invalid("settings receiver session expired"))?;
+        if !Rc::ptr_eq(&session, runtime.state()) || session.settings.borrow().retired {
+            return Err(invalid(
+                "settings receiver belongs to another or retired session",
+            ));
+        }
+        if !runtime
+            .service_ports()
+            .preferences()
+            .is_some_and(|host| Rc::ptr_eq(host, &self.host))
+        {
+            return Err(invalid(
+                "settings receiver belongs to another preference host",
+            ));
+        }
+        Ok(())
+    }
+    async fn snapshot(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<CustomSettingsSnapshot, PreferenceServiceError> {
+        loop {
+            self.check(runtime)?;
+            let revision = runtime.state().settings.borrow().revision;
+            let snapshot = self.host.custom_settings(runtime.clone()).await?;
+            self.check(runtime)?;
+            // A temporary edit during host I/O could otherwise combine an old
+            // personal value with a new overlay that never existed together.
+            if runtime.state().settings.borrow().revision != revision {
+                continue;
+            }
+            let retired = {
+                let mut settings = runtime.state().settings.borrow_mut();
+                let mut retired = Vec::new();
+                if settings.temporary.iter().any(|entry| {
+                    entry.host.strong_count() == 0
+                        || (same_host(&entry.host, &self.host)
+                            && resolve(&snapshot, &entry.identity).is_err())
+                }) {
+                    settings.advance()?;
+                }
+                let mut index = 0;
+                while index < settings.temporary.len() {
+                    let entry = &settings.temporary[index];
+                    if entry.host.strong_count() == 0
+                        || (same_host(&entry.host, &self.host)
+                            && resolve(&snapshot, &entry.identity).is_err())
+                    {
+                        retired.push(settings.temporary.swap_remove(index));
+                    } else {
+                        index += 1;
+                    }
+                }
+                retired
+            };
+            drop(retired);
+            resolve(&snapshot, &self.identity)?;
+            return Ok(snapshot);
+        }
+    }
+    pub async fn child(
+        &self,
+        runtime: &RuntimeContext,
+        name: &str,
+    ) -> Result<Self, PreferenceServiceError> {
+        let snapshot = self.snapshot(runtime).await?;
+        let Node::Group(group) = resolve(&snapshot, &self.identity)? else {
+            return Err(invalid("settings child lookup requires a group"));
+        };
+        let mut path = match &self.identity {
+            SettingsReceiverIdentity::Root => vec![],
+            SettingsReceiverIdentity::Group { path, .. } => path.clone(),
+            _ => unreachable!(),
+        };
+        let incarnation = snapshot
+            .incarnation
+            .ok_or_else(|| invalid("settings child has no authoritative incarnation"))?;
+        let identity = if let Some(child) = group.groups.get(name) {
+            path.push(name.to_owned());
+            SettingsReceiverIdentity::Group {
+                incarnation,
+                path,
+                identity: child.identity,
+            }
+        } else if let Some(setting) = group.settings.get(name) {
+            SettingsReceiverIdentity::Setting {
+                incarnation,
+                parent: path,
+                name: name.to_owned(),
+                identity: setting.identity,
+            }
+        } else {
+            return Err(invalid("settings child does not exist"));
+        };
+        Ok(Self {
+            session: self.session.clone(),
+            host: self.host.clone(),
+            identity,
+        })
+    }
+    pub async fn has_group(
+        &self,
+        runtime: &RuntimeContext,
+        name: &str,
+    ) -> Result<bool, PreferenceServiceError> {
+        let snapshot = self.snapshot(runtime).await?;
+        let Node::Group(group) = resolve(&snapshot, &self.identity)? else {
+            return Err(invalid("group lookup requires a SettingsGroup receiver"));
+        };
+        Ok(group.groups.contains_key(name))
+    }
+    pub async fn has_setting(
+        &self,
+        runtime: &RuntimeContext,
+        name: &str,
+    ) -> Result<bool, PreferenceServiceError> {
+        let snapshot = self.snapshot(runtime).await?;
+        let Node::Group(group) = resolve(&snapshot, &self.identity)? else {
+            return Err(invalid("setting lookup requires a SettingsGroup receiver"));
+        };
+        Ok(group.settings.contains_key(name))
+    }
+    /// The host's definitive commit result is returned unchanged. A later
+    /// cancellation/revocation must not be reported as evidence of rollback.
+    pub fn mutate<'a>(
+        &'a self,
+        runtime: &'a RuntimeContext,
+        mutation: CustomSettingsMutation,
+    ) -> futures::future::LocalBoxFuture<'a, Result<(), PreferenceServiceError>> {
+        let roots = self
+            .check(runtime)
+            .and_then(|_| super::preferences::settings::roots(runtime, &mutation));
+        Box::pin(async move {
+            let _roots = roots?;
+            self.check(runtime)?;
+            self.host
+                .mutate_custom_settings_checked(runtime.clone(), self.identity.clone(), mutation)
+                .await
+        })
+    }
+    pub async fn temporary(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<Option<RootedValue>, PreferenceServiceError> {
+        let snapshot = self.snapshot(runtime).await?;
+        if !matches!(resolve(&snapshot, &self.identity)?, Node::Setting(_)) {
+            return Err(invalid("temporary values require a setting"));
+        }
+        Ok(runtime
+            .state()
+            .settings
+            .borrow()
+            .temporary
+            .iter()
+            .find(|entry| same_host(&entry.host, &self.host) && entry.identity == self.identity)
+            .map(|entry| entry.value.clone()))
+    }
+    pub async fn personal(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<Option<RootedValue>, PreferenceServiceError> {
+        let snapshot = self.snapshot(runtime).await?;
+        let Node::Setting(setting) = resolve(&snapshot, &self.identity)? else {
+            return Err(invalid("personal values require a setting"));
+        };
+        setting
+            .personal_value
+            .as_ref()
+            .map(|value| {
+                RootedValue::in_optional_context(value.clone(), Some(runtime))
+                    .map_err(PreferenceServiceError::Storage)
+            })
+            .transpose()
+    }
+    pub async fn active(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<Option<RootedValue>, PreferenceServiceError> {
+        let snapshot = self.snapshot(runtime).await?;
+        let Node::Setting(setting) = resolve(&snapshot, &self.identity)? else {
+            return Err(invalid("active values require a setting"));
+        };
+        if let Some(value) = runtime
+            .state()
+            .settings
+            .borrow()
+            .temporary
+            .iter()
+            .find(|entry| same_host(&entry.host, &self.host) && entry.identity == self.identity)
+            .map(|entry| entry.value.clone())
+        {
+            return Ok(Some(value));
+        }
+        setting
+            .personal_value
+            .as_ref()
+            .map(|value| {
+                RootedValue::in_optional_context(value.clone(), Some(runtime))
+                    .map_err(PreferenceServiceError::Storage)
+            })
+            .transpose()
+    }
+    pub async fn set_temporary(
+        &self,
+        runtime: &RuntimeContext,
+        value: RootedValue,
+    ) -> Result<(), PreferenceServiceError> {
+        self.check(runtime)?;
+        let mut budget = runtime.cpu_cooperation();
+        // Restrict this checkpoint to the existing validated value subset,
+        // but retain the original rooted Value; never persist this encoding.
+        super::preferences::encode_selected_preference(value.value(), &mut budget, runtime).await?;
+        let snapshot = self.snapshot(runtime).await?;
+        let Node::Setting(setting) = resolve(&snapshot, &self.identity)? else {
+            return Err(invalid("temporary values require a setting"));
+        };
+        if setting.read_only {
+            return Err(invalid("setting is read-only"));
+        }
+        let retired =
+            {
+                let mut settings = runtime.state().settings.borrow_mut();
+                settings.advance()?;
+                if let Some(entry) = settings.temporary.iter_mut().find(|entry| {
+                    same_host(&entry.host, &self.host) && entry.identity == self.identity
+                }) {
+                    Some(std::mem::replace(&mut entry.value, value))
+                } else {
+                    settings.temporary.push(TemporaryValue {
+                        host: Rc::downgrade(&self.host),
+                        identity: self.identity.clone(),
+                        value,
+                    });
+                    None
+                }
+            };
+        drop(retired);
+        Ok(())
+    }
+    pub async fn clear_temporary(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<(), PreferenceServiceError> {
+        let snapshot = self.snapshot(runtime).await?;
+        let Node::Setting(setting) = resolve(&snapshot, &self.identity)? else {
+            return Err(invalid("temporary values require a setting"));
+        };
+        if setting.read_only {
+            return Err(invalid("setting is read-only"));
+        }
+        let retired = {
+            let mut settings = runtime.state().settings.borrow_mut();
+            let index = settings
+                .temporary
+                .iter()
+                .position(|entry| {
+                    same_host(&entry.host, &self.host) && entry.identity == self.identity
+                })
+                .ok_or_else(|| invalid("setting has no temporary value"))?;
+            settings.advance()?;
+            settings.temporary.remove(index)
+        };
+        drop(retired);
+        Ok(())
+    }
+}

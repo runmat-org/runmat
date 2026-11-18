@@ -139,7 +139,9 @@ pub enum CustomSettingsMutation<V = Value> {
     },
 }
 
-pub(super) fn preflight(runtime: &RuntimeContext) -> Result<(), PreferenceServiceError> {
+pub(in crate::context) fn preflight(
+    runtime: &RuntimeContext,
+) -> Result<(), PreferenceServiceError> {
     crate::context::host_allocation::require_unbounded_workspace(
         Some(runtime),
         "settings",
@@ -147,7 +149,7 @@ pub(super) fn preflight(runtime: &RuntimeContext) -> Result<(), PreferenceServic
     )
     .map_err(PreferenceServiceError::Storage)
 }
-pub(super) fn roots(
+pub(in crate::context) fn roots(
     runtime: &RuntimeContext,
     mutation: &CustomSettingsMutation,
 ) -> Result<super::input_roots::PreferenceInputRoots, PreferenceServiceError> {
