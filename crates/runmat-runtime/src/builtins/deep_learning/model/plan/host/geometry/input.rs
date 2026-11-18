@@ -81,10 +81,7 @@ pub(super) fn metadata<'a>(
             tensor.numeric_dtype(),
             InputPayloadKind::Complex,
         ),
-        Value::GpuTensor(handle)
-            if runmat_accelerate_api::handle_storage(handle) == GpuTensorStorage::Real
-                && !runmat_accelerate_api::handle_is_logical(handle) =>
-        {
+        Value::GpuTensor(handle) if !runmat_accelerate_api::handle_is_logical(handle) => {
             handle
                 .allocation_lease()
                 .validate_live()
@@ -97,7 +94,11 @@ pub(super) fn metadata<'a>(
                 Some(ProviderPrecision::F64) => NumericDType::F64,
                 None => return Err(fail(function, "input has unsupported resident precision")),
             };
-            (handle.shape(), dtype, InputPayloadKind::Real)
+            let payload = match runmat_accelerate_api::handle_storage(handle) {
+                GpuTensorStorage::Real => InputPayloadKind::Real,
+                GpuTensorStorage::ComplexInterleaved => InputPayloadKind::Complex,
+            };
+            (handle.shape(), dtype, payload)
         }
         Value::LogicalArray(array) => (
             array.shape.as_slice(),

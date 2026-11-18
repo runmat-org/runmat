@@ -1,13 +1,61 @@
 use super::*;
 
-layer_documentation!(
-    DROPOUT,
-    "dropoutLayer",
-    "Randomly zero and rescale elements during neural network training.",
-    "Add `dropoutLayer` between other network layers. The default probability is 0.5. `forward` and `trainnet` sample independently for each element and scale retained elements by `1/(1-p)`. `predict` passes the values through without changing the random stream.",
-    &["dropout", "regularization", "neural network"],
-    "drop = dropoutLayer(0.25, 'Name', 'drop');\ndrop.Probability",
-    "0.25",
-    "assert(drop.Probability == 0.25);",
-    "The layer has one input and one output, preserves tensor shape and precision, and adds no learnable parameters or network state. Host `forward` supports real and complex values. Nonzero training dropout on explicit gpuArray data is not supported."
-);
+const MASK: BuiltinDocumentationLink = BuiltinDocumentationLink {
+    label: "Host dropout mask and adjoint",
+    target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/deep_learning/model/execution/host/dropout.rs"),
+};
+
+pub(in crate::catalog::entries::deep_learning::layers) const DROPOUT: BuiltinDocumentation =
+    BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("dropoutLayer"),
+        slug: Some("dropoutLayer"),
+        summary: "Randomly zero and rescale elements during neural network training.",
+        description: "Add `dropoutLayer` between other network layers. Use the default probability of 0.5 or pass a probability in [0, 1). Add `'Name', name` to either constructor form to identify the layer.",
+        keywords: &["dropout", "regularization", "neural network"],
+        related: &["dlnetwork", "forward", "predict", "trainnet", "dlgradient"],
+        sections: &[
+            BuiltinDocumentationSection {
+                heading: "Properties",
+                paragraphs: &[
+                    "`Probability` is a finite real scalar. `Name` is stored as a character vector and defaults to empty; network construction assigns a name to an unnamed layer. `NumInputs` and `NumOutputs` are both 1. `InputNames` is {'in'} and `OutputNames` is {'out'}. The four port properties are read-only.",
+                    "Dropout preserves the input's shape, dimension labels, and floating precision. It adds no learnable parameters or network state.",
+                ],
+            },
+            BuiltinDocumentationSection {
+                heading: "Training and prediction",
+                paragraphs: &[
+                    "Host `forward` and supported `trainnet` workflows draw a random decision for each element and scale retained elements by `1/(1-p)`. Both components of a complex element use the same decision. Reverse mode reuses the recorded forward mask. A probability of zero skips sampling.",
+                    "`predict` leaves the values unchanged and does not draw random numbers. Real resident predictions use supported provider routes. For a resident complex input, a dropout-only prediction with unchanged output layout keeps the original provider allocation. Training with nonzero dropout on explicit GPU data is not yet supported.",
+                ],
+            },
+        ],
+        examples: &[BuiltinExample {
+            id: "metadata",
+            title: "Create and inspect a dropout layer",
+            program: "drop = dropoutLayer(0.25, 'Name', 'drop');\ndrop.Probability",
+            display_output: Some("0.25"),
+            compatibility: BuiltinExampleCompatibility::RunMat,
+            harness: BuiltinExampleHarness::Portable,
+            fixture: BuiltinExampleFixture::None,
+            requirements: BuiltinExampleRequirements::NONE,
+            verification: BuiltinExampleVerification::Assertions {
+                source: "assert(drop.Probability == 0.25 && strcmp(drop.Name, 'drop')); assert(strcmp(drop.InputNames{1}, 'in') && strcmp(drop.OutputNames{1}, 'out'));",
+            },
+        }],
+        example_exemption: None,
+        faqs: &[],
+        links: &[SOURCE, MASK],
+        media: &[],
+        evidence: BuiltinDocumentationEvidence {
+            implementation: &[SOURCE, MASK],
+            verification: &[
+                BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Constructor properties and fresh-session layer MAT round trip", location: "crates/runmat-vm/tests/deep_learning_builtins.rs" },
+                BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Seeded forward, differentiation, and supervised training", location: "crates/runmat-vm/tests/deep_learning_execution.rs" },
+                BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Exact resident complex prediction", location: "crates/runmat-runtime/src/builtins/deep_learning/model/predict/tests/complex.rs" },
+            ],
+            notes: &["Full-network MAT restoration and nonzero resident training remain open; backend and standalone example qualification are separate gates."],
+        },
+        introduced: None,
+        status: Some(BuiltinDocumentationStatus::Partial),
+    };

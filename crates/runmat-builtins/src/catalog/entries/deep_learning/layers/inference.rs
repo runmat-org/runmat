@@ -7,8 +7,8 @@ use crate::{
     BuiltinCatalogEntry,
 };
 use runmat_types::{
-    CallInference, CallRequest, LiteralContext, LiteralValue, NumericClass, NumericDomain,
-    NumericFact, ObjectFact, ShapeFact, StorageFact, ValueFact, ValueKindFact,
+    CallInference, CallRequest, CellFact, LiteralContext, LiteralValue, NumericClass,
+    NumericDomain, NumericFact, ObjectFact, ShapeFact, StorageFact, ValueFact, ValueKindFact,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,6 +30,19 @@ fn character_row() -> ValueFact {
         ShapeFact::from(vec![None, None]),
         StorageFact::Dense,
     )
+}
+
+fn dropout_port_name(count: usize) -> ValueFact {
+    let character = ValueFact::proven(
+        ValueKindFact::Character,
+        ShapeFact::from(vec![Some(1), Some(count)]),
+        StorageFact::Dense,
+    );
+    ValueFact::scalar(ValueKindFact::Cell(CellFact {
+        element: Box::new(character.clone()),
+        elements: vec![character],
+        elements_complete: true,
+    }))
 }
 
 fn numeric_possible(value: &ValueFact, scalar: bool) -> bool {
@@ -390,6 +403,8 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
         }
         LayerKind::Dropout => {
             properties.insert("Probability".into(), number());
+            properties.insert("InputNames".into(), dropout_port_name("in".len()));
+            properties.insert("OutputNames".into(), dropout_port_name("out".len()));
         }
         LayerKind::Lstm | LayerKind::Bilstm | LayerKind::Gru => {
             properties.insert("NumHiddenUnits".into(), number());

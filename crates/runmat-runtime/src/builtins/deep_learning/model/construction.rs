@@ -111,6 +111,44 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
     let names = layer_names(layers_data, function)?;
     let topology = super::topology::Topology::admit(layers_data, connections.as_ref(), function)?;
     let ports = super::ports::from_layers(layers_data, function)?.with_topology(&topology);
+    let mut unnamed_dropout = Vec::new();
+    for (index, value) in layers_data.iter().enumerate() {
+        let Value::Object(layer) = value else {
+            unreachable!("layer_names admitted layer objects");
+        };
+        if layer.class_name().is(runmat_builtins::DROPOUT_LAYER_CLASS)
+            && layer
+                .property("Name")
+                .map(|value| super::super::layer_helpers::layer_name(value, function))
+                .transpose()?
+                .is_none_or(|name| name.is_empty())
+        {
+            unnamed_dropout.push(index);
+        }
+    }
+    let mut layers = layers;
+    let written_layer_roots = if unnamed_dropout.is_empty() {
+        None
+    } else {
+        let prepared = crate::execution::structure::replacement::cell(&layers, context.as_ref())?;
+        layers = prepared.0;
+        Some(prepared.1)
+    };
+    if written_layer_roots.is_some() {
+        let values = layers
+            .try_data_mut_unique()
+            .expect("private Layers destination");
+        for index in unnamed_dropout {
+            let Value::Object(layer) = &mut values[index] else {
+                unreachable!("layer_names admitted layer objects");
+            };
+            layer.replace_dl_property(
+                "Name",
+                super::super::layer_helpers::character_row(&names[index]),
+            )?;
+        }
+    }
+    let layers_data = layers.data();
     let output_names = if let Some(requested) =
         remove_case_insensitive_option(&mut options, DeepLearningNetworkOption::OutputNames)
     {

@@ -105,15 +105,39 @@ fn input_and_dropout_layer_metadata_and_validation() {
         assert(input.NumInputs == 0 && isempty(input.InputNames) && strcmp(input.OutputNames{1}, 'out'));
         assert(drop.Probability == 0.5 && isempty(drop.Name) && strcmp(class(drop.Name), 'char'));
         assert(drop.NumInputs == 1 && drop.NumOutputs == 1 && strcmp(drop.InputNames{1}, 'in'));
-        drop.Probability = 0.25;
-        assert(drop.Probability == 0.25);
+        assert(iscell(drop.OutputNames) && strcmp(drop.OutputNames{1}, 'out'));
+        unnamed = dropoutLayer;
+        assert(unnamed.Probability == 0.5 && isempty(unnamed.Name));
+        zero = dropoutLayer(0);
+        assert(zero.Probability == 0);
+        named = dropoutLayer(0.75, 'Name', "skip");
+        assert(named.Probability == 0.75 && strcmp(named.Name, 'skip') && ischar(named.Name));
+        drop.Probability = single(0.25);
+        assert(isa(drop.Probability, 'double') && drop.Probability == 0.25);
+        drop.Name = "renamed";
+        assert(ischar(drop.Name) && strcmp(drop.Name, 'renamed'));
+        original = unnamed;
+        net = dlnetwork({inputLayer([NaN 2], 'BC', 'Name', 'layer_2'); unnamed});
+        assert(isempty(original.Name) && ~isempty(net.Layers{2}.Name));
+        assert(strcmp(net.LayerNames(2), net.Layers{2}.Name));
+        assert(~strcmp(net.Layers{2}.Name, 'layer_2'));
         "#,
     ).expect("canonical typed properties and both name-value forms");
     for source in [
         "dropoutLayer(1);",
         "dropoutLayer(-0.01);",
         "dropoutLayer(NaN);",
+        "dropoutLayer(Inf);",
         "dropoutLayer([0.1 0.2]);",
+        "dropoutLayer('Name', [1 2]);",
+        "dropoutLayer('Name', 'first', 'Name', 'second');",
+        "drop = dropoutLayer; drop.Probability = 1;",
+        "drop = dropoutLayer; drop.Probability = [0.1 0.2];",
+        "drop = dropoutLayer; drop.Name = [1 2];",
+        "drop = dropoutLayer; drop.NumInputs = 2;",
+        "drop = dropoutLayer; drop.InputNames = {'override'};",
+        "drop = dropoutLayer; drop.NumOutputs = 0;",
+        "drop = dropoutLayer; drop.OutputNames = {'override'};",
         "inputLayer([2; 3]);",
         "inputLayer([2 3], 'CC');",
         "inputLayer([2 3], 'C');",

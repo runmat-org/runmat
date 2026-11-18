@@ -265,8 +265,8 @@ pub(super) async fn dropout_layer_builtin(
     } else {
         let value = rest.pop_front().expect("positional dropout probability");
         preflight_layer_options(rest.view(), FUNCTION)?;
-        let value = gather_if_needed_async(&value).await?;
-        dropout_probability(&value, FUNCTION)?
+        let runtime = crate::context::legacy::active();
+        dropout_probability_control(&value, runtime.as_ref(), FUNCTION).await?
     };
     layer_object(
         DROPOUT_LAYER_CLASS,
@@ -286,6 +286,52 @@ pub(super) fn dropout_probability(value: &Value, function: &'static str) -> Buil
         ));
     }
     Ok(probability)
+}
+
+async fn dropout_probability_control(
+    value: &Value,
+    runtime: Option<&crate::context::RuntimeContext>,
+    function: &'static str,
+) -> BuiltinResult<f64> {
+    if let Value::GpuTensor(handle) = value {
+        if runmat_accelerate_api::handle_storage(handle)
+            != runmat_accelerate_api::GpuTensorStorage::Real
+            || runmat_accelerate_api::handle_is_logical(handle)
+            || !handle.shape().iter().all(|&extent| extent == 1)
+        {
+            return Err(deep_learning_error(
+                function,
+                format!("{function}: Probability must be a real numeric scalar"),
+            ));
+        }
+        let value = crate::dispatcher::gather_if_needed_in_context_async(value, runtime).await?;
+        dropout_probability(&value, function)
+    } else {
+        dropout_probability(value, function)
+    }
+}
+
+/// Validate stored-property writes after the ordinary class/access admission.
+/// Value copies, nested writes, and MAT restoration retain the same layer types.
+pub(crate) async fn normalize_dropout_property_write(
+    runtime: Option<&crate::context::RuntimeContext>,
+    object: &ObjectInstance,
+    property: &str,
+    value: Value,
+) -> BuiltinResult<Value> {
+    if !object.class_name().is(DROPOUT_LAYER_CLASS) || object.selected_class().is_some() {
+        return Ok(value);
+    }
+    const FUNCTION: &str = "dropoutLayer";
+    match property {
+        "Name" => Ok(super::layer_helpers::character_row(
+            &super::layer_helpers::layer_name(&value, FUNCTION)?,
+        )),
+        "Probability" => dropout_probability_control(&value, runtime, FUNCTION)
+            .await
+            .map(Value::Num),
+        _ => Ok(value),
+    }
 }
 
 pub(crate) fn serialized_layer_kind(
