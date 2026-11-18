@@ -749,7 +749,7 @@ fn render_fsurf(
     let render_result = render_active_plot(
         BUILTIN_NAME,
         PlotRenderOptions {
-            axis_equal: false,
+            axis_equal: Some(false),
             ..Default::default()
         },
         move |figure, axes| {

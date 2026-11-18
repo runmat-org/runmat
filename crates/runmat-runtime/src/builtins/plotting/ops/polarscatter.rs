@@ -195,8 +195,8 @@ async fn render_polarscatter(
     let plot_indices_slot = std::rc::Rc::clone(&plot_indices_out);
     let mut plots_opt = Some(plots);
     let opts = PlotRenderOptions {
-        axis_equal: true,
-        grid: true,
+        axis_equal: Some(true),
+        grid: Some(true),
         ..Default::default()
     };
     work.check()?;

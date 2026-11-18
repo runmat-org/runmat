@@ -839,7 +839,7 @@ fn render_fcontour(
         BUILTIN_NAME,
         PlotRenderOptions {
             // MATLAB leaves the data aspect free; `axis equal` sets it.
-            axis_equal: false,
+            axis_equal: Some(false),
             ..Default::default()
         },
         move |figure, axes| {

@@ -119,7 +119,7 @@ async fn contour3_impl(
     } = parse_contour_args(BUILTIN_NAME, first, args.view())?;
     let opts = PlotRenderOptions {
         // MATLAB leaves the data aspect free; `axis equal` sets it.
-        axis_equal: false,
+        axis_equal: Some(false),
         ..Default::default()
     };
     let color_map = ColorMap::Parula;

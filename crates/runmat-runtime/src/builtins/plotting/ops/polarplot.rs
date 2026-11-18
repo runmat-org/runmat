@@ -170,8 +170,8 @@ async fn polarplot_impl(
     let plot_index_slot = std::rc::Rc::clone(&plot_index_out);
     let figure_handle = crate::builtins::plotting::current_figure_handle();
     let opts = PlotRenderOptions {
-        axis_equal: true,
-        grid: true,
+        axis_equal: Some(true),
+        grid: Some(true),
         ..Default::default()
     };
     work.check()?;

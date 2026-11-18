@@ -164,7 +164,7 @@ async fn mesh_impl(
         .map_err(map_mesh_invalid_argument)?,
     );
     let opts = PlotRenderOptions {
-        axis_equal: false,
+        axis_equal: Some(false),
         ..Default::default()
     };
 

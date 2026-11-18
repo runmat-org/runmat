@@ -110,8 +110,8 @@ pub(super) fn publish_boxplot(
         title: "",
         x_label: "",
         y_label: "",
-        grid: true,
-        axis_equal: false,
+        grid: Some(true),
+        axis_equal: Some(false),
     };
     let render_result = render_active_plot(NAME, opts, |figure, axes| {
         match options.orientation {

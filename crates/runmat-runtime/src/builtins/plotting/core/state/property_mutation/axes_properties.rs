@@ -2,6 +2,18 @@
 
 use super::super::*;
 
+pub(crate) fn set_axes_next_plot_for_property(
+    property: &PropertyMutationTarget,
+    handle: FigureHandle,
+    index: usize,
+    next: AxesNextPlot,
+) -> Result<(), FigureError> {
+    let (_, figure) = with_axes_target_mut_for_property(property, handle, index, |state| {
+        state.figure.set_axes_next_plot(index, Some(next));
+    })?;
+    property.notify(handle, &figure, FigureEventKind::Updated)
+}
+
 pub(crate) fn set_grid_enabled_for_axes_for_property(
     property: &PropertyMutationTarget,
 

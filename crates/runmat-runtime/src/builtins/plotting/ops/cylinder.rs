@@ -96,7 +96,7 @@ async fn cylinder_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<
         if let Err(err) = render_active_plot(
             NAME,
             PlotRenderOptions {
-                axis_equal: true,
+                axis_equal: Some(true),
                 ..Default::default()
             },
             move |figure, axes| {

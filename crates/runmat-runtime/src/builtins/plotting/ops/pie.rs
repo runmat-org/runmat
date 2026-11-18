@@ -134,8 +134,8 @@ async fn pie_impl(
     let render_result = render_active_plot(
         BUILTIN_NAME,
         PlotRenderOptions {
-            axis_equal: true,
-            grid: false,
+            axis_equal: Some(true),
+            grid: Some(false),
             ..Default::default()
         },
         move |figure, axes| {

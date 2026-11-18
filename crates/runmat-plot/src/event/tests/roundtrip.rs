@@ -41,6 +41,10 @@ fn figure_scene_roundtrip_reconstructs_supported_plots() {
     assert_eq!(rebuilt.axes_grid(), (1, 2));
     let app_axes = rebuilt.axes_metadata(app_axes).unwrap();
     assert_eq!(app_axes.presentation, AxesPresentation::Ui);
+    assert_eq!(
+        app_axes.next_plot,
+        Some(crate::plots::figure::AxesNextPlot::Replace)
+    );
     assert_eq!(app_axes.position, [10.0, 10.0, 400.0, 300.0]);
     assert_eq!(app_axes.units, "pixels");
     assert_eq!(

@@ -31,8 +31,8 @@ pub(super) fn plot_response(eval: &FreqzEvaluation, sampled: bool) -> BuiltinRes
         title: "Frequency Response",
         x_label,
         y_label: "Magnitude (dB)",
-        grid: true,
-        axis_equal: false,
+        grid: Some(true),
+        axis_equal: Some(false),
     };
     let (figure, left_axes, right_axes, _, _) = prepare_plotyy_axes()
         .map_err(|cause| freqz_error_with_detail(&FREQZ_ERROR_PLOT, cause.to_string()))?;

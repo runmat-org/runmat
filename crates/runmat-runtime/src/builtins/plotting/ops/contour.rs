@@ -742,7 +742,7 @@ fn contour_impl(
     let mut call = Some(parsed);
     let opts = PlotRenderOptions {
         // MATLAB leaves the data aspect free; `axis equal` sets it.
-        axis_equal: false,
+        axis_equal: Some(false),
         ..Default::default()
     };
     let plot_index_out = std::rc::Rc::new(std::cell::RefCell::new(None));

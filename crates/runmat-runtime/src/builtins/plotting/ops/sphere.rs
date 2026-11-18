@@ -168,7 +168,7 @@ fn render_sphere_plot(
             .map_err(|err| sphere_error(&SPHERE_ERROR_INTERNAL, err))?,
     );
     let opts = PlotRenderOptions {
-        axis_equal: true,
+        axis_equal: Some(true),
         ..Default::default()
     };
     work.check()?;

@@ -51,6 +51,7 @@ fn render(
     };
     let displayed_color = || -> BuiltinResult<Value> { Ok(limit_value(color_limits)) };
     let displayed_z = || -> BuiltinResult<Value> { Ok(limit_value(z_limits.or(Some((0.0, 1.0))))) };
+    let next_plot = || Value::string(meta.next_plot.unwrap_or(AxesNextPlot::Replace).as_str());
     let parent = || -> BuiltinResult<Value> {
         if meta.presentation == runmat_plot::plots::figure::AxesPresentation::Ui {
             if let Some(selection) = &selection {
@@ -144,6 +145,7 @@ fn render(
             st.insert("Type", Value::String("axes".into()));
             st.insert("Parent", parent()?);
             st.insert("Position", figure_position_value(meta.position));
+            st.insert("NextPlot", next_plot());
             if meta.presentation == runmat_plot::plots::figure::AxesPresentation::Ui {
                 st.insert("OuterPosition", figure_position_value(meta.position));
             }
@@ -392,6 +394,7 @@ fn render(
         Some("type") => Ok(Value::String("axes".into())),
         Some("parent") => parent(),
         Some("position") => Ok(figure_position_value(meta.position)),
+        Some("nextplot") => Ok(next_plot()),
         Some("outerposition")
             if meta.presentation == runmat_plot::plots::figure::AxesPresentation::Ui =>
         {

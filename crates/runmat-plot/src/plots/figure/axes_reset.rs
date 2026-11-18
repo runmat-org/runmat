@@ -11,6 +11,8 @@ impl Figure {
         reset.position_explicit = previous.position_explicit;
         reset.units = previous.units.clone();
         reset.presentation = previous.presentation;
+        reset.next_plot =
+            (reset.presentation == AxesPresentation::Ui).then_some(AxesNextPlot::Replace);
         reset.axes_kind = previous.axes_kind;
         reset.overlay_parent = previous.overlay_parent;
         if reset.overlay_parent.is_some() {

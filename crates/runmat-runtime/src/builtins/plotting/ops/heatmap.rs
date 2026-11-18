@@ -128,7 +128,7 @@ pub async fn heatmap_builtin(args: crate::call::BuiltinArguments) -> crate::Buil
         BUILTIN_NAME,
         PlotRenderOptions {
             // Heatmap cells fill the chart area, as in MATLAB; they are not kept square.
-            axis_equal: false,
+            axis_equal: Some(false),
             ..Default::default()
         },
         move |figure, axes| {

@@ -78,6 +78,7 @@ pub(super) const UIAXES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry
             paragraphs: &[
                 "RunMat currently supports app figures as parents. Constructor options include `Position` (`OuterPosition`), `Units`, `XLim`, `YLim`, `ZLim`, `FontSize`, `Visible`, and `Box`. The initial position is `[10 10 400 300]` in pixels.",
                 "You can use pixels, normalized coordinates, inches, centimeters, or points. Changing `Units` converts the current rectangle using the parent figure dimensions and a scale of 96 logical pixels per inch. Set `Units` before `Position` to give a rectangle in the new units. Character units require host font metrics and are not available yet.",
+                "The default `NextPlot` is `'replacechildren'`: a new plot clears children with visible handles and preserves axes settings such as limits. Use `'add'` to keep earlier plots, or `'replace'` to reset the selected axes. `'replaceall'` resets both sides of a shared two-sided axes if present.",
                 "Panel, tab, grid and tiled-layout parents, additional properties and callbacks are still in development.",
             ],
         }],

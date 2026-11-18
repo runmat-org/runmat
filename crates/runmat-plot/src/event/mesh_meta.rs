@@ -74,6 +74,7 @@ impl From<AxesMetadata> for SerializedAxesMetadata {
         Self {
             retired: value.retired,
             presentation: value.presentation,
+            next_plot: value.next_plot,
             y_direction: value.y_direction,
             axes_kind: value.axes_kind.into(),
             overlay_parent: value.overlay_parent,
@@ -141,6 +142,10 @@ impl From<SerializedAxesMetadata> for AxesMetadata {
         Self {
             retired: value.retired,
             presentation: value.presentation,
+            next_plot: value.next_plot.or_else(|| {
+                (value.presentation == crate::plots::figure::AxesPresentation::Ui)
+                    .then_some(crate::plots::figure::AxesNextPlot::ReplaceChildren)
+            }),
             y_direction: value.y_direction,
             axes_kind: value.axes_kind.into(),
             overlay_parent: value.overlay_parent,

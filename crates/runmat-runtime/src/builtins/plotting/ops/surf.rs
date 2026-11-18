@@ -192,7 +192,7 @@ fn render_surface(surface: SurfacePlot) -> BuiltinResult<f64> {
     let plot_index_slot = std::rc::Rc::clone(&plot_index_out);
     let figure_handle = crate::builtins::plotting::current_figure_handle();
     let opts = PlotRenderOptions {
-        axis_equal: false,
+        axis_equal: Some(false),
         ..Default::default()
     };
     let render_result = render_active_plot(BUILTIN_NAME, opts, move |figure, axes| {

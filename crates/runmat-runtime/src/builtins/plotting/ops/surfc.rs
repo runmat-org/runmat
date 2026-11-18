@@ -129,7 +129,7 @@ async fn surfc_impl(
         .map_err(map_surfc_invalid_argument)?,
     );
     let opts = PlotRenderOptions {
-        axis_equal: false,
+        axis_equal: Some(false),
         ..Default::default()
     };
     let level_spec = ContourLevelSpec::Count(default_level_count());

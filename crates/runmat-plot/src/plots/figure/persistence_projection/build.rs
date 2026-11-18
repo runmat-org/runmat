@@ -175,6 +175,7 @@ fn project_axes_metadata(
         colormap_length: source.colormap_length,
         y_direction: source.y_direction,
         presentation: source.presentation,
+        next_plot: source.next_plot,
         axes_kind: source.axes_kind,
         overlay_parent: remap_overlay(source, plan, axes_remap)?,
         y_axis_location: source.y_axis_location.clone(),

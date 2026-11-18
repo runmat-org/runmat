@@ -34,7 +34,7 @@ impl PreparedPlotTarget {
             .figures
             .get(&self.handle)
             .ok_or(FigureError::StalePlotSnapshot)?;
-        Ok(*state.hold_per_axes.get(&self.axes).unwrap_or(&false))
+        Ok(state.axes_next_plot(self.axes) == Some(AxesNextPlot::Add))
     }
 
     pub(crate) fn set_style_order(&self, order: &[LineStyle]) -> Result<(), FigureError> {
@@ -146,23 +146,51 @@ where
             || get_state_mut(&mut reg, handle).active_axes,
             |(_, axes)| axes,
         );
-        let should_clear = !append && !get_state_mut(&mut reg, handle).hold();
-        if should_clear {
-            clear_axes::clear_registered_axes(&mut reg, handle, &[axes_index]);
-        }
-        {
-            let state = get_state_mut(&mut reg, handle);
-            state.figure.set_active_axes_index(axes_index);
-            if should_clear {
-                state.figure.reset_axes_text(axes_index);
-                state.figure.set_axes_kind(axes_index, AxesKind::Cartesian);
-                state.figure.set_axes_limits(axes_index, None, None);
-                state.figure.set_axes_z_limits(axes_index, None);
-                state.reset_cycle(axes_index);
+        let state = get_state_for_query(&mut reg, handle);
+        let is_app_axes = state
+            .figure
+            .axes_metadata(axes_index)
+            .is_some_and(|meta| meta.presentation == AxesPresentation::Ui);
+        if !append {
+            match state.axes_next_plot(axes_index) {
+                Some(AxesNextPlot::Add) => {}
+                Some(AxesNextPlot::ReplaceChildren) => {
+                    clear_axes::clear_registered_axes_children(
+                        &mut reg,
+                        handle,
+                        &[axes_index],
+                        false,
+                    );
+                }
+                Some(mode @ (AxesNextPlot::Replace | AxesNextPlot::ReplaceAll)) => {
+                    let targets = if mode == AxesNextPlot::ReplaceAll {
+                        overlay_family(&state.figure, axes_index)
+                    } else {
+                        vec![axes_index]
+                    };
+                    clear_axes::clear_registered_axes(&mut reg, handle, &targets);
+                    let state = get_state_mut(&mut reg, handle);
+                    for index in targets {
+                        clear_axes::reset_axes_state(state, index);
+                    }
+                    state.figure.set_axes_next_plot(axes_index, Some(mode));
+                }
+                None => {
+                    // Preserve the established unconfigured regular-axes
+                    // path; an explicit NextPlot uses the policies above.
+                    clear_axes::clear_registered_axes(&mut reg, handle, &[axes_index]);
+                    let state = get_state_mut(&mut reg, handle);
+                    state.figure.reset_axes_text(axes_index);
+                    state.figure.set_axes_kind(axes_index, AxesKind::Cartesian);
+                    state.figure.set_axes_limits(axes_index, None, None);
+                    state.figure.set_axes_z_limits(axes_index, None);
+                    state.reset_cycle(axes_index);
+                }
             }
         }
         {
             let state = get_state_mut(&mut reg, handle);
+            state.figure.set_active_axes_index(axes_index);
             if !opts.title.is_empty() {
                 state.figure.set_axes_title(axes_index, opts.title);
             }
@@ -171,8 +199,12 @@ where
                     .figure
                     .set_axes_labels(axes_index, opts.x_label, opts.y_label);
             }
-            state.figure.set_grid(opts.grid);
-            state.figure.set_axis_equal(opts.axis_equal);
+            if let Some(grid) = opts.grid.or((!is_app_axes).then_some(true)) {
+                state.figure.set_grid(grid);
+            }
+            if let Some(axis_equal) = opts.axis_equal.or((!is_app_axes).then_some(false)) {
+                state.figure.set_axis_equal(axis_equal);
+            }
 
             let first_new_plot = state.figure.plots().count();
             let _axes_context = AxesContextGuard::install(state, axes_index);
@@ -224,4 +256,21 @@ where
         host_managed_rendering,
         runtime.is_none(),
     )
+}
+
+fn overlay_family(figure: &Figure, selected: usize) -> Vec<usize> {
+    let root = |mut index| {
+        // A scene can be imported. Bound traversal even if it contains a cycle.
+        for _ in 0..figure.axes_count() {
+            let Some(parent) = figure.axes_overlay_parent(index) else {
+                return index;
+            };
+            index = parent;
+        }
+        selected
+    };
+    let selected_root = root(selected);
+    (0..figure.axes_count())
+        .filter(|&index| figure.axes_is_live(index) && root(index) == selected_root)
+        .collect()
 }

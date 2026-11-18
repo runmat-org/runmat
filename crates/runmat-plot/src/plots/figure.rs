@@ -241,6 +241,8 @@ pub struct AxesMetadata {
     pub colormap_length: usize,
     pub y_direction: YDirection,
     pub presentation: AxesPresentation,
+    /// Absent on unconfigured ordinary axes; UI axes set their own default.
+    pub next_plot: Option<AxesNextPlot>,
     pub axes_kind: AxesKind,
     pub overlay_parent: Option<usize>,
     pub y_axis_location: String,
@@ -309,6 +311,33 @@ impl AxesPresentation {
     }
 }
 
+/// Axes policy when a high-level plot is about to add a series.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AxesNextPlot {
+    Add,
+    ReplaceChildren,
+    Replace,
+    ReplaceAll,
+}
+
+impl AxesNextPlot {
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Add, Self::ReplaceChildren, Self::Replace, Self::ReplaceAll]
+            .into_iter()
+            .find(|mode| mode.as_str().eq_ignore_ascii_case(text))
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Add => "add",
+            Self::ReplaceChildren => "replacechildren",
+            Self::Replace => "replace",
+            Self::ReplaceAll => "replaceall",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AxesKind {
     #[default]
@@ -321,6 +350,11 @@ pub struct TextAnnotation {
     pub position: glam::Vec3,
     pub text: String,
     pub style: TextStyle,
+}
+
+pub struct AxesClearRemap {
+    pub plots: Vec<Option<usize>>,
+    pub retained_annotations: HashMap<(usize, usize), usize>,
 }
 
 impl AxesMetadata {
@@ -696,6 +730,7 @@ impl Figure {
         self.ensure_axes_metadata_capacity(index + 1);
         let mut metadata = self.inherited_axes_metadata();
         metadata.presentation = AxesPresentation::Ui;
+        metadata.next_plot = Some(AxesNextPlot::ReplaceChildren);
         metadata.position = UI_AXES_DEFAULT_POSITION;
         metadata.position_explicit = true;
         metadata.units = "pixels".into();
@@ -709,6 +744,12 @@ impl Figure {
         self.axes_metadata
             .get(axes_index)
             .filter(|metadata| !metadata.retired)
+    }
+
+    pub fn set_axes_next_plot(&mut self, index: usize, next_plot: Option<AxesNextPlot>) {
+        if let Some(meta) = self.axes_metadata.get_mut(index).filter(|meta| !meta.retired) {
+            meta.next_plot = next_plot;
+        }
     }
 
     pub fn axes_is_live(&self, axes_index: usize) -> bool {
@@ -2039,6 +2080,59 @@ impl Figure {
             meta.world_text_annotations.clear();
         }
         self.dirty = true;
+    }
+
+    /// Remove selected plots and return each surviving plot's new scene index.
+    /// Visible-handle clearing keeps children whose handle visibility is
+    /// hidden or callback-only; visibility of the drawing is independent.
+    pub fn clear_axes_children(
+        &mut self,
+        targets: &[usize],
+        include_hidden: bool,
+        keep_annotation: impl Fn(usize, usize) -> bool,
+    ) -> AxesClearRemap {
+        let mut next = 0;
+        let plots: Vec<_> = self
+            .plots
+            .iter()
+            .zip(&self.plot_axes_indices)
+            .map(|(plot, axes)| {
+                let hidden = matches!(plot, PlotElement::Line(line)
+                    if !line.handle_visibility.eq_ignore_ascii_case("on"));
+                if targets.contains(axes) && (include_hidden || !hidden) {
+                    None
+                } else {
+                    let destination = next;
+                    next += 1;
+                    Some(destination)
+                }
+            })
+            .collect();
+        let mut retained = plots.iter();
+        self.plots.retain(|_| retained.next().is_some_and(Option::is_some));
+        let mut retained = plots.iter();
+        self.plot_axes_indices.retain(|_| retained.next().is_some_and(Option::is_some));
+        if next != plots.len() {
+            self.geometry_source = None;
+        }
+        let mut retained_annotations = HashMap::new();
+        for &axes in targets {
+            if let Some(meta) = self.axes_metadata.get_mut(axes) {
+                let mut source = 0;
+                let mut destination = 0;
+                meta.world_text_annotations.retain(|_| {
+                    let keep = keep_annotation(axes, source);
+                    if keep {
+                        retained_annotations.insert((axes, source), destination);
+                        destination += 1;
+                    }
+                    source += 1;
+                    keep
+                });
+            }
+        }
+        self.dirty = true;
+        AxesClearRemap { plots, retained_annotations }
     }
 
     /// Get the number of plots

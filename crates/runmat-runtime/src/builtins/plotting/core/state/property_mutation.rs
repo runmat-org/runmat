@@ -39,7 +39,7 @@ pub(crate) use layout::{
 #[path = "property_mutation/axes_properties.rs"]
 mod axes_properties;
 pub(crate) use axes_properties::{
-    set_axes_position_for_axes_for_property, set_axes_style_for_axes_for_property,
+    set_axes_next_plot_for_property, set_axes_position_for_axes_for_property, set_axes_style_for_axes_for_property,
     set_axes_units_for_axes_for_property, set_box_enabled_for_axes_for_property,
     set_color_limits_for_axes_for_property, set_grid_enabled_for_axes_for_property,
     set_legend_for_axes_for_property, set_minor_grid_enabled_for_axes_for_property,

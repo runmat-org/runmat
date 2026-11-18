@@ -199,7 +199,7 @@ async fn imagesc_impl(
     let figure_handle = crate::builtins::plotting::current_figure_handle();
     let opts = PlotRenderOptions {
         // MATLAB keeps the default aspect for image/imagesc; only imshow uses equal axes.
-        axis_equal: false,
+        axis_equal: Some(false),
         ..Default::default()
     };
     work.check()?;

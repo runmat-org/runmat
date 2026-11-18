@@ -185,7 +185,7 @@ async fn image_impl(
         BUILTIN_NAME,
         PlotRenderOptions {
             // MATLAB keeps the default aspect for image/imagesc; only imshow uses equal axes.
-            axis_equal: false,
+            axis_equal: Some(false),
             ..Default::default()
         },
         move |figure, axes| {

@@ -20,6 +20,7 @@ pub(crate) struct AppAxesEdits {
     font_size: Option<f32>,
     visible: Option<bool>,
     box_enabled: Option<bool>,
+    next_plot: Option<AxesNextPlot>,
 }
 
 enum LayoutEdit {
@@ -61,6 +62,9 @@ impl AppAxesEdits {
     ) {
         figure.set_axes_position(index, position);
         figure.set_axes_units(index, units.as_str());
+        if let Some(next) = self.next_plot {
+            figure.set_axes_next_plot(index, Some(next));
+        }
         figure.set_axes_limits(index, self.x_limits, self.y_limits);
         figure.set_axes_z_limits(index, self.z_limits);
         if let Some(enabled) = self.box_enabled {
@@ -128,6 +132,12 @@ pub(crate) fn prepare_app_axes(
             "fontsize" => edits.font_size = Some(parse_plot_font_size(value, builtin)?),
             "visible" => edits.visible = Some(parse_switch(value, "Visible", builtin)?),
             "box" => edits.box_enabled = Some(parse_switch(value, "Box", builtin)?),
+            "nextplot" => {
+                edits.next_plot = Some(parse_axes_next_plot(
+                    ValidatedStyleValue::new(value, builtin)?,
+                    builtin,
+                )?);
+            }
             _ => {
                 return Err(plotting_error(
                     builtin,

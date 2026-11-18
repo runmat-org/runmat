@@ -43,6 +43,10 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
         assert_eq!(meta.presentation, AxesPresentation::Ui);
         assert_eq!(meta.position, [10., 10., 400., 300.]);
         assert_eq!(meta.units, "pixels");
+        assert_eq!(
+            meta.next_plot,
+            Some(runmat_plot::plots::figure::AxesNextPlot::ReplaceChildren)
+        );
         let parent = property(bare.value(), "Parent");
         let selection =
             crate::builtins::plotting::properties::select_graphics_property(&parent, "uiaxes")
@@ -107,13 +111,57 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
         );
         unit_update("pixels").unwrap();
 
-        futures::executor::block_on(crate::builtins::plotting::plot::plot_builtin(vec![
+        let draw = |hidden| {
+            let mut args = vec![
+                named.value().clone(),
+                vector(&[1., 2., 3.]),
+                vector(&[1., 4., 9.]),
+            ];
+            if hidden {
+                args.extend([Value::from("HandleVisibility"), Value::from("off")]);
+            }
+            futures::executor::block_on(crate::builtins::plotting::plot::plot_builtin(args))
+                .unwrap()
+        };
+        let hidden = draw(true);
+        let former = draw(false);
+        let latest = draw(false);
+        let after = clone_figure(implicit).unwrap();
+        assert_eq!(after.plot_axes_indices(), &[1, 1]);
+        assert_eq!(after.axes_metadata(1).unwrap().y_limits, Some((-1., 8.)));
+        assert!(crate::builtins::plotting::state::plot_child_handle_snapshot(hidden).is_ok());
+        assert!(crate::builtins::plotting::state::plot_child_handle_snapshot(former).is_err());
+        assert!(crate::builtins::plotting::state::plot_child_handle_snapshot(latest).is_ok());
+
+        futures::executor::block_on(crate::builtins::plotting::set::set_builtin_async(vec![
             named.value().clone(),
-            vector(&[1., 2., 3.]),
-            vector(&[1., 4., 9.]),
+            Value::from("NextPlot"),
+            Value::from("add"),
         ]))
         .unwrap();
-        assert_eq!(clone_figure(implicit).unwrap().plot_axes_indices(), &[1]);
+        draw(false);
+        assert_eq!(clone_figure(implicit).unwrap().len(), 3);
+        crate::builtins::plotting::hold::hold_builtin_source(vec![
+            named.value().clone(),
+            Value::from("off"),
+        ])
+        .unwrap();
+        draw(false);
+        let after = clone_figure(implicit).unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after.axes_metadata(1).unwrap().y_limits, None);
+        assert!(crate::builtins::plotting::state::plot_child_handle_snapshot(hidden).is_err());
+        assert_eq!(property(named.value(), "NextPlot"), Value::from("replace"));
+        let position = after.axes_metadata(1).unwrap().position;
+        crate::builtins::plotting::cmds::cla_builtin(vec![
+            named.value().clone(),
+            Value::from("reset"),
+        ])
+        .unwrap();
+        let after = clone_figure(implicit).unwrap();
+        assert!(after.is_empty());
+        assert_eq!(after.axes_metadata(1).unwrap().position, position);
+        assert_eq!(property(named.value(), "NextPlot"), Value::from("replace"));
         let explicit = create(&[parent.clone()]).unwrap();
         assert!(matches!(explicit.value(), Value::HandleObject(_)));
         assert_eq!(current_figure_handle(), implicit);

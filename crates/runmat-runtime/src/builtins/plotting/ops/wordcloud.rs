@@ -744,8 +744,8 @@ fn render_wordcloud(data: WordCloudData, options: WordCloudOptions) -> BuiltinRe
     let render_result = crate::builtins::plotting::state::render_active_plot(
         BUILTIN_NAME,
         PlotRenderOptions {
-            grid: false,
-            axis_equal: true,
+            grid: Some(false),
+            axis_equal: Some(true),
             ..Default::default()
         },
         move |figure, axes| {

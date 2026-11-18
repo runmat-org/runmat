@@ -127,8 +127,8 @@ async fn polarhistogram_impl(
     let render_result = render_active_plot(
         BUILTIN_NAME,
         PlotRenderOptions {
-            axis_equal: true,
-            grid: true,
+            axis_equal: Some(true),
+            grid: Some(true),
             ..Default::default()
         },
         move |figure, axes| {

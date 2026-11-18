@@ -10,8 +10,8 @@ pub(super) fn render_zero_pole_plot(data: ZeroPoleData) -> BuiltinResult<Value> 
         title: "",
         x_label: "Real Part",
         y_label: "Imaginary Part",
-        grid: true,
-        axis_equal: true,
+        grid: Some(true),
+        axis_equal: Some(true),
     };
     let limits = zplane_limits(&data);
     let render_result = render_active_plot(BUILTIN_NAME, opts, move |figure, axes| {

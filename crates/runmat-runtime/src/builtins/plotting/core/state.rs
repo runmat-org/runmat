@@ -1,6 +1,6 @@
 use glam::Vec4;
 use once_cell::sync::OnceCell;
-use runmat_plot::plots::figure::{AxisLimitAxis, FigureKind};
+use runmat_plot::plots::figure::{AxesNextPlot, AxesPresentation, AxisLimitAxis, FigureKind};
 use runmat_plot::plots::{
     surface::ColorMap, surface::ShadingMode, AxesKind, Figure, LegendStyle, LineStyle, PlotElement,
     TextStyle,
@@ -57,7 +57,8 @@ pub(crate) use property_mutation::{
     data_aspect_ratio_snapshot_for_axes_for_property, plot_child_handle_snapshot_for_property,
     select_axes_for_figure_for_property, select_axes_receiver_for_property,
     select_current_figure_if_exists_for_property,
-    set_animated_line_maximum_num_points_for_property, set_axes_position_for_axes_for_property,
+    set_animated_line_maximum_num_points_for_property, set_axes_next_plot_for_property,
+    set_axes_position_for_axes_for_property,
     set_axes_style_for_axes_for_property, set_axes_units_for_axes_for_property,
     set_axis_color_limits_preserving_selection_for_property, set_axis_equal_for_axes_for_property,
     set_axis_manual_limits_for_axes_for_property, set_axis_tick_angles_for_axes_for_property,
@@ -505,7 +506,6 @@ struct FigureState {
     axes_receivers: HashMap<usize, AxesReceiverEntry>,
     active_axes: usize,
     tag: String,
-    hold_per_axes: HashMap<usize, bool>,
     line_style_cycles: HashMap<usize, LineStyleCycle>,
     line_color_cycles: HashMap<usize, LineColorCycle>,
     figure_color_order: Option<Vec<Vec4>>,
@@ -569,7 +569,6 @@ impl FigureState {
             axes_receivers: HashMap::new(),
             active_axes: 0,
             tag: String::new(),
-            hold_per_axes: HashMap::new(),
             line_style_cycles: HashMap::new(),
             line_color_cycles: HashMap::new(),
             figure_color_order: None,
@@ -589,11 +588,26 @@ impl FigureState {
     }
 
     fn hold(&self) -> bool {
-        *self.hold_per_axes.get(&self.active_axes).unwrap_or(&false)
+        self.axes_next_plot(self.active_axes) == Some(AxesNextPlot::Add)
     }
 
     fn set_hold(&mut self, hold: bool) {
-        self.hold_per_axes.insert(self.active_axes, hold);
+        self.set_hold_for_axes(self.active_axes, hold);
+    }
+
+    fn axes_next_plot(&self, index: usize) -> Option<AxesNextPlot> {
+        self.figure.axes_metadata(index).and_then(|meta| meta.next_plot)
+    }
+
+    fn set_hold_for_axes(&mut self, index: usize, hold: bool) {
+        let next = if hold {
+            Some(AxesNextPlot::Add)
+        } else {
+            self.figure.axes_metadata(index)
+                .filter(|meta| meta.presentation == AxesPresentation::Ui)
+                .map(|_| AxesNextPlot::Replace)
+        };
+        self.figure.set_axes_next_plot(index, next);
     }
 
     fn cycle_for_axes_mut(&mut self, axes_index: usize) -> &mut LineStyleCycle {
@@ -4535,10 +4549,7 @@ pub fn current_hold_enabled() -> bool {
     let handle = reg.current;
     // Ensure a default figure exists even if nothing has rendered yet (common on wasm/web).
     let state = get_state_for_query(&mut reg, handle);
-    *state
-        .hold_per_axes
-        .get(&state.active_axes)
-        .unwrap_or(&false)
+    state.hold()
 }
 
 /// Reset hold state for all figures/axes.
@@ -4548,8 +4559,13 @@ pub fn current_hold_enabled() -> bool {
 /// runs to keep appending to the same axes (surprising for typical "Run" workflows).
 pub fn reset_hold_state_for_run() {
     let mut reg = registry();
-    for state in reg.figures.values_mut() {
-        state.hold_per_axes.clear();
+    let held: Vec<_> = reg.figures.iter().flat_map(|(&handle, state)| {
+        (0..state.figure.axes_count()).filter_map(move |index| {
+            (state.axes_next_plot(index) == Some(AxesNextPlot::Add)).then_some((handle, index))
+        })
+    }).collect();
+    for (handle, index) in held {
+        get_state_mut(&mut reg, handle).set_hold_for_axes(index, false);
     }
 }
 
@@ -4736,8 +4752,8 @@ pub struct PlotRenderOptions<'a> {
     pub title: &'a str,
     pub x_label: &'a str,
     pub y_label: &'a str,
-    pub grid: bool,
-    pub axis_equal: bool,
+    pub grid: Option<bool>,
+    pub axis_equal: Option<bool>,
 }
 
 impl<'a> Default for PlotRenderOptions<'a> {
@@ -4746,8 +4762,8 @@ impl<'a> Default for PlotRenderOptions<'a> {
             title: "",
             x_label: "",
             y_label: "",
-            grid: true,
-            axis_equal: false,
+            grid: None,
+            axis_equal: None,
         }
     }
 }

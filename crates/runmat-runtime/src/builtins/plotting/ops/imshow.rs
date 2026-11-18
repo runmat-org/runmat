@@ -375,7 +375,7 @@ async fn render_surface(
     let plot_index_slot = Rc::clone(&plot_index_out);
     let figure_handle = crate::builtins::plotting::current_figure_handle();
     let opts = PlotRenderOptions {
-        axis_equal: true,
+        axis_equal: Some(true),
         ..Default::default()
     };
     work.check()?;

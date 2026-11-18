@@ -98,7 +98,7 @@ fn contourf_impl(
     apply_axes_target(axes_target, BUILTIN_NAME).map_err(map_contourf_invalid_argument)?;
     let opts = PlotRenderOptions {
         // MATLAB leaves the data aspect free; `axis equal` sets it.
-        axis_equal: false,
+        axis_equal: Some(false),
         ..Default::default()
     };
     let plot_index_out = std::rc::Rc::new(std::cell::RefCell::new(None));

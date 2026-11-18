@@ -1,6 +1,6 @@
 #[path = "properties/text_input.rs"]
 mod text_input;
-use runmat_plot::plots::figure::AxisLimitAxis;
+use runmat_plot::plots::figure::{AxesNextPlot, AxisLimitAxis};
 use runmat_plot::plots::{
     ColorMap, LegendStyle, NumericPlotData, PolarHistogramDisplayStyle, ShadingMode, TextStyle,
 };
@@ -1402,6 +1402,11 @@ fn apply_axes_property(
 ) -> BuiltinResult<()> {
     let text_input = ValidatedStyleValue::new(value, builtin)?;
     match key {
+        "nextplot" => {
+            let next = parse_axes_next_plot(text_input, builtin)?;
+            super::state::set_axes_next_plot_for_property(authority, handle, axes_index, next)
+                .map_err(|error| map_figure_error(builtin, error))
+        }
         "legendvisible" => {
             let visible = value_as_bool(value).ok_or_else(|| {
                 plotting_error(builtin, format!("{builtin}: LegendVisible must be logical"))
@@ -2680,6 +2685,12 @@ fn parse_axes_units(value: ValidatedStyleValue<'_>, builtin: &'static str) -> Bu
             format!("{builtin}: unsupported axes Units `{units}`"),
         ))
     }
+}
+
+fn parse_axes_next_plot(value: ValidatedStyleValue<'_>, builtin: &'static str) -> BuiltinResult<AxesNextPlot> {
+    value.text().and_then(|text| AxesNextPlot::parse(text.trim())).ok_or_else(|| {
+        plotting_error(builtin, format!("{builtin}: NextPlot must be 'add', 'replacechildren', 'replace', or 'replaceall'"))
+    })
 }
 
 fn text_position_value(position: glam::Vec3) -> Value {

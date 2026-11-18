@@ -90,8 +90,8 @@ pub(super) fn publish_pwelch_plot(prepared: PreparedWelchPlot) -> BuiltinResult<
             SpectrumScale::Psd => "Power/Frequency (dB)",
             SpectrumScale::Power => "Power (dB)",
         },
-        grid: true,
-        axis_equal: false,
+        grid: Some(true),
+        axis_equal: Some(false),
     };
     let mut handles = Vec::new();
     handles

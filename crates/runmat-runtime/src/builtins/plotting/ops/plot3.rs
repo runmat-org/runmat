@@ -108,7 +108,7 @@ async fn plot3_impl(
 
     let opts = PlotRenderOptions {
         // MATLAB leaves the data aspect free; `axis equal` sets it.
-        axis_equal: false,
+        axis_equal: Some(false),
         ..Default::default()
     };
 

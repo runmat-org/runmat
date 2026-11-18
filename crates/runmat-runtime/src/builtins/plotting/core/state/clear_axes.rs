@@ -11,27 +11,48 @@ pub(super) fn clear_registered_axes(
     handle: FigureHandle,
     targets: &[usize],
 ) {
+    clear_registered_axes_children(reg, handle, targets, true);
+}
+
+pub(super) fn clear_registered_axes_children(
+    reg: &mut PlotRegistry,
+    handle: FigureHandle,
+    targets: &[usize],
+    include_hidden: bool,
+) {
+    let retain_wordcloud = |cloud: &WordCloudHandleState| {
+        !include_hidden
+            && cloud.figure == handle
+            && targets.contains(&cloud.axes_index)
+            && !cloud.handle_visibility.eq_ignore_ascii_case("on")
+    };
+    let retained_annotations: HashSet<_> = if include_hidden {
+        HashSet::new()
+    } else {
+        reg.plot_children
+            .iter()
+            .flat_map(|(_, child)| match child {
+                PlotChildHandleState::WordCloud(cloud) if retain_wordcloud(cloud) => Some(
+                    cloud
+                        .annotation_indices
+                        .iter()
+                        .map(move |&index| (cloud.axes_index, index)),
+                ),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
     let state = get_state_mut(reg, handle);
     state
         .optimization_plots
         .retain(|(axes, _), _| !targets.contains(axes));
-    let mut next = 0;
-    let mapping: Vec<Option<usize>> = state
+    let mapping = state
         .figure
-        .plot_axes_indices()
-        .iter()
-        .map(|axes| {
-            if targets.contains(axes) {
-                None
-            } else {
-                let index = next;
-                next += 1;
-                Some(index)
-            }
-        })
-        .collect();
+        .clear_axes_children(targets, include_hidden, |axes, index| {
+            retained_annotations.contains(&(axes, index))
+        });
     for &axes in targets {
-        state.figure.clear_axes(axes);
         state.reset_cycle(axes);
     }
     reg.plot_children.retain(|_, child| {
@@ -43,7 +64,14 @@ pub(super) fn clear_registered_axes(
         if matches!(child, PlotChildHandleState::ColorBar(_)) {
             return true;
         }
-        if targets.contains(&axes)
+        if matches!(child, PlotChildHandleState::WordCloud(cloud) if retain_wordcloud(cloud)) {
+            return true;
+        }
+        if (targets.contains(&axes)
+            && (include_hidden
+                || child
+                    .plot_index()
+                    .is_none_or(|index| mapping.plots.get(index).is_none_or(Option::is_none))))
             || matches!(child,
             PlotChildHandleState::StackedPlot(stacked)
                 if stacked.axes_indices.iter().any(|axes| targets.contains(axes)))
@@ -54,7 +82,24 @@ pub(super) fn clear_registered_axes(
     });
     // Drop-only admission does not copy a retained payload. Only survivors
     // whose Figure layout is being remapped become writable.
-    remap_survivors(reg, handle, &mapping);
+    remap_survivors(reg, handle, &mapping.plots);
+    if !mapping.retained_annotations.is_empty() {
+        reg.plot_children.retain_mut_where(
+            |child| matches!(child, PlotChildHandleState::WordCloud(cloud) if retain_wordcloud(cloud)),
+            |_, child| {
+                let PlotChildHandleState::WordCloud(cloud) = child else {
+                    unreachable!("preselected word cloud");
+                };
+                for index in &mut cloud.annotation_indices {
+                    let Some(next) = mapping.retained_annotations.get(&(cloud.axes_index, *index)) else {
+                        return false;
+                    };
+                    *index = *next;
+                }
+                true
+            },
+        );
+    }
 }
 /// Remove the already-selected chart payload, preserving unrelated charts on
 /// the same axes. The caller retires its exact optimization slot first.
@@ -107,7 +152,6 @@ pub(super) fn retire_registered_axes(
     retire_axes_receivers(reg, handle, targets);
     let state = get_state_mut(reg, handle);
     for &index in targets {
-        state.hold_per_axes.remove(&index);
         state.line_style_cycles.remove(&index);
         state.line_color_cycles.remove(&index);
         state.zoom_baselines.remove(&index);
@@ -223,22 +267,25 @@ pub(crate) fn clear_axes_target_for_property(
             .get(&handle)
             .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
         validate_axes_index(state, axes_index)?;
-        clear_registered_axes(&mut reg, handle, &[axes_index]);
+        clear_registered_axes_children(&mut reg, handle, &[axes_index], reset);
         let state = get_state_mut(&mut reg, handle);
         if reset {
-            state.figure.reset_axes_properties(axes_index);
-            state.hold_per_axes.remove(&axes_index);
-            state.line_style_cycles.remove(&axes_index);
-            state.line_color_cycles.remove(&axes_index);
-            state.zoom_baselines.remove(&axes_index);
-            state.zoom_axes_modes.remove(&axes_index);
-            state.pan_axes_modes.remove(&axes_index);
+            reset_axes_state(state, axes_index);
         }
         state.revision = state.revision.wrapping_add(1);
         state.figure.clone()
     };
     property.notify(handle, &figure, FigureEventKind::Updated)?;
     Ok(())
+}
+
+pub(super) fn reset_axes_state(state: &mut FigureState, index: usize) {
+    state.figure.reset_axes_properties(index);
+    state.line_style_cycles.remove(&index);
+    state.line_color_cycles.remove(&index);
+    state.zoom_baselines.remove(&index);
+    state.zoom_axes_modes.remove(&index);
+    state.pan_axes_modes.remove(&index);
 }
 
 #[cfg(test)]
