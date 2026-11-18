@@ -81,11 +81,6 @@ async fn wait_builtin(
     if options.is_empty() {
         return crate::parallel::cluster::wait(&context, job).await;
     }
-    crate::context::host_allocation::require_unbounded_workspace(
-        Some(&context),
-        "wait",
-        "job state/timeout option metadata does not yet have a finite allocation plan",
-    )?;
     let state = options.first().expect("state option");
     if !matches!(
         state,
@@ -96,16 +91,14 @@ async fn wait_builtin(
             "job state must be scalar text",
         ));
     }
-    let state = String::try_from(state).map_err(|_| {
-        crate::runtime_error::semantic_error(
+    if !wait_state_equals(state, "finished") {
+        if wait_state_equals(state, "queued") || wait_state_equals(state, "running") {
+            return Err(crate::runtime_error::semantic_error("RunMat:wait:UnsupportedState", "queued/running waits require scheduler state history; current-only snapshots cannot prove a state was previously reached"));
+        }
+        return Err(crate::runtime_error::semantic_error(
             "RunMat:wait:InvalidState",
-            "job state must be nonmissing scalar text",
-        )
-    })?;
-    match state.as_str() {
-        "finished" => {},
-        "queued" | "running" => return Err(crate::runtime_error::semantic_error("RunMat:wait:UnsupportedState", "queued/running waits require scheduler state history; current-only snapshots cannot prove a state was previously reached")),
-        _ => return Err(crate::runtime_error::semantic_error("RunMat:wait:InvalidState", "job state must be queued, running or finished")),
+            "job state must be nonmissing scalar text naming queued, running or finished",
+        ));
     }
     let timeout = options
         .get(1)
@@ -148,7 +141,30 @@ async fn wait_builtin(
     if timeout.is_some() {
         Ok(Value::Bool(finished))
     } else {
-        Ok(Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])))
+        crate::aggregate::structure::operations::empty_numeric_in_context(Some(&context))
+    }
+}
+
+// The only accepted state names are fixed ASCII words. Compare their existing
+// UTF-8/UTF-16 backing directly; no temporary text owner needs allocation.
+fn wait_state_equals(value: &Value, expected: &str) -> bool {
+    match value {
+        Value::String(text) => text.as_str() == Some(expected),
+        Value::StringArray(array) if array.data().len() == 1 => {
+            array.data()[0].as_str() == Some(expected)
+        }
+        Value::CharArray(array)
+            if array.rows == 1
+                && crate::builtins::common::shape::effective_rank(&array.shape) <= 2
+                && array.validate_layout().is_ok() =>
+        {
+            array
+                .data()
+                .iter()
+                .map(|unit| unit.raw())
+                .eq(expected.encode_utf16())
+        }
+        _ => false,
     }
 }
 

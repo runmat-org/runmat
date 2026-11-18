@@ -474,6 +474,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
                     return remote.wait(record, runtime).map(Some);
                 }
             }
+            job_output::require_local_bridge_workspace(runtime)?;
             let record = self.durable_receipt(handle)?;
             return Ok(Some(job_output::wait(
                 record,
@@ -818,6 +819,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
                 return remote.inspect(record, runtime);
             }
         }
+        job_output::require_local_bridge_workspace(runtime)?;
         runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
             self.inspect_job(job)
         })

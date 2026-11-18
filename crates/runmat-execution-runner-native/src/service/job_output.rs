@@ -9,6 +9,20 @@ use crate::supervisor::{
 };
 use crate::RawOutputState;
 
+/// The concrete waiter quote does not fund the synchronous bridge's mpsc
+/// channels, command queue or supervisor protocol/JSON workspace. Refuse a
+/// finite local inspection/progress operation before entering that bridge.
+pub(super) fn require_local_bridge_workspace(
+    runtime: &RuntimeContext,
+) -> Result<(), ExecutionServiceError> {
+    runmat_runtime::context::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        "local job control",
+        "local durable-job bridge exchange and protocol storage require an unrestricted workspace",
+    )
+    .map_err(ExecutionServiceError::from)
+}
+
 trait OriginalOutputSource {
     fn raw_output_attempt(
         &self,

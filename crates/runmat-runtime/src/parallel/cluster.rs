@@ -145,7 +145,7 @@ pub fn require_local_jobs(context: &RuntimeContext) -> BuiltinResult<()> {
 
 pub async fn wait(context: &RuntimeContext, job: Value) -> BuiltinResult<Value> {
     wait_terminal(context, &job, false).await?;
-    Ok(Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])))
+    crate::aggregate::structure::operations::empty_numeric_in_context(Some(context))
 }
 
 /// A timeout retires only this client wait future, never the submitted job.
@@ -165,6 +165,31 @@ async fn wait_with_deadline(
     let Some(timeout) = timeout else {
         return waiting.await.map(|()| true);
     };
+    if timeout.is_zero() {
+        // One observation uses the existing admitted inspection/progress
+        // owner. Pending means this client wait expired; dropping it neither
+        // cancels the job nor consumes its completion. The concrete child is
+        // pinned inline in its caller, with no timer or extra Box allocation.
+        let mut waiting = std::pin::pin!(waiting);
+        return std::future::poll_fn(|poll| {
+            if context.is_cancelled() {
+                return std::task::Poll::Ready(Err(
+                    crate::execution::ExecutionServiceError::Cancelled.into_runtime_error(),
+                ));
+            }
+            let observed = std::future::Future::poll(waiting.as_mut(), poll);
+            if context.is_cancelled() {
+                return std::task::Poll::Ready(Err(
+                    crate::execution::ExecutionServiceError::Cancelled.into_runtime_error(),
+                ));
+            }
+            std::task::Poll::Ready(match observed {
+                std::task::Poll::Ready(completed) => completed.map(|()| true),
+                std::task::Poll::Pending => Ok(false),
+            })
+        })
+        .await;
+    }
     crate::context::host_allocation::require_unbounded_workspace(
         Some(context),
         "wait",
@@ -325,6 +350,10 @@ pub async fn fetch(context: &RuntimeContext, job: Value) -> BuiltinResult<Value>
         Ok(Value::Cell(cell))
     })
 }
+
+#[cfg(test)]
+#[path = "cluster/finite_wait_tests.rs"]
+mod finite_wait_tests;
 
 #[cfg(test)]
 mod tests {

@@ -7,6 +7,58 @@ use runmat_execution::{
 use runmat_execution_runner::task::AttemptDisposition;
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
+#[test]
+fn local_bridge_admission_rejects_finite_and_cancelled_operations_before_exchange() {
+    use runmat_runtime::context::host_effect::ManagedHostEffectLedger;
+    use runmat_runtime::context::{
+        ParallelCapability, RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
+    };
+    struct Finite(ManagedHostEffectLedger);
+    impl RuntimeParallelService for Finite {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let snapshot = self.0.snapshot();
+            RuntimeParallelResources {
+                memory_available_bytes: Some(snapshot.free_bytes()),
+                epoch: snapshot.epoch,
+                ..RuntimeParallelResources::default()
+            }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+    let runtime = RuntimeContext::new(Rc::new(
+        runmat_runtime::execution::RuntimeExecutionService::new(),
+    ));
+    require_local_bridge_workspace(&runtime).unwrap();
+    let ledger = ManagedHostEffectLedger::new(1 << 20);
+    let finite = runtime.clone().with_service_ports(
+        RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+    );
+    let failure = require_local_bridge_workspace(&finite)
+        .unwrap_err()
+        .into_runtime_error();
+    assert!(failure
+        .to_string()
+        .contains("local durable-job bridge exchange"));
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    assert_eq!(
+        ledger.snapshot().peak_reserved_bytes,
+        0,
+        "refusal must not reserve a bridge operation"
+    );
+    let cancellation = runmat_execution::cancellation::CancellationSource::new();
+    let cancelled = runtime.with_cancellation_token(cancellation.token());
+    cancellation.cancel(runmat_execution::CancellationReason::User);
+    let failure = require_local_bridge_workspace(&cancelled)
+        .unwrap_err()
+        .into_runtime_error();
+    assert_eq!(failure.identifier(), Some("RunMat:Cancelled"));
+}
+
 enum Observation {
     Lookup(LocalJobState),
     MissingPage,
