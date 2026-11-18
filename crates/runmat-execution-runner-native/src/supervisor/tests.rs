@@ -815,7 +815,10 @@ async fn persisted_graph_failure_keeps_its_typed_workload_identity() {
     let denied_supervisor = LocalSupervisor::open(test_config(&temp)).unwrap();
     let jobs_before = store.job_ids().unwrap();
     assert!(denied_supervisor
-        .submit_selected_script_graph(script.clone())
+        .submit_selected_script_graph(
+            script.clone(),
+            runmat_runtime::analysis::fea_run_admission::current_local_fea_organization_hint(),
+        )
         .await
         .is_err());
     assert_eq!(

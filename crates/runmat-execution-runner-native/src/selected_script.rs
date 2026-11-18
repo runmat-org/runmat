@@ -72,11 +72,12 @@ impl SelectedNativeScriptController {
     /// Freeze a selected file and submit its immutable caller snapshot through
     /// the existing durable owner. No live workspace enters the worker process.
     pub async fn submit(&mut self, script: &Value) -> Result<JobHandle, SelectedScriptHostError> {
-        let runtime = self.context()?;
+        self.context()?;
         let capture = self
             .session
             .capture_script_for_selected_host(script)
             .await?;
+        let runtime = self.context()?;
         let options = self.execution.local_job_options()?;
         Ok(self
             .execution

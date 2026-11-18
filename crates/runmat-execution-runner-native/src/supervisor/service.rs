@@ -132,19 +132,15 @@ impl LocalSupervisor {
             .await
     }
 
-    /// Host-only V15 admission. This is deliberately absent from the client
-    /// protocol and ordinary Graph submission API.
-    pub(crate) async fn submit_selected_script_graph(
+    /// Admit Script only under this supervisor's actual selected profile.
+    pub(super) async fn submit_selected_script_graph(
         &self,
         submission: GraphBatchSubmission,
+        organization: runmat_runtime::analysis::fea_run_admission::FeaLocalOrganization,
     ) -> NativeExecutionResult<(LocalJobRecord, bool)> {
         self.check_script_profile()?;
-        self.submit_graph_selected(
-            submission,
-            runmat_runtime::analysis::fea_run_admission::current_local_fea_organization_hint(),
-            true,
-        )
-        .await
+        self.submit_graph_selected(submission, organization, true)
+            .await
     }
 
     fn check_script_profile(&self) -> NativeExecutionResult<()> {
@@ -518,8 +514,7 @@ impl LocalSupervisor {
             }
             SupervisorCommand::SubmitGraph { submission } => {
                 let (record, duplicate) = if submission.is_script_workspace() {
-                    self.check_script_profile()?;
-                    self.submit_graph_selected(*submission, organization, true)
+                    self.submit_selected_script_graph(*submission, organization)
                         .await?
                 } else {
                     self.submit_graph_with_organization(*submission, organization)

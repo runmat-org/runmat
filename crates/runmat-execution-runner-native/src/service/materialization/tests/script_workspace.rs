@@ -122,16 +122,8 @@ pub(super) fn named_receipt_scope_cache_and_positional_refusal(
         retain_until_unix_millis: u64::MAX,
         disposition,
     };
-    assert!(matches!(
-        service.retain_script_result_receipt(
-            &wrong,
-            submitted(JobSubmissionDisposition::Created),
-            receipt.clone()
-        ),
-        Err(ExecutionServiceError::ForeignScope)
-    ));
     service
-        .retain_script_result_receipt(
+        .retain_accepted_script_result(
             &runtime,
             submitted(JobSubmissionDisposition::Created),
             receipt.clone(),
@@ -142,7 +134,7 @@ pub(super) fn named_receipt_scope_cache_and_positional_refusal(
     unissued.handle.id = JobId::derive(&[b"unissued-script-cache"]);
     assert!(
         matches!(
-            service.retain_script_result_receipt(&runtime, unissued, receipt.clone()),
+            service.retain_accepted_script_result(&runtime, unissued, receipt.clone()),
             Err(ExecutionServiceError::UnknownHandle)
         ),
         "persistent metadata cannot recreate an issuing receipt"

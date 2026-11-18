@@ -75,26 +75,6 @@ impl super::super::NativeExecutionService {
         Ok(record.handle.clone())
     }
 
-    /// A selected producer keeps its original local receipt with the accepted
-    /// job. Persistent bytes cannot reconstruct this source/session authority.
-    /// This does not submit a job or enable a language calling form.
-    pub(crate) fn retain_script_result_receipt(
-        &self,
-        runtime: &RuntimeContext,
-        submitted: crate::durable::SubmittedJob,
-        receipt: Rc<dyn GraphResultReceipt>,
-    ) -> Result<JobHandle, ExecutionServiceError> {
-        receipt.check_issuing_context(runtime)?;
-        super::super::job_output::require_local_bridge_workspace(runtime)?;
-        if submitted.handle.outputs.requested_outputs != 0
-            || submitted.handle.outputs.owned_work.is_some()
-        {
-            return Err(ExecutionServiceError::InvalidOutputContract);
-        }
-        self.retain_durable_receipt(submitted, JobResultAuthority::SelectedScript(receipt))
-            .map(|record| record.handle.clone())
-    }
-
     fn script_result_receipt(
         &self,
         handle: &SharedJobHandle,
