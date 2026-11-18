@@ -73,6 +73,7 @@ fn prepared_dynamic_publication_keeps_existing_provisional_rollback() {
         let evaluator = SessionSourceEvaluator::new(workspace.clone(), runtime.local_identity());
         let generation = evaluator.current_generation();
         let registry = generation.registry().unwrap();
+        let workspace_revision = workspace.revision().unwrap();
         let lease = lease_source_context_in_context(&runtime, "prepared.m", None, SOURCE).unwrap();
         let admission = CoreDynamicEvalAdmission::new(Rc::downgrade(&evaluator), None, None, None);
         let admitted = admission
@@ -85,12 +86,30 @@ fn prepared_dynamic_publication_keeps_existing_provisional_rollback() {
                 &registry,
             )
             .unwrap();
-        assert!(!Rc::ptr_eq(&generation, &evaluator.current_generation()));
+        let provisional = evaluator.current_generation();
+        assert!(!Rc::ptr_eq(&generation, &provisional));
         assert!(admitted.runtime.selected_graph_program().is_some());
         // Publication admits code; it must not execute script assignments.
         assert!(workspace.snapshot().unwrap().get("created").is_none());
         drop(admitted);
         assert!(Rc::ptr_eq(&generation, &evaluator.current_generation()));
-        assert!(Rc::ptr_eq(&registry, &generation.registry().unwrap()));
+        // Rollback can replace the registry backing while retaining exact code
+        // for escaped handles. It restores the original named generation and
+        // invalidates deferred work that captured the failed generation.
+        assert!(generation
+            .registry()
+            .unwrap()
+            .resolve_name("prepared_helper")
+            .is_none());
+        let error = provisional
+            .registry()
+            .err()
+            .expect("the provisional generation must be invalid");
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:SourceEvaluation:GenerationInvalidated")
+        );
+        assert_eq!(workspace.revision().unwrap(), workspace_revision);
+        assert!(workspace.snapshot().unwrap().get("created").is_none());
     });
 }
