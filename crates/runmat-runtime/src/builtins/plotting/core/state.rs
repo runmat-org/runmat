@@ -4774,18 +4774,40 @@ pub enum HoldMode {
     Toggle,
 }
 
+impl HoldMode {
+    fn apply(self, current: bool) -> bool {
+        match self {
+            Self::On => true,
+            Self::Off => false,
+            Self::Toggle => !current,
+        }
+    }
+}
+
 pub fn set_hold(mode: HoldMode) -> bool {
     let mut reg = registry();
     let handle = reg.current;
     let state = get_state_mut(&mut reg, handle);
-    let current = state.hold();
-    let new_value = match mode {
-        HoldMode::On => true,
-        HoldMode::Off => false,
-        HoldMode::Toggle => !current,
-    };
+    let new_value = mode.apply(state.hold());
     state.set_hold(new_value);
     new_value
+}
+
+pub(crate) fn set_hold_for_axes_target(
+    target: &ResolvedAxesTarget,
+    mode: HoldMode,
+) -> Result<(), FigureError> {
+    let (handle, index) = target.coordinates();
+    let authority = target.authority();
+    let figure = {
+        let mut registry = authority.registry(PropertyLocation::Axes(handle, index))?;
+        let state = existing_axes_state_mut(&mut registry, handle, index)?;
+        let enabled = mode.apply(state.axes_next_plot(index) == Some(AxesNextPlot::Add));
+        state.set_hold_for_axes(index, enabled);
+        state.revision = state.revision.wrapping_add(1);
+        state.figure.owned_clone()
+    };
+    authority.notify(handle, &figure, FigureEventKind::Updated)
 }
 
 pub fn configure_subplot(rows: usize, cols: usize, index: usize) -> Result<(), FigureError> {

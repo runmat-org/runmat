@@ -3,7 +3,11 @@ use runmat_types::*;
 
 #[test]
 fn cla_literal_modes_and_device_controls_match_runtime_admission() {
-    for (class, invalid) in [(standard::AXES, false), (standard::FIGURE, true)] {
+    for (class, invalid) in [
+        (standard::AXES, false),
+        (standard::UI_AXES, false),
+        (standard::FIGURE, true),
+    ] {
         let target = ValueFact::scalar(ValueKindFact::Object(ObjectFact {
             class: None,
             runtime_class: Some(class.into()),

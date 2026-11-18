@@ -152,6 +152,8 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
         assert_eq!(after.axes_metadata(1).unwrap().y_limits, None);
         assert!(crate::builtins::plotting::state::plot_child_handle_snapshot(hidden).is_err());
         assert_eq!(property(named.value(), "NextPlot"), Value::from("replace"));
+        crate::builtins::plotting::hold::hold_builtin_source(vec![named.value().clone()]).unwrap();
+        assert_eq!(property(named.value(), "NextPlot"), Value::from("add"));
         let position = after.axes_metadata(1).unwrap().position;
         crate::builtins::plotting::cmds::cla_builtin(vec![
             named.value().clone(),
@@ -192,6 +194,15 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
         }
         close_figure(Some(other)).unwrap();
         close_figure(Some(implicit)).unwrap();
+        assert_eq!(
+            crate::builtins::plotting::hold::hold_builtin_source(vec![
+                named.value().clone(),
+                Value::from("on"),
+            ])
+            .unwrap_err()
+            .identifier(),
+            Some("RunMat:graphics:ReceiverRetired")
+        );
         assert!(create(&[parent]).is_err());
     });
 }

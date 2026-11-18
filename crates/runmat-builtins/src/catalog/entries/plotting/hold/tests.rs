@@ -39,4 +39,29 @@ fn hold_mode_inference_is_literal_sensitive_and_unknown_conservative() {
             invalid
         );
     }
+    for (class, invalid) in [
+        (standard::AXES, false),
+        (standard::UI_AXES, false),
+        (standard::FIGURE, true),
+    ] {
+        let axes = ValueFact::scalar(ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(class.into()),
+            properties: Default::default(),
+            properties_complete: false,
+            handle_semantics: Some(true),
+        }));
+        for arguments in [
+            vec![axes.clone()],
+            vec![axes.clone(), ValueFact::scalar(ValueKindFact::Logical)],
+        ] {
+            let request = CallRequest {
+                arguments,
+                literals: LiteralContext::default(),
+                outputs: OutputSelection::new(RequestedOutputCount::Exactly(0)),
+            };
+            let result = inference::infer(&request, &HOLD_CATALOG_ENTRY);
+            assert_eq!(!result.diagnostics.is_empty(), invalid);
+        }
+    }
 }

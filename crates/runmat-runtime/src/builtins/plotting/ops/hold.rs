@@ -1,21 +1,25 @@
 //! Per-axes hold policy through the shared graphics state.
-use super::op_common::axes_target::{apply_axes_target, split_leading_axes_arguments};
+use super::op_common::axes_target::{prepare_axes_call, PreparedAxesTarget};
 use super::op_common::cmd_parsing::parse_hold_mode;
-use super::state::{set_hold, HoldMode};
+use super::state::{set_hold_for_axes_target, HoldMode};
 use runmat_builtins::{HOLD_DESCRIPTOR, HOLD_ERROR_TOO_MANY_OUTPUTS};
 use runmat_value::Value;
 #[runmat_macros::runtime_builtin(
     name = "hold",
     binding_variant = "default",
+    context = true,
     builtin_path = "crate::builtins::plotting::hold"
 )]
-pub fn hold_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
+pub fn hold_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
     crate::output_count::validate_fixed_outputs(
         &HOLD_DESCRIPTOR,
         &HOLD_ERROR_TOO_MANY_OUTPUTS,
         "hold",
     )?;
-    hold_state(args).map_err(|mut error| {
+    hold_state(runtime.as_ref(), args).map_err(|mut error| {
         if error.identifier.is_none() {
             error.identifier = Some("RunMat:hold:InvalidArgument".into());
         }
@@ -24,26 +28,38 @@ pub fn hold_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult
     })
 }
 
-fn hold_state(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
-    let (axes_target, rest) = split_leading_axes_arguments(args, "hold")?;
+fn hold_state(
+    runtime: Option<&crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    let (axes_target, rest) =
+        if args.len() == 1 && !matches!(args.first(), Some(Value::HandleObject(_))) {
+            (PreparedAxesTarget::current(runtime), args.view())
+        } else {
+            prepare_axes_call(runtime, "hold", args.view())?
+        };
     let mode = match rest.len() {
         0 => HoldMode::Toggle,
         1 => parse_hold_mode(&rest[0])?,
         _ => {
             return Err(crate::builtins::plotting::plotting_error(
                 "hold",
-                "hold: expected at most one input",
+                "hold: expected an optional axes handle followed by an optional mode",
             ))
         }
     };
-    apply_axes_target(axes_target, "hold")?;
-    set_hold(mode);
+    let target = axes_target.resolve("hold")?;
+    set_hold_for_axes_target(&target, mode)
+        .map_err(|source| super::plotting_error_with_source("hold", source.to_string(), source))?;
     Ok(Value::output_list(Vec::new()))
 }
 
 #[cfg(test)]
 pub(crate) fn hold_builtin_source(args: Vec<Value>) -> crate::BuiltinResult<Value> {
-    hold_builtin(crate::call::BuiltinArguments::from_borrowed(&args, None)?)
+    hold_builtin(
+        None,
+        crate::call::BuiltinArguments::from_borrowed(&args, None)?,
+    )
 }
 
 #[cfg(test)]
@@ -129,13 +145,13 @@ mod tests {
         state::reset_plot_state();
         let first = state::current_axes_state();
         let (_, second) = state::create_axes_for_figure(Some(first.handle)).unwrap();
+        state::select_axes_for_figure(first.handle, second).unwrap();
         hold_builtin_source(vec![
             Value::Num(state::encode_axes_handle(first.handle, first.active_index)),
             Value::from("all"),
         ])
         .unwrap();
-        assert!(state::current_hold_enabled());
-        state::select_axes_for_figure(first.handle, second).unwrap();
+        assert_eq!(state::current_axes_state().active_index, second);
         assert!(!state::current_hold_enabled());
         hold_builtin_source(vec![Value::Bool(true)]).unwrap();
         state::select_axes_for_figure(first.handle, first.active_index).unwrap();

@@ -28,7 +28,7 @@ BuiltinDocumentationSection {
 
 "Logical and numeric scalar inputs are accepted: zero means off and one means on.",
 
-"An axes handle can be supplied before the mode to update that axes.",
+"Use `hold(ax, mode)` to set the hold state of a specific axes, including UI axes. Use `hold(ax)` to toggle it. Either form leaves the current axes selection unchanged.",
 
 ]},
 

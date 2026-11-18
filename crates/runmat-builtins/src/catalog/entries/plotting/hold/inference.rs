@@ -1,11 +1,14 @@
 use crate::{
-    catalog::inference::{argument_error, finish_fixed_outputs},
+    catalog::inference::{
+        argument_error, finish_fixed_outputs, known_invalid_scalar_object_handle,
+    },
     BuiltinCatalogEntry,
 };
 use runmat_types::*;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = vec![];
+    let is_axes = |argument| !known_invalid_scalar_object_handle(argument, &[standard::AXES]);
     if request.arguments.len() > 2 {
         diagnostics.push(argument_error(
             "RM-CATALOG-HOLD-ARITY",
@@ -15,6 +18,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
     if let Some((index, mode)) = request.arguments.iter().enumerate().next_back() {
         let invalid_kind = match mode.kind {
+            ValueKindFact::Object(_) if index == 0 => !is_axes(mode),
             ValueKindFact::Unknown | ValueKindFact::Character => false,
             ValueKindFact::String => {
                 mode.storage != StorageFact::Scalar && mode.storage != StorageFact::Unknown
@@ -32,7 +36,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         let invalid_text = request
             .literals
             .literal_string_at(index)
-            .is_some_and(|text| !matches!(text.trim(), "" | "on" | "off" | "all"));
+            .is_some_and(|text| {
+                !matches!(
+                    text.trim().to_ascii_lowercase().as_str(),
+                    "" | "on" | "off" | "all"
+                )
+            });
         let invalid_number = request
             .literals
             .numeric_at(index)
@@ -43,11 +52,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
     if request.arguments.len() == 2 {
         let target = &request.arguments[0];
-        if !matches!(
-            target.kind,
-            ValueKindFact::Unknown | ValueKindFact::Numeric(_)
-        ) || target.shape.element_count().is_some_and(|n| n != 1)
-        {
+        let admitted = match target.kind {
+            ValueKindFact::Unknown | ValueKindFact::Numeric(_) => true,
+            ValueKindFact::Object(_) => is_axes(target),
+            _ => false,
+        };
+        if !admitted || target.shape.element_count().is_some_and(|n| n != 1) {
             diagnostics.push(argument_error(
                 "RM-CATALOG-HOLD-TARGET",
                 "hold target must be a scalar axes handle",

@@ -19,14 +19,16 @@ const HOLD_INPUTS_MODE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     description: "Hold mode ('on'|'off'|'all') or numeric/logical scalar.",
 }];
 
+const HOLD_INPUT_AX: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "ax",
+    ty: BuiltinParamType::AxesHandle,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Target axes.",
+};
+
 const HOLD_INPUTS_AX_MODE: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "ax",
-        ty: BuiltinParamType::AxesHandle,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Target axes.",
-    },
+    HOLD_INPUT_AX,
     BuiltinParamDescriptor {
         name: "mode",
         ty: BuiltinParamType::Any,
@@ -36,7 +38,9 @@ const HOLD_INPUTS_AX_MODE: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
-const HOLD_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
+const HOLD_INPUTS_AX: [BuiltinParamDescriptor; 1] = [HOLD_INPUT_AX];
+
+const HOLD_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "hold()",
         inputs: &HOLD_INPUTS_NONE,
@@ -45,6 +49,11 @@ const HOLD_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
     BuiltinSignatureDescriptor {
         label: "hold(mode)",
         inputs: &HOLD_INPUTS_MODE,
+        outputs: &[],
+    },
+    BuiltinSignatureDescriptor {
+        label: "hold(ax)",
+        inputs: &HOLD_INPUTS_AX,
         outputs: &[],
     },
     BuiltinSignatureDescriptor {
