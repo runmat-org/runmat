@@ -139,7 +139,7 @@ fn image_convolution_prediction_uses_spatial_slots_and_cross_correlation() {
     };
     let x = Tensor::from_f32((1..=12).map(|n| n as f32).collect(), vec![3, 4]).unwrap();
     let output = block_on(predict_deep_learning_object(
-        network,
+        network.clone(),
         Value::Tensor(x),
         vec![],
     ))
