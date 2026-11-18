@@ -5,6 +5,53 @@ use runmat_runtime::workspace::BaseWorkspaceOwner;
 const SOURCE: &str =
     "created = 42;\nfunction value = prepared_helper(input)\nvalue = input + 1;\nend\n";
 
+/// Existing selected hosts need not implement the new producer. None of their
+/// executable admission hooks may be used as a fallback for Script freezing.
+#[cfg(not(target_arch = "wasm32"))]
+struct ExistingHostWithoutScript;
+
+#[cfg(not(target_arch = "wasm32"))]
+impl DynamicEvalProductAdmission for ExistingHostWithoutScript {
+    fn selected_semantic_source_binding(
+        &self,
+        _: &RuntimeContext,
+        _: runmat_hir::FunctionId,
+        _: &Arc<runmat_value::FunctionDefinitionOwner>,
+    ) -> Result<runmat_value::BoundFunctionBinding, RuntimeError> {
+        panic!("Script freeze invoked an unrelated semantic admission hook")
+    }
+    fn selected_source_output_arity(
+        &self,
+        _: &runmat_value::BoundFunctionBinding,
+    ) -> Result<(usize, bool), RuntimeError> {
+        panic!("Script freeze invoked output arity lookup")
+    }
+    fn requires_selected_product(
+        &self,
+        _: &runmat_vm::Bytecode,
+        _: &FunctionRegistry,
+    ) -> Result<bool, RuntimeError> {
+        panic!("Script freeze invoked executable product selection")
+    }
+    fn admit(
+        &self,
+        _: &RuntimeContext,
+        _: &RuntimeSourceLease,
+        _: &str,
+        _: Option<runmat_types::SourceId>,
+        _: DynamicEvalCompileProduct,
+        _: &FunctionRegistry,
+    ) -> Result<AdmittedDynamicEval, RuntimeError> {
+        panic!("Script freeze invoked publication or execution")
+    }
+    fn admit_pending_closure(
+        &self,
+        _: PendingClosureAdmissionRequest<'_>,
+    ) -> Result<AdmittedPendingClosure, RuntimeError> {
+        panic!("Script freeze invoked a closure admission hook")
+    }
+}
+
 fn compile(lease: &RuntimeSourceLease, registry: &FunctionRegistry) -> DynamicEvalCompileProduct {
     runmat_vm::compile_dynamic_workspace_eval_product(
         "eval",
@@ -189,8 +236,26 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
         std::fs::write(&path, "created = 999;\n").unwrap();
         let revision = workspace.revision().unwrap();
         let foreign_references = Rc::strong_count(&foreign);
-        let frozen = admission
-            .freeze_selected_script(
+        let default_port =
+            runmat_vm::DynamicEvalAdmissionPort::new(Rc::new(ExistingHostWithoutScript));
+        let refusal = default_port
+            .freeze_selected_script_workspace(
+                &runtime,
+                &selected,
+                selected.revision(),
+                &view,
+                &registry,
+                ValueLimits::default(),
+            )
+            .err()
+            .unwrap();
+        assert_eq!(
+            refusal.identifier.as_deref(),
+            Some("RunMat:batch:ScriptCaptureUnavailable")
+        );
+        let port = runmat_vm::DynamicEvalAdmissionPort::new(Rc::new(admission.clone()));
+        let frozen = port
+            .freeze_selected_script_workspace(
                 &runtime,
                 &selected,
                 selected.revision(),
@@ -199,16 +264,64 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
                 ValueLimits::default(),
             )
             .unwrap();
-        let fields = frozen
-            .graph()
+        let wrong_caller = RuntimeContext::new(Rc::new(
+            runmat_runtime::execution::RuntimeExecutionService::new(),
+        ));
+        assert!(frozen.check_issuing_context(&wrong_caller).is_err());
+        frozen.check_issuing_context(&runtime).unwrap();
+        let wrong_transfer = port
+            .freeze_selected_script_workspace(
+                &runtime,
+                &selected,
+                selected.revision(),
+                &view,
+                &registry,
+                ValueLimits::default(),
+            )
+            .unwrap();
+        assert!(wrong_transfer.into_graph_capture(&wrong_caller).is_err());
+        assert!(port
+            .freeze_selected_script_workspace(
+                &wrong_caller,
+                &selected,
+                selected.revision(),
+                &view,
+                &registry,
+                ValueLimits::default()
+            )
+            .is_err());
+        let other_base = Rc::new(BaseWorkspaceService::new(BaseWorkspaceOwner::new()));
+        let other_runtime = wrong_caller.clone().with_service_ports(
+            RuntimeServicePorts::default()
+                .with_workspace(other_base.clone())
+                .with_base_workspace(other_base.clone()),
+        );
+        let other_view = other_base
+            .capture_dynamic_workspace_target_with_context(&other_runtime)
+            .unwrap()
+            .unwrap()
+            .into_read_view();
+        assert!(port
+            .freeze_selected_script_workspace(
+                &runtime,
+                &selected,
+                selected.revision(),
+                &other_view,
+                &registry,
+                ValueLimits::default()
+            )
+            .is_err());
+        let captured = frozen.into_graph_capture(&runtime).unwrap();
+        let fields = captured
+            .graph
             .named_workspace_fields(ValueLimits::default())
             .unwrap();
         assert_eq!(fields.len(), 1);
         assert_eq!(fields[0].name, "input");
-        assert!(matches!(&frozen.graph().nodes[fields[0].value.0 as usize],
+        assert!(matches!(&captured.graph.nodes[fields[0].value.0 as usize],
             GraphNode::Leaf { value: ValuePayload::Inline(value) }
                 if matches!(value.as_ref(), InlineValue::F64Bits(bits) if *bits == 7f64.to_bits())));
-        let unit = runmat_vm::admit_executable_unit(frozen.primary_unit()).unwrap();
+        let unit = runmat_vm::admit_executable_unit(&captured.primary_unit).unwrap();
         assert_eq!(unit.admitted_source_map().entries[0].text, original);
         assert_eq!(
             unit.admitted_source_map().entries[0].content_revision,
@@ -219,8 +332,8 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             runmat_execution::ExecutableEntrypointKind::Script
         );
         assert!(runmat_vm::selected_graph_execution_required_schema(
-            frozen.roots(),
-            frozen.graph(),
+            &captured.roots,
+            &captured.graph,
             |_| panic!("script execution remains gated"),
             || panic!("script execution remains gated"),
         )
@@ -236,8 +349,8 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
         assert_eq!(workspace.revision().unwrap(), revision);
         assert!(workspace.snapshot().unwrap().get("created").is_none());
         let wrong_revision = runmat_execution::Digest::sha256(b"created = 999;\n");
-        assert!(admission
-            .freeze_selected_script(
+        assert!(port
+            .freeze_selected_script_workspace(
                 &runtime,
                 &selected,
                 &wrong_revision,
@@ -251,7 +364,6 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             runtime.service_ports().foreign().unwrap(),
             &foreign
         ));
-        let captured = frozen.into_graph_capture(&runtime).unwrap();
         // This is the real selected-file producer and the actual opt-in VM
         // worker. Only transport materialization is explicit here; public
         // batch submission and default worker capability sets remain closed.
@@ -380,9 +492,6 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             workspace.snapshot().unwrap().get("input"),
             Some(&runmat_value::Value::Num(99.))
         );
-        let wrong_caller = RuntimeContext::new(Rc::new(
-            runmat_runtime::execution::RuntimeExecutionService::new(),
-        ));
         assert!(matches!(
             captured
                 .receipt
@@ -471,8 +580,8 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
         drop(captured);
         assert_eq!(Rc::strong_count(&foreign), foreign_references);
         cancellation.cancel(runmat_execution::CancellationReason::User);
-        let cancelled = admission
-            .freeze_selected_script(
+        let cancelled = port
+            .freeze_selected_script_workspace(
                 &runtime,
                 &selected,
                 selected.revision(),

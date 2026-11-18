@@ -12,6 +12,10 @@ use runmat_runtime::RuntimeError;
 use std::rc::Rc;
 use std::sync::Arc;
 
+#[path = "dynamic_admission/script.rs"]
+mod script;
+pub use script::SelectedScriptWorkspaceCapture;
+
 /// A deliberately small, typed proof that this invocation cannot create or
 /// submit an isolated callback. Unknown instructions, user dispatch, overloads,
 /// and local definitions all require a selected product. This does not depend
@@ -38,6 +42,23 @@ pub fn proves_no_graph_demand(canonical: &Bytecode) -> bool {
 
 /// Selected code admission for one VM invocation, never a global registry.
 pub trait DynamicEvalProductAdmission {
+    /// Freeze an already-issued Script source and immutable caller view
+    /// without publishing definitions or executing the source. Existing hosts
+    /// refuse this separate selected producer unless they implement its owner.
+    fn freeze_selected_script_workspace(
+        &self,
+        _runtime: &RuntimeContext,
+        _selected: &runmat_runtime::builtins::io::repl_fs::run::SelectedRunScriptSource,
+        _expected_revision: &runmat_execution::Digest,
+        _view: &runmat_runtime::workspace::CapturedWorkspaceReadView,
+        _inherited: &FunctionRegistry,
+        _limits: runmat_execution::value::ValueLimits,
+    ) -> Result<runmat_runtime::execution::DeferredGraphCapture, RuntimeError> {
+        Err(script::unavailable(
+            "selected host cannot freeze Script workspaces",
+        ))
+    }
+
     /// Retain an already-observed semantic definition from this session's
     /// current publication. The numeric ID only narrows the lookup; the exact
     /// observed owner must agree before its dependency graph can be issued.

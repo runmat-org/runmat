@@ -627,6 +627,27 @@ impl CoreDynamicEvalAdmission {
 }
 
 impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
+    fn freeze_selected_script_workspace(
+        &self,
+        runtime: &RuntimeContext,
+        selected: &runmat_runtime::builtins::io::repl_fs::run::SelectedRunScriptSource,
+        expected_revision: &runmat_execution::Digest,
+        view: &runmat_runtime::workspace::CapturedWorkspaceReadView,
+        inherited: &FunctionRegistry,
+        limits: runmat_execution::value::ValueLimits,
+    ) -> Result<runmat_runtime::execution::DeferredGraphCapture, RuntimeError> {
+        self.freeze_selected_script(
+            runtime,
+            selected,
+            expected_revision,
+            view,
+            inherited,
+            limits,
+        )?
+        .into_graph_capture(runtime)
+        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))
+    }
+
     fn selected_semantic_source_binding(
         &self,
         runtime: &RuntimeContext,
