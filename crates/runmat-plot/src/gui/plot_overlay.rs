@@ -652,21 +652,12 @@ impl PlotOverlay {
             outer.min,
             egui::vec2(outer.width().max(1.0), outer.height().max(1.0)),
         );
-        let (left, bottom, width, height) = if units.eq_ignore_ascii_case("normalized") {
-            (
-                position[0] as f32 * outer.width(),
-                position[1] as f32 * outer.height(),
-                position[2] as f32 * outer.width(),
-                position[3] as f32 * outer.height(),
-            )
-        } else {
-            (
-                position[0] as f32,
-                position[1] as f32,
-                position[2] as f32,
-                position[3] as f32,
-            )
-        };
+        let [left, bottom, width, height] = crate::core::axes_layout::position_in_logical_pixels(
+            position,
+            units,
+            [f64::from(outer.width()), f64::from(outer.height())],
+        )
+        .map(|value| value as f32);
         let width = width.max(1.0).min(outer.width().max(1.0));
         let height = height.max(1.0).min(outer.height().max(1.0));
         let x = (outer.min.x + left).clamp(outer.min.x, outer.max.x - 1.0);
@@ -4046,6 +4037,12 @@ mod positioned_axes_tests {
         assert!((rect.min.y - 20.0).abs() < 1.0e-4);
         assert!((rect.width() - 60.0).abs() < 1.0e-4);
         assert!((rect.height() - 60.0).abs() < 1.0e-4);
+        let inches = PlotOverlay::positioned_axes_rect(
+            outer,
+            [20.0 / 96.0, 20.0 / 96.0, 60.0 / 96.0, 60.0 / 96.0],
+            "inches",
+        );
+        assert_eq!(inches, rect);
     }
 
     #[test]

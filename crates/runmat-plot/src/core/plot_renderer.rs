@@ -123,7 +123,7 @@ struct AxesViewContractEntry {
     live: bool,
     grid_cell: Option<crate::plots::AxesGridCell>,
     position: Option<[f64; 4]>,
-    normalized_units: bool,
+    position_units: Option<crate::plots::figure::AxesPositionUnits>,
     y_direction: crate::plots::figure::YDirection,
     has_3d_content: bool,
     axes_kind: AxesKind,
@@ -496,8 +496,9 @@ impl PlotRenderer {
                     position: meta
                         .filter(|metadata| metadata.position_explicit)
                         .map(|metadata| metadata.position),
-                    normalized_units: meta
-                        .is_some_and(|metadata| metadata.units.eq_ignore_ascii_case("normalized")),
+                    position_units: meta
+                        .filter(|metadata| metadata.position_explicit)
+                        .and_then(|metadata| crate::plots::figure::AxesPositionUnits::parse(&metadata.units)),
                     y_direction: meta.map(|m| m.y_direction).unwrap_or_default(),
                     has_3d_content: has_3d_content[axes_index],
                     axes_kind: meta.map(|m| m.axes_kind).unwrap_or(AxesKind::Cartesian),

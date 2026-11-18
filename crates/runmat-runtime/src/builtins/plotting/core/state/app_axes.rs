@@ -1,6 +1,7 @@
 //! Publish a prepared app axes in the exact parent scene.
 
 use super::*;
+use crate::builtins::plotting::properties::AppAxesEdits;
 use crate::execution::RootedValue;
 
 pub(super) fn issue_axes(
@@ -17,19 +18,20 @@ pub(super) fn issue_axes(
 
 pub(crate) fn create_app_axes(
     parent: Option<GraphicsPropertySelection>,
-    prepare: impl FnOnce(&mut Figure, usize),
+    edits: AppAxesEdits,
     check: impl FnOnce() -> BuiltinResult<()>,
 ) -> BuiltinResult<RootedValue> {
     const BUILTIN: &str = "uiaxes";
     let Some(parent) = parent else {
         let mut figure = Figure::new_with_kind(FigureKind::Ui);
+        let layout = edits.resolve_layout(figure.position)?;
         let index = figure.add_ui_axes();
-        prepare(&mut figure, index);
+        edits.apply(&mut figure, index, layout);
         figure.set_active_axes_index(index);
         return publish_app_figure(figure, String::new(), Some(index), BUILTIN, check);
     };
     let handle = parent.figure_handle();
-    let index = {
+    let (index, extent) = {
         let guard = registry();
         let state = parent
             .validate(&guard)
@@ -44,8 +46,9 @@ pub(crate) fn create_app_axes(
                 "uiaxes: Parent must be a live app figure",
             ));
         }
-        state.figure.next_ui_axes_slot()
+        (state.figure.next_ui_axes_slot(), state.figure.position)
     };
+    let layout = edits.resolve_layout(extent)?;
 
     let receiver = issue_axes(handle, index, BUILTIN)?;
     let value = graphics_receiver::materialize_receiver_object(
@@ -66,7 +69,7 @@ pub(crate) fn create_app_axes(
         let state = get_state_mut(&mut guard, handle);
         let allocated = state.figure.add_ui_axes();
         debug_assert_eq!(allocated, index);
-        prepare(&mut state.figure, index);
+        edits.apply(&mut state.figure, index, layout);
         state.figure.set_active_axes_index(index);
         state
             .axes_receivers

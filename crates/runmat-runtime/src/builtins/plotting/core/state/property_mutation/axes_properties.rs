@@ -125,10 +125,39 @@ pub(crate) fn set_axes_units_for_axes_for_property(
     axes_index: usize,
     units: String,
 ) -> Result<(), FigureError> {
-    let ((), figure_clone) =
-        with_axes_target_mut_for_property(property, handle, axes_index, |state| {
-            state.figure.set_axes_units(axes_index, units);
-        })?;
+    use runmat_plot::plots::figure::{AxesPositionUnits, AxesPresentation};
+    let figure_clone = {
+        let mut reg = property.registry(PropertyLocation::Axes(handle, axes_index))?;
+        let current = get_state_for_query(&mut reg, handle);
+        validate_axes_index(current, axes_index)?;
+        let metadata = current
+            .figure
+            .axes_metadata(axes_index)
+            .ok_or(FigureError::InvalidAxesHandle)?;
+        let position = if metadata.presentation == AxesPresentation::Ui {
+            let source = AxesPositionUnits::parse(&metadata.units)
+                .ok_or(FigureError::AxesCharacterUnitsUnavailable)?;
+            let target = AxesPositionUnits::parse(&units)
+                .ok_or(FigureError::AxesCharacterUnitsUnavailable)?;
+            let [_, _, width, height] = current.figure.position;
+            Some(
+                source
+                    .convert(metadata.position, target, [width, height])
+                    .ok_or(FigureError::UnconvertibleAxesPosition)?,
+            )
+        } else {
+            None
+        };
+        let state = get_state_mut(&mut reg, handle);
+        state.active_axes = axes_index;
+        state.figure.set_active_axes_index(axes_index);
+        if let Some(position) = position {
+            state.figure.set_axes_position(axes_index, position);
+        }
+        state.figure.set_axes_units(axes_index, units);
+        state.revision = state.revision.wrapping_add(1);
+        state.figure.clone()
+    };
     property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
     Ok(())
 }

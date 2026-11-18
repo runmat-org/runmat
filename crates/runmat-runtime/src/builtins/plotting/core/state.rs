@@ -1576,6 +1576,10 @@ pub enum FigureError {
     },
     #[error("invalid axes handle")]
     InvalidAxesHandle,
+    #[error("UIAxes character units require host control-font metrics")]
+    AxesCharacterUnitsUnavailable,
+    #[error("axes position cannot be represented in the requested units")]
+    UnconvertibleAxesPosition,
     #[error("invalid plot object handle")]
     InvalidPlotObjectHandle,
     #[error("plot changed while reading its GPU data")]

@@ -34,7 +34,10 @@ mod preparation;
 mod persistence_projection;
 #[path = "figure/axes_grid_cell.rs"]
 mod axes_grid_cell;
+#[path = "figure/axes_position.rs"]
+mod axes_position;
 pub use axes_grid_cell::AxesGridCell;
+pub use axes_position::{AxesPositionUnits, UI_AXES_DEFAULT_POSITION};
 pub use limits::{
     display_bounds_3d, positive_log_bounds, resolve_axis_bounds, AxisLimitAxis, AxisLimitMethod,
 };
@@ -693,7 +696,7 @@ impl Figure {
         self.ensure_axes_metadata_capacity(index + 1);
         let mut metadata = self.inherited_axes_metadata();
         metadata.presentation = AxesPresentation::Ui;
-        metadata.position = [10.0, 10.0, 400.0, 300.0];
+        metadata.position = UI_AXES_DEFAULT_POSITION;
         metadata.position_explicit = true;
         metadata.units = "pixels".into();
         self.axes_metadata[index] = metadata;

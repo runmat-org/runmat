@@ -23,7 +23,7 @@ use read_source::PropertyReadSource;
 mod axes_read;
 #[path = "properties/app_axes_plan.rs"]
 mod app_axes_plan;
-pub(crate) use app_axes_plan::prepare_app_axes;
+pub(crate) use app_axes_plan::{prepare_app_axes, AppAxesEdits};
 #[path = "properties/figure_plan.rs"]
 mod figure_plan;
 pub(crate) use figure_plan::prepare_app_figure;

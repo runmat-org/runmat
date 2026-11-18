@@ -2,6 +2,7 @@
 
 use super::super::state::GraphicsPropertySelection;
 use super::*;
+use runmat_plot::plots::figure::{AxesPositionUnits, UI_AXES_DEFAULT_POSITION};
 use runmat_plot::plots::Figure;
 
 pub(crate) struct AppAxesPlan {
@@ -23,17 +24,43 @@ pub(crate) struct AppAxesEdits {
 
 enum LayoutEdit {
     Position([f64; 4]),
-    Units(String),
+    Units(AxesPositionUnits),
 }
 
 impl AppAxesEdits {
-    pub(crate) fn apply(self, figure: &mut Figure, index: usize) {
-        for edit in self.layout {
-            match edit {
-                LayoutEdit::Position(bounds) => figure.set_axes_position(index, bounds),
-                LayoutEdit::Units(units) => figure.set_axes_units(index, units),
+    pub(crate) fn resolve_layout(
+        &self,
+        [_, _, width, height]: [f64; 4],
+    ) -> BuiltinResult<([f64; 4], AxesPositionUnits)> {
+        let mut position = UI_AXES_DEFAULT_POSITION;
+        let mut units = AxesPositionUnits::Pixels;
+        for edit in &self.layout {
+            match *edit {
+                LayoutEdit::Position(bounds) => position = bounds,
+                LayoutEdit::Units(target) => {
+                    position = units
+                        .convert(position, target, [width, height])
+                        .ok_or_else(|| {
+                            plotting_error(
+                                "uiaxes",
+                                "uiaxes: Position cannot be represented in the requested Units",
+                            )
+                        })?;
+                    units = target;
+                }
             }
         }
+        Ok((position, units))
+    }
+
+    pub(crate) fn apply(
+        self,
+        figure: &mut Figure,
+        index: usize,
+        (position, units): ([f64; 4], AxesPositionUnits),
+    ) {
+        figure.set_axes_position(index, position);
+        figure.set_axes_units(index, units.as_str());
         figure.set_axes_limits(index, self.x_limits, self.y_limits);
         figure.set_axes_z_limits(index, self.z_limits);
         if let Some(enabled) = self.box_enabled {
@@ -85,10 +112,16 @@ pub(crate) fn prepare_app_axes(
             "position" | "outerposition" => edits
                 .layout
                 .push(LayoutEdit::Position(parse_figure_position(value, builtin)?)),
-            "units" => edits.layout.push(LayoutEdit::Units(parse_axes_units(
-                ValidatedStyleValue::new(value, builtin)?,
-                builtin,
-            )?)),
+            "units" => {
+                let units = parse_axes_units(ValidatedStyleValue::new(value, builtin)?, builtin)?;
+                let units = AxesPositionUnits::parse(&units).ok_or_else(|| {
+                    plotting_error(
+                        builtin,
+                        "uiaxes: character units require host control-font metrics",
+                    )
+                })?;
+                edits.layout.push(LayoutEdit::Units(units));
+            }
             "xlim" => edits.x_limits = limits_from_optional_value(value, builtin)?,
             "ylim" => edits.y_limits = limits_from_optional_value(value, builtin)?,
             "zlim" => edits.z_limits = limits_from_optional_value(value, builtin)?,

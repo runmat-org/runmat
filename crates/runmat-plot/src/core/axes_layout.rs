@@ -110,16 +110,8 @@ pub(crate) fn position_to_viewport_px(
 ) -> (u32, u32, u32, u32) {
     let total_width = f64::from(total_width.max(1));
     let total_height = f64::from(total_height.max(1));
-    let (left, bottom, width, height) = if units.eq_ignore_ascii_case("normalized") {
-        (
-            position[0] * total_width,
-            position[1] * total_height,
-            position[2] * total_width,
-            position[3] * total_height,
-        )
-    } else {
-        (position[0], position[1], position[2], position[3])
-    };
+    let [left, bottom, width, height] =
+        position_in_logical_pixels(position, units, [total_width, total_height]);
     let x = left.clamp(0.0, total_width - 1.0);
     let height = height.max(1.0).min(total_height);
     let y = (total_height - bottom - height).clamp(0.0, total_height - 1.0);
@@ -131,6 +123,16 @@ pub(crate) fn position_to_viewport_px(
         width.round().max(1.0) as u32,
         height.round().max(1.0) as u32,
     )
+}
+
+pub(crate) fn position_in_logical_pixels(
+    position: [f64; 4],
+    units: &str,
+    container: [f64; 2],
+) -> [f64; 4] {
+    // Older ordinary plots accept additional unit labels as literal pixels.
+    crate::plots::figure::AxesPositionUnits::parse(units)
+        .map_or(position, |unit| unit.logical_pixels(position, container))
 }
 
 #[cfg(test)]
@@ -207,5 +209,19 @@ mod tests {
             figure_viewports_px(&figure, 600, 400)[overlay],
             (0, 300, 150, 100)
         );
+
+        use crate::plots::figure::AxesPositionUnits as Unit;
+        for unit in [Unit::Pixels, Unit::Inches, Unit::Centimeters, Unit::Points] {
+            let position = Unit::Normalized
+                .convert([0.0, 0.0, 0.25, 0.25], unit, [600.0, 400.0])
+                .unwrap();
+            figure.set_axes_position(overlay, position);
+            figure.set_axes_units(overlay, unit.as_str());
+            assert_eq!(
+                figure_viewports_px(&figure, 600, 400)[overlay],
+                (0, 300, 150, 100),
+                "{unit:?}"
+            );
+        }
     }
 }

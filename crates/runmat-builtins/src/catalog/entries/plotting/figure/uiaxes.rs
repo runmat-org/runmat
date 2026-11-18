@@ -77,6 +77,7 @@ pub(super) const UIAXES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry
             heading: "Supported parents and initial properties",
             paragraphs: &[
                 "RunMat currently supports app figures as parents. Constructor options include `Position` (`OuterPosition`), `Units`, `XLim`, `YLim`, `ZLim`, `FontSize`, `Visible`, and `Box`. The initial position is `[10 10 400 300]` in pixels.",
+                "You can use pixels, normalized coordinates, inches, centimeters, or points. Changing `Units` converts the current rectangle using the parent figure dimensions and a scale of 96 logical pixels per inch. Set `Units` before `Position` to give a rectangle in the new units. Character units require host font metrics and are not available yet.",
                 "Panel, tab, grid and tiled-layout parents, additional properties and callbacks are still in development.",
             ],
         }],

@@ -82,6 +82,30 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
             property(named.value(), "OuterPosition"),
             Value::Tensor(_)
         ));
+        let unit_update = |units| {
+            futures::executor::block_on(crate::builtins::plotting::set::set_builtin_async(vec![
+                named.value().clone(),
+                Value::from("Units"),
+                Value::from(units),
+            ]))
+        };
+        unit_update("inches").unwrap();
+        let converted = clone_figure(implicit).unwrap();
+        let converted = converted.axes_metadata(1).unwrap();
+        assert_eq!(converted.units, "inches");
+        for (actual, expected) in converted.position.into_iter().zip([30., 40., 210., 190.]) {
+            assert!((actual * 96.0 - expected).abs() < 1.0e-12);
+        }
+        assert!(unit_update("characters").is_err());
+        assert_eq!(
+            clone_figure(implicit)
+                .unwrap()
+                .axes_metadata(1)
+                .unwrap()
+                .position,
+            converted.position
+        );
+        unit_update("pixels").unwrap();
 
         futures::executor::block_on(crate::builtins::plotting::plot::plot_builtin(vec![
             named.value().clone(),
@@ -93,13 +117,31 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
         let explicit = create(&[parent.clone()]).unwrap();
         assert!(matches!(explicit.value(), Value::HandleObject(_)));
         assert_eq!(current_figure_handle(), implicit);
-        let properties_only = create(&[Value::from("FontSize"), Value::Num(18.)]).unwrap();
+        let properties_only = create(&[
+            Value::from("FontSize"),
+            Value::Num(18.),
+            Value::from("Units"),
+            Value::from("normalized"),
+        ])
+        .unwrap();
         let other = current_figure_handle();
         assert_ne!(other, implicit);
         assert!(matches!(
             property(properties_only.value(), "FontSize"),
             Value::Num(18.)
         ));
+        let converted = clone_figure(other).unwrap();
+        let [_, _, width, height] = converted.position;
+        let axes = converted.axes_metadata(0).unwrap();
+        assert_eq!(axes.units, "normalized");
+        for (actual, expected) in axes.position.into_iter().zip([
+            10.0 / width,
+            10.0 / height,
+            400.0 / width,
+            300.0 / height,
+        ]) {
+            assert!((actual - expected).abs() < 1.0e-12);
+        }
         close_figure(Some(other)).unwrap();
         close_figure(Some(implicit)).unwrap();
         assert!(create(&[parent]).is_err());
