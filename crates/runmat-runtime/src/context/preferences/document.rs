@@ -41,6 +41,8 @@ pub(super) fn missing_default_indices(
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum PreferenceDocumentError {
+    #[error("invalid hierarchical settings document: {0}")]
+    Settings(String),
     #[error("unsupported preference document version {0}")]
     Version(u32),
     #[error("invalid preference document: {0}")]
@@ -54,6 +56,7 @@ pub(super) enum PreferenceDocumentError {
 impl From<PreferenceDocumentError> for PreferenceServiceError {
     fn from(error: PreferenceDocumentError) -> Self {
         match error {
+            PreferenceDocumentError::Settings(error) => Self::InvalidTransaction(error),
             PreferenceDocumentError::Version(version) => Self::UnsupportedDocumentVersion(version),
             PreferenceDocumentError::Json(source) => Self::Document(source),
             PreferenceDocumentError::Value(source) => Self::ValueEncoding(source),
@@ -68,6 +71,8 @@ pub(super) struct PreferenceDocument {
     pub groups: EncodedGroups,
     pub user_path: UserPathSetting,
     pub user_path_revision: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_settings: Option<super::settings::StoredSettings>,
     /// Application settings share this document. Retain fields owned by other
     /// schemas (including runtime settings), without interpreting or mirroring
     /// them as durable MATLAB preference values.
@@ -104,6 +109,8 @@ struct StoredApplicationDocument {
     user_path: StoredField<UserPathSetting>,
     #[serde(default)]
     user_path_revision: StoredField<u64>,
+    #[serde(default)]
+    custom_settings: StoredField<super::settings::StoredSettings>,
     #[serde(flatten)]
     application_fields: BTreeMap<String, serde_json::Value>,
 }
@@ -115,6 +122,7 @@ impl PreferenceDocument {
             groups: BTreeMap::new(),
             user_path: UserPathSetting::Default,
             user_path_revision: 0,
+            custom_settings: None,
             application_fields: BTreeMap::new(),
         }
     }
@@ -139,6 +147,10 @@ impl PreferenceDocument {
                     ));
                 }
                 Self {
+                    custom_settings: match stored.custom_settings {
+                        StoredField::Absent => None,
+                        StoredField::Present(settings) => Some(settings),
+                    },
                     application_fields: stored.application_fields,
                     ..Self::empty()
                 }
@@ -155,6 +167,10 @@ impl PreferenceDocument {
                 Self {
                     version,
                     groups,
+                    custom_settings: match stored.custom_settings {
+                        StoredField::Absent => None,
+                        StoredField::Present(settings) => Some(settings),
+                    },
                     user_path: match stored.user_path {
                         StoredField::Absent => UserPathSetting::Default,
                         StoredField::Present(setting) => setting,
@@ -175,12 +191,22 @@ impl PreferenceDocument {
                 validate_durable_payload(payload).map_err(PreferenceDocumentError::Value)?;
             }
         }
+        if let Some(settings) = &document.custom_settings {
+            settings
+                .validate()
+                .map_err(PreferenceDocumentError::Settings)?;
+        }
         Ok(document)
     }
 
     pub fn encode(&self) -> Result<Vec<u8>, PreferenceDocumentError> {
         if self.version != PREFERENCE_DOCUMENT_VERSION {
             return Err(PreferenceDocumentError::Version(self.version));
+        }
+        if let Some(settings) = &self.custom_settings {
+            settings
+                .validate()
+                .map_err(PreferenceDocumentError::Settings)?;
         }
         serde_json::to_vec(self).map_err(PreferenceDocumentError::Json)
     }
@@ -197,6 +223,44 @@ mod tests {
     use super::*;
     use crate::execution::value_codec::encode_durable_value;
     use runmat_value::{IntValue, ObjectInstance, Value};
+
+    #[test]
+    fn settings_schema_is_optional_versioned_and_never_silently_reset() {
+        let mut document =
+            PreferenceDocument::decode(br#"{"version":2,"groups":{},"other_app":{"keep":true}}"#)
+                .unwrap();
+        assert!(document.custom_settings.is_none());
+        document.custom_settings = Some(Default::default());
+        let bytes = document.encode().unwrap();
+        let reopened = PreferenceDocument::decode(&bytes).unwrap();
+        assert_eq!(
+            reopened.application_fields["other_app"],
+            serde_json::json!({"keep": true})
+        );
+        // Previous V2 readers knew only the flat/user-path fields and kept
+        // every other application field as opaque JSON. Rewriting through
+        // that shape must retain the new independently versioned subsection.
+        #[derive(Serialize, Deserialize)]
+        struct PriorV2Shape {
+            version: u32,
+            groups: EncodedGroups,
+            user_path: UserPathSetting,
+            user_path_revision: u64,
+            #[serde(flatten)]
+            other: BTreeMap<String, serde_json::Value>,
+        }
+        let older: PriorV2Shape = serde_json::from_slice(&bytes).unwrap();
+        let preserved = PreferenceDocument::decode(&serde_json::to_vec(&older).unwrap()).unwrap();
+        assert!(preserved.custom_settings.is_some());
+        let mut raw: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        raw["custom_settings"]["version"] = serde_json::json!(9);
+        assert!(matches!(
+            PreferenceDocument::decode(&serde_json::to_vec(&raw).unwrap()),
+            Err(PreferenceDocumentError::Settings(_))
+        ));
+        raw["custom_settings"] = serde_json::Value::Null;
+        assert!(PreferenceDocument::decode(&serde_json::to_vec(&raw).unwrap()).is_err());
+    }
 
     #[test]
     fn missing_default_selection_ignores_existing_and_repeated_names() {

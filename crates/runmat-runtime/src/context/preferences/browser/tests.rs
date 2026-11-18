@@ -21,6 +21,73 @@ fn runtime() -> RuntimeContext {
 }
 
 #[wasm_bindgen_test(async)]
+async fn indexeddb_custom_settings_reopen_without_replacing_flat_preferences() {
+    use crate::context::CustomSettingsMutation::*;
+    let service = unique_service();
+    service
+        .set_many(runtime(), "flat".into(), vec![("x".into(), Value::Num(2.))])
+        .await
+        .unwrap();
+    service
+        .mutate_custom_settings(
+            runtime(),
+            AddGroup {
+                parent: vec![],
+                name: "tool".into(),
+                hidden: true,
+            },
+        )
+        .await
+        .unwrap();
+    service
+        .mutate_custom_settings(
+            runtime(),
+            AddSetting {
+                parent: vec!["tool".into()],
+                name: "wide".into(),
+                hidden: false,
+                read_only: false,
+                personal_value: Some(Value::Int(IntValue::U64(u64::MAX))),
+            },
+        )
+        .await
+        .unwrap();
+    let reopened = BrowserPreferenceService::new(
+        service
+            .namespace
+            .strip_prefix("runmat.application.settings.v1/")
+            .unwrap()
+            .to_string(),
+    )
+    .unwrap();
+    let before = reopened.custom_settings(runtime()).await.unwrap();
+    assert_eq!(
+        before.groups["tool"].settings["wide"].personal_value,
+        Some(Value::Int(IntValue::U64(u64::MAX)))
+    );
+    assert!(reopened
+        .mutate_custom_settings(
+            runtime(),
+            AddGroup {
+                parent: vec![],
+                name: "tool".into(),
+                hidden: false
+            }
+        )
+        .await
+        .is_err());
+    assert_eq!(reopened.custom_settings(runtime()).await.unwrap(), before);
+    assert_eq!(
+        reopened
+            .group_values(runtime(), "flat".into())
+            .await
+            .unwrap()
+            .unwrap()["x"],
+        Value::Num(2.)
+    );
+}
+
+#[wasm_bindgen_test(async)]
 async fn indexeddb_reopens_selected_factor_data_under_current_invocation() {
     crate::builtins::wasm_registry::register_all();
     let service = unique_service();

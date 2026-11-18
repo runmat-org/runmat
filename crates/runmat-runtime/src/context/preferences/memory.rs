@@ -47,6 +47,53 @@ impl IsolatedMemoryPreferenceService {
 }
 
 impl RuntimePreferenceService for IsolatedMemoryPreferenceService {
+    fn custom_settings(
+        &self,
+        runtime: RuntimeContext,
+    ) -> RuntimeServiceFuture<Result<super::CustomSettingsGroup, PreferenceServiceError>> {
+        let document = self.document.clone();
+        Box::pin(async move {
+            super::settings::preflight(&runtime)?;
+            let mut budget = runtime.cpu_cooperation();
+            checkpoint(&mut budget, 0).await?;
+            let document = budget
+                .await_cancellable(document.lock())
+                .await
+                .map_err(storage)?;
+            document
+                .custom_settings
+                .clone()
+                .unwrap_or_default()
+                .decode(&runtime, &mut budget)
+                .await
+        })
+    }
+    fn mutate_custom_settings(
+        &self,
+        runtime: RuntimeContext,
+        mutation: super::CustomSettingsMutation,
+    ) -> RuntimeServiceFuture<Result<(), PreferenceServiceError>> {
+        let roots = super::settings::roots(&runtime, &mutation);
+        let document = self.document.clone();
+        Box::pin(async move {
+            let _roots = roots?;
+            let mut budget = runtime.cpu_cooperation();
+            checkpoint(&mut budget, 0).await?;
+            let encoded = super::settings::encode(&mutation, &mut budget, &runtime).await?;
+            let mut document = budget
+                .await_cancellable(document.lock())
+                .await
+                .map_err(storage)?;
+            let (candidate, _) = super::document::apply_mutation(
+                document.clone(),
+                super::document::DocumentMutation::CustomSettings(encoded),
+            )
+            .map_err(|error| PreferenceServiceError::InvalidTransaction(error.to_string()))?;
+            checkpoint(&mut budget, 0).await?;
+            *document = candidate;
+            Ok(())
+        })
+    }
     fn visit_retained_values(&self, _visitor: &mut dyn FnMut(&Value) -> Option<()>) -> Option<()> {
         Some(()) // Only encoded payloads are retained, never runtime Value owners.
     }

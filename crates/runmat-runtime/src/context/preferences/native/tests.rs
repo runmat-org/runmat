@@ -31,6 +31,68 @@ fn driver() -> tokio::runtime::Runtime {
 }
 
 #[test]
+fn native_custom_settings_reopen_from_the_application_document() {
+    use crate::context::CustomSettingsMutation::*;
+    let directory = tempfile::tempdir().unwrap();
+    let driver = driver();
+    let path = directory.path().join("application.json");
+    let service = NativePreferenceService::new(path.clone(), driver.handle().clone()).unwrap();
+    block_on(service.set_many(
+        runtime(),
+        "separate".into(),
+        vec![("x".into(), Value::Num(2.))],
+    ))
+    .unwrap();
+    block_on(service.mutate_custom_settings(
+        runtime(),
+        AddGroup {
+            parent: vec![],
+            name: "tool".into(),
+            hidden: false,
+        },
+    ))
+    .unwrap();
+    block_on(service.mutate_custom_settings(
+        runtime(),
+        AddSetting {
+            parent: vec!["tool".into()],
+            name: "wide".into(),
+            hidden: false,
+            read_only: false,
+            personal_value: Some(Value::Int(IntValue::U64(u64::MAX))),
+        },
+    ))
+    .unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(block_on(service.mutate_custom_settings(
+        runtime(),
+        AddGroup {
+            parent: vec![],
+            name: "tool".into(),
+            hidden: false
+        }
+    ))
+    .is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    drop(service);
+    let reopened = NativePreferenceService::new(path, driver.handle().clone()).unwrap();
+    assert_eq!(
+        block_on(reopened.custom_settings(runtime()))
+            .unwrap()
+            .groups["tool"]
+            .settings["wide"]
+            .personal_value,
+        Some(Value::Int(IntValue::U64(u64::MAX)))
+    );
+    assert_eq!(
+        block_on(reopened.group_values(runtime(), "separate".into()))
+            .unwrap()
+            .unwrap()["x"],
+        Value::Num(2.)
+    );
+}
+
+#[test]
 fn native_service_admits_actual_blocking_attempts_from_call_origin() {
     let directory = tempfile::tempdir().unwrap();
     let driver = driver();

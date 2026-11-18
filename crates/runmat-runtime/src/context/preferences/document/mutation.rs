@@ -5,6 +5,7 @@ use crate::context::{UserPathSetting, UserPathSnapshot};
 use runmat_execution::value::ValuePayload;
 
 pub(in crate::context::preferences) enum DocumentMutation {
+    CustomSettings(crate::context::preferences::CustomSettingsMutation<ValuePayload>),
     Set {
         group: String,
         entries: Vec<(String, ValuePayload)>,
@@ -25,6 +26,8 @@ pub(in crate::context::preferences) struct DocumentPrepared {
 
 #[derive(Debug, thiserror::Error)]
 pub(in crate::context::preferences) enum DocumentMutationError {
+    #[error("invalid hierarchical settings transaction: {0}")]
+    Settings(String),
     #[error("preference '{name}' does not exist in group '{group}'")]
     Missing { group: String, name: String },
     #[error("application user-path revision is exhausted")]
@@ -39,6 +42,18 @@ pub(in crate::context::preferences) fn apply(
     let mut changed = false;
     let mut return_user_path = false;
     match mutation {
+        DocumentMutation::CustomSettings(mutation) => {
+            let settings = document
+                .custom_settings
+                .get_or_insert_with(Default::default);
+            settings
+                .mutate(mutation)
+                .map_err(DocumentMutationError::Settings)?;
+            settings
+                .validate()
+                .map_err(DocumentMutationError::Settings)?;
+            changed = true;
+        }
         DocumentMutation::Set { group, entries } => {
             if !entries.is_empty() {
                 let target = document.groups.entry(group).or_default();

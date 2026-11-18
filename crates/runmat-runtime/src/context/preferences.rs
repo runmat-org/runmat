@@ -27,6 +27,8 @@ pub use browser::BrowserPreferenceService;
 
 pub type PreferenceValues = BTreeMap<String, Value>;
 pub type PreferenceGroups = BTreeMap<String, PreferenceValues>;
+mod settings;
+pub use settings::{CustomSetting, CustomSettingsGroup, CustomSettingsMutation};
 
 async fn encode_selected_preference(
     value: &Value,
@@ -62,6 +64,8 @@ async fn decode_selected_preference(
 
 #[derive(Debug, thiserror::Error)]
 pub enum PreferenceServiceError {
+    #[error("this preference host does not support hierarchical settings")]
+    SettingsUnavailable,
     #[error("preference '{name}' does not exist in group '{group}'")]
     Missing { group: String, name: String },
     #[error("invalid preference transaction: {0}")]
@@ -107,6 +111,25 @@ pub enum PreferenceServiceError {
 /// transactions must not lose unrelated updates. Implementations report
 /// encode, persistence and schema failures rather than resetting stored data.
 pub trait RuntimePreferenceService {
+    /// Custom settings share this host's real application/user persistence.
+    /// This snapshot is not a language object, factory inventory or temporary
+    /// session overlay. Hosts without the hierarchy authority fail explicitly.
+    fn custom_settings(
+        &self,
+        _runtime: RuntimeContext,
+    ) -> RuntimeServiceFuture<Result<CustomSettingsGroup, PreferenceServiceError>> {
+        Box::pin(async { Err(PreferenceServiceError::SettingsUnavailable) })
+    }
+    /// Adds, removals and personal-value edits use one existing document commit.
+    /// The future retains caller roots before its first poll; unsupported hosts
+    /// never report an in-memory substitute as a persisted success.
+    fn mutate_custom_settings(
+        &self,
+        _runtime: RuntimeContext,
+        _mutation: CustomSettingsMutation,
+    ) -> RuntimeServiceFuture<Result<(), PreferenceServiceError>> {
+        Box::pin(async { Err(PreferenceServiceError::SettingsUnavailable) })
+    }
     /// `None` means retained-value visibility is unavailable, not empty.
     fn visit_retained_values(&self, _visitor: &mut dyn FnMut(&Value) -> Option<()>) -> Option<()> {
         None

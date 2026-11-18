@@ -113,6 +113,46 @@ impl BrowserPreferenceService {
 }
 
 impl RuntimePreferenceService for BrowserPreferenceService {
+    fn custom_settings(
+        &self,
+        runtime: RuntimeContext,
+    ) -> RuntimeServiceFuture<Result<super::CustomSettingsGroup, PreferenceServiceError>> {
+        let service = self.clone();
+        Box::pin(async move {
+            super::settings::preflight(&runtime)?;
+            let mut budget = runtime.cpu_cooperation();
+            let document = service
+                .read_document(&mut budget, runtime.command_profiling())
+                .await?;
+            document
+                .custom_settings
+                .unwrap_or_default()
+                .decode(&runtime, &mut budget)
+                .await
+        })
+    }
+    fn mutate_custom_settings(
+        &self,
+        runtime: RuntimeContext,
+        mutation: super::CustomSettingsMutation,
+    ) -> RuntimeServiceFuture<Result<(), PreferenceServiceError>> {
+        let roots = super::settings::roots(&runtime, &mutation);
+        let service = self.clone();
+        Box::pin(async move {
+            let _roots = roots?;
+            let mut budget = runtime.cpu_cooperation();
+            checkpoint(&mut budget, 0).await?;
+            let encoded = super::settings::encode(&mutation, &mut budget, &runtime).await?;
+            service
+                .mutate(
+                    &mut budget,
+                    DocumentMutation::CustomSettings(encoded),
+                    runtime.command_profiling(),
+                )
+                .await?;
+            Ok(())
+        })
+    }
     fn visit_retained_values(&self, _visitor: &mut dyn FnMut(&Value) -> Option<()>) -> Option<()> {
         Some(())
     }
@@ -410,6 +450,9 @@ fn browser_error(source: JsValue) -> BrowserPreferenceError {
 
 fn read_error(error: BrowserPreferenceError) -> PreferenceServiceError {
     match error {
+        BrowserPreferenceError::Mutation(DocumentMutationError::Settings(error)) => {
+            PreferenceServiceError::InvalidTransaction(error)
+        }
         BrowserPreferenceError::Document(source) => source.into(),
         BrowserPreferenceError::Mutation(DocumentMutationError::Missing { group, name }) => {
             PreferenceServiceError::Missing { group, name }

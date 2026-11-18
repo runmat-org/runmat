@@ -186,6 +186,47 @@ async fn observe_mutation(
 }
 
 impl RuntimePreferenceService for NativePreferenceService {
+    fn custom_settings(
+        &self,
+        runtime: RuntimeContext,
+    ) -> RuntimeServiceFuture<Result<super::CustomSettingsGroup, PreferenceServiceError>> {
+        let service = self.clone();
+        Box::pin(async move {
+            super::settings::preflight(&runtime)?;
+            let mut budget = runtime.cpu_cooperation();
+            let document = service
+                .read(&mut budget, runtime.command_profiling())
+                .await?;
+            document
+                .custom_settings
+                .unwrap_or_default()
+                .decode(&runtime, &mut budget)
+                .await
+        })
+    }
+    fn mutate_custom_settings(
+        &self,
+        runtime: RuntimeContext,
+        mutation: super::CustomSettingsMutation,
+    ) -> RuntimeServiceFuture<Result<(), PreferenceServiceError>> {
+        let roots = super::settings::roots(&runtime, &mutation);
+        let service = self.clone();
+        Box::pin(async move {
+            let _roots = roots?;
+            let mut budget = runtime.cpu_cooperation();
+            checkpoint(&mut budget, 0).await?;
+            let encoded = super::settings::encode(&mutation, &mut budget, &runtime).await?;
+            service
+                .mutate(
+                    &runtime,
+                    budget,
+                    Mutation::CustomSettings(encoded),
+                    runtime.command_profiling(),
+                )
+                .await?;
+            Ok(())
+        })
+    }
     fn visit_retained_values(&self, _visitor: &mut dyn FnMut(&Value) -> Option<()>) -> Option<()> {
         Some(()) // The host retains encoded documents, never runtime Value owners.
     }
@@ -421,6 +462,9 @@ fn cancelled(source: crate::execution::ExecutionServiceError) -> PreferenceServi
 
 fn transaction_error(source: TransactionError) -> PreferenceServiceError {
     match source {
+        TransactionError::Mutation(DocumentMutationError::Settings(error)) => {
+            PreferenceServiceError::InvalidTransaction(error)
+        }
         TransactionError::Store(source) => store_error(source),
         TransactionError::Mutation(DocumentMutationError::Missing { group, name }) => {
             PreferenceServiceError::Missing { group, name }

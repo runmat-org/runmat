@@ -1,0 +1,388 @@
+//! Typed custom-settings data owned by the existing preference transaction.
+//! These DTOs are not language SettingsGroup/Setting objects or session state.
+use super::{PreferenceServiceError, RuntimeContext};
+use runmat_execution::value::ValuePayload;
+use runmat_value::Value;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomSetting<V = Value> {
+    /// Persistent receiver identity; deleting/recreating a name never reuses it.
+    pub identity: u64,
+    pub hidden: bool,
+    pub read_only: bool,
+    pub personal_value: Option<V>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomSettingsGroup<V = Value> {
+    /// Zero denotes the root, never a user-created group or setting.
+    pub identity: u64,
+    pub hidden: bool,
+    pub groups: BTreeMap<String, CustomSettingsGroup<V>>,
+    pub settings: BTreeMap<String, CustomSetting<V>>,
+}
+impl<V> Default for CustomSettingsGroup<V> {
+    fn default() -> Self {
+        Self {
+            identity: 0,
+            hidden: false,
+            groups: BTreeMap::new(),
+            settings: BTreeMap::new(),
+        }
+    }
+}
+
+/// Paths contain exact individual names, never an ambiguous dotted encoding.
+#[derive(Clone, Debug)]
+pub enum CustomSettingsMutation<V = Value> {
+    AddGroup {
+        parent: Vec<String>,
+        name: String,
+        hidden: bool,
+    },
+    RemoveGroup {
+        parent: Vec<String>,
+        name: String,
+    },
+    AddSetting {
+        parent: Vec<String>,
+        name: String,
+        hidden: bool,
+        read_only: bool,
+        personal_value: Option<V>,
+    },
+    RemoveSetting {
+        parent: Vec<String>,
+        name: String,
+    },
+    SetPersonalValue {
+        parent: Vec<String>,
+        name: String,
+        value: V,
+    },
+    ClearPersonalValue {
+        parent: Vec<String>,
+        name: String,
+    },
+}
+
+pub(super) fn preflight(runtime: &RuntimeContext) -> Result<(), PreferenceServiceError> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        "settings",
+        "hierarchical settings transport requires an unrestricted workspace",
+    )
+    .map_err(PreferenceServiceError::Storage)
+}
+pub(super) fn roots(
+    runtime: &RuntimeContext,
+    mutation: &CustomSettingsMutation,
+) -> Result<super::input_roots::PreferenceInputRoots, PreferenceServiceError> {
+    preflight(runtime)?;
+    let value = match mutation {
+        CustomSettingsMutation::AddSetting { personal_value, .. } => personal_value.as_ref(),
+        CustomSettingsMutation::SetPersonalValue { value, .. } => Some(value),
+        _ => None,
+    };
+    let values: &[Value] = match value {
+        Some(value) => std::slice::from_ref(value),
+        None => &[],
+    };
+    super::input_roots::PreferenceInputRoots::for_values(values)
+}
+pub(super) async fn encode(
+    mutation: &CustomSettingsMutation,
+    budget: &mut crate::execution::CpuCooperationBudget,
+    runtime: &RuntimeContext,
+) -> Result<CustomSettingsMutation<ValuePayload>, PreferenceServiceError> {
+    use CustomSettingsMutation::*;
+    Ok(match mutation {
+        AddGroup {
+            parent,
+            name,
+            hidden,
+        } => AddGroup {
+            parent: parent.clone(),
+            name: name.clone(),
+            hidden: *hidden,
+        },
+        RemoveGroup { parent, name } => RemoveGroup {
+            parent: parent.clone(),
+            name: name.clone(),
+        },
+        AddSetting {
+            parent,
+            name,
+            hidden,
+            read_only,
+            personal_value,
+        } => AddSetting {
+            parent: parent.clone(),
+            name: name.clone(),
+            hidden: *hidden,
+            read_only: *read_only,
+            personal_value: match personal_value {
+                Some(value) => {
+                    Some(super::encode_selected_preference(value, budget, runtime).await?)
+                }
+                None => None,
+            },
+        },
+        RemoveSetting { parent, name } => RemoveSetting {
+            parent: parent.clone(),
+            name: name.clone(),
+        },
+        SetPersonalValue {
+            parent,
+            name,
+            value,
+        } => SetPersonalValue {
+            parent: parent.clone(),
+            name: name.clone(),
+            value: super::encode_selected_preference(value, budget, runtime).await?,
+        },
+        ClearPersonalValue { parent, name } => ClearPersonalValue {
+            parent: parent.clone(),
+            name: name.clone(),
+        },
+    })
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct StoredSettings {
+    version: u32,
+    next_identity: u64,
+    root: CustomSettingsGroup<ValuePayload>,
+}
+impl Default for StoredSettings {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            next_identity: 1,
+            root: CustomSettingsGroup::default(),
+        }
+    }
+}
+fn valid_name(name: &str) -> Result<(), String> {
+    if name.is_empty()
+        || [
+            "addGroup",
+            "addSetting",
+            "removeGroup",
+            "removeSetting",
+            "hasGroup",
+            "hasSetting",
+        ]
+        .contains(&name)
+    {
+        return Err(
+            "settings names must be nonempty and must not shadow a supported SettingsGroup operation".into(),
+        );
+    }
+    Ok(())
+}
+impl StoredSettings {
+    pub(super) fn validate(&self) -> Result<(), String> {
+        if self.version != 1 {
+            return Err(format!(
+                "unsupported hierarchical settings version {}",
+                self.version
+            ));
+        }
+        if self.root.identity != 0 || self.next_identity == 0 {
+            return Err("invalid settings root or identity counter".into());
+        }
+        let mut identities = std::collections::HashSet::new();
+        let mut identity = |id| {
+            if id == 0 || id >= self.next_identity || !identities.insert(id) {
+                Err(
+                    "settings receiver identities must be unique and precede the next identity"
+                        .to_string(),
+                )
+            } else {
+                Ok(())
+            }
+        };
+        let mut pending = vec![&self.root];
+        while let Some(group) = pending.pop() {
+            for (name, child) in &group.groups {
+                identity(child.identity)?;
+                valid_name(name)?;
+                if group.settings.contains_key(name) {
+                    return Err("a settings group and setting share a name".into());
+                }
+                pending.push(child);
+            }
+            for (name, setting) in &group.settings {
+                identity(setting.identity)?;
+                valid_name(name)?;
+                if setting.read_only && setting.personal_value.is_none() {
+                    return Err("a read-only custom setting requires a personal value".into());
+                }
+                if let Some(value) = &setting.personal_value {
+                    crate::execution::value_codec::validate_durable_payload(value)
+                        .map_err(|error| error.to_string())?;
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn mutate(
+        &mut self,
+        mutation: CustomSettingsMutation<ValuePayload>,
+    ) -> Result<(), String> {
+        use CustomSettingsMutation::*;
+        let (parent, name) = match &mutation {
+            AddGroup { parent, name, .. }
+            | RemoveGroup { parent, name }
+            | AddSetting { parent, name, .. }
+            | RemoveSetting { parent, name }
+            | SetPersonalValue { parent, name, .. }
+            | ClearPersonalValue { parent, name } => (parent, name),
+        };
+        valid_name(name)?;
+        let mut group = &mut self.root;
+        for part in parent {
+            group = group
+                .groups
+                .get_mut(part)
+                .ok_or_else(|| "parent settings group does not exist".to_string())?;
+        }
+        match mutation {
+            AddGroup { name, hidden, .. } => {
+                if group.groups.contains_key(&name) || group.settings.contains_key(&name) {
+                    return Err("settings name already exists".into());
+                }
+                let identity = self.next_identity;
+                self.next_identity = identity
+                    .checked_add(1)
+                    .ok_or_else(|| "settings receiver identity is exhausted".to_string())?;
+                group.groups.insert(
+                    name,
+                    CustomSettingsGroup {
+                        identity,
+                        hidden,
+                        ..CustomSettingsGroup::default()
+                    },
+                );
+            }
+            RemoveGroup { name, .. } => {
+                if group.groups.remove(&name).is_none() {
+                    return Err("settings group does not exist".into());
+                }
+            }
+            AddSetting {
+                name,
+                hidden,
+                read_only,
+                personal_value,
+                ..
+            } => {
+                if group.groups.contains_key(&name) || group.settings.contains_key(&name) {
+                    return Err("settings name already exists".into());
+                }
+                if read_only && personal_value.is_none() {
+                    return Err("a read-only custom setting requires a personal value".into());
+                }
+                let identity = self.next_identity;
+                self.next_identity = identity
+                    .checked_add(1)
+                    .ok_or_else(|| "settings receiver identity is exhausted".to_string())?;
+                group.settings.insert(
+                    name,
+                    CustomSetting {
+                        identity,
+                        hidden,
+                        read_only,
+                        personal_value,
+                    },
+                );
+            }
+            RemoveSetting { name, .. } => {
+                if group.settings.remove(&name).is_none() {
+                    return Err("setting does not exist".into());
+                }
+            }
+            SetPersonalValue { name, value, .. } => {
+                let setting = group
+                    .settings
+                    .get_mut(&name)
+                    .ok_or_else(|| "setting does not exist".to_string())?;
+                if setting.read_only {
+                    return Err("setting is read-only".into());
+                }
+                setting.personal_value = Some(value);
+            }
+            ClearPersonalValue { name, .. } => {
+                let setting = group
+                    .settings
+                    .get_mut(&name)
+                    .ok_or_else(|| "setting does not exist".to_string())?;
+                if setting.read_only {
+                    return Err("setting is read-only".into());
+                }
+                if setting.personal_value.take().is_none() {
+                    return Err("setting has no personal value".into());
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(super) async fn decode(
+        &self,
+        runtime: &RuntimeContext,
+        budget: &mut crate::execution::CpuCooperationBudget,
+    ) -> Result<CustomSettingsGroup, PreferenceServiceError> {
+        fn group<'a>(
+            source: &'a CustomSettingsGroup<ValuePayload>,
+            runtime: &'a RuntimeContext,
+            budget: &'a mut crate::execution::CpuCooperationBudget,
+        ) -> futures::future::LocalBoxFuture<'a, Result<CustomSettingsGroup, PreferenceServiceError>>
+        {
+            Box::pin(async move {
+                budget
+                    .checkpoint(1)
+                    .await
+                    .map_err(PreferenceServiceError::Execution)?;
+                let mut result = CustomSettingsGroup {
+                    identity: source.identity,
+                    hidden: source.hidden,
+                    ..CustomSettingsGroup::default()
+                };
+                for (name, child) in &source.groups {
+                    result
+                        .groups
+                        .insert(name.clone(), group(child, runtime, budget).await?);
+                }
+                for (name, setting) in &source.settings {
+                    let personal_value = match &setting.personal_value {
+                        Some(value) => {
+                            Some(super::decode_selected_preference(value, budget, runtime).await?)
+                        }
+                        None => None,
+                    };
+                    result.settings.insert(
+                        name.clone(),
+                        CustomSetting {
+                            identity: setting.identity,
+                            hidden: setting.hidden,
+                            read_only: setting.read_only,
+                            personal_value,
+                        },
+                    );
+                    budget
+                        .checkpoint(1)
+                        .await
+                        .map_err(PreferenceServiceError::Execution)?;
+                }
+                Ok(result)
+            })
+        }
+        group(&self.root, runtime, budget).await
+    }
+}

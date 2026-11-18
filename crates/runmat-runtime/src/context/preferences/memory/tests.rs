@@ -15,6 +15,176 @@ fn runtime() -> RuntimeContext {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
+fn custom_settings_share_the_real_document_without_aliasing_flat_preferences() {
+    use crate::context::CustomSettingsMutation::*;
+    let service = IsolatedMemoryPreferenceService::new();
+    block_on(service.set_many(
+        runtime(),
+        "custom".into(),
+        vec![("wide".into(), Value::Num(7.))],
+    ))
+    .unwrap();
+    for mutation in [
+        AddGroup {
+            parent: vec![],
+            name: "custom".into(),
+            hidden: false,
+        },
+        AddGroup {
+            parent: vec!["custom".into()],
+            name: "literal.child".into(),
+            hidden: true,
+        },
+        AddSetting {
+            parent: vec!["custom".into(), "literal.child".into()],
+            name: "wide".into(),
+            hidden: true,
+            read_only: false,
+            personal_value: Some(Value::Int(IntValue::U64(u64::MAX))),
+        },
+        AddSetting {
+            parent: vec!["custom".into()],
+            name: "fixed".into(),
+            hidden: false,
+            read_only: true,
+            personal_value: Some(Value::Num(3.)),
+        },
+    ] {
+        block_on(service.mutate_custom_settings(runtime(), mutation)).unwrap();
+    }
+    let before = block_on(service.document_bytes()).unwrap();
+    for mutation in [
+        AddGroup {
+            parent: vec![],
+            name: "custom".into(),
+            hidden: false,
+        },
+        AddGroup {
+            parent: vec!["custom".into()],
+            name: "fixed".into(),
+            hidden: false,
+        },
+        AddGroup {
+            parent: vec![],
+            name: "hasGroup".into(),
+            hidden: false,
+        },
+        SetPersonalValue {
+            parent: vec!["custom".into()],
+            name: "fixed".into(),
+            value: Value::Num(9.),
+        },
+        ClearPersonalValue {
+            parent: vec!["custom".into()],
+            name: "fixed".into(),
+        },
+        AddSetting {
+            parent: vec![],
+            name: "bad".into(),
+            hidden: false,
+            read_only: true,
+            personal_value: None,
+        },
+    ] {
+        assert!(block_on(service.mutate_custom_settings(runtime(), mutation)).is_err());
+        assert_eq!(block_on(service.document_bytes()).unwrap(), before);
+    }
+    let reopened = IsolatedMemoryPreferenceService::from_document_bytes(&before).unwrap();
+    let tree = block_on(reopened.custom_settings(runtime())).unwrap();
+    let child = &tree.groups["custom"].groups["literal.child"];
+    assert!(child.hidden);
+    assert!(child.settings["wide"].hidden);
+    assert_eq!(
+        child.settings["wide"].personal_value,
+        Some(Value::Int(IntValue::U64(u64::MAX)))
+    );
+    assert_eq!(
+        block_on(reopened.group_values(runtime(), "custom".into()))
+            .unwrap()
+            .unwrap()["wide"],
+        Value::Num(7.)
+    );
+    block_on(reopened.mutate_custom_settings(
+        runtime(),
+        ClearPersonalValue {
+            parent: vec!["custom".into(), "literal.child".into()],
+            name: "wide".into(),
+        },
+    ))
+    .unwrap();
+    assert!(block_on(reopened.custom_settings(runtime()))
+        .unwrap()
+        .groups["custom"]
+        .groups["literal.child"]
+        .settings["wide"]
+        .personal_value
+        .is_none());
+    let cleared = block_on(reopened.document_bytes()).unwrap();
+    assert!(block_on(reopened.mutate_custom_settings(
+        runtime(),
+        ClearPersonalValue {
+            parent: vec!["custom".into(), "literal.child".into()],
+            name: "wide".into()
+        }
+    ))
+    .is_err());
+    let cancellation = CancellationSource::new();
+    cancellation.cancel(CancellationReason::User);
+    assert!(block_on(reopened.mutate_custom_settings(
+        runtime().with_cancellation_token(cancellation.token()),
+        RemoveGroup {
+            parent: vec![],
+            name: "custom".into()
+        }
+    ))
+    .is_err());
+    assert!(block_on(reopened.mutate_custom_settings(
+        runtime(),
+        AddSetting {
+            parent: vec![],
+            name: "callable".into(),
+            hidden: false,
+            read_only: false,
+            personal_value: Some(Value::FunctionHandle("session_function".into()))
+        }
+    ))
+    .is_err());
+    assert_eq!(block_on(reopened.document_bytes()).unwrap(), cleared);
+    block_on(reopened.mutate_custom_settings(
+        runtime(),
+        RemoveGroup {
+            parent: vec![],
+            name: "custom".into(),
+        },
+    ))
+    .unwrap();
+    assert!(block_on(reopened.custom_settings(runtime()))
+        .unwrap()
+        .groups
+        .is_empty());
+    block_on(reopened.mutate_custom_settings(
+        runtime(),
+        AddGroup {
+            parent: vec![],
+            name: "custom".into(),
+            hidden: false,
+        },
+    ))
+    .unwrap();
+    assert!(
+        block_on(reopened.custom_settings(runtime()))
+            .unwrap()
+            .groups["custom"]
+            .identity
+            > tree.groups["custom"].identity
+    );
+    assert!(block_on(reopened.group_values(runtime(), "custom".into()))
+        .unwrap()
+        .is_some());
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
 fn isolated_user_path_is_distinct_and_reopens_with_exact_text_and_revision() {
     let service = IsolatedMemoryPreferenceService::new();
     let initial = block_on(RuntimeUserPathService::read(&service, runtime())).unwrap();
