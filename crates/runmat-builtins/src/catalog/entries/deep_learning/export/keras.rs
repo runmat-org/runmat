@@ -111,7 +111,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "Use ImageInputSize as [height width] or [height width channels] when image dimensions are missing. Values for known dimensions must agree. A recognized saved loss selects a classification or regression output layer on a feature-output chain. Use OutputLayerType when there is no saved loss.",
         ]},
         BuiltinDocumentationSection {heading:"Choose learnable values",paragraphs:&[
-            "ImportWeights defaults to false. Learnables stay blank and retain the supported zero, one and Glorot-uniform initializers. Use ImportWeights=true to load inline HDF5 weights, or add WeightFile for a separate legacy HDF5 checkpoint if the model does not contain weights. Each trained Dense layer must have its own named kernel and bias of the declared shape.",
+            "ImportWeights defaults to false. Learnables stay blank and retain the supported zero, one and Glorot-uniform initializers. Use ImportWeights=true to load inline HDF5 weights, or add WeightFile for a separate legacy HDF5 checkpoint if the model does not contain weights. Each trained Dense layer needs a named kernel with the declared shape. It needs a named bias unless use_bias=false, which is supported for host execution.",
         ]},
         BuiltinDocumentationSection {heading:"Limits",paragraphs:&[
             "Use a local, nonempty JSON file of at most 2 MiB, or a native HDF5 model of at most 64 MiB with fixed-width scalar metadata. Ordinary legacy h5py model files use variable-length string metadata, which RunMat rejects before reading its values. Wasm supports architecture-only JSON. Bare filenames search the current directory and then the MATLAB search path.",

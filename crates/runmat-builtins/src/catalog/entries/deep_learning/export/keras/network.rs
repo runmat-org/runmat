@@ -104,7 +104,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     related:&["importKerasLayers","classify","predict","layerGraph"],
     sections:&[
         BuiltinDocumentationSection {heading:"Bind weights and choose output",paragraphs:&[
-            "The importer reads weights from a separate legacy HDF5 checkpoint or the HDF5 model's model_weights group. Use WeightFile only when the model has no inline weights. Each Dense name selects its kernel:0 and bias:0. The importer checks the exact shape and native single or double precision before reading data. An input-by-output row-major kernel becomes an output-by-input column-major tensor without a numerical conversion.",
+            "The importer reads weights from a separate legacy HDF5 checkpoint or the HDF5 model's model_weights group. Use WeightFile only when the model has no inline weights. Each Dense name selects its kernel:0 and, unless use_bias=false, its bias:0. Bias-free Dense uses host execution. The importer checks the exact shape and native single or double precision before reading data. An input-by-output row-major kernel becomes an output-by-input column-major tensor without a numerical conversion.",
             "A saved categorical or sparse categorical cross-entropy loss selects classification. A saved mean squared error loss selects regression. Supply OutputLayerType when no loss was saved. For classification, Classes accepts a categorical vector, string vector, or cell vector of character vectors with one distinct class per output feature. The default numbers the classes from 1 through N. Use ImageInputSize to fill missing image dimensions.",
         ]},
         BuiltinDocumentationSection {heading:"Admitted files",paragraphs:&[

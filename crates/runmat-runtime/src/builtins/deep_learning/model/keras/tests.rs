@@ -22,6 +22,13 @@ const ROW: &str = r#"{
   ]}
 }"#;
 
+#[cfg(not(target_arch = "wasm32"))]
+fn bias_free_row() -> String {
+    // A nonzero but unused initializer must not become a Dense bias.
+    ROW.replace("\"use_bias\": true", "\"use_bias\": false")
+        .replace("\"class_name\":\"Zeros\"", "\"class_name\":\"Ones\"")
+}
+
 const BRANCH: &str = r#"{
   "class_name": "Model", "keras_version": "2.2.4", "backend": "tensorflow",
   "config": {"name":"fork", "layers":[
@@ -89,6 +96,24 @@ fn imports_legacy_keras_json_into_typed_layers_and_predicts_through_shared_model
         assert_eq!(output.shape(), [1, 2]);
         assert_eq!(output.as_f64_slice(), Some(expected.as_slice()));
     }
+
+    let path = directory.path().join("bias_free.json");
+    std::fs::write(&path, bias_free_row()).unwrap();
+    let imported = block_on(call_builtin_async(
+        "importKerasLayers",
+        &[Value::string(path.to_string_lossy().into_owned())],
+    ))
+    .unwrap();
+    let net = block_on(call_builtin_async("dlnetwork", &[imported.value().clone()])).unwrap();
+    let Value::Object(network) = net.value() else {
+        panic!("initialized kernel-only network")
+    };
+    let slots = super::super::parameters::view(network, FUNCTION).unwrap();
+    assert!(matches!(slots.as_slice(), [slot]
+        if slot.key.role == super::super::parameters::ParameterRole::Weights));
+    let x = Value::Tensor(Tensor::new(vec![2., 3., 4.], vec![1, 3]).unwrap());
+    let result = block_on(call_builtin_async("predict", &[net.value().clone(), x])).unwrap();
+    assert!(matches!(result.value(), Value::Tensor(y) if y.as_f64_slice() == Some(&[9., 9.][..])));
 }
 
 #[test]
@@ -102,6 +127,10 @@ fn keras_json_declines_ambiguous_artifacts_layers_and_tensor_ports() {
             "duplicate member",
         ),
         (ROW.replace("2.2.4", "3.2.0"), "outside legacy"),
+        (
+            ROW.replace("\"use_bias\": true", "\"use_bias\": \"false\""),
+            "Dense use_bias must be logical",
+        ),
         (
             ROW.replace("\"Activation\"", "\"Lambda\""),
             "layer 'Lambda' is unsupported",
@@ -231,13 +260,18 @@ mod pretrained {
             .unwrap();
     }
 
-    fn dense<T: H5Type>(group: &Group, name: &str, kernel: &[T], bias: &[T]) {
+    fn dense<T: H5Type>(group: &Group, name: &str, kernel: &[T], bias: Option<&[T]>) {
         let layer = group.create_group(name).unwrap();
-        names(
-            &layer,
-            "weight_names",
-            &[&format!("{name}/bias:0"), &format!("{name}/kernel:0")],
-        );
+        let kernel_name = format!("{name}/kernel:0");
+        if bias.is_some() {
+            names(
+                &layer,
+                "weight_names",
+                &[&format!("{name}/bias:0"), &kernel_name],
+            );
+        } else {
+            names(&layer, "weight_names", &[&kernel_name]);
+        }
         let contents = layer.create_group(name).unwrap();
         contents
             .new_dataset::<T>()
@@ -246,13 +280,15 @@ mod pretrained {
             .unwrap()
             .write_raw(kernel)
             .unwrap();
-        contents
-            .new_dataset::<T>()
-            .shape([2])
-            .create("bias:0")
-            .unwrap()
-            .write_raw(bias)
-            .unwrap();
+        if let Some(bias) = bias {
+            contents
+                .new_dataset::<T>()
+                .shape([2])
+                .create("bias:0")
+                .unwrap()
+                .write_raw(bias)
+                .unwrap();
+        }
     }
 
     #[test]
@@ -281,7 +317,11 @@ mod pretrained {
                 1,
             ))
         };
-        std::fs::write(&model, BRANCH).unwrap();
+        let branch = BRANCH.replace(
+            "\"name\":\"right\",\"units\":2",
+            "\"name\":\"right\",\"units\":2,\"use_bias\":false",
+        );
+        std::fs::write(&model, branch).unwrap();
         {
             let file = File::create(&weights).unwrap();
             // Legacy save_weights writes these root scalars as Python bytes.
@@ -289,8 +329,13 @@ mod pretrained {
             variable_scalar(&file, "keras_version", "2.2.4");
             variable_scalar(&file, "backend", "tensorflow");
             names(&file, "layer_names", &["right", "left", "x", "sum"]);
-            dense(&file, "left", &[1.0_f32, -0.0, 0., 2., 0., 0.], &[1., 0.]);
-            dense(&file, "right", &[0.0_f32, 1., 0., 0., 3., 0.], &[-0., 2.]);
+            dense(
+                &file,
+                "left",
+                &[1.0_f32, -0.0, 0., 2., 0., 0.],
+                Some(&[1., 0.]),
+            );
+            dense(&file, "right", &[0.0_f32, 1., 0., 0., 3., 0.], None);
             for name in ["x", "sum"] {
                 let layer = file.create_group(name).unwrap();
                 layer
@@ -337,7 +382,7 @@ mod pretrained {
             categorical_observation_labels(labels).unwrap(),
             [Some("red".into())]
         );
-        assert_eq!(scores.as_f32_slice().unwrap(), &[15., 10.]);
+        assert_eq!(scores.as_f32_slice().unwrap(), &[15., 8.]);
 
         // The architecture route consumes the same split/unsplit manifests
         // and actual checkpoint tensors, without appending a loss to JSON.
@@ -362,7 +407,7 @@ mod pretrained {
             &[assembled.value().clone(), x],
         ))
         .unwrap();
-        assert!(matches!(y.value(), Value::Tensor(y) if y.as_f32_slice() == Some(&[15.,10.][..])));
+        assert!(matches!(y.value(), Value::Tensor(y) if y.as_f32_slice() == Some(&[15.,8.][..])));
 
         {
             let file = File::open_rw(&weights).unwrap();
@@ -378,7 +423,12 @@ mod pretrained {
         {
             let file = File::create(&weights).unwrap();
             names(&file, "layer_names", &["dense"]);
-            dense(&file, "dense", &[1.0_f64, 0., 0., 2., 0., 0.], &[1., -0.]);
+            dense(
+                &file,
+                "dense",
+                &[1.0_f64, 0., 0., 2., 0., 0.],
+                Some(&[1., -0.]),
+            );
         }
         let net = import().expect("pretrained Sequential import");
         let Value::Object(object) = net.value() else {
@@ -412,7 +462,12 @@ mod pretrained {
                 .unwrap()
                 .write_raw(&[VarLenAscii::from_ascii("dense").unwrap()])
                 .unwrap();
-            dense(&file, "dense", &[1.0_f64, 0., 0., 2., 0., 0.], &[1., -0.]);
+            dense(
+                &file,
+                "dense",
+                &[1.0_f64, 0., 0., 2., 0., 0.],
+                Some(&[1., -0.]),
+            );
         }
         let error = import().unwrap_err();
         assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
@@ -434,7 +489,7 @@ mod pretrained {
         let directory = tempfile::tempdir().unwrap();
         let model = directory.path().join("inline.h5");
         let file_value = Value::string(model.to_string_lossy().into_owned());
-        let mut document: serde_json::Value = serde_json::from_str(ROW).unwrap();
+        let mut document: serde_json::Value = serde_json::from_str(&bias_free_row()).unwrap();
         let fields = document.as_object_mut().unwrap();
         fields.remove("keras_version");
         fields.remove("backend");
@@ -461,12 +516,7 @@ mod pretrained {
                 .shape([0])
                 .create("weight_names")
                 .unwrap();
-            dense(
-                &weights,
-                "dense",
-                &[1.0_f64, 0., 0., 2., 0., 0.],
-                &[1., -0.],
-            );
+            dense(&weights, "dense", &[1.0_f64, 0., 0., 2., 0., 0.], None);
             // The native importer never opens this group's contents.
             file.create_group("optimizer_weights").unwrap();
         }
@@ -486,6 +536,11 @@ mod pretrained {
                 block_on(call_builtin_async("classify", &[model.value().clone(), x])).unwrap();
             assert!(matches!(label.value(), Value::Object(labels)
                 if categorical_observation_labels(labels).unwrap() == [Some("2".to_owned())]));
+            let x = Value::Tensor(Tensor::new(vec![2., 3., 4.], vec![1, 3]).unwrap());
+            let y = block_on(call_builtin_async("predict", &[model.value().clone(), x])).unwrap();
+            assert!(
+                matches!(y.value(), Value::Tensor(y) if y.as_f64_slice() == Some(&[2., 6.][..]))
+            );
         }
         for (options, weighted) in [
             (vec![file_value.clone()], false),
@@ -508,6 +563,7 @@ mod pretrained {
             let Some(Value::Tensor(weights)) = dense.property("Weights") else {
                 panic!("Weights")
             };
+            assert!(matches!(dense.property("Bias"), Some(Value::Tensor(bias)) if bias.is_empty()));
             if weighted {
                 assert_eq!(weights.shape(), [2, 3]);
                 assert_eq!(weights.as_f64_slice().unwrap(), &[1., 0., 0., 2., 0., 0.]);
@@ -518,6 +574,28 @@ mod pretrained {
                 if output.class_name().is(runmat_builtins::CLASSIFICATION_OUTPUT_LAYER_CLASS)));
         }
 
+        // A kernel-only manifest must also have a kernel-only physical group.
+        {
+            let file = File::open_rw(&model).unwrap();
+            file.group("model_weights/dense/dense")
+                .unwrap()
+                .new_dataset::<f64>()
+                .shape([2])
+                .create("bias:0")
+                .unwrap()
+                .write_raw(&[100., 100.])
+                .unwrap();
+        }
+        let error = block_on(call_builtin_async(
+            "importKerasNetwork",
+            &[Value::string(model.to_string_lossy().into_owned())],
+        ))
+        .unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:deepLearning:InvalidInput"));
+        assert!(error
+            .message()
+            .contains("archive members do not match their names"));
+
         let stock = directory.path().join("stock_vlen.h5");
         {
             let file = File::create(&stock).unwrap();
@@ -526,12 +604,7 @@ mod pretrained {
             variable_scalar(&file, "backend", "tensorflow");
             let weights = file.create_group("model_weights").unwrap();
             names(&weights, "layer_names", &["dense"]);
-            dense(
-                &weights,
-                "dense",
-                &[1.0_f64, 0., 0., 2., 0., 0.],
-                &[1., -0.],
-            );
+            dense(&weights, "dense", &[1.0_f64, 0., 0., 2., 0., 0.], None);
         }
         let path = Value::string(stock.to_string_lossy().into_owned());
         for function in ["importKerasNetwork", "importKerasLayers"] {

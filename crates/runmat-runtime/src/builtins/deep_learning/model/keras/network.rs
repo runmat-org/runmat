@@ -224,19 +224,22 @@ fn bind(
         let group = root
             .group(&name)
             .map_err(|error| archive_error(function, &name, error))?;
-        let names = manifest(&group, "weight_names", 2, function)?;
+        let dense = required.remove(name.as_str());
+        let names = manifest(
+            &group,
+            "weight_names",
+            dense.map_or(0, |(_, has_bias)| 1 + usize::from(has_bias)),
+            function,
+        )?;
         let names: BTreeSet<_> = names.into_iter().collect();
-        let Some([inputs, outputs]) = required.remove(name.as_str()) else {
-            if !names.is_empty() {
-                return Err(invalid_for(
-                    function,
-                    format!("parameterless layer '{name}' has checkpoint weights"),
-                ));
-            }
+        let Some(([inputs, outputs], has_bias)) = dense else {
             exact_links(&group, &names, &name, function)?;
             continue;
         };
-        let direct: BTreeSet<_> = ["kernel:0".into(), "bias:0".into()].into_iter().collect();
+        let direct: BTreeSet<_> = std::iter::once("kernel:0")
+            .chain(has_bias.then_some("bias:0"))
+            .map(str::to_owned)
+            .collect();
         let nested = direct
             .iter()
             .map(|slot| format!("{name}/{slot}"))
@@ -251,7 +254,11 @@ fn bind(
         } else {
             return Err(invalid_for(
                 function,
-                format!("layer '{name}' must name exactly kernel:0 and bias:0"),
+                if has_bias {
+                    format!("layer '{name}' must name exactly kernel:0 and bias:0")
+                } else {
+                    format!("bias-free layer '{name}' must name exactly kernel:0")
+                },
             ));
         };
         exact_links(&group, &direct, &name, function)?;
@@ -260,16 +267,18 @@ fn bind(
             .map_err(|error| {
                 archive_error(function, format_args!("layer '{name}' kernel"), error)
             })?;
-        let bias = group
-            .floating("bias:0", &[outputs])
+        let bias = has_bias
+            .then(|| group.floating("bias:0", &[outputs]))
+            .transpose()
             .map_err(|error| archive_error(function, format_args!("layer '{name}' bias"), error))?;
-        if kernel.class != bias.class {
+        if bias.as_ref().is_some_and(|bias| bias.class != kernel.class) {
             return Err(invalid_for(
                 function,
                 format!("layer '{name}' mixes kernel and bias precision"),
             ));
         }
-        spans.extend([kernel.range(), bias.range()]);
+        spans.push(kernel.range());
+        spans.extend(bias.iter().map(Floating::range));
         slots.push((name, [inputs, outputs], kernel, bias));
     }
     if let Some(name) = required.keys().next() {
@@ -291,8 +300,11 @@ fn bind(
         // Keras C order [input, output] and MATLAB column-major [output,
         // input] are the same word order. Do not transpose the buffer.
         let kernel = read_tensor(&kernel, vec![outputs, inputs], &name, function)?;
-        let bias = read_tensor(&bias, vec![outputs, 1], &name, function)?;
-        weights.insert(name, (kernel, bias));
+        let bias = bias
+            .as_ref()
+            .map(|bias| read_tensor(bias, vec![outputs, 1], &name, function))
+            .transpose()?;
+        weights.insert(name, architecture::DenseParameters { kernel, bias });
     }
     Ok(weights)
 }

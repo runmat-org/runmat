@@ -16,14 +16,19 @@ use crate::builtins::deep_learning::{
     graph::{addition_layer, layer_graph_from_layers},
     layer_helpers::character_row,
     layer_object,
-    layers::{fully_connected_object, image_input},
+    layers::{fully_connected_object_with_bias, image_input},
 };
 
 const MAX_LAYERS: usize = 1024;
 const MAX_DIMENSION: usize = 16_777_216;
 const MAX_PARAMETERS: usize = 16_777_216;
 type Fields = Map<String, Json>;
-pub(super) type Weights = BTreeMap<String, (Tensor, Tensor)>;
+pub(super) type Weights = BTreeMap<String, DenseParameters>;
+
+pub(super) struct DenseParameters {
+    pub(super) kernel: Tensor,
+    pub(super) bias: Option<Tensor>,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Geometry {
@@ -46,7 +51,7 @@ enum Op {
         inputs: usize,
         units: usize,
         weights: &'static str,
-        bias: &'static str,
+        bias: Option<&'static str>,
     },
     Activation(Activation),
     Dropout(f64),
@@ -408,15 +413,18 @@ fn translate(
                 "bias_constraint",
             ])?;
             if !none_present(config, REGULARIZERS)
-                || config
-                    .get("use_bias")
-                    .is_some_and(|value| value.as_bool() != Some(true))
                 || config.get("trainable").and_then(Json::as_bool) == Some(false)
             {
                 return Err(unsupported(
-                    "bias-free, frozen, regularized or constrained Dense is unsupported",
+                    "frozen, regularized or constrained Dense is unsupported",
                 ));
             }
+            let has_bias = match config.get("use_bias") {
+                Some(value) => value
+                    .as_bool()
+                    .ok_or_else(|| invalid("Dense use_bias must be logical"))?,
+                None => true,
+            };
             let Geometry::Feature(width) = geometry else {
                 return Err(unsupported(
                     "Dense requires a vector feature input in this profile",
@@ -424,14 +432,16 @@ fn translate(
             };
             let units = dimension(field(config, "units")?, "Dense units")?;
             *parameter_count = width
-                .checked_add(1)
+                .checked_add(usize::from(has_bias))
                 .and_then(|extent| extent.checked_mul(units))
                 .and_then(|count| count.checked_add(*parameter_count))
                 .filter(|&count| count <= MAX_PARAMETERS)
                 .ok_or_else(|| invalid("Dense learnables exceed the admitted element limit"))?;
             let weights = initializer(config.get("kernel_initializer"), "glorot")?;
-            let bias = initializer(config.get("bias_initializer"), "zeros")?;
-            if !matches!(bias, "zeros" | "ones") {
+            let bias = has_bias
+                .then(|| initializer(config.get("bias_initializer"), "zeros"))
+                .transpose()?;
+            if bias.is_some_and(|bias| !matches!(bias, "zeros" | "ones")) {
                 return Err(unsupported(
                     "Dense Bias supports only zero or one initializers",
                 ));
@@ -830,9 +840,14 @@ impl Plan {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn dense_shapes(&self) -> impl Iterator<Item = (&str, [usize; 2])> {
+    pub(super) fn dense_shapes(&self) -> impl Iterator<Item = (&str, ([usize; 2], bool))> {
         self.nodes.iter().filter_map(|node| match &node.op {
-            Op::Dense { inputs, units, .. } => Some((node.name.as_str(), [*inputs, *units])),
+            Op::Dense {
+                inputs,
+                units,
+                bias,
+                ..
+            } => Some((node.name.as_str(), ([*inputs, *units], bias.is_some()))),
             _ => None,
         })
     }
@@ -941,7 +956,7 @@ fn materialize(
 impl Node {
     fn publish(
         self,
-        parameters: Option<(Tensor, Tensor)>,
+        parameters: Option<DenseParameters>,
         function: &'static str,
     ) -> BuiltinResult<Value> {
         let Self { name, op } = self;
@@ -975,17 +990,31 @@ impl Node {
                 ..
             } => {
                 options.insert(O::WeightsInitializer, character_row(weights));
-                options.insert(O::BiasInitializer, character_row(bias));
-                let (weights, bias) = if let Some((kernel, offset)) = parameters {
-                    (Value::Tensor(kernel), Value::Tensor(offset))
-                } else {
-                    let empty =
-                        crate::builtins::deep_learning::tensor_value(vec![], vec![0, 0], function)?;
-                    (empty.clone(), empty)
+                if let Some(bias) = bias {
+                    options.insert(O::BiasInitializer, character_row(bias));
+                }
+                let blank =
+                    || crate::builtins::deep_learning::tensor_value(vec![], vec![0, 0], function);
+                let has_bias = bias.is_some();
+                let (weights, bias) = match parameters {
+                    Some(DenseParameters { kernel, bias }) if has_bias == bias.is_some() => (
+                        Value::Tensor(kernel),
+                        bias.map(Value::Tensor).map_or_else(blank, Ok)?,
+                    ),
+                    Some(_) => {
+                        return Err(super::invalid_for(
+                            function,
+                            "checkpoint Bias does not match Dense use_bias",
+                        ))
+                    }
+                    None => {
+                        let empty = blank()?;
+                        (empty.clone(), empty)
+                    }
                 };
                 options.insert(O::Weights, weights);
                 options.insert(O::Bias, bias);
-                return fully_connected_object(units, options, function);
+                return fully_connected_object_with_bias(units, options, has_bias, function);
             }
             Op::Activation(Activation::Relu) => (K::Relu, "ReLU", vec![]),
             Op::Activation(Activation::Elu(alpha)) => {
