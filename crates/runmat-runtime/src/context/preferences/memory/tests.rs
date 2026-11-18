@@ -15,6 +15,107 @@ fn runtime() -> RuntimeContext {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
+fn settings_validator_recipe_admission_is_shared_by_mutation_and_document_reopen() {
+    use crate::context::CustomSettingsMutation::{AddGroup, AddSetting};
+    for function in [
+        "assert",
+        "settingsValidatorFixture",
+        "pkg.validateValue",
+        "_pkg._validate_2",
+    ] {
+        let service = IsolatedMemoryPreferenceService::new();
+        for mutation in [
+            AddGroup {
+                parent: vec![],
+                name: "group".into(),
+                hidden: false,
+                validation_function: Some(function.into()),
+            },
+            AddSetting {
+                parent: vec![],
+                name: "setting".into(),
+                hidden: false,
+                read_only: false,
+                personal_value: None,
+                validation_function: Some(function.into()),
+            },
+        ] {
+            block_on(service.mutate_custom_settings(runtime(), mutation)).unwrap();
+        }
+        let bytes = block_on(service.document_bytes()).unwrap();
+        let reopened = IsolatedMemoryPreferenceService::from_document_bytes(&bytes).unwrap();
+        let snapshot = block_on(reopened.custom_settings(runtime())).unwrap();
+        assert_eq!(
+            snapshot.root.groups["group"].validation_function.as_deref(),
+            Some(function)
+        );
+        assert_eq!(
+            snapshot.root.settings["setting"]
+                .validation_function
+                .as_deref(),
+            Some(function)
+        );
+        assert_eq!(block_on(reopened.document_bytes()).unwrap(), bytes);
+        // An inert recipe alone grants no executable identity. Malformed
+        // spellings reject instead of trimming or resetting the stored tree.
+        for invalid in [
+            "",
+            "@assert",
+            " assert",
+            "assert ",
+            ".assert",
+            "pkg.",
+            "pkg..check",
+            "a/b",
+            "a\\b",
+            "check(x)",
+            "a + b",
+            "1check",
+            "pkg.check\n",
+            "éclair",
+        ] {
+            for group in [false, true] {
+                let mutation = if group {
+                    AddGroup {
+                        parent: vec![],
+                        name: "invalid".into(),
+                        hidden: false,
+                        validation_function: Some(invalid.into()),
+                    }
+                } else {
+                    AddSetting {
+                        parent: vec![],
+                        name: "invalid".into(),
+                        hidden: false,
+                        read_only: false,
+                        personal_value: None,
+                        validation_function: Some(invalid.into()),
+                    }
+                };
+                assert!(
+                    block_on(service.mutate_custom_settings(runtime(), mutation)).is_err(),
+                    "{invalid:?}"
+                );
+                assert_eq!(block_on(service.document_bytes()).unwrap(), bytes);
+                let mut document: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                let container = if group { "groups" } else { "settings" };
+                let name = if group { "group" } else { "setting" };
+                document["custom_settings"]["root"][container][name]["validation_function"] =
+                    serde_json::Value::String(invalid.into());
+                assert!(
+                    IsolatedMemoryPreferenceService::from_document_bytes(
+                        &serde_json::to_vec(&document).unwrap()
+                    )
+                    .is_err(),
+                    "{invalid:?}"
+                );
+            }
+        }
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
 fn settings_validation_receipt_must_match_exact_encoded_candidate_at_commit() {
     use crate::context::preferences::settings::SettingsValidationProof;
     use crate::context::{CustomSettingsMutation::*, SettingsReceiverIdentity as Identity};

@@ -150,7 +150,7 @@ impl SettingsValidator {
                 if runmat_builtins::builtin_catalog_entry_by_name(name.name()).is_some() => name.name(),
             _ => return Err(error("settings: ValidationFcn needs actual named path-function authority; anonymous, nested, local, unknown and unbound source handles are unsupported")),
         };
-        if !crate::is_well_formed_qualified_name(name) {
+        if !super::super::preferences::settings::valid_validation_function_name(name) {
             return Err(error("settings: ValidationFcn has no canonical path name"));
         }
         let name = name.to_owned();

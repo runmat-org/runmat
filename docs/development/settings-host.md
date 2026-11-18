@@ -185,6 +185,16 @@ matching display name or numeric function ID cannot supply them. Anonymous,
 nested, local, unknown-role, unbound and portable-only source handles reject.
 Primary lexical carriers must have no captures or lexical environment.
 
+Validator recipe spelling can be a bare function name such as `assert` or
+`checkSettingLimit`, or a package name such as `pkg.validateValue`. Constructor,
+document validation and reacquisition share the same exact spelling check.
+Segments use the compiled language's ASCII identifier shape, including RunMat
+underscore starts. Empty dotted segments, whitespace, `@` decoration, paths and
+expressions reject without trimming or rebinding. This check does not establish
+that a declaration exists or grant executable authority. Source roles and the
+original selected definition remain separately checked. The Runtime helper
+that classifies a name as dotted is not a validator-recipe admission rule.
+
 Compiled validators use the existing canonical callable descriptor and
 zero-output declaration owner. They must declare no outputs and expose a
 signature accepting one input. For example, `assert` is eligible; `sqrt`

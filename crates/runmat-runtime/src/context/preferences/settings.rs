@@ -427,6 +427,20 @@ pub(in crate::context) fn valid_name(name: &str) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Exact recipe spelling for a bare function or package-qualified function.
+/// This mirrors compiled identifier shape, including RunMat underscore starts;
+/// source lookup and the selected callable still own declaration eligibility.
+/// Never normalize a saved recipe into a different name or grant code authority.
+pub(in crate::context) fn valid_validation_function_name(name: &str) -> bool {
+    name.split('.').all(|segment| {
+        let mut bytes = segment.bytes();
+        bytes
+            .next()
+            .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_')
+            && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    })
+}
 impl StoredSettings {
     pub(super) fn validate(&self) -> Result<(), String> {
         if self.version != 1 {
@@ -460,7 +474,7 @@ impl StoredSettings {
             if group
                 .validation_function
                 .as_ref()
-                .is_some_and(|function| !crate::is_well_formed_qualified_name(function))
+                .is_some_and(|function| !valid_validation_function_name(function))
             {
                 return Err("settings group validation function name is invalid".into());
             }
@@ -476,7 +490,7 @@ impl StoredSettings {
                 identity(setting.identity)?;
                 valid_name(name)?;
                 if let Some(function) = &setting.validation_function {
-                    if !crate::is_well_formed_qualified_name(function) {
+                    if !valid_validation_function_name(function) {
                         return Err("settings validation function name is invalid".into());
                     }
                 }

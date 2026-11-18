@@ -22,7 +22,7 @@ impl SettingsValidator {
         runtime: &RuntimeContext,
         function: &str,
     ) -> BuiltinResult<Rc<Self>> {
-        if !crate::is_well_formed_qualified_name(function) {
+        if !super::super::super::preferences::settings::valid_validation_function_name(function) {
             return Err(error(
                 "settings: stored validator recipe has no canonical name",
             ));

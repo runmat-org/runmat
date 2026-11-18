@@ -723,16 +723,54 @@ fn setting_validator_freezes_before_poll_and_releases_pending_authority_on_drop(
             let Value::BoundFunctionHandle(handle) = &callback else {
                 panic!("exact source fixture")
             };
-            let mut source_alias = handle.clone().into_data();
-            source_alias.name = "sqrt".into();
-            let source_alias = crate::context::settings::validation::SettingsValidator::prepare(
-                &runtime,
-                Value::BoundFunctionHandle(runmat_value::BoundFunctionHandle::from_data(
-                    source_alias,
-                )),
-            )
-            .unwrap();
-            drop(source_alias); // a source spelling never selects builtin signature metadata
+            for name in [
+                "sqrt",
+                "settingsValidatorFixture",
+                "pkg.validateValue",
+                "_pkg._validate_2",
+            ] {
+                let mut source_alias = handle.clone().into_data();
+                source_alias.name = name.into();
+                let source_alias =
+                    crate::context::settings::validation::SettingsValidator::prepare(
+                        &runtime,
+                        Value::BoundFunctionHandle(runmat_value::BoundFunctionHandle::from_data(
+                            source_alias,
+                        )),
+                    )
+                    .unwrap();
+                assert_eq!(source_alias.name(), name);
+                drop(source_alias); // spelling does not select builtin metadata or retain an extra definition lease
+            }
+            for name in [
+                "",
+                "@assert",
+                " assert",
+                "assert ",
+                ".assert",
+                "pkg.",
+                "pkg..check",
+                "a/b",
+                "a\\b",
+                "check(x)",
+                "a + b",
+                "1check",
+                "pkg.check\n",
+                "éclair",
+            ] {
+                let mut source_alias = handle.clone().into_data();
+                source_alias.name = name.into();
+                assert!(
+                    crate::context::settings::validation::SettingsValidator::prepare(
+                        &runtime,
+                        Value::BoundFunctionHandle(runmat_value::BoundFunctionHandle::from_data(
+                            source_alias
+                        )),
+                    )
+                    .is_err(),
+                    "{name:?}"
+                );
+            }
             for role in [
                 runmat_types::FunctionSourceRole::Nested,
                 runmat_types::FunctionSourceRole::Anonymous,
