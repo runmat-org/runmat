@@ -60,6 +60,8 @@ mod feature_input;
 pub(super) use feature_input::FEATURE_INPUT;
 mod sequence_input;
 pub(super) use sequence_input::SEQUENCE_INPUT;
+mod image_input;
+pub(super) use image_input::IMAGE_INPUT;
 mod generic_input;
 pub(super) use generic_input::INPUT;
 mod dropout;

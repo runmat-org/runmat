@@ -97,6 +97,7 @@ pub enum LayerOptionDefault {
     Text(&'static str),
     Number(f64),
     Bool(bool),
+    EmptyNumeric,
 }
 
 impl DeepLearningLayerOption {
@@ -251,7 +252,7 @@ impl DeepLearningLayerKind {
             return true;
         }
         match self {
-            K::FeatureInput | K::SequenceInput => input::supports(self, option),
+            K::FeatureInput | K::SequenceInput | K::ImageInput => input::supports(self, option),
             K::FullyConnected => dense::supports(option),
             K::Convolution1D => convolution::supports(option),
             K::Lstm | K::Bilstm => recurrent::supports(option),

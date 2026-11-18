@@ -14,6 +14,41 @@ pub(in crate::builtins::deep_learning) struct InputSpec {
     pub layout: Option<DeepLearningAxisLayout>,
 }
 
+/// Physical image extents in H/W/C order, independent of batch and layout.
+pub(in crate::builtins::deep_learning) struct ImageInputSize {
+    pub height: usize,
+    pub width: usize,
+    pub channels: usize,
+}
+
+impl ImageInputSize {
+    /// Read exactly two or three structural values before allocating anything.
+    /// Preserve the spelling of the row in the layer's public InputSize.
+    pub fn parse(value: &Value, function: &'static str) -> BuiltinResult<(Self, Vec<f64>)> {
+        if !matches!(value, Value::Tensor(t) if matches!(t.shape(), [1, 2 | 3])) {
+            return Err(fail(
+                function,
+                "image InputSize must be a row vector [height width] or [height width channels]",
+            ));
+        }
+        let extents = parse_size(value, function)?;
+        let dimension = |extent| positive_usize_from_f64(extent, function, "InputSize dimension");
+        let size = Self {
+            height: dimension(extents[0])?,
+            width: dimension(extents[1])?,
+            channels: dimension(*extents.get(2).unwrap_or(&1.0))?,
+        };
+        Ok((size, extents))
+    }
+
+    pub fn from_layer(layer: &ObjectInstance, function: &'static str) -> BuiltinResult<Self> {
+        let value = layer
+            .property("InputSize")
+            .ok_or_else(|| fail(function, "imageInputLayer is missing InputSize"))?;
+        Self::parse(value, function).map(|(size, _)| size)
+    }
+}
+
 fn fail(function: &'static str, detail: impl std::fmt::Display) -> crate::RuntimeError {
     deep_learning_error(function, format!("{function}: {detail}"))
 }

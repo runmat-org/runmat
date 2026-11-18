@@ -81,6 +81,17 @@ pub(super) fn decode(
 ) -> BuiltinResult<Controls> {
     Ok(match kind {
         K::Input => Controls::ConfiguredInput,
+        K::ImageInput => {
+            // Until the fitted-statistics and arithmetic stages are admitted,
+            // the only image transform is an explicitly unnormalized input.
+            if !value(layer, kind, O::Normalization)
+                .and_then(|mode| scalar_text(mode, function).ok())
+                .is_some_and(|mode| mode.eq_ignore_ascii_case("none"))
+            {
+                return Err(invalid(function, O::Normalization));
+            }
+            Controls::ConfiguredInput
+        }
         K::FeatureInput | K::SequenceInput => {
             let min_length = if kind == K::SequenceInput {
                 positive(layer, kind, O::MinLength, 1, function)?

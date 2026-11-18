@@ -1,9 +1,10 @@
 use crate::{
     BILSTM_LAYER_CLASS, CLASSIFICATION_OUTPUT_LAYER_CLASS, CONVOLUTION_1D_LAYER_CLASS,
     DROPOUT_LAYER_CLASS, ELU_LAYER_CLASS, FEATURE_INPUT_LAYER_CLASS, FULLY_CONNECTED_LAYER_CLASS,
-    GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS, GRU_LAYER_CLASS, INPUT_LAYER_CLASS,
-    LAYER_NORMALIZATION_LAYER_CLASS, LSTM_LAYER_CLASS, REGRESSION_OUTPUT_LAYER_CLASS,
-    RELU_LAYER_CLASS, SEQUENCE_INPUT_LAYER_CLASS, SOFTMAX_LAYER_CLASS,
+    GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS, GRU_LAYER_CLASS, IMAGE_INPUT_LAYER_CLASS,
+    INPUT_LAYER_CLASS, LAYER_NORMALIZATION_LAYER_CLASS, LSTM_LAYER_CLASS,
+    REGRESSION_OUTPUT_LAYER_CLASS, RELU_LAYER_CLASS, SEQUENCE_INPUT_LAYER_CLASS,
+    SOFTMAX_LAYER_CLASS,
 };
 use runmat_types::{ClassIdentity, StaticClassIdentity};
 
@@ -14,6 +15,7 @@ pub enum DeepLearningLayerKind {
     Input,
     FeatureInput,
     SequenceInput,
+    ImageInput,
     FullyConnected,
     Convolution1D,
     Lstm,
@@ -31,7 +33,10 @@ pub enum DeepLearningLayerKind {
 
 impl DeepLearningLayerKind {
     pub const fn is_input(self) -> bool {
-        matches!(self, Self::Input | Self::FeatureInput | Self::SequenceInput)
+        matches!(
+            self,
+            Self::Input | Self::FeatureInput | Self::SequenceInput | Self::ImageInput
+        )
     }
 
     pub const fn is_output(self) -> bool {
@@ -47,10 +52,11 @@ impl DeepLearningLayerKind {
         }
     }
 
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Input,
         Self::FeatureInput,
         Self::SequenceInput,
+        Self::ImageInput,
         Self::FullyConnected,
         Self::Convolution1D,
         Self::Lstm,
@@ -71,6 +77,7 @@ impl DeepLearningLayerKind {
             Self::Input => INPUT_LAYER_CLASS,
             Self::FeatureInput => FEATURE_INPUT_LAYER_CLASS,
             Self::SequenceInput => SEQUENCE_INPUT_LAYER_CLASS,
+            Self::ImageInput => IMAGE_INPUT_LAYER_CLASS,
             Self::FullyConnected => FULLY_CONNECTED_LAYER_CLASS,
             Self::Convolution1D => CONVOLUTION_1D_LAYER_CLASS,
             Self::Lstm => LSTM_LAYER_CLASS,
@@ -96,6 +103,7 @@ impl DeepLearningLayerKind {
             "inputLayer" => Some(Self::Input),
             "featureInputLayer" => Some(Self::FeatureInput),
             "sequenceInputLayer" => Some(Self::SequenceInput),
+            "imageInputLayer" => Some(Self::ImageInput),
             "fullyConnectedLayer" => Some(Self::FullyConnected),
             "convolution1dLayer" => Some(Self::Convolution1D),
             "lstmLayer" => Some(Self::Lstm),
@@ -118,6 +126,7 @@ impl DeepLearningLayerKind {
             Self::Input
             | Self::FeatureInput
             | Self::SequenceInput
+            | Self::ImageInput
             | Self::FullyConnected
             | Self::Lstm
             | Self::Bilstm

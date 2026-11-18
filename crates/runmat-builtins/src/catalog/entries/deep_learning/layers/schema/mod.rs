@@ -35,6 +35,7 @@ mod tests {
             "inputLayer",
             "featureInputLayer",
             "sequenceInputLayer",
+            "imageInputLayer",
             "fullyConnectedLayer",
             "convolution1dLayer",
             "lstmLayer",

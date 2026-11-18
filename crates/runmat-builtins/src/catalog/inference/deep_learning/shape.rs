@@ -9,6 +9,7 @@ use super::network::known_channel_extent;
 fn input_kind(layer: &ObjectFact, kind: DeepLearningLayerKind) -> Option<DeepLearningInputKind> {
     match kind {
         DeepLearningLayerKind::FeatureInput => Some(DeepLearningInputKind::Feature),
+        DeepLearningLayerKind::ImageInput => Some(DeepLearningInputKind::Image2d),
         DeepLearningLayerKind::SequenceInput => {
             // The size payload itself is not retained by ValueFact. Its
             // structural cardinality still distinguishes scalar vector
@@ -68,6 +69,9 @@ pub(super) fn output_shape(
     for (layer_kind, layer) in layers.iter().skip(1) {
         match layer_kind {
             DeepLearningLayerKind::FullyConnected | DeepLearningLayerKind::Convolution1D => {
+                if kind == DeepLearningInputKind::Image2d {
+                    return ShapeFact::Unknown;
+                }
                 let Some(channel_axis) = axes.index(Axis::Channel) else {
                     return ShapeFact::Unknown;
                 };
@@ -82,6 +86,9 @@ pub(super) fn output_shape(
                 }
             }
             DeepLearningLayerKind::GlobalAveragePooling1D => {
+                if kind == DeepLearningInputKind::Image2d {
+                    return ShapeFact::Unknown;
+                }
                 if let Some(spatial_axis) = axes.index(Axis::Spatial) {
                     dims[spatial_axis] = Some(1);
                 } else if let Some(time_axis) = axes.index(Axis::Time) {
@@ -115,6 +122,7 @@ pub(super) fn output_shape(
             }
             DeepLearningLayerKind::Input
             | DeepLearningLayerKind::FeatureInput
+            | DeepLearningLayerKind::ImageInput
             | DeepLearningLayerKind::SequenceInput => {
                 return ShapeFact::Unknown;
             }

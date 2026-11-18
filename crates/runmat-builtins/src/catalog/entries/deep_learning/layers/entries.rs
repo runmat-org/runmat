@@ -85,6 +85,15 @@ layer_entry!(
     &contract::INPUT_INTEGER_CAPABILITIES
 );
 layer_entry!(
+    IMAGE_INPUT_LAYER_CATALOG_ENTRY,
+    "imageInputLayer",
+    IMAGE_INPUT,
+    IMAGE_INPUT_LAYER_DESCRIPTOR,
+    image_input,
+    &[],
+    &contract::IMAGE_INPUT_INTEGER_CAPABILITIES
+);
+layer_entry!(
     DROPOUT_CATALOG_ENTRY,
     "dropoutLayer",
     DROPOUT,
@@ -197,6 +206,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &FULLY_CONNECTED_CATALOG_ENTRY,
     &FEATURE_INPUT_CATALOG_ENTRY,
     &SEQUENCE_INPUT_CATALOG_ENTRY,
+    &IMAGE_INPUT_LAYER_CATALOG_ENTRY,
     &INPUT_LAYER_CATALOG_ENTRY,
     &DROPOUT_CATALOG_ENTRY,
     &RELU_CATALOG_ENTRY,

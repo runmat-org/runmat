@@ -2,9 +2,9 @@ use runmat_builtins::{
     DeepLearningLayerKind, DeepLearningLayerOption, LayerOptionDefault,
     CLASSIFICATION_OUTPUT_LAYER_CLASS, CONVOLUTION_1D_LAYER_CLASS, DROPOUT_LAYER_CLASS,
     ELU_LAYER_CLASS, FEATURE_INPUT_LAYER_CLASS, FULLY_CONNECTED_LAYER_CLASS,
-    GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS, INPUT_LAYER_CLASS, LAYER_NORMALIZATION_LAYER_CLASS,
-    REGRESSION_OUTPUT_LAYER_CLASS, RELU_LAYER_CLASS, SEQUENCE_INPUT_LAYER_CLASS,
-    SOFTMAX_LAYER_CLASS,
+    GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS, IMAGE_INPUT_LAYER_CLASS, INPUT_LAYER_CLASS,
+    LAYER_NORMALIZATION_LAYER_CLASS, REGRESSION_OUTPUT_LAYER_CLASS, RELU_LAYER_CLASS,
+    SEQUENCE_INPUT_LAYER_CLASS, SOFTMAX_LAYER_CLASS,
 };
 use runmat_macros::runtime_builtin;
 use runmat_value::{ObjectInstance, Value};
@@ -15,6 +15,8 @@ use super::{
     deep_learning_error, layer_object, numeric_scalar, numeric_vector, positive_usize, scalar_text,
     tensor_value,
 };
+
+mod image_input;
 
 // Structural layer dimensions are exposed as double-valued metadata. Admit
 // only integers that retain their value through that representation boundary.
@@ -69,7 +71,21 @@ fn declared_constructor_default(
         LayerOptionDefault::Text(value) => Value::String(value.into()),
         LayerOptionDefault::Number(value) => Value::Num(value),
         LayerOptionDefault::Bool(value) => Value::Bool(value),
+        LayerOptionDefault::EmptyNumeric => tensor_value(Vec::new(), vec![0, 0], "imageInputLayer")
+            .expect("empty numeric layer default"),
     }
+}
+
+#[runtime_builtin(
+    name = "imageInputLayer",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::deep_learning::layers"
+)]
+pub(super) async fn image_input_layer_builtin(
+    input_size: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    image_input::construct(&input_size, rest).await
 }
 
 fn preflight_layer_options(
@@ -324,6 +340,8 @@ pub(crate) async fn normalize_layer_property_write(
     }
     let (function, dropout) = if object.class_name().is(INPUT_LAYER_CLASS) {
         ("inputLayer", false)
+    } else if object.class_name().is(IMAGE_INPUT_LAYER_CLASS) {
+        ("imageInputLayer", false)
     } else if object.class_name().is(DROPOUT_LAYER_CLASS) {
         ("dropoutLayer", true)
     } else {
@@ -336,6 +354,9 @@ pub(crate) async fn normalize_layer_property_write(
         "Probability" if dropout => dropout_probability_control(&value, runtime, function)
             .await
             .map(Value::Num),
+        _ if object.class_name().is(IMAGE_INPUT_LAYER_CLASS) => {
+            image_input::normalize_property_write(object, property, value, function)
+        }
         _ => Ok(value),
     }
 }

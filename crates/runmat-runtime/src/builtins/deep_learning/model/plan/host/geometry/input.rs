@@ -8,7 +8,7 @@ use runmat_builtins::{
 use runmat_value::{NumericDType, ObjectInstance, Value};
 
 use crate::builtins::deep_learning::model::admission::forward_data;
-use crate::builtins::deep_learning::model::input_spec::InputSpec;
+use crate::builtins::deep_learning::model::input_spec::{ImageInputSize, InputSpec};
 use crate::builtins::deep_learning::model::plan::axes::AxisPlan;
 use crate::builtins::deep_learning::{deep_learning_error, numeric_vector, DLARRAY_CLASS};
 use crate::BuiltinResult;
@@ -179,6 +179,33 @@ pub(super) fn kind(
         (K::SequenceInput, false) => DeepLearningInputKind::SpatialSequence1d,
         _ => return Err(fail(function, "network must start with an input layer")),
     })
+}
+
+pub(super) fn image_axes(
+    layer: &ObjectInstance,
+    format: &str,
+    shape: &[usize],
+    function: &'static str,
+) -> BuiltinResult<AxisPlan> {
+    let size = ImageInputSize::from_layer(layer, function)?;
+    let axes = AxisPlan::for_input(format, DeepLearningInputKind::Image2d, shape)
+        .map_err(|error| fail(function, format!("invalid image input axes: {error:?}")))?;
+    let spatial = axes
+        .layout()
+        .axes()
+        .iter()
+        .zip(shape)
+        .filter_map(|(label, size)| (*label == A::Spatial).then_some(*size));
+    if !spatial.eq([size.height, size.width]) {
+        return Err(fail(
+            function,
+            "image height and width must match InputSize",
+        ));
+    }
+    if axes.axis_size(A::Channel).unwrap_or(1) != size.channels {
+        return Err(fail(function, "image channel extent must match InputSize"));
+    }
+    Ok(axes)
 }
 
 pub(super) fn configured_axes(

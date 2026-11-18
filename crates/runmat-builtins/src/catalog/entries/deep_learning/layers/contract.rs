@@ -24,6 +24,13 @@ const OUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
 }];
 const NO_SIZES: [BuiltinParamDescriptor; 1] = [OPTIONS];
 const ONE_SIZE: [BuiltinParamDescriptor; 2] = [SIZE, OPTIONS];
+const IMAGE_INPUT_SIZE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "inputSize",
+    ty: BuiltinParamType::SizeArg,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Positive integer row [height width channels], or [height width] for grayscale.",
+};
 const TWO_SIZES: [BuiltinParamDescriptor; 3] = [SIZE, SIZE, OPTIONS];
 const FC_DIM: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "dim",
@@ -182,6 +189,12 @@ structural_integer_capability!(
     "inputSize"
 );
 structural_integer_capability!(
+    IMAGE_INPUT_INTEGER_INPUTS,
+    IMAGE_INPUT_INTEGER_CAPABILITIES,
+    "imageInputLayer(integer_inputSize, ...)",
+    "inputSize"
+);
+structural_integer_capability!(
     INPUT_INTEGER_INPUTS,
     INPUT_INTEGER_CAPABILITIES,
     "inputLayer(integer_inputSize, ...)",
@@ -258,6 +271,23 @@ layer_descriptor!(
     "layer = sequenceInputLayer(inputSize, Name, Value)",
     ONE_SIZE
 );
+pub const IMAGE_INPUT_LAYER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "layer = imageInputLayer(inputSize)",
+            inputs: &[IMAGE_INPUT_SIZE],
+            outputs: &OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "layer = imageInputLayer(inputSize, Name=Value)",
+            inputs: &[IMAGE_INPUT_SIZE, OPTIONS],
+            outputs: &OUT,
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &ERRORS,
+};
 pub const INPUT_LAYER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
         BuiltinSignatureDescriptor {

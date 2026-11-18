@@ -20,16 +20,25 @@ impl DeepLearningLayerOption {
         use LayerOptionDefault as D;
         match (kind, self) {
             (_, O::Name | O::Description) => Some(D::Text("")),
+            (DeepLearningLayerKind::ImageInput, O::Normalization) => Some(D::Text("zerocenter")),
+            (
+                DeepLearningLayerKind::ImageInput,
+                O::Mean | O::StandardDeviation | O::Min | O::Max,
+            ) => Some(D::EmptyNumeric),
             (
                 DeepLearningLayerKind::FeatureInput | DeepLearningLayerKind::SequenceInput,
                 O::Normalization,
             ) => Some(D::Text("none")),
             (
-                DeepLearningLayerKind::FeatureInput | DeepLearningLayerKind::SequenceInput,
+                DeepLearningLayerKind::FeatureInput
+                | DeepLearningLayerKind::SequenceInput
+                | DeepLearningLayerKind::ImageInput,
                 O::NormalizationDimension,
             ) => Some(D::Text("auto")),
             (
-                DeepLearningLayerKind::FeatureInput | DeepLearningLayerKind::SequenceInput,
+                DeepLearningLayerKind::FeatureInput
+                | DeepLearningLayerKind::SequenceInput
+                | DeepLearningLayerKind::ImageInput,
                 O::SplitComplexInputs,
             ) => Some(D::Bool(false)),
             (DeepLearningLayerKind::SequenceInput, O::MinLength) => Some(D::Number(1.0)),
@@ -103,7 +112,12 @@ impl DeepLearningLayerOption {
                 "rescale-symmetric",
                 "rescale-zero-one",
             ]),
-            O::NormalizationDimension if matches!(kind, DeepLearningLayerKind::SequenceInput) => {
+            O::NormalizationDimension
+                if matches!(
+                    kind,
+                    DeepLearningLayerKind::SequenceInput | DeepLearningLayerKind::ImageInput
+                ) =>
+            {
                 Some(&["auto", "channel", "element", "all"])
             }
             O::NormalizationDimension => Some(&["auto", "channel", "all"]),

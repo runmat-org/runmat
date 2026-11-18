@@ -122,6 +122,9 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
             unreachable!("layer_names admitted layer objects");
         };
         if (layer.class_name().is(runmat_builtins::INPUT_LAYER_CLASS)
+            || layer
+                .class_name()
+                .is(runmat_builtins::IMAGE_INPUT_LAYER_CLASS)
             || layer.class_name().is(runmat_builtins::DROPOUT_LAYER_CLASS))
             && layer
                 .property("Name")

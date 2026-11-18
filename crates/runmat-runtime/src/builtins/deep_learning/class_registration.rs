@@ -27,6 +27,7 @@ pub(in crate::builtins) fn ensure_dlarray_class_registered() {
 }
 
 pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningLayerKind) {
+    use runmat_builtins::DeepLearningLayerOption as O;
     use runmat_builtins::DeepLearningLayerStructuralProperty as P;
     use runmat_types::standard::LAYER_CLASS;
     fn property(name: &str, set_access: MemberAccess) -> crate::class_registry::RuntimeProperty {
@@ -72,6 +73,20 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
                 "GateActivationFunction",
             ] {
                 add(name, MemberAccess::Private);
+            }
+        }
+        if kind == runmat_builtins::DeepLearningLayerKind::ImageInput {
+            for option in [O::Normalization, O::SplitComplexInputs] {
+                add(option.canonical_name(), MemberAccess::Private);
+            }
+            for option in [
+                O::NormalizationDimension,
+                O::Mean,
+                O::StandardDeviation,
+                O::Min,
+                O::Max,
+            ] {
+                add(option.canonical_name(), MemberAccess::Public);
             }
         }
         for property in P::ALL

@@ -352,11 +352,13 @@ fn admit_layers(
     let resident_complex = input_payload_kind == InputPayloadKind::Complex
         && matches!(forward_data(input), Value::GpuTensor(_));
     let channel_policy = ChannelPolicy::for_layers(layers);
-    let input_axes = if first_kind == K::Input {
-        input::configured_axes(first, &format, shape, function)?
-    } else {
-        let input_kind = input::kind(first, first_kind, function)?;
-        input::axes(&format, input_kind, shape, channel_policy, function)?
+    let input_axes = match first_kind {
+        K::Input => input::configured_axes(first, &format, shape, function)?,
+        K::ImageInput => input::image_axes(first, &format, shape, function)?,
+        _ => {
+            let input_kind = input::kind(first, first_kind, function)?;
+            input::axes(&format, input_kind, shape, channel_policy, function)?
+        }
     };
     let mut axes = input_axes.clone();
     let mut steps: Vec<StepDescriptor> = Vec::with_capacity(layers.len());
@@ -366,6 +368,14 @@ fn admit_layers(
         };
         let kind = K::from_identity(layer.class_name())
             .ok_or_else(|| fail(function, "unsupported layer"))?;
+        if first_kind == K::ImageInput
+            && matches!(kind, K::Convolution1D | K::GlobalAveragePooling1D)
+        {
+            return Err(fail(
+                function,
+                "a 1-D spatial layer cannot consume a 2-D image",
+            ));
+        }
         if input_payload_kind == InputPayloadKind::Complex
             && !(kind.is_input()
                 || matches!(kind, K::GlobalAveragePooling1D | K::Dropout)

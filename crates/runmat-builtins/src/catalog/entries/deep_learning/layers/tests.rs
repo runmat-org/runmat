@@ -49,6 +49,11 @@ fn every_layer_has_its_own_runtime_class_and_catalog_documentation() {
             1,
             "nnet.cnn.layer.SequenceInputLayer",
         ),
+        (
+            &IMAGE_INPUT_LAYER_CATALOG_ENTRY,
+            1,
+            "nnet.cnn.layer.ImageInputLayer",
+        ),
         (&RELU_CATALOG_ENTRY, 0, "nnet.cnn.layer.ReLULayer"),
         (&ELU_CATALOG_ENTRY, 0, "nnet.cnn.layer.ELULayer"),
         (&SOFTMAX_CATALOG_ENTRY, 0, "nnet.cnn.layer.SoftmaxLayer"),
@@ -81,7 +86,14 @@ fn every_layer_has_its_own_runtime_class_and_catalog_documentation() {
             "nnet.cnn.layer.Convolution1DLayer",
         ),
     ] {
-        let result = infer(entry, vec![numeric(); count], vec![]);
+        let arguments = if entry.identity.name == "imageInputLayer" {
+            let mut size = numeric();
+            size.shape = ShapeFact::from(vec![Some(1), Some(3)]);
+            vec![size]
+        } else {
+            vec![numeric(); count]
+        };
+        let result = infer(entry, arguments, vec![]);
         assert!(
             result.diagnostics.is_empty(),
             "{}: {:?}",

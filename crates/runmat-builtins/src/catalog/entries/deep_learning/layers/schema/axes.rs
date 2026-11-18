@@ -48,6 +48,7 @@ pub enum DeepLearningInputKind {
     VectorSequence,
     Spatial1d,
     SpatialSequence1d,
+    Image2d,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -163,6 +164,9 @@ impl DeepLearningAxisLayout {
             (DeepLearningInputKind::Spatial1d, 3) => &[Spatial, Channel, Batch],
             (DeepLearningInputKind::SpatialSequence1d, 3) => &[Spatial, Channel, Time],
             (DeepLearningInputKind::SpatialSequence1d, 4) => &[Spatial, Channel, Batch, Time],
+            (DeepLearningInputKind::Image2d, 2) => &[Spatial, Spatial],
+            (DeepLearningInputKind::Image2d, 3) => &[Spatial, Spatial, Channel],
+            (DeepLearningInputKind::Image2d, 4) => &[Spatial, Spatial, Channel, Batch],
             _ => return Err(DeepLearningAxisError::NoDefault { kind, rank }),
         };
         let layout = Self::from_axes(default)?;
@@ -174,7 +178,17 @@ impl DeepLearningAxisLayout {
         &self,
         kind: DeepLearningInputKind,
     ) -> Result<(), DeepLearningAxisError> {
-        self.require(DeepLearningAxisLabel::Channel)?;
+        if kind == DeepLearningInputKind::Image2d {
+            // Only a single image may omit its trailing singleton channel.
+            if self.axes.len() != 2 {
+                self.require(DeepLearningAxisLabel::Channel)?;
+            }
+            if self.axes.contains(&DeepLearningAxisLabel::Unspecified) {
+                return Err(DeepLearningAxisError::UnexpectedAxis('U'));
+            }
+        } else {
+            self.require(DeepLearningAxisLabel::Channel)?;
+        }
         let needs_time = matches!(
             kind,
             DeepLearningInputKind::VectorSequence | DeepLearningInputKind::SpatialSequence1d
@@ -186,10 +200,11 @@ impl DeepLearningAxisLayout {
         if !needs_time && has_time {
             return Err(DeepLearningAxisError::UnexpectedAxis('T'));
         }
-        let expected_spatial = usize::from(matches!(
-            kind,
-            DeepLearningInputKind::Spatial1d | DeepLearningInputKind::SpatialSequence1d
-        ));
+        let expected_spatial = match kind {
+            DeepLearningInputKind::Image2d => 2,
+            DeepLearningInputKind::Spatial1d | DeepLearningInputKind::SpatialSequence1d => 1,
+            _ => 0,
+        };
         let actual_spatial = self
             .axes
             .iter()
@@ -303,6 +318,18 @@ mod tests {
                 .unwrap()
                 .labels(),
             "SCBT"
+        );
+        for (rank, format) in [(2, "SS"), (3, "SSC"), (4, "SSCB")] {
+            assert_eq!(
+                DeepLearningAxisLayout::for_input("", DeepLearningInputKind::Image2d, rank)
+                    .unwrap()
+                    .labels(),
+                format
+            );
+        }
+        assert_eq!(
+            DeepLearningAxisLayout::for_input("SSB", DeepLearningInputKind::Image2d, 3),
+            Err(DeepLearningAxisError::MissingAxis('C')),
         );
     }
 

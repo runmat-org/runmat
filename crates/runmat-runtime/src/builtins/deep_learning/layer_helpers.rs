@@ -30,6 +30,7 @@ pub(in crate::builtins) fn layer_object(
     let name = if matches!(
         kind,
         DeepLearningLayerKind::Input
+            | DeepLearningLayerKind::ImageInput
             | DeepLearningLayerKind::Dropout
             | DeepLearningLayerKind::Softmax
     ) {

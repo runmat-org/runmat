@@ -63,6 +63,7 @@ pub(in crate::builtins) async fn predict_deep_learning_object_in_runtime(
     let configured_axes = matches!(
         super::layer_collection::stored_layers(&network, "predict")?.first(),
         Some(Value::Object(layer)) if layer.class_name().is(runmat_builtins::INPUT_LAYER_CLASS)
+            || layer.class_name().is(runmat_builtins::IMAGE_INPUT_LAYER_CLASS)
     );
     let input = prepare_input(xnew, observations)?;
     let outcome = execute_network_with_ports(

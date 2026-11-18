@@ -159,6 +159,9 @@ fn equals_declared_default(value: &Value, default: LayerOptionDefault) -> bool {
         }
         LayerOptionDefault::Bool(expected) => logical_scalar(value, "dlnetwork", "layer option")
             .is_ok_and(|actual| actual == expected),
+        LayerOptionDefault::EmptyNumeric => {
+            matches!(value, Value::Tensor(tensor) if tensor.shape() == [0, 0])
+        }
     }
 }
 

@@ -171,6 +171,12 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
                     None => None,
                 };
             }
+            Some(DeepLearningLayerKind::ImageInput) => {
+                let size = super::super::input_spec::ImageInputSize::from_layer(layer, function)?;
+                channels = Some(size.channels);
+                spatial_elements = size.height.checked_mul(size.width);
+                input_geometry = None;
+            }
             Some(DeepLearningLayerKind::FullyConnected) => {
                 let output_width = positive_property_usize(layer, "OutputSize", function)?;
                 for (role, expected_shape) in [

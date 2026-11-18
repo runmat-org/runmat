@@ -5,6 +5,7 @@ use runmat_value::{CellArray, IntegerStorage, Tensor, Value};
 
 use super::*;
 use crate::builtins::deep_learning::layers::feature_input_layer_builtin;
+use crate::builtins::deep_learning::layers::image_input_layer_builtin;
 use crate::builtins::deep_learning::model::dlnetwork_builtin;
 use crate::builtins::deep_learning::tests::fully_connected_layer_builtin;
 
@@ -32,6 +33,92 @@ fn network() -> crate::execution::RootedValue {
         CellArray::new(vec![input, dense], 2, 1).unwrap(),
     )]))
     .unwrap()
+}
+
+#[test]
+fn image_input_prediction_preserves_single_images_and_sscb_batches() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    for (size, shape, wrong_shape, diagnostic) in [
+        (vec![2., 3.], vec![2, 3], vec![3, 2], "height and width"),
+        (
+            vec![2., 3., 2.],
+            vec![2, 3, 2, 4],
+            vec![2, 3, 4, 2],
+            "channel extent",
+        ),
+    ] {
+        let input_size = Value::Tensor(Tensor::new(size.clone(), vec![1, size.len()]).unwrap());
+        let layer = block_on(image_input_layer_builtin(
+            input_size.clone(),
+            builtin_arguments(vec![Value::string("Normalization"), Value::string("none")]),
+        ))
+        .unwrap();
+        let Value::Object(object) = &layer else {
+            panic!("image input object")
+        };
+        assert_eq!(object.property("InputSize"), Some(&input_size));
+        let layer_values = CellArray::new(vec![layer], 1, 1).unwrap();
+        let network = block_on(dlnetwork_builtin(vec![Value::Cell(layer_values)])).unwrap();
+        let Value::Object(network) = network.value() else {
+            panic!("image input network")
+        };
+        let count = shape.iter().product::<usize>();
+        let values = (0..count).map(|n| n as f32).collect::<Vec<_>>();
+        let predict = |shape| {
+            block_on(predict_deep_learning_object(
+                network.clone(),
+                Value::Tensor(Tensor::from_f32(values.clone(), shape).unwrap()),
+                vec![],
+            ))
+        };
+        let output = predict(shape.clone()).unwrap();
+        let [Value::Tensor(output)] = output.as_slice() else {
+            panic!("numeric image output")
+        };
+        assert_eq!(output.shape(), shape.as_slice());
+        assert_eq!(output.as_f32_slice(), Some(values.as_slice()));
+        assert!(predict(wrong_shape)
+            .unwrap_err()
+            .message()
+            .contains(diagnostic));
+    }
+}
+
+#[test]
+fn image_input_default_normalization_is_recorded_and_requires_an_execution_stage() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    let layer = block_on(image_input_layer_builtin(
+        Value::Tensor(Tensor::new(vec![2., 3.], vec![1, 2]).unwrap()),
+        builtin_arguments(vec![]),
+    ))
+    .unwrap();
+    let Value::Object(object) = &layer else {
+        panic!("image input object")
+    };
+    assert_eq!(
+        object.property("Normalization"),
+        Some(&crate::builtins::deep_learning::layer_helpers::character_row("zerocenter"))
+    );
+    let Some(Value::Tensor(mean)) = object.property("Mean") else {
+        panic!("empty mean")
+    };
+    assert_eq!(mean.shape(), &[0, 0]);
+    let network = block_on(dlnetwork_builtin(vec![Value::Cell(
+        CellArray::new(vec![layer], 1, 1).unwrap(),
+    )]))
+    .unwrap();
+    let Value::Object(network) = network.value() else {
+        panic!("image input network")
+    };
+    let error = block_on(predict_deep_learning_object(
+        network.clone(),
+        Value::Tensor(Tensor::new(vec![2.; 6], vec![2, 3]).unwrap()),
+        vec![],
+    ))
+    .unwrap_err();
+    assert!(error
+        .message()
+        .contains("unsupported Normalization execution option"));
 }
 
 #[test]

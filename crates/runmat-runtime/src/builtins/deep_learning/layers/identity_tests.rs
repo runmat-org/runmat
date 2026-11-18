@@ -37,6 +37,14 @@ fn every_constructor_uses_the_catalog_owned_layer_class_identity() {
         SEQUENCE_INPUT_LAYER_CLASS,
     );
     assert_class(
+        block_on(image_input_layer_builtin(
+            tensor_value(vec![2.0, 3.0], vec![1, 2], "test").unwrap(),
+            crate::builtins::common::test_support::builtin_arguments(vec![]),
+        ))
+        .unwrap(),
+        IMAGE_INPUT_LAYER_CLASS,
+    );
+    assert_class(
         block_on(relu_layer_builtin(
             crate::builtins::common::test_support::builtin_arguments(vec![]),
         ))

@@ -8,6 +8,8 @@ pub const FEATURE_INPUT_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.FeatureInputLayer");
 pub const SEQUENCE_INPUT_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.SequenceInputLayer");
+pub const IMAGE_INPUT_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.cnn.layer.ImageInputLayer");
 pub const INPUT_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.InputLayer");
 pub const DROPOUT_LAYER_CLASS: StaticClassIdentity =
@@ -47,6 +49,7 @@ pub fn layer_array_leaf(identity: &ClassIdentity) -> Option<StaticClassIdentity>
         FULLY_CONNECTED_LAYER_CLASS,
         FEATURE_INPUT_LAYER_CLASS,
         SEQUENCE_INPUT_LAYER_CLASS,
+        IMAGE_INPUT_LAYER_CLASS,
         INPUT_LAYER_CLASS,
         DROPOUT_LAYER_CLASS,
         RELU_LAYER_CLASS,

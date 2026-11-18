@@ -115,14 +115,27 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
     }
     for index in 0..required.min(request.arguments.len()) {
         let scalar = !kind.is_input();
+        let invalid_image_shape = kind == LayerKind::ImageInput
+            && request.arguments[index]
+                .shape
+                .known_dims()
+                .is_some_and(|dims| match dims.as_slice() {
+                    [rows, columns] => {
+                        rows.is_some_and(|n| n != 1) || columns.is_some_and(|n| !matches!(n, 2 | 3))
+                    }
+                    _ => true,
+                });
         if !numeric_possible(&request.arguments[index], scalar)
+            || invalid_image_shape
             || request.arguments[index].shape.element_count() == Some(0)
             || request
                 .literals
                 .literal_args
                 .get(index)
                 .is_some_and(|literal| {
-                    if kind == LayerKind::Input {
+                    if kind == LayerKind::ImageInput && matches!(literal, LiteralValue::Matrix(_)) {
+                        true
+                    } else if kind == LayerKind::Input {
                         invalid_input_extent_literal(literal)
                     } else {
                         invalid_dimension_literal(literal)
@@ -131,7 +144,9 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
         {
             diagnostics.push(argument_error(
                 "RM-DL-LAYER-SIZE",
-                if kind == LayerKind::Input {
+                if kind == LayerKind::ImageInput {
+                    "image size must be a row of two or three positive integers"
+                } else if kind == LayerKind::Input {
                     "input size must contain positive integers or NaN"
                 } else {
                     "layer size must contain positive integers"
@@ -382,7 +397,14 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
         LayerKind::FullyConnected => {
             properties.insert("OutputSize".into(), number());
         }
-        LayerKind::Input | LayerKind::FeatureInput | LayerKind::SequenceInput => {
+        LayerKind::Input
+        | LayerKind::FeatureInput
+        | LayerKind::SequenceInput
+        | LayerKind::ImageInput => {
+            let image_width = (kind == LayerKind::ImageInput)
+                .then(|| request.arguments.first()?.shape.element_count())
+                .flatten()
+                .filter(|width| matches!(*width, 2 | 3));
             properties.insert(
                 "InputSize".into(),
                 ValueFact::proven(
@@ -390,12 +412,29 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
                         class: NumericClass::Double,
                         domain: NumericDomain::Real,
                     }),
-                    ShapeFact::from(vec![Some(1), None]),
+                    ShapeFact::from(vec![Some(1), image_width]),
                     StorageFact::Dense,
                 ),
             );
             if kind == LayerKind::Input {
                 properties.insert("InputFormat".into(), character_row());
+            }
+            if kind == LayerKind::ImageInput {
+                properties.insert("OutputNames".into(), dropout_port_name("out".len()));
+                properties.insert(
+                    "InputNames".into(),
+                    ValueFact::proven(
+                        ValueKindFact::Cell(CellFact {
+                            element: Box::new(ValueFact::unknown(
+                                runmat_types::DynamicReason::Unspecified,
+                            )),
+                            elements: vec![],
+                            elements_complete: true,
+                        }),
+                        ShapeFact::from(vec![Some(0), Some(0)]),
+                        StorageFact::Opaque,
+                    ),
+                );
             }
         }
         LayerKind::Elu => {
@@ -416,9 +455,37 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
         _ => {}
     }
     properties.extend(supplied_options);
+    if kind == LayerKind::ImageInput {
+        if properties.get("Normalization").is_none_or(|value| {
+            matches!(value.kind, ValueKindFact::Character | ValueKindFact::String)
+        }) {
+            properties.insert("Normalization".into(), character_row());
+        }
+        properties.insert("NormalizationDimension".into(), character_row());
+        properties.insert(
+            "SplitComplexInputs".into(),
+            ValueFact::scalar(ValueKindFact::Logical),
+        );
+        for option in ["Mean", "StandardDeviation", "Min", "Max"] {
+            properties.entry(option.into()).or_insert_with(|| {
+                ValueFact::proven(
+                    ValueKindFact::Numeric(NumericFact {
+                        class: NumericClass::Double,
+                        domain: NumericDomain::Real,
+                    }),
+                    ShapeFact::from(vec![Some(0), Some(0)]),
+                    StorageFact::Dense,
+                )
+            });
+        }
+    }
     if matches!(
         kind,
-        LayerKind::Input | LayerKind::Dropout | LayerKind::Gru | LayerKind::Softmax
+        LayerKind::Input
+            | LayerKind::ImageInput
+            | LayerKind::Dropout
+            | LayerKind::Gru
+            | LayerKind::Softmax
     ) {
         properties.insert("Name".into(), character_row());
         properties.insert("NumInputs".into(), number());
@@ -452,6 +519,7 @@ macro_rules! layer_inference {
 layer_inference!(fully_connected, FullyConnected);
 layer_inference!(feature_input, FeatureInput);
 layer_inference!(sequence_input, SequenceInput);
+layer_inference!(image_input, ImageInput);
 layer_inference!(input, Input);
 layer_inference!(dropout, Dropout);
 layer_inference!(relu, Relu);

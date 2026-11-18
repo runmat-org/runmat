@@ -194,6 +194,7 @@ impl Encoder {
             DeepLearningLayerKind::Input => 13,
             DeepLearningLayerKind::Dropout => 14,
             DeepLearningLayerKind::Gru => 15,
+            DeepLearningLayerKind::ImageInput => 16,
         });
     }
 
