@@ -375,6 +375,25 @@ pub trait RuntimeExecutionServices {
             "durable jobs are unavailable in this execution backend".into(),
         ))
     }
+    /// Submit under the selected session without blocking its executor on
+    /// transport progress. Local services keep their existing submission path.
+    /// Implementations must retain callable roots until capture is complete.
+    fn submit_job_in_context<'a>(
+        &'a self,
+        call: DeferredCall,
+        options: DurableJobOptions,
+        runtime: &'a crate::context::RuntimeContext,
+    ) -> Result<
+        super::AdmittedExecutionSupervisor<'a, JobHandle, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        let roots =
+            super::RootedValueLease::for_deferred_invocation_in_context(&call.invocation, runtime)?;
+        super::admit_execution_supervisor_with(runtime, move || async move {
+            let _roots = roots;
+            self.submit_job(call, options)
+        })
+    }
     fn await_job(
         &self,
         _job: &runmat_value::SharedJobHandle,

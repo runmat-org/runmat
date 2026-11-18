@@ -229,7 +229,7 @@ fn prepare_deferred_call(
     })
 }
 
-pub(super) fn submit_batch(
+pub(super) async fn submit_batch(
     stack: &mut crate::interpreter::stack::InterpreterStack,
     context: &ExecutionContext,
     function_registry: &FunctionRegistry,
@@ -286,7 +286,9 @@ pub(super) fn submit_batch(
     let job = context
         .runtime
         .execution()
-        .submit_job(call, options)
+        .submit_job_in_context(call, options, &context.runtime)
+        .map_err(execution_error)?
+        .await
         .map_err(execution_error)?;
     stack.try_push(Value::Job(job.into()))?;
     Ok(())
