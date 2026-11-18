@@ -123,6 +123,13 @@ impl FunctionDefinitionLease {
     pub fn observation_metadata(&self) -> Option<&super::FunctionObservationMetadata> {
         self.owner.observation.get().map(|metadata| metadata.get())
     }
+    /// Retain the immutable payload selected by this definition without
+    /// retaining another callable lease or copying its text backing.
+    pub fn observation_metadata_owner(
+        &self,
+    ) -> Option<runmat_execution::resource::ExactShared<super::FunctionObservationMetadata>> {
+        self.owner.observation.get().cloned()
+    }
     pub fn owner_arc(&self) -> &Arc<FunctionDefinitionOwner> {
         &self.owner
     }

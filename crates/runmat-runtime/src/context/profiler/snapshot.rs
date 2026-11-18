@@ -3,6 +3,8 @@ use super::*;
 
 pub struct ProfilerFunctionTotals {
     identity: SemanticIdentity,
+    metadata:
+        Option<runmat_execution::resource::ExactShared<runmat_value::FunctionObservationMetadata>>,
     pub calls: usize,
     pub completed: usize,
     pub failed: usize,
@@ -16,10 +18,7 @@ pub struct ProfilerFunctionTotals {
 }
 impl ProfilerFunctionTotals {
     pub fn definition_metadata(&self) -> Option<&runmat_value::FunctionObservationMetadata> {
-        match &self.identity._definition {
-            DefinitionIdentity::Function(definition) => definition.observation_metadata(),
-            DefinitionIdentity::Script(_) => None,
-        }
+        self.metadata.as_ref().map(|metadata| metadata.get())
     }
     pub fn matches_definition(
         &self,
@@ -126,6 +125,8 @@ struct FrozenInvocation {
     failed: bool,
     script: bool,
     script_definition: Option<ProfilerScriptDefinition>,
+    metadata:
+        Option<runmat_execution::resource::ExactShared<runmat_value::FunctionObservationMetadata>>,
 }
 struct SnapshotGate {
     state: Weak<RuntimeContextState>,
@@ -252,6 +253,14 @@ impl RuntimeContext {
                     failed: entry.failed,
                     script: entry.script,
                     script_definition: entry.script_definition.clone(),
+                    metadata: entry.semantic.as_ref().and_then(|identity| {
+                        match &identity._definition {
+                            DefinitionIdentity::Function(definition) => {
+                                definition.observation_metadata_owner()
+                            }
+                            DefinitionIdentity::Script(_) => None,
+                        }
+                    }),
                 },
             )?;
         }
@@ -323,6 +332,7 @@ impl RuntimeContext {
                         &mut snapshot.functions,
                         ProfilerFunctionTotals {
                             identity: identity.clone(),
+                            metadata: invocation.metadata.clone(),
                             calls: 0,
                             completed: 0,
                             failed: 0,

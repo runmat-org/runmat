@@ -1,7 +1,18 @@
 //! Freeze selected body names/role once on its exact existing definition owner.
 use super::*;
 use runmat_execution::resource::ExactShared;
-use runmat_value::{FunctionDefinitionLease, FunctionObservationMetadata, Utf8Text};
+use runmat_value::{
+    FunctionDefinitionLease, FunctionObservationClassOwner, FunctionObservationMetadata,
+    FunctionObservationNameOwner, Utf8Text,
+};
+
+#[derive(Clone, Copy)]
+pub struct ProfilerNameOwnerRecipe<'a> {
+    pub display_name: &'a str,
+    pub source_role: runmat_types::FunctionSourceRole,
+    pub origin: runmat_execution::FunctionBindingOrigin,
+    pub kind: runmat_value::FunctionObservationNameOwnerKind,
+}
 
 /// Raw selected-body facts. Qualified binding names are not automatically
 /// MATLAB FunctionName/CompleteName formatting for local/nested/class forms.
@@ -10,6 +21,8 @@ pub struct ProfilerFunctionMetadataRecipe<'a> {
     pub qualified_binding_name: Option<&'a str>,
     pub local_name: Option<&'a str>,
     pub source_role: runmat_types::FunctionSourceRole,
+    pub class_owner: Option<&'a runmat_types::ClassMethodOwner>,
+    pub name_owner: Option<ProfilerNameOwnerRecipe<'a>>,
 }
 impl ProfilerFunctionMetadataRecipe<'_> {
     fn matches(&self, metadata: &FunctionObservationMetadata) -> bool {
@@ -18,7 +31,22 @@ impl ProfilerFunctionMetadataRecipe<'_> {
             self.qualified_binding_name,
             self.local_name,
             self.source_role,
-        )
+        ) && match (self.class_owner, metadata.class_owner()) {
+            (Some(recipe), Some(owner)) => owner.matches(recipe),
+            (None, None) => true,
+            _ => false,
+        } && match (self.name_owner, metadata.name_owner()) {
+            (Some(recipe), Some(owner)) => {
+                recipe.display_name == owner.display_name()
+                    && recipe.source_role == owner.source_role()
+                    && recipe.origin == owner.origin()
+                    && recipe.kind == owner.kind()
+            }
+            // Absence is unavailable selected-view evidence, not a contrary
+            // declaration. Preserve the original immutable descriptor, even
+            // when a later view could prove more; never fabricate an upgrade.
+            _ => true,
+        }
     }
 }
 fn invalid() -> crate::RuntimeError {
@@ -56,6 +84,29 @@ impl RuntimeContext {
         };
         let qualified = copy_name(recipe.qualified_binding_name)?;
         let local = copy_name(recipe.local_name)?;
+        let class_owner = recipe
+            .class_owner
+            .map(|owner| -> Result<_, crate::RuntimeError> {
+                Ok(FunctionObservationClassOwner::new(
+                    copy_name(Some(owner.declaring_class.display_name()))?
+                        .expect("present class label"),
+                    copy_name(Some(owner.method.display_name()))?.expect("present method label"),
+                    owner.is_static,
+                    owner.role,
+                ))
+            })
+            .transpose()?;
+        let name_owner = recipe
+            .name_owner
+            .map(|owner| -> Result<_, crate::RuntimeError> {
+                Ok(FunctionObservationNameOwner::new(
+                    copy_name(Some(owner.display_name))?.expect("present owner label"),
+                    owner.source_role,
+                    owner.origin,
+                    owner.kind,
+                ))
+            })
+            .transpose()?;
         if let Some(owner) = &owner {
             owner
                 .checkpoint(self)
@@ -73,6 +124,8 @@ impl RuntimeContext {
             qualified,
             local,
             recipe.source_role,
+            class_owner,
+            name_owner,
             claim,
         ))
         .map_err(|_| {

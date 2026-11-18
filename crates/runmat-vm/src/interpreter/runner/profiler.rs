@@ -60,6 +60,31 @@ pub(super) fn enter(
         None
     };
     let definition = runmat_value::FunctionDefinitionOwner::issue(&body.definition_owner, function);
+    let name_owner = if let Some(metadata) = definition.observation_metadata() {
+        // The exact immutable definition already owns this fact (or its
+        // explicit absence). Repeated calls do not rescan source membership.
+        metadata
+            .name_owner()
+            .map(|owner| runmat_runtime::context::ProfilerNameOwnerRecipe {
+                display_name: owner.display_name(),
+                source_role: owner.source_role(),
+                origin: owner.origin(),
+                kind: owner.kind(),
+            })
+    } else {
+        registry
+            .profiler_name_owner(body.function)
+            .map(
+                |(kind, owner)| runmat_runtime::context::ProfilerNameOwnerRecipe {
+                    display_name: &owner.display_name,
+                    source_role: owner.source_role,
+                    origin: owner
+                        .binding_origin
+                        .expect("selected declaration origin checked by registry"),
+                    kind,
+                },
+            )
+    };
     use runmat_types::FunctionSourceRole;
     runtime.prepare_profiler_function_metadata(
         &definition,
@@ -73,6 +98,8 @@ pub(super) fn enter(
             )
             .then_some(body.display_name.as_str()),
             source_role: body.source_role,
+            class_owner: body.class_method_owner.as_ref(),
+            name_owner,
         },
     )?;
     let (runtime, frame) = runtime.enter_semantic_profiler_frame(definition, source)?;

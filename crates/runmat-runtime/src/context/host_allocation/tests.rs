@@ -1369,11 +1369,35 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         qualified_binding_name: None,
         local_name: Some("leaf"),
         source_role: runmat_types::FunctionSourceRole::Local,
+        class_owner: None,
+        name_owner: Some(crate::context::ProfilerNameOwnerRecipe {
+            display_name: "outer",
+            source_role: runmat_types::FunctionSourceRole::Primary,
+            origin: runmat_execution::FunctionBindingOrigin {
+                program: runmat_execution::Digest::sha256("metadata owner fixture"),
+                function: runmat_types::ProgramFunctionId(1),
+            },
+            kind: runmat_value::FunctionObservationNameOwnerKind::SourcePrimary,
+        }),
     };
     context
         .prepare_profiler_function_metadata(&definition, recipe())
         .unwrap();
     let metadata_bytes = ledger.snapshot().live_reserved_bytes;
+    let name_owner = definition
+        .observation_metadata()
+        .unwrap()
+        .name_owner()
+        .unwrap();
+    assert_eq!(name_owner.display_name(), "outer");
+    assert_eq!(
+        name_owner.source_role(),
+        runmat_types::FunctionSourceRole::Primary
+    );
+    assert_eq!(
+        name_owner.kind(),
+        runmat_value::FunctionObservationNameOwnerKind::SourcePrimary
+    );
     assert!(metadata_bytes > 0);
     assert_eq!(
         definition.observation_metadata().unwrap().local_name(),
@@ -1387,6 +1411,37 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         metadata_bytes,
         "cached metadata performs no new allocation"
     );
+    context
+        .prepare_profiler_function_metadata(
+            &definition,
+            crate::context::ProfilerFunctionMetadataRecipe {
+                name_owner: None,
+                ..recipe()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        definition
+            .observation_metadata()
+            .unwrap()
+            .name_owner()
+            .unwrap()
+            .display_name(),
+        "outer",
+        "a narrower selected view cannot erase frozen facts"
+    );
+    assert!(context
+        .prepare_profiler_function_metadata(
+            &definition,
+            crate::context::ProfilerFunctionMetadataRecipe {
+                name_owner: Some(crate::context::ProfilerNameOwnerRecipe {
+                    display_name: "wrong",
+                    ..recipe().name_owner.unwrap()
+                }),
+                ..recipe()
+            }
+        )
+        .is_err());
     assert!(context
         .prepare_profiler_function_metadata(
             &definition,
@@ -1413,6 +1468,64 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
     );
     drop(definition_owner);
     assert!(weak_owner.upgrade().is_none());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    let method_owner = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+    let method = runmat_value::FunctionDefinitionOwner::issue(&method_owner, 10);
+    let class = runmat_types::ClassMethodOwner {
+        declaring_class: runmat_types::ClassIdentity::new("pkg.Example").unwrap(),
+        method: runmat_types::MethodName("step".into()),
+        is_static: false,
+        role: runmat_types::ClassMethodRole::Ordinary,
+    };
+    context
+        .prepare_profiler_function_metadata(
+            &method,
+            crate::context::ProfilerFunctionMetadataRecipe {
+                display_name: "step",
+                qualified_binding_name: None,
+                local_name: None,
+                source_role: runmat_types::FunctionSourceRole::Method,
+                class_owner: Some(&class),
+                name_owner: None,
+            },
+        )
+        .unwrap();
+    let observed = method
+        .observation_metadata()
+        .unwrap()
+        .class_owner()
+        .unwrap();
+    assert_eq!(observed.declaring_class(), "pkg.Example");
+    assert_eq!(observed.method(), "step");
+    assert!(!observed.is_static());
+    assert_eq!(observed.role(), runmat_types::ClassMethodRole::Ordinary);
+    let method_bytes = ledger.snapshot().live_reserved_bytes;
+    context
+        .prepare_profiler_function_metadata(
+            &method,
+            crate::context::ProfilerFunctionMetadataRecipe {
+                display_name: "step",
+                qualified_binding_name: None,
+                local_name: None,
+                source_role: runmat_types::FunctionSourceRole::Method,
+                class_owner: Some(&class),
+                name_owner: recipe().name_owner,
+            },
+        )
+        .unwrap();
+    assert!(
+        method
+            .observation_metadata()
+            .unwrap()
+            .name_owner()
+            .is_none(),
+        "a later view does not mutate the first unknown descriptor"
+    );
+    assert_eq!(ledger.snapshot().live_reserved_bytes, method_bytes);
+    drop(method);
+    assert!(!method_owner.has_handles());
+    drop(method_owner);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
     let staged = context

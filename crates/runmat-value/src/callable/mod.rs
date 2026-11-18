@@ -3,7 +3,10 @@ mod bound_handle;
 mod closure;
 mod metadata;
 mod observation;
-pub use observation::FunctionObservationMetadata;
+pub use observation::{
+    FunctionObservationClassOwner, FunctionObservationMetadata, FunctionObservationNameOwner,
+    FunctionObservationNameOwnerKind,
+};
 mod instance;
 mod lexical_environment;
 mod named;

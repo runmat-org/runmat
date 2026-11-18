@@ -347,6 +347,26 @@ fn frozen_recursive_totals_preserve_observed_intervals_without_double_counting_n
         Value::Num(outer_elapsed.as_secs_f64())
     );
     assert!(!snapshot.has_indirect_recursion());
+    assert!(snapshot.functions()[0].definition_metadata().is_none());
+    let late_definition = runmat_value::FunctionDefinitionOwner::issue(&definition, 1);
+    runtime
+        .prepare_profiler_function_metadata(
+            &late_definition,
+            ProfilerFunctionMetadataRecipe {
+                display_name: "fixture",
+                qualified_binding_name: None,
+                local_name: None,
+                source_role: runmat_types::FunctionSourceRole::Unknown,
+                class_owner: None,
+                name_owner: None,
+            },
+        )
+        .unwrap();
+    assert!(late_definition.observation_metadata().is_some());
+    assert!(
+        snapshot.functions()[0].definition_metadata().is_none(),
+        "a later metadata fill does not rewrite a frozen snapshot"
+    );
     runtime.clear_profiler_collector().unwrap();
     start(&runtime, 3, 0, ProfilerHistoryMode::None);
     let other = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());

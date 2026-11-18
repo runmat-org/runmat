@@ -25,6 +25,8 @@ use super::{
 
 #[path = "program/constructor_handles.rs"]
 mod constructor_handles;
+#[path = "program/observation_names.rs"]
+mod observation_names;
 #[path = "program/definition_dependencies.rs"]
 mod definition_dependencies;
 #[path = "program/owner_index.rs"]
@@ -1017,19 +1019,10 @@ impl FunctionRegistry {
         if lease.function() != function.0 {
             return None;
         }
-        if let Some(current) = self.functions.get(&function) {
-            if lease.matches(&current.definition_owner) {
-                return Some(current);
-            }
-        }
         // A reused session number is not authority for the new body. The
         // bound lease selects its retained immutable body; owned_view also
         // overlays every leased static callee before that body runs.
-        if let Some(body) = self.retired.get(&function).and_then(|bodies| {
-            bodies
-                .iter()
-                .find(|body| lease.matches(&body.definition_owner))
-        }) {
+        if let Some(body) = self.get_owned_local(function, lease) {
             return Some(body);
         }
         // Source views form an older-to-newer admission DAG. Searching their

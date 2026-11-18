@@ -19,7 +19,7 @@ pub use identity::{ProfilerDefinitionSource, ProfilerDefinitionTarget};
 pub use known_fields::{ProfilerKnownFieldAvailability, ProfilerKnownFunctionProjection};
 pub use language::*;
 pub use lines::{ProfilerLineKind, ProfilerLineObservation};
-pub use metadata::ProfilerFunctionMetadataRecipe;
+pub use metadata::{ProfilerFunctionMetadataRecipe, ProfilerNameOwnerRecipe};
 pub use script::{ProfilerScriptDefinition, ProfilerScriptSource, ProfilerScriptSourceEvidence};
 pub use snapshot::*;
 

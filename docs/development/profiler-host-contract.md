@@ -264,6 +264,31 @@ checks cache reuse, conflict refusal and payload retirement after the real
 definition owner drops. Clear need not release metadata while that owner lives.
 Both fixtures are source-only and have not been run here.
 
+Selected metadata now also retains typed declaring-class/method labels, static
+and constructor/ordinary role flags from ClassMethodOwner. An enclosing label
+comes only from the passed registry view: an explicit portable lexical parent,
+or a unique typed Primary member of the same source/program for a Local body.
+Origin, portable-parent and selected source facts must agree. The observer
+shares the canonical allocation-free current/retired exact-lease lookup and
+does not traverse captured-site DAGs with unbounded scratch or fall back to a
+global/current name. Missing or ambiguous evidence stays absent.
+This lookup runs only for a cold definition slot. Repeated entries reuse the
+same frozen descriptor without rescanning source membership; actual selected
+body labels, role and class-method facts are still checked against the slot.
+
+Enclosing descriptors contain copied admitted text and immutable declaration
+origin data, not a registry or parent-definition lease. They create no ownership
+cycle. A previously unknown enclosing label stays unknown on cache reuse; absent
+selected-view evidence does not contradict previously frozen facts. Conflicting
+known facts are refused. Class and actual body label/role comparisons remain
+strict. No class/local formatter or Type string is inferred from these labels.
+Stopped snapshot copying freezes an O(1) alias of the observed metadata payload.
+A later first-fill on the live definition cannot change an older snapshot's
+unavailable metadata into a different result.
+The [R2026a oracle request](profiler-r2026a-oracle.md)
+specifies source files, exact calls, raw report preservation, platform/build
+evidence and the remaining name, line, history and retirement observations.
+
 ## Project the known scalar-row fields
 
 `project_known_function_fields` produces a bounded partial row through the same

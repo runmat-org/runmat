@@ -487,6 +487,11 @@ fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_chil
     assert_eq!(child_metadata.display_name(), "profile_script_child");
     assert_eq!(child_metadata.local_name(), Some("profile_script_child"));
     assert_eq!(child_metadata.qualified_binding_name(), None);
+    assert!(
+        child_metadata.name_owner().is_none(),
+        "a script-local label has no fabricated primary-function container"
+    );
+    assert!(child_metadata.class_owner().is_none());
     assert_eq!(
         child_metadata.source_role(),
         runmat_types::FunctionSourceRole::Local

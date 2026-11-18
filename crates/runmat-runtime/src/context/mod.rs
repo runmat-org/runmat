@@ -51,7 +51,7 @@ pub use profiler::{
     ProfilerSnapshotHistoryObservation, RuntimeProfilerFrame,
     ProfilerScriptDefinition, ProfilerScriptSource, ProfilerScriptSourceEvidence,
     ProfilerDefinitionSource, ProfilerDefinitionTarget,
-    ProfilerFunctionMetadataRecipe,
+    ProfilerFunctionMetadataRecipe, ProfilerNameOwnerRecipe,
     ProfilerKnownFieldAvailability, ProfilerKnownFunctionProjection,
 };
 pub(crate) mod host_presentation;

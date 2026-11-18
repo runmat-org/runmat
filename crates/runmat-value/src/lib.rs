@@ -48,7 +48,8 @@ pub use array::{
 pub use callable::{
     BoundFunctionAuthority, BoundFunctionBinding, BoundFunctionHandle, BoundFunctionHandleData,
     CallableInstanceId, CallableInstanceKey, Closure, ClosureData, ClosureHeaderError,
-    FunctionDefinitionLease, FunctionDefinitionOwner, FunctionObservationMetadata,
+    FunctionDefinitionLease, FunctionDefinitionOwner, FunctionObservationClassOwner,
+    FunctionObservationMetadata, FunctionObservationNameOwner, FunctionObservationNameOwnerKind,
     LexicalEnvironment, LocalExport, NamedFunctionHandle, ScopedFunctionHandle,
     ScopedFunctionRevoker, SelectedNativeFunctionLease, SelectedReceiverDeclarationKey,
     SelectedReceiverDeclarationSeal, SelectedStaticSiteBinding, StaticSiteDefinitionLease,
