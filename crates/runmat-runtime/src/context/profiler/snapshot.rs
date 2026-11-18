@@ -15,6 +15,12 @@ pub struct ProfilerFunctionTotals {
     pub child_elapsed: Duration,
 }
 impl ProfilerFunctionTotals {
+    pub fn definition_metadata(&self) -> Option<&runmat_value::FunctionObservationMetadata> {
+        match &self.identity._definition {
+            DefinitionIdentity::Function(definition) => definition.observation_metadata(),
+            DefinitionIdentity::Script(_) => None,
+        }
+    }
     pub fn matches_definition(
         &self,
         definition: &std::sync::Arc<runmat_value::FunctionDefinitionOwner>,

@@ -2,6 +2,8 @@ mod binding;
 mod bound_handle;
 mod closure;
 mod metadata;
+mod observation;
+pub use observation::FunctionObservationMetadata;
 mod instance;
 mod lexical_environment;
 mod named;

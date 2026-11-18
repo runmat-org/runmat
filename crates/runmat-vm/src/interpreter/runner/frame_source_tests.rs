@@ -473,6 +473,14 @@ fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_chil
         .same_definition(script));
     assert_eq!(snapshot.functions()[0].source_facts().unwrap().text(), text);
     assert!(snapshot.functions()[1].script_definition().is_none());
+    let child_metadata = snapshot.functions()[1].definition_metadata().unwrap();
+    assert_eq!(child_metadata.display_name(), "profile_script_child");
+    assert_eq!(child_metadata.local_name(), Some("profile_script_child"));
+    assert_eq!(child_metadata.qualified_binding_name(), None);
+    assert_eq!(
+        child_metadata.source_role(),
+        runmat_types::FunctionSourceRole::Local
+    );
     let source_line = snapshot
         .lines()
         .iter()

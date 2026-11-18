@@ -236,6 +236,25 @@ establish qualified/local function names, script naming/type spelling or empty
 field shapes. Function metadata must be frozen with the selected definition
 owner, using canonical lexical parent/source-role facts and admitted backing.
 Copying FunctionBytecode display strings per call would escape that contract.
+The first metadata seam now adds one optional immutable slot to the exact
+FunctionDefinitionOwner. Its separate ExactShared payload and UTF-8 name owners
+are admitted before publication. It retains raw selected display, qualified
+binding/local labels and typed source role, with no definition/registry backedge.
+VM semantic entry supplies the same selected body and definition lease, and
+checks cached recipe equality on every reuse. A conflicting recipe is refused;
+existing metadata is never overwritten. Artifact serialization and definition
+fingerprints still skip the process-local definition owner.
+
+Primary/method binding labels and local/nested labels come directly from the
+selected body. This does not establish MATLAB's qualified local-function name,
+Type spelling, package/class/anonymous formatting or CompleteName. In particular,
+the R2026a example uses myFunction>square for a local function; a bare local
+label alone supplies no authoritative enclosing primary declaration. Those
+formatting fields remain unavailable rather than deriving names from filenames.
+The compiled fixture checks actual local labels/role; the finite ledger witness
+checks cache reuse, conflict refusal and payload retirement after the real
+definition owner drops. Clear need not release metadata while that owner lives.
+Both fixtures are source-only and have not been run here.
 Snapshot row indices are zero-based Rust data. A MATLAB history producer must
 check conversion to one-based exact double indices. The reference establishes
 two history rows for sequence mode and four for timestamp mode; empty geometry

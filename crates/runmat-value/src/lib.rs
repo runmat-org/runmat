@@ -48,10 +48,10 @@ pub use array::{
 pub use callable::{
     BoundFunctionAuthority, BoundFunctionBinding, BoundFunctionHandle, BoundFunctionHandleData,
     CallableInstanceId, CallableInstanceKey, Closure, ClosureData, ClosureHeaderError,
-    FunctionDefinitionLease, FunctionDefinitionOwner, LexicalEnvironment, LocalExport,
-    NamedFunctionHandle, ScopedFunctionHandle, ScopedFunctionRevoker, SelectedNativeFunctionLease,
-    SelectedReceiverDeclarationKey, SelectedReceiverDeclarationSeal, SelectedStaticSiteBinding,
-    StaticSiteDefinitionLease,
+    FunctionDefinitionLease, FunctionDefinitionOwner, FunctionObservationMetadata,
+    LexicalEnvironment, LocalExport, NamedFunctionHandle, ScopedFunctionHandle,
+    ScopedFunctionRevoker, SelectedNativeFunctionLease, SelectedReceiverDeclarationKey,
+    SelectedReceiverDeclarationSeal, SelectedStaticSiteBinding, StaticSiteDefinitionLease,
 };
 pub use display::{
     format_number, get_display_format, get_display_presentation, select_display_format_owner,

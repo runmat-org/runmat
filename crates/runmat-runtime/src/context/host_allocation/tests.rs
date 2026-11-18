@@ -1346,6 +1346,60 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
     drop(script_snapshot);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    let definition_owner = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+    let weak_owner = std::sync::Arc::downgrade(&definition_owner);
+    let definition = runmat_value::FunctionDefinitionOwner::issue(&definition_owner, 9);
+    let recipe = || crate::context::ProfilerFunctionMetadataRecipe {
+        display_name: "leaf",
+        qualified_binding_name: None,
+        local_name: Some("leaf"),
+        source_role: runmat_types::FunctionSourceRole::Local,
+    };
+    context
+        .prepare_profiler_function_metadata(&definition, recipe())
+        .unwrap();
+    let metadata_bytes = ledger.snapshot().live_reserved_bytes;
+    assert!(metadata_bytes > 0);
+    assert_eq!(
+        definition.observation_metadata().unwrap().local_name(),
+        Some("leaf")
+    );
+    context
+        .prepare_profiler_function_metadata(&definition, recipe())
+        .unwrap();
+    assert_eq!(
+        ledger.snapshot().live_reserved_bytes,
+        metadata_bytes,
+        "cached metadata performs no new allocation"
+    );
+    assert!(context
+        .prepare_profiler_function_metadata(
+            &definition,
+            crate::context::ProfilerFunctionMetadataRecipe {
+                display_name: "replacement",
+                ..recipe()
+            }
+        )
+        .is_err());
+    assert_eq!(
+        definition.observation_metadata().unwrap().display_name(),
+        "leaf"
+    );
+    assert_eq!(ledger.snapshot().live_reserved_bytes, metadata_bytes);
+    drop(definition);
+    assert!(
+        !definition_owner.has_handles(),
+        "metadata has no counted lease backedge"
+    );
+    assert_eq!(
+        ledger.snapshot().live_reserved_bytes,
+        metadata_bytes,
+        "the actual definition owner still retains metadata"
+    );
+    drop(definition_owner);
+    assert!(weak_owner.upgrade().is_none());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
     let staged = context
         .prepare_profiler_collector(capacities, ProfilerHistoryMode::Sequence)
         .unwrap();

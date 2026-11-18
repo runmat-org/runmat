@@ -11,11 +11,13 @@ mod language;
 mod snapshot;
 mod script;
 mod identity;
+mod metadata;
 pub use control::*;
 use identity::DefinitionIdentity;
 pub use identity::{ProfilerDefinitionSource, ProfilerDefinitionTarget};
 pub use language::*;
 pub use lines::{ProfilerLineKind, ProfilerLineObservation};
+pub use metadata::ProfilerFunctionMetadataRecipe;
 pub use script::{ProfilerScriptDefinition, ProfilerScriptSource, ProfilerScriptSourceEvidence};
 pub use snapshot::*;
 
@@ -50,6 +52,7 @@ pub enum ProfilerCollectorError {
     Cancelled,
     IdentityExhausted,
     InvalidSemanticSource,
+    InvalidDefinitionMetadata,
     InvalidLineMetadata,
     IncompleteLine,
     ArithmeticOverflow,

@@ -13,6 +13,8 @@ use crate::SelectedReceiverDeclarations;
 pub struct FunctionDefinitionOwner {
     handles: AtomicUsize,
     selected_receiver_seal: OnceLock<Arc<SelectedReceiverDeclarationSeal>>,
+    observation:
+        OnceLock<runmat_execution::resource::ExactShared<super::FunctionObservationMetadata>>,
 }
 
 /// A constructor-owned slot for pure receiver metadata. The slot is installed
@@ -65,6 +67,15 @@ impl SelectedReceiverDeclarationSeal {
 }
 
 impl FunctionDefinitionOwner {
+    /// Install one immutable, separately admitted observation payload. It has
+    /// no owner/registry backedge and never grants executable authority.
+    pub fn publish_observation_metadata(
+        &self,
+        metadata: runmat_execution::resource::ExactShared<super::FunctionObservationMetadata>,
+    ) -> Result<(), runmat_execution::resource::ExactShared<super::FunctionObservationMetadata>>
+    {
+        self.observation.set(metadata)
+    }
     pub fn issue(owner: &Arc<Self>, function: usize) -> FunctionDefinitionLease {
         owner.handles.fetch_add(1, Ordering::Relaxed);
         FunctionDefinitionLease {
@@ -109,6 +120,9 @@ pub struct FunctionDefinitionLease {
 }
 
 impl FunctionDefinitionLease {
+    pub fn observation_metadata(&self) -> Option<&super::FunctionObservationMetadata> {
+        self.owner.observation.get().map(|metadata| metadata.get())
+    }
     pub fn owner_arc(&self) -> &Arc<FunctionDefinitionOwner> {
         &self.owner
     }
