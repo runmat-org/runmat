@@ -288,7 +288,7 @@ fn cb_softmax_reduces_channels_not_batches() {
         provider.reset_telemetry();
         let Value::Object(actual) = block_on(forward_builtin(
             network.value().clone(),
-            resident,
+            resident.clone(),
             crate::builtins::common::test_support::builtin_arguments(vec![]),
         ))
         .unwrap() else {
@@ -298,11 +298,34 @@ fn cb_softmax_reduces_channels_not_batches() {
             panic!("resident tensor expected")
         };
         assert_eq!(actual.shape(), &[2, 3]);
+        let method = crate::builtins::deep_learning::autodiff::array_methods::softmax::dlarray_softmax_builtin;
+        let Value::Object(standalone) = block_on(method(
+            None,
+            resident,
+            crate::builtins::common::test_support::builtin_arguments(vec![]),
+        ))
+        .unwrap() else {
+            panic!("standalone resident dlarray expected")
+        };
+        let Some(Value::GpuTensor(standalone)) = standalone.property("Data") else {
+            panic!("standalone resident payload expected")
+        };
+        assert_eq!(standalone.shape(), &[2, 3]);
         assert_eq!(provider.telemetry_snapshot().download_bytes, 0);
+        let standalone =
+            crate::builtins::common::test_support::gather(Value::GpuTensor(standalone.clone()))
+                .unwrap();
         let actual =
             crate::builtins::common::test_support::gather(Value::GpuTensor(actual.clone()))
                 .unwrap();
         for (left, right) in actual
+            .materialize_f64()
+            .iter()
+            .zip(expected.materialize_f64())
+        {
+            assert!((left - right).abs() < 1.0e-12);
+        }
+        for (left, right) in standalone
             .materialize_f64()
             .iter()
             .zip(expected.materialize_f64())

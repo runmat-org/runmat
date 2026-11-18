@@ -119,7 +119,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "A formatted dlarray must include a C axis. The result retains the input shape, floating class, and labels. With an unformatted dlarray, supply `'DataFormat',FMT` to identify C; it controls computation without assigning labels to the output.",
                 "Host softmax subtracts each channel slice's maximum before exponentiation. The standalone dlarray operation and `softmaxLayer` use the same host kernel and derivative. Within `dlfeval`, gradients propagate to the input using the saved normalized output.",
-                "This standalone route supports host data. Provider-resident softmax inside an admitted network remains available through the network engine.",
+                "With provider-resident input, softmax reorders and reshapes the channel slices on the owning provider and restores their original layout. The provider must support the required layouts and row softmax. The standalone resident route does not record adjoints; supported network operations retain their existing resident reverse path.",
             ],
         },
         BuiltinDocumentationSection {

@@ -11,6 +11,7 @@ mod convolution;
 mod normalization;
 mod admission;
 mod pooling;
+mod softmax;
 pub(in crate::builtins::deep_learning) mod mixed;
 
 pub(in crate::builtins::deep_learning) use admission::GpuCapabilityReason;
@@ -21,6 +22,7 @@ pub(in crate::builtins::deep_learning) use mixed::{
     admit_host_route, execute_host_route_selected, AdmittedHostRoute,
 };
 pub(in crate::builtins::deep_learning) use normalization::forward as normalize_network_gpu;
+pub(in crate::builtins::deep_learning) use softmax::standalone as softmax_resident;
 
 #[cfg(test)]
 mod tests;

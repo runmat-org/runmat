@@ -215,16 +215,8 @@ pub(super) async fn execute(
                 )
             }
             Stage::Softmax => {
-                let output = provider
-                    .activation_softmax_rows(&current)
-                    .await
-                    .map_err(|error| {
-                        provider_failure(function, "planned resident Softmax", error.into())
-                    })?;
-                (
-                    validate_unary_forward_result(output, &current, provider, function)?,
-                    Some(ResidentStageKind::Softmax),
-                )
+                let output = softmax::rows(provider, &current, function).await?;
+                (output, Some(ResidentStageKind::Softmax))
             }
             Stage::Normalize { stage } => {
                 let check = || admit_cancellation(runtime, function);
