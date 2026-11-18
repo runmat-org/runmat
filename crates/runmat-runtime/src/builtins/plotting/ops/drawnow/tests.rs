@@ -139,6 +139,37 @@ fn no_figure_still_requires_processed_callbacks_and_no_service_is_not_success() 
         .identifier(),
         Some(crate::context::RuntimeCapabilityError::IDENTIFIER)
     );
+    struct RefusedPreparation;
+    impl RuntimeGraphicsPresentationService for RefusedPreparation {
+        fn flush(&self, _: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
+            panic!("refused preparation must not construct a legacy operation")
+        }
+        fn prepare_flush_in_context(
+            &self,
+            _: &RuntimeContext,
+            _: GraphicsFlushRequest,
+        ) -> BuiltinResult<Pin<Box<dyn RuntimeGraphicsFlushOperation>>> {
+            Err(
+                crate::build_runtime_error("preparation refused before operation allocation")
+                    .with_identifier("RunMat:GraphicsTest:PreparationDenied")
+                    .build(),
+            )
+        }
+    }
+    let denied = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_graphics_presentation(Rc::new(RefusedPreparation)),
+        );
+    assert_eq!(
+        block_on(drawnow_builtin(
+            Some(denied),
+            Some(0),
+            crate::builtins::common::test_support::builtin_arguments(vec![])
+        ))
+        .unwrap_err()
+        .identifier(),
+        Some("RunMat:GraphicsTest:PreparationDenied")
+    );
 }
 
 #[test]

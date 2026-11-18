@@ -79,10 +79,19 @@ impl RunMatSession {
             GraphicsCallbackPolicy, GraphicsFlushRate, GraphicsFlushRequest,
         };
         if let Some(service) = self.runtime_context.service_ports().graphics_presentation() {
-            let operation = service.flush(GraphicsFlushRequest {
-                rate: GraphicsFlushRate::Immediate,
-                callbacks: GraphicsCallbackPolicy::Process,
-            });
+            let operation = service.prepare_flush_in_context(
+                &self.runtime_context,
+                GraphicsFlushRequest {
+                    rate: GraphicsFlushRate::Immediate,
+                    callbacks: GraphicsCallbackPolicy::Process,
+                },
+            )?;
+            // Retain the canonical poll/drop authority without allocating a
+            // second Box around the provider's already admitted operation.
+            let operation = self
+                .runtime_context
+                .prepare_poll_scope()?
+                .construct_result_unboxed(move |_| operation);
             #[cfg(not(target_arch = "wasm32"))]
             self.local_tasks.participate_foreground(operation).await??;
             #[cfg(target_arch = "wasm32")]
