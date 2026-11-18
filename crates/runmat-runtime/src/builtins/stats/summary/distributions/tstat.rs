@@ -67,7 +67,7 @@ async fn evaluate(
     )?;
     let nu = normal_value_to_tensor("tstat", "nu", nu).await?;
     admit_workspace(runtime)?;
-    let shape = nu.shape.clone();
+    let shape = nu.shape().to_vec();
     let mut means = Vec::with_capacity(nu.len());
     let mut variances = Vec::with_capacity(if count == 2 { nu.len() } else { 0 });
     for start in (0..nu.len()).step_by(1024) {
@@ -223,7 +223,7 @@ mod tests {
                         let Value::Tensor(tensor) = value else {
                             panic!("shaped floating output")
                         };
-                        assert_eq!(tensor.shape, shape);
+                        assert_eq!(tensor.shape(), shape);
                         assert_eq!(tensor.numeric_dtype(), dtype);
                         assert_eq!(
                             tensor.materialize_f64(),
@@ -334,7 +334,7 @@ mod tests {
             else {
                 panic!("single output must remain a single tensor")
             };
-            assert_eq!(output.shape, shape);
+            assert_eq!(output.shape(), shape);
             assert_eq!(output.numeric_dtype(), NumericDType::F32);
             assert_eq!(output.materialize_f64(), vec![0.0; len]);
         }
