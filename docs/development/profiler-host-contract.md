@@ -1,0 +1,152 @@
+# Add session-owned language profiling
+
+`profile` needs actual function and source-line observations from the selected
+execution route. `profsave` needs the resulting snapshot and the selected
+filesystem. Neither builtin is implemented by this design checkpoint. No
+controls, empty success results, timing estimates or generated registrations
+are added.
+
+## Follow the pinned reference
+
+The exact [R2026a profile reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/profile.html)
+was retrieved on 2026-11-18. `on` starts with cleared statistics; `resume`
+preserves them; `off` stops; `clear` stops and clears. `info` stops and returns
+results, `status` reads status, and `viewer` stops and opens the UI. Options
+persist across stopping and clearing; changing options while running errors.
+Default history records timestamps, with capacity 5,000,000 events. Other modes
+record entry/exit only or omit history. Full history storage does not stop
+other statistics. The default performance timer measures OS wall time;
+processor, real and CPU timers have distinct documented meanings. Results
+include per-function, parent/child, source-line and history data plus clock
+metadata. Code-section profiling is unsupported.
+
+The exact [R2026a profsave reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/profsave.html)
+accepts no argument, a prior profiler snapshot, or a snapshot and destination.
+The no-argument form calls `profile('info')`. It writes a summary and separate
+function HTML files, defaults to `profile_results` under the current folder,
+and creates a missing destination. These references establish behavior, not
+RunMat implementation or release qualification.
+
+## Reuse the existing owners
+
+| Required fact | Existing source owner | Missing contract |
+| --- | --- | --- |
+| Session state across commands | `runmat-runtime/src/context/state.rs::RuntimeContextState` and `context/runtime.rs::RuntimeContext` | One collector and its configuration, shared by context clones; explicit child-session policy |
+| Exact selected callable and source generation | `runmat-vm/src/program_execution/callable_admission.rs`, `bytecode/program/source_facts.rs`, and `interpreter/runner.rs::selected_frame_source_basis` | Issued profiler frame admission after binding, retaining the selected body/source lease |
+| Invocation lifecycle | `interpreter/runner.rs::invoke_semantic_function_with_captures_inner`, `run_interpreter_owned`, and Core source/executable entrypoints | One logical frame across native entry, deoptimization, VM resume, pending polls and Drop |
+| Source execution sites | `bytecode/program.rs::Bytecode::instr_spans` and `interpreter/runner/instruction_loop.rs` coverage-site boundary | Compiler-owned executable line-entry sites and timed intervals, rather than counting every opcode mapped to a line |
+| Clock policy | `context/timing.rs::RuntimeTimingService` and `context/services/selected_timing.rs::RuntimeTimingPort` | Selected physical profiler observation capability, clock-domain identity and truthful precision/speed metadata |
+| Bounded retained storage | `context/host_allocation/control_vec.rs::HostControlVec` and `HostControlAllocationOwner` | Exact admitted function/edge/line/history storage, including owned source labels and snapshot publication |
+| Report output | `runmat-filesystem::capture_provider_path`, captured resource leases and `FsStagedOutput`; cancellation helper in `execution/staged_file.rs` | Multi-file report planning, bounded escaping and explicit partial-publication failure behavior |
+
+The existing `runmat-execution/src/profiling.rs` collector owns command-level
+provider, deferred-work and physical-submission evidence. Core joins those
+receipts with private route admission in `runmat-core/src/profiling.rs`. Those
+facts are not function elapsed times, call trees or source-line measurements.
+Keep that collector's meanings unchanged. OpenTelemetry spans, tracing logs,
+coverage hit counts, accelerator graph costs and total command milliseconds
+cannot supply missing language-profiler observations.
+
+The coverage owner in `runmat-runtime/src/coverage.rs` demonstrates
+execution-scope isolation and shared site identities. It has no elapsed-time
+or invocation stack contract and its counters grow in ordinary collections.
+Reusing its source-site authority does not admit its collection strategy for
+finite profiling or convert hits into elapsed time.
+
+## Agree on the first shared production slice
+
+Implement a VM-owned performance-timer collector first only after its clock
+capability and route admission are agreed. This is a proposed causal sequence,
+not a set of callable placeholder APIs:
+
+1. Add a selected observation-clock capability to the existing timing port.
+   It supplies a domain-checked monotonic physical stamp, a physical epoch
+   stamp for history and available metadata. Missing physical capability
+   refuses admission. The current logical clock can advance on reads, and its
+   process-CPU method can be supplied by deterministic services. Neither grants
+   physical profiling authority. A thread-CPU sampler is not process-wide CPU
+   time. Do not map processor or real modes to performance time.
+2. Add one session collector to the existing context state. Configuration,
+   run generation and issued frame tokens stay outside serialized snapshots.
+   A prepared enable transition obtains clocks and admitted backing before
+   replacing prior statistics. Failed preparation preserves prior state. Clear
+   invalidates old frame tokens; old future completion cannot write into a new
+   generation. Nested and unrelated sessions need explicit inheritance rules.
+3. Admit frames from the exact bound callable/source owner at the common
+   semantic invocation boundary. A token identifies collector generation,
+   invocation and parent invocation; a display name or reusable function ID
+   cannot issue it. Function identity keys include the selected source product.
+   Freeze selection before first poll and retain it through suspension. Timing
+   includes awaited elapsed time for wall-clock mode. No RefCell borrow or
+   collector lock crosses user execution, callbacks or an await.
+4. Connect real compiler-owned line-entry sites and intervals. The existing
+   instruction loop provides a dispatch point and immutable spans, but spans
+   alone do not establish MATLAB line execution counts. A single statement can
+   lower to many instructions. Native code, fused regions and deoptimization
+   must emit the same semantic events or be rejected/redirected at canonical
+   route selection before user effects. Do not present missing routes as zero
+   time or restart a frame when the same invocation resumes in the VM.
+5. Publish status and snapshots through existing exact typed structure/tensor
+   owners. History uses admitted fixed-capacity event storage; when it reaches
+   its configured capacity, stop storing events while continuing admitted
+   aggregate measurements. Other allocation exhaustion, arithmetic overflow,
+   clock failure and cancelled/dropped invocation state require explicit
+   validity handling. Do not overload the public PartialData field to conceal
+   coverage gaps: the reference describes source modification there.
+6. Add controls and language publication only once the event producer is
+   connected and tested. `info` stops collection before creating its snapshot;
+   snapshot allocation failure must not silently restart collection. Viewer
+   requires a selected presentation service, rather than a hard-coded browser
+   or successful no-op. Unsupported clock or route capabilities fail explicitly.
+
+Retained function, parent/child and line storage must reserve exact backing as
+it grows; bounding history alone does not bound the profiler. Snapshot storage
+and HTML encoding have separate lifetimes and admissions. Collector retirement
+releases owned backing after outstanding guards/snapshots drop. The normal
+off path should not allocate or sample clocks on each instruction.
+
+## Publish reports through the selected filesystem
+
+`profsave` should consume a validated immutable snapshot produced by the same
+collector, or structurally validate a caller-supplied snapshot before filesystem
+effects. A MATLAB structure is data, not an authority token. A forged function
+path must not grant source-read authority. Obtain source text from a retained
+issued source or separately authorized provider reads; absence must be explicit.
+
+Capture destination provider, resolved path and resource lease before the first
+await, then recheck cancellation and lease validity during rendering and
+publication. Use provider-owned staging for each replacement. Escape function
+names, paths and source text as text; do not embed unsanitized HTML or script.
+Generate child filenames from report-local indices, not untrusted function
+paths. Plan and admit byte counts before creating output files.
+
+The existing provider API stages one file at a time. It does not establish an
+atomic directory replacement for a whole report. Decide whether this API reports
+which files committed on a later failure, or requires a provider transaction.
+Do not imply rollback, delete a pre-existing destination directory, overwrite
+unrelated files or blindly retry an indeterminate publication. Filesystem and
+presentation absence on browser hosts must remain explicit capabilities.
+
+## Qualify the boundaries before publication
+
+Extend the existing VM lifecycle and context timing fixtures with a nested
+function/local function example, recursive calls, selected source replacement,
+one multi-instruction statement, loops, pending waits, error, cancellation,
+future Drop, native-to-VM resume and two interleaved sessions. Use injected
+physical observation fixtures to prove exact elapsed intervals; arbitrary
+logical clocks remain negative witnesses. Check history capacity separately
+from aggregate growth, exact allocation refusal and final ledger release.
+
+Pinned MATLAB receipts are still needed for history sizes at the smallest
+accepted limits, option duplication/abbreviation and malformed options,
+empty/stopped snapshots, builtin inclusion under mmex, recursion accounting,
+and stopping/resuming/clearing from inside a live function. Capture exact field
+order, empty shapes/classes and timestamp representation. The reference names
+clock metadata fields but does not supply a truthful RunMat precision or CPU
+speed measurement. Their unavailable-value policy needs explicit evidence or
+an explicit unsupported boundary, not fabricated constants.
+
+Use the existing filesystem staged-output fixtures for revoked leases,
+cancellation, HTML escaping, destination creation and late multi-file failure.
+Do not run `profsave` during this source audit. No builds, tests or external
+writes were performed for this design checkpoint.
