@@ -209,7 +209,9 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
         }
     }
 
-    use runmat_runtime::context::{AnalyzerSeverity, RuntimeContext, RuntimeSourceAnalyzer};
+    use runmat_runtime::context::{
+        AnalyzerSeverity, RuntimeContext, RuntimeServicePorts, RuntimeSourceAnalyzer,
+    };
     let new_runtime = || {
         RuntimeContext::new(std::rc::Rc::new(
             runmat_runtime::execution::RuntimeExecutionService::new(),
@@ -238,6 +240,40 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
             && d.suppressed_at_line == Some(1)
             && d.source.as_ref() == Some(&second)
     }));
+    use runmat_runtime::builtins::common::path_state::SearchPath;
+    fs.write_project_path("/project/annotated.m", b"value = 1;\n")
+        .unwrap();
+    let selected_id = runtime.local_identity();
+    let runtime = runtime
+        .with_search_path(Arc::new(SearchPath::new("/project/src".into())))
+        .with_service_ports(
+            RuntimeServicePorts::default()
+                .with_source_analyzer(std::rc::Rc::new(CoreSourceAnalyzer(selected_id))),
+        );
+    let lookup = futures::executor::block_on(runtime.analyze_m_files(
+        "checkcode",
+        &[
+            "invalid_annotated.m".into(),
+            "annotated.m".into(),
+            "./src/annotated.m".into(),
+        ],
+    ))
+    .unwrap();
+    assert_eq!(lookup[0].path, first);
+    assert_eq!(lookup[1].path, std::path::Path::new("/project/annotated.m"));
+    assert_eq!(lookup[2].path, second);
+    assert!(lookup[2]
+        .diagnostics
+        .iter()
+        .any(|item| item.suppressed_at_line == Some(1)));
+    let missing = futures::executor::block_on(
+        runtime.analyze_m_files("checkcode", &["./invalid_annotated.m".into()]),
+    )
+    .unwrap_err();
+    assert_eq!(
+        missing.identifier(),
+        Some("RunMat:CodeAnalyzer:FileNotFound")
+    );
     let refused = futures::executor::block_on(port.analyze(new_runtime(), vec![first], Vec::new()))
         .unwrap_err();
     assert_eq!(

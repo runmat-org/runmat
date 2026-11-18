@@ -1,0 +1,164 @@
+//! Shared file admission for the source-analyzer commands.
+use super::{AnalyzedSource, RuntimeContext};
+use crate::builtins::common::path_search::{
+    find_file_with_extensions, path_is_file, search_directories, should_treat_as_path,
+};
+use crate::{build_runtime_error, BuiltinResult, GpuGatherRetry, RuntimeError};
+use runmat_filesystem::{self as vfs, CapturedReadScope};
+use std::path::{Path, PathBuf};
+
+fn failure(builtin: &str, id: &'static str, detail: impl std::fmt::Display) -> RuntimeError {
+    build_runtime_error(format!("{builtin}: {detail}"))
+        .with_builtin(builtin)
+        .with_identifier(id)
+        .with_gpu_gather_retry(GpuGatherRetry::Never)
+        .build()
+}
+
+fn path_failure(builtin: &str, error: std::io::Error) -> RuntimeError {
+    let mut failure = failure(builtin, "RunMat:CodeAnalyzer:PathResolutionFailed", &error);
+    failure.source = Some(Box::new(error));
+    failure
+}
+
+fn has_m_extension(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("m"))
+}
+
+fn is_bare_m_filename(name: &str) -> bool {
+    has_m_extension(name)
+        && !name.starts_with(['~', '+', '@'])
+        && !name.contains(['/', '\\', ':'])
+        && Path::new(name).components().count() == 1
+}
+
+async fn resolve_file(builtin: &str, requested: &str, roots: &[PathBuf]) -> BuiltinResult<PathBuf> {
+    let missing = || {
+        failure(
+            builtin,
+            "RunMat:CodeAnalyzer:FileNotFound",
+            format_args!("could not find MATLAB source file '{requested}'"),
+        )
+    };
+    let search_error = |error: crate::builtins::common::path_search::PathSearchError| {
+        error.into_identified_runtime_error(builtin, "RunMat:CodeAnalyzer:PathResolutionFailed")
+    };
+    if requested.is_empty() {
+        return Err(failure(
+            builtin,
+            "RunMat:CodeAnalyzer:InvalidFilename",
+            "a source filename must not be empty",
+        ));
+    }
+    let selected = if is_bare_m_filename(requested) {
+        // Preserve the complete filename, including case and dots. The normal
+        // function resolver interprets dots in an extensionless symbol as package separators.
+        let mut selected = None;
+        for root in roots {
+            let candidate = root.join(requested);
+            if path_is_file(&candidate).await.map_err(search_error)? {
+                selected = Some(candidate);
+                break;
+            }
+        }
+        selected.ok_or_else(missing)?
+    } else {
+        if should_treat_as_path(requested)
+            && Path::new(requested).extension().is_some()
+            && !has_m_extension(requested)
+        {
+            return Err(failure(
+                builtin,
+                "RunMat:CodeAnalyzer:UnsupportedSourceFormat",
+                format_args!("'{requested}' is not an .m source file"),
+            ));
+        }
+        find_file_with_extensions(requested, &[".m"], builtin)
+            .await
+            .map_err(search_error)?
+            .ok_or_else(missing)?
+    };
+    vfs::canonicalize_async(&selected)
+        .await
+        .map_err(|error| path_failure(builtin, error))
+}
+
+impl RuntimeContext {
+    /// Resolve `.m` source names and analyze them without executing the files.
+    /// The selected provider and search path apply to both lookup and analysis.
+    pub async fn analyze_m_files(
+        &self,
+        builtin: &'static str,
+        filenames: &[String],
+    ) -> BuiltinResult<Vec<AnalyzedSource>> {
+        crate::context::host_allocation::require_unbounded_workspace(
+            Some(self),
+            builtin,
+            "source analysis has no finite workspace bound",
+        )?;
+        let service = self.service_ports().source_analyzer().ok_or_else(|| {
+            failure(
+                builtin,
+                "RunMat:CodeAnalyzer:Unavailable",
+                "this Runtime session has no source analyzer",
+            )
+        })?;
+        let token = self.cancellation();
+        let cancelled = || failure(builtin, "RunMat:Cancelled", "source analysis was cancelled");
+        if token.is_cancelled() {
+            return Err(cancelled());
+        }
+        let operation = self.scope(async {
+            let (scope, _) = CapturedReadScope::capture(&[Path::new(".")], None)
+                .map_err(|error| path_failure(builtin, error))?;
+            scope
+                .run(async {
+                    let roots = search_directories(builtin).map_err(|error| {
+                        error.into_identified_runtime_error(
+                            builtin,
+                            "RunMat:CodeAnalyzer:PathResolutionFailed",
+                        )
+                    })?;
+                    let mut selected = Vec::with_capacity(filenames.len());
+                    for filename in filenames {
+                        selected.push(resolve_file(builtin, filename, &roots).await?);
+                    }
+                    service.analyze(self.clone(), selected, roots).await
+                })
+                .await
+                .map_err(|error| path_failure(builtin, error))?
+        });
+        match futures::future::select(std::pin::pin!(operation), std::pin::pin!(token.cancelled()))
+            .await
+        {
+            futures::future::Either::Left((result, _)) if !token.is_cancelled() => result,
+            _ => Err(cancelled()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bare_m_files_are_distinct_from_symbols_and_explicit_paths() {
+        for name in ["source.m", "a.b.m", "a b.M"] {
+            assert!(is_bare_m_filename(name), "{name}");
+        }
+        for name in [
+            "source",
+            "pkg.source",
+            "./source.m",
+            "sub/source.m",
+            "C:\\source.m",
+            "C:source.m",
+            "~/source.m",
+            "+pkg/source.m",
+        ] {
+            assert!(!is_bare_m_filename(name), "{name}");
+        }
+    }
+}

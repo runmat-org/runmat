@@ -4,6 +4,8 @@ use super::{RuntimeContext, RuntimeServiceFuture};
 use crate::RuntimeError;
 use std::path::PathBuf;
 
+mod resolve;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnalyzerSeverity {
     Error,
