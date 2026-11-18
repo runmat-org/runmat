@@ -1,6 +1,10 @@
 use super::*;
 use crate::builtins::common::tensor as tensor_utils;
 use runmat_value::NumericScalar;
+mod data_variables;
+pub(in crate::builtins::table) use data_variables::{
+    borrowed_text_equals, managed_data_variable_mask, DataVariableMask,
+};
 
 /// DataVariables accepts predicates, patterns and abbreviated logical vectors;
 /// these are transform controls, rather than ordinary table indices.

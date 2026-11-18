@@ -60,7 +60,20 @@ pub(crate) async fn clip_tabular(
     options: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
     if options.is_empty() {
-        return replace_default(runtime, x, lower, upper).await;
+        return replace_default(runtime, x, lower, upper, None).await;
+    }
+    if HostAllocationReceipt::policy(runtime).map_err(|cause| {
+        host_allocation_runtime_error(
+            runtime,
+            "RunMat:clip:AllocationFailed",
+            "clip: option authority is unavailable",
+            cause,
+        )
+    })? == HostAllocationPolicy::Managed
+    {
+        let selector =
+            managed_replacement_options(runtime.expect("managed policy has runtime"), options)?;
+        return replace_default(runtime, x, lower, upper, selector).await;
     }
     check(runtime)?;
     let source = RootedValue::in_optional_context(x.clone(), runtime)?;
@@ -214,6 +227,7 @@ async fn replace_default(
     x: &Value,
     lower: &Value,
     upper: &Value,
+    selector: Option<&Value>,
 ) -> BuiltinResult<RootedValue> {
     let allocation = |message: &'static str, cause: HostAllocationError| {
         let mut error =
@@ -267,7 +281,7 @@ async fn replace_default(
             check_owner()?;
         }
     }
-    if let (Some(lower), Some(upper)) = (lower_vars, upper_vars) {
+    if let (None, Some(lower), Some(upper)) = (selector, lower_vars, upper_vars) {
         if lower.fields.len() != upper.fields.len() {
             return Err(invalid_variable(
                 "clip: bound tables must identify the same operated variables",
@@ -288,7 +302,24 @@ async fn replace_default(
             check_owner()?;
         }
     }
-    let selected_bounds = lower_vars.or(upper_vars);
+    let selection: Option<DataVariableMask<'_>> = if let Some(selector) = selector {
+        Some(
+            managed_data_variable_mask(
+                runtime.expect("managed options have runtime"),
+                selector,
+                object,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+    check_owner()?;
+    let selected_bounds = if selection.is_some() {
+        None
+    } else {
+        lower_vars.or(upper_vars)
+    };
     let (mut destination, mut roots) =
         crate::execution::structure::replacement::record(variables, runtime)?;
     let rows = variables
@@ -298,12 +329,33 @@ async fn replace_default(
         .map(value_row_count)
         .transpose()?
         .unwrap_or(0);
-    for (name, input) in variables.fields.iter() {
+    for ordinal in 0..variables.fields.len() {
+        let (name, input) = match &selection {
+            Some(selection) => {
+                selection.checkpoint(runtime.expect("managed selection has runtime"))?;
+                let name = selection.name(ordinal);
+                (
+                    name,
+                    variables
+                        .fields
+                        .get(name)
+                        .expect("validated selected table name"),
+                )
+            }
+            None => variables
+                .fields
+                .get_index(ordinal)
+                .expect("source variable ordinal"),
+        };
         check_owner()?;
         if value_row_count(input)? != rows {
             return Err(invalid_variable("clip: source table row counts disagree"));
         }
-        if selected_bounds.is_some_and(|bounds| !bounds.fields.contains_key(name)) {
+        if selection
+            .as_ref()
+            .is_some_and(|selection| !selection.selected(ordinal))
+            || selected_bounds.is_some_and(|bounds| !bounds.fields.contains_key(name))
+        {
             if let Some(cooperation) = &mut cooperation {
                 cooperation
                     .checkpoint(1)
@@ -355,6 +407,46 @@ async fn replace_default(
     let output = RootedValue::in_optional_context(Value::Object(output), runtime)?;
     drop(roots);
     Ok(output)
+}
+
+/// Borrow option controls before selector admission. Append requires a separate
+/// metadata-growth owner, so it still fails before creating that workspace.
+fn managed_replacement_options<'a>(
+    runtime: &RuntimeContext,
+    options: crate::call::FunctionArgumentView<'a>,
+) -> BuiltinResult<Option<&'a Value>> {
+    if options.len() % 2 != 0 {
+        return Err(invalid_argument("clip: expected name-value pairs"));
+    }
+    let mut selector = None;
+    let mut replacement_seen = false;
+    for pair in options.chunks_exact(2) {
+        if borrowed_text_equals(&pair[0], "DataVariables", true)? {
+            if selector.is_some() {
+                return Err(invalid_argument("clip: duplicate DataVariables option"));
+            }
+            selector = pair.get(1);
+        } else if borrowed_text_equals(&pair[0], "ReplaceValues", true)? {
+            if replacement_seen {
+                return Err(invalid_argument("clip: duplicate ReplaceValues option"));
+            }
+            replacement_seen = true;
+            let replace = match &pair[1] {
+                Value::LogicalArray(value) if value.data.len() == 1 => value.data[0] != 0,
+                value => zero_one_bool_scalar(value, "clip ReplaceValues")?,
+            };
+            if !replace {
+                crate::context::host_allocation::require_unbounded_workspace(
+                    Some(runtime),
+                    "clip",
+                    "appended variable names and metadata have no exact finite growth owner",
+                )?;
+            }
+        } else {
+            return Err(invalid_argument("clip: unrecognized name-value option"));
+        }
+    }
+    Ok(selector)
 }
 
 #[cfg(test)]

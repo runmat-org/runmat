@@ -57,6 +57,16 @@ pub(crate) async fn evaluate(
     upper: &Value,
 ) -> BuiltinResult<crate::execution::RootedValue> {
     if let Value::Object(object) = x {
+        if crate::builtins::table::is_tabular_object(object) {
+            return Box::pin(crate::builtins::table::clip_tabular(
+                runtime,
+                x,
+                lower,
+                upper,
+                crate::call::FunctionArgumentView::from_slice(&[]),
+            ))
+            .await;
+        }
         if object.is_class(runmat_types::standard::CATEGORICAL) {
             return Box::pin(crate::builtins::table::clip_categorical(
                 runtime, x, lower, upper,

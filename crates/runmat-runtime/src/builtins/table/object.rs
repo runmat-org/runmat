@@ -29,6 +29,9 @@ pub(crate) use rows::{select_rows, select_rows_in_context, selected_row_names, v
 pub(super) use selectors::one_based_to_zero;
 pub(crate) use selectors::parse_data_variable_selector;
 pub(crate) use selectors::parse_variable_selector_for_object;
+pub(in crate::builtins::table) use selectors::{
+    borrowed_text_equals, managed_data_variable_mask, DataVariableMask,
+};
 pub(crate) use structure::table_from_columns_like;
 pub(crate) use structure::table_variables_ref;
 pub(super) use structure::{

@@ -36,13 +36,14 @@ pub(super) struct Node<'a> {
     pub op: &'a str,
     pub inputs: Vec<&'a str>,
     pub outputs: Vec<&'a str>,
-    pub attributes: BTreeMap<&'a str, Attribute>,
+    pub attributes: BTreeMap<&'a str, Attribute<'a>>,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Attribute {
+pub(super) enum Attribute<'a> {
     Number(f32),
     Integer(i64),
+    Tensor(&'a [u8]),
 }
 
 #[derive(Debug)]
@@ -225,8 +226,8 @@ fn graph_proto(bytes: &[u8], opset: i64) -> Result<Graph<'_>> {
                 if graph.initializers.len() == MAX_INITIALIZERS {
                     return Err(Invalid("ONNX initializer count exceeds reader limit"));
                 }
-                let (name, tensor) = tensor_proto(value.bytes()?)?;
-                if graph.initializers.insert(name, tensor).is_some() {
+                let (key, tensor) = tensor_proto(value.bytes()?)?;
+                if graph.initializers.insert(name(key)?, tensor).is_some() {
                     return Err(Invalid("duplicate ONNX initializer name"));
                 }
             }
@@ -279,7 +280,7 @@ fn node_proto(bytes: &[u8]) -> Result<Node<'_>> {
     })
 }
 
-fn attribute(bytes: &[u8]) -> Result<(&str, Attribute)> {
+fn attribute(bytes: &[u8]) -> Result<(&str, Attribute<'_>)> {
     let mut wire = Wire(bytes);
     let (mut key, mut payload, mut kind) = (None, None, None);
     while let Some((tag, value)) = wire.next()? {
@@ -289,19 +290,18 @@ fn attribute(bytes: &[u8]) -> Result<(&str, Attribute)> {
                 unique(&mut payload, Attribute::Number(f32::from_le_bytes(bytes)))?
             }
             (3, WireValue::Varint(n)) => unique(&mut payload, Attribute::Integer(n as i64))?,
+            (5, WireValue::Bytes(bytes)) => unique(&mut payload, Attribute::Tensor(bytes))?,
             (20, value) => unique(&mut kind, value.varint()?)?,
             (13, _) => {}
-            _ => {
-                return Err(Unsupported(
-                    "only numeric scalar ONNX node attributes are supported",
-                ))
-            }
+            _ => return Err(Unsupported("unsupported ONNX node attribute encoding")),
         }
     }
     let value = payload.ok_or(Invalid("missing ONNX attribute value"))?;
     if !matches!(
         (kind, value),
-        (Some(1), Attribute::Number(_)) | (Some(2), Attribute::Integer(_))
+        (Some(1), Attribute::Number(_))
+            | (Some(2), Attribute::Integer(_))
+            | (Some(4), Attribute::Tensor(_))
     ) {
         return Err(Invalid("ONNX attribute type does not match its value"));
     }
@@ -379,7 +379,11 @@ fn value_info(bytes: &[u8]) -> Result<ValueInfo<'_>> {
     })
 }
 
-fn tensor_proto(bytes: &[u8]) -> Result<(&str, Initializer)> {
+pub(super) fn constant_tensor(bytes: &[u8]) -> Result<Initializer> {
+    tensor_proto(bytes).map(|(_, tensor)| tensor)
+}
+
+fn tensor_proto(bytes: &[u8]) -> Result<(Option<&str>, Initializer)> {
     let mut wire = Wire(bytes);
     let (mut key, mut dtype, mut raw, mut location) = (None, None, None, None);
     let (mut dims, mut singles, mut doubles): (Vec<usize>, Vec<u8>, Vec<u8>) = Default::default();
@@ -454,7 +458,7 @@ fn tensor_proto(bytes: &[u8]) -> Result<(&str, Initializer)> {
             ))
         }
     };
-    Ok((name(key)?, Initializer { dims, data }))
+    Ok((key, Initializer { dims, data }))
 }
 
 #[cfg(test)]
@@ -468,7 +472,7 @@ mod tests {
             0x0a, 1, 2, 0x10, 1, 0x42, 1, b'w', 0x22, 8, 0, 0, 128, 63, 0, 0, 0, 192,
         ];
         let (key, tensor) = tensor_proto(&encoded).unwrap();
-        assert_eq!(key, "w");
+        assert_eq!(key, Some("w"));
         assert_eq!(tensor.dims, [2]);
         assert_eq!(tensor.data, NumericStorage::F32(vec![1.0, -2.0]));
         let mut wrong_shape = encoded;
@@ -482,5 +486,19 @@ mod tests {
         assert!(matches!(tensor_proto(&external), Err(Unsupported(_))));
         let truncated = [8, 9, 58, 4, 1, 2];
         assert!(matches!(model(&truncated), Err(Invalid(_))));
+    }
+
+    #[test]
+    fn tensor_attribute_accepts_anonymous_inline_values() {
+        let encoded = [
+            0x0a, 5, b'v', b'a', b'l', b'u', b'e', 0x2a, 8, 0x10, 1, 0x4a, 4, 0, 0, 128, 63, 0xa0,
+            1, 4,
+        ];
+        let ("value", Attribute::Tensor(tensor)) = attribute(&encoded).unwrap() else {
+            panic!("expected inline tensor attribute");
+        };
+        let tensor = constant_tensor(tensor).unwrap();
+        assert!(tensor.dims.is_empty());
+        assert_eq!(tensor.data, NumericStorage::F32(vec![1.0]));
     }
 }
