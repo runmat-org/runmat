@@ -36,6 +36,13 @@ pub enum WebCanvas {
     Offscreen(OffscreenCanvas),
 }
 
+/// Completion of one actual surface attempt, not browser compositor scanout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebRenderReceipt {
+    Presented,
+    DeferredBySurfaceTimeout,
+}
+
 impl WebCanvas {
     fn width(&self) -> u32 {
         match self {
@@ -654,6 +661,13 @@ impl WebRenderer {
 
     /// Render a [`Figure`] directly into the canvas.
     pub fn render_figure(&mut self, figure: Figure) -> Result<(), WebRendererError> {
+        self.render_figure_with_receipt(figure).map(|_| ())
+    }
+
+    pub fn render_figure_with_receipt(
+        &mut self,
+        figure: Figure,
+    ) -> Result<WebRenderReceipt, WebRendererError> {
         let bg = figure.background_color;
         self.background_policy = if is_default_figure_bg(bg) {
             BackgroundPolicy::ThemeDriven
@@ -664,7 +678,7 @@ impl WebRenderer {
         self.access
             .with_shared(|emission| self.plot_renderer.set_figure(emission, figure))?;
         self.apply_background_policy();
-        self.render_current_scene()
+        self.render_current_scene_with_receipt()
     }
 
     /// Render a chunked geometry scene directly into the canvas.
@@ -746,6 +760,10 @@ impl WebRenderer {
 
     /// Clear the canvas to the themed background and remove any bound plot scene.
     pub fn clear_surface(&mut self) -> Result<(), WebRendererError> {
+        self.clear_surface_with_receipt().map(|_| ())
+    }
+
+    pub fn clear_surface_with_receipt(&mut self) -> Result<WebRenderReceipt, WebRendererError> {
         self.background_policy = BackgroundPolicy::ThemeDriven;
         self.has_active_figure = false;
         self.last_axes_viewports_px = vec![(
@@ -759,7 +777,7 @@ impl WebRenderer {
                 .set_figure(emission, Figure::new().with_grid(false).with_legend(false))
         })?;
         self.apply_background_policy();
-        self.render_current_scene()
+        self.render_current_scene_with_receipt()
     }
 
     /// Fit the camera to the current figure extents (explicit user action).
@@ -819,6 +837,12 @@ impl WebRenderer {
 
     /// Redraw the last figure that was provided.
     pub fn render_current_scene(&mut self) -> Result<(), WebRendererError> {
+        self.render_current_scene_with_receipt().map(|_| ())
+    }
+
+    pub fn render_current_scene_with_receipt(
+        &mut self,
+    ) -> Result<WebRenderReceipt, WebRendererError> {
         let access = self.access.clone();
         access.with_shared(|emission| self.render_current_scene_with_emission(emission))?
     }
@@ -827,7 +851,7 @@ impl WebRenderer {
     fn render_current_scene_with_emission(
         &mut self,
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
-    ) -> Result<(), WebRendererError> {
+    ) -> Result<WebRenderReceipt, WebRendererError> {
         self.sync_canvas_extent(emission)?;
         self.plot_renderer
             .wgpu_renderer
@@ -842,7 +866,7 @@ impl WebRenderer {
             }
             Err(wgpu::SurfaceError::Timeout) => {
                 warn!("runmat_plot/web: surface acquisition timed out");
-                return Ok(());
+                return Ok(WebRenderReceipt::DeferredBySurfaceTimeout);
             }
             Err(err) => return Err(WebRendererError::SurfaceFrame(err)),
         };
@@ -890,7 +914,7 @@ impl WebRenderer {
             });
             emission.queue().submit(Some(encoder.finish()));
             frame.present();
-            return Ok(());
+            return Ok(WebRenderReceipt::Presented);
         }
 
         let preparation: Vec<wgpu::CommandBuffer>;
@@ -1275,7 +1299,7 @@ impl WebRenderer {
                 .chain(std::iter::once(encoder.finish())),
         );
         frame.present();
-        Ok(())
+        Ok(WebRenderReceipt::Presented)
     }
 
     fn sync_canvas_extent(
