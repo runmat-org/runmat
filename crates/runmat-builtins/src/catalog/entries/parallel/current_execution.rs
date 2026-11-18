@@ -1,6 +1,7 @@
 use super::documentation::{
-    GET_CURRENT_CLUSTER_DOCUMENTATION, GET_CURRENT_JOB_DOCUMENTATION,
-    GET_CURRENT_TASK_DOCUMENTATION, GET_CURRENT_WORKER_DOCUMENTATION,
+    GET_ATTACHED_FILES_DOCUMENTATION, GET_CURRENT_CLUSTER_DOCUMENTATION,
+    GET_CURRENT_JOB_DOCUMENTATION, GET_CURRENT_TASK_DOCUMENTATION,
+    GET_CURRENT_WORKER_DOCUMENTATION,
 };
 use super::*;
 
@@ -155,7 +156,47 @@ pub const GET_CURRENT_CLUSTER_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalo
     ..GET_CURRENT_TASK_CATALOG_ENTRY
 };
 
+const ATTACHED_INPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "filename", ty: BuiltinParamType::StringScalar, arity: BuiltinParamArity::Optional, default: None,
+    description: "Scalar string or character vector suffix matching explicit top-level captured attachment names.",
+}];
+const ATTACHED_OUTPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "folder", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None,
+    description: "Worker-local root or single matching path as a character vector; multiple paths as cellstr, no matches as empty cell, and client calls as empty character vector.",
+}];
+const GET_ATTACHED_FILES_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor { label: "folder = getAttachedFilesFolder()", inputs: &[], outputs: ATTACHED_OUTPUTS },
+        BuiltinSignatureDescriptor { label: "folder = getAttachedFilesFolder(filename)", inputs: ATTACHED_INPUTS, outputs: ATTACHED_OUTPUTS },
+    ],
+    errors: &[
+        CURRENT_CONTEXT_ERROR,
+        BuiltinErrorDescriptor { code: "RM.PARALLEL.ATTACHMENTS_INVALID_INPUT", identifier: Some("RunMat:getAttachedFilesFolder:InvalidInput"), when: "More than one input, nonscalar/nontext input, missing text, NUL or over-bound query text is supplied.", message: "filename must be bounded scalar text" },
+        BuiltinErrorDescriptor { code: "RM.PARALLEL.ATTACHMENTS_TOO_MANY_OUTPUTS", identifier: Some("RunMat:getAttachedFilesFolder:TooManyOutputs"), when: "More than one output is requested.", message: "getAttachedFilesFolder returns one path or path collection" },
+        BuiltinErrorDescriptor { code: "RM.PARALLEL.ATTACHMENTS_ROOT_UNAVAILABLE", identifier: Some("RunMat:getAttachedFilesFolder:AttachmentRootUnavailable"), when: "The worker has no attachment-root receipt issued for the current invocation.", message: "captured attachment root unavailable for this worker invocation" },
+        BuiltinErrorDescriptor { code: "RM.PARALLEL.ATTACHMENTS_UNREPRESENTABLE_PATH", identifier: Some("RunMat:getAttachedFilesFolder:UnrepresentablePath"), when: "A returned worker-local path cannot be represented as MATLAB text.", message: "captured worker attachment path cannot be represented as text" },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+};
+pub const GET_ATTACHED_FILES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity {
+        name: "getAttachedFilesFolder",
+    },
+    descriptor: &GET_ATTACHED_FILES_DESCRIPTOR,
+    documentation: GET_ATTACHED_FILES_DOCUMENTATION,
+    contract: BuiltinContractDeclaration {
+        maturity: BuiltinContractMaturity::Incomplete,
+        inference_rule: BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(
+            inference::infer_attachments,
+        )),
+        ..GET_CURRENT_TASK_CATALOG_ENTRY.contract
+    },
+    ..GET_CURRENT_TASK_CATALOG_ENTRY
+};
+
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &GET_ATTACHED_FILES_CATALOG_ENTRY,
     &GET_CURRENT_CLUSTER_CATALOG_ENTRY,
     &GET_CURRENT_JOB_CATALOG_ENTRY,
     &GET_CURRENT_TASK_CATALOG_ENTRY,

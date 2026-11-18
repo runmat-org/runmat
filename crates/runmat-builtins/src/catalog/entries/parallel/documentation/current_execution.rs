@@ -231,3 +231,59 @@ pub(in super::super) const GET_CURRENT_CLUSTER_DOCUMENTATION: BuiltinDocumentati
     status: Some(BuiltinDocumentationStatus::Partial),
     ..GET_CURRENT_TASK_DOCUMENTATION
 };
+
+pub(in super::super) const GET_ATTACHED_FILES_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("getAttachedFilesFolder"),
+    slug: Some("getAttachedFilesFolder"),
+    summary: "Locate explicitly captured job attachments on the current worker.",
+    description: "Use `folder = getAttachedFilesFolder()` to read the worker-local attachment root. Use `folder = getAttachedFilesFolder(filename)` to find explicitly attached files or folders whose captured names end with filename. Client calls return an empty character vector.",
+    keywords: &["parallel", "worker", "attachments", "files", "folder"],
+    related: &["getCurrentTask", "getCurrentJob", "getCurrentCluster", "batch"],
+    sections: &[
+        BuiltinDocumentationSection {
+            heading: "Find a captured file or folder",
+            paragraphs: &[
+                "The optional filename is a nonmissing scalar string or character vector. With no filename, the result is the retained attachment root as a character vector. With a filename, one match returns a character-vector path, multiple matches return a cell array of character-vector paths, and no matches return an empty cell array. An ordinary client invocation returns an empty character vector for either form.",
+                "Matching examines the explicitly captured top-level attachment names. Attaching a directory does not make its children independent matches: find the directory first, then use fullfile to refer to a child. Matching uses literal suffixes, not wildcard expansion or filesystem traversal. The host preserves captured selection order in a row cell array for multiple matches; the exact MATLAB multi-match cell geometry still requires pinned qualification.",
+                "Returned paths belong to this worker's captured attachment root. Reading them does not copy files, change the current directory, enumerate ambient storage or expose the client's source path. A host-issued receipt retains the materialized root and binds it to the exact task assignment and durable-job identity. Nested attempts cannot borrow another invocation's root, and leaving a nested extent restores the prior view.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Attachment capture and current limits",
+            paragraphs: &[
+                "The host-side view and lookup rules are implemented. Production batch/pool attachment capture, authenticated manifest transport and dedicated attachment staging are not yet wired, so ordinary workers currently raise RunMat:getAttachedFilesFolder:AttachmentRootUnavailable. A job identity without a task assignment is still a worker context and requires its own issued receipt. Source-project roots, foreign-library materialization and process scratch are never substituted for an attachment folder.",
+                "Finite-allocation path metadata projection and worker-local paths that cannot be represented as MATLAB text remain unsupported. Queries are bounded to 4096 UTF-8 bytes and cannot contain NUL. The host view permits at most 4096 explicit entries, 32 KiB per local path and 16 MiB total path/name bytes. Capture/wire limits require a separate authenticated contract before staging is enabled. Full documented R2026a worker behavior and multi-match result geometry remain qualification requirements.",
+            ],
+        },
+    ],
+    examples: &[BuiltinExample {
+        id: "client-empty-character-vector",
+        title: "Check an ordinary client invocation",
+        program: "folder = getAttachedFilesFolder();\nmatch = getAttachedFilesFolder('data.csv');",
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Native,
+        fixture: crate::BuiltinExampleFixture::None,
+        requirements: crate::BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(ischar(folder) && isempty(folder)); assert(ischar(match) && isempty(match));" },
+    }],
+    faqs: &[],
+    links: &[BuiltinDocumentationLink {
+        label: "MATLAB R2026a getAttachedFilesFolder",
+        target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/parallel-computing/getattachedfilesfolder.html"),
+    }],
+    introduced: Some("0.7.3"),
+    status: Some(BuiltinDocumentationStatus::Partial),
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[
+            BuiltinDocumentationLink { label: "Invocation-bound host attachment receipts", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/context/worker_attachments.rs") },
+            BuiltinDocumentationLink { label: "Current attachment path projection", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/parallel/current.rs") },
+        ],
+        verification: &[
+            BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Top-level suffix lookup, retained root and exact invocation", location: "crates/runmat-runtime/src/parallel/current.rs::tests::attachment_lookup_uses_only_top_level_host_receipts_and_exact_invocation" },
+            BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Client empty char and detached worker capability error", location: "crates/runmat-cli/tests/parallel_execution.rs::batch_local_supervisor_preserves_callable_outputs_and_failures" },
+        ],
+        notes: &["Source-only checkpoint. Production attachment capture/transport and R2026a oracle qualification are pending."],
+    },
+    ..GET_CURRENT_TASK_DOCUMENTATION
+};

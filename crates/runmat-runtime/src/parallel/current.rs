@@ -53,6 +53,57 @@ fn cluster_authority_unavailable() -> crate::RuntimeError {
     )
 }
 
+pub fn attached_files(
+    context: &RuntimeContext,
+    filename: Option<&str>,
+) -> crate::BuiltinResult<Value> {
+    if context.execution_assignment().is_none() && context.execution_job().is_none() {
+        return Ok(Value::CharArray(
+            runmat_value::CharArray::from_code_units(Vec::new(), 0, 0)
+                .expect("empty character matrix shape"),
+        ));
+    }
+    let attachments = context.worker_attachments().ok_or_else(|| crate::runtime_error::semantic_error(
+        "RunMat:getAttachedFilesFolder:AttachmentRootUnavailable",
+        "this worker has no captured attachment-root receipt for its exact invocation; program source, foreign-artifact staging and ambient directories are not job attachments",
+    ))?;
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(context),
+        "getAttachedFilesFolder",
+        "attachment path projection does not yet have a finite metadata allocation plan",
+    )?;
+    let character_path = |path: &std::path::Path| {
+        path.to_str()
+            .map(|text| Value::CharArray(runmat_value::CharArray::new_row(text)))
+            .ok_or_else(|| {
+                crate::runtime_error::semantic_error(
+                    "RunMat:getAttachedFilesFolder:UnrepresentablePath",
+                    "the captured worker attachment path cannot be represented as MATLAB text",
+                )
+            })
+    };
+    let Some(filename) = filename else {
+        return character_path(attachments.root());
+    };
+    let suffix = filename.replace('\\', "/");
+    // Match only explicitly captured top-level selections, never walk an
+    // attached directory or reopen an ambient path to discover children.
+    let paths = attachments
+        .entries()
+        .iter()
+        .filter(|entry| entry.logical_name.ends_with(&suffix))
+        .map(|entry| character_path(&entry.destination))
+        .collect::<crate::BuiltinResult<Vec<_>>>()?;
+    if paths.len() == 1 {
+        return Ok(paths.into_iter().next().expect("one matching path"));
+    }
+    let count = paths.len();
+    Ok(Value::Cell(
+        runmat_value::CellArray::new(paths, if count == 0 { 0 } else { 1 }, count)
+            .map_err(|cause| crate::build_runtime_error(cause).build())?,
+    ))
+}
+
 fn task_object(assignment: ProgramExecutionAssignment) -> Value {
     let mut object = UnboundedObjectBuilder::new(TASK_CLASS.to_string());
     insert_text(&mut object, "ID", assignment.task_id);
@@ -103,8 +154,9 @@ mod tests {
 
     use runmat_execution::identity::{AttemptId, WorkerId};
     use runmat_execution::{ExecutionScopeId, JobId, PoolId, ProgramExecutionAssignment, TaskId};
+    use runmat_value::Value;
 
-    use super::{cluster, job, task, worker};
+    use super::{attached_files, cluster, job, task, worker};
     use crate::context::RuntimeContext;
     use crate::execution::RuntimeExecutionService;
 
@@ -229,5 +281,136 @@ mod tests {
         assert_eq!(runtime.execution_assignment(), Some(outer_assignment));
         assert_eq!(runtime.execution_job(), Some(outer_job));
         assert_eq!(cluster(&runtime).unwrap(), outer_cluster);
+    }
+
+    #[test]
+    fn attachment_lookup_uses_only_top_level_host_receipts_and_exact_invocation() {
+        use crate::context::{
+            CapturedWorkerAttachments, RuntimeWorkerAttachmentRoot, WorkerAttachedFile,
+            WorkerAttachmentInvocation,
+        };
+        #[derive(Debug)]
+        struct FixtureRoot {
+            directory: tempfile::TempDir,
+            entries: Vec<WorkerAttachedFile>,
+        }
+        impl RuntimeWorkerAttachmentRoot for FixtureRoot {
+            fn root(&self) -> &std::path::Path {
+                self.directory.path()
+            }
+            fn top_level_entries(&self) -> &[WorkerAttachedFile] {
+                &self.entries
+            }
+        }
+        let runtime = runtime();
+        let empty =
+            Value::CharArray(runmat_value::CharArray::from_code_units(Vec::new(), 0, 0).unwrap());
+        assert_eq!(attached_files(&runtime, None).unwrap(), empty);
+        assert_eq!(attached_files(&runtime, Some("data.csv")).unwrap(), empty);
+        let assigned = assignment();
+        let _assignment = runtime.enter_execution_assignment(Some(assigned.clone()));
+        assert!(attached_files(&runtime, None).is_err());
+        assert!(WorkerAttachmentInvocation::new(None, None).is_err());
+        let invalid_directory = tempfile::tempdir().unwrap();
+        let invalid_destination = invalid_directory.path().join("../outside");
+        let invalid_root = Rc::new(FixtureRoot {
+            directory: invalid_directory,
+            entries: vec![WorkerAttachedFile {
+                logical_name: "escape".into(),
+                destination: invalid_destination,
+            }],
+        });
+        assert!(CapturedWorkerAttachments::from_host_root(
+            WorkerAttachmentInvocation::new(Some(assignment()), None).unwrap(),
+            invalid_root
+        )
+        .is_err());
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().to_path_buf();
+        std::fs::write(path.join("first.csv"), "captured fixture one").unwrap();
+        std::fs::write(path.join("second.csv"), "captured fixture two").unwrap();
+        std::fs::create_dir(path.join("folder")).unwrap();
+        std::fs::write(path.join("folder/hidden.csv"), "directory child").unwrap();
+        let root = Rc::new(FixtureRoot {
+            directory,
+            entries: vec![
+                WorkerAttachedFile {
+                    logical_name: "a/data.csv".into(),
+                    destination: path.join("first.csv"),
+                },
+                WorkerAttachedFile {
+                    logical_name: "b/data.csv".into(),
+                    destination: path.join("second.csv"),
+                },
+                WorkerAttachedFile {
+                    logical_name: "folder".into(),
+                    destination: path.join("folder"),
+                },
+            ],
+        });
+        let invocation = WorkerAttachmentInvocation::new(Some(assigned), None).unwrap();
+        let receipt = Rc::new(CapturedWorkerAttachments::from_host_root(invocation, root).unwrap());
+        {
+            let _receipt = runtime.enter_worker_attachments(Some(receipt.clone()));
+            assert_eq!(
+                attached_files(&runtime, None).unwrap(),
+                Value::CharArray(runmat_value::CharArray::new_row(path.to_str().unwrap()))
+            );
+            assert_eq!(
+                attached_files(&runtime, Some("a/data.csv")).unwrap(),
+                Value::CharArray(runmat_value::CharArray::new_row(
+                    path.join("first.csv").to_str().unwrap()
+                ))
+            );
+            let Value::Cell(matches) = attached_files(&runtime, Some("data.csv")).unwrap() else {
+                panic!("multiple attachments must return cellstr");
+            };
+            assert_eq!(matches.data().len(), 2);
+            assert_eq!(
+                matches.data()[0],
+                Value::CharArray(runmat_value::CharArray::new_row(
+                    path.join("first.csv").to_str().unwrap()
+                ))
+            );
+            assert_eq!(
+                matches.data()[1],
+                Value::CharArray(runmat_value::CharArray::new_row(
+                    path.join("second.csv").to_str().unwrap()
+                ))
+            );
+            let Value::Cell(none) = attached_files(&runtime, Some("hidden.csv")).unwrap() else {
+                panic!("directory children are not top-level selections");
+            };
+            assert!(none.data().is_empty());
+            {
+                let _inner = runtime.enter_execution_assignment(Some(ProgramExecutionAssignment {
+                    attempt_id: AttemptId::derive(&[b"other-attempt"]),
+                    ..assignment()
+                }));
+                assert!(
+                    attached_files(&runtime, None).is_err(),
+                    "nested attempts cannot borrow a parent root"
+                );
+            }
+            assert!(attached_files(&runtime, None).is_ok());
+            {
+                let _other_job = runtime.enter_execution_job(Some(JobId::derive(&[b"other-job"])));
+                assert!(
+                    attached_files(&runtime, None).is_err(),
+                    "a different job cannot borrow the same task's receipt"
+                );
+            }
+            assert!(attached_files(&runtime, None).is_ok());
+            drop(receipt);
+            assert!(
+                path.exists(),
+                "installed receipt retains the host root lease"
+            );
+        }
+        assert!(
+            !path.exists(),
+            "retiring the last receipt retires its private root"
+        );
+        assert!(attached_files(&runtime, None).is_err());
     }
 }

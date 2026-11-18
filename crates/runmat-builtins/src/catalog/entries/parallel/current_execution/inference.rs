@@ -25,6 +25,28 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     )
 }
 
+pub(super) fn infer_attachments(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let diagnostics = if request.arguments.len() > 1 {
+        vec![argument_error(
+            "RM-CATALOG-ATTACHMENTS-ARITY",
+            "getAttachedFilesFolder accepts at most one filename",
+            1,
+        )]
+    } else {
+        vec![]
+    };
+    // Worker/client identity and match cardinality determine char versus cell.
+    finish_fixed(
+        entry,
+        request,
+        ValueFact::unknown(DynamicReason::RuntimeValue),
+        diagnostics,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,5 +106,29 @@ mod tests {
                 .any(|diagnostic| { diagnostic.code == "RM-CATALOG-CURRENT-EXECUTION-ARITY" }));
             assert!(!infer(&request(Vec::new(), 2), entry).diagnostics.is_empty());
         }
+    }
+
+    #[test]
+    fn attachment_lookup_retains_both_forms_and_runtime_dependent_result_type() {
+        let entry =
+            &crate::catalog::entries::parallel::current_execution::GET_ATTACHED_FILES_CATALOG_ENTRY;
+        let unknown = ValueFact::unknown(DynamicReason::RuntimeValue);
+        for arguments in [vec![], vec![unknown.clone()]] {
+            let result = infer_attachments(&request(arguments, 1), entry);
+            assert!(result.diagnostics.is_empty());
+            assert_eq!(result.outputs[0].kind, ValueKindFact::Unknown);
+        }
+        assert!(
+            !infer_attachments(&request(vec![unknown.clone(), unknown], 1), entry)
+                .diagnostics
+                .is_empty()
+        );
+        assert!(!infer_attachments(&request(vec![], 2), entry)
+            .diagnostics
+            .is_empty());
+        assert_eq!(
+            entry.contract.maturity,
+            crate::BuiltinContractMaturity::Incomplete
+        );
     }
 }

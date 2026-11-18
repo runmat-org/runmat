@@ -84,3 +84,54 @@ async fn get_current_cluster_builtin(
     }
     crate::parallel::current::cluster(&context)
 }
+
+#[runtime_builtin(
+    name = "getAttachedFilesFolder",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::current"
+)]
+async fn get_attached_files_folder_builtin(
+    arguments: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    if arguments.len() > 1 {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:getAttachedFilesFolder:InvalidInput",
+            "getAttachedFilesFolder accepts at most one filename",
+        ));
+    }
+    let filename = arguments
+        .first()
+        .map(|value| {
+            if !matches!(
+                value,
+                Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
+            ) {
+                return Err(crate::runtime_error::semantic_error(
+                    "RunMat:getAttachedFilesFolder:InvalidInput",
+                    "filename must be scalar string or a character vector",
+                ));
+            }
+            let text = String::try_from(value).map_err(|_| {
+                crate::runtime_error::semantic_error(
+                    "RunMat:getAttachedFilesFolder:InvalidInput",
+                    "filename must be nonmissing scalar text",
+                )
+            })?;
+            if text.len() > 4096 || text.contains('\0') {
+                return Err(crate::runtime_error::semantic_error(
+                    "RunMat:getAttachedFilesFolder:InvalidInput",
+                    "filename exceeds its text bound or contains NUL",
+                ));
+            }
+            Ok(text)
+        })
+        .transpose()?;
+    let context = active_context("getAttachedFilesFolder")?;
+    if crate::output_count::current_output_count_in(Some(&context)).is_some_and(|count| count > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:getAttachedFilesFolder:TooManyOutputs",
+            "getAttachedFilesFolder returns one path or path collection",
+        ));
+    }
+    crate::parallel::current::attached_files(&context, filename.as_deref())
+}

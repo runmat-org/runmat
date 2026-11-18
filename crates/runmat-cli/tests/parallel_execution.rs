@@ -43,6 +43,8 @@ fn batch_local_supervisor_preserves_callable_outputs_and_failures() {
         &script,
         r#"
 assert(isempty(gcp('nocreate')));
+assert(ischar(getAttachedFilesFolder()) && isempty(getAttachedFilesFolder()));
+assert(ischar(getAttachedFilesFolder('data.csv')) && isempty(getAttachedFilesFolder('data.csv')));
 c = parcluster('Processes');
 assert(isempty(gcp('nocreate')));
 j = batch(c,@plus,1,{2,3});
@@ -95,6 +97,13 @@ function present = job_identity()
     getCurrentCluster();
   catch err
     caught = strcmp(err.identifier,'RunMat:getCurrentCluster:ClusterAuthorityUnavailable');
+  end
+  assert(caught);
+  caught = false;
+  try
+    getAttachedFilesFolder();
+  catch err
+    caught = strcmp(err.identifier,'RunMat:getAttachedFilesFolder:AttachmentRootUnavailable');
   end
   assert(caught);
 end
