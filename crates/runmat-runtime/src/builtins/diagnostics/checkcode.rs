@@ -7,7 +7,8 @@ use crate::context::{
     AnalyzerPathMode, RuntimeContext,
 };
 use crate::execution::{
-    construct_struct_array_from_values_in_context, RootedValue, RootedValueSequence,
+    construct_struct_array_from_values_in_context,
+    construct_struct_from_fields_in_optional_context, RootedValue, RootedValueSequence,
 };
 use crate::{build_runtime_error, BuiltinResult, GpuGatherRetry, RuntimeError};
 use runmat_value::{CellArray, CharArray, SharedShape, Tensor, Value, ValueSequence};
@@ -260,9 +261,17 @@ fn struct_report(
         ("line", lines.as_slice()),
         ("column", columns.as_slice()),
     ];
+    let fields = &fields[usize::from(!request.include_ids)..];
+    if n == 1 {
+        // A single diagnostic uses the canonical scalar struct owner.
+        return construct_struct_from_fields_in_optional_context(
+            Some(runtime),
+            fields.iter().map(|(name, column)| (*name, &column[0])),
+        );
+    }
     construct_struct_array_from_values_in_context(
         runtime,
-        fields[usize::from(!request.include_ids)..].iter().copied(),
+        fields.iter().copied(),
         &SharedShape::new_unmanaged(vec![n, 1]),
     )
 }
@@ -320,6 +329,22 @@ mod tests {
             text_report(&[source()], &request),
             "L 3 (C 4-8): RM-TEST: Sample notice.\n"
         );
+        let runtime = RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        let mut report = source();
+        let one = struct_report(&runtime, &report, &request).unwrap();
+        let Value::Struct(one) = one.value() else {
+            panic!("one diagnostic must be a scalar structure");
+        };
+        assert_eq!(one.fields.get("id"), Some(&char_value("RM-TEST")));
+        assert_eq!(one.fields.get("line"), Some(&Value::Num(3.)));
+        report.diagnostics.extend(source().diagnostics);
+        let two = struct_report(&runtime, &report, &request).unwrap();
+        assert!(matches!(two.value(), Value::StructArray(value) if value.shape() == [2, 1]));
+        let visible_only = parse(&[char_value("sample.m"), char_value("-id")]).unwrap();
+        let empty = struct_report(&runtime, &report, &visible_only).unwrap();
+        assert!(matches!(empty.value(), Value::StructArray(value) if value.shape() == [0, 1]));
     }
 }
 
