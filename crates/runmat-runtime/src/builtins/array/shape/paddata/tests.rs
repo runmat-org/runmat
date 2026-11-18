@@ -857,6 +857,31 @@ fn managed_empty_width_padding_updates_only_canonical_geometry_and_time_axis() {
             output.property("__table_empty_height"),
             Some(&Value::Int(IntValue::U64(5)))
         );
+        let array = block_on(
+            crate::builtins::table::builtins::conversions::extractors::table2array_builtin(
+                Some(runtime.clone()),
+                Value::Object(output.clone()),
+            ),
+        )
+        .unwrap();
+        let Value::Tensor(array) = array else {
+            panic!("empty-width array conversion")
+        };
+        assert_eq!(array.shape(), &[5, 0]);
+        let cells = block_on(
+            crate::builtins::table::builtins::conversions::extractors::table2cell_builtin(
+                Some(runtime.clone()),
+                Value::Object(output.clone()),
+            ),
+        )
+        .unwrap();
+        let Value::Cell(cells) = cells else {
+            panic!("empty-width cell conversion")
+        };
+        assert!(cells.shape.is_admitted());
+        assert_eq!(&*cells.shape, &[5, 0]);
+        drop(array);
+        drop(cells);
         assert!(ledger.snapshot().live_reserved_bytes > 0);
         drop(result);
         drop(source);

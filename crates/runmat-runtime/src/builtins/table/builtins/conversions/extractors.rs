@@ -122,5 +122,48 @@ pub(crate) async fn table2cell_builtin(
 ) -> BuiltinResult<Value> {
     let host = gather_retained_value(&value, runtime.as_ref()).await?;
     let object = into_table_object(host, "table2cell")?;
+    if table_width(&object)? == 0 {
+        use crate::context::host_allocation::{
+            host_allocation_runtime_error, HostAllocationPlan, HostAllocationReceipt,
+        };
+        use runmat_value::{ExactArrayStorage, SharedShape};
+        let shape = [table_height(&object)?, 0];
+        let error = |cause| {
+            host_allocation_runtime_error(
+                runtime.as_ref(),
+                "RunMat:table2cell:AllocationFailed",
+                "empty-width cell output admission failed",
+                cause,
+            )
+        };
+        let raw = SharedShape::requested_bytes_for_rank(2).map_err(|cause| error(cause.into()))?;
+        let retained = HostAllocationPlan::retained_exact_output_bytes(
+            u64::try_from(raw).map_err(|_| {
+                error(crate::context::host_allocation::HostAllocationError::Overflow)
+            })?,
+            1,
+        )
+        .map_err(error)?;
+        let receipt = HostAllocationReceipt::admit(
+            runtime.as_ref(),
+            HostAllocationPlan::new(0, retained).map_err(error)?,
+        )
+        .map_err(error)?;
+        let cells = if let Some(receipt) = &receipt {
+            let context = runtime.as_ref().expect("receipt has runtime");
+            let permit = receipt.output_permit(context).map_err(error)?;
+            let values = ExactArrayStorage::<Value>::try_begin(0, &permit)
+                .map_err(|cause| error(cause.into()))?
+                .try_finish()
+                .map_err(|_| invalid_variable("empty cell output initialization failed"))?;
+            let shape = SharedShape::new_admitted_from_slice(&shape, &permit)
+                .map_err(|cause| error(cause.into()))?;
+            receipt.checkpoint(context).map_err(error)?;
+            CellArray::from_admitted(values, shape).map_err(invalid_variable)?
+        } else {
+            CellArray::new(Vec::new(), shape[0], 0).map_err(invalid_variable)?
+        };
+        return Ok(Value::Cell(cells));
+    }
     table_to_cell_array(&object)
 }
