@@ -63,6 +63,8 @@ assert(isequal(R.Date, dates), 'Source datetime preserved');
 assert(isequal(R.Profit, [0.5;0;0;-0.5]), 'Centered combined month and day groups');
 assert(iscategorical(R.dayname_Date), 'Day bins are categorical');
 assert(iscategorical(R.monthname_Date), 'Month bins are categorical');
+language = corpusLanguage(["Die Ergebnisse der Untersuchung sind eindeutig."; "Die Temperatur ist über Nacht gestiegen."]);
+assert(ischar(language) && strcmp(language, 'de'), 'Local German corpus classification');
 "#,
     )
     .await;
