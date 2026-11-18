@@ -118,7 +118,7 @@ const fn documentation(name: &'static str, minus: bool) -> BuiltinDocumentation 
         keywords: &["uplus", "uminus", "unary", "operator"], related: &["uplus", "uminus", "plus", "minus"],
         sections: &[
             BuiltinDocumentationSection { heading: "Integer and object behavior", paragraphs: &["All eight integer classes retain exact native storage. Unary minus saturates at class bounds: the signed minimum negates to the signed maximum, and unsigned values negate to zero. Complex integer inputs are rejected.", "Registered object and handle methods run before numeric fallback. Method errors propagate once. Objects without a corresponding unary method and string, cell or structure inputs report an unsupported-input error."] },
-            BuiltinDocumentationSection { heading: "Execution and remaining compatibility work", paragraphs: &["Unary plus reuses numeric storage; unary minus and logical or character promotion use the canonical scalar multiplication path. Host resource and provider ownership rules of that path apply.", "Duration and calendarDuration arrays retain their class, shape and metadata. Unary minus negates each stored temporal component through typed numeric arithmetic and uses exact object replacement; unary plus retains the existing value.", "Tables and timetables apply the operation to every variable, preserving variable order, row names, row times and Properties. Each variable must support the requested operation and preserve the table row count. Unsupported variables produce an error without mutating the input. Structure and object replacement use their exact managed allocation owners.", "Distributed unary execution remains unfinished. The datetime unary-minus reference behavior and source-level tabular method declarations still require separate qualification. This entry does not claim complete compatibility."] },
+            BuiltinDocumentationSection { heading: "Execution and remaining compatibility work", paragraphs: &["Unary plus reuses numeric storage; unary minus and logical or character promotion use the canonical scalar multiplication path. Host resource and provider ownership rules of that path apply.", "Duration and calendarDuration arrays retain their class, shape and metadata. Unary minus negates each stored temporal component through typed numeric arithmetic and uses exact object replacement; unary plus retains the existing value.", "Tables and timetables apply the operation to every variable, preserving variable order, row names, row times and Properties. Each variable must support the requested operation and preserve the table row count. Unsupported variables produce an error without mutating the input. Structure and object replacement use their exact managed allocation owners.", "Distributed numeric and logical arrays use the existing partition-local mapping service and preserve execution ownership and distribution. Numeric operators and callable forms share that route. Distributed temporal or tabular schemas still require qualification.", "The datetime unary-minus reference behavior and source-level tabular method declarations still require separate qualification. This entry does not claim complete compatibility."] },
         ],
         examples: &[BuiltinExample { id: "integer-and-logical", title: "Apply callable unary operations", program: "x = int8([-128 2]); p = uplus(x); n = uminus(x); codes = uplus('AZ');", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(p, x)); assert(isequal(n, int8([127 -2]))); assert(isequal(codes, [65 90])); assert(isequal(uplus(true), 1)); assert(isequal(uminus(true), -1));" } }],
         example_exemption: None, faqs: &[],
@@ -155,7 +155,7 @@ const fn entry(
         placement: BuiltinPlacementContract {
             preparation: BuiltinOperandPreparation::RuntimeOwned,
             fusion: BuiltinFusionPolicy::Boundary,
-            distributed: BuiltinDistributedPolicy::Unsupported,
+            distributed: BuiltinDistributedPolicy::MapUnary,
             ..super::TIMES_CATALOG_ENTRY.placement
         },
         extensions: &[],
@@ -237,6 +237,7 @@ macro_rules! temporal_entry {
             contract: BuiltinContractDeclaration { maturity: BuiltinContractMaturity::Complete, inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(temporal_infer)), ..UPLUS_CATALOG_ENTRY.contract },
             integer_capabilities: &[],
             integer_audit: Some(&BuiltinIntegerAuditDescriptor { kind: BuiltinIntegerAuditKind::NotApplicable, canonical_builtin: None, notes: "The unary receiver is a duration or calendarDuration object with real floating temporal component storage. Native integer inputs are not temporal aliases." }),
+            placement: BuiltinPlacementContract { distributed: BuiltinDistributedPolicy::Unsupported, ..UPLUS_CATALOG_ENTRY.placement },
             ..UPLUS_CATALOG_ENTRY
         };
     };
@@ -298,6 +299,55 @@ mod tests {
                 assert_eq!(result.outputs[0].shape, input.shape);
                 assert_eq!(
                     result.outputs[0].numeric().unwrap().class,
+                    if logical {
+                        NumericClass::Double
+                    } else {
+                        NumericClass::Int64
+                    }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn distributed_unary_preserves_owner_and_partition_schema_through_existing_map_policy() {
+        for entry in [&UPLUS_CATALOG_ENTRY, &UMINUS_CATALOG_ENTRY] {
+            for logical in [false, true] {
+                let local = ValueFact::scalar(if logical {
+                    ValueKindFact::Logical
+                } else {
+                    ValueKindFact::Numeric(NumericFact {
+                        class: NumericClass::Int64,
+                        domain: NumericDomain::Real,
+                    })
+                });
+                let distributed = DistributedFact {
+                    id: DistributedValueId {
+                        function: ProgramFunctionId(11),
+                        ordinal: 0,
+                    },
+                    owner: DistributedOwner::Client(ProgramFunctionId(11)),
+                    scheme: Some(DistributionScheme::Replicated),
+                    value: Box::new(local),
+                    materializable: true,
+                };
+                let request = CallRequest {
+                    arguments: vec![ValueFact::scalar(ValueKindFact::Distributed(
+                        distributed.clone(),
+                    ))],
+                    literals: LiteralContext::default(),
+                    outputs: OutputSelection::new(RequestedOutputCount::One),
+                };
+                let result = infer_catalog_call(entry, &request);
+                assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+                let ValueKindFact::Distributed(output) = &result.outputs[0].kind else {
+                    panic!("distributed output")
+                };
+                assert_eq!(output.id, distributed.id);
+                assert_eq!(output.owner, distributed.owner);
+                assert_eq!(output.scheme, distributed.scheme);
+                assert_eq!(
+                    output.value.numeric().unwrap().class,
                     if logical {
                         NumericClass::Double
                     } else {

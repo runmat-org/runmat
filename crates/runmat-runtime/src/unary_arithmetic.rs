@@ -43,6 +43,14 @@ pub async fn evaluate_in_context(
     let method = operator
         .overload_name()
         .expect("unary arithmetic has an overload method");
+    if matches!(&value, Value::Distributed(_)) {
+        return match context {
+            Some(context) => {
+                crate::call_builtin_async_in_context(context, method.display_name(), &[value]).await
+            }
+            None => crate::call_builtin_async(method.display_name(), &[value]).await,
+        };
+    }
     if let Some((runtime, route)) = context.and_then(|runtime| {
         runtime
             .native_region_host_route()
