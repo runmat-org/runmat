@@ -284,6 +284,10 @@ impl RuntimeExecutionServices for NativeExecutionService {
                     visitor(value)?;
                 }
             }
+            let workspace = job.workspace_terminal.try_borrow().ok()?;
+            if let Some(Ok(workspace)) = workspace.as_ref() {
+                workspace.visit_retained_values(visitor)?;
+            }
         }
         Some(())
     }
@@ -1034,7 +1038,12 @@ impl RuntimeExecutionServices for NativeExecutionService {
             .expect("native service poisoned")
             .durable_jobs
             .get(&job.id)
-            .is_some_and(|record| matches!(&record.authority, JobResultAuthority::SelectedGraph(_)))
+            .is_some_and(|record| {
+                matches!(
+                    &record.authority,
+                    JobResultAuthority::SelectedGraph(_) | JobResultAuthority::SelectedScript(_)
+                )
+            })
         {
             return Err(ExecutionServiceError::Failed(
                 "graph job requires the issuing runtime context".into(),
@@ -1046,6 +1055,21 @@ impl RuntimeExecutionServices for NativeExecutionService {
     fn begin_await(&self, value: Value) -> Result<AwaitAction, ExecutionServiceError> {
         self.sweep_completed_graph_cancellations();
         if let Value::Job(handle) = &value {
+            if let Some(record) = self
+                .state
+                .lock()
+                .expect("native service poisoned")
+                .durable_jobs
+                .get(&handle.id)
+            {
+                if matches!(&record.authority, JobResultAuthority::SelectedScript(_)) {
+                    return Err(if record.handle == **handle {
+                        ExecutionServiceError::InvalidOutputContract
+                    } else {
+                        ExecutionServiceError::UnknownHandle
+                    });
+                }
+            }
             return self
                 .durable
                 .try_await_job(handle)
@@ -1209,6 +1233,9 @@ impl RuntimeExecutionServices for NativeExecutionService {
             self.prune_expired_job_receipt(handle.id)?;
             let record = self.durable_receipt(handle)?;
             record.authority.check_context(runtime)?;
+            if matches!(&record.authority, JobResultAuthority::SelectedScript(_)) {
+                return Err(ExecutionServiceError::InvalidOutputContract);
+            }
             if let Some(terminal) = record.terminal.borrow().as_ref() {
                 return terminal.clone().map(AwaitAction::Completed);
             }

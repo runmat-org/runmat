@@ -48,6 +48,18 @@ impl RootedNamedWorkspace {
         self.structure().fields.get(name)
     }
 
+    /// Expose the already-rooted collection to ownership/alias observation.
+    /// This grants neither a workspace target nor mutation authority.
+    pub fn visit_retained_values(
+        &self,
+        visitor: &mut dyn FnMut(&Value) -> Option<()>,
+    ) -> Option<()> {
+        for value in self.values.values() {
+            visitor(value)?;
+        }
+        Some(())
+    }
+
     /// A load supplies its own current completion target. Decoding a job
     /// result never grants mutation rights over the original caller frame.
     pub fn apply_to_target_in_context(

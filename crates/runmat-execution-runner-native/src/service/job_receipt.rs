@@ -5,11 +5,14 @@ use runmat_execution::JobHandle;
 use runmat_execution_artifact::ProgramExecutionResponse;
 use runmat_runtime::{
     context::RuntimeContext,
-    execution::{ExecutionServiceError, GraphResultReceipt, RootedValueSequence},
+    execution::{
+        ExecutionServiceError, GraphResultReceipt, RootedNamedWorkspace, RootedValueSequence,
+    },
 };
 use runmat_value::{Value, ValueSequence};
 
 use super::job_output::DurableCallerOutput;
+mod workspace;
 
 impl super::NativeExecutionService {
     pub(super) fn retain_durable_receipt(
@@ -42,8 +45,10 @@ impl super::NativeExecutionService {
                 }
                 continue;
             }
-            if matches!(&authority, JobResultAuthority::SelectedGraph(_))
-                && submitted.disposition == crate::supervisor::JobSubmissionDisposition::Duplicate
+            if matches!(
+                &authority,
+                JobResultAuthority::SelectedGraph(_) | JobResultAuthority::SelectedScript(_)
+            ) && submitted.disposition == crate::supervisor::JobSubmissionDisposition::Duplicate
             {
                 // Persistent bytes cannot recreate an issuing session's selected leases.
                 return Err(ExecutionServiceError::UnknownHandle);
@@ -160,6 +165,7 @@ impl super::NativeExecutionService {
 pub(super) enum JobResultAuthority {
     Direct,
     SelectedGraph(Rc<dyn GraphResultReceipt>),
+    SelectedScript(Rc<dyn GraphResultReceipt>),
 }
 
 impl JobResultAuthority {
@@ -169,7 +175,9 @@ impl JobResultAuthority {
     ) -> Result<(), ExecutionServiceError> {
         match self {
             Self::Direct => Ok(()),
-            Self::SelectedGraph(receipt) => receipt.check_issuing_context(runtime),
+            Self::SelectedGraph(receipt) | Self::SelectedScript(receipt) => {
+                receipt.check_issuing_context(runtime)
+            }
         }
     }
 
@@ -177,6 +185,9 @@ impl JobResultAuthority {
         match (self, other) {
             (Self::Direct, Self::Direct) => true,
             (Self::SelectedGraph(left), Self::SelectedGraph(right)) => {
+                left.same_selected_admission(right.as_ref())
+            }
+            (Self::SelectedScript(left), Self::SelectedScript(right)) => {
                 left.same_selected_admission(right.as_ref())
             }
             _ => false,
@@ -193,7 +204,9 @@ impl JobResultAuthority {
                 ExecutionServiceError::RuntimeFailure(Box::new(failure.clone()))
                     .into_runtime_error_in_context(Some(runtime)),
             ),
-            Self::SelectedGraph(receipt) => receipt.decode_failure_in_context(runtime, failure),
+            Self::SelectedGraph(receipt) | Self::SelectedScript(receipt) => {
+                receipt.decode_failure_in_context(runtime, failure)
+            }
         }
     }
 
@@ -205,6 +218,7 @@ impl JobResultAuthority {
     ) -> Result<RootedValueSequence, ExecutionServiceError> {
         self.check_context(runtime)?;
         match self {
+            Self::SelectedScript(_) => Err(ExecutionServiceError::InvalidOutputContract),
             Self::Direct => {
                 let value = crate::durable::decode_outputs(response, requested)?;
                 (match value {
@@ -241,6 +255,8 @@ pub(super) struct DurableJobReceipt {
     pub(super) authority: JobResultAuthority,
     // One GC-rooted result owner, shared by repeated fetches until retention expires.
     pub(super) terminal: RefCell<Option<Result<RootedValueSequence, ExecutionServiceError>>>,
+    pub(super) workspace_terminal:
+        RefCell<Option<Result<Rc<RootedNamedWorkspace>, ExecutionServiceError>>>,
     pub(super) retain_until_unix_millis: u64,
     pub(super) output: RefCell<DurableCallerOutput>,
 }
@@ -255,6 +271,7 @@ impl DurableJobReceipt {
             handle,
             authority,
             terminal: RefCell::new(None),
+            workspace_terminal: RefCell::new(None),
             retain_until_unix_millis,
             output: RefCell::new(Default::default()),
         }

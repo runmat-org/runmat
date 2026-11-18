@@ -176,6 +176,18 @@ preparation and existing workspace/cleanup owners. No client command or default
 capability advertisement enables this path. Native process-launch qualification
 and public producer/result-consumer integration remain required.
 
+The caller-side durable receipt has a separate private Script result role and
+rooted named cache. Its poll reuses the existing output cursor and adopted
+terminal response. Every read checks the original issuing context, including
+cache hits; positional fetch refuses this role without changing either cache.
+Caller-local decode refusal leaves the durable result available for retry.
+Named data carries no caller-frame mutation authority: a later load must supply
+its own current completion target. Retention and alias inspection use the
+existing durable receipt owner. The local bridge still refuses finite transport
+storage and cancellation before exchange. Authentic Core freeze-to-host receipt
+transfer and selected Script submission remain private integration gaps; the
+named-cache fixture uses a synthetic receipt and does not prove that transfer.
+
 `parfeval` schedules one function invocation and returns a future:
 
 ```matlab
