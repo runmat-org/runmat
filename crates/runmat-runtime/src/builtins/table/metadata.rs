@@ -10,6 +10,7 @@ pub(crate) use super::object::append_trailing_default_row_names;
 pub(crate) use super::object::clip_tabular;
 pub(crate) use super::object::table_replace_observations_owned;
 pub(crate) use super::object::validate_persisted_tabular_geometry;
+#[cfg(test)]
 pub(crate) use super::object::validate_tabular_geometry;
 
 use runmat_builtins::{

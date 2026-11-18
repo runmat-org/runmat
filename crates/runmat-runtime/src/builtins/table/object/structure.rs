@@ -188,7 +188,7 @@ pub(in crate::builtins::table) fn table_from_columns_with_class_and_height(
         3 + usize::from(empty && height != 0),
     );
     if empty && height != 0 {
-        object.insert(TABLE_EMPTY_HEIGHT_FIELD, empty_height(height)?);
+        object.insert(TABLE_EMPTY_HEIGHT_FIELD.to_owned(), empty_height(height)?);
     }
     object.insert(
         TABLE_VARIABLES_FIELD.to_string(),
