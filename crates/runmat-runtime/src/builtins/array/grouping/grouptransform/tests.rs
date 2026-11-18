@@ -104,4 +104,62 @@ fn grouptransform_aligns_bins_and_keeps_tabular_columns() {
         numeric(fields.fields.get("meancenter_v").unwrap()),
         [-0.5, -0.5, 0.5, 0.5]
     );
+
+    let dates = block_on(builtin(
+        None,
+        "datetime",
+        vec![tensor(
+            &[2017., 2017., 2017., 2017., 3., 3., 4., 3., 4., 7., 1., 11.],
+            4,
+            3,
+        )],
+    ))
+    .unwrap();
+    let data = tensor(&[3., 1., 4., 2.], 4, 1);
+    let scheme = Value::Cell(
+        CellArray::new(
+            vec![Value::string("dayname"), Value::string("monthname")],
+            1,
+            2,
+        )
+        .unwrap(),
+    );
+    let source = crate::builtins::table::table_from_columns(
+        vec!["Date".into(), "Profit".into()],
+        vec![dates.value().clone(), data],
+    )
+    .unwrap();
+    let table = transform(
+        source,
+        Value::string("Date"),
+        vec![scheme, Value::string("meancenter")],
+    )
+    .unwrap();
+    let Value::Object(table) = table.value() else {
+        panic!("expected binned table")
+    };
+    let fields = table_variables_ref(table).unwrap().unwrap();
+    assert_eq!(
+        table_variable_names_from_object(table).unwrap(),
+        ["Date", "Profit", "dayname_Date", "monthname_Date"],
+    );
+    assert_eq!(fields.fields.get("Date").unwrap(), dates.value());
+    assert_eq!(
+        numeric(fields.fields.get("Profit").unwrap()),
+        [0.5, 0., 0., -0.5]
+    );
+    let labels = |name: &str| {
+        let Value::Object(value) = fields.fields.get(name).unwrap() else {
+            panic!("expected categorical bin labels")
+        };
+        crate::builtins::table::categorical_observation_labels(value).unwrap()
+    };
+    assert_eq!(
+        labels("dayname_Date"),
+        ["Saturday", "Tuesday", "Saturday", "Saturday"].map(|s| Some(s.to_owned()))
+    );
+    assert_eq!(
+        labels("monthname_Date"),
+        ["March", "March", "April", "March"].map(|s| Some(s.to_owned()))
+    );
 }

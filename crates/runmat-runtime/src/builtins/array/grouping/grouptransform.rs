@@ -2,7 +2,7 @@
 
 use crate::builtins::common::grouping_keys::{GroupIndex, KeyOrder};
 use crate::builtins::table::{
-    is_tabular_object, parse_data_variable_selector, publish_transformed_variables,
+    is_tabular_object, parse_data_variable_selector, publish_variable_changes,
     select_rows_in_context, table_height, table_variable_names_from_object, table_variables_ref,
     value_row_count,
 };
@@ -14,6 +14,7 @@ use runmat_value::{CellArray, IntValue, Value};
 
 use super::variables::{build_index, columns_from_value, GroupColumn};
 
+mod bins;
 mod method;
 mod options;
 use method::Method;
@@ -61,17 +62,12 @@ async fn grouptransform_builtin(
         }
     }
     let groups = crate::gather_if_needed_async(&grouping).await?;
-    let mut columns = columns_from_value("groups", groups, true)
+    let columns = columns_from_value("groups", groups, true)
         .map_err(|cause| cause.attach(invalid("grouptransform: invalid grouping vectors")))?;
-    if let Some(specification) = controls.bins {
-        super::groupcounts::apply_numeric_group_bins(
-            &mut columns,
-            specification,
-            controls.include_right,
-        )?;
-    }
+    let prepared = bins::prepare(runtime, columns, &controls, false).await?;
+    let columns = &prepared.columns;
     let rows = value_row_count(data.value())?;
-    let index = observation_groups(&columns, rows)?;
+    let index = observation_groups(columns, rows)?;
     let output = transform_array(runtime, &data, &index, &transform, controls.replace).await?;
     let grouping = if requested == Some(2) {
         if let [column] = columns.as_slice() {
@@ -164,7 +160,8 @@ async fn transform_table(
             })?,
         );
     }
-    let index = observation_groups(&columns, table_height(source)?)?;
+    let prepared = bins::prepare(runtime, columns, controls, true).await?;
+    let index = observation_groups(&prepared.columns, table_height(source)?)?;
     let mut results = Vec::with_capacity(selected.len());
     for name in selected {
         let input = RootedValue::in_optional_context(
@@ -174,13 +171,24 @@ async fn transform_table(
         let result = transform_rows(runtime, input.value(), &index, method).await?;
         results.push((name, result));
     }
-    let append = (!controls.replace).then(|| {
-        results
+    let mut added = Vec::new();
+    let replacements = if controls.replace {
+        results.as_slice()
+    } else {
+        added.extend(
+            results
+                .iter()
+                .map(|(name, result)| (format!("{}_{name}", method.name()), result)),
+        );
+        &[]
+    };
+    added.extend(
+        prepared
+            .labels
             .iter()
-            .map(|(name, _)| format!("{}_{name}", method.name()))
-            .collect()
-    });
-    publish_transformed_variables(runtime, source, &results, append)
+            .map(|(name, value)| (name.clone(), value)),
+    );
+    publish_variable_changes(runtime, source, replacements, &added)
 }
 
 async fn transform_array(
@@ -314,7 +322,8 @@ async fn repeat_result_row(
         | Value::Complex(_, _)
         | Value::String(_)
         | Value::Struct(_) => {
-            let rows = u64::try_from(rows).map_err(invalid)?;
+            let rows = u64::try_from(rows)
+                .map_err(|_| invalid("grouptransform: result row count exceeds the size limit"))?;
             builtin(
                 runtime,
                 "repmat",

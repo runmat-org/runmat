@@ -8,52 +8,81 @@ pub(crate) fn publish_transformed_variables(
     transformed: &[(String, crate::execution::RootedValue)],
     append_names: Option<Vec<String>>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
+    match append_names {
+        None => publish_variable_changes(runtime, source, transformed, &[]),
+        Some(appended) => {
+            if appended.len() != transformed.len() {
+                return Err(invalid_variable(
+                    "table: transformed append names do not match results",
+                ));
+            }
+            let names = table_variable_names_from_object(source)?;
+            let selected = transformed
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect::<Vec<_>>();
+            validate_unique_names(&selected)?;
+            if selected.iter().any(|name| !names.contains(name)) {
+                return Err(invalid_variable(
+                    "table: transformed variable has no source",
+                ));
+            }
+            let additions = appended
+                .into_iter()
+                .zip(transformed.iter().map(|(_, result)| result))
+                .collect::<Vec<_>>();
+            publish_variable_changes(runtime, source, &[], &additions)
+        }
+    }
+}
+
+/// Apply replacements and independent new variables in one table edit.
+pub(crate) fn publish_variable_changes(
+    runtime: Option<&crate::context::RuntimeContext>,
+    source: &ObjectInstance,
+    replacements: &[(String, crate::execution::RootedValue)],
+    additions: &[(String, &crate::execution::RootedValue)],
+) -> BuiltinResult<crate::execution::RootedValue> {
     let names = table_variable_names_from_object(source)?;
     let rows = table_height(source)?;
     let variables = table_variables_ref(source)?
         .ok_or_else(|| invalid_variable("table: missing source variable storage"))?;
-    let selected = transformed
+    let selected = replacements
         .iter()
         .map(|(name, _)| name.clone())
         .collect::<Vec<_>>();
     validate_unique_names(&selected)?;
-    for (name, result) in transformed {
+    for (name, result) in replacements {
         if !names.contains(name) || value_row_count(result.value())? != rows {
             return Err(invalid_variable(
                 "table: transformed variables must retain their source rows",
             ));
         }
     }
-    let mut output_names = names.clone();
-    let replace = append_names.is_none();
-    if let Some(appended) = append_names {
-        if appended.len() != transformed.len() {
+    for (_, result) in additions {
+        if value_row_count(result.value())? != rows {
             return Err(invalid_variable(
-                "table: transformed append names do not match results",
+                "table: appended variables must retain their source rows",
             ));
         }
-        output_names.extend(appended);
+    }
+    let mut output_names = names.clone();
+    if !additions.is_empty() {
+        output_names.extend(additions.iter().map(|(name, _)| name.clone()));
         output_names = make_unique_names(output_names);
     }
     let mut output = runmat_value::UnboundedStructValueBuilder::with_capacity(output_names.len());
     for name in &names {
-        let value = if replace {
-            transformed
-                .iter()
-                .find(|(selected, _)| selected == name)
-                .map(|(_, result)| result.value())
-        } else {
-            None
-        };
-        let value = value
+        let value = replacements
+            .iter()
+            .find(|(selected, _)| selected == name)
+            .map(|(_, result)| result.value())
             .or_else(|| variables.fields.get(name))
             .ok_or_else(|| invalid_variable("table: missing source variable"))?;
         output.insert(name.clone(), value.clone());
     }
-    if !replace {
-        for (name, (_, result)) in output_names[names.len()..].iter().zip(transformed) {
-            output.insert(name.clone(), result.value().clone());
-        }
+    for (name, (_, result)) in output_names[names.len()..].iter().zip(additions) {
+        output.insert(name.clone(), result.value().clone());
     }
     let output = crate::execution::RootedValue::in_optional_context(
         Value::Struct(output.finish()),
@@ -67,7 +96,7 @@ pub(crate) fn publish_transformed_variables(
         |message, cause| invalid_variable(format!("table: {message}: {cause}")),
         invalid_variable,
     )?;
-    if !replace {
+    if !additions.is_empty() {
         let props = table_public_properties(source)?;
         let (props, _roots) = updated_variable_metadata_names(runtime, &props, output_names)?;
         sync_table_properties(runtime, &mut destination, props)?;

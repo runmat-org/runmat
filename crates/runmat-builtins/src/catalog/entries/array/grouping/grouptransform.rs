@@ -10,7 +10,7 @@ const GROUPING: BuiltinParamDescriptor =
 const METHOD: BuiltinParamDescriptor = param("method", "Transformation name or function handle.");
 const BINS: BuiltinParamDescriptor = param(
     "groupbins",
-    "Bin edges or number of numeric bins for array input.",
+    "Binning scheme: none, dayname, monthname, numeric bins for arrays, or a cell array of these schemes.",
 );
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     arity: BuiltinParamArity::Variadic,
@@ -51,6 +51,11 @@ pub const GROUPTRANSFORM_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         BuiltinSignatureDescriptor {
             label: "T2 = grouptransform(T, groupvars, method, datavars)",
             inputs: &[DATA, GROUPING, METHOD, OPTIONS],
+            outputs: &[RESULT],
+        },
+        BuiltinSignatureDescriptor {
+            label: "T2 = grouptransform(T, groupvars, groupbins, method)",
+            inputs: &[DATA, GROUPING, BINS, METHOD, OPTIONS],
             outputs: &[RESULT],
         },
     ],
@@ -105,10 +110,14 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "Use `zscore`, `norm`, `meancenter`, `rescale`, `meanfill`, or `linearfill`. A function handle receives one group of observations and returns one array. Return a single row to repeat it across the group, or return one row per observation.",
         ] },
         BuiltinDocumentationSection { heading: "Keep the original data", paragraphs: &[
-            "Set `ReplaceValues=false` to append the transformed columns or variables. A second output for array input gives the grouping values alongside the result. Array input can bin a single numeric grouping vector, with `IncludedEdge` choosing which edge is included.",
+            "Set `ReplaceValues=false` to append transformed columns or variables. For array input, request a second output to get the grouping values in source row order.",
+        ] },
+        BuiltinDocumentationSection { heading: "Bin grouping values", paragraphs: &[
+            "Group datetime values by full day or month name with `dayname` or `monthname`. For a table variable named `Date`, `dayname` appends a categorical variable named `dayname_Date` and keeps `Date` unchanged.",
+            "Use one binning scheme for all grouping variables, give each variable its own scheme in a cell array, or use several schemes on one variable. Use `none` to keep a variable's original values as group keys. For numeric array grouping, pass bin edges or a bin count. Set `IncludedEdge` to `left` (default) or `right` to choose which side of a numeric interval includes its edge.",
         ] },
         BuiltinDocumentationSection { heading: "Execution limits", paragraphs: &[
-            "Group planning requires an unrestricted host workspace. Table bins and missing grouping keys are not supported yet. If an array bin specification leaves a row outside every bin, the call returns an error.",
+            "Group planning requires an unrestricted host workspace. RunMat supports the binning schemes listed above; it does not yet support numeric bins for tables or missing grouping keys. A row outside all numeric bins raises an error.",
         ] },
     ],
     examples: &[BuiltinExample {

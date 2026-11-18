@@ -1,0 +1,126 @@
+//! Prepare grouping keys, retaining any categorical variables exposed to callers.
+
+use super::{builtin, invalid, options, BuiltinResult, Controls, GroupColumn, RootedValue};
+use crate::context::RuntimeContext;
+use runmat_value::Value;
+
+pub(super) struct Prepared {
+    pub(super) columns: Vec<GroupColumn>,
+    pub(super) labels: Vec<(String, RootedValue)>,
+}
+
+pub(super) async fn prepare(
+    runtime: Option<&RuntimeContext>,
+    columns: Vec<GroupColumn>,
+    controls: &Controls<'_>,
+    table: bool,
+) -> BuiltinResult<Prepared> {
+    let Some(specification) = controls.bins else {
+        return Ok(Prepared {
+            columns,
+            labels: Vec::new(),
+        });
+    };
+    let specifications = match specification {
+        Value::Cell(cell) => cell.data(),
+        value => std::slice::from_ref(value),
+    };
+    let source_count = columns.len();
+    let scheme_count = specifications.len();
+    if scheme_count == 0 || (source_count != scheme_count && source_count != 1 && scheme_count != 1)
+    {
+        return Err(invalid(
+            "grouptransform: specify one binning scheme for all grouping variables, one per variable, or several for a single variable",
+        ));
+    }
+    let mut out = Prepared {
+        columns: Vec::with_capacity(source_count.max(scheme_count)),
+        labels: Vec::new(),
+    };
+    if source_count == 1 && scheme_count > 1 {
+        for scheme in specifications {
+            apply(
+                runtime,
+                &mut out,
+                columns[0].clone(),
+                scheme,
+                controls.include_right,
+                table,
+            )
+            .await?;
+        }
+    } else {
+        for (index, column) in columns.into_iter().enumerate() {
+            let scheme = &specifications[if scheme_count == 1 { 0 } else { index }];
+            apply(
+                runtime,
+                &mut out,
+                column,
+                scheme,
+                controls.include_right,
+                table,
+            )
+            .await?;
+        }
+    }
+    Ok(out)
+}
+
+async fn apply(
+    runtime: Option<&RuntimeContext>,
+    out: &mut Prepared,
+    mut column: GroupColumn,
+    scheme: &Value,
+    include_right: bool,
+    table: bool,
+) -> BuiltinResult<()> {
+    let name = options::text(scheme).map(|name| name.to_ascii_lowercase());
+    let named_component = match name.as_deref() {
+        Some("none") => {
+            out.columns.push(column);
+            return Ok(());
+        }
+        Some("dayname") => Some(("dayname", "day")),
+        Some("monthname") => Some(("monthname", "month")),
+        Some(other) => {
+            return Err(invalid(format!(
+                "grouptransform: unsupported datetime binning scheme '{other}'",
+            )))
+        }
+        None => None,
+    };
+    if let Some((prefix, component)) = named_component {
+        if !matches!(column.value(), Value::Object(value) if value.is_class(runmat_types::standard::DATETIME))
+        {
+            return Err(invalid(format!(
+                "grouptransform: '{prefix}' binning requires datetime grouping values",
+            )));
+        }
+        let names = builtin(
+            runtime,
+            component,
+            vec![column.value().clone(), Value::string("name")],
+        )
+        .await?;
+        let labels = builtin(runtime, "categorical", vec![names.value().clone()]).await?;
+        column
+            .replace_value(labels.value().clone())
+            .map_err(|cause| {
+                cause.attach(invalid("grouptransform: invalid datetime bin labels"))
+            })?;
+        out.labels
+            .push((format!("{prefix}_{}", column.name), labels));
+    } else if table {
+        return Err(invalid(
+            "grouptransform: numeric table binning is not supported",
+        ));
+    } else {
+        super::super::groupcounts::apply_numeric_group_bins(
+            std::slice::from_mut(&mut column),
+            scheme,
+            include_right,
+        )?;
+    }
+    out.columns.push(column);
+    Ok(())
+}

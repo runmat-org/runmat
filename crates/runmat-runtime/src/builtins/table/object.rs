@@ -42,7 +42,7 @@ pub(crate) use selectors::parse_variable_selector_for_object;
 pub(in crate::builtins::table) use selectors::{
     borrowed_text_equals, managed_data_variable_mask, DataVariableMask,
 };
-pub(crate) use structure::publish_transformed_variables;
+pub(crate) use structure::publish_variable_changes;
 pub(crate) use structure::table_from_columns_like;
 pub(crate) use structure::table_variables_ref;
 pub(super) use structure::{

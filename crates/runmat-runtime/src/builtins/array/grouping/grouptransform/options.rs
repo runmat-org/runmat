@@ -50,9 +50,6 @@ impl<'a> Controls<'a> {
                 "grouptransform: use a named transformation or a function handle",
             ));
         };
-        if table && bins.is_some() {
-            return Err(invalid("grouptransform: table binning is not supported"));
-        }
         let data = if table {
             values
                 .get(current)
