@@ -17,6 +17,9 @@ pub use runmat_builtins::SPREADSHEET_IMPORT_OPTIONS_EXTENSIONS;
 pub use runmat_builtins::SPREADSHEET_OPTIONS_TYPED_INTEGER_CONTROL_EXTENSION;
 
 mod writers;
+mod parquet;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use parquet::*;
 #[cfg(test)]
 use runmat_builtins::{
     WRITETABLE_BYTES_OUTPUT_EXTENSION, WRITETABLE_INTEGER_LOGICAL_EXTENSION,

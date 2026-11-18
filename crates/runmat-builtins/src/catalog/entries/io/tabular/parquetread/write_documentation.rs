@@ -1,0 +1,45 @@
+use crate::*;
+
+pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("parquetwrite"), slug: Some("parquetwrite"),
+    summary: "Write a table to a Parquet file.",
+    description: "Call `parquetwrite(filename, T)` to export a table. RunMat uses Parquet 2.0 with Snappy compression by default and replaces an existing destination through the selected filesystem.",
+    keywords: &["parquetwrite", "table", "Parquet", "row groups"],
+    related: &["parquetread", "parquetinfo", "writetable"],
+    sections: &[
+        BuiltinDocumentationSection { heading: "Exported columns", paragraphs: &[
+            "The writer uses the table's variable order and preserves real numeric classes, logical values, and UTF-8 text. Missing strings become nulls. Set VariableNames to replace all column names. Exported names can contain spaces and non-ASCII characters.",
+            "Version accepts '2.0' or '1.0'. Version 1.0 writes uint32 columns as int64.",
+        ] },
+        BuiltinDocumentationSection { heading: "Compression and row groups", paragraphs: &[
+            "VariableCompression accepts snappy, brotli, zstd, gzip, and uncompressed. VariableEncoding accepts auto, plain, and dictionary. Supply one choice for all columns or one per column. Auto uses plain encoding for logical columns and allows dictionary encoding for other columns.",
+            "RowGroupHeights accepts a positive group height or a vector of group heights that add up to the number of rows. The last group may be shorter when you specify a scalar. This writer cannot create an explicitly empty group in a file with data.",
+        ] },
+        BuiltinDocumentationSection { heading: "Current support", paragraphs: &[
+            "Use a native Runtime and a workspace with unbounded host memory. This writer supports single-column primitive table variables. Timetable row times, table row names, categorical and temporal values, nested variables, and remote URLs still need dedicated encoding and qualification.",
+        ] },
+    ],
+    examples: &[BuiltinExample {
+        id: "write-table", title: "Export with small row groups",
+        program: "T = table([1; 2; 3], 'VariableNames', {'sample'});\nparquetwrite('samples.parquet', T, RowGroupHeights=2);",
+        display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::NativeFilesystem,
+        fixture: BuiltinExampleFixture::Filesystem(BuiltinFilesystemFixture {
+            id: BuiltinExampleFixtureId { local_name: "parquetwrite-table" },
+            root: BuiltinFilesystemRoot::IsolatedWorkspace,
+            entries: &[],
+        }),
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "R = parquetread('samples.parquet'); assert(isequal(R.sample, [1; 2; 3]));" },
+    }],
+    example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MATLAB R2026a parquetwrite", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/matlab/ref/parquetwrite.html") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[BuiltinDocumentationLink { label: "Parquet writer", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/table/builtins/io/parquet.rs") }],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Exact columns and Parquet metadata", location: "builtins::table::builtins::io::parquet::encoding::tests::parquetwrite_emits_exact_columns_and_row_groups" }],
+        notes: &[],
+    },
+    introduced: None, status: None,
+};
