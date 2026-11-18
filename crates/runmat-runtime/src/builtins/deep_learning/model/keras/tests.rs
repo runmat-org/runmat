@@ -43,6 +43,18 @@ const BRANCH: &str = r#"{
   ], "input_layers":[["x",0,0]],"output_layers":[["sum",0,0]]}
 }"#;
 
+const IMAGE_FLATTEN: &str = r#"{
+  "class_name": "Sequential", "keras_version": "2.3.1", "backend": "tensorflow",
+  "config": {"name": "image_model", "layers": [
+    {"class_name":"InputLayer","config":{"name":"x","batch_input_shape":[null,2,3,2],
+      "dtype":"float32","sparse":false}},
+    {"class_name":"Flatten","config":{"name":"flatten","trainable":true,
+      "data_format":"channels_last"}},
+    {"class_name":"Dense","config":{"name":"dense","units":2,"use_bias":false,
+      "dtype":"float32","activation":"linear"}}
+  ]}
+}"#;
+
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn imports_legacy_keras_json_into_typed_layers_and_predicts_through_shared_models() {
@@ -136,6 +148,18 @@ fn keras_json_declines_ambiguous_artifacts_layers_and_tensor_ports() {
             "layer 'Lambda' is unsupported",
         ),
         (
+            IMAGE_FLATTEN.replace("channels_last", "channels_first"),
+            "Flatten requires channels_last data_format",
+        ),
+        (
+            IMAGE_FLATTEN.replace(",\n      \"data_format\":\"channels_last\"", ""),
+            "Flatten requires channels_last data_format",
+        ),
+        (
+            IMAGE_FLATTEN.replace("[null,2,3,2]", "[null,12]"),
+            "Flatten requires a 2-D image input",
+        ),
+        (
             BRANCH.replace("\"right\",0,0,{}", "\"right\",1,0,{}"),
             "shared calls",
         ),
@@ -175,7 +199,8 @@ fn keras_json_declines_ambiguous_artifacts_layers_and_tensor_ports() {
 fn keras_image_size_fills_only_unknown_geometry_and_real_output_layers_are_typed() {
     const IMAGE: &str = r#"{"class_name":"Sequential","keras_version":"2.2.4","backend":"tensorflow",
       "config":[{"class_name":"InputLayer","config":{"name":"x","batch_input_shape":[null,null,3,1]}},
-      {"class_name":"Activation","config":{"name":"relu","activation":"relu"}}]}"#;
+      {"class_name":"Activation","config":{"name":"relu","activation":"relu"}},
+      {"class_name":"Flatten","config":{"name":"flatten","data_format":"channels_last"}}]}"#;
     let size = |width| ImageInputSize {
         height: 2,
         width,
@@ -200,6 +225,8 @@ fn keras_image_size_fills_only_unknown_geometry_and_real_output_layers_are_typed
         ImageInputSize::from_layer(image, FUNCTION).unwrap().height,
         2
     );
+    assert!(matches!(&layers.data()[2], Value::Object(flatten)
+        if flatten.class_name().is(runmat_builtins::DeepLearningLayerKind::KerasFlattenCStyle.class())));
     assert!(from_json(
         IMAGE.as_bytes(),
         Options {
@@ -285,6 +312,17 @@ mod pretrained {
         bias: Option<&[T]>,
         names: fn(&Group, &str, &[&str]),
     ) {
+        dense_with_shape(group, name, [3, 2], kernel, bias, names);
+    }
+
+    fn dense_with_shape<T: H5Type>(
+        group: &Group,
+        name: &str,
+        shape: [usize; 2],
+        kernel: &[T],
+        bias: Option<&[T]>,
+        names: fn(&Group, &str, &[&str]),
+    ) {
         let layer = group.create_group(name).unwrap();
         let kernel_name = format!("{name}/kernel:0");
         if bias.is_some() {
@@ -299,7 +337,7 @@ mod pretrained {
         let contents = layer.create_group(name).unwrap();
         contents
             .new_dataset::<T>()
-            .shape([3, 2])
+            .shape(shape)
             .create("kernel:0")
             .unwrap()
             .write_raw(kernel)
@@ -307,7 +345,7 @@ mod pretrained {
         if let Some(bias) = bias {
             contents
                 .new_dataset::<T>()
-                .shape([2])
+                .shape([shape[1]])
                 .create("bias:0")
                 .unwrap()
                 .write_raw(bias)
@@ -514,6 +552,112 @@ mod pretrained {
             .unwrap()
             .write_scalar(&text.parse::<FixedUnicode<N>>().unwrap())
             .unwrap();
+    }
+
+    #[test]
+    fn keras_image_flatten_binds_dense_width_and_preserves_hwc_model_predictions() {
+        use runmat_builtins::DeepLearningLayerKind as K;
+
+        let _provider = runmat_filesystem::provider_override_lock();
+        let directory = tempfile::tempdir().unwrap();
+        let model = directory.path().join("image.h5");
+        let mut document: serde_json::Value = serde_json::from_str(IMAGE_FLATTEN).unwrap();
+        let metadata = document.as_object_mut().unwrap();
+        metadata.remove("keras_version");
+        metadata.remove("backend");
+        {
+            let file = File::create(&model).unwrap();
+            scalar::<2048>(
+                &file,
+                "model_config",
+                &serde_json::to_string(&document).unwrap(),
+            );
+            scalar::<16>(&file, "keras_version", "2.3.1");
+            scalar::<16>(&file, "backend", "tensorflow");
+            let weights = file.create_group("model_weights").unwrap();
+            names(&weights, "layer_names", &["flatten", "dense"]);
+            weights
+                .create_group("flatten")
+                .unwrap()
+                .new_attr::<f64>()
+                .shape([0])
+                .create("weight_names")
+                .unwrap();
+            let mut kernel = [0.0_f32; 24];
+            kernel[2] = 1.; // Output 1 reads HWC feature 2 (channel 2).
+            kernel[4] = 2.; // Output 1 also reads feature 3 (next column).
+            kernel[17] = 1.; // Output 2 reads feature 9 (next row).
+            dense_with_shape(&weights, "dense", [12, 2], &kernel, None, names);
+        }
+        let path = Value::string(model.to_string_lossy().into_owned());
+        let images = Value::Tensor(
+            Tensor::from_f32(
+                vec![
+                    1., 2., 3., 4., 5., 6., 10., 20., 30., 40., 50., 60., 101., 102., 103., 104.,
+                    105., 106., -110., -120., -130., -140., -150., -160.,
+                ],
+                vec![2, 3, 2, 2],
+            )
+            .unwrap(),
+        );
+        let imported = block_on(call_builtin_async(
+            "importKerasLayers",
+            &[
+                path.clone(),
+                Value::string("ImportWeights"),
+                Value::Bool(true),
+            ],
+        ))
+        .unwrap();
+        let Value::ObjectArray(layers) = imported.value() else {
+            panic!("typed Keras Layer row");
+        };
+        let [Value::Object(_), Value::Object(flatten), Value::Object(dense)] = layers.data() else {
+            panic!("typed image input, flatten and Dense sequence");
+        };
+        assert!(flatten.class_name().is(K::KerasFlattenCStyle.class()));
+        assert!(
+            matches!(dense.property("Weights"), Some(Value::Tensor(weights))
+            if weights.shape() == [2, 12] && weights.as_f32_slice().is_some())
+        );
+        let dl = block_on(call_builtin_async("dlnetwork", &[imported.value().clone()])).unwrap();
+        let response = block_on(call_builtin_async(
+            "predict",
+            &[dl.value().clone(), images.clone()],
+        ))
+        .unwrap();
+        assert!(matches!(response.value(), Value::Tensor(y)
+            if y.shape() == [2, 2] && y.as_f32_slice() == Some(&[16., 4., 96., 104.][..])));
+
+        let network = block_on(call_builtin_async(
+            "importKerasNetwork",
+            &[
+                path,
+                Value::string("OutputLayerType"),
+                Value::string("classification"),
+            ],
+        ))
+        .unwrap();
+        assert!(matches!(network.value(), Value::Object(net)
+            if net.class_name().is(runmat_types::standard::SERIES_NETWORK)));
+        let classified = block_on(call_builtin_async_with_outputs(
+            "classify",
+            &[network.value().clone(), images],
+            2,
+        ))
+        .unwrap();
+        let Value::OutputList(results) = classified.value() else {
+            panic!("legacy classifier outputs")
+        };
+        let [Value::Object(labels), Value::Tensor(scores)] = results.as_slice() else {
+            panic!("categorical labels and exact single-precision scores")
+        };
+        assert_eq!(
+            categorical_observation_labels(labels).unwrap(),
+            [Some("1".to_owned()), Some("2".to_owned())]
+        );
+        assert_eq!(scores.shape(), [2, 2]);
+        assert_eq!(scores.as_f32_slice(), Some(&[16., 96., 4., 104.][..]));
     }
 
     #[test]

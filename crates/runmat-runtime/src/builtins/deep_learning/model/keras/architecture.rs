@@ -53,6 +53,7 @@ enum Op {
         weights: &'static str,
         bias: Option<&'static str>,
     },
+    FlattenImage,
     Activation(Activation),
     Dropout(f64),
     Add(usize),
@@ -190,7 +191,7 @@ fn input_geometry(
                     "ImageInputSize conflicts with declared image dimensions",
                 ));
             }
-            check_image(known)?;
+            image_feature_count(known)?;
             Ok(Geometry::Image(known))
         }
         _ => Err(unsupported(
@@ -199,15 +200,12 @@ fn input_geometry(
     }
 }
 
-fn check_image(extents: [usize; 3]) -> BuiltinResult<()> {
-    if extents
+fn image_feature_count(extents: [usize; 3]) -> BuiltinResult<usize> {
+    extents
         .into_iter()
         .try_fold(1usize, usize::checked_mul)
-        .is_none_or(|elements| elements == 0 || elements > MAX_DIMENSION)
-    {
-        return Err(invalid("image geometry exceeds the admitted element limit"));
-    }
-    Ok(())
+        .filter(|elements| (1..=MAX_DIMENSION).contains(elements))
+        .ok_or_else(|| invalid("image geometry exceeds the admitted element limit"))
 }
 
 fn port(value: &Json, inbound: bool) -> BuiltinResult<&str> {
@@ -462,6 +460,20 @@ fn translate(
                 Geometry::Feature(units),
             ))
         }
+        "Flatten" => {
+            admit(&["data_format"])?;
+            // The admitted image geometry describes NHWC. Both legacy Keras
+            // producers serialize their resolved data format. Do not guess
+            // it from shape or a local Keras configuration.
+            if config.get("data_format").and_then(Json::as_str) != Some("channels_last") {
+                return Err(unsupported("Flatten requires channels_last data_format"));
+            }
+            let Geometry::Image(extents) = geometry else {
+                return Err(unsupported("Flatten requires a 2-D image input"));
+            };
+            let width = image_feature_count(extents)?;
+            Ok((Op::FlattenImage, None, Geometry::Feature(width)))
+        }
         "Activation" => {
             admit(&["activation"])?;
             let op = activation(text(field(config, "activation")?, "activation")?)?;
@@ -639,7 +651,7 @@ pub(super) fn admit(document: Json, options: Options) -> BuiltinResult<Plan> {
     }
     let input = input_geometry(explicit_shape.or(build_shape), options.size)?;
     if let Geometry::Image(extents) = input {
-        check_image(extents)?;
+        image_feature_count(extents)?;
     }
     let input_name = if explicit_input {
         let name = name(first_config)?;
@@ -1017,6 +1029,7 @@ impl Node {
                 return fully_connected_object_with_bias(units, options, has_bias, function);
             }
             Op::Activation(Activation::Relu) => (K::Relu, "ReLU", vec![]),
+            Op::FlattenImage => (K::KerasFlattenCStyle, "Flatten", vec![]),
             Op::Activation(Activation::Elu(alpha)) => {
                 (K::Elu, "ELU", vec![("Alpha", Value::Num(alpha))])
             }

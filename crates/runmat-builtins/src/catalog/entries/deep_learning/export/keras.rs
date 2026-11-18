@@ -108,6 +108,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[
         BuiltinDocumentationSection {heading:"Models and options",paragraphs:&[
             "The supported JSON profile uses the TensorFlow backend and legacy version tags from 2.2 through 2.4.0. It covers feature inputs and channels-last 2-D image inputs, feature Dense, ReLU, ELU, feature Softmax, and default-noise Dropout on chains. Model graphs can join identically shaped inputs with Add. The importer preserves declared input order and requires one input, one terminal result, and a complete forward-ordered graph.",
+            "An image Flatten with explicit data_format='channels_last' returns a typed FlattenCStyleLayer. It preserves the observation axis and orders each image's features by height, then width, then channel (the fastest-varying axis). Channels-first and other Flatten input ranks are outside this profile.",
             "Use ImageInputSize as [height width] or [height width channels] when image dimensions are missing. Values for known dimensions must agree. A recognized saved loss selects a classification or regression output layer on a feature-output chain. Use OutputLayerType when there is no saved loss.",
         ]},
         BuiltinDocumentationSection {heading:"Choose learnable values",paragraphs:&[
