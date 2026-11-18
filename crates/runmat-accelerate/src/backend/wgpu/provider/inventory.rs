@@ -17,14 +17,18 @@ struct Catalog {
 }
 static CATALOG: OnceCell<Catalog> = OnceCell::new();
 
-pub(super) fn registered_provider(index: u32) -> Option<&'static dyn AccelProvider> {
+pub(in crate::backend::wgpu::provider) fn registered_provider(
+    index: u32,
+) -> Option<&'static dyn AccelProvider> {
     let entry = CATALOG.get()?.entries.get(index.checked_sub(1)? as usize)?;
     match entry.owner.get()? {
         Ok(provider) => Some(*provider),
         Err(_) => None,
     }
 }
-pub(super) fn registered_index(provider: &dyn AccelProvider) -> Option<u32> {
+pub(in crate::backend::wgpu::provider) fn registered_index(
+    provider: &dyn AccelProvider,
+) -> Option<u32> {
     CATALOG.get()?.entries.iter().position(|entry| matches!(entry.owner.get(), Some(Ok(owner)) if runmat_accelerate_api::same_provider_instance(*owner, provider))).map(|offset| (offset + 1) as u32)
 }
 
@@ -158,7 +162,7 @@ async fn probe(
     output
 }
 
-pub(super) async fn preferred_provider(
+pub(in crate::backend::wgpu::provider) async fn preferred_provider(
     options: WgpuProviderOptions,
 ) -> Result<&'static WgpuProvider> {
     let catalog = catalog(WgpuProvider::instance_descriptor()?)?;
@@ -173,7 +177,9 @@ pub(super) async fn preferred_provider(
     Ok(Box::leak(Box::new(provider)))
 }
 
-pub(super) async fn snapshot(query: GpuInventoryQuery) -> Result<GpuDeviceInventorySnapshot> {
+pub(in crate::backend::wgpu::provider) async fn snapshot(
+    query: GpuInventoryQuery,
+) -> Result<GpuDeviceInventorySnapshot> {
     let catalog = catalog(WgpuProvider::instance_descriptor()?)?;
     let mut rows = Vec::with_capacity(catalog.entries.len());
     for (offset, entry) in catalog.entries.iter().enumerate() {

@@ -15,6 +15,7 @@ mod structural_provider_tests;
 pub(crate) mod horzcat;
 pub(crate) mod ipermute;
 pub(crate) mod kron;
+pub(crate) mod paddata;
 pub(crate) mod permute;
 pub(crate) mod repelem;
 pub(crate) mod repmat;

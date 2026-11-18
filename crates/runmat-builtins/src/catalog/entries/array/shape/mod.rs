@@ -3,6 +3,7 @@
 
 mod reshape;
 mod repmat;
+mod paddata;
 mod permute;
 mod ipermute;
 mod squeeze;
@@ -34,6 +35,7 @@ pub use self::fliplr::*;
 pub use self::flipud::*;
 pub use self::ipermute::*;
 pub use self::kron::*;
+pub use self::paddata::*;
 pub use self::permute::*;
 pub use self::repelem::*;
 pub use self::repmat::*;
@@ -51,6 +53,7 @@ pub use self::triu::*;
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
     values.extend(reshape::ENTRIES.iter().copied());
     values.extend(repmat::ENTRIES.iter().copied());
+    values.extend(paddata::ENTRIES.iter().copied());
     values.extend(permute::ENTRIES.iter().copied());
     values.extend(ipermute::ENTRIES.iter().copied());
     values.extend(squeeze::ENTRIES.iter().copied());
