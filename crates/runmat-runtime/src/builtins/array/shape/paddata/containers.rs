@@ -5,8 +5,8 @@ use super::*;
 use crate::context::host_allocation::HostAllocationPlan;
 use crate::execution::RootedValue;
 use runmat_value::{
-    CellArray, CharArray, ExactArrayStorage, ExactArrayStorageBuilder, NumericDType, SharedShape,
-    StringArray, StringElement, Utf16CodeUnit,
+    CellArray, CharArray, ExactArrayStorage, ExactArrayStorageBuilder, SharedShape, StringArray,
+    StringElement, Utf16CodeUnit,
 };
 
 fn default_fill(value: Option<&Value>) -> bool {
@@ -137,31 +137,10 @@ fn cell_fill(
         };
         return RootedValue::in_optional_context(value.data()[0].clone(), runtime);
     }
-    let retained = HostAllocationPlan::retained_tensor_bytes(NumericDType::F64, &[0, 0])
-        .map_err(|cause| allocation(runtime, cause))?;
-    let receipt = HostAllocationReceipt::admit(
+    RootedValue::in_optional_context(
+        crate::aggregate::structure::operations::empty_numeric_in_context(runtime)?,
         runtime,
-        HostAllocationPlan::new(0, retained).map_err(|cause| allocation(runtime, cause))?,
     )
-    .map_err(|cause| allocation(runtime, cause))?;
-    let value = if let Some(receipt) = &receipt {
-        let output = receipt
-            .exact_output_tensor(
-                runtime.expect("receipt has runtime"),
-                NumericDType::F64,
-                &[0, 0],
-            )
-            .map_err(|cause| allocation(runtime, cause))?;
-        Value::Tensor(
-            output
-                .into_tensor()
-                .map_err(|cause| allocation(runtime, cause.into()))?,
-        )
-    } else {
-        Value::Tensor(runmat_value::Tensor::new(vec![], vec![0, 0]).map_err(invalid)?)
-    };
-    check(runtime, receipt.as_ref())?;
-    RootedValue::in_optional_context(value, runtime)
 }
 
 pub(super) async fn evaluate(
