@@ -232,6 +232,9 @@ pub(in crate::builtins::deep_learning) async fn reverse(
         }
         gradient = match &stage.kind {
             ResidentStageKind::Materialize => gradient,
+            ResidentStageKind::Dropout { record } => {
+                record.reverse(provider, &gradient, cancel).await?
+            }
             ResidentStageKind::Transpose { materialize } => {
                 let output = provider_result(
                     if *materialize {

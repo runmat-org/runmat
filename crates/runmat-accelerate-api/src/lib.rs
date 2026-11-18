@@ -95,6 +95,10 @@ mod power;
 pub mod power_service;
 mod resident_select;
 pub use resident_select::ResidentSelectPlan;
+mod resident_mask;
+pub use resident_mask::{
+    ResidentMaskCapability, ResidentMaskOperation, ResidentMaskPlan, ResidentMaskResources,
+};
 /// Exact feasibility identity of the provider-owned resident selection hook.
 pub const RESIDENT_SELECT_OPERATION_IDENTITY: &str = "provider.resident_select";
 mod numerical_domain;
@@ -3632,6 +3636,25 @@ pub trait AccelProvider: AcceleratorThreadBound {
     /// authenticate actual operand leases; `select` still validates them.
     fn resident_select_supported(&self, _plan: &ResidentSelectPlan) -> bool {
         false
+    }
+
+    /// Preflight a same-shape mask operation without reserving a random range,
+    /// inspecting input data, dispatching, or transferring. The proposal is
+    /// physical inventory only; execution still authenticates the live operands.
+    fn resident_mask_capability(&self, _plan: &ResidentMaskPlan) -> ResidentMaskCapability {
+        ResidentMaskCapability::UnsupportedOperation
+    }
+
+    /// Classify already-generated resident uniform draws or apply an existing
+    /// logical keep mask. This optional operation neither owns a stream nor
+    /// moves data off the provider. A dropped component is positive zero.
+    fn resident_mask<'a>(
+        &'a self,
+        _plan: &'a ResidentMaskPlan,
+        _input: &'a GpuTensorHandle,
+        _keep: Option<&'a GpuTensorHandle>,
+    ) -> ProviderExecutionFuture<'a, GpuTensorHandle> {
+        unsupported_execution_future("resident mask operation not supported by provider")
     }
 
     /// Select between matching real floating tensors using a resident logical

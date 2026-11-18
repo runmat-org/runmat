@@ -6039,6 +6039,22 @@ impl AccelProvider for InProcessProvider {
         )
     }
 
+    fn resident_mask_capability(
+        &self,
+        plan: &runmat_accelerate_api::ResidentMaskPlan,
+    ) -> runmat_accelerate_api::ResidentMaskCapability {
+        Self::mask_capability(plan)
+    }
+
+    fn resident_mask<'a>(
+        &'a self,
+        plan: &'a runmat_accelerate_api::ResidentMaskPlan,
+        input: &'a GpuTensorHandle,
+        keep: Option<&'a GpuTensorHandle>,
+    ) -> runmat_accelerate_api::ProviderExecutionFuture<'a, GpuTensorHandle> {
+        Box::pin(async move { self.mask_impl(plan, input, keep).map_err(Into::into) })
+    }
+
     fn select<'a>(
         &'a self,
         mask: &'a GpuTensorHandle,

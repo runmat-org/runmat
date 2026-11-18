@@ -2068,6 +2068,22 @@ impl AccelProvider for WgpuProvider {
         self.select_geometry_supported(plan)
     }
 
+    fn resident_mask_capability(
+        &self,
+        plan: &runmat_accelerate_api::ResidentMaskPlan,
+    ) -> runmat_accelerate_api::ResidentMaskCapability {
+        self.resident_mask_geometry(plan)
+    }
+
+    fn resident_mask<'a>(
+        &'a self,
+        plan: &'a runmat_accelerate_api::ResidentMaskPlan,
+        input: &'a GpuTensorHandle,
+        keep: Option<&'a GpuTensorHandle>,
+    ) -> runmat_accelerate_api::ProviderExecutionFuture<'a, GpuTensorHandle> {
+        Box::pin(async move { self.resident_mask_exec(plan, input, keep) })
+    }
+
     fn select<'a>(
         &'a self,
         mask: &'a GpuTensorHandle,

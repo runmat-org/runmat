@@ -252,6 +252,37 @@ fn lower_for_purpose(
             | Controls::Dropout {
                 training: false, ..
             } => {}
+            Controls::Dropout {
+                probability,
+                training: true,
+            } => {
+                if purpose == RoutePurpose::HostPlacement {
+                    return Ok(Some(Err(GpuCapabilityReason::ProviderOperation)));
+                }
+                if view.layout() != GpuTensorLayout::Contiguous {
+                    return Ok(Some(Err(GpuCapabilityReason::AxisLayout)));
+                }
+                if physical.element_count() != 0 {
+                    let precision = element
+                        .precision()
+                        .expect("resident plan admitted floating data");
+                    let storage = match &source {
+                        runmat_accelerate_api::DeepLearningForwardSource::Resident(handle) => {
+                            handle.physical().storage()
+                        }
+                        runmat_accelerate_api::DeepLearningForwardSource::Host { .. } => {
+                            return Ok(Some(Err(GpuCapabilityReason::InputStorage)))
+                        }
+                    };
+                    stages.push(Stage::Dropout(super::super::dropout::DeviceMaskPlan::new(
+                        physical.shape(),
+                        precision,
+                        storage,
+                        probability,
+                        function,
+                    )?));
+                }
+            }
             Controls::Dense => {
                 physical = match transpose_to_bc(
                     &physical,
@@ -401,7 +432,7 @@ fn lower_for_purpose(
                     .with_shape(physical.shape().to_vec())
                     .with_layout(GpuTensorLayout::Contiguous);
             }
-            Controls::Recurrent(_) | Controls::Dropout { training: true, .. } => {
+            Controls::Recurrent(_) => {
                 let Value::Object(layer) = &layers.data()[step.index] else {
                     unreachable!("host plan admitted layer objects")
                 };

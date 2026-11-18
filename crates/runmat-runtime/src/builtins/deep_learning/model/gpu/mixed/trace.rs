@@ -11,6 +11,9 @@ use runmat_accelerate_api::GpuTensorHandle;
 
 pub(in crate::builtins::deep_learning) enum ResidentStageKind {
     Materialize,
+    Dropout {
+        record: super::dropout::DeviceMaskRecord,
+    },
     Transpose {
         materialize: bool,
     },

@@ -1,8 +1,140 @@
 //! Resident selection using the shared fused broadcast dispatch.
 use super::*;
-use runmat_accelerate_api::{NumericElementType, ResidentSelectPlan};
+use runmat_accelerate_api::{
+    NumericElementType, ResidentMaskCapability, ResidentMaskPlan, ResidentMaskResources,
+    ResidentSelectPlan,
+};
 
 impl WgpuProvider {
+    pub(in crate::backend::wgpu::provider) fn resident_mask_geometry(
+        &self,
+        plan: &ResidentMaskPlan,
+    ) -> ResidentMaskCapability {
+        let precision = match self.precision {
+            NumericPrecision::F32 => runmat_accelerate_api::ProviderPrecision::F32,
+            NumericPrecision::F64 => runmat_accelerate_api::ProviderPrecision::F64,
+        };
+        if plan.precision() != precision || !self.ieee_words_available(self.precision) {
+            return ResidentMaskCapability::UnsupportedOperation;
+        }
+        let element_size = plan.element_type().element_size();
+        let Some(output_bytes) = crate::backend::wgpu::residency::BufferResidency::requested_bytes(
+            plan.output_lanes(),
+            element_size,
+        ) else {
+            return ResidentMaskCapability::ResourceLimit;
+        };
+        let max_storage = u64::from(self.adapter_limits.max_storage_buffer_binding_size);
+        let uniform_bytes =
+            std::mem::size_of::<crate::backend::wgpu::params::FusionParams>() as u64;
+        let storage_bindings = if plan.logical_output() { 2 } else { 3 };
+        let bounds_fit = plan
+            .output_lanes()
+            .checked_mul(element_size / 4)
+            .is_some_and(|words| u32::try_from(words).is_ok())
+            && output_bytes <= self.adapter_limits.max_buffer_size
+            && output_bytes <= max_storage
+            && self.adapter_limits.max_uniform_buffers_per_shader_stage >= 1
+            && uniform_bytes <= u64::from(self.adapter_limits.max_uniform_buffer_binding_size)
+            && uniform_bytes <= self.adapter_limits.max_buffer_size
+            && self.linear_launch.workgroup() <= self.adapter_limits.max_compute_workgroup_size_x
+            && self.linear_launch.workgroup()
+                <= self.adapter_limits.max_compute_invocations_per_workgroup
+            && super::backend_shared::validate_compute_binding_counts(
+                "resident mask",
+                storage_bindings,
+                storage_bindings + 1,
+                &self.adapter_limits,
+            )
+            .is_ok();
+        if !bounds_fit {
+            return ResidentMaskCapability::ResourceLimit;
+        }
+        let Some(capacity) = self
+            .linear_launch
+            .chunk_capacity()
+            .filter(|&capacity| capacity != 0)
+        else {
+            return ResidentMaskCapability::ResourceLimit;
+        };
+        let Ok(dispatches) = u32::try_from(plan.elements().div_ceil(capacity)) else {
+            return ResidentMaskCapability::ResourceLimit;
+        };
+        let Some(queue_submissions) = dispatches.checked_add(1) else {
+            return ResidentMaskCapability::ResourceLimit;
+        };
+        ResidentMaskCapability::Ready(ResidentMaskResources {
+            output_buffer_bytes: output_bytes,
+            uniform_buffer_bytes: uniform_bytes,
+            dispatches,
+            queue_submissions,
+        })
+    }
+
+    pub(in crate::backend::wgpu::provider) fn resident_mask_exec(
+        &self,
+        plan: &ResidentMaskPlan,
+        input: &GpuTensorHandle,
+        keep: Option<&GpuTensorHandle>,
+    ) -> runmat_accelerate_api::ProviderExecutionResult<GpuTensorHandle> {
+        use runmat_accelerate_api::ProviderExecutionError;
+        plan.validate_operands(input, keep)?;
+        for (operand, extent) in std::iter::once((input, plan.output_lanes()))
+            .chain(keep.map(|mask| (mask, plan.elements())))
+        {
+            let entry = self.get_entry_raw(operand)?;
+            if !(entry.len == extent
+                && entry.element_type == plan.element_type()
+                && entry.storage == operand.physical().storage()
+                && entry.logical == operand.view().is_logical()
+                && entry.buffer.size()
+                    <= u64::from(self.adapter_limits.max_storage_buffer_binding_size))
+            {
+                return Err(
+                    anyhow!("resident mask backing buffer differs from its admitted view").into(),
+                );
+            }
+        }
+        let resources = match self.resident_mask_geometry(plan) {
+            ResidentMaskCapability::Ready(resources) => resources,
+            ResidentMaskCapability::UnsupportedOperation => {
+                return Err(ProviderExecutionError::from(
+                    runmat_accelerate_api::unsupported_provider_operation(
+                        "resident mask precision is unavailable",
+                    ),
+                ))
+            }
+            ResidentMaskCapability::ResourceLimit => {
+                return Err(anyhow!("resident mask exceeds device resources").into())
+            }
+        };
+        let inputs = std::iter::once(input.clone())
+            .chain(keep.cloned())
+            .collect::<Vec<_>>();
+        let result = self
+            .fused_resident_mask_exec(
+                &crate::backend::wgpu::shaders::select::mask_shader(
+                    self.precision,
+                    plan.storage(),
+                    plan.logical_output(),
+                ),
+                &inputs,
+                plan,
+            )
+            .map_err(|source| ProviderExecutionError::from(source).with_unproven_effects())?;
+        if result.physical().requested_bytes() != resources.output_buffer_bytes
+            || inputs
+                .iter()
+                .any(|input| result.shares_allocation_with(input))
+        {
+            return Err(ProviderExecutionError::from(anyhow!(
+                "resident mask output differs from its physical quote"
+            ))
+            .after_effect());
+        }
+        Ok(result)
+    }
+
     pub(in crate::backend::wgpu::provider) fn select_geometry_supported(
         &self,
         plan: &ResidentSelectPlan,

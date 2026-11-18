@@ -30,6 +30,11 @@ fn native_select_requires_provider_opt_in() {
     )
     .unwrap();
     assert!(!Defaults.resident_select_supported(&plan));
+    let mask = ResidentMaskPlan::uniform_keep(&[2, 1], ProviderPrecision::F64, 0.5).unwrap();
+    assert_eq!(
+        Defaults.resident_mask_capability(&mask),
+        ResidentMaskCapability::UnsupportedOperation
+    );
 }
 
 #[test]

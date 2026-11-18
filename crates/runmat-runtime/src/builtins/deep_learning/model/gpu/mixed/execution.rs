@@ -83,6 +83,8 @@ pub(super) async fn execute(
         unreachable!("host plan admitted Layers")
     };
     let mut current = input.clone();
+    admit_cancellation(runtime, function).map_err(StageExecutionFailure::Abandoned)?;
+    let mut stochastic = super::dropout::preload(provider, &plan.stages, input, runtime, function)?;
     let mut recorded = capture.then(|| Vec::with_capacity(plan.stages.len()));
     let consumed_resident_parameters = plan.consumed_resident_parameters;
     for stage in plan.stages {
@@ -90,6 +92,15 @@ pub(super) async fn execute(
         let changes_view_layout = matches!(&stage, Stage::Transpose { .. });
         let stage_input = recorded.as_ref().map(|_| current.clone());
         let (next, kind) = match stage {
+            Stage::Dropout(plan) => {
+                let random = stochastic
+                    .pop_front()
+                    .expect("dropout stage has an admitted subrange");
+                let (output, record) = plan
+                    .forward(provider, &current, random, runtime, function)
+                    .await?;
+                (output, Some(ResidentStageKind::Dropout { record }))
+            }
             Stage::Materialize => (
                 materialize_view(provider, &current, function)?,
                 Some(ResidentStageKind::Materialize),
@@ -305,6 +316,10 @@ pub(super) async fn execute(
             });
         }
     }
+    debug_assert!(
+        stochastic.is_empty(),
+        "dropout subranges must be consumed exactly once"
+    );
     admit_cancellation(runtime, function).map_err(StageExecutionFailure::Abandoned)?;
     if current.shape() != plan.output_axes.shape() {
         return Err(crate::builtins::common::gpu_helpers::reject_gpu_output(

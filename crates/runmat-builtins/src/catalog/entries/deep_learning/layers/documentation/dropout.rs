@@ -25,8 +25,10 @@ pub(in crate::catalog::entries::deep_learning::layers) const DROPOUT: BuiltinDoc
             BuiltinDocumentationSection {
                 heading: "Training and prediction",
                 paragraphs: &[
-                    "Host `forward` and supported `trainnet` workflows draw a random decision for each element and scale retained elements by `1/(1-p)`. On the host, `forward` uses the same decision for both components of a complex element. Reverse mode reuses the recorded forward mask. A probability of zero skips sampling.",
-                    "`predict` leaves the values unchanged and does not draw random numbers. Real resident predictions use supported provider routes. For a resident complex input, a dropout-only prediction with unchanged output layout keeps the original provider allocation. Training with nonzero dropout on explicit GPU data is not yet supported.",
+                    "Host `forward` and supported `trainnet` workflows draw a random decision for each element and scale retained elements by `1/(1-p)`. On the host, `forward` uses the same decision for both components of a complex element. Reverse mode reuses the recorded forward mask.",
+                    "In RunMat, zero-probability dropout passes values through without advancing the random stream. An admitted empty input also consumes no random draws.",
+                    "`predict` leaves the values unchanged and does not draw random numbers. For a resident complex input, a dropout-only prediction with unchanged output layout keeps the original provider allocation.",
+                    "With explicit gpuArray data, `forward` can execute a dropout-only route with unchanged layout, on a provider with native mask kernels and GPU random generation. Use `gpurng` to control the GPU draws. Reverse mode reuses the resident mask for real data. Complex resident reverse, networks that combine nonzero GPU dropout with other numerical layers, and managed finite allocation routes are not yet supported.",
                 ],
             },
         ],
@@ -53,8 +55,9 @@ pub(in crate::catalog::entries::deep_learning::layers) const DROPOUT: BuiltinDoc
                 BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Constructor properties and fresh-session layer MAT round trip", location: "crates/runmat-vm/tests/deep_learning_builtins.rs" },
                 BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Seeded forward, differentiation, and supervised training", location: "crates/runmat-vm/tests/deep_learning_execution.rs" },
                 BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Exact resident complex prediction", location: "crates/runmat-runtime/src/builtins/deep_learning/model/predict/tests/complex.rs" },
+                BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Resident dropout stream and reused masks", location: "crates/runmat-runtime/src/builtins/deep_learning/autodiff/gradient/resident/tests.rs" },
             ],
-            notes: &["Fresh-session MAT coverage includes standalone dropout and supported input/dropout/dense networks. Nonzero resident training remains open. Backend and standalone example qualification are separate gates."],
+            notes: &["Fresh-session MAT coverage includes standalone dropout and supported input/dropout/dense networks. Device training through trainnet and backend and standalone example qualification are separate gates."],
         },
         introduced: None,
         status: Some(BuiltinDocumentationStatus::Partial),

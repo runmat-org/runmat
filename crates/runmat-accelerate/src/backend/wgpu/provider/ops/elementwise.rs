@@ -102,6 +102,10 @@ pub(super) struct FusedElementwiseWork<'a> {
 #[derive(Clone, Copy)]
 pub(super) enum ElementwiseInvocationGeometry {
     OutputLanes,
+    MaskElements {
+        logical_elements: usize,
+        scalar_words: [u32; 2],
+    },
     ComplexElements {
         logical_elements: usize,
         uniform_abi: FusionUniformAbi,
@@ -142,6 +146,22 @@ impl ElementwiseInvocationGeometry {
     ) -> Result<usize> {
         match self {
             Self::OutputLanes => Ok(output_lanes),
+            Self::MaskElements {
+                logical_elements, ..
+            } => {
+                let lanes = if representation.output_storage == GpuTensorStorage::ComplexInterleaved
+                {
+                    2
+                } else {
+                    1
+                };
+                ensure!(
+                    !prepared_or_validated
+                        && logical_elements.checked_mul(lanes) == Some(output_lanes),
+                    "mask invocation geometry does not match the logical output"
+                );
+                Ok(logical_elements)
+            }
             Self::ComplexElements {
                 logical_elements, ..
             } => {
@@ -2324,6 +2344,51 @@ impl WgpuProvider {
         )
     }
 
+    pub(super) fn fused_resident_mask_exec(
+        &self,
+        shader: &str,
+        inputs: &[GpuTensorHandle],
+        plan: &runmat_accelerate_api::ResidentMaskPlan,
+    ) -> Result<GpuTensorHandle> {
+        use runmat_accelerate_api::ResidentMaskOperation;
+        let scalar = match plan.operation() {
+            ResidentMaskOperation::UniformKeep { threshold } => threshold,
+            ResidentMaskOperation::PositiveScale { scale } => scale,
+        };
+        let scalar_words = match self.precision {
+            NumericPrecision::F32 => [(scalar as f32).to_bits(), 0],
+            NumericPrecision::F64 => {
+                let bits = scalar.to_bits();
+                [bits as u32, (bits >> 32) as u32]
+            }
+        };
+        self.fused_elementwise_typed_exec_recorded(
+            shader,
+            inputs,
+            FusedElementwiseWork {
+                output_shape: plan.shape(),
+                len: plan.output_lanes(),
+                invocation_geometry: ElementwiseInvocationGeometry::MaskElements {
+                    logical_elements: plan.elements(),
+                    scalar_words,
+                },
+                representation: FusedElementwiseRepresentation {
+                    input_precision: self.precision,
+                    output_precision: self.precision,
+                    output_storage: plan.storage(),
+                    logical_output: plan.logical_output(),
+                },
+                uniform_abi: None,
+            },
+            |_| Ok(()),
+            SingleFusionEvidence::Legacy {
+                observed: None,
+                prepared: None,
+            },
+            None,
+        )
+    }
+
     pub(super) fn fused_elementwise_typed_exec(
         &self,
         shader: &str,
@@ -2601,6 +2666,7 @@ impl WgpuProvider {
             Some(frozen) => frozen.uniform_abi(),
             None => match invocation_geometry {
                 ElementwiseInvocationGeometry::ComplexElements { uniform_abi, .. } => uniform_abi,
+                ElementwiseInvocationGeometry::MaskElements { .. } => FusionUniformAbi::Simple,
                 // Legacy shader inspection does not mint a physical recipe/receipt.
                 ElementwiseInvocationGeometry::OutputLanes => {
                     if shader.contains("out_shape") || shader.contains("a_shape") {
@@ -2849,11 +2915,15 @@ impl WgpuProvider {
                     state.update(emission, chunk_len as u32, offset_elems as u32)
                 }
                 FusionUniformState::Simple { buffer } => {
+                    let scalar = match invocation_geometry {
+                        ElementwiseInvocationGeometry::MaskElements { scalar_words, .. } => scalar_words,
+                        _ => [0, 0],
+                    };
                     let params = crate::backend::wgpu::params::FusionParams {
                         len: chunk_len as u32,
                         offset: offset_elems as u32,
-                        _pad1: 0,
-                        _pad2: 0,
+                        _pad1: scalar[0],
+                        _pad2: scalar[1],
                     };
                     emission.write_buffer(buffer.as_ref(), 0, bytes_of(&params));
                 }

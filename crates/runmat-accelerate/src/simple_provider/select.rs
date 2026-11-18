@@ -1,8 +1,121 @@
 //! Deterministic, typed reference implementation of resident selection.
 use super::*;
-use runmat_accelerate_api::ResidentSelectPlan;
+use runmat_accelerate_api::{
+    ResidentMaskCapability, ResidentMaskOperation, ResidentMaskPlan, ResidentMaskResources,
+    ResidentSelectPlan,
+};
 
 impl InProcessProvider {
+    pub(super) fn mask_capability(plan: &ResidentMaskPlan) -> ResidentMaskCapability {
+        let bytes = plan.output_lanes() * plan.element_type().element_size();
+        if bytes > isize::MAX as usize {
+            return ResidentMaskCapability::ResourceLimit;
+        }
+        ResidentMaskCapability::Ready(ResidentMaskResources {
+            output_buffer_bytes: bytes as u64,
+            uniform_buffer_bytes: 0,
+            dispatches: 0,
+            queue_submissions: 0,
+        })
+    }
+
+    pub(super) fn mask_impl(
+        &self,
+        plan: &ResidentMaskPlan,
+        input: &GpuTensorHandle,
+        keep: Option<&GpuTensorHandle>,
+    ) -> Result<GpuTensorHandle> {
+        plan.validate_operands(input, keep)?;
+        ensure!(
+            matches!(
+                Self::mask_capability(plan),
+                ResidentMaskCapability::Ready(_)
+            ),
+            "resident mask exceeds the in-process allocation limit"
+        );
+        let output = {
+            let guard = numeric_registry()
+                .lock_for(self.device_id)
+                .map_err(|_| anyhow!("mask allocation owner is poisoned"))?;
+            let payload = guard
+                .get(input)
+                .ok_or_else(|| anyhow!("mask input is not a live owned allocation"))?;
+            ensure!(
+                payload.len() == plan.output_lanes(),
+                "resident mask input extent changed"
+            );
+            let keep = keep
+                .map(|keep| {
+                    let data = guard
+                        .get(keep)
+                        .ok_or_else(|| anyhow!("keep mask is not a live owned allocation"))?;
+                    ensure!(
+                        guard.producer_is_logical(keep) == Some(true)
+                            && data.len() == plan.elements(),
+                        "keep mask is not a logical producer in the admitted geometry"
+                    );
+                    Ok(data)
+                })
+                .transpose()?;
+            let lanes = if plan.storage() == GpuTensorStorage::ComplexInterleaved {
+                2
+            } else {
+                1
+            };
+            macro_rules! execute {
+                ($values:expr, $float:ty) => {{
+                    let mut result = Vec::new();
+                    result.try_reserve_exact(plan.output_lanes())?;
+                    match plan.operation() {
+                        ResidentMaskOperation::UniformKeep { threshold } => {
+                            result.extend($values.iter().map(|&value| {
+                                if value >= (threshold as $float) {
+                                    1.0
+                                } else {
+                                    0.0
+                                }
+                            }));
+                        }
+                        ResidentMaskOperation::PositiveScale { scale } => {
+                            let keep = keep.expect("validated logical mask");
+                            for (index, element) in $values.chunks_exact(lanes).enumerate() {
+                                if nonzero_mask(keep, index)? {
+                                    result.extend(element.iter().map(|&value| {
+                                        if value == 0.0 || !value.is_finite() {
+                                            value
+                                        } else {
+                                            value * (scale as $float)
+                                        }
+                                    }));
+                                } else {
+                                    result.extend(std::iter::repeat_n(0.0, lanes));
+                                }
+                            }
+                        }
+                    }
+                    result
+                }};
+            }
+            match payload {
+                InProcessNumericData::F32(values) => {
+                    InProcessNumericData::F32(execute!(values, f32))
+                }
+                InProcessNumericData::F64(values) => {
+                    InProcessNumericData::F64(execute!(values, f64))
+                }
+                InProcessNumericData::Integer(_) => {
+                    unreachable!("resident mask authenticates floating storage")
+                }
+            }
+        };
+        self.allocate_produced(
+            output,
+            plan.shape().to_vec(),
+            plan.storage(),
+            plan.logical_output(),
+        )
+    }
+
     pub(super) fn select_impl(
         &self,
         mask: &GpuTensorHandle,
@@ -287,6 +400,76 @@ mod tests {
                 0.0
             ]
             .map(f32::to_bits)
+        );
+    }
+
+    #[test]
+    fn resident_mask_classifies_once_and_scales_complex_components_exactly() {
+        let provider = InProcessProvider::new();
+        let shape = &[2, 2];
+        let upload = |storage, values| {
+            provider
+                .upload_numeric(&HostNumericTensorView {
+                    shape,
+                    data: HostNumericDataView::F32(values),
+                    storage,
+                })
+                .unwrap()
+        };
+        let draws = upload(GpuTensorStorage::Real, &[0.5, 0.75, 0.25, 0.875]);
+        let payload = f32::from_bits(0x7fc0_0081);
+        let input = upload(
+            GpuTensorStorage::ComplexInterleaved,
+            &[
+                f32::NAN,
+                f32::INFINITY,
+                payload,
+                -0.0,
+                42.0,
+                -f32::INFINITY,
+                1.5,
+                -2.0,
+            ],
+        );
+        let classify = ResidentMaskPlan::uniform_keep(
+            shape,
+            ProviderPrecision::F32,
+            f64::from_bits(0.5_f64.to_bits() + 1),
+        )
+        .unwrap();
+        let scale = ResidentMaskPlan::positive_scale(
+            shape,
+            ProviderPrecision::F32,
+            GpuTensorStorage::ComplexInterleaved,
+            2.0,
+        )
+        .unwrap();
+        let ResidentMaskCapability::Ready(resources) = provider.resident_mask_capability(&scale)
+        else {
+            panic!("native mask capability");
+        };
+        assert_eq!(resources.output_buffer_bytes, 32);
+        provider.reset_telemetry();
+        let keep = block_on(provider.resident_mask(&classify, &draws, None)).unwrap();
+        assert!(keep.view().is_logical());
+        assert!(!keep.shares_allocation_with(&draws));
+        assert!(block_on(provider.resident_mask(&scale, &input, Some(&draws))).is_err());
+        let output = block_on(provider.resident_mask(&scale, &input, Some(&keep))).unwrap();
+        assert!(!output.shares_allocation_with(&input));
+        assert_eq!(
+            output.physical().requested_bytes(),
+            resources.output_buffer_bytes
+        );
+        assert_eq!(provider.telemetry_snapshot().download_bytes, 0);
+        assert_eq!(provider.telemetry_snapshot().upload_bytes, 0);
+        let HostNumericDataOwned::F32(actual) =
+            block_on(provider.download_numeric(&output)).unwrap().data
+        else {
+            panic!("native complex output");
+        };
+        assert_eq!(
+            actual.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+            [0.0, 0.0, payload, -0.0, 0.0, 0.0, 3.0, -4.0].map(f32::to_bits),
         );
     }
 
