@@ -38,8 +38,13 @@ pub(super) fn schedule_feval(
     }
     let callable = values.remove(0);
     let requested_outputs = requested_outputs(values.remove(0))?;
-    let descriptor =
-        resolved_feval_descriptor(callable, values, requested_outputs, function_registry)?;
+    let descriptor = resolved_feval_descriptor(
+        &context.runtime,
+        callable,
+        values,
+        requested_outputs,
+        function_registry,
+    )?;
     if !on_all {
         let future = create_future(context, descriptor, function_registry)?;
         let task = context
@@ -259,10 +264,13 @@ pub(super) async fn submit_batch(
             | Value::ScopedFunctionHandle(_)
             | Value::MethodFunctionHandle(_)
             | Value::Closure(_)
+            | Value::String(_)
+            | Value::StringArray(_)
+            | Value::CharArray(_)
     ) {
         return Err(crate::interpreter::errors::mex(
             "RunMat:batch:InvalidFunction",
-            "batch requires a function handle; script and expression text are not implemented",
+            "batch requires a function handle or scalar function name; script and expression forms are not implemented",
         ));
     }
     let outputs = requested_outputs(values.remove(0))?;
@@ -273,6 +281,7 @@ pub(super) async fn submit_batch(
         ));
     };
     let descriptor = resolved_feval_descriptor(
+        &context.runtime,
         callable,
         arguments.data().to_vec(),
         outputs,
@@ -328,12 +337,14 @@ pub(super) fn semantic_descriptor(
 }
 
 fn resolved_feval_descriptor(
+    runtime: &runmat_runtime::context::RuntimeContext,
     callable: Value,
     arguments: Vec<Value>,
     requested_outputs: usize,
     function_registry: &FunctionRegistry,
 ) -> Result<runmat_runtime::call::descriptor::CallableDescriptor, RuntimeError> {
-    let descriptor = runmat_runtime::call::descriptor::CallableDescriptor::from_feval_value(
+    let descriptor = crate::call::feval::select_feval_descriptor(
+        runtime,
         callable,
         arguments,
         requested_outputs,
@@ -345,7 +356,7 @@ fn resolved_feval_descriptor(
     ) {
         return Err(crate::interpreter::errors::mex(
             "InvalidParallelCallable",
-            "parfeval expects a named, anonymous, or captured function handle",
+            "parallel evaluation expects a named, anonymous, or captured function handle or a scalar function name",
         ));
     }
     Ok(descriptor)

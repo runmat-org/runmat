@@ -71,6 +71,14 @@ data = fetchOutputs(j);
 assert(iscell(data)); assert(isequal(size(data),[1 1])); assert(data{1} == 5);
 assert(isequal(data,fetchOutputs(j)));
 
+j = batch(c,'plus',1,{4,5});
+wait(j); data = fetchOutputs(j); assert(data{1} == 9);
+j = batch("size",2,{[10 20 30]});
+wait(j); data = fetchOutputs(j);
+assert(isequal(size(data),[1 2])); assert(data{1} == 1); assert(data{2} == 3);
+j = batch('named_result',1,{6});
+wait(j); data = fetchOutputs(j); assert(data{1} == 17);
+
 j = batch(@size,2,{[10 20 30]});
 wait(j); data = fetchOutputs(j);
 assert(isequal(size(data),[1 2])); assert(data{1} == 1); assert(data{2} == 3);
@@ -126,6 +134,10 @@ function present = job_identity()
   end
   assert(caught);
 end
+
+function answer = named_result(value)
+  answer = value + 11;
+end
 "#,
     )
     .expect("write batch script");
@@ -158,6 +170,21 @@ fn batch_rejects_unsupported_forms_before_submitting_work() {
             "RunMat:batch:UnsupportedSignature",
         ),
         ("batch(@plus,1,[2 3]);", "RunMat:batch:InvalidArguments"),
+        (
+            "batch(['plus';'size'],1,{2,3});",
+            "RunMat:InvalidParallelCallable",
+        ),
+        (
+            "batch([\"plus\",\"size\"],1,{2,3});",
+            "RunMat:InvalidParallelCallable",
+        ),
+        ("batch('',1,{});", "RunMat:InvalidParallelCallable"),
+        ("batch('@plus',1,{2,3});", "RunMat:InvalidParallelCallable"),
+        ("batch('x = 1',1,{});", "RunMat:SpawnContractUnavailable"),
+        (
+            "batch('not_a_selected_batch_function',1,{});",
+            "RunMat:SpawnContractUnavailable",
+        ),
         (
             "parcluster('Processes',2);",
             "RunMat:parcluster:InvalidInput",
@@ -206,6 +233,8 @@ assert(strlength(j.RunID) > 0); assert(strcmp(j.State,'finished'));
 j = batch(c,@size,2,{{[1 2 3]}});
 wait(j); data = fetchOutputs(j); assert(isequal(size(data),[1 2]));
 assert(data{{1}} == 1); assert(data{{2}} == 3);
+j = batch(c,'plus',1,{{8,9}});
+wait(j); data = fetchOutputs(j); assert(data{{1}} == 17);
 j = batch(c,@error,0,{{'Cluster:RemoteWitness','original remote failure'}});
 wait(j); caught = false;
 try
