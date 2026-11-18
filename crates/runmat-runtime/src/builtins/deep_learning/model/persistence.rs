@@ -89,7 +89,14 @@ pub(crate) fn reconcile_serialized_network(
             }
         }
     }
-    let topology = super::topology::Topology::from_object(object, FUNCTION)?;
+    let connections = restore_connections(object.property("Connections"), FUNCTION)?;
+    let topology = super::topology::Topology::admit(
+        layers,
+        connections
+            .as_ref()
+            .or_else(|| object.property("Connections")),
+        FUNCTION,
+    )?;
     let ports = super::ports::from_layers(layers, FUNCTION)?.with_topology(&topology);
     let layer_names = layer_names(layers, FUNCTION)?;
     let input_names = ports.input_names();
@@ -132,11 +139,51 @@ pub(crate) fn reconcile_serialized_network(
         let published = super::layer_collection::layer_vector(runtime, layers, FUNCTION)?;
         published.with_owned(|value| object.replace_dl_property("Layers", value))?;
     }
+    if let Some(connections) = connections {
+        object.replace_dl_property("Connections", connections)?;
+    }
     object.replace_dl_property("LayerNames", layer_names)?;
     object.replace_dl_property("InputNames", input_names)?;
     object.replace_dl_property("OutputNames", outputs)?;
     object.replace_dl_property(super::state::STORAGE_PROPERTY, state)?;
     Ok(())
+}
+
+/// Restore Connections columns at the MAT boundary. A one-row string column
+/// may decode as a char vector; an array of strings may decode as a cell.
+/// Keep topology admission strict for ordinary, in-memory network values.
+fn restore_connections(
+    stored: Option<&Value>,
+    function: &'static str,
+) -> BuiltinResult<Option<Value>> {
+    use crate::builtins::table::{
+        is_tabular_object, table_height, table_replace_variables_like,
+        table_variable_names_from_object, table_variables_ref,
+    };
+    let Some(Value::Object(table)) = stored else {
+        return Ok(None);
+    };
+    if !is_tabular_object(table)
+        || table_variable_names_from_object(table)? != ["Source", "Destination"]
+    {
+        return Ok(None);
+    }
+    let invalid = || deep_learning_error(function, "load: malformed Connections table");
+    let columns = table_variables_ref(table)?.ok_or_else(invalid)?;
+    if ["Source", "Destination"]
+        .into_iter()
+        .all(|name| matches!(columns.fields.get(name), Some(Value::StringArray(_))))
+    {
+        return Ok(None);
+    }
+    let height = table_height(table)?;
+    let mut recovered = runmat_value::UnboundedStructValueBuilder::new();
+    for name in ["Source", "Destination"] {
+        let value = columns.fields.get(name).ok_or_else(invalid)?;
+        let names = decode_text(value, [height, 1], function)?;
+        recovered.insert(name, string_array(names, vec![height, 1], function)?);
+    }
+    table_replace_variables_like(table, recovered.finish()).map(Some)
 }
 
 #[cfg(test)]

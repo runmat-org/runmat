@@ -141,7 +141,11 @@ fn legacy_network_mat_roundtrip_restores_typed_layers_and_prediction() {
             )
             .await
             .unwrap();
-            for (name, value) in [("series", series), ("dag", Value::Object(legacy_dag))] {
+            for (name, value) in [
+                ("series", series),
+                ("dag", dag),
+                ("legacyDag", Value::Object(legacy_dag)),
+            ] {
                 let member =
                     standard_substruct_fixture_from_parts(".", Value::string(name)).unwrap();
                 matfile_subsasgn(Some(writer.clone()), handle.value().clone(), member, value)
@@ -158,7 +162,11 @@ fn legacy_network_mat_roundtrip_restores_typed_layers_and_prediction() {
     let Value::Struct(loaded) = restored.value() else {
         panic!("imported variables");
     };
-    for (name, class) in [("series", SERIES_NETWORK_CLASS), ("dag", DAG_NETWORK_CLASS)] {
+    for (name, class) in [
+        ("series", SERIES_NETWORK_CLASS),
+        ("dag", DAG_NETWORK_CLASS),
+        ("legacyDag", DAG_NETWORK_CLASS),
+    ] {
         let net = assert_layer_column(loaded.fields.get(name).unwrap());
         assert!(net.class_name().is(class));
         assert_eq!(net.property("Initialized"), Some(&Value::Bool(true)));
@@ -174,6 +182,21 @@ fn legacy_network_mat_roundtrip_restores_typed_layers_and_prediction() {
             net.property("OutputNames"),
             Some(Value::StringArray(_))
         ));
+        if class == DAG_NETWORK_CLASS {
+            let Some(Value::Object(table)) = net.property("Connections") else {
+                panic!("expected a restored Connections table");
+            };
+            let columns = crate::builtins::table::table_variables_ref(table)
+                .unwrap()
+                .unwrap();
+            for (name, expected) in [("Source", "features"), ("Destination", "projection")] {
+                let Some(Value::StringArray(column)) = columns.fields.get(name) else {
+                    panic!("expected a restored string column: {name}");
+                };
+                assert_eq!(column.shape, [1, 1]);
+                assert_eq!(column.data()[0].as_str(), Some(expected));
+            }
+        }
         let x = Value::Tensor(Tensor::new(vec![1., 2., 4., 5.], vec![2, 2]).unwrap());
         let y = block_on(
             reader.scope(super::super::predict_deep_learning_object_in_runtime(
