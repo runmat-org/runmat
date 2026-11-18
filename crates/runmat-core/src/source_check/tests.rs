@@ -64,7 +64,7 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
     ] {
         files.write_project_path(path, content.as_bytes()).unwrap();
     }
-    let _provider = runmat_filesystem::replace_provider(files);
+    let _provider = runmat_filesystem::replace_provider(files.clone());
     let mut session = crate::RunMatSession::with_frozen_environment(
         false,
         false,
@@ -118,6 +118,8 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(sum(vars) == 1 && custom.Issues.LineStart(vars) == 4);
         defaults = codeIssues('support/limits.m', CodeAnalyzerConfiguration='factory');
         assert(~any(strcmp(defaults.Issues.CheckID, 'LLMNC')));
+        export(issues, 'report.json');
+        issues.export('report', SourceRoot='/analyzer');
     "#,
     )
     .unwrap();
@@ -126,6 +128,29 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         .streams
         .iter()
         .any(|entry| entry.text.as_str().contains("RunMat:ParseError")));
+    let read = |path| {
+        let raw = futures::executor::block_on(files.read(std::path::Path::new(path))).unwrap();
+        serde_json::from_slice::<serde_json::Value>(&raw).unwrap()
+    };
+    let report = read("/analyzer/report.json");
+    assert_eq!(report["CodeAnalyzerConfiguration"], "factory");
+    let sarif = read("/analyzer/report.sarif");
+    assert_eq!(sarif["version"], "2.1.0");
+    let run = &sarif["runs"][0];
+    assert_eq!(run["columnKind"], "unicodeCodePoints");
+    assert_eq!(
+        run["originalUriBaseIds"]["%SRCROOT%"]["uri"],
+        "file:///analyzer/"
+    );
+    assert!(run["results"].as_array().unwrap().iter().any(|entry| {
+        let location = &entry["locations"][0]["physicalLocation"];
+        location["artifactLocation"]["uri"] == "broken.m"
+            && location["artifactLocation"]["uriBaseId"] == "%SRCROOT%"
+            && location["region"]["startLine"] == 1
+    }));
+    assert!(run["results"].as_array().unwrap().iter().any(|entry| {
+        entry["ruleId"] == "RM-RES0001" && entry["suppressions"][0]["kind"] == "inSource"
+    }));
 }
 
 #[test]

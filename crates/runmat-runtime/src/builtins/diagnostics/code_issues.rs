@@ -1,8 +1,10 @@
 //! Read-only report object over the selected source analyzer.
+pub mod export;
+
 use crate::builtins::common::{fs::path_to_string, validation::value_text_scalar_string};
 use crate::call::BuiltinArguments;
 use crate::class_registry::{
-    register_builtin_class, ClassRegistration, RuntimeClass, RuntimeProperty,
+    register_builtin_class, ClassRegistration, RuntimeClass, RuntimeMethod, RuntimeProperty,
 };
 use crate::context::{
     host_allocation::require_unbounded_workspace, AnalyzerConfiguration, RuntimeContext,
@@ -152,7 +154,20 @@ fn register() {
                 name: CLASS.into(),
                 parent: None,
                 properties,
-                methods: Default::default(),
+                methods: [(
+                    "export".into(),
+                    RuntimeMethod {
+                        name: "export".into(),
+                        role: runmat_types::ClassMethodRole::Ordinary,
+                        is_static: false,
+                        is_abstract: false,
+                        is_sealed: false,
+                        access: MemberAccess::Public,
+                        function_name: "export".into(),
+                        implicit_class_argument: None,
+                    },
+                )]
+                .into(),
                 events: Default::default(),
             },
         );

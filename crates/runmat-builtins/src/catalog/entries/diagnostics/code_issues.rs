@@ -2,6 +2,8 @@ use crate::catalog::inference::finish_fixed;
 use crate::*;
 use runmat_types::{CallInference, CallRequest, EffectKind, ObjectFact, ValueFact, ValueKindFact};
 
+mod export;
+
 const OUTPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "issues",
     ty: BuiltinParamType::Any,
@@ -88,7 +90,7 @@ pub const CODE_ISSUES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "To report specific names, add a check ID and set `enabled` to true. For a call such as `abs(x)`, set `rule` to `{\"template\":\"functionCall\",\"functionNames\":\"abs\"}`. For variable declarations, use `variableName` with `variableNames`. Either name list can be a string or an array of strings. The call check uses resolved source calls; strings, comments, array indexing, and dynamically selected functions do not trigger it.",
             ] },
             BuiltinDocumentationSection { heading: "Supported inputs", paragraphs: &[
-                "The analyzer reads `.m` files. Live Scripts and MATLAB apps are not supported yet. The report cannot apply fixes or export itself with MATLAB's object methods yet.",
+                "The analyzer reads `.m` files. Live Scripts and MATLAB apps are not supported yet. Use `export(report, 'issues.sarif')` to write a report. Applying fixes through the report object is not available yet.",
             ] },
         ],
         examples: &[BuiltinExample {
@@ -127,4 +129,4 @@ pub const CODE_ISSUES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: false,
     ..super::checkcode::CHECKCODE_CATALOG_ENTRY
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&CODE_ISSUES_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&CODE_ISSUES_CATALOG_ENTRY, &export::ENTRY];

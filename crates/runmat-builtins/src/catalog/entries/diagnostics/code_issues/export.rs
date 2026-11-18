@@ -1,0 +1,77 @@
+use crate::*;
+use runmat_types::{infer_call, CallInference, CallRequest, CapabilityRequirement, EffectKind};
+
+const INPUTS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "report",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "An existing codeIssues report.",
+    },
+    BuiltinParamDescriptor {
+        name: "filename",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "A destination in the selected filesystem.",
+    },
+    BuiltinParamDescriptor {
+        name: "Name, Value",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "FileFormat and SARIF SourceRoot.",
+    },
+];
+
+fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut contract = runmat_types::CallContract::fixed(vec![]);
+    contract.effects = entry.contract.effect_set();
+    contract.capabilities = entry.contract.capability_set();
+    infer_call(&contract, request)
+}
+
+pub(super) const ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "export" },
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    descriptor: &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "export(report, filename, Name=Value)",
+            inputs: INPUTS,
+            outputs: &[],
+        }],
+        completion_policy: BuiltinCompletionPolicy::MethodOnly,
+        output_mode: BuiltinOutputMode::Fixed,
+        errors: &[BuiltinErrorDescriptor {
+            code: "RM-REPORT-EXPORT-INPUT",
+            identifier: Some("RunMat:CodeAnalyzer:InvalidReportExport"),
+            when: "The report, path, output count or format options are invalid.",
+            message: "invalid analyzer report export",
+        }],
+    },
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("export (codeIssues)"),
+        slug: Some("export"),
+        summary: "Write an analyzer report as JSON or SARIF.",
+        description: "Use `export(report, 'issues.sarif')` to write the findings from an existing `codeIssues` report. Export doesn't run the analysis again.",
+        sections: &[BuiltinDocumentationSection { heading: "Choose a file format", paragraphs: &[
+            "A filename ending in `.json` uses the same encoding as `jsonencode(report)`. A filename ending in `.sarif` uses SARIF 2.1. A named destination with no extension gets `.sarif`; omit the name to write `codeIssues.json`. Set `FileFormat` to `'json'` or `'sarif'` to choose the format explicitly.",
+            "For SARIF, set `SourceRoot` to record files under that folder with relative URIs. Other paths remain absolute. The selected filesystem must support staged file replacement.",
+        ] }],
+        status: Some(BuiltinDocumentationStatus::Partial),
+        ..BuiltinDocumentation::EMPTY
+    },
+    contract: BuiltinContractDeclaration {
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
+        semantic_kind: BuiltinSemanticKind::Filesystem,
+        effects: &[EffectKind::EnvironmentRead, EffectKind::FilesystemWrite, EffectKind::MaySuspend, EffectKind::MayThrow],
+        capabilities: &[CapabilityRequirement::Filesystem],
+        ..super::super::checkcode::CHECKCODE_CATALOG_ENTRY.contract
+    },
+    integer_capabilities: &[],
+    integer_audit: None,
+    suppress_auto_output: true,
+    ..super::super::checkcode::CHECKCODE_CATALOG_ENTRY
+};
