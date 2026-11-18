@@ -83,6 +83,11 @@ fn call(name: &str, input: &str, callee: &str) -> Vec<u8> {
     for name in ["Tin", "Tout"] {
         map(&mut out, 5, name, &attr);
     }
+    // ConfigProto.allow_soft_placement = true. The importer never loads
+    // TensorFlow executor settings.
+    let mut config = Vec::new();
+    bytes(&mut config, 2, [0x38, 1]);
+    map(&mut out, 5, "config_proto", config);
     out
 }
 
@@ -128,6 +133,14 @@ fn function(name: &str, output: &str, tail: &str, nodes: &[Vec<u8>]) -> Vec<u8> 
 }
 
 fn saved_model(duplicate_output: bool, duplicate_graph: bool) -> Vec<u8> {
+    saved_model_using_port(duplicate_output, duplicate_graph, "relu:activations:0")
+}
+
+fn saved_model_using_port(
+    duplicate_output: bool,
+    duplicate_graph: bool,
+    activation_port: &str,
+) -> Vec<u8> {
     let mut graph = Vec::new();
     let mut placeholder = node("serving_default_x", "Placeholder", &[]);
     attr_dtype(&mut placeholder, "dtype");
@@ -154,7 +167,7 @@ fn saved_model(duplicate_output: bool, duplicate_graph: bool) -> Vec<u8> {
         constant("kernel", &[3, 2], &[2., 0., -0., 3., 0., -1.], false),
         matmul,
         unary("relu", "Relu", "MatMul:product:0"),
-        unary("Identity", "Identity", "relu:activations:0"),
+        unary("Identity", "Identity", activation_port),
     ];
     bytes(
         &mut library,
@@ -234,7 +247,11 @@ fn tensor_flow_serving_binding_selects_meta_signature_and_nested_named_ports() {
     };
     let call = model.graph.nodes.get(producer).unwrap();
     assert_eq!(call.inputs, ["serving_default_x"]);
-    let wrapper = model.graph.function(call.callee().unwrap()).unwrap();
+    let mut quote = 8192;
+    let wrapper = model
+        .graph
+        .function(call.callee().unwrap(), &mut quote)
+        .unwrap();
     assert_eq!(wrapper.inputs[0].name, "x");
     assert_eq!(wrapper.inputs[0].dtype, Float::Single);
     assert_eq!(wrapper.output.name, "identity");
@@ -250,7 +267,10 @@ fn tensor_flow_serving_binding_selects_meta_signature_and_nested_named_ports() {
         Reference::decode(nested.inputs[0], true).unwrap(),
         Reference::Argument("x")
     );
-    let predict = model.graph.function(nested.callee().unwrap()).unwrap();
+    let predict = model
+        .graph
+        .function(nested.callee().unwrap(), &mut quote)
+        .unwrap();
     let kernel = predict.nodes.get("kernel").unwrap();
     assert_eq!(kernel.name, "kernel");
     let mut budget = 48;
@@ -283,6 +303,14 @@ fn tensor_flow_saved_model_rejects_missing_or_ambiguous_ports_and_constant_exten
         Reference::decode("^hidden", false),
         Err(ReadError::Unsupported(_))
     ));
+    let wrong_port = saved_model_using_port(false, false, "relu:output:0");
+    let model = Model::decode(&wrong_port).unwrap();
+    assert!(matches!(
+        super::lower::admit(&model),
+        Err(ReadError::Invalid(
+            "TensorFlow FunctionDef names the wrong operator result"
+        ))
+    ));
     let mut graph = Vec::new();
     bytes(&mut graph, 1, constant("compact", &[3], &[2., -0.], true));
     bytes(&mut graph, 1, constant("truncated", &[2], &[2.], false));
@@ -299,4 +327,108 @@ fn tensor_flow_saved_model_rejects_missing_or_ambiguous_ports_and_constant_exten
     assert_eq!(budget, 8);
     assert!(Constant::from_node(&graph.nodes.get("truncated").unwrap(), &mut budget).is_err());
     assert_eq!(budget, 8);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn tensor_flow_saved_model_folder_initializes_real_dense_for_dl_and_legacy_networks() {
+    use crate::builtins::{
+        common::test_support::builtin_arguments, table::categorical_observation_labels,
+    };
+    use crate::dispatcher::{call_builtin_async, call_builtin_async_with_outputs};
+    use futures::executor::block_on;
+    use runmat_value::{StringArray, Tensor, Value};
+
+    let _provider = runmat_filesystem::provider_override_lock();
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("saved_model.pb"),
+        saved_model(false, false),
+    )
+    .unwrap();
+    std::fs::create_dir(directory.path().join("variables")).unwrap();
+    let folder = Value::string(directory.path().to_string_lossy().into_owned());
+    let labels = Value::StringArray(
+        StringArray::new(vec!["left".to_owned(), "right".to_owned()], vec![1, 2]).unwrap(),
+    );
+    let import = |options: Vec<Value>| {
+        let args = std::iter::once(folder.clone())
+            .chain(options)
+            .collect::<Vec<_>>();
+        block_on(super::super::import_tensor_flow_network_builtin(
+            None,
+            Some(1),
+            builtin_arguments(args),
+        ))
+    };
+    let features =
+        || Value::Tensor(Tensor::from_f32(vec![2., 1., -3., 5., 4., 2.], vec![2, 3]).unwrap());
+    let dl = import(vec![
+        Value::string("TargetNetwork"),
+        Value::string("dlnetwork"),
+        Value::string("OutputLayerType"),
+        Value::string("pixelclassification"),
+        Value::string("Classes"),
+        Value::Bool(false),
+        Value::string("Verbose"),
+        Value::Bool(false),
+    ])
+    .unwrap();
+    let Value::Object(network) = dl.value() else {
+        panic!("typed dlnetwork")
+    };
+    assert!(network.class_name().is(runmat_types::standard::DL_NETWORK));
+    assert_eq!(network.property("Initialized"), Some(&Value::Bool(true)));
+    let slots = super::super::parameters::view(network, super::NAME).unwrap();
+    let [slot] = slots.as_slice() else {
+        panic!("kernel is the only learnable slot")
+    };
+    assert_eq!(
+        slot.key.role,
+        super::super::parameters::ParameterRole::Weights
+    );
+    let Some(Value::Tensor(kernel)) = slot.value else {
+        panic!("bound TensorFlow kernel")
+    };
+    assert_eq!(kernel.shape(), [2, 3]);
+    assert_eq!(
+        kernel.as_f32_slice().unwrap()[2].to_bits(),
+        (-0.0f32).to_bits()
+    );
+    let y = block_on(call_builtin_async(
+        "predict",
+        &[dl.value().clone(), features()],
+    ))
+    .unwrap();
+    assert!(matches!(y.value(), Value::Tensor(y)
+        if y.shape() == [2, 2] && y.as_f32_slice() == Some(&[4., 2., 0., 13.][..])));
+
+    let dag = import(vec![
+        Value::string("OutputLayerType"),
+        Value::string("classification"),
+        Value::string("Classes"),
+        labels,
+        Value::string("Verbose"),
+        Value::Bool(false),
+    ])
+    .unwrap();
+    assert!(matches!(dag.value(), Value::Object(net)
+        if net.class_name().is(runmat_types::standard::DAG_NETWORK)));
+    let predictions = block_on(call_builtin_async_with_outputs(
+        "classify",
+        &[dag.value().clone(), features()],
+        2,
+    ))
+    .unwrap();
+    let Value::OutputList(outputs) = predictions.value() else {
+        panic!("labels and scores")
+    };
+    let [Value::Object(labels), Value::Tensor(scores)] = outputs.as_slice() else {
+        panic!("exact classification outputs")
+    };
+    assert_eq!(
+        categorical_observation_labels(labels).unwrap(),
+        [Some("left".to_owned()), Some("right".to_owned())]
+    );
+    assert_eq!(scores.as_f32_slice(), Some(&[4., 2., 0., 13.][..]));
 }

@@ -96,6 +96,13 @@ impl Float {
             )),
         }
     }
+
+    pub(super) const fn width(self) -> usize {
+        match self {
+            Self::Single => 4,
+            Self::Double => 8,
+        }
+    }
 }
 
 /// TensorShapeProto writes signed int64 dimension values; -1 is unknown.
@@ -354,12 +361,15 @@ impl<'a> Graph<'a> {
         Ok(result)
     }
 
-    pub(super) fn function(&self, key: &str) -> Result<Function<'a>> {
-        Function::decode(
-            self.functions
-                .get(key)
-                .ok_or(Invalid("TensorFlow call references a missing function"))?,
-        )
+    pub(super) fn function(&self, key: &str, quote: &mut usize) -> Result<Function<'a>> {
+        let bytes = self
+            .functions
+            .get(key)
+            .ok_or(Invalid("TensorFlow call references a missing function"))?;
+        *quote = quote.checked_sub(bytes.len()).ok_or(Invalid(
+            "TensorFlow function expansion exceeds the admitted byte limit",
+        ))?;
+        Function::decode(bytes)
     }
 }
 
@@ -486,6 +496,43 @@ impl<'a> Node<'a> {
             }
         }
         name.ok_or(Invalid("TensorFlow call has no callee name"))
+    }
+
+    pub(super) fn check_attributes(&self, supported: &[&str]) -> Result<()> {
+        if self
+            .attrs
+            .keys()
+            .any(|name| !name.starts_with('_') && !supported.contains(name))
+        {
+            return Err(Unsupported(
+                "unsupported attribute on TensorFlow serving operator",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn types(&self, key: &str) -> Result<Vec<Float>> {
+        let bytes = self
+            .attribute(key, 1)?
+            .ok_or(Invalid("TensorFlow call lacks a type list"))?
+            .bytes()?;
+        let mut wire = Wire::new(bytes);
+        let mut types = Vec::new();
+        while let Some((tag, value)) = wire.next()? {
+            if tag != 6 {
+                return Err(Invalid("unexpected item in TensorFlow dtype list"));
+            }
+            if let WireValue::Bytes(packed) = value {
+                let mut packed = Wire::new(packed);
+                while !packed.is_empty() {
+                    let dtype = Float::decode(WireValue::Varint(packed.varint()?))?;
+                    push(&mut types, dtype, MAX_NODE_INPUTS)?;
+                }
+            } else {
+                push(&mut types, Float::decode(value)?, MAX_NODE_INPUTS)?;
+            }
+        }
+        Ok(types)
     }
 }
 

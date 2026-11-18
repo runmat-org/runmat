@@ -1,4 +1,210 @@
 //! Bounded TensorFlow 2 SavedModel serving-graph admission.
 mod constants;
+mod lower;
 mod proto;
+#[cfg(test)]
 mod tests;
+
+use std::{collections::BTreeMap, path::Path};
+
+use runmat_value::Value;
+
+use crate::builtins::deep_learning::{
+    deep_learning_error, logical_scalar, scalar_text, unsupported_error,
+};
+use crate::call::FunctionArgumentView;
+use crate::context::{
+    host_allocation::{host_allocation_runtime_error, HostAllocationPolicy, HostAllocationReceipt},
+    RuntimeContext,
+};
+use crate::{execution::RootedValue, BuiltinResult, RuntimeError};
+
+use super::protobuf::ReadError;
+use lower::Output;
+
+const NAME: &str = "importTensorFlowNetwork";
+
+fn invalid(detail: impl std::fmt::Display) -> RuntimeError {
+    deep_learning_error(NAME, format!("{NAME}: {detail}"))
+}
+
+fn unsupported(detail: impl std::fmt::Display) -> RuntimeError {
+    unsupported_error(NAME, format!("{NAME}: {detail}"))
+}
+
+fn model_error(error: ReadError) -> RuntimeError {
+    match error {
+        ReadError::Invalid(message) => invalid(message),
+        ReadError::Unsupported(message) => unsupported(message),
+    }
+}
+
+struct Request<'a> {
+    folder: String,
+    output: Output<'a>,
+    verbose: bool,
+}
+
+fn request(args: FunctionArgumentView<'_>) -> BuiltinResult<Request<'_>> {
+    let (folder, options) = args
+        .split_first()
+        .ok_or_else(|| invalid("a SavedModel folder is required"))?;
+    let folder = scalar_text(folder, NAME)?;
+    if folder.is_empty() || folder.len() > 4096 || folder.as_bytes().contains(&0) {
+        return Err(invalid("expected a nonempty local SavedModel folder"));
+    }
+    if !options.len().is_multiple_of(2) || options.len() > 12 {
+        return Err(invalid("name-value arguments must be paired"));
+    }
+    let mut parsed = BTreeMap::new();
+    for index in (0..options.len()).step_by(2) {
+        let key = scalar_text(&options[index], NAME)?.to_ascii_lowercase();
+        if !matches!(
+            key.as_str(),
+            "targetnetwork"
+                | "outputlayertype"
+                | "classes"
+                | "imageinputsize"
+                | "namespace"
+                | "verbose"
+        ) {
+            return Err(invalid(format!("unknown name-value argument '{key}'")));
+        }
+        if parsed
+            .insert(
+                key,
+                options.get(index + 1).expect("paired TensorFlow option"),
+            )
+            .is_some()
+        {
+            return Err(invalid("duplicate TensorFlow import option"));
+        }
+    }
+    let logical = |value| logical_scalar(value, NAME, "Verbose");
+    let verbose = parsed
+        .get("verbose")
+        .map(|value| logical(value))
+        .transpose()?
+        .unwrap_or(true);
+    if let Some(value) = parsed.get("namespace") {
+        let namespace = scalar_text(value, NAME)?;
+        if namespace.is_empty() || namespace.chars().any(char::is_control) {
+            return Err(invalid("Namespace must be nonempty text"));
+        }
+    }
+    if let Some(value) = parsed.get("imageinputsize") {
+        // The admitted feature signature already declares its shape. The
+        // documented override is consumed only for missing image geometry.
+        super::input_spec::ImageInputSize::parse(value, NAME)?;
+    }
+    let target = parsed
+        .get("targetnetwork")
+        .map(|value| scalar_text(value, NAME))
+        .transpose()?;
+    let requested = parsed
+        .get("outputlayertype")
+        .map(|value| scalar_text(value, NAME))
+        .transpose()?;
+    let requested = requested.as_ref().map(|value| value.to_ascii_lowercase());
+    if requested.as_deref().is_some_and(|value| {
+        !matches!(
+            value,
+            "classification" | "regression" | "pixelclassification"
+        )
+    }) {
+        return Err(invalid("unknown OutputLayerType"));
+    }
+    let target = target.as_ref().map(|value| value.to_ascii_lowercase());
+    let output = match target.as_deref() {
+        Some("dlnetwork") => Output::None,
+        None | Some("dagnetwork") => match requested.as_deref() {
+            Some("classification") => Output::Classification(parsed.get("classes").copied()),
+            Some("regression") if !parsed.contains_key("classes") => Output::Regression,
+            Some("regression") => return Err(invalid("Classes requires a classification output")),
+            Some("pixelclassification") => {
+                return Err(unsupported("pixel classification is unsupported"))
+            }
+            None => {
+                return Err(unsupported(
+                    "this SavedModel profile requires OutputLayerType for a DAGNetwork",
+                ))
+            }
+            _ => unreachable!("validated output"),
+        },
+        _ => return Err(invalid("TargetNetwork must be dagnetwork or dlnetwork")),
+    };
+    Ok(Request {
+        folder,
+        output,
+        verbose,
+    })
+}
+
+fn cancellation(runtime: Option<&RuntimeContext>) -> BuiltinResult<()> {
+    if let Some(runtime) = runtime.filter(|runtime| runtime.is_cancelled()) {
+        return Err(
+            crate::build_runtime_error(format!("{NAME}: import was cancelled"))
+                .with_builtin(NAME)
+                .with_identifier(format!("{}:Cancelled", runtime.error_namespace()))
+                .build(),
+        );
+    }
+    Ok(())
+}
+
+pub(super) async fn from_folder(
+    runtime: Option<&RuntimeContext>,
+    requested_outputs: Option<usize>,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    let active = crate::context::legacy::active();
+    let runtime = runtime.or(active.as_ref());
+    if requested_outputs.is_some_and(|value| value > 1) {
+        return Err(invalid("at most one output is supported"));
+    }
+    cancellation(runtime)?;
+    if HostAllocationReceipt::policy(runtime).map_err(|source| {
+        host_allocation_runtime_error(
+            runtime,
+            "RunMat:deepLearning:TensorFlowAllocation",
+            "cannot admit TensorFlow SavedModel parsing",
+            source,
+        )
+    })? == HostAllocationPolicy::Managed
+    {
+        return Err(unsupported(
+            "managed host budgets are outside this TensorFlow importer profile",
+        ));
+    }
+    let request = request(args)?;
+    let source = Path::new(&request.folder).join("saved_model.pb");
+    let read =
+        super::file_input::read_model_file(&source, proto::MAX_FILE, "TensorFlow SavedModel");
+    let bytes = match runtime {
+        Some(runtime) => runtime.scope(read).await,
+        None => read.await,
+    }
+    .map_err(|source| {
+        crate::build_runtime_error(format!("{NAME}: cannot read saved_model.pb: {source}"))
+            .with_builtin(NAME)
+            .with_identifier("RunMat:deepLearning:InvalidInput")
+            .with_source(source)
+            .build()
+    })?;
+    cancellation(runtime)?;
+    let _entry = runtime.map(RuntimeContext::enter);
+    let model = proto::Model::decode(&bytes).map_err(model_error)?;
+    let plan = lower::admit(&model).map_err(model_error)?;
+    let (input, output) = (plan.input.key, plan.output.key);
+    cancellation(runtime)?;
+    let network = plan.publish(request.output, runtime, NAME)?;
+    cancellation(runtime)?;
+    if request.verbose {
+        use crate::console::{record_console_line, ConsoleStream};
+        record_console_line(
+            ConsoleStream::Stdout,
+            format!("Imported TensorFlow serving_default signature ({input} to {output})."),
+        )?;
+    }
+    Ok(network)
+}

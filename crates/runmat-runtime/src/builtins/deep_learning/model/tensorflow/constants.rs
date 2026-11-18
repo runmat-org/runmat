@@ -71,10 +71,7 @@ impl Constant {
             .iter()
             .try_fold(1usize, |count, extent| count.checked_mul(*extent))
             .ok_or(Invalid("TensorFlow constant count overflows"))?;
-        let width = match dtype {
-            Float::Single => 4,
-            Float::Double => 8,
-        };
+        let width = dtype.width();
         let size = count
             .checked_mul(width)
             .filter(|size| *size <= (*bytes_left).min(MAX_TENSOR_BYTES))
