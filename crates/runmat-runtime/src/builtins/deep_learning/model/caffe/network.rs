@@ -1,4 +1,4 @@
-//! Publish a pretrained SeriesNetwork only after both Caffe inputs agree.
+//! Publish an initialized legacy network only after both Caffe inputs agree.
 
 use std::collections::BTreeMap;
 
@@ -102,17 +102,6 @@ pub(in crate::builtins::deep_learning::model) async fn from_files(
     requested_outputs: Option<usize>,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
-    // Branched models stay internal until the existing MAT envelope is
-    // qualified for nonsequential Connections and internal layer controls.
-    from_files_with_dag(runtime, requested_outputs, args, false).await
-}
-
-pub(super) async fn from_files_with_dag(
-    runtime: Option<&RuntimeContext>,
-    requested_outputs: Option<usize>,
-    args: FunctionArgumentView<'_>,
-    allow_host_dag: bool,
-) -> BuiltinResult<RootedValue> {
     admit_invocation(runtime, requested_outputs, FUNCTION)?;
     let (Some(protofile), Some(datafile)) = (args.get(0), args.get(1)) else {
         return Err(invalid(
@@ -130,7 +119,12 @@ pub(super) async fn from_files_with_dag(
     let proto = read_file(&protofile, text::MAX_BYTES, runtime, FUNCTION).await?;
     cancellation(runtime, FUNCTION)?;
     let graph = deploy(&proto, FUNCTION)?;
-    let plan = layers::admit_model(&graph, input_size, allow_host_dag, FUNCTION)?;
+    let plan = layers::admit_model(
+        &graph,
+        input_size,
+        layers::TopologyProfile::HostClassifier,
+        FUNCTION,
+    )?;
     let count = plan.classification_channels(OUTPUT_NAME, FUNCTION)?;
     if count > MAX_CLASSES {
         return Err(unsupported(

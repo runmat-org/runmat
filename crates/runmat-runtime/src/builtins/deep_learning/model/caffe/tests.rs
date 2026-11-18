@@ -761,19 +761,14 @@ fn fresh_mat_roundtrip(
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() {
+fn caffe_public_dag_import_binds_both_branches_and_classifies_with_ordered_sum() {
     use crate::builtins::{
-        deep_learning::model::{
-            caffe::network::from_files_with_dag, table_rows, DAG_NETWORK_CLASS,
-        },
+        deep_learning::model::{table_rows, DAG_NETWORK_CLASS},
         table::categorical_observation_labels,
     };
-    use crate::{
-        call::FunctionArgumentView,
-        dispatcher::{
-            call_builtin_async, call_builtin_async_with_outputs,
-            call_builtin_async_with_outputs_in_context,
-        },
+    use crate::dispatcher::{
+        call_builtin_async, call_builtin_async_with_outputs,
+        call_builtin_async_with_outputs_in_context,
     };
     use futures::executor::block_on;
     use runmat_builtins::DeepLearningLayerKind as K;
@@ -808,14 +803,7 @@ fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() 
         Value::string(prototxt.to_string_lossy().into_owned()),
         Value::string(caffemodel.to_string_lossy().into_owned()),
     ];
-    let import = || {
-        block_on(from_files_with_dag(
-            None,
-            Some(1),
-            FunctionArgumentView::from_slice(&files),
-            true,
-        ))
-    };
+    let import = || block_on(call_builtin_async(NETWORK, &files));
     let result = import().unwrap();
     let Value::Object(net) = result.value() else {
         panic!("canonical legacy network")
@@ -943,9 +931,39 @@ fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() 
         scores.as_f32_slice().unwrap()
     );
 
-    let gated = block_on(call_builtin_async(NETWORK, &files)).unwrap_err();
-    assert_eq!(gated.identifier(), Some("RunMat:deepLearning:Unsupported"));
-    assert!(gated.message().contains("not a single image-input chain"));
+    let prediction = block_on(call_builtin_async_with_outputs(
+        "predict",
+        &[result.value().clone(), input.clone()],
+        1,
+    ))
+    .unwrap();
+    let restored_prediction = block_on(call_builtin_async_with_outputs_in_context(
+        &reader,
+        "predict",
+        &[restored.clone(), input.clone()],
+        1,
+    ))
+    .unwrap();
+    assert_eq!(restored_prediction.value(), prediction.value());
+
+    let layers_error = block_on(call_builtin_async("importCaffeLayers", &files[..1])).unwrap_err();
+    assert_eq!(
+        layers_error.identifier(),
+        Some("RunMat:deepLearning:Unsupported")
+    );
+    assert!(layers_error
+        .message()
+        .contains("not a single image-input chain"));
+
+    std::fs::write(
+        &caffemodel,
+        single_layer(b"right", 3, 2, &[3., 0., 0., 0., -1., 0.], &[0.; 2]),
+    )
+    .unwrap();
+    assert!(import()
+        .unwrap_err()
+        .message()
+        .contains("checkpoint layer 'left': missing trained parameters"));
 
     // A single-category dictionary and its 1-by-1 code each use a
     // scalar MAT carrier. Classification still needs the typed array pair.
@@ -993,6 +1011,20 @@ fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() 
         .contains("unit Eltwise SUM coefficients"));
     std::fs::write(
         &prototxt,
+        SOURCE
+            .replace("type:\"Eltwise\"", "type:\"Concat\"")
+            .replace(
+                "eltwise_param { operation:SUM coeff:[1,1] }",
+                "concat_param { axis:1 }",
+            ),
+    )
+    .unwrap();
+    assert!(import()
+        .unwrap_err()
+        .message()
+        .contains("layer 'add' cannot be imported"));
+    std::fs::write(
+        &prototxt,
         format!(r#"{SOURCE}layer {{name:"extra" type:"ReLU" bottom:"data" top:"extra"}}"#),
     )
     .unwrap();
@@ -1010,16 +1042,17 @@ fn caffe_spatial_dag_mat_preserves_double_singleton_parameters_and_rejects_wrong
             deep_learning::{
                 arguments::DeepLearningObjectEdit as _,
                 model::{
-                    caffe::network::from_files_with_dag,
                     layer_collection::{EditedLayers, LayerSlots},
                     DAG_NETWORK_CLASS,
                 },
             },
             table::categorical_observation_labels,
         },
-        call::FunctionArgumentView,
         context::RuntimeContext,
-        dispatcher::{call_builtin_async_with_outputs, call_builtin_async_with_outputs_in_context},
+        dispatcher::{
+            call_builtin_async, call_builtin_async_with_outputs,
+            call_builtin_async_with_outputs_in_context,
+        },
     };
     use futures::executor::block_on;
     use runmat_builtins::DeepLearningLayerKind as K;
@@ -1080,13 +1113,8 @@ fn caffe_spatial_dag_mat_preserves_double_singleton_parameters_and_rejects_wrong
         Value::string(prototxt.to_string_lossy().into_owned()),
         Value::string(caffemodel.to_string_lossy().into_owned()),
     ];
-    let imported = block_on(from_files_with_dag(
-        None,
-        Some(1),
-        FunctionArgumentView::from_slice(&args),
-        true,
-    ))
-    .expect("import spatial DAG with exact bound weights");
+    let imported = block_on(call_builtin_async(NETWORK, &args))
+        .expect("import spatial DAG with exact bound weights");
     let classify = |runtime: Option<&RuntimeContext>, network: &Value| {
         let input = Value::Tensor(Tensor::from_f32(vec![2., -2.], vec![1, 2]).unwrap());
         let args = [network.clone(), input];

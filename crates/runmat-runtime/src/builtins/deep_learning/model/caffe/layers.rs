@@ -230,22 +230,28 @@ enum Step {
     Sum(usize),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TopologyProfile {
+    LayerRow,
+    HostClassifier,
+}
+
 pub(super) fn admit<'a>(
     graph: &'a Deployment<'_>,
     supplied: Option<InputSize>,
     function: &'static str,
 ) -> BuiltinResult<Plan<'a>> {
-    admit_model(graph, supplied, false, function)
+    admit_model(graph, supplied, TopologyProfile::LayerRow, function)
 }
 
 pub(super) fn admit_model<'a>(
     graph: &'a Deployment<'_>,
     supplied: Option<InputSize>,
-    allow_host_dag: bool,
+    profile: TopologyProfile,
     function: &'static str,
 ) -> BuiltinResult<Plan<'a>> {
     let is_dag = !graph.is_sequential();
-    if is_dag && !allow_host_dag {
+    if is_dag && profile == TopologyProfile::LayerRow {
         return Err(unsupported(
             function,
             match &graph.name {
