@@ -86,7 +86,8 @@ pub const CHECKCODE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             ] },
             BuiltinDocumentationSection { heading: "Choose which messages to display", paragraphs: &[
                 "Use `'-string'` for a character vector and `'-struct'` for structures. Use `'-notok'` to include messages suppressed by `%#ok`. `'-cyc'` and `'-modcyc'` include McCabe or modified cyclomatic complexity.",
-                "The rules come from RunMat's shared source checker. Its message IDs and wording can differ from MATLAB's. `'-config=factory'` uses the built-in rules. Custom settings files and Live Scripts are not supported yet.",
+                "The rules come from RunMat's shared source checker. Its message IDs and wording can differ from MATLAB's. By default, `checkcode` uses the active project analyzer configuration. Use `'-config=factory'` for the built-in rules or `'-config=analysis.json'` to select a RunMat analyzer configuration file. If the specified configuration cannot be read, RunMat warns and uses the factory rules.",
+                "RunMat does not yet read legacy MATLAB saved settings or check Live Scripts.",
             ] },
         ],
         examples: &[BuiltinExample {

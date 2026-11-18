@@ -3,8 +3,8 @@ use crate::builtins::common::{fs::path_to_string, shape::effective_rank};
 use crate::call::BuiltinArguments;
 use crate::console::{record_console_line, ConsoleStream};
 use crate::context::{
-    host_allocation::require_unbounded_workspace, AnalyzedSource, AnalyzerBody, AnalyzerLocation,
-    AnalyzerPathMode, RuntimeContext,
+    host_allocation::require_unbounded_workspace, AnalyzedSource, AnalyzerBody,
+    AnalyzerConfiguration, AnalyzerLocation, AnalyzerPathMode, RuntimeContext,
 };
 use crate::execution::{
     construct_struct_array_from_values_in_context,
@@ -45,6 +45,7 @@ struct Request {
     path_mode: AnalyzerPathMode,
     format: Option<Format>,
     complexity: Option<Complexity>,
+    configuration: Option<AnalyzerConfiguration>,
 }
 
 fn text_scalar(value: &Value) -> BuiltinResult<String> {
@@ -109,11 +110,19 @@ fn parse<'a>(args: impl IntoIterator<Item = &'a Value>) -> BuiltinResult<Request
                     "-string" => request.format = Some(Format::Text),
                     "-cyc" => request.complexity = Some(Complexity::McCabe),
                     "-modcyc" => request.complexity = Some(Complexity::Modified),
-                    "-config=factory" => {} // The built-in rule inventory is the factory profile.
                     flag if flag.starts_with("-config=") => {
-                        return Err(invalid(
-                            "custom analyzer settings files are not supported yet",
-                        ));
+                        let settings = &flag["-config=".len()..];
+                        if settings.is_empty()
+                            || settings.contains('\0')
+                            || request.configuration.is_some()
+                        {
+                            return Err(invalid("supply one nonempty analyzer settings filename or '-config=factory'"));
+                        }
+                        request.configuration = Some(if settings == "factory" {
+                            AnalyzerConfiguration::Factory
+                        } else {
+                            AnalyzerConfiguration::File(settings.into())
+                        });
                     }
                     flag if flag.starts_with('-') => {
                         return Err(invalid(format_args!("unknown option '{flag}'")));
@@ -130,6 +139,41 @@ fn parse<'a>(args: impl IntoIterator<Item = &'a Value>) -> BuiltinResult<Request
         return Err(invalid("supply at least one MATLAB source filename"));
     }
     Ok(request)
+}
+
+async fn checked_files(
+    runtime: &RuntimeContext,
+    request: &Request,
+) -> BuiltinResult<Vec<AnalyzedSource>> {
+    let configuration = request.configuration.clone().unwrap_or_default();
+    let explicit = matches!(configuration, AnalyzerConfiguration::File(_));
+    let check = |configuration| {
+        runtime.analyze_m_files_with_configuration(
+            NAME,
+            &request.filenames,
+            request.path_mode,
+            configuration,
+        )
+    };
+    match check(configuration).await {
+        Err(error)
+            if explicit
+                && error.identifier.as_deref() == Some("RunMat:CodeAnalyzer:Configuration") =>
+        {
+            {
+                let _scope = runtime.enter();
+                let message = format!("{} Using factory analyzer rules.", error.message);
+                crate::warnings::emit(crate::warnings::WarningRequest {
+                    builtin: NAME,
+                    identifier: "RunMat:CodeAnalyzer:ConfigurationFallback",
+                    message: &message,
+                    show_identifier: true,
+                })?;
+            }
+            check(AnalyzerConfiguration::Factory).await
+        }
+        result => result,
+    }
 }
 
 struct Message<'a> {
@@ -381,9 +425,7 @@ pub async fn checkcode_builtin(
         "source analysis has no finite workspace bound",
     )?;
     let request = parse(args.iter())?;
-    let files = runtime
-        .analyze_m_files(NAME, &request.filenames, request.path_mode)
-        .await?;
+    let files = checked_files(&runtime, &request).await?;
     if files.len() != request.filenames.len() {
         return Err(invalid(
             "source analyzer returned a different number of files",

@@ -95,6 +95,14 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         text = checkcode('/analyzer/reviewed.m', '-string', '-fullpath', '-id');
         assert(~contains(text, 'RM-RES0001'));
         checkcode('broken.m', '-id');
+        activeText = checkcode('support/limits.m', '-string', '-id');
+        assert(contains(activeText, 'LLMNC'));
+        factoryText = checkcode('support/limits.m', '-string', '-id', '-config=factory');
+        assert(~contains(factoryText, 'LLMNC'));
+        chosenText = checkcode('support/limits.m', '-string', '-id', '-config=analysis.json');
+        assert(contains(chosenText, 'Read https://example.invalid/rules'));
+        fallbackText = checkcode('support/limits.m', '-string', '-id', '-config=missing-settings.json');
+        assert(~contains(fallbackText, 'LLMNC'));
         issues = codeIssues('/analyzer', IncludeSubfolders=false, CodeAnalyzerConfiguration='factory');
         assert(isa(issues, 'codeIssues') && isdatetime(issues.Date));
         assert(numel(issues.Files) == 2 && strcmp(issues.CodeAnalyzerConfiguration, 'factory'));
@@ -163,6 +171,10 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         .streams
         .iter()
         .any(|entry| entry.text.as_str().contains("RunMat:ParseError")));
+    assert!(result.streams.iter().any(|entry| entry
+        .text
+        .as_str()
+        .contains("Using factory analyzer rules.")));
     let read = |path| {
         let raw = futures::executor::block_on(files.read(std::path::Path::new(path))).unwrap();
         serde_json::from_slice::<serde_json::Value>(&raw).unwrap()
