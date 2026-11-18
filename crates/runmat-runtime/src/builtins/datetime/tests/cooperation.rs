@@ -303,6 +303,58 @@ impl crate::context::RuntimeParallelService for ComponentParallel {
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn date_retains_only_its_managed_character_result() {
+    use crate::context::host_effect::ManagedHostEffectLedger;
+    use crate::context::{DeterministicTimingService, RuntimeServicePorts};
+    use runmat_execution::host::{NativeClockInputs, NATIVE_CLOCK_INPUTS_SCHEMA_VERSION};
+
+    let source = CancellationSource::new();
+    let ledger = ManagedHostEffectLedger::new(4096);
+    let clock = Rc::new(
+        DeterministicTimingService::new(
+            NativeClockInputs {
+                schema_version: NATIVE_CLOCK_INPUTS_SCHEMA_VERSION,
+                initial_monotonic_nanos: 0,
+                initial_wall_unix_seconds: 1_700_000_000,
+                initial_wall_nanosecond: 0,
+                read_step_nanos: 1_000_000_000,
+                local_offset_seconds: 19_800,
+                process_cpu: None,
+            },
+            source.token(),
+        )
+        .unwrap(),
+    );
+    let runtime = RuntimeContext::with_cancellation(
+        Rc::new(crate::execution::RuntimeExecutionService::new()),
+        source.token(),
+    )
+    .with_service_ports(
+        RuntimeServicePorts::default()
+            .with_parallel(Rc::new(ComponentParallel {
+                finite: Cell::new(true),
+                ledger: ledger.clone(),
+            }))
+            .with_timing(clock),
+    );
+
+    let result = date_builtin(Some(runtime.clone())).unwrap();
+    assert_eq!(result, Value::CharArray(CharArray::new_row("15-Nov-2023")));
+    let retained = ledger.snapshot().live_claimed_bytes;
+    assert!(retained > 0);
+    let alias = result.clone();
+    drop(result);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, retained);
+    drop(alias);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+
+    source.cancel(CancellationReason::User);
+    assert!(date_builtin(Some(runtime)).is_err());
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn stored_second_pending_work_releases_exact_output_on_cancel_rotation_or_upgrade() {
     #[derive(Clone, Copy)]

@@ -48,7 +48,7 @@ fn has_integer_storage(vars: &[Value], expected: &IntegerStorage) -> bool {
 #[test]
 fn table_conversion_surface_executes_from_scripts() {
     let vars = execute_source(
-        "T = array2table([1 3; 2 4], 'VariableNames', {'A','B'}); tf = istable(T); A = table2array(T); C = table2cell(T); S = table2struct(T); y = S(2).A; T2 = struct2table(S); H = head(T, 1); U = T.uminus(); negU = table2array(U); P = T.uplus(); p = P.A; assert(isequal(P.A, T.A));",
+        "T = array2table([1 3; 2 4], 'VariableNames', {'A','B'}); tf = istable(T); A = table2array(T); C = table2cell(T); S = table2struct(T); y = S(2).A; T2 = struct2table(S); H = head(T, 1); U = T.uminus(); negU = table2array(U); P = T.uplus(); p = P.A; assert(isequal(P.A, T.A)); assert(isequal(istabular(T),true)); assert(isequal(istabular(A),false)); assert(isequal(istabular(C),false)); assert(isequal(istabular(S),false));",
     )
     .expect("table conversion script");
     assert!(has_bool(&vars, true));
@@ -139,7 +139,7 @@ fn array_datastore_compiled_surface_preserves_all_integer_classes() {
 fn timetable_conversion_surface_executes_from_scripts() {
     let _runmat = runmat_runtime::compatibility::push_runmat_extensions_enabled(true);
     let vars = execute_source(
-        "TT = timetable([1; 2], [10; 20], 'VariableNames', {'X'}); tf = istimetable(TT); H = head(TT, 1); tm = H.Time; T = timetable2table(TT, 'ConvertRowTimes', true); TT2 = table2timetable(T); N = TT.uminus(); negN = N.X; P = TT.uplus(); assert(isequal(P.X, TT.X)); assert(isequal(N.Time, TT.Time));",
+        "TT = timetable([1; 2], [10; 20], 'VariableNames', {'X'}); tf = istimetable(TT); H = head(TT, 1); tm = H.Time; T = timetable2table(TT, 'ConvertRowTimes', true); TT2 = table2timetable(T); N = TT.uminus(); negN = N.X; P = TT.uplus(); assert(isequal(P.X, TT.X)); assert(isequal(N.Time, TT.Time)); assert(isequal(istabular(TT),true)); assert(isequal(istable(TT),false));",
     )
     .expect("timetable conversion script");
     assert!(has_bool(&vars, true));

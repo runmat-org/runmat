@@ -7,7 +7,13 @@ pub(super) const ISTABULAR_DOCUMENTATION: BuiltinDocumentation = BuiltinDocument
     description: "`istabular(A)` returns one logical scalar: true for tables and timetables, false for all other values. It is equivalent to `istable(A) || istimetable(A)`.",
     keywords: &["istabular", "table", "timetable", "predicate"],
     related: &["table", "timetable", "istable", "istimetable"],
-    sections: &[PLACEMENT],
+    sections: &[
+        PLACEMENT,
+        BuiltinDocumentationSection {
+            heading: "Tall arrays",
+            paragraphs: &["MATLAB also accepts tall arrays. RunMat does not currently have a tall-array value type."],
+        },
+    ],
     examples: &[BuiltinExample {
         id: "table-timetable-and-array",
         title: "Identify either tabular class",
@@ -20,7 +26,8 @@ pub(super) const ISTABULAR_DOCUMENTATION: BuiltinDocumentation = BuiltinDocument
         verification: BuiltinExampleVerification::Assertions { source: "assert(istabular(T)); assert(istabular(TT)); assert(~istabular([1;2]));" },
     }],
     links: &[BuiltinDocumentationLink { label: "MathWorks istabular reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/istabular.html") }],
-    evidence: BuiltinDocumentationEvidence { implementation: &[SOURCE], verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Tabular predicate coverage", location: "crates/runmat-runtime/src/builtins/table/builtins/predicates.rs" }], notes: &[] },
+    evidence: BuiltinDocumentationEvidence { implementation: &[SOURCE], verification: &[TEST, INTEGRATION, BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Non-tabular and resident values", location: "crates/runmat-runtime/src/builtins/table/builtins/predicates.rs" }], notes: &[] },
+    status: Some(BuiltinDocumentationStatus::Partial),
     ..ISTABLE_DOCUMENTATION
 };
 

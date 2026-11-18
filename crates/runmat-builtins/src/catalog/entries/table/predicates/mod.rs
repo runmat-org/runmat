@@ -95,10 +95,14 @@ pub const ISTIMETABLE_ENTRY: BuiltinCatalogEntry = entry(
     &integer::ISTIMETABLE,
 );
 
-pub const ISTABULAR_ENTRY: BuiltinCatalogEntry = entry(
-    "istabular",
-    documentation::ISTABULAR_DOCUMENTATION,
-    &ISTABULAR_DESCRIPTOR,
-    inference::istabular,
-    &integer::ISTABULAR,
-);
+pub const ISTABULAR_ENTRY: BuiltinCatalogEntry = {
+    let mut entry = entry(
+        "istabular",
+        documentation::ISTABULAR_DOCUMENTATION,
+        &ISTABULAR_DESCRIPTOR,
+        inference::istabular,
+        &integer::ISTABULAR,
+    );
+    entry.contract.maturity = BuiltinContractMaturity::Incomplete;
+    entry
+};
