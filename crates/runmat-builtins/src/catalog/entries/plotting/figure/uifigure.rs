@@ -57,7 +57,7 @@ pub(super) const UIFIGURE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEnt
             BuiltinDocumentationSection {
                 heading: "Set initial properties",
                 paragraphs: &[
-                    "Set `Name`, `Tag`, `Visible`, `Position`, `Color`, `NumberTitle`, `Theme`, or `ThemeMode`. For example, `fig = uifigure('Name', 'Results', 'Visible', 'off')` creates a named figure without requesting a visible window.",
+                    "Set `Name`, `Tag`, `Visible`, `Position`, `Color`, `NumberTitle`, `Theme`, or `ThemeMode` when creating the figure.",
                     "`Position` is `[left bottom width height]`. Width and height must be positive. If a property is invalid, the call leaves the current figure unchanged.",
                 ],
             },
@@ -68,6 +68,20 @@ pub(super) const UIFIGURE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEnt
                 ],
             },
         ],
+        examples: &[BuiltinExample {
+            id: "create-hidden-app-figure",
+            title: "Create a hidden Results figure",
+            program: "fig = uifigure('Name', 'Results', 'Visible', 'off');",
+            display_output: None,
+            compatibility: BuiltinExampleCompatibility::RunMat,
+            harness: BuiltinExampleHarness::BrowserGraphics,
+            fixture: BuiltinExampleFixture::None,
+            requirements: BuiltinExampleRequirements::NONE,
+            verification: BuiltinExampleVerification::Figure {
+                minimum_figures: 1,
+                assertions: "assert(strcmp(get(fig, 'Name'), 'Results'));\nassert(isempty(get(fig, 'CurrentAxes')));",
+            },
+        }],
         links: &[BuiltinDocumentationLink {
             label: "MATLAB R2026a reference",
             target: BuiltinDocumentationLinkTarget::External(

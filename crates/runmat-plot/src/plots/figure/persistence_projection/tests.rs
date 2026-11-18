@@ -1,6 +1,6 @@
 use super::super::AxesGridCell;
 use super::*;
-use crate::plots::figure::{FigureKind, LegendStyle, TextStyle};
+use crate::plots::figure::{AxesPresentation, FigureKind, LegendStyle, TextStyle};
 use crate::plots::LinePlot;
 use glam::Vec3;
 
@@ -11,7 +11,7 @@ fn line(y: f64) -> LinePlot {
 #[test]
 fn leaf_plot_keeps_container_geometry_without_sibling_decorations() {
     let mut figure = Figure::new_with_kind(FigureKind::Ui);
-    figure.ensure_axes(0);
+    assert_eq!(figure.add_ui_axes(), 0);
     figure.set_axes_title(0, "sibling title");
     figure.set_axes_subtitle(0, "sibling subtitle");
     figure.set_axes_xlabel(0, "sibling x label");
@@ -51,6 +51,7 @@ fn leaf_plot_keeps_container_geometry_without_sibling_decorations() {
 
     assert_eq!(projected.figure.kind(), FigureKind::Ui);
     let axes = projected.figure.axes_metadata(0).expect("projected axes");
+    assert_eq!(axes.presentation, AxesPresentation::Ui);
     assert_eq!(axes.x_limits, Some((-4.0, 9.0)));
     assert_eq!(axes.y_limits, Some((2.0, 12.0)));
     assert_eq!(axes.x_ticks.as_deref(), Some([0.0, 3.0].as_slice()));

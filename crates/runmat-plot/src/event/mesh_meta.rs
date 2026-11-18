@@ -73,6 +73,7 @@ impl From<AxesMetadata> for SerializedAxesMetadata {
     fn from(value: AxesMetadata) -> Self {
         Self {
             retired: value.retired,
+            presentation: value.presentation,
             y_direction: value.y_direction,
             axes_kind: value.axes_kind.into(),
             overlay_parent: value.overlay_parent,
@@ -139,6 +140,7 @@ impl From<SerializedAxesMetadata> for AxesMetadata {
     fn from(value: SerializedAxesMetadata) -> Self {
         Self {
             retired: value.retired,
+            presentation: value.presentation,
             y_direction: value.y_direction,
             axes_kind: value.axes_kind.into(),
             overlay_parent: value.overlay_parent,

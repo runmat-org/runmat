@@ -211,13 +211,16 @@ pub(super) fn graphics_receiver_class_in_registry(
             .figures
             .get(&FigureHandle::from(figure))
             .filter(|state| {
-                state.figure.axes_is_live(index)
-                    && state
-                        .axes_receivers
-                        .get(&index)
-                        .is_some_and(|owned| owned.receiver.shares_lease(receiver))
+                state
+                    .axes_receivers
+                    .get(&index)
+                    .is_some_and(|owned| owned.receiver.shares_lease(receiver))
             })
-            .map(|_| runmat_types::standard::AXES),
+            .and_then(|state| state.figure.axes_metadata(index))
+            .map(|metadata| match metadata.presentation {
+                runmat_plot::plots::figure::AxesPresentation::Plot => runmat_types::standard::AXES,
+                runmat_plot::plots::figure::AxesPresentation::Ui => runmat_types::standard::UI_AXES,
+            }),
         GraphicsReceiverKind::PlotChild { id } => registry
             .plot_children
             .entries

@@ -237,6 +237,7 @@ pub struct AxesMetadata {
     pub retired: bool,
     pub colormap_length: usize,
     pub y_direction: YDirection,
+    pub presentation: AxesPresentation,
     pub axes_kind: AxesKind,
     pub overlay_parent: Option<usize>,
     pub y_axis_location: String,
@@ -288,6 +289,21 @@ pub struct AxesMetadata {
     pub z_label_style: TextStyle,
     pub legend_style: LegendStyle,
     pub world_text_annotations: Vec<TextAnnotation>,
+}
+
+/// Identifies the axes object independently of its coordinate system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AxesPresentation {
+    #[default]
+    Plot,
+    Ui,
+}
+
+impl AxesPresentation {
+    pub(crate) fn is_plot(&self) -> bool {
+        *self == Self::Plot
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -661,6 +677,25 @@ impl Figure {
             meta.overlay_parent = None;
         }
         self.dirty = true;
+    }
+
+    /// Add an app axes to this figure without replacing a live axes.
+    pub fn add_ui_axes(&mut self) -> usize {
+        let index = self
+            .axes_metadata
+            .iter()
+            .position(|metadata| metadata.retired)
+            .unwrap_or(self.axes_metadata.len());
+        self.ensure_axes_metadata_capacity(index + 1);
+        let mut metadata = self.inherited_axes_metadata();
+        metadata.presentation = AxesPresentation::Ui;
+        metadata.position = [10.0, 10.0, 400.0, 300.0];
+        metadata.position_explicit = true;
+        metadata.units = "pixels".into();
+        self.axes_metadata[index] = metadata;
+        self.axes_grid_cells[index] = None;
+        self.dirty = true;
+        index
     }
 
     pub fn axes_metadata(&self, axes_index: usize) -> Option<&AxesMetadata> {

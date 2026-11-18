@@ -1,7 +1,7 @@
 //! Figure layout and metadata, with their serialized text, legend and axes forms.
 
 use super::*;
-use crate::plots::figure::FigureKind;
+use crate::plots::figure::{AxesPresentation, FigureKind};
 use crate::styling::FigureThemeMode;
 
 /// Layout metadata describing subplot arrangement.
@@ -262,6 +262,8 @@ impl From<SerializedLegendStyle> for LegendStyle {
 pub struct SerializedAxesMetadata {
     #[serde(default, skip_serializing_if = "is_false")]
     pub retired: bool,
+    #[serde(default, skip_serializing_if = "AxesPresentation::is_plot")]
+    pub presentation: AxesPresentation,
     #[serde(default)]
     pub y_direction: crate::plots::figure::YDirection,
     #[serde(default, skip_serializing_if = "is_cartesian_axes_kind")]

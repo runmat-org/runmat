@@ -174,6 +174,7 @@ fn project_axes_metadata(
         retired: source.retired,
         colormap_length: source.colormap_length,
         y_direction: source.y_direction,
+        presentation: source.presentation,
         axes_kind: source.axes_kind,
         overlay_parent: remap_overlay(source, plan, axes_remap)?,
         y_axis_location: source.y_axis_location.clone(),

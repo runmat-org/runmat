@@ -316,6 +316,7 @@ pub mod standard {
     pub const EVENT_DATA: StaticClassIdentity = StaticClassIdentity::new("event.EventData");
     pub const FIGURE: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.Figure");
     pub const AXES: StaticClassIdentity = StaticClassIdentity::new("matlab.graphics.axis.Axes");
+    pub const UI_AXES: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.UIAxes");
     pub const ZOOM_CONTROL: StaticClassIdentity =
         StaticClassIdentity::new("matlab.graphics.interaction.internal.zoom");
     pub const PAN_CONTROL: StaticClassIdentity =

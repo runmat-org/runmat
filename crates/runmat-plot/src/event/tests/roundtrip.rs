@@ -4,15 +4,25 @@ use super::*;
 
 #[test]
 fn figure_scene_roundtrip_reconstructs_supported_plots() {
-    use crate::plots::figure::FigureKind;
+    use crate::plots::figure::{AxesPresentation, FigureKind};
     let legacy_scene = serde_json::to_value(FigureScene::capture(&Figure::new())).unwrap();
     assert!(legacy_scene["metadata"].get("kind").is_none());
     let legacy: FigureScene = serde_json::from_value(legacy_scene).unwrap();
-    assert_eq!(legacy.into_figure().unwrap().kind(), FigureKind::Plot);
+    let legacy = legacy.into_figure().unwrap();
+    assert_eq!(legacy.kind(), FigureKind::Plot);
+    assert_eq!(
+        legacy.axes_metadata(0).unwrap().presentation,
+        AxesPresentation::Plot
+    );
 
-    let mut figure = Figure::new_with_kind(FigureKind::Ui)
-        .with_subplot_grid(1, 2)
-        .with_title("Replay");
+    let mut figure = Figure::new_with_kind(FigureKind::Ui);
+    let app_axes = figure.add_ui_axes();
+    assert_eq!(app_axes, 0);
+    figure.reset_axes_properties(app_axes);
+    assert_eq!(figure.add_ui_axes(), 1);
+    figure.retire_axes(1);
+    figure.set_subplot_grid(1, 2);
+    figure.set_axes_title(app_axes, "Replay");
     figure.set_name("Roundtrip");
     figure.set_visible(false);
     figure.set_position([100.0, 100.0, 1000.0, 700.0]);
@@ -29,6 +39,14 @@ fn figure_scene_roundtrip_reconstructs_supported_plots() {
     let rebuilt = scene.into_figure().expect("scene restore should succeed");
     assert_eq!(rebuilt.kind(), FigureKind::Ui);
     assert_eq!(rebuilt.axes_grid(), (1, 2));
+    let app_axes = rebuilt.axes_metadata(app_axes).unwrap();
+    assert_eq!(app_axes.presentation, AxesPresentation::Ui);
+    assert_eq!(app_axes.position, [10.0, 10.0, 400.0, 300.0]);
+    assert_eq!(app_axes.units, "pixels");
+    assert_eq!(
+        rebuilt.axes_metadata(1).unwrap().presentation,
+        AxesPresentation::Plot
+    );
     assert_eq!(rebuilt.plots().count(), 2);
     assert_eq!(rebuilt.title.as_deref(), Some("Replay"));
     assert_eq!(rebuilt.name.as_deref(), Some("Roundtrip"));

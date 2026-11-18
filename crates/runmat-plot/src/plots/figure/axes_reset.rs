@@ -3,13 +3,14 @@ use super::*;
 
 impl Figure {
     pub fn reset_axes_properties(&mut self, axes_index: usize) {
-        let Some(previous) = self.axes_metadata.get(axes_index) else {
+        let Some(previous) = self.axes_metadata(axes_index) else {
             return;
         };
         let mut reset = self.inherited_axes_metadata();
         reset.position = previous.position;
         reset.position_explicit = previous.position_explicit;
         reset.units = previous.units.clone();
+        reset.presentation = previous.presentation;
         reset.axes_kind = previous.axes_kind;
         reset.overlay_parent = previous.overlay_parent;
         if reset.overlay_parent.is_some() {
