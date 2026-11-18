@@ -193,13 +193,19 @@ fn unbounded_publication_accepts_intervening_root_activity_without_retracing() {
             barrier: &barrier,
         };
         let lease = std::thread::scope(|scope| {
-            scope.spawn(|| {
+            let intervening = scope.spawn(|| {
                 barrier.wait();
-                crate::gc_add_root(handle).unwrap();
-                crate::gc_remove_root(handle).unwrap();
+                // Allocate and retire an unrelated root on its owning
+                // thread. Runtime GC handles are intentionally not Send.
+                let result = crate::gc_allocate_rooted(Value::Num(32.0))
+                    .map(drop)
+                    .map_err(|error| error.to_string());
                 barrier.wait();
+                result
             });
-            PreparedRootLease::for_traced_unbounded(&source).unwrap()
+            let lease = PreparedRootLease::for_traced_unbounded(&source).unwrap();
+            intervening.join().unwrap().unwrap();
+            lease
         });
         assert_eq!(source.calls.get(), 2);
         assert_eq!(lease.handles(), &[handle]);
