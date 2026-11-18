@@ -17,7 +17,7 @@ pub fn ensure_table_class_registered() {
         register_tabular_class(TABLE_CLASS);
         register_tabular_class(TIMETABLE_CLASS);
         register_plain_object_class(CATEGORICAL_CLASS, &["Codes", "Categories", "Ordinal"]);
-        register_plain_object_class(NOMINAL_CLASS, &[]);
+        register_nominal_class();
         register_dictionary_class();
         register_plain_object_class(TIMERANGE_CLASS, &["Start", "End", "Inclusivity"]);
         register_plain_object_class(VARTYPE_CLASS, &["Type"]);
@@ -39,6 +39,19 @@ pub fn ensure_table_class_registered() {
         register_plain_object_class(PARQUET_DATASTORE_CLASS, &["Files", "ReadSize", "BlockSize"]);
         register_plain_object_class(UITABLE_CLASS, &["Data", "ColumnName", "RowName"]);
     });
+}
+
+fn register_nominal_class() {
+    crate::class_registry::register_builtin_class(
+        NOMINAL_CLASS,
+        crate::class_registry::RuntimeClass {
+            events: Default::default(),
+            name: NOMINAL_CLASS.into(),
+            parent: None,
+            properties: HashMap::new(),
+            methods: crate::class_registry::standard_runtime_methods(NOMINAL_CLASS),
+        },
+    );
 }
 
 fn register_tabular_class(name: runmat_types::StaticClassIdentity) {

@@ -18,6 +18,202 @@ fn key(value: Value) -> Value {
 }
 
 #[test]
+fn nominal_read_methods_preserve_levels_class_and_array_geometry() {
+    ensure_table_class_registered();
+    let source = nominal_from_args(crate::call::FunctionArgumentView::from_slice(&[
+        Value::Tensor(Tensor::new(vec![3., 1., f64::NAN, 3.], vec![2, 2]).unwrap()),
+        Value::StringArray(
+            StringArray::new(
+                vec!["low".into(), "high".into(), "unused".into()],
+                vec![1, 3],
+            )
+            .unwrap(),
+        ),
+        Value::Tensor(Tensor::new(vec![1., 3., 5.], vec![1, 3]).unwrap()),
+    ]))
+    .unwrap();
+    for method in ["subsref", "getlabels"] {
+        let bound =
+            crate::class_registry::lookup_bound_method(&NOMINAL_CLASS.owned(), &method.into())
+                .expect("nominal method has an exact runtime binding");
+        assert_eq!(
+            bound.callable.display_name().unwrap(),
+            format!("nominal.{method}")
+        );
+    }
+    let path = key(Value::Tensor(
+        Tensor::new(vec![4., 3., 1.], vec![1, 3]).unwrap(),
+    ));
+    let subset = block_on(nominal_subsref(None, source.clone(), path)).unwrap();
+    let Value::Object(object) = subset.value() else {
+        panic!("nominal subset")
+    };
+    assert!(object.is_class(NOMINAL_CLASS));
+    let Some(Value::Tensor(codes)) = object.property("Codes") else {
+        panic!("codes")
+    };
+    assert_eq!(codes.shape(), &[1, 3]);
+    let codes = codes.materialize_f64();
+    assert_eq!(codes[0], 2.);
+    assert!(codes[1].is_nan());
+    assert_eq!(codes[2], 2.);
+    let Value::Object(original) = &source else {
+        panic!("source")
+    };
+    assert_eq!(
+        object.property("Categories"),
+        original.property("Categories")
+    );
+    let labels = block_on(nominal_getlabels(None, subset.value().clone())).unwrap();
+    let Value::Cell(labels) = labels.value() else {
+        panic!("cellstr labels")
+    };
+    assert_eq!((labels.rows, labels.cols), (1, 3));
+    for (label, expected) in labels.data().iter().zip(["low", "high", "unused"]) {
+        assert_eq!(label, &Value::CharArray(CharArray::new_row(expected)));
+    }
+    let through_method = block_on(
+        crate::builtins::introspection::call_bound_method::call_bound_method_builtin(
+            None,
+            source.clone(),
+            "getlabels".into(),
+            Value::from(""),
+            crate::builtins::common::test_support::builtin_arguments(vec![]),
+        ),
+    )
+    .unwrap();
+    assert_eq!(through_method.value(), &Value::Cell(labels.clone()));
+    let scalar = block_on(nominal_subsref(None, source.clone(), key(Value::Num(2.)))).unwrap();
+    let Value::Object(scalar) = scalar.value() else {
+        panic!("nominal scalar")
+    };
+    let Some(Value::Tensor(codes)) = scalar.property("Codes") else {
+        panic!("scalar codes")
+    };
+    assert_eq!(codes.shape(), &[1, 1]);
+    assert_eq!(codes.materialize_f64(), [1.]);
+    let empty = block_on(nominal_subsref(
+        None,
+        source.clone(),
+        key(Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap())),
+    ))
+    .unwrap();
+    let Value::Object(empty) = empty.value() else {
+        panic!("nominal empty")
+    };
+    let Some(Value::Tensor(codes)) = empty.property("Codes") else {
+        panic!("empty codes")
+    };
+    assert_eq!(codes.len(), 0);
+    assert_eq!(
+        empty.property("Categories"),
+        original.property("Categories")
+    );
+    for (selectors, shape, expected) in [
+        (
+            vec![Value::from(":"), Value::Num(2.)],
+            vec![2, 1],
+            vec![f64::NAN, 2.],
+        ),
+        (
+            vec![Value::LogicalArray(
+                LogicalArray::new(vec![1, 0, 0, 1], vec![2, 2]).unwrap(),
+            )],
+            vec![2, 1],
+            vec![2., 2.],
+        ),
+    ] {
+        let count = selectors.len();
+        let path = crate::object::indexing::standard_substruct_fixture_from_parts(
+            OBJECT_INDEX_PAREN,
+            Value::Cell(CellArray::new(selectors, 1, count).unwrap()),
+        )
+        .unwrap();
+        let selected = block_on(nominal_subsref(None, source.clone(), path)).unwrap();
+        let Value::Object(selected) = selected.value() else {
+            panic!("nominal selection")
+        };
+        let Some(Value::Tensor(codes)) = selected.property("Codes") else {
+            panic!("codes")
+        };
+        assert_eq!(codes.shape(), shape.as_slice());
+        for (actual, expected) in codes.materialize_f64().iter().zip(expected) {
+            assert!(*actual == expected || actual.is_nan() && expected.is_nan());
+        }
+    }
+    let dotted = crate::object::indexing::ObjectSubscriptPath::new(
+        crate::object::indexing::ObjectSubscript::dotted_invoke("getlabels", vec![]).into(),
+    )
+    .unwrap();
+    let dotted = block_on(nominal_subsref(
+        None,
+        source,
+        dotted.to_standard_substruct_value().unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(dotted.value(), &Value::Cell(labels.clone()));
+}
+
+#[test]
+fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeContext,
+        RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
+    };
+    use std::rc::Rc;
+    struct Finite(ManagedHostEffectLedger);
+    impl RuntimeParallelService for Finite {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let snapshot = self.0.snapshot();
+            RuntimeParallelResources {
+                memory_available_bytes: Some(snapshot.free_bytes()),
+                epoch: snapshot.epoch,
+                ..Default::default()
+            }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+    let source = nominal_from_args(crate::call::FunctionArgumentView::from_slice(&[
+        Value::StringArray(StringArray::new(vec!["α".into(), "😀".into()], vec![2, 1]).unwrap()),
+    ]))
+    .unwrap();
+    for budget in [1, 1024 * 1024] {
+        let ledger = ManagedHostEffectLedger::new(budget);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+        let result = block_on(nominal_getlabels(Some(runtime.clone()), source.clone()));
+        if budget == 1 {
+            assert!(result.is_err());
+        } else {
+            let result = result.unwrap();
+            let Value::Cell(labels) = result.value() else {
+                panic!("cellstr")
+            };
+            assert_eq!(labels.data()[0], Value::CharArray(CharArray::new_row("α")));
+            assert_eq!(labels.data()[1], Value::CharArray(CharArray::new_row("😀")));
+            assert!(ledger.snapshot().live_reserved_bytes > 0);
+            drop(result);
+        }
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        assert!(block_on(nominal_subsref(
+            Some(runtime),
+            source.clone(),
+            key(Value::Num(1.))
+        ))
+        .is_err());
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+}
+
+#[test]
 fn table_methods_preserve_typed_variable_and_return_updated_value() {
     let values = Value::Tensor(
         Tensor::new_integer(

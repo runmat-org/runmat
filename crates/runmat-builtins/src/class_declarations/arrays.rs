@@ -31,6 +31,7 @@ fn find(identity: &ClassIdentity) -> Option<&'static ExternalClassDeclaration> {
                 standard::DATETIME,
                 standard::CALENDAR_DURATION,
                 standard::DL_ARRAY,
+                standard::NOMINAL,
             ]
             .into_iter()
             .map(|class| {
@@ -73,6 +74,13 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
             },
             Vec::new(),
             vec!["plus", "minus", "uplus", "uminus", "eq", "ne"],
+        )
+    } else if identity.is(standard::NOMINAL) {
+        (
+            standard::NOMINAL,
+            real_property("Codes"),
+            Vec::new(),
+            vec!["getlabels", "subsref"],
         )
     } else if identity.is(standard::DL_ARRAY) {
         (
@@ -134,6 +142,7 @@ mod tests {
             standard::DATETIME,
             standard::CALENDAR_DURATION,
             standard::DL_ARRAY,
+            standard::NOMINAL,
         ] {
             let declaration = declaration(&class.owned()).unwrap();
             assert!(declaration.array_shape.is_some());

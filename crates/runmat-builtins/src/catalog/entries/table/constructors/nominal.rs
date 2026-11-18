@@ -81,7 +81,11 @@ const DEFINITION: entry::Definition = entry::Definition {
             ]},
             BuiltinDocumentationSection { heading: "Input and result", paragraphs: &[
                 "Use real numeric, logical, text, or categorical observations. Character matrices supply one observation per row. Numeric levels compare at their stored precision; provide explicit labels to keep an explicit NaN level.",
-                "The result has class nominal. The constructor requires host values and unrestricted workspace. Legacy array methods and grouping behavior are not yet fully implemented.",
+                "The result has class nominal. The constructor requires host values and unrestricted workspace. The result retains its own class when indexed; it is not a categorical array.",
+            ]},
+            BuiltinDocumentationSection { heading: "Read labels and select observations", paragraphs: &[
+                "Use `B.getlabels()` to read level labels as a row cell array of character vectors. The result includes declared levels that have no observations. Parenthesis selection uses ordinary array indices, including logical indices, colon and multidimensional selectors. Selected arrays retain the original level dictionary, including unused levels and undefined observations.",
+                "Label output supports finite managed host allocation. Parenthesis indexing and dotted method path decoding currently require unrestricted host workspace. Assignment, level mutation, legacy conversions and grouping methods remain unsupported. The ordinal constructor currently returns an ordinal categorical array; these nominal methods do not change that separate compatibility limit.",
             ]},
         ],
         examples: &[BuiltinExample {

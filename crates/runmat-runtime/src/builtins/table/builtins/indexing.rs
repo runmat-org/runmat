@@ -3,6 +3,213 @@ use crate::execution::RootedValue;
 use runmat_macros::runtime_builtin;
 
 #[runtime_builtin(
+    name = "nominal.getlabels",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn nominal_getlabels(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<RootedValue> {
+    use crate::context::host_allocation::{HostAllocationPolicy, HostAllocationReceipt};
+    let source = RootedValue::in_optional_context(value, runtime.as_ref())?;
+    let Value::Object(object) = source.value() else {
+        return Err(invalid_argument("getlabels requires a nominal array"));
+    };
+    if !object.is_class(NOMINAL_CLASS) {
+        return Err(invalid_argument("getlabels requires a nominal array"));
+    }
+    let Some(Value::StringArray(dictionary)) = object.property("Categories") else {
+        return Err(invalid_variable("nominal: missing level dictionary"));
+    };
+    dictionary.validate_layout().map_err(invalid_variable)?;
+    let label = |index: usize| {
+        dictionary.data()[index]
+            .as_str()
+            .filter(|label| !label.is_empty())
+            .ok_or_else(|| invalid_variable("nominal: invalid level label"))
+    };
+    let count = dictionary.data().len();
+    if let Some(runtime) = runtime.as_ref() {
+        let managed = HostAllocationReceipt::policy(Some(runtime))
+            .map_err(|cause| nominal_label_allocation(runtime, cause))?
+            == HostAllocationPolicy::Managed;
+        let values = crate::execution::RootedValues::try_initialize_in_context(
+            count,
+            runtime,
+            |index| -> BuiltinResult<Value> {
+                let text = label(index)?;
+                if !managed {
+                    return Ok(Value::CharArray(CharArray::new_row(text)));
+                }
+                let count = text.encode_utf16().count();
+                crate::builtins::common::character_output::build(
+                    runtime,
+                    2,
+                    count,
+                    0,
+                    |axis| Ok(if axis == 0 { 1 } else { count }),
+                    |units, _, receipt| {
+                        for (index, (unit, value)) in
+                            units.iter_mut().zip(text.encode_utf16()).enumerate()
+                        {
+                            if index.is_multiple_of(4096) {
+                                receipt
+                                    .checkpoint(runtime)
+                                    .map_err(|cause| nominal_label_allocation(runtime, cause))?;
+                            }
+                            *unit = runmat_value::Utf16CodeUnit::from_raw(value);
+                        }
+                        Ok(())
+                    },
+                    crate::builtins::common::character_output::CharacterBuildErrors {
+                        admission: nominal_label_allocation,
+                        invalid: nominal_label_invalid,
+                    },
+                )
+                .map(Value::CharArray)
+            },
+        )?;
+        return crate::execution::structure::cell::from_rooted_values(runtime, &[1, count], values);
+    }
+    let values = (0..count)
+        .map(|index| label(index).map(|text| Value::CharArray(CharArray::new_row(text))))
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    RootedValue::in_optional_context(
+        Value::Cell(CellArray::new(values, 1, count).map_err(invalid_variable)?),
+        None,
+    )
+}
+
+fn nominal_label_allocation(
+    runtime: &crate::context::RuntimeContext,
+    cause: crate::context::host_allocation::HostAllocationError,
+) -> crate::RuntimeError {
+    crate::context::host_allocation::host_allocation_runtime_error(
+        Some(runtime),
+        "RunMat:nominal:AllocationFailed",
+        "nominal labels output admission failed",
+        cause,
+    )
+}
+
+fn nominal_label_invalid(message: String) -> crate::RuntimeError {
+    invalid_variable(message)
+}
+
+#[runtime_builtin(
+    name = "nominal.subsref",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn nominal_subsref(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+    subscript: Value,
+) -> BuiltinResult<RootedValue> {
+    if !matches!(&value, Value::Object(object) if object.is_class(NOMINAL_CLASS)) {
+        return Err(invalid_argument("nominal.subsref requires a nominal array"));
+    }
+    // The shared standard-substruct decoder still owns ordinary Vec control
+    // storage. Refuse before decoding under finite authority.
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime.as_ref(),
+        "nominal.subsref",
+        "nominal subscript path decoding requires unrestricted host workspace",
+    )?;
+    let path = crate::object::indexing::parse_standard_substruct(&subscript)?;
+    if let [member, arguments, ..] = path.steps() {
+        if let crate::object::indexing::ObjectIndexSelector::Member(name) = member.selector() {
+            let access =
+                crate::object::protocol::ObjectAccessContext::from_legacy_function_name(None);
+            if arguments.kind() == crate::object::indexing::ObjectIndexKind::Paren
+                && crate::object::protocol::resolve_declared_object_method(
+                    &value,
+                    &runmat_types::MethodName::from(name.as_str()),
+                    &access,
+                )?
+                .is_some()
+            {
+                return crate::object::protocol::read_builtin_subscript_path(
+                    runtime.as_ref(),
+                    value,
+                    path,
+                    crate::object::protocol::SubscriptReadRequest::require_single(access),
+                )
+                .await?
+                .try_into_single();
+            }
+        }
+    }
+    let runtime_for_read = runtime.clone();
+    crate::object::protocol::execute_owned_subsref_with_context(
+        runtime.as_ref(),
+        value,
+        path,
+        |value, step| async move {
+            let Value::Object(mut object) = value else {
+                return Err(invalid_argument("nominal.subsref requires a nominal array"));
+            };
+            if !object.is_class(NOMINAL_CLASS) {
+                return Err(invalid_argument("nominal.subsref requires a nominal array"));
+            }
+            if step.kind() != crate::object::indexing::ObjectIndexKind::Paren {
+                return Err(invalid_index("nominal supports parenthesis array indexing"));
+            }
+            let Some(Value::Tensor(codes)) = object.property("Codes") else {
+                return Err(invalid_variable("nominal: missing observation codes"));
+            };
+            let plan = match runtime_for_read.as_ref() {
+                Some(runtime) => {
+                    crate::object::indexing::plan_for_shape_in_context(
+                        runtime,
+                        codes.shape(),
+                        &step,
+                        false,
+                    )
+                    .await?
+                }
+                None => {
+                    crate::object::indexing::plan_for_shape(codes.shape(), &step, false).await?
+                }
+            };
+            let selected = crate::indexing::read_slice::read_tensor_slice_from_plan_in_context(
+                runtime_for_read.as_ref(),
+                codes,
+                &plan,
+            )?;
+            let selected = match selected {
+                Value::Tensor(codes) => Value::Tensor(codes),
+                Value::Num(code) => {
+                    Value::Tensor(Tensor::new(vec![code], vec![1, 1]).map_err(invalid_variable)?)
+                }
+                _ => return Err(invalid_variable("nominal: invalid observation code class")),
+            };
+            crate::execution::object::replacement::replace_property(
+                runtime_for_read.as_ref(),
+                &mut object,
+                "Codes",
+                selected,
+                |_, cause| {
+                    crate::context::host_allocation::host_allocation_runtime_error(
+                        runtime_for_read.as_ref(),
+                        "RunMat:nominal:AllocationFailed",
+                        "nominal subset publication failed",
+                        cause,
+                    )
+                },
+                invalid_variable,
+            )?;
+            RootedValue::in_optional_context(Value::Object(object), runtime_for_read.as_ref())
+        },
+        None,
+    )
+    .await
+}
+
+#[runtime_builtin(
     name = "table.subsref",
     binding_variant = "default",
     context = true,
