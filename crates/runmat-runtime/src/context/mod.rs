@@ -113,7 +113,8 @@ pub mod preparation;
 
 pub use source_analyzer::{
     AnalyzedSource, AnalyzerBody, AnalyzerComplexity, AnalyzerDiagnostic, AnalyzerLocation,
-    AnalyzerPathMode, AnalyzerSeverity, RuntimeSourceAnalyzer,
+    AnalyzerPathMode, AnalyzerSeverity, AnalyzerSuppression, AnalyzerSuppressionScope,
+    RuntimeSourceAnalyzer,
 };
 
 pub use arity::RuntimeInvocationArity;
@@ -156,7 +157,9 @@ pub use graphics_presentation::{
 };
 #[cfg(feature = "plot-core")]
 pub use graphics_presentation::{RuntimeGraphicsScene, RuntimeGraphicsSceneProposal};
-pub(crate) use host_clipboard::{request as request_clipboard, unavailable as clipboard_unavailable};
+pub(crate) use host_clipboard::{
+    request as request_clipboard, unavailable as clipboard_unavailable,
+};
 pub use host_clipboard::{ClipboardRequest, ClipboardResponse};
 pub(crate) use host_dialog::{
     ask_question, input_unavailable, question_unavailable, request_input, select_directory,

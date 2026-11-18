@@ -351,12 +351,13 @@ async fn check_document(
                 {
                     return None;
                 }
-                let directive =
+                let (directive, scope) =
                     annotations.suppression(&diagnostic.code, diagnostic.primary.line?)?;
                 Some(SuppressedDiagnostic {
                     index,
                     directive_line: directive.line,
                     directive: directive.comment,
+                    scope,
                 })
             })
             .collect();

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 mod resolve;
 mod targets;
+mod issue_tables;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AnalyzerPathMode {
@@ -14,7 +15,7 @@ pub enum AnalyzerPathMode {
     Absolute,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum AnalyzerSeverity {
     Error,
     Warning,
@@ -22,12 +23,36 @@ pub enum AnalyzerSeverity {
     Help,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct AnalyzerLocation {
     pub start_line: usize,
     pub start_column: usize,
     pub end_line: usize,
     pub end_column: usize,
+}
+
+impl AnalyzerLocation {
+    pub(crate) fn inclusive_end_column(self) -> usize {
+        self.end_column
+            .saturating_sub(1)
+            .max(if self.start_line == self.end_line {
+                self.start_column
+            } else {
+                1
+            })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub enum AnalyzerSuppressionScope {
+    Line,
+    File,
+}
+
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub struct AnalyzerSuppression {
+    pub directive_line: usize,
+    pub scope: AnalyzerSuppressionScope,
 }
 
 #[derive(Debug)]
@@ -38,7 +63,7 @@ pub struct AnalyzerDiagnostic {
     pub source: Option<PathBuf>,
     pub location: Option<AnalyzerLocation>,
     pub fixable: bool,
-    pub suppressed_at_line: Option<usize>,
+    pub suppression: Option<AnalyzerSuppression>,
 }
 
 #[derive(Debug)]

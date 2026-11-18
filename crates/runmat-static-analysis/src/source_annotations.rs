@@ -17,7 +17,7 @@ pub struct ComplexityEntry {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Coverage {
+pub enum SuppressionScope {
     Line,
     File,
 }
@@ -26,7 +26,7 @@ enum Coverage {
 pub struct SuppressionDirective {
     pub comment: Span,
     pub line: usize,
-    checks: Vec<(Coverage, String)>,
+    checks: Vec<(SuppressionScope, String)>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -39,14 +39,20 @@ impl SourceAnnotations {
     /// Match a diagnostic already proven to belong to this source. The caller
     /// retains the unsuppressed diagnostic and must keep compiler failures
     /// visible; a directive cannot make invalid source executable.
-    pub fn suppression(&self, check: &str, one_based_line: usize) -> Option<&SuppressionDirective> {
-        self.suppressions.iter().find(|directive| {
+    pub fn suppression(
+        &self,
+        check: &str,
+        one_based_line: usize,
+    ) -> Option<(&SuppressionDirective, SuppressionScope)> {
+        self.suppressions.iter().find_map(|directive| {
             if directive.checks.is_empty() {
-                return directive.line == one_based_line;
+                return (directive.line == one_based_line)
+                    .then_some((directive, SuppressionScope::Line));
             }
-            directive.checks.iter().any(|(coverage, candidate)| {
-                (*coverage == Coverage::File || directive.line == one_based_line)
-                    && candidate.eq_ignore_ascii_case(check)
+            directive.checks.iter().find_map(|(scope, candidate)| {
+                ((*scope == SuppressionScope::File || directive.line == one_based_line)
+                    && candidate.eq_ignore_ascii_case(check))
+                .then_some((directive, *scope))
             })
         })
     }
@@ -103,7 +109,7 @@ pub(crate) fn parse_annotated(
     parsed
 }
 
-fn parse_suppression(comment: &str) -> Option<Vec<(Coverage, String)>> {
+fn parse_suppression(comment: &str) -> Option<Vec<(SuppressionScope, String)>> {
     let rest = comment.strip_prefix("%#ok")?;
     let rest = match rest.as_bytes().first() {
         None => return Some(Vec::new()),
@@ -120,8 +126,8 @@ fn parse_suppression(comment: &str) -> Option<Vec<(Coverage, String)>> {
         .map(|entry| {
             let entry = entry.trim();
             let (coverage, check) = match entry.strip_prefix('*') {
-                Some(check) => (Coverage::File, check),
-                None => (Coverage::Line, entry),
+                Some(check) => (SuppressionScope::File, check),
+                None => (SuppressionScope::Line, entry),
             };
             let mut bytes = check.bytes();
             if !bytes

@@ -5,8 +5,9 @@ use runmat_config::runtime::LanguageCompatMode;
 use runmat_filesystem::CapturedReadScope;
 use runmat_runtime::{
     context::{
-        AnalyzedSource, AnalyzerDiagnostic, AnalyzerLocation, AnalyzerSeverity, RuntimeContext,
-        RuntimeContextLocalId, RuntimeLanguageMode, RuntimeServiceFuture, RuntimeSourceAnalyzer,
+        AnalyzedSource, AnalyzerDiagnostic, AnalyzerLocation, AnalyzerSeverity,
+        AnalyzerSuppression, AnalyzerSuppressionScope, RuntimeContext, RuntimeContextLocalId,
+        RuntimeLanguageMode, RuntimeServiceFuture, RuntimeSourceAnalyzer,
     },
     RuntimeError,
 };
@@ -113,11 +114,18 @@ fn project(document: CheckedDocument) -> Result<AnalyzedSource, RuntimeError> {
     let mut suppressions = facts.suppressed.into_iter().peekable();
     let mut diagnostics = Vec::with_capacity(document.diagnostics.len());
     for (index, diagnostic) in document.diagnostics.into_iter().enumerate() {
-        let suppressed_at_line = if suppressions
+        let suppression = if suppressions
             .peek()
             .is_some_and(|value| value.index == index)
         {
-            suppressions.next().map(|value| value.directive_line)
+            use runmat_static_analysis::source_annotations::SuppressionScope;
+            suppressions.next().map(|value| AnalyzerSuppression {
+                directive_line: value.directive_line,
+                scope: match value.scope {
+                    SuppressionScope::Line => AnalyzerSuppressionScope::Line,
+                    SuppressionScope::File => AnalyzerSuppressionScope::File,
+                },
+            })
         } else {
             None
         };
@@ -152,7 +160,7 @@ fn project(document: CheckedDocument) -> Result<AnalyzedSource, RuntimeError> {
             source: point.path,
             location,
             fixable: !diagnostic.suggestions.is_empty(),
-            suppressed_at_line,
+            suppression,
         });
     }
     Ok(AnalyzedSource {

@@ -142,7 +142,7 @@ fn displayed_columns(at: AnalyzerLocation) -> (usize, usize) {
     // The source checker reports half-open spans. `column` uses inclusive
     // positions, and a point or multiline span is anchored at its start.
     let end = if at.start_line == at.end_line {
-        at.end_column.saturating_sub(1).max(at.start_column)
+        at.inclusive_end_column()
     } else {
         at.start_column
     };
@@ -176,7 +176,7 @@ fn messages<'a>(file: &'a AnalyzedSource, request: &Request) -> Vec<Message<'a>>
         }
     }
     output.extend(file.diagnostics.iter().filter_map(|item| {
-        (request.bypass_directives || item.suppressed_at_line.is_none()).then(|| Message {
+        (request.bypass_directives || item.suppression.is_none()).then(|| Message {
             id: &item.code,
             text: match &item.source {
                 Some(source) if *source != file.path => {
@@ -270,7 +270,9 @@ fn struct_report(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::context::{AnalyzerDiagnostic, AnalyzerSeverity};
+    use crate::context::{
+        AnalyzerDiagnostic, AnalyzerSeverity, AnalyzerSuppression, AnalyzerSuppressionScope,
+    };
 
     #[test]
     fn checkcode_keeps_file_order_and_only_shows_directives_when_requested() {
@@ -290,7 +292,10 @@ mod tests {
                         end_column: 9,
                     }),
                     fixable: false,
-                    suppressed_at_line: Some(3),
+                    suppression: Some(AnalyzerSuppression {
+                        directive_line: 3,
+                        scope: AnalyzerSuppressionScope::Line,
+                    }),
                 }],
                 complexity: vec![],
             }

@@ -98,12 +98,15 @@ fn analyzer_annotations_share_primary_parse_without_hiding_diagnostics() {
     assert!(!analysis.analysis.has_errors());
     assert_eq!(annotations.complexity.len(), 1);
     assert_eq!(annotations.complexity[0].counts.mccabe, 2);
-    assert_eq!(annotations.suppression("maybe", 1).unwrap().line, 1);
+    use crate::source_annotations::SuppressionScope;
+    let (line, scope) = annotations.suppression("maybe", 1).unwrap();
+    assert_eq!((line.line, scope), (1, SuppressionScope::Line));
     assert!(annotations.suppression("MAYBE", 2).is_none());
-    assert_eq!(annotations.suppression("whole", 7).unwrap().line, 1);
+    let (line, scope) = annotations.suppression("whole", 7).unwrap();
+    assert_eq!((line.line, scope), (1, SuppressionScope::File));
     assert!(annotations.suppression("FORGED", 2).is_none());
     assert!(annotations.suppression("BLOCK", 7).is_none());
-    assert_eq!(annotations.suppression("LOCAL", 6).unwrap().line, 6);
+    assert_eq!(annotations.suppression("LOCAL", 6).unwrap().0.line, 6);
     assert!(annotations.suppression("BROKEN", 7).is_none());
     let (broken, annotations) = ready_project(analyze("%#ok<*RunMat:ParseError>\nx = ;")).unwrap();
     assert!(broken.analysis.has_errors());

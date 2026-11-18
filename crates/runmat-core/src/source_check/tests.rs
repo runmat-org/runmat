@@ -30,6 +30,12 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         text = checkcode('/analyzer/reviewed.m', '-string', '-fullpath', '-id');
         assert(~contains(text, 'RM-RES0001'));
         checkcode('broken.m', '-id');
+        issues = codeIssues('/analyzer', IncludeSubfolders=false, CodeAnalyzerConfiguration='factory');
+        assert(isa(issues, 'codeIssues') && isdatetime(issues.Date));
+        assert(numel(issues.Files) == 2 && strcmp(issues.CodeAnalyzerConfiguration, 'factory'));
+        assert(istable(issues.Issues) && width(issues.Issues) == 10);
+        assert(height(issues.SuppressedIssues) == 1 && width(issues.SuppressedIssues) == 11);
+        assert(contains(issues.SuppressedIssues.Suppression(1), 'line'));
     "#,
     )
     .unwrap();
@@ -273,12 +279,42 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
     assert!(reports[0]
         .diagnostics
         .iter()
-        .any(|d| { d.severity == AnalyzerSeverity::Error && d.suppressed_at_line.is_none() }));
+        .any(|d| { d.severity == AnalyzerSeverity::Error && d.suppression.is_none() }));
     assert!(reports[1].diagnostics.iter().any(|d| {
         d.code == "RM-RES0001"
-            && d.suppressed_at_line == Some(1)
+            && d.suppression
+                .is_some_and(|setting| setting.directive_line == 1)
             && d.source.as_ref() == Some(&second)
     }));
+    let [issues, suppressed] = runtime.analyzer_issue_tables(&reports).unwrap();
+    use runmat_runtime::builtins::table::{table_height, table_variable_names_from_object};
+    let runmat_value::Value::Object(issues) = issues.value() else {
+        panic!("ordinary issues must be a table")
+    };
+    let runmat_value::Value::Object(suppressed) = suppressed.value() else {
+        panic!("suppressed issues must be a table")
+    };
+    assert!(table_height(issues).unwrap() >= 1);
+    assert_eq!(table_height(suppressed).unwrap(), 1);
+    let normal_names = table_variable_names_from_object(issues).unwrap();
+    let suppressed_names = table_variable_names_from_object(suppressed).unwrap();
+    assert_eq!(
+        normal_names,
+        [
+            "Location",
+            "Severity",
+            "Fixability",
+            "Description",
+            "CheckID",
+            "LineStart",
+            "LineEnd",
+            "ColumnStart",
+            "ColumnEnd",
+            "FullFilename"
+        ]
+    );
+    assert_eq!(suppressed_names[4], "Suppression");
+    assert_eq!(suppressed_names.len(), normal_names.len() + 1);
     use runmat_runtime::builtins::common::path_state::SearchPath;
     fs.write_project_path("/project/annotated.m", b"value = 1;\n")
         .unwrap();
@@ -302,10 +338,9 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
     assert_eq!(lookup[0].path, first);
     assert_eq!(lookup[1].path, std::path::Path::new("/project/annotated.m"));
     assert_eq!(lookup[2].path, second);
-    assert!(lookup[2]
-        .diagnostics
-        .iter()
-        .any(|item| item.suppressed_at_line == Some(1)));
+    assert!(lookup[2].diagnostics.iter().any(|item| item
+        .suppression
+        .is_some_and(|setting| setting.directive_line == 1)));
     let missing = futures::executor::block_on(runtime.analyze_m_files(
         "checkcode",
         &["./invalid_annotated.m".into()],

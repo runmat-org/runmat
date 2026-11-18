@@ -114,6 +114,7 @@ pub struct SuppressedDiagnostic {
     pub index: usize,
     pub directive_line: usize,
     pub directive: runmat_types::Span,
+    pub scope: runmat_static_analysis::source_annotations::SuppressionScope,
 }
 
 #[derive(Debug, Serialize)]
