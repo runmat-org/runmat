@@ -100,6 +100,19 @@ fn table_methods_preserve_typed_variable_and_return_updated_value() {
             .try_into_single()
             .expect("one unary result");
             assert_eq!(dotted.value(), transformed.value());
+            // The VM's ReadSubscriptPath route calls the owning table.subsref
+            // with both steps, not the direct method/member dispatcher above.
+            let path = crate::object::indexing::ObjectSubscriptPath::new(
+                crate::object::indexing::ObjectSubscript::dotted_invoke(name, vec![]).into(),
+            )
+            .unwrap();
+            let through_protocol = block_on(table_subsref(
+                None,
+                receiver.clone(),
+                path.to_standard_substruct_value().unwrap(),
+            ))
+            .expect("full dotted subscript path selects the declared unary method");
+            assert_eq!(through_protocol.value(), transformed.value());
             let selected = block_on(transformed.with_owned_async(|value| {
                 crate::builtins::introspection::call_bound_method::call_bound_method_builtin(
                     None,

@@ -14,6 +14,35 @@ pub(crate) async fn table_subsref(
     subscript: Value,
 ) -> BuiltinResult<RootedValue> {
     let path = crate::object::indexing::parse_standard_substruct(&subscript)?;
+    let obj = Value::Object(into_table_object(obj, "table.subsref")?);
+    // VM dotted calls arrive as a full member/parentheses subscript path.
+    // The table owns this subsref implementation, so it must delegate its
+    // declared methods before interpreting that member as a variable name.
+    // Bypass only this receiver's already-selected protocol; suffix receivers
+    // and user-defined subsref implementations keep ordinary dispatch.
+    if let [member, arguments, ..] = path.steps() {
+        if let crate::object::indexing::ObjectIndexSelector::Member(name) = member.selector() {
+            let access =
+                crate::object::protocol::ObjectAccessContext::from_legacy_function_name(None);
+            if arguments.kind() == crate::object::indexing::ObjectIndexKind::Paren
+                && crate::object::protocol::resolve_declared_object_method(
+                    &obj,
+                    &runmat_types::MethodName::from(name.as_str()),
+                    &access,
+                )?
+                .is_some()
+            {
+                return crate::object::protocol::read_builtin_subscript_path(
+                    runtime.as_ref(),
+                    obj,
+                    path,
+                    crate::object::protocol::SubscriptReadRequest::require_single(access),
+                )
+                .await?
+                .try_into_single();
+            }
+        }
+    }
     let runtime_for_read = runtime.clone();
     crate::object::protocol::execute_owned_subsref_with_context(
         runtime.as_ref(),
