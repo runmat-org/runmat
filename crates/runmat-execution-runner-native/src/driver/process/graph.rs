@@ -85,6 +85,7 @@ pub(crate) async fn execute_attempt(
     request: &AttemptRequest,
     original: &runmat_execution_runner::TaskSubmission,
     graph: runmat_execution_artifact::GraphExecutionRequest,
+    job_id: runmat_execution::JobId,
     control: &dyn ProcessControl,
 ) -> LocalAttemptObservation {
     let mut evidence = ProcessAttemptEvidence::new();
@@ -93,7 +94,7 @@ pub(crate) async fn execute_attempt(
         // No staging or child ownership exists for this attempt yet.
         Err(TransferFailure::Cancelled)
     } else {
-        match prepare(provider, request, original, graph) {
+        match prepare(provider, request, original, graph, job_id) {
             Ok((launch, authority)) => {
                 let owner = ProcessOwner {
                     attempt: request,
@@ -131,7 +132,8 @@ fn prepare(
     provider: &crate::process_provider::NativeProcessProvider<'_>,
     request: &AttemptRequest,
     original: &runmat_execution_runner::TaskSubmission,
-    graph: runmat_execution_artifact::GraphExecutionRequest,
+    mut graph: runmat_execution_artifact::GraphExecutionRequest,
+    job_id: runmat_execution::JobId,
 ) -> Result<(WorkerLaunchRequest, GraphAttemptAuthority), TransferFailure> {
     let invalid = |error: String| TransferFailure::Infrastructure(error);
     request
@@ -144,6 +146,15 @@ fn prepare(
     }
     crate::graph_submission::validate_original(&graph, original)
         .map_err(|error| invalid(error.to_string()))?;
+    if graph.assignment.is_some() || graph.job_id.is_some() {
+        return Err(invalid(
+            "durable Graph input claims worker or job placement".into(),
+        ));
+    }
+    // The durable owner received this identity from its verified persisted job
+    // request and holds the exact attempt lease. Include it in the existing
+    // Graph artifact before hashing; it is never a child-supplied job hint.
+    graph.job_id = Some(job_id);
     let admitted = graph
         .into_validated()
         .map_err(|error| invalid(error.to_string()))?;

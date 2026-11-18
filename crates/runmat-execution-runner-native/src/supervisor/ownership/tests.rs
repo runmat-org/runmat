@@ -65,7 +65,11 @@ fn kernel_attempt_lease_is_exclusive_original_bound_and_keeps_its_inode() {
     let temp = tempfile::tempdir().unwrap();
     let (_supervisor, config, job, request) = admitted(&temp);
     let directory = config.paths.jobs.join(job.to_string());
-    let lease = DurableAttemptLease::acquire(&directory, &request).unwrap();
+    let foreign_job = JobId::derive(&[b"foreign-parent-job"]);
+    assert!(DurableAttemptLease::acquire_for_job(&directory, &request, foreign_job).is_err());
+    assert!(!is_owned(&directory, &request).unwrap());
+    let lease = DurableAttemptLease::acquire_for_job(&directory, &request, job).unwrap();
+    assert_eq!(lease.job_id(), Some(job));
     crate::supervisor::driver_files::write_driver_marker(
         &directory,
         std::process::id(),

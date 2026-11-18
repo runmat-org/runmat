@@ -320,9 +320,10 @@ mod streamed_graph_tests {
 
     use super::ArtifactStore;
 
-    #[derive(Debug, Eq, PartialEq, Serialize, Deserialize)]
+    #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
     struct GraphBytes {
         bytes: Vec<u8>,
+        job_id: Option<runmat_execution::JobId>,
     }
 
     #[test]
@@ -331,6 +332,7 @@ mod streamed_graph_tests {
         let store = ArtifactStore::new(root.path().join("objects")).expect("store");
         let graph = GraphBytes {
             bytes: vec![7; 256 * 1024],
+            job_id: Some(runmat_execution::JobId::derive(&[b"verified-parent-job"])),
         };
         let abandoned = store
             .prepare_streamed_graph(&graph, 2 * 1024 * 1024)
@@ -358,6 +360,24 @@ mod streamed_graph_tests {
         assert_eq!(first.digest, runmat_execution::Digest::sha256(&encoded));
         assert_eq!(first.length, encoded.len() as u64);
         assert_eq!(store.get(first.id, first.length).unwrap(), encoded);
+        let older = GraphBytes {
+            job_id: None,
+            ..graph.clone()
+        };
+        let older_artifact = store.put_streamed_graph(&older, 2 * 1024 * 1024).unwrap();
+        assert_ne!(older_artifact.digest, first.digest);
+        assert_eq!(
+            store
+                .read_verified::<GraphBytes>(
+                    older_artifact.id,
+                    &older_artifact.digest,
+                    older_artifact.length,
+                    2 * 1024 * 1024
+                )
+                .unwrap(),
+            older,
+            "older unassociated artifacts stay unassociated"
+        );
         assert!(store.put_streamed_graph(&graph, first.length - 1).is_err());
         assert!(store.put_streamed_graph(&graph, first.length).is_ok());
         let second = store
@@ -378,7 +398,17 @@ mod streamed_graph_tests {
             graph
         );
         assert!(store.put_streamed_graph(&graph, 1024).is_err());
-        std::fs::write(store.root().join(first.id.to_string()), b"{\"bytes\":[]}")
+        let forged = GraphBytes {
+            job_id: Some(runmat_execution::JobId::derive(&[b"foreign-parent-job"])),
+            ..graph.clone()
+        };
+        let forged = serde_json::to_vec(&forged).unwrap();
+        assert_eq!(
+            forged.len(),
+            encoded.len(),
+            "exercise digest, not only length refusal"
+        );
+        std::fs::write(store.root().join(first.id.to_string()), forged)
             .expect("tamper local fixture");
         assert!(store
             .read_verified::<GraphBytes>(first.id, &first.digest, first.length, 2 * 1024 * 1024,)

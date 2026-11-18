@@ -93,6 +93,11 @@ pub async fn execute_and_complete_graph_batch(
     use crate::process_provider::ProcessControl;
     use std::sync::atomic::Ordering;
     lease.validate(&attempt.job_directory, &attempt.request)?;
+    let job_id = lease.job_id().ok_or_else(|| {
+        NativeExecutionError::Protocol(
+            "durable Graph attempt lacks its verified parent job identity".into(),
+        )
+    })?;
     submission.validate()?;
     attempt
         .config
@@ -126,6 +131,7 @@ pub async fn execute_and_complete_graph_batch(
         &attempt.request,
         original,
         submission.request,
+        job_id,
         &control,
     );
     tokio::pin!(execution);

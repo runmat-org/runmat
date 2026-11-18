@@ -374,7 +374,6 @@ fn open_staged_graph(
         runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES,
     )?;
     if stored.request.assignment.is_some()
-        || stored.request.job_id.is_some()
         || stored.request.context != reference.context
         || stored.request.requested_outputs != reference.requested_outputs
     {
@@ -382,6 +381,11 @@ fn open_staged_graph(
             "staged Graph placement differs from its launch descriptor".into(),
         ));
     }
+    // The parent-issued digest authenticates the existing optional job field.
+    // Durable Graph owners stamp it only after verifying their job and lease;
+    // ordinary caller/remote ingress still rejects self-issued placement.
+    // Older artifacts carry None and remain ordinary assigned tasks. The child
+    // may not supply its own assignment, and tampered bytes fail read_verified.
     stored.request.assignment = Some(reference.assignment);
     stored
         .request

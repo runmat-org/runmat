@@ -190,8 +190,9 @@ mod tests {
             );
         }
         let _job = runtime.enter_execution_job(Some(JobId::derive(&[b"job-only-driver"])));
-        assert!(
-            cluster(&runtime).is_err(),
+        assert_eq!(
+            cluster(&runtime).unwrap_err().identifier(),
+            Some("RunMat:getCurrentCluster:ClusterAuthorityUnavailable"),
             "a job ID without a cluster association is not ordinary client execution"
         );
     }

@@ -13,6 +13,7 @@ use crate::{NativeExecutionError, NativeExecutionResult};
 pub struct DurableAttemptLease {
     request: AttemptRequest,
     directory: PathBuf,
+    job_id: Option<runmat_execution::JobId>,
     _guard: ExclusiveFileLock,
 }
 
@@ -26,6 +27,29 @@ impl std::fmt::Debug for DurableAttemptLease {
 }
 
 impl DurableAttemptLease {
+    /// Bind a job only after the driver has verified its persisted request and
+    /// original assignment. The directory check prevents a foreign handle from
+    /// being attached to an otherwise valid physical attempt lease.
+    pub(super) fn acquire_for_job(
+        directory: &Path,
+        request: &AttemptRequest,
+        job_id: runmat_execution::JobId,
+    ) -> NativeExecutionResult<Self> {
+        if directory.file_name().and_then(|name| name.to_str()) != Some(job_id.to_string().as_str())
+        {
+            return Err(NativeExecutionError::Configuration(
+                "durable job identity differs from its verified request directory".into(),
+            ));
+        }
+        let mut lease = Self::acquire(directory, request)?;
+        lease.job_id = Some(job_id);
+        Ok(lease)
+    }
+
+    pub(super) fn job_id(&self) -> Option<runmat_execution::JobId> {
+        self.job_id
+    }
+
     pub(super) fn acquire(
         directory: &Path,
         request: &AttemptRequest,
@@ -65,6 +89,7 @@ impl DurableAttemptLease {
         Ok(Self {
             request: request.clone(),
             directory: directory.to_path_buf(),
+            job_id: None,
             _guard: guard,
         })
     }

@@ -118,14 +118,10 @@ assert(isempty(gcp('nocreate')));
 fprintf('BATCH_LIFECYCLE_OK\n');
 
 function present = job_identity()
-  present = ~isempty(getCurrentJob());
-  caught = false;
-  try
-    getCurrentCluster();
-  catch err
-    caught = strcmp(err.identifier,'RunMat:getCurrentCluster:ClusterAuthorityUnavailable');
-  end
-  assert(caught);
+  present = ~isempty(getCurrentJob()) && ~isempty(getCurrentTask());
+  cluster = getCurrentCluster();
+  assert(strcmp(class(cluster),'parallel.cluster.Local'));
+  assert(strcmp(cluster.Profile,'Processes'));
   caught = false;
   try
     getAttachedFilesFolder();

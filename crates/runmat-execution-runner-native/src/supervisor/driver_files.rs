@@ -141,7 +141,11 @@ pub(super) fn load_driver_invocation(
             }
             if let Some(task) = &submission.task {
                 let attempt = super::program_store::load_assignment(job_dir, task)?;
-                let lease = super::DurableAttemptLease::acquire(job_dir, &attempt.request)?;
+                let lease = super::DurableAttemptLease::acquire_for_job(
+                    job_dir,
+                    &attempt.request,
+                    request.handle.id,
+                )?;
                 return Ok(BatchDriverInvocation::GraphTask {
                     job_directory: job_dir.to_path_buf(),
                     attempt: Box::new(attempt),

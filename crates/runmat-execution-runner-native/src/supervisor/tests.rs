@@ -647,6 +647,14 @@ async fn persisted_graph_failure_keeps_its_typed_workload_identity() {
     }
     retained.task = Some(original.clone());
     retained.validate().unwrap();
+    for original_submission in [&submission, &retained] {
+        let mut self_placed = original_submission.clone();
+        self_placed.request.job_id = Some(runmat_execution::JobId::derive(&[b"caller-job-claim"]));
+        assert!(
+            self_placed.validate().is_err(),
+            "caller job identity cannot reach either durable Graph ingress"
+        );
+    }
     let inferred =
         crate::graph_submission::required_capabilities(retained.request.schema_version).unwrap();
     assert!(inferred.is_subset(&original.request.resources.required_capabilities));
