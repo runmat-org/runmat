@@ -4,6 +4,7 @@ use super::entrypoints::{
     neighbors_builtin, numedges_builtin, numnodes_builtin, outdegree_builtin, predecessors_builtin,
     shortestpath_builtin, successors_builtin, toposort_builtin, treelayout_builtin,
 };
+use super::nearest::nearest_builtin;
 use super::parsing::{node_index_from_f64, numeric_vector};
 use super::{DIGRAPH_CLASS, GRAPH_CLASS, NUM_NODES_PROPERTY};
 use crate::builtins::table::{table_from_columns, table_replace_variables_like, table_variables};
@@ -642,6 +643,118 @@ fn adjacency_sums_parallel_edge_weights_in_dense_result() {
 }
 
 #[test]
+fn nearest_selects_method_direction_node_kind_and_output_prefix() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    let graph = block_on(digraph_builtin(builtin_arguments(vec![
+        numeric(vec![1.0, 2.0, 1.0, 3.0, 4.0], 1, 5),
+        numeric(vec![2.0, 3.0, 3.0, 3.0, 5.0], 1, 5),
+        numeric(vec![3.0, -2.0, 4.0, 0.0, 1.0], 1, 5),
+        Value::StringArray(
+            StringArray::new(
+                ["A", "B", "C", "D", "E"].map(str::to_owned).into(),
+                vec![1, 5],
+            )
+            .unwrap(),
+        ),
+    ])))
+    .unwrap();
+    let nearest = |source, radius, options| {
+        block_on(nearest_builtin(
+            None,
+            graph.clone(),
+            source,
+            Value::Num(radius),
+            builtin_arguments(options),
+        ))
+    };
+    let ids = nearest(Value::Num(1.0), 1.0, Vec::new()).unwrap();
+    assert_eq!(tensor_data(ids), vec![3.0]);
+    let unweighted = nearest(
+        Value::Num(1.0),
+        1.0,
+        vec![Value::string("Method"), Value::string("unweighted")],
+    )
+    .unwrap();
+    assert_eq!(tensor_data(unweighted), vec![2.0, 3.0]);
+    let positive = nearest(
+        Value::Num(1.0),
+        3.0,
+        vec![Value::string("Method"), Value::string("positive")],
+    );
+    assert!(positive.unwrap_err().to_string().contains("nonnegative"));
+
+    let _outputs = crate::output_count::push_output_count(Some(2)).unwrap();
+    let result = nearest(
+        Value::CharArray(runmat_value::CharArray::new_row("C")),
+        f64::INFINITY,
+        vec![
+            Value::string("Direction"),
+            Value::string("incoming"),
+            Value::string("Method"),
+            Value::string("mixed"),
+        ],
+    )
+    .unwrap();
+    let Value::OutputList(outputs) = result else {
+        panic!("expected two outputs");
+    };
+    let Value::Cell(names) = &outputs[0] else {
+        panic!("expected a cell array of names");
+    };
+    assert_eq!(names.shape.as_slice(), &[2, 1]);
+    assert_eq!(
+        super::parsing::parse_string_vector(&outputs[0]).unwrap(),
+        ["B", "A"]
+    );
+    assert_eq!(tensor_data(outputs[1].clone()), vec![-2.0, 1.0]);
+    let Value::OutputList(outputs) = block_on(shortestpath_builtin(
+        graph,
+        Value::Num(1.0),
+        Value::Num(3.0),
+    ))
+    .unwrap() else {
+        panic!("expected path and distance");
+    };
+    assert_eq!(outputs[1], Value::Num(1.0));
+}
+
+#[test]
+fn graph_path_cycle_policy_is_shared_and_unweighted_paths_ignore_it() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    let directed = block_on(digraph_builtin(builtin_arguments(vec![
+        numeric(vec![1.0, 3.0, 4.0], 1, 3),
+        numeric(vec![2.0, 4.0, 3.0], 1, 3),
+        numeric(vec![1.0, -2.0, 1.0], 1, 3),
+    ])))
+    .unwrap();
+    let error = block_on(distances_builtin(
+        directed.clone(),
+        builtin_arguments(Vec::new()),
+    ))
+    .unwrap_err();
+    assert!(error.to_string().contains("negative-weight cycle"));
+    let source = Value::Num(1.0);
+    let radius = Value::Num(f64::INFINITY);
+    assert!(block_on(nearest_builtin(
+        None,
+        directed.clone(),
+        source.clone(),
+        radius.clone(),
+        builtin_arguments(Vec::new())
+    ))
+    .is_err());
+    let ids = block_on(nearest_builtin(
+        None,
+        directed,
+        source,
+        radius,
+        builtin_arguments(vec![Value::string("Method"), Value::string("unweighted")]),
+    ))
+    .unwrap();
+    assert_eq!(tensor_data(ids), vec![2.0]);
+}
+
+#[test]
 fn treelayout_returns_single_or_pair_by_output_count() {
     let result =
         block_on(treelayout_builtin(numeric(vec![0.0, 1.0, 1.0, 2.0], 1, 4))).expect("treelayout");
@@ -772,9 +885,9 @@ fn graph_node_index_rejects_unrepresentable_double_boundary_before_cast() {
 }
 
 #[test]
-fn graph_rejects_nonfinite_negative_and_inexact_adjacency_weights() {
+fn graph_rejects_nonfinite_and_inexact_adjacency_weights() {
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
-    for weight in [f64::NAN, f64::INFINITY, -1.0] {
+    for weight in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert!(block_on(graph_builtin(
             crate::builtins::common::test_support::builtin_arguments(vec![numeric(
                 vec![weight],
@@ -895,10 +1008,10 @@ fn malformed_host_controls_precede_provider_downloads() {
             crate::builtins::common::test_support::builtin_arguments(vec![
                 Value::GpuTensor(resident),
                 numeric(vec![2.0], 1, 1),
-                Value::Num(-1.0),
+                Value::Num(f64::INFINITY),
             ]),
         ))
-        .expect_err("negative host weight");
+        .expect_err("nonfinite host weight");
         assert_eq!(error.identifier(), Some("RunMat:graph:InvalidArgument"));
         assert_eq!(provider.telemetry_snapshot().download_bytes, 0);
     });

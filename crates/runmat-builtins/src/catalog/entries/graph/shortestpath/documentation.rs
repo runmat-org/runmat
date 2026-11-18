@@ -7,7 +7,7 @@ const SOURCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
 
 const DOMAIN: BuiltinDocumentationLink = BuiltinDocumentationLink {
     label: "Graph domain and algorithms",
-    target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/graph/domain/algorithms.rs"),
+    target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/graph/domain/paths.rs"),
 };
 
 pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
@@ -15,7 +15,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("shortestpath"),
     slug: Some("shortestpath"),
     summary: "Compute a shortest path between graph nodes.",
-    description: "`shortestpath(G,s,t)` uses Dijkstra search over nonnegative edge weights. Named graphs return node names; unnamed graphs return one-based node ids.",
+    description: "Use `shortestpath(G,s,t)` to find a least-cost route from `s` to `t`. Each edge contributes its weight, or one when the graph has no edge weights.",
     keywords: &[
         "shortestpath",
         "graph",
@@ -30,7 +30,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Graph values and results",
             paragraphs: &[
-                "`shortestpath(G,s,t)` uses Dijkstra search over nonnegative edge weights. Named graphs return node names; unnamed graphs return one-based node ids.",
+                "The search uses breadth-first traversal for unit weights, Dijkstra for nonnegative weights, and Bellman–Ford for directed graphs with negative weights. Negative-weight cycles and negative weights on undirected graphs are rejected.",
                 "With one requested output, the result is a node column vector (or a string column for named graphs). With two outputs, the second is the double total distance. Unreachable targets return an empty path and infinite distance.",
             ],
         },

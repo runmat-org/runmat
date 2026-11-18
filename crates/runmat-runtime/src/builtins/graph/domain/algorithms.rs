@@ -148,46 +148,6 @@ pub(super) fn adjacency_lists(graph: &GraphData, mode: NeighborMode) -> Vec<Vec<
     lists
 }
 
-pub(super) fn weighted_adjacency(graph: &GraphData) -> Vec<Vec<(usize, f64)>> {
-    let mut lists = vec![Vec::new(); graph.node_count];
-    for edge in &graph.edges {
-        lists[edge.source].push((edge.target, edge.weight));
-        if !graph.directed && edge.source != edge.target {
-            lists[edge.target].push((edge.source, edge.weight));
-        }
-    }
-    lists
-}
-
-pub(super) fn dijkstra(graph: &GraphData, source: usize) -> (Vec<f64>, Vec<Option<usize>>) {
-    let adjacency = weighted_adjacency(graph);
-    let mut distances = vec![f64::INFINITY; graph.node_count];
-    let mut previous = vec![None; graph.node_count];
-    let mut heap = BinaryHeap::new();
-    distances[source] = 0.0;
-    heap.push(QueueItem {
-        distance: 0.0,
-        node: source,
-    });
-    while let Some(QueueItem { distance, node }) = heap.pop() {
-        if distance > distances[node] {
-            continue;
-        }
-        for &(next, weight) in &adjacency[node] {
-            let candidate = distance + weight;
-            if candidate < distances[next] {
-                distances[next] = candidate;
-                previous[next] = Some(node);
-                heap.push(QueueItem {
-                    distance: candidate,
-                    node: next,
-                });
-            }
-        }
-    }
-    (distances, previous)
-}
-
 pub(super) fn reconstruct_path(
     source: usize,
     target: usize,

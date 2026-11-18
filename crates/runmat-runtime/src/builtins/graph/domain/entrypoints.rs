@@ -4,24 +4,25 @@ use super::admission::{
     resolve_scalar_selectors,
 };
 use super::algorithms::{
-    adjacency_lists, adjacency_tensor, degree_counts, dijkstra, edge_matches, indegree_counts,
+    adjacency_lists, adjacency_tensor, degree_counts, edge_matches, indegree_counts,
     neighbor_query, neighbors_for, node_list_value, node_metric_value, outdegree_counts,
     reconstruct_path, tensor_value, zeroed_f64, NeighborMode,
 };
 use super::construction::construct_graph;
 use super::parsing::numeric_vector;
+use super::paths::{PathDirection, PathMethod, ShortestPaths};
 use super::tree_layout::tree_coordinates;
 use super::*;
 
 #[derive(Clone, Copy)]
-enum TwoOutputRequest {
+pub(super) enum TwoOutputRequest {
     Discarded,
     Single,
     Pair,
     Default,
 }
 
-fn checked_two_output_request(name: &'static str) -> BuiltinResult<TwoOutputRequest> {
+pub(super) fn checked_two_output_request(name: &'static str) -> BuiltinResult<TwoOutputRequest> {
     match crate::output_count::current_output_count() {
         Some(0) => Ok(TwoOutputRequest::Discarded),
         Some(1) => Ok(TwoOutputRequest::Single),
@@ -202,7 +203,13 @@ pub(super) async fn shortestpath_builtin(
     let nodes = resolve_scalar_selectors(&graph, selectors, "shortestpath").await?;
     let source = nodes[0];
     let target = nodes[1];
-    let (distances, previous) = dijkstra(&graph, source);
+    let paths = ShortestPaths::new(
+        &graph,
+        PathDirection::Outgoing,
+        PathMethod::Auto,
+        "shortestpath",
+    )?;
+    let (distances, previous) = paths.from(source)?;
     let path = reconstruct_path(source, target, &previous);
     let path_value = node_list_value(&graph, &path, "shortestpath")?;
     let distance = distances[target];
@@ -231,8 +238,14 @@ pub(super) async fn distances_builtin(
         .checked_mul(targets.len())
         .ok_or_else(|| graph_error("distances", "distances: result dimensions overflow"))?;
     let mut data = zeroed_f64(cells, "distances")?;
+    let paths = ShortestPaths::new(
+        &graph,
+        PathDirection::Outgoing,
+        PathMethod::Auto,
+        "distances",
+    )?;
     for (source_row, source) in sources.iter().copied().enumerate() {
-        let (distances, _) = dijkstra(&graph, source);
+        let (distances, _) = paths.from(source)?;
         for (target_col, target) in targets.iter().copied().enumerate() {
             data[source_row + target_col * sources.len()] = distances[target];
         }

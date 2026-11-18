@@ -2,7 +2,8 @@
 
 use super::construction::{graph_data, is_adjacency_form, node_tokens};
 use super::parsing::{
-    node_index_from_tensor, parse_string_vector, positive_integer_scalar, weights_from_value,
+    node_index_from_tensor, parse_string_vector, positive_integer_scalar, validate_weights,
+    weights_from_value,
 };
 use super::{
     gather_if_needed_async, graph_error, BuiltinResult, GraphData, ObjectInstance, Value,
@@ -191,15 +192,7 @@ pub(super) async fn constructor_arguments(
                     weights_from_value(value, source.len(), name)?;
                 } else {
                     let weights = super::parsing::numeric_f64_vector(value, name)?;
-                    if weights
-                        .iter()
-                        .any(|weight| !weight.is_finite() || *weight < 0.0)
-                    {
-                        return Err(graph_error(
-                            name,
-                            format!("{name}: edge weights must be finite nonnegative values"),
-                        ));
-                    }
+                    validate_weights(&weights, name)?;
                 }
             } else {
                 parse_string_vector(value)
@@ -335,15 +328,7 @@ fn preflight_graph_host_fields(object: &ObjectInstance, name: &'static str) -> B
                 weights_from_value(value, expected, name)?;
             } else {
                 let weights = super::parsing::numeric_f64_vector(value, name)?;
-                if weights
-                    .iter()
-                    .any(|weight| !weight.is_finite() || *weight < 0.0)
-                {
-                    return Err(graph_error(
-                        name,
-                        format!("{name}: edge weights must be finite nonnegative values"),
-                    ));
-                }
+                validate_weights(&weights, name)?;
             }
         }
     }

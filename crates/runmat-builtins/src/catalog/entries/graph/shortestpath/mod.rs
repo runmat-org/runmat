@@ -4,8 +4,11 @@ use runmat_types::{CallInference, CallRequest, EffectKind, ExecutionStackRequire
 mod contract;
 mod documentation;
 mod inference;
+mod nearest;
 pub use contract::SHORTESTPATH_DESCRIPTOR;
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&SHORTESTPATH_CATALOG_ENTRY];
+pub use nearest::{NEAREST_CATALOG_ENTRY, NEAREST_DESCRIPTOR};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&SHORTESTPATH_CATALOG_ENTRY, &NEAREST_CATALOG_ENTRY];
 
 pub const SHORTESTPATH_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,

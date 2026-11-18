@@ -45,10 +45,10 @@ pub(super) fn graph_from_adjacency(
             }
             for index in 0..tensor::tensor_element_len(matrix) {
                 let weight = tensor::tensor_value_f64(matrix, index);
-                if !weight.is_finite() || weight < 0.0 {
+                if !weight.is_finite() {
                     return Err(graph_error(
                         name,
-                        format!("{name}: adjacency weights must be finite nonnegative values"),
+                        format!("{name}: adjacency weights must be finite"),
                     ));
                 }
             }

@@ -1,0 +1,142 @@
+use crate::*;
+use runmat_types::{CallInference, CallRequest, ShapeFact, ValueKindFact};
+
+use super::super::shared::{
+    arity, descriptor, double_fact, graph_operand, node_list_fact, node_selector, param, signature,
+};
+
+const GRAPH: BuiltinParamDescriptor = param("G", BuiltinParamType::Any, "Graph or digraph object.");
+const SOURCE_NODE: BuiltinParamDescriptor = param(
+    "s",
+    BuiltinParamType::Any,
+    "One-based node index or node name.",
+);
+const RADIUS: BuiltinParamDescriptor = param(
+    "radius",
+    BuiltinParamType::NumericScalar,
+    "Maximum path distance.",
+);
+const INPUTS: &[BuiltinParamDescriptor] = &[GRAPH, SOURCE_NODE, RADIUS];
+const OPTIONS: &[BuiltinParamDescriptor] = &[
+    GRAPH,
+    SOURCE_NODE,
+    RADIUS,
+    BuiltinParamDescriptor {
+        arity: BuiltinParamArity::Variadic,
+        ..param(
+            "options",
+            BuiltinParamType::Any,
+            "Method or Direction name-value pairs.",
+        )
+    },
+];
+const NODES: BuiltinParamDescriptor = param(
+    "nodeIDs",
+    BuiltinParamType::Any,
+    "Nodes in ascending order of path distance.",
+);
+const DISTANCE: BuiltinParamDescriptor = param(
+    "dist",
+    BuiltinParamType::Any,
+    "Column vector of path distances.",
+);
+
+pub const NEAREST_DESCRIPTOR: BuiltinDescriptor = descriptor(
+    &[
+        signature("nodeIDs = nearest(G, s, radius)", INPUTS, &[NODES]),
+        signature(
+            "nodeIDs = nearest(G, s, radius, Name,Value)",
+            OPTIONS,
+            &[NODES],
+        ),
+        signature(
+            "[nodeIDs, dist] = nearest(G, s, radius)",
+            INPUTS,
+            &[NODES, DISTANCE],
+        ),
+        signature(
+            "[nodeIDs, dist] = nearest(G, s, radius, Name,Value)",
+            OPTIONS,
+            &[NODES, DISTANCE],
+        ),
+    ],
+    BuiltinOutputMode::ByRequestedOutputCount,
+);
+
+fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    arity(request, &mut diagnostics, 3, 7);
+    graph_operand(request, &mut diagnostics, false);
+    node_selector(request, &mut diagnostics, 1);
+    let column = ShapeFact::from(vec![None, Some(1)]);
+    let nodes = match request.arguments.get(1).map(|value| &value.kind) {
+        Some(ValueKindFact::Numeric(_) | ValueKindFact::Logical) => double_fact(column.clone()),
+        _ => node_list_fact(),
+    };
+    crate::catalog::inference::finish_fixed_outputs(
+        entry,
+        request,
+        vec![nodes, double_fact(column)],
+        diagnostics,
+    )
+}
+
+pub const NEAREST_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    identity: BuiltinCatalogIdentity { name: "nearest" },
+    descriptor: &NEAREST_DESCRIPTOR,
+    documentation: DOCUMENTATION,
+    contract: BuiltinContractDeclaration {
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
+            infer as fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
+        )),
+        ..super::SHORTESTPATH_CATALOG_ENTRY.contract
+    },
+    ..super::SHORTESTPATH_CATALOG_ENTRY
+};
+
+const SOURCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
+    label: "Shared shortest-path algorithms",
+    target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/graph/domain/paths.rs"),
+};
+
+const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("nearest"), slug: Some("nearest"),
+    summary: "Find graph nodes within a path distance.",
+    description: "Use `nearest(G,s,radius)` to find nodes reachable from `s` within the given distance, nearest first. Ask for a second output to get each node's distance. The source node is excluded, even when it has a self-loop.",
+    keywords: &["nearest", "graph", "digraph", "shortest path", "neighbors"],
+    related: &["graph", "digraph", "shortestpath", "distances"],
+    sections: &[
+        BuiltinDocumentationSection { heading: "Choose a source and direction", paragraphs: &[
+            "Pass a one-based node index to get a numeric column, or a node name to get a column of names. Set the radius to Inf for all reachable nodes. With a digraph, set Direction='incoming' to follow paths into the source. The default follows paths out of it.",
+        ] },
+        BuiltinDocumentationSection { heading: "Choose a distance method", paragraphs: &[
+            "Method defaults to 'auto': use edge weights when present and one per edge otherwise. Use 'unweighted' to count edges even in a weighted graph. Use 'positive' to require nonnegative weights. Use 'mixed' for a digraph with negative weights. A negative-weight cycle makes shortest paths undefined.",
+        ] },
+        BuiltinDocumentationSection { heading: "Execution", paragraphs: &[
+            "Path search runs on the host and currently requires an unbounded host workspace.",
+        ] },
+    ],
+    examples: &[BuiltinExample {
+        id: "weighted-radius", title: "Find nodes within a radius",
+        program: "G = graph([1 1 2], [2 3 3], [1 5 2]);\n[nodes, d] = nearest(G, 1, 3);",
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(nodes, [2;3])); assert(isequal(d, [1;3]));" },
+    }],
+    example_exemption: None, faqs: &[], links: &[SOURCE], media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[SOURCE],
+        verification: &[BuiltinEvidenceReference {
+            kind: BuiltinEvidenceKind::UnitTest,
+            label: "Directed, weighted and named radius queries",
+            location: "crates/runmat-runtime/src/builtins/graph/domain/tests.rs",
+        }],
+        notes: &[],
+    },
+    introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
+};

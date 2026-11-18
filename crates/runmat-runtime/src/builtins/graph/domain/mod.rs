@@ -1,7 +1,6 @@
 use runmat_types::MemberAccess;
 
-use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
 use runmat_builtins::{
     BuiltinErrorDescriptor, DIGRAPH_CLASS, GRAPH_CLASS, GRAPH_ERROR_INTERNAL,
@@ -32,35 +31,6 @@ struct Edge {
     weight: f64,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct QueueItem {
-    distance: f64,
-    node: usize,
-}
-
-impl Eq for QueueItem {}
-
-impl PartialEq for QueueItem {
-    fn eq(&self, other: &Self) -> bool {
-        self.node == other.node && self.distance.to_bits() == other.distance.to_bits()
-    }
-}
-
-impl Ord for QueueItem {
-    fn cmp(&self, other: &Self) -> Ordering {
-        other
-            .distance
-            .partial_cmp(&self.distance)
-            .unwrap_or(Ordering::Equal)
-    }
-}
-
-impl PartialOrd for QueueItem {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
 fn graph_error(name: &'static str, message: impl Into<String>) -> RuntimeError {
     error_from_descriptor(name, GRAPH_ERROR_INVALID_ARGUMENT, message)
 }
@@ -86,7 +56,9 @@ mod admission;
 mod class_registry;
 mod construction;
 mod entrypoints;
+mod nearest;
 mod parsing;
+mod paths;
 mod tree_layout;
 
 #[cfg(test)]
@@ -113,3 +85,5 @@ pub(crate) use entrypoints::{
     __runmat_wasm_register_builtin_toposort_builtin,
     __runmat_wasm_register_builtin_treelayout_builtin,
 };
+#[cfg(target_arch = "wasm32")]
+pub(crate) use nearest::__runmat_wasm_register_builtin_nearest_builtin;

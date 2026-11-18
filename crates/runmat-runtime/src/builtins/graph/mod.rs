@@ -14,6 +14,7 @@ pub(crate) use self::domain::{
     __runmat_wasm_register_builtin_findedge_builtin,
     __runmat_wasm_register_builtin_graph_builtin_context,
     __runmat_wasm_register_builtin_indegree_builtin,
+    __runmat_wasm_register_builtin_nearest_builtin,
     __runmat_wasm_register_builtin_neighbors_builtin,
     __runmat_wasm_register_builtin_numedges_builtin,
     __runmat_wasm_register_builtin_numnodes_builtin,

@@ -24,15 +24,18 @@ pub(super) fn weights_from_value(
             format!("{name}: weights must have one value per edge"),
         ));
     }
-    for weight in &values {
-        if !weight.is_finite() || *weight < 0.0 {
-            return Err(graph_error(
-                name,
-                format!("{name}: edge weights must be finite nonnegative values"),
-            ));
-        }
-    }
+    validate_weights(&values, name)?;
     Ok(values)
+}
+
+pub(super) fn validate_weights(weights: &[f64], name: &'static str) -> BuiltinResult<()> {
+    if weights.iter().any(|weight| !weight.is_finite()) {
+        return Err(graph_error(
+            name,
+            format!("{name}: edge weights must be finite"),
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn numeric_vector(value: &Value, name: &'static str) -> BuiltinResult<Vec<usize>> {
