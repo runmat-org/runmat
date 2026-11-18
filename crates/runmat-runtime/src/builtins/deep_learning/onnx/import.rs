@@ -266,7 +266,15 @@ async fn read_file(path: &Path) -> io::Result<Vec<u8>> {
 
 enum Layer {
     Input(usize),
-    Dense { weights: Tensor, bias: Tensor },
+    Dense {
+        weights: Tensor,
+        bias: Tensor,
+    },
+    Normalization {
+        scale: Tensor,
+        offset: Tensor,
+        epsilon: f64,
+    },
     Relu,
     Elu(f64),
     Softmax,
@@ -359,6 +367,7 @@ fn admit_graph(
     let mut data = input.name;
     let mut produced = BTreeSet::from([data]);
     let mut remaining_bytes = read::MODEL_BYTES;
+    let mut follows_matmul = false;
     for node in &graph.nodes {
         let [result] = node.outputs.as_slice() else {
             return Err(unsupported(
@@ -373,6 +382,34 @@ fn admit_graph(
                 "ONNX graph must assign each tensor name exactly once",
             ));
         }
+        if node.op == "Add" {
+            if !follows_matmul || graph.opset < 7 || !node.attributes.is_empty() {
+                return Err(unsupported(
+                    function,
+                    "only a constant channel bias directly after MatMul is supported for Add",
+                ));
+            }
+            let constant_name = match node.inputs.as_slice() {
+                [left, right] if *left == data => *right,
+                [left, right] if *right == data => *left,
+                _ => {
+                    return Err(unsupported(
+                        function,
+                        "Add must combine the MatMul output and an inline bias",
+                    ))
+                }
+            };
+            let constant = initializer(graph, node.op, constant_name, input.dtype, function)?;
+            charge(&mut remaining_bytes, Some(width), input.dtype, function)?;
+            let Some(Layer::Dense { bias, .. }) = layers.last_mut().map(|layer| &mut layer.layer)
+            else {
+                unreachable!("MatMul becomes a dense layer");
+            };
+            *bias = feature_vector(constant, width, function)?;
+            follows_matmul = false;
+            data = result;
+            continue;
+        }
         if node.inputs.first() != Some(&data) {
             return Err(unsupported(
                 function,
@@ -380,6 +417,7 @@ fn admit_graph(
             ));
         }
         data = result;
+        follows_matmul = node.op == "MatMul";
         let layer = match node.op {
             "Gemm" | "MatMul" => {
                 let (weights, bias) = dense(
@@ -393,6 +431,14 @@ fn admit_graph(
                 width = weights.shape()[0];
                 Layer::Dense { weights, bias }
             }
+            "LayerNormalization" => normalization(
+                node,
+                graph,
+                width,
+                input.dtype,
+                &mut remaining_bytes,
+                function,
+            )?,
             "Relu" | "Elu" | "Softmax" | "Identity" => {
                 if node.inputs.len() != 1 {
                     return Err(fail(
@@ -464,11 +510,194 @@ fn admit_graph(
     Ok(layers)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::executor::block_on;
+
+    #[test]
+    fn imports_matmul_with_broadcast_bias_and_channel_normalization() {
+        let node = |name, op, inputs, output, attributes| read::Node {
+            name,
+            op,
+            inputs,
+            outputs: vec![output],
+            attributes,
+        };
+        let data = |dims, data| read::Initializer {
+            dims,
+            data: NumericStorage::F32(data),
+        };
+        let info = |name| read::ValueInfo {
+            name,
+            dtype: 1,
+            dims: vec![None, Some(2)],
+        };
+        let graph = read::Graph {
+            opset: 17,
+            nodes: vec![
+                node(
+                    "multiply",
+                    "MatMul",
+                    vec!["x", "weights"],
+                    "product",
+                    BTreeMap::new(),
+                ),
+                node(
+                    "add",
+                    "Add",
+                    vec!["bias", "product"],
+                    "shifted",
+                    BTreeMap::new(),
+                ),
+                node(
+                    "normalize",
+                    "LayerNormalization",
+                    vec!["shifted", "scale"],
+                    "y",
+                    BTreeMap::from([("epsilon", read::Attribute::Number(1.75))]),
+                ),
+            ],
+            initializers: BTreeMap::from([
+                ("weights", data(vec![2, 2], vec![1.0, 0.0, 0.0, 1.0])),
+                ("bias", data(vec![2], vec![1.0, 0.0])),
+                ("scale", data(vec![1, 2], vec![2.0, 4.0])),
+            ]),
+            inputs: vec![info("x")],
+            outputs: vec![info("y")],
+        };
+        let options = Options {
+            target: Target::Dl,
+            output: None,
+        };
+        let plan = admit_graph(&graph, &options, "test").unwrap();
+        assert_eq!(plan.len(), 3, "MatMul and its bias become one dense layer");
+        let network = publish(plan, ResultKind::Network, Target::Dl, None, "test").unwrap();
+        let Value::Object(net) = network.value() else {
+            panic!("a canonical network")
+        };
+        let result = block_on(model::predict_deep_learning_object(
+            net.clone(),
+            Value::Tensor(Tensor::from_f32(vec![2.0, 0.0], vec![1, 2]).unwrap()),
+            vec![],
+        ))
+        .unwrap();
+        let Value::Tensor(result) = &result[0] else {
+            panic!("a numeric prediction")
+        };
+        assert_eq!(result.as_f32_slice().unwrap(), &[1.5, -3.0]);
+    }
+}
+
 fn matches_storage(dtype: u64, data: &NumericStorage) -> bool {
     matches!(
         (i32::try_from(dtype), data),
         (Ok(ONNX_FLOAT), NumericStorage::F32(_)) | (Ok(ONNX_DOUBLE), NumericStorage::F64(_))
     )
+}
+
+fn initializer<'a>(
+    graph: &'a read::Graph<'_>,
+    operator: &str,
+    name: &str,
+    dtype: u64,
+    function: &'static str,
+) -> BuiltinResult<&'a read::Initializer> {
+    let value = graph.initializers.get(name).ok_or_else(|| {
+        unsupported(
+            function,
+            format!("{operator} requires a constant initializer '{name}'"),
+        )
+    })?;
+    if !matches_storage(dtype, &value.data) {
+        return Err(fail(
+            function,
+            format!("{operator} initializer element class differs from the data"),
+        ));
+    }
+    Ok(value)
+}
+
+fn feature_vector(
+    value: &read::Initializer,
+    width: usize,
+    function: &'static str,
+) -> BuiltinResult<Tensor> {
+    let scalar = matches!(value.dims.as_slice(), [] | [1] | [1, 1]);
+    if !scalar && !matches!(value.dims.as_slice(), [size] | [1, size] if *size == width) {
+        return Err(unsupported(
+            function,
+            "the ONNX initializer must be scalar or one value per output channel",
+        ));
+    }
+    let storage = match (&value.data, scalar) {
+        (NumericStorage::F32(values), true) => NumericStorage::F32(vec![values[0]; width]),
+        (NumericStorage::F64(values), true) => NumericStorage::F64(vec![values[0]; width]),
+        (storage, false) => storage.clone(),
+        _ => unreachable!("admitted dtype"),
+    };
+    Tensor::from_numeric_storage(storage, vec![width, 1]).map_err(|error| fail(function, error))
+}
+
+fn charge(
+    remaining: &mut usize,
+    elements: Option<usize>,
+    dtype: u64,
+    function: &'static str,
+) -> BuiltinResult<()> {
+    *remaining = elements
+        .and_then(|elements| elements.checked_mul(if dtype == ONNX_FLOAT as u64 { 4 } else { 8 }))
+        .and_then(|bytes| remaining.checked_sub(bytes))
+        .ok_or_else(|| {
+            fail(
+                function,
+                "materialized ONNX learnables exceed the reader limit",
+            )
+        })?;
+    Ok(())
+}
+
+fn normalization(
+    node: &read::Node<'_>,
+    graph: &read::Graph<'_>,
+    width: usize,
+    dtype: u64,
+    remaining: &mut usize,
+    function: &'static str,
+) -> BuiltinResult<Layer> {
+    if graph.opset < 17 || dtype != ONNX_FLOAT as u64 || !matches!(node.inputs.len(), 2 | 3) {
+        return Err(unsupported(function, "LayerNormalization requires opset 17 or later and FLOAT data with constant scale and optional bias"));
+    }
+    let mut attrs = node.attributes.clone();
+    let axis = integer(&mut attrs, "axis", -1, function)?;
+    let stash = integer(&mut attrs, "stash_type", 1, function)?;
+    let epsilon = float(&mut attrs, "epsilon", 1e-5, function)?;
+    no_attributes(attrs, node, function)?;
+    if !matches!(axis, 1 | -1) || stash != 1 || epsilon <= 0.0 {
+        return Err(unsupported(function, "LayerNormalization requires channel normalization, FLOAT statistics, and positive epsilon"));
+    }
+    charge(remaining, width.checked_mul(2), dtype, function)?;
+    let scale = feature_vector(
+        initializer(graph, node.op, node.inputs[1], dtype, function)?,
+        width,
+        function,
+    )?;
+    let offset = match node.inputs.get(2).filter(|name| !name.is_empty()) {
+        Some(name) => feature_vector(
+            initializer(graph, node.op, name, dtype, function)?,
+            width,
+            function,
+        )?,
+        None => {
+            crate::builtins::common::tensor::zeros_with_dtype(&[width, 1], scale.numeric_dtype())
+                .map_err(|error| fail(function, error))?
+        }
+    };
+    Ok(Layer::Normalization {
+        scale,
+        offset,
+        epsilon: f64::from(epsilon),
+    })
 }
 
 fn integer(
@@ -548,22 +777,7 @@ fn dense(
         false
     };
     no_attributes(attrs, node, function)?;
-    let initializer = |name: &str| -> BuiltinResult<&read::Initializer> {
-        let value = graph.initializers.get(name).ok_or_else(|| {
-            unsupported(
-                function,
-                format!("{} requires a constant initializer '{name}'", node.op),
-            )
-        })?;
-        if !matches_storage(dtype, &value.data) {
-            return Err(fail(
-                function,
-                "ONNX dense initializer element class differs from the data",
-            ));
-        }
-        Ok(value)
-    };
-    let weights = initializer(node.inputs[1])?;
+    let weights = initializer(graph, node.op, node.inputs[1], dtype, function)?;
     let [rows, columns] = weights.dims.as_slice() else {
         return Err(fail(function, "ONNX dense weights must be a matrix"));
     };
@@ -583,16 +797,12 @@ fn dense(
             "ONNX dense output width exceeds the reader limit",
         ));
     }
-    *remaining_bytes = output
-        .checked_mul(input + 1)
-        .and_then(|elements| elements.checked_mul(if dtype == ONNX_FLOAT as u64 { 4 } else { 8 }))
-        .and_then(|bytes| remaining_bytes.checked_sub(bytes))
-        .ok_or_else(|| {
-            fail(
-                function,
-                "materialized ONNX learnables exceed the reader limit",
-            )
-        })?;
+    charge(
+        remaining_bytes,
+        output.checked_mul(input + 1),
+        dtype,
+        function,
+    )?;
     let indices = || {
         (0..input).flat_map(|column| {
             (0..output).map(move |row| {
@@ -612,24 +822,11 @@ fn dense(
     let weights = Tensor::from_numeric_storage(storage, vec![output, input])
         .map_err(|error| fail(function, error))?;
     let bias = match node.inputs.get(2).filter(|name| !name.is_empty()) {
-        Some(name) => {
-            let bias = initializer(name)?;
-            let scalar = matches!(bias.dims.as_slice(), [] | [1] | [1, 1]);
-            if !scalar && !matches!(bias.dims.as_slice(), [size] | [1, size] if *size == output) {
-                return Err(unsupported(
-                    function,
-                    "Gemm bias must be scalar or one value per output channel",
-                ));
-            }
-            let storage = match (&bias.data, scalar) {
-                (NumericStorage::F32(values), true) => NumericStorage::F32(vec![values[0]; output]),
-                (NumericStorage::F64(values), true) => NumericStorage::F64(vec![values[0]; output]),
-                (storage, false) => storage.clone(),
-                _ => unreachable!("admitted dtype"),
-            };
-            Tensor::from_numeric_storage(storage, vec![output, 1])
-                .map_err(|error| fail(function, error))?
-        }
+        Some(name) => feature_vector(
+            initializer(graph, node.op, name, dtype, function)?,
+            output,
+            function,
+        )?,
         None => {
             crate::builtins::common::tensor::zeros_with_dtype(&[output, 1], weights.numeric_dtype())
                 .map_err(|error| fail(function, error))?
@@ -661,6 +858,26 @@ fn publish(
                         ("OutputSize", Value::Num(weights.shape()[0] as f64)),
                         ("Weights", Value::Tensor(weights)),
                         ("Bias", Value::Tensor(bias)),
+                    ],
+                ),
+                Layer::Normalization {
+                    scale,
+                    offset,
+                    epsilon,
+                } => (
+                    K::LayerNormalization,
+                    "Layer Normalization",
+                    vec![
+                        ("Scale", Value::Tensor(scale)),
+                        ("Offset", Value::Tensor(offset)),
+                        ("Epsilon", Value::Num(epsilon)),
+                        (
+                            "OperationDimension",
+                            Value::string(
+                                runmat_builtins::DeepLearningNormalizationAxes::ChannelOnly
+                                    .canonical_name(),
+                            ),
+                        ),
                     ],
                 ),
                 Layer::Relu => (K::Relu, "ReLU", vec![]),

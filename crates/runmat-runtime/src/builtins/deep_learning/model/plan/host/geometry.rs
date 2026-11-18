@@ -399,7 +399,6 @@ fn admit_layers(
             layer,
             index,
             controls,
-            hidden_source,
             &axes,
             shapes,
             precision,
@@ -410,6 +409,7 @@ fn admit_layers(
             index,
             kind,
             controls,
+            hidden_source,
             input_axes: axes,
             output_axes: output_axes.clone(),
         });
