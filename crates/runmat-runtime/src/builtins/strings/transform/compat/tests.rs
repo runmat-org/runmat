@@ -1054,31 +1054,195 @@ fn extract_preserves_position_geometry_and_groups_matches_by_text_element() {
     let text = Value::StringArray(
         StringArray::new(vec!["a10-b20".into(), "c30-d40".into()], vec![2, 1]).unwrap(),
     );
-    let positions = Value::Tensor(
-        Tensor::new_integer(IntegerStorage::U16(vec![1, 5]), vec![2, 1]).unwrap(),
-    );
-    let Value::StringArray(selected) = block(extract_builtin(None, text.clone(), positions)).unwrap()
-    else { panic!("string position results") };
+    let positions =
+        Value::Tensor(Tensor::new_integer(IntegerStorage::U16(vec![1, 5]), vec![2, 1]).unwrap());
+    let Value::StringArray(selected) =
+        block(extract_builtin(None, text.clone(), positions)).unwrap()
+    else {
+        panic!("string position results")
+    };
     assert_eq!(selected.shape(), &[2, 1]);
     assert_eq!(selected.data()[0].as_str(), Some("a"));
     assert_eq!(selected.data()[1].as_str(), Some("d"));
 
     let digits = crate::builtins::strings::core::compat::pattern_object(r"\d+");
-    let Value::StringArray(matches) = block(extract_builtin(None, text, digits)).unwrap()
-    else { panic!("string pattern results") };
+    let Value::StringArray(matches) = block(extract_builtin(None, text, digits)).unwrap() else {
+        panic!("string pattern results")
+    };
     assert_eq!(matches.shape(), &[2, 2]);
     assert_eq!(
-        matches.data().iter().map(StringElement::as_str).collect::<Vec<_>>(),
+        matches
+            .data()
+            .iter()
+            .map(StringElement::as_str)
+            .collect::<Vec<_>>(),
         [Some("10"), Some("30"), Some("20"), Some("40")]
     );
 
     let char_input = Value::CharArray(CharArray::new_row("abc"));
     let Value::Cell(selected) = block(extract_builtin(None, char_input, Value::Num(2.0))).unwrap()
-    else { panic!("character input returns a cell") };
+    else {
+        panic!("character input returns a cell")
+    };
     assert_eq!(
         selected.get_column_major(0),
         Some(&Value::CharArray(CharArray::new_row("b")))
     );
+}
+
+#[test]
+fn extract_literal_patterns_keep_exact_shared_text_shape_and_retirement() {
+    use super::super::extract::extract_builtin;
+    use crate::context::{
+        host_allocation::HostAllocationPlan, host_effect::ManagedHostEffectLedger,
+        ParallelCapability, RuntimeContext, RuntimeParallelResources, RuntimeParallelService,
+        RuntimeServicePorts,
+    };
+    use runmat_value::{ExactArrayStorage, SharedShape, Utf8Text};
+    use std::rc::Rc;
+    struct Finite(ManagedHostEffectLedger);
+    impl RuntimeParallelService for Finite {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let snapshot = self.0.snapshot();
+            RuntimeParallelResources {
+                memory_available_bytes: Some(snapshot.free_bytes()),
+                epoch: snapshot.epoch,
+                ..Default::default()
+            }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+    let context = |ledger: &ManagedHostEffectLedger| {
+        RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+            .with_service_ports(
+                RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+            )
+    };
+    let pattern = crate::builtins::strings::core::compat::literal_pattern_in_context(
+        None,
+        crate::builtins::strings::common::TextInput::Borrowed("."),
+    )
+    .unwrap();
+    let ledger = ManagedHostEffectLedger::new(1 << 20);
+    let runtime = context(&ledger);
+    for (values, input_shape, expected_shape) in [
+        (vec![".x.", ".y."], vec![2, 1], vec![2, 2]),
+        (vec![".x.", ".y."], vec![1, 2], vec![1, 2, 2]),
+        (vec![".x.", ".y."], vec![2, 1, 1], vec![2, 2]),
+        (vec!["x", "y"], vec![2, 1], vec![2, 0]),
+        (vec![], vec![0, 3, 1], vec![0, 3, 1]),
+    ] {
+        let input = Value::StringArray(
+            StringArray::new(values.into_iter().map(String::from).collect(), input_shape).unwrap(),
+        );
+        let result = block(extract_builtin(
+            Some(runtime.clone()),
+            input,
+            pattern.clone(),
+        ))
+        .unwrap();
+        let Value::StringArray(array) = &result else {
+            panic!("literal array result")
+        };
+        assert_eq!(array.shape(), expected_shape);
+        assert!(array
+            .data()
+            .iter()
+            .all(|element| element.as_str() == Some(".")));
+        let size = array.data().len();
+        if let Some(StringElement::Text(first)) = array.data().first() {
+            assert!(first.shared_storage_identity().is_some());
+            assert!(array.data().iter().all(|element| matches!(element,
+                StringElement::Text(text) if text.shared_storage_identity() == first.shared_storage_identity())));
+        }
+        let raw = ExactArrayStorage::<StringElement>::requested_bytes(size).unwrap()
+            + SharedShape::requested_bytes_for_rank(expected_shape.len()).unwrap();
+        let mut retained =
+            HostAllocationPlan::retained_exact_output_bytes(raw as u64, usize::from(size != 0) + 1)
+                .unwrap();
+        if size != 0 {
+            retained += HostAllocationPlan::retained_exact_output_bytes(
+                Utf8Text::requested_bytes_for_capacity(1).unwrap() as u64,
+                1,
+            )
+            .unwrap();
+        }
+        assert_eq!(ledger.snapshot().live_reserved_bytes, retained);
+        let alias = result.clone();
+        drop(result);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, retained);
+        drop(alias);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+    let scalar = block(extract_builtin(
+        Some(runtime.clone()),
+        Value::from("."),
+        pattern.clone(),
+    ))
+    .unwrap();
+    assert!(matches!(&scalar, Value::String(text) if text.as_str() == Some(".")));
+    drop(scalar);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let empty_pattern = crate::builtins::strings::core::compat::literal_pattern_in_context(
+        None,
+        crate::builtins::strings::common::TextInput::Borrowed(""),
+    )
+    .unwrap();
+    let empty_matches = block(extract_builtin(
+        Some(runtime.clone()),
+        Value::from("é"),
+        empty_pattern,
+    ))
+    .unwrap();
+    assert!(matches!(&empty_matches, Value::StringArray(array)
+        if array.shape() == [2, 1] && array.data().iter().all(|text| text.as_str() == Some(""))));
+    drop(empty_matches);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let unequal =
+        Value::StringArray(StringArray::new(vec![".".into(), "..".into()], vec![2, 1]).unwrap());
+    assert!(block(extract_builtin(
+        Some(runtime.clone()),
+        unequal,
+        pattern.clone()
+    ))
+    .is_err());
+    assert!(block(extract_builtin(
+        Some(runtime.clone()),
+        Value::String(StringElement::Missing),
+        pattern.clone()
+    ))
+    .is_err());
+    assert!(block(extract_builtin(
+        Some(runtime.clone()),
+        Value::CharArray(CharArray::new_row(".")),
+        pattern.clone()
+    ))
+    .is_err());
+    assert!(block(extract_builtin(
+        Some(runtime),
+        Value::from("."),
+        crate::builtins::strings::core::compat::pattern_object(".")
+    ))
+    .is_err());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let text_only = HostAllocationPlan::retained_exact_output_bytes(
+        Utf8Text::requested_bytes_for_capacity(1).unwrap() as u64,
+        1,
+    )
+    .unwrap();
+    let denied = ManagedHostEffectLedger::new(text_only + 1);
+    assert!(block(extract_builtin(
+        Some(context(&denied)),
+        Value::from(".."),
+        pattern
+    ))
+    .is_err());
+    assert_eq!(denied.snapshot().live_reserved_bytes, 0);
 }
 
 #[test]

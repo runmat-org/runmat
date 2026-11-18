@@ -11,6 +11,7 @@ use crate::{BuiltinResult, RuntimeError};
 use runmat_value::{CellArray, CharArray, NumericScalar, StringArray, StringElement, Value};
 
 const NAME: &str = "extract";
+mod literal;
 
 #[runmat_macros::runtime_builtin(
     name = "extract",
@@ -36,18 +37,30 @@ pub(super) async fn extract_builtin(
         }
         _ => {
             let cell_output = matches!(&subject, Value::CharArray(_) | Value::Cell(_));
-            require_unbounded_workspace(
-                runtime,
-                NAME,
-                "match array assembly requires an unbounded workspace",
-            )?;
-            let result = by_pattern(&text, &selector, cell_output, runtime).await?;
-            require_unbounded_workspace(
-                runtime,
-                NAME,
-                "host allocation policy changed during pattern extraction",
-            )?;
-            Ok(result)
+            if cell_output {
+                require_unbounded_workspace(
+                    runtime,
+                    NAME,
+                    "cell match array assembly requires an unbounded workspace",
+                )?;
+            }
+            let matcher = Matcher::new(NAME, &selector, false, runtime)?;
+            if !cell_output && matches!(&matcher, Matcher::Literal(_)) {
+                literal::extract(&text, &matcher, runtime).await
+            } else {
+                require_unbounded_workspace(
+                    runtime,
+                    NAME,
+                    "match array assembly requires an unbounded workspace",
+                )?;
+                let result = by_pattern(&text, &matcher, cell_output, runtime).await?;
+                require_unbounded_workspace(
+                    runtime,
+                    NAME,
+                    "host allocation policy changed during pattern extraction",
+                )?;
+                Ok(result)
+            }
         }
     }?;
     if let (Some(owner), Some(runtime)) = (&owner, runtime) {
@@ -198,11 +211,10 @@ pub(super) fn position(value: &Value, index: usize) -> BuiltinResult<usize> {
 
 async fn by_pattern(
     text: &TextArray<'_>,
-    selector: &Value,
+    matcher: &Matcher<'_>,
     cell_output: bool,
     runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<Value> {
-    let matcher = Matcher::new(NAME, selector, false, runtime)?;
     let mut groups = reserved(text.len)?;
     let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
     let mut width = None;
@@ -241,18 +253,7 @@ async fn by_pattern(
         checkpoint(&mut budget, runtime, 1).await?;
     }
     let width = width.unwrap_or(0);
-    let shape = if text.len == 0 {
-        text.shape.to_vec()
-    } else if text.len == 1 {
-        vec![width, 1]
-    } else {
-        let mut shape = text.shape.to_vec();
-        while shape.last() == Some(&1) && shape.len() > 1 {
-            shape.pop();
-        }
-        shape.push(width);
-        shape
-    };
+    let shape = literal::ResultShape::new(text, width).to_vec();
     let size = text
         .len
         .checked_mul(width)

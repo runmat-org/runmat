@@ -73,7 +73,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationSection {
             heading: "Current limits",
-            paragraphs: &["Pattern extraction currently requires the same number of matches in each element and accepts nonmissing text. Pattern extraction and cell results require an unbounded workspace. Distributed and tall inputs are not supported."],
+            paragraphs: &["Pattern extraction currently requires the same number of matches in each element and accepts nonmissing text. String results for a single literal selector, including a literal pattern object, use admitted exact storage in finite host contexts. Every match shares one matched-text owner. Cell results, regular expressions and pattern alternatives still require unrestricted workspace. Distributed and tall inputs are not supported."],
         },
     ],
     examples: &[BuiltinExample {
@@ -98,6 +98,10 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             kind: BuiltinEvidenceKind::UnitTest,
             label: "Position and match-array behavior",
             location: "crates/runmat-runtime/src/builtins/strings/transform/compat/tests.rs",
+        }, BuiltinEvidenceReference {
+            kind: BuiltinEvidenceKind::UnitTest,
+            label: "Finite literal results, shape and exact claim retirement",
+            location: "crates/runmat-runtime/src/builtins/strings/transform/compat/tests.rs::extract_literal_patterns_keep_exact_shared_text_shape_and_retirement",
         }],
         notes: &[],
     },
