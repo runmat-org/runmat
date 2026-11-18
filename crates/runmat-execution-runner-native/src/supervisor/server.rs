@@ -28,10 +28,11 @@ pub async fn run_local_supervisor(config: LocalSupervisorConfig) -> NativeExecut
         // before starting the next background pass over those same records.
         let period = Duration::from_millis(250);
         let mut interval = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut was_failing = false;
         loop {
             interval.tick().await;
-            match background.reconcile().await {
+            match background.reconcile_active().await {
                 Err(error) => {
                     if !was_failing {
                         tracing::error!(error = %error, "local supervisor reconciliation failed");

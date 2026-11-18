@@ -298,11 +298,20 @@ fn exact_program_submission_round_trips_through_durable_storage() {
         store.program_report(record.handle.id, &request).unwrap(),
         Some(completed.clone())
     );
+    let mut settled_hint = record.clone();
+    settled_hint.state = LocalJobState::Failed;
+    assert!(
+        !scheduler.matches_settled_record(&settled_hint).unwrap(),
+        "a forged terminal record must not skip a live attempt"
+    );
     scheduler
         .command(runmat_execution_runner::DriverCommand::BackendReport(
             completed.report,
         ))
         .unwrap();
+    assert!(scheduler.matches_settled_record(&settled_hint).unwrap());
+    settled_hint.state = LocalJobState::Succeeded;
+    assert!(!scheduler.matches_settled_record(&settled_hint).unwrap());
     let original = scheduler.history(record.handle.id).unwrap().unwrap();
     original.validate().unwrap();
     let mut preflight = original.attempts[0].clone();
@@ -734,9 +743,12 @@ async fn persisted_graph_failure_keeps_its_typed_workload_identity() {
     let request_path = store.job_dir(record.handle.id).join("request.json");
     let original_request = std::fs::read(&request_path).unwrap();
     {
-        let snapshot =
-            JobStore::read_request_snapshot(store.job_dir(record.handle.id), record.handle.id)
-                .unwrap();
+        let snapshot = JobStore::read_request_snapshot(
+            store.job_dir(record.handle.id),
+            record.handle.id,
+            None,
+        )
+        .unwrap();
         let _request = store.install_request(snapshot);
         let first = store.validated_request(record.handle.id).unwrap();
         let second = store.validated_request(record.handle.id).unwrap();
@@ -753,10 +765,22 @@ async fn persisted_graph_failure_keeps_its_typed_workload_identity() {
         store.prepared_request(record.handle.id).is_none(),
         "request ownership must not leak across operations"
     );
+    let first = store.validated_request(record.handle.id).unwrap();
+    let second = store.validated_request(record.handle.id).unwrap();
+    assert!(
+        std::sync::Arc::ptr_eq(&first, &second),
+        "identical persisted bytes can reuse the checked Graph value"
+    );
     let mut changed_request: serde_json::Value = serde_json::from_slice(&original_request).unwrap();
-    changed_request["workload"]["submission"]["request"]["roots"]["name"] =
-        serde_json::Value::String("not_sum".into());
-    std::fs::write(&request_path, serde_json::to_vec(&changed_request).unwrap()).unwrap();
+    let retention = &mut changed_request["workload"]["submission"]["retention_millis"];
+    *retention = serde_json::Value::from(retention.as_u64().unwrap() + 1);
+    let changed_bytes = serde_json::to_vec(&changed_request).unwrap();
+    assert_eq!(
+        changed_bytes.len(),
+        original_request.len(),
+        "test a same-size rewrite"
+    );
+    std::fs::write(&request_path, changed_bytes).unwrap();
     assert!(
         store.record(record.handle.id).is_err(),
         "the stored digest field cannot authenticate changed Graph request content",

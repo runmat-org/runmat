@@ -24,13 +24,17 @@ use crate::{NativeExecutionError, NativeExecutionResult};
 #[path = "store/retention_tests.rs"]
 mod retention_tests;
 mod prepared_graph;
+mod request_cache;
+
+use request_cache::{GraphRequestCache, GraphRequestIdentity};
 
 const ATTACH_CHUNK_BYTES: usize = 1024 * 1024;
 
-/// One immutable validated request for the current locked service operation.
-/// Never survives an operation or substitutes filesystem metadata for digest
-/// validation. Nested dispatch restores the caller's original snapshot.
-pub(super) struct RequestSnapshot(Arc<PersistedRequest>);
+/// A validated request. Within one locked operation, nested dispatch restores
+/// the original snapshot. Across operations, Graph snapshots can be reused only
+/// after checking the exact persisted bytes again.
+#[derive(Clone)]
+pub(super) struct RequestSnapshot(Arc<PersistedRequest>, Option<GraphRequestIdentity>);
 pub(super) struct RequestSnapshotGuard {
     slot: Arc<Mutex<Option<Arc<PersistedRequest>>>>,
     previous: Option<Arc<PersistedRequest>>,
@@ -239,6 +243,7 @@ impl<P: Borrow<ProgramBatchSubmission>> PersistedWorkload<P> {
 pub(super) struct JobStore {
     paths: SupervisorPaths,
     request_snapshot: Arc<Mutex<Option<Arc<PersistedRequest>>>>,
+    graph_requests: Mutex<GraphRequestCache>,
 }
 
 impl JobStore {
@@ -248,6 +253,7 @@ impl JobStore {
         Ok(Self {
             paths,
             request_snapshot: Arc::new(Mutex::new(None)),
+            graph_requests: Mutex::new(GraphRequestCache::default()),
         })
     }
 
@@ -257,10 +263,11 @@ impl JobStore {
             .expect("request snapshot poisoned")
             .as_ref()
             .filter(|request| request.handle.id == id)
-            .map(|request| RequestSnapshot(Arc::clone(request)))
+            .map(|request| RequestSnapshot(Arc::clone(request), None))
     }
 
     pub(super) fn install_request(&self, snapshot: RequestSnapshot) -> RequestSnapshotGuard {
+        self.remember_graph_request(&snapshot);
         let previous = self
             .request_snapshot
             .lock()
@@ -275,20 +282,42 @@ impl JobStore {
     pub(super) fn read_request_snapshot(
         path: PathBuf,
         id: JobId,
+        previous: Option<RequestSnapshot>,
     ) -> NativeExecutionResult<RequestSnapshot> {
-        let request: PersistedRequest = read_json(&path.join("request.json"))?;
+        let request_path = path.join("request.json");
+        let bytes = runmat_filesystem::NativeFsProvider
+            .read_bounded_sync(&request_path, super::filesystem::MAX_PERSISTED_JSON_BYTES)
+            .map_err(io_error)?;
+        let identity = if let Some(previous) = previous {
+            let identity = GraphRequestIdentity::new(&bytes);
+            if previous.0.handle.id == id && previous.1 == Some(identity) {
+                return Ok(previous);
+            }
+            Some(identity)
+        } else {
+            None
+        };
+        let request: PersistedRequest = serde_json::from_slice(&bytes).map_err(|error| {
+            NativeExecutionError::Protocol(format!("{}: {error}", request_path.display()))
+        })?;
         if request.schema_version != 1 || request.handle.id != id {
             return Err(NativeExecutionError::Protocol(
                 "durable routing request identity is invalid".into(),
             ));
         }
         request.validate_content_digest(&path)?;
-        match &request.workload {
-            PersistedWorkload::Program { submission } => submission.validate()?,
-            PersistedWorkload::Graph { submission } => submission.validate()?,
-            PersistedWorkload::Script { .. } => {}
-        }
-        Ok(RequestSnapshot(Arc::new(request)))
+        let graph_identity = match &request.workload {
+            PersistedWorkload::Program { submission } => {
+                submission.validate()?;
+                None
+            }
+            PersistedWorkload::Graph { submission } => {
+                submission.validate()?;
+                Some(identity.unwrap_or_else(|| GraphRequestIdentity::new(&bytes)))
+            }
+            PersistedWorkload::Script { .. } => None,
+        };
+        Ok(RequestSnapshot(Arc::new(request), graph_identity))
     }
 
     pub(super) fn validated_request(
@@ -298,7 +327,10 @@ impl JobStore {
         if let Some(snapshot) = self.prepared_request(id) {
             return Ok(snapshot.0);
         }
-        Ok(Self::read_request_snapshot(self.job_dir(id), id)?.0)
+        let snapshot =
+            Self::read_request_snapshot(self.job_dir(id), id, self.cached_graph_request(id))?;
+        self.remember_graph_request(&snapshot);
+        Ok(snapshot.0)
     }
 
     pub(super) fn create_script(
@@ -481,6 +513,14 @@ impl JobStore {
         }
         record.validate()?;
         Ok(record)
+    }
+
+    /// Cheap routing hint for the periodic lifecycle pass. The scheduler must
+    /// corroborate it before any work is skipped, and it cannot authorize reads.
+    pub(super) fn terminal_lifecycle_candidate(&self, id: JobId) -> Option<LocalJobRecord> {
+        let record: LocalJobRecord = read_json(&self.job_dir(id).join("record.json")).ok()?;
+        (record.handle.id == id && record.state.is_terminal() && record.validate().is_ok())
+            .then_some(record)
     }
 
     pub(super) fn list(&self) -> NativeExecutionResult<Vec<LocalJobRecord>> {

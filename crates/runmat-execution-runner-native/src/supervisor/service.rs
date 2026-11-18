@@ -36,8 +36,9 @@ impl LocalSupervisor {
             snapshot
         } else {
             let path = store.job_dir(id);
+            let previous = store.cached_graph_request(id);
             self.preparation
-                .run(move || JobStore::read_request_snapshot(path, id))
+                .run(move || JobStore::read_request_snapshot(path, id, previous))
                 .await?
         };
         Ok(store.install_request(snapshot))
@@ -197,16 +198,16 @@ impl LocalSupervisor {
     }
 
     pub async fn list(&self) -> NativeExecutionResult<Vec<LocalJobRecord>> {
-        self.reconcile().await?;
+        self.reconcile_active().await?;
         let store = self.store.lock().await;
         self.list_records(&store).await
     }
 
     pub async fn show(&self, job_id: JobId) -> NativeExecutionResult<LocalJobRecord> {
-        self.reconcile().await?;
+        self.reconcile_active().await?;
         let store = self.store.lock().await;
         let _request = self.prepare_request(&store, job_id).await?;
-        store.record(job_id)
+        store.recover_record(job_id)
     }
 
     pub async fn attach(
@@ -215,7 +216,7 @@ impl LocalSupervisor {
         stdout_offset: u64,
         stderr_offset: u64,
     ) -> NativeExecutionResult<super::model::JobAttachment> {
-        self.reconcile().await?;
+        self.reconcile_active().await?;
         let store = self.store.lock().await;
         let _request = self.prepare_request(&store, job_id).await?;
         let mut attachment = store.attachment(job_id, stdout_offset, stderr_offset)?;
@@ -224,6 +225,14 @@ impl LocalSupervisor {
     }
 
     pub async fn reconcile(&self) -> NativeExecutionResult<()> {
+        self.reconcile_jobs(true).await
+    }
+
+    pub(super) async fn reconcile_active(&self) -> NativeExecutionResult<()> {
+        self.reconcile_jobs(false).await
+    }
+
+    async fn reconcile_jobs(&self, startup: bool) -> NativeExecutionResult<()> {
         let mut store = self.store.lock().await;
         let now = unix_millis();
         let ids = store.job_ids()?;
@@ -234,6 +243,21 @@ impl LocalSupervisor {
                 .await?;
         }
         for id in ids {
+            if !startup {
+                if let Some(terminal) = store.terminal_lifecycle_candidate(id) {
+                    // Only a settled scheduler history can elide work here.
+                    // Show/list/attach and collection still authenticate the
+                    // persisted request before exposing or removing anything.
+                    if self
+                        .scheduler
+                        .lock()
+                        .await
+                        .matches_settled_record(&terminal)?
+                    {
+                        continue;
+                    }
+                }
+            }
             let _request = self.prepare_request(&store, id).await?;
             let mut record = store.recover_record(id)?;
             if store.retained_submission(record.handle.id)?.is_some() {

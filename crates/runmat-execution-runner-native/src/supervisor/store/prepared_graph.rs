@@ -5,6 +5,7 @@ use crate::supervisor::model::{GraphBatchSubmission, ValidatedGraphBatchSubmissi
 pub(in crate::supervisor) struct PreparedGraphRecord {
     request: Arc<PersistedRequest>,
     bytes: Vec<u8>,
+    identity: GraphRequestIdentity,
 }
 
 impl PreparedGraphRecord {
@@ -55,7 +56,12 @@ impl JobStore {
             &*request,
             super::super::filesystem::MAX_PERSISTED_JSON_BYTES,
         )?;
-        Ok(PreparedGraphRecord { request, bytes })
+        let identity = GraphRequestIdentity::new(&bytes);
+        Ok(PreparedGraphRecord {
+            request,
+            bytes,
+            identity,
+        })
     }
 
     /// Caller holds the durable-store lock and supplies its authenticated
@@ -66,7 +72,11 @@ impl JobStore {
         existing: Option<LocalJobRecord>,
         now: u64,
     ) -> NativeExecutionResult<(LocalJobRecord, bool, Option<RequestSnapshotGuard>)> {
-        let PreparedGraphRecord { request, bytes } = prepared;
+        let PreparedGraphRecord {
+            request,
+            bytes,
+            identity,
+        } = prepared;
         if let Some(existing) = existing {
             if request.idempotency_key_digest.is_none()
                 || existing.idempotency_key_digest != request.idempotency_key_digest
@@ -98,7 +108,7 @@ impl JobStore {
             message: None,
         };
         self.write_record(&mut record)?;
-        let snapshot = self.install_request(RequestSnapshot(request));
+        let snapshot = self.install_request(RequestSnapshot(request, Some(identity)));
         Ok((record, true, Some(snapshot)))
     }
 }

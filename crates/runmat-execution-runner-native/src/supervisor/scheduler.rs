@@ -271,6 +271,33 @@ impl DurableScheduler {
             .find_map(|(task, job)| (*job == job_id).then_some(*task))
     }
 
+    pub(super) fn matches_settled_record(
+        &self,
+        record: &super::model::LocalJobRecord,
+    ) -> NativeExecutionResult<bool> {
+        use super::model::LocalJobState;
+        use runmat_execution::state::TaskState;
+        if self.publication_pending {
+            return Ok(false);
+        }
+        let Some(task) = self.task_for_job(record.handle.id) else {
+            return Ok(false);
+        };
+        let task_state = &self.driver.task_record(task)?.state;
+        let settled = matches!(
+            (task_state, record.state),
+            (TaskState::Succeeded, LocalJobState::Succeeded)
+                | (TaskState::Failed, LocalJobState::Failed)
+                | (TaskState::Cancelled, LocalJobState::Cancelled)
+                | (TaskState::Indeterminate, LocalJobState::Indeterminate)
+        );
+        Ok(settled
+            && self
+                .driver
+                .task_attempts(task)?
+                .all(|attempt| attempt.terminal.is_some()))
+    }
+
     fn ensure_published(&mut self) -> NativeExecutionResult<()> {
         if self.publication_pending {
             self.persist()?;
