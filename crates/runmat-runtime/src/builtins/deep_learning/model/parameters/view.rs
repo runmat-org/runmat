@@ -356,7 +356,9 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
                     deep_learning_error(function, "2-D convolution output size overflows")
                 })?);
             }
-            Some(kind) if kind.is_image_flatten() => {
+            Some(
+                DeepLearningLayerKind::OnnxFlatten | DeepLearningLayerKind::KerasFlattenCStyle,
+            ) => {
                 use super::super::execution::host::spatial::image_feature_count;
                 let (Some(spatial), Some(input_channels)) = (image_extents, channels) else {
                     return Err(deep_learning_error(
