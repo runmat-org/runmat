@@ -1,0 +1,142 @@
+use crate::catalog::inference::finish_fixed_outputs;
+use crate::*;
+use runmat_types::{
+    CallInference, CallRequest, CapabilityRequirement, CellFact, DynamicReason, EffectKind,
+    ShapeFact, StorageFact, ValueFact, ValueKindFact,
+};
+
+const INPUTS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "filename",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Source filename, string array, or cell array of character vectors.",
+    },
+    BuiltinParamDescriptor {
+        name: "filenames or options",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Additional filenames or flags such as '-id', '-notok', and '-modcyc'.",
+    },
+];
+const OUTPUTS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor { name: "result", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Optional, default: None, description: "Message structure array, cell array of per-file message arrays, or character vector with '-string'." },
+    BuiltinParamDescriptor { name: "filepaths", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Optional, default: None, description: "Absolute file paths in input order, returned as a cell array of character vectors." },
+];
+
+pub const CHECKCODE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "[result, filepaths] = checkcode(filename, ...)",
+        inputs: INPUTS,
+        outputs: OUTPUTS,
+    }],
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[BuiltinErrorDescriptor {
+        code: "RM-CHECKCODE-INPUT",
+        identifier: Some("RunMat:CodeAnalyzer:InvalidInput"),
+        when: "Invalid source selector, option, or output count.",
+        message: "invalid source analyzer input",
+    }],
+};
+
+fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let text = ValueFact::proven(
+        ValueKindFact::Character,
+        ShapeFact::from(vec![Some(1), None]),
+        StorageFact::Dense,
+    );
+    let paths = ValueFact::proven(
+        ValueKindFact::Cell(CellFact {
+            element: Box::new(text),
+            elements: vec![],
+            elements_complete: false,
+        }),
+        ShapeFact::from(vec![None, Some(1)]),
+        StorageFact::Dense,
+    );
+    finish_fixed_outputs(
+        entry,
+        request,
+        vec![ValueFact::unknown(DynamicReason::RuntimeValue), paths],
+        vec![],
+    )
+}
+
+pub const CHECKCODE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    audience: BuiltinCatalogAudience::Public,
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    identity: BuiltinCatalogIdentity { name: "checkcode" },
+    category: "diagnostics",
+    descriptor: &CHECKCODE_DESCRIPTOR,
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("checkcode"),
+        slug: Some("checkcode"),
+        summary: "Find diagnostics in a MATLAB source file without running it.",
+        description: "Call `checkcode('analysis.m')` to print messages. Assign the result to inspect or filter messages in code.",
+        keywords: &["source analysis", "diagnostics", "cyclomatic complexity"],
+        related: &["run", "runtests"],
+        sections: &[
+            BuiltinDocumentationSection { heading: "Check one or more files", paragraphs: &[
+                "Pass one filename, several filenames, a string array, or a cell array of character vectors. A bare filename is looked up in the current folder and then on the active search path. With `'-fullpath'`, supply an absolute `.m` path for each input.",
+                "The assigned result contains one row per message and the fields `message`, `fix`, `line`, and `column`. Add `'-id'` for the RunMat diagnostic ID. For multiple files or a cell input, the first output is a cell array in input order. The optional second output contains the resolved absolute paths in the same order.",
+            ] },
+            BuiltinDocumentationSection { heading: "Choose which messages to display", paragraphs: &[
+                "Use `'-string'` for a character vector and `'-struct'` for structures. Use `'-notok'` to include messages suppressed by `%#ok`. `'-cyc'` and `'-modcyc'` include McCabe or modified cyclomatic complexity.",
+                "The rules come from RunMat's shared source checker. Its message IDs and wording can differ from MATLAB's. `'-config=factory'` uses the built-in rules. Custom settings files and Live Scripts are not supported yet.",
+            ] },
+        ],
+        examples: &[BuiltinExample {
+            id: "diagnostic-list",
+            title: "Get diagnostic text and the checked path",
+            program: "[msg, paths] = checkcode('sample.m', '-string', '-id');",
+            display_output: None,
+            compatibility: BuiltinExampleCompatibility::Matlab,
+            harness: BuiltinExampleHarness::NativeFilesystem,
+            fixture: BuiltinExampleFixture::Filesystem(BuiltinFilesystemFixture {
+                id: BuiltinExampleFixtureId { local_name: "analyzer-source" },
+                root: BuiltinFilesystemRoot::IsolatedWorkspace,
+                entries: &[BuiltinFilesystemEntry::File { relative_path: "sample.m", content: BuiltinFixtureContent::Utf8("answer = ;\n") }],
+            }),
+            requirements: BuiltinExampleRequirements::NONE,
+            verification: BuiltinExampleVerification::Assertions { source: "assert(ischar(msg));\nassert(~isempty(msg));\nassert(numel(paths) == 1);" },
+        }],
+        status: Some(BuiltinDocumentationStatus::Partial),
+        ..BuiltinDocumentation::EMPTY
+    },
+    contract: BuiltinContractDeclaration {
+        maturity: BuiltinContractMaturity::Incomplete,
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
+        compatibility: BuiltinCompatibility::Matlab,
+        async_behavior: BuiltinAsyncBehavior::MaySuspend,
+        purity: BuiltinPurity::Impure,
+        semantic_kind: BuiltinSemanticKind::General,
+        workspace_effect: None,
+        environment_effect: None,
+        effects: &[EffectKind::EnvironmentRead, EffectKind::FilesystemRead, EffectKind::HostCallback, EffectKind::MaySuspend, EffectKind::MayThrow],
+        capabilities: &[CapabilityRequirement::HostRuntime, CapabilityRequirement::Filesystem],
+    },
+    placement: BuiltinPlacementContract {
+        preparation: BuiltinOperandPreparation::RuntimeOwned,
+        portability: BuiltinPortability::NativeAndWasm,
+        accelerator: BuiltinAcceleratorPolicy::Forbidden,
+        residency: BuiltinResidencyPolicy::Host,
+        fusion: BuiltinFusionPolicy::Boundary,
+        distributed: BuiltinDistributedPolicy::Unsupported,
+    },
+    link: BuiltinLinkContract {
+        reachability: BuiltinReachability::Always,
+        policy: BuiltinLinkPolicy::PortableRuntime,
+        execution_stack: runmat_types::ExecutionStackRequirement::Any,
+        artifact_dependencies: &[],
+    },
+    bindings: &REQUIRED_DEFAULT_BINDING,
+    extensions: &[],
+    integer_capabilities: &[],
+    integer_audit: Some(&BuiltinIntegerAuditDescriptor { kind: BuiltinIntegerAuditKind::NotApplicable, canonical_builtin: None, notes: "Source selectors and flags are text." }),
+    suppress_auto_output: false,
+};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&CHECKCODE_CATALOG_ENTRY];

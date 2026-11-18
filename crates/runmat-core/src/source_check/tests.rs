@@ -210,7 +210,8 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
     }
 
     use runmat_runtime::context::{
-        AnalyzerSeverity, RuntimeContext, RuntimeServicePorts, RuntimeSourceAnalyzer,
+        AnalyzerPathMode, AnalyzerSeverity, RuntimeContext, RuntimeServicePorts,
+        RuntimeSourceAnalyzer,
     };
     let new_runtime = || {
         RuntimeContext::new(std::rc::Rc::new(
@@ -257,6 +258,7 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
             "annotated.m".into(),
             "./src/annotated.m".into(),
         ],
+        AnalyzerPathMode::Search,
     ))
     .unwrap();
     assert_eq!(lookup[0].path, first);
@@ -266,14 +268,65 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
         .diagnostics
         .iter()
         .any(|item| item.suppressed_at_line == Some(1)));
-    let missing = futures::executor::block_on(
-        runtime.analyze_m_files("checkcode", &["./invalid_annotated.m".into()]),
-    )
+    let missing = futures::executor::block_on(runtime.analyze_m_files(
+        "checkcode",
+        &["./invalid_annotated.m".into()],
+        AnalyzerPathMode::Search,
+    ))
     .unwrap_err();
     assert_eq!(
         missing.identifier(),
         Some("RunMat:CodeAnalyzer:FileNotFound")
     );
+    let absolute = futures::executor::block_on(runtime.analyze_m_files(
+        "checkcode",
+        &["/project/src/annotated.m".into()],
+        AnalyzerPathMode::Absolute,
+    ))
+    .unwrap();
+    assert_eq!(absolute[0].path, second);
+    let relative = futures::executor::block_on(runtime.analyze_m_files(
+        "checkcode",
+        &["annotated.m".into()],
+        AnalyzerPathMode::Absolute,
+    ))
+    .unwrap_err();
+    assert_eq!(
+        relative.identifier(),
+        Some("RunMat:CodeAnalyzer:ExpectedAbsolutePath")
+    );
+    let args = runmat_runtime::call::BuiltinArguments::from_borrowed(
+        &[
+            runmat_value::Value::CharArray(runmat_value::CharArray::new_row("src/annotated.m")),
+            runmat_value::Value::CharArray(runmat_value::CharArray::new_row("-string")),
+            runmat_value::Value::CharArray(runmat_value::CharArray::new_row("-notok")),
+            runmat_value::Value::CharArray(runmat_value::CharArray::new_row("-id")),
+        ],
+        Some(&runtime),
+    )
+    .unwrap();
+    let result = futures::executor::block_on(
+        runmat_runtime::builtins::diagnostics::checkcode::checkcode_builtin(
+            Some(runtime.clone()),
+            Some(2),
+            args,
+        ),
+    )
+    .unwrap();
+    let [runmat_value::Value::CharArray(messages), runmat_value::Value::Cell(paths)] =
+        result.as_slice()
+    else {
+        panic!("expected character diagnostics and a path cell array");
+    };
+    assert_eq!(paths.data().len(), 1);
+    let runmat_value::Value::CharArray(path) = &paths.data()[0] else {
+        panic!("expected a character vector for the checked path");
+    };
+    let decode = |value: &runmat_value::CharArray| {
+        runmat_value::decode_utf16_code_units(value.data()).unwrap()
+    };
+    assert!(decode(messages).contains("RM-RES0001"));
+    assert_eq!(decode(path), "/project/src/annotated.m");
     let refused = futures::executor::block_on(port.analyze(new_runtime(), vec![first], Vec::new()))
         .unwrap_err();
     assert_eq!(

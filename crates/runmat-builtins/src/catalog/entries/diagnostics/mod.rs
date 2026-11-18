@@ -5,8 +5,10 @@ mod assertions;
 mod errors;
 mod warnings;
 mod runtests;
+mod checkcode;
 
 pub use self::assertions::*;
+pub use self::checkcode::*;
 pub use self::errors::*;
 pub use self::runtests::*;
 pub use self::warnings::*;
@@ -16,4 +18,5 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(errors::ENTRIES.iter().copied());
     values.extend(warnings::ENTRIES.iter().copied());
     values.extend(runtests::ENTRIES.iter().copied());
+    values.extend(checkcode::ENTRIES.iter().copied());
 }

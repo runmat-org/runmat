@@ -6,6 +6,13 @@ use std::path::PathBuf;
 
 mod resolve;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AnalyzerPathMode {
+    #[default]
+    Search,
+    Absolute,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnalyzerSeverity {
     Error,

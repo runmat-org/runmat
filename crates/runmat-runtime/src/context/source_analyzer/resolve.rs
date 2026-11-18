@@ -1,5 +1,5 @@
 //! Shared file admission for the source-analyzer commands.
-use super::{AnalyzedSource, RuntimeContext};
+use super::{AnalyzedSource, AnalyzerPathMode, RuntimeContext};
 use crate::builtins::common::path_search::{
     find_file_with_extensions, path_is_file, search_directories, should_treat_as_path,
 };
@@ -34,7 +34,12 @@ fn is_bare_m_filename(name: &str) -> bool {
         && Path::new(name).components().count() == 1
 }
 
-async fn resolve_file(builtin: &str, requested: &str, roots: &[PathBuf]) -> BuiltinResult<PathBuf> {
+async fn resolve_file(
+    builtin: &str,
+    requested: &str,
+    roots: &[PathBuf],
+    mode: AnalyzerPathMode,
+) -> BuiltinResult<PathBuf> {
     let missing = || {
         failure(
             builtin,
@@ -52,7 +57,23 @@ async fn resolve_file(builtin: &str, requested: &str, roots: &[PathBuf]) -> Buil
             "a source filename must not be empty",
         ));
     }
-    let selected = if is_bare_m_filename(requested) {
+    let selected = if mode == AnalyzerPathMode::Absolute {
+        let path = Path::new(requested);
+        if !vfs::current_provider().path_namespace().is_absolute(path) {
+            return Err(failure(
+                builtin,
+                "RunMat:CodeAnalyzer:ExpectedAbsolutePath",
+                format_args!("'{requested}' is not an absolute path"),
+            ));
+        }
+        if !has_m_extension(requested) {
+            return Err(unsupported_format(builtin, requested));
+        }
+        if !path_is_file(path).await.map_err(search_error)? {
+            return Err(missing());
+        }
+        path.to_path_buf()
+    } else if is_bare_m_filename(requested) {
         // Preserve the complete filename, including case and dots. The normal
         // function resolver interprets dots in an extensionless symbol as package separators.
         let mut selected = None;
@@ -69,11 +90,7 @@ async fn resolve_file(builtin: &str, requested: &str, roots: &[PathBuf]) -> Buil
             && Path::new(requested).extension().is_some()
             && !has_m_extension(requested)
         {
-            return Err(failure(
-                builtin,
-                "RunMat:CodeAnalyzer:UnsupportedSourceFormat",
-                format_args!("'{requested}' is not an .m source file"),
-            ));
+            return Err(unsupported_format(builtin, requested));
         }
         find_file_with_extensions(requested, &[".m"], builtin)
             .await
@@ -85,6 +102,14 @@ async fn resolve_file(builtin: &str, requested: &str, roots: &[PathBuf]) -> Buil
         .map_err(|error| path_failure(builtin, error))
 }
 
+fn unsupported_format(builtin: &str, requested: &str) -> RuntimeError {
+    failure(
+        builtin,
+        "RunMat:CodeAnalyzer:UnsupportedSourceFormat",
+        format_args!("'{requested}' is not an .m source file"),
+    )
+}
+
 impl RuntimeContext {
     /// Resolve `.m` source names and analyze them without executing the files.
     /// The selected provider and search path apply to both lookup and analysis.
@@ -92,6 +117,7 @@ impl RuntimeContext {
         &self,
         builtin: &'static str,
         filenames: &[String],
+        mode: AnalyzerPathMode,
     ) -> BuiltinResult<Vec<AnalyzedSource>> {
         crate::context::host_allocation::require_unbounded_workspace(
             Some(self),
@@ -123,7 +149,7 @@ impl RuntimeContext {
                     })?;
                     let mut selected = Vec::with_capacity(filenames.len());
                     for filename in filenames {
-                        selected.push(resolve_file(builtin, filename, &roots).await?);
+                        selected.push(resolve_file(builtin, filename, &roots, mode).await?);
                     }
                     service.analyze(self.clone(), selected, roots).await
                 })

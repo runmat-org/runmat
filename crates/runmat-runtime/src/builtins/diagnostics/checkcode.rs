@@ -1,0 +1,395 @@
+//! MATLAB-facing projections of the selected session's source checker.
+use crate::builtins::common::{fs::path_to_string, shape::effective_rank};
+use crate::call::BuiltinArguments;
+use crate::console::{record_console_line, ConsoleStream};
+use crate::context::{
+    host_allocation::require_unbounded_workspace, AnalyzedSource, AnalyzerBody, AnalyzerLocation,
+    AnalyzerPathMode, RuntimeContext,
+};
+use crate::execution::{
+    construct_struct_array_from_values_in_context, RootedValue, RootedValueSequence,
+};
+use crate::{build_runtime_error, BuiltinResult, GpuGatherRetry, RuntimeError};
+use runmat_value::{CellArray, CharArray, SharedShape, Tensor, Value, ValueSequence};
+use std::fmt::Write;
+
+const NAME: &str = "checkcode";
+
+fn invalid(message: impl std::fmt::Display) -> RuntimeError {
+    build_runtime_error(format!("{NAME}: {message}"))
+        .with_builtin(NAME)
+        .with_identifier("RunMat:CodeAnalyzer:InvalidInput")
+        .with_gpu_gather_retry(GpuGatherRetry::Never)
+        .build()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Struct,
+    Text,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Complexity {
+    McCabe,
+    Modified,
+}
+
+#[derive(Default)]
+struct Request {
+    filenames: Vec<String>,
+    from_cell: bool,
+    include_ids: bool,
+    bypass_directives: bool,
+    path_mode: AnalyzerPathMode,
+    format: Option<Format>,
+    complexity: Option<Complexity>,
+}
+
+fn text_scalar(value: &Value) -> BuiltinResult<String> {
+    match value {
+        Value::CharArray(chars)
+            if (chars.rows == 1 || chars.cols == 1) && effective_rank(&chars.shape) == 2 =>
+        {
+            crate::builtins::io::utf16::decode_utf16_with_error(chars.data(), || {
+                invalid("filenames and flags must be valid text")
+            })
+        }
+        Value::String(value) => value
+            .text_ref()
+            .map(|text| text.as_str().to_owned())
+            .ok_or_else(|| invalid("a filename or flag cannot be missing")),
+        _ => Err(invalid("expected a filename or option written as text")),
+    }
+}
+
+fn parse<'a>(args: impl IntoIterator<Item = &'a Value>) -> BuiltinResult<Request> {
+    let mut request = Request::default();
+    for arg in args {
+        match arg {
+            Value::Cell(items) => {
+                if request.from_cell || !request.filenames.is_empty() {
+                    return Err(invalid("supply either a cell array or separate filenames"));
+                }
+                request.from_cell = true;
+                for item in items.data() {
+                    if !matches!(item, Value::CharArray(_)) {
+                        return Err(invalid(
+                            "each filename in a cell must be a character vector",
+                        ));
+                    }
+                    request.filenames.push(text_scalar(item)?);
+                }
+            }
+            Value::StringArray(items) if items.data().len() != 1 => {
+                if request.from_cell {
+                    return Err(invalid("supply either a cell array or separate filenames"));
+                }
+                for item in items.data() {
+                    let text = item
+                        .text_ref()
+                        .ok_or_else(|| invalid("a filename cannot be missing"))?;
+                    request.filenames.push(text.as_str().to_owned());
+                }
+            }
+            _ => {
+                let text = match arg {
+                    Value::StringArray(items) => items.data()[0]
+                        .text_ref()
+                        .map(|text| text.as_str().to_owned())
+                        .ok_or_else(|| invalid("a filename or flag cannot be missing"))?,
+                    _ => text_scalar(arg)?,
+                };
+                match text.as_str() {
+                    "-id" => request.include_ids = true,
+                    "-notok" => request.bypass_directives = true,
+                    "-fullpath" => request.path_mode = AnalyzerPathMode::Absolute,
+                    "-struct" => request.format = Some(Format::Struct),
+                    "-string" => request.format = Some(Format::Text),
+                    "-cyc" => request.complexity = Some(Complexity::McCabe),
+                    "-modcyc" => request.complexity = Some(Complexity::Modified),
+                    "-config=factory" => {} // The built-in rule inventory is the factory profile.
+                    flag if flag.starts_with("-config=") => {
+                        return Err(invalid(
+                            "custom analyzer settings files are not supported yet",
+                        ));
+                    }
+                    flag if flag.starts_with('-') => {
+                        return Err(invalid(format_args!("unknown option '{flag}'")));
+                    }
+                    _ if request.from_cell => {
+                        return Err(invalid("supply either a cell array or separate filenames"));
+                    }
+                    _ => request.filenames.push(text),
+                }
+            }
+        }
+    }
+    if request.filenames.is_empty() {
+        return Err(invalid("supply at least one MATLAB source filename"));
+    }
+    Ok(request)
+}
+
+struct Message<'a> {
+    id: &'a str,
+    text: std::borrow::Cow<'a, str>,
+    location: Option<AnalyzerLocation>,
+    fixable: bool,
+}
+
+fn displayed_columns(at: AnalyzerLocation) -> (usize, usize) {
+    // The source checker reports half-open spans. `column` uses inclusive
+    // positions, and a point or multiline span is anchored at its start.
+    let end = if at.start_line == at.end_line {
+        at.end_column.saturating_sub(1).max(at.start_column)
+    } else {
+        at.start_column
+    };
+    (at.start_column, end)
+}
+
+fn messages<'a>(file: &'a AnalyzedSource, request: &Request) -> Vec<Message<'a>> {
+    let mut output = Vec::new();
+    if let Some(mode) = request.complexity {
+        for metric in &file.complexity {
+            let target = match &metric.body {
+                AnalyzerBody::Script => path_to_string(&file.path),
+                AnalyzerBody::Function(name) => name.clone(),
+                AnalyzerBody::Anonymous => "anonymous function".into(),
+            };
+            let (kind, value) = match mode {
+                Complexity::McCabe => ("McCabe", metric.mccabe),
+                Complexity::Modified => ("modified", metric.modified),
+            };
+            output.push(Message {
+                id: "RunMat:CodeAnalyzer:Complexity",
+                text: format!("The {kind} cyclomatic complexity of '{target}' is {value}.").into(),
+                location: Some(AnalyzerLocation {
+                    start_line: metric.line,
+                    start_column: metric.column,
+                    end_line: metric.line,
+                    end_column: metric.column,
+                }),
+                fixable: false,
+            });
+        }
+    }
+    output.extend(file.diagnostics.iter().filter_map(|item| {
+        (request.bypass_directives || item.suppressed_at_line.is_none()).then(|| Message {
+            id: &item.code,
+            text: match &item.source {
+                Some(source) if *source != file.path => {
+                    format!("{}: {}", path_to_string(source), item.message).into()
+                }
+                _ => item.message.as_str().into(),
+            },
+            location: item.location,
+            fixable: item.fixable,
+        })
+    }));
+    output
+}
+
+fn text_report(files: &[AnalyzedSource], request: &Request) -> String {
+    let mut text = String::new();
+    for file in files {
+        if request.from_cell || files.len() > 1 {
+            let _ = writeln!(text, "========== {} ==========", path_to_string(&file.path));
+        }
+        for message in messages(file, request) {
+            if let Some(at) = message.location {
+                let (start, end) = displayed_columns(at);
+                if start == end {
+                    let _ = write!(text, "L {} (C {start}): ", at.start_line);
+                } else {
+                    let _ = write!(text, "L {} (C {start}-{end}): ", at.start_line);
+                }
+            }
+            if request.include_ids {
+                let _ = write!(text, "{}: ", message.id);
+            }
+            let _ = writeln!(text, "{}", message.text);
+        }
+    }
+    text
+}
+
+fn char_value(text: &str) -> Value {
+    Value::CharArray(CharArray::new_row(text))
+}
+
+fn struct_report(
+    runtime: &RuntimeContext,
+    file: &AnalyzedSource,
+    request: &Request,
+) -> BuiltinResult<RootedValue> {
+    let rows = messages(file, request);
+    let n = rows.len();
+    let mut ids = Vec::new();
+    let mut texts = Vec::with_capacity(n);
+    let mut fixes = Vec::with_capacity(n);
+    let mut lines = Vec::with_capacity(n);
+    let mut columns = Vec::with_capacity(n);
+    for row in rows {
+        if request.include_ids {
+            ids.push(char_value(row.id));
+        }
+        texts.push(char_value(&row.text));
+        fixes.push(Value::Num(f64::from(u8::from(row.fixable))));
+        let (line, cols) = match row.location {
+            Some(at) => {
+                let (start, end) = displayed_columns(at);
+                (Some(at.start_line as f64), vec![start as f64, end as f64])
+            }
+            None => (None, vec![]),
+        };
+        lines.push(match line {
+            Some(value) => Value::Num(value),
+            None => Value::Tensor(Tensor::new(vec![], vec![0, 0]).map_err(invalid)?),
+        });
+        let height = usize::from(!cols.is_empty());
+        columns.push(Value::Tensor(
+            Tensor::new(cols, vec![height, 2]).map_err(invalid)?,
+        ));
+    }
+    let fields = [
+        ("id", ids.as_slice()),
+        ("message", texts.as_slice()),
+        ("fix", fixes.as_slice()),
+        ("line", lines.as_slice()),
+        ("column", columns.as_slice()),
+    ];
+    construct_struct_array_from_values_in_context(
+        runtime,
+        fields[usize::from(!request.include_ids)..].iter().copied(),
+        &SharedShape::new_unmanaged(vec![n, 1]),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::context::{AnalyzerDiagnostic, AnalyzerSeverity};
+
+    #[test]
+    fn checkcode_keeps_file_order_and_only_shows_directives_when_requested() {
+        let source = || {
+            let path = std::path::PathBuf::from("/project/sample.m");
+            AnalyzedSource {
+                path: path.clone(),
+                diagnostics: vec![AnalyzerDiagnostic {
+                    code: "RM-TEST".into(),
+                    message: "Sample notice.".into(),
+                    severity: AnalyzerSeverity::Warning,
+                    source: Some(path),
+                    location: Some(AnalyzerLocation {
+                        start_line: 3,
+                        end_line: 3,
+                        start_column: 4,
+                        end_column: 9,
+                    }),
+                    fixable: false,
+                    suppressed_at_line: Some(3),
+                }],
+                complexity: vec![],
+            }
+        };
+        let names = column_cell(vec![char_value("/project/sample.m")]).unwrap();
+        let options = [char_value("-id"), names.clone(), char_value("-fullpath")];
+        let request = parse(&options).unwrap();
+        assert_eq!(request.filenames, ["/project/sample.m"]);
+        assert_eq!(request.path_mode, AnalyzerPathMode::Absolute);
+        assert_eq!(
+            text_report(&[source()], &request),
+            "========== /project/sample.m ==========\n"
+        );
+        assert!(parse(&[names, char_value("other.m")]).is_err());
+        let request = parse(&[
+            char_value("sample.m"),
+            char_value("-notok"),
+            char_value("-id"),
+        ])
+        .unwrap();
+        assert_eq!(
+            text_report(&[source()], &request),
+            "L 3 (C 4-8): RM-TEST: Sample notice.\n"
+        );
+    }
+}
+
+fn column_cell(values: Vec<Value>) -> BuiltinResult<Value> {
+    let rows = values.len();
+    CellArray::new(values, rows, 1)
+        .map(Value::Cell)
+        .map_err(invalid)
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "checkcode",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    output_sequence = true,
+    builtin_path = "crate::builtins::diagnostics::checkcode"
+)]
+pub async fn checkcode_builtin(
+    runtime: Option<RuntimeContext>,
+    requested_outputs: Option<usize>,
+    args: BuiltinArguments,
+) -> BuiltinResult<RootedValueSequence> {
+    let count = requested_outputs.unwrap_or(1);
+    if count > 2 {
+        return Err(invalid("expected at most two outputs"));
+    }
+    let runtime =
+        runtime.ok_or_else(|| invalid("source analysis requires an active Runtime session"))?;
+    require_unbounded_workspace(
+        Some(&runtime),
+        NAME,
+        "source analysis has no finite workspace bound",
+    )?;
+    let request = parse(args.iter())?;
+    let files = runtime
+        .analyze_m_files(NAME, &request.filenames, request.path_mode)
+        .await?;
+    if files.len() != request.filenames.len() {
+        return Err(invalid(
+            "source analyzer returned a different number of files",
+        ));
+    }
+    if count == 0 {
+        let _guard = runtime.enter();
+        let text = text_report(&files, &request);
+        if !text.is_empty() {
+            record_console_line(ConsoleStream::Stdout, text)?;
+        }
+        return Ok(RootedValueSequence::empty());
+    }
+    let mut roots = Vec::new();
+    let first = if request.format == Some(Format::Text) {
+        char_value(&text_report(&files, &request))
+    } else {
+        for file in &files {
+            roots.push(struct_report(&runtime, file, &request)?);
+        }
+        if request.from_cell || roots.len() != 1 {
+            column_cell(roots.iter().map(|root| root.value().clone()).collect())?
+        } else {
+            roots[0].value().clone()
+        }
+    };
+    let sequence = if count == 2 {
+        let paths = column_cell(
+            files
+                .iter()
+                .map(|file| char_value(&path_to_string(&file.path)))
+                .collect(),
+        )?;
+        ValueSequence::comma_separated(vec![first, paths])
+    } else {
+        ValueSequence::single(first)
+    }
+    .map_err(invalid)?;
+    RootedValueSequence::in_context(sequence, &runtime)
+}
