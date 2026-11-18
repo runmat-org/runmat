@@ -1042,6 +1042,43 @@ fn extract_boundary_preserves_wide_u64_position_without_f64_conversion() {
         boundaries.data.as_slice(),
         [Boundary::Position(value)] if *value == position as usize
     ));
+    assert_eq!(
+        super::super::extract::position(&Value::Int(IntValue::U64(position)), 0).unwrap(),
+        position as usize
+    );
+}
+
+#[test]
+fn extract_preserves_position_geometry_and_groups_matches_by_text_element() {
+    use super::super::extract::extract_builtin;
+    let text = Value::StringArray(
+        StringArray::new(vec!["a10-b20".into(), "c30-d40".into()], vec![2, 1]).unwrap(),
+    );
+    let positions = Value::Tensor(
+        Tensor::new_integer(IntegerStorage::U16(vec![1, 5]), vec![2, 1]).unwrap(),
+    );
+    let Value::StringArray(selected) = block(extract_builtin(None, text.clone(), positions)).unwrap()
+    else { panic!("string position results") };
+    assert_eq!(selected.shape(), &[2, 1]);
+    assert_eq!(selected.data()[0].as_str(), Some("a"));
+    assert_eq!(selected.data()[1].as_str(), Some("d"));
+
+    let digits = crate::builtins::strings::core::compat::pattern_object(r"\d+");
+    let Value::StringArray(matches) = block(extract_builtin(None, text, digits)).unwrap()
+    else { panic!("string pattern results") };
+    assert_eq!(matches.shape(), &[2, 2]);
+    assert_eq!(
+        matches.data().iter().map(StringElement::as_str).collect::<Vec<_>>(),
+        [Some("10"), Some("30"), Some("20"), Some("40")]
+    );
+
+    let char_input = Value::CharArray(CharArray::new_row("abc"));
+    let Value::Cell(selected) = block(extract_builtin(None, char_input, Value::Num(2.0))).unwrap()
+    else { panic!("character input returns a cell") };
+    assert_eq!(
+        selected.get_column_major(0),
+        Some(&Value::CharArray(CharArray::new_row("b")))
+    );
 }
 
 #[test]

@@ -4,6 +4,7 @@
 pub mod compat;
 pub mod erase;
 pub mod erasebetween;
+pub mod extract;
 pub mod extractafter;
 pub mod extractbefore;
 pub mod extractbetween;

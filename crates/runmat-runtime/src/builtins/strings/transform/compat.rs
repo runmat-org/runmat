@@ -978,7 +978,7 @@ impl BoundaryList {
     }
 }
 
-fn parse_boundary_integer(value: IntValue, fn_name: &str) -> BuiltinResult<usize> {
+pub(super) fn parse_boundary_integer(value: IntValue, fn_name: &str) -> BuiltinResult<usize> {
     value
         .try_to_usize()
         .filter(|position| *position > 0)
@@ -990,7 +990,7 @@ fn parse_boundary_integer(value: IntValue, fn_name: &str) -> BuiltinResult<usize
         })
 }
 
-fn parse_boundary_float(value: f64, fn_name: &str) -> BuiltinResult<usize> {
+pub(super) fn parse_boundary_float(value: f64, fn_name: &str) -> BuiltinResult<usize> {
     if value > usize::MAX.saturating_sub(1) as f64 {
         return Err(transform_error(
             fn_name,

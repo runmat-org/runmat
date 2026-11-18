@@ -1,0 +1,158 @@
+use super::extractafter::{EXTRACT_AFTER_CATALOG_ENTRY, EXTRACT_AFTER_INTEGER_CAPABILITIES};
+use super::text_facts::host;
+use crate::catalog::inference::{argument_error, finish_fixed};
+use crate::*;
+use runmat_types::{
+    CallInference, CallRequest, CellFact, DynamicReason, ShapeFact, ValueFact, ValueKindFact,
+};
+
+const TEXT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "str",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "String array, character vector, or cell array of character vectors.",
+};
+const OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "newStr",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Selected text. A string input produces strings; character and cell inputs produce a cell array of character vectors.",
+}];
+const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "newStr = extract(str, pat)",
+            inputs: &[TEXT, BuiltinParamDescriptor {
+                name: "pat",
+                ty: BuiltinParamType::Any,
+                arity: BuiltinParamArity::Required,
+                default: None,
+                description: "Text or pattern objects. Pass an array to search for alternatives.",
+            }],
+            outputs: OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "newStr = extract(str, pos)",
+            inputs: &[TEXT, BuiltinParamDescriptor {
+                name: "pos",
+                ty: BuiltinParamType::NumericArray,
+                arity: BuiltinParamArity::Required,
+                default: None,
+                description: "One-based integer position. For text arrays, use a scalar or an array matching str.",
+            }],
+            outputs: OUTPUT,
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[BuiltinErrorDescriptor {
+        code: "RM-EXTRACT-ARGUMENT",
+        identifier: Some("RunMat:extract:InvalidArgument"),
+        when: "The number, type, shape, or value of the arguments is invalid.",
+        message: "extract: invalid input or output arguments",
+    }],
+};
+
+const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("extract"),
+    slug: Some("extract"),
+    summary: "Extract matching text or select characters by position.",
+    description: "Pass a pattern to collect matching substrings, or pass a numeric position to select a character. Position 1 selects the first character.",
+    keywords: &["extract", "substring", "position", "pattern"],
+    related: &["extractAfter", "extractBefore", "extractBetween", "count", "pattern"],
+    sections: &[
+        BuiltinDocumentationSection {
+            heading: "Select characters by position",
+            paragraphs: &["Use one position for all text elements or supply one per element in a numeric array the same size as the text. Positions must be positive integers within the corresponding text."],
+        },
+        BuiltinDocumentationSection {
+            heading: "Extract pattern matches",
+            paragraphs: &["Pass a substring, a pattern object, or an array of alternatives. For a column of strings that each contain two matches, the result has two columns: one for the first match and one for the second."],
+        },
+        BuiltinDocumentationSection {
+            heading: "Current limits",
+            paragraphs: &["Pattern extraction currently requires the same number of matches in each element and accepts nonmissing text. Extraction requires an unbounded workspace; it does not currently accept distributed or tall inputs."],
+        },
+    ],
+    examples: &[BuiltinExample {
+        id: "extract-first-character",
+        title: "Select the first character",
+        program: "initial = extract(\"RunMat\", 1);",
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Native,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions {
+            source: "assert(isequal(initial, \"R\"));",
+        },
+    }],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[BuiltinDocumentationLink {
+            label: "Text extraction",
+            target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/strings/transform/extract.rs"),
+        }],
+        verification: &[BuiltinEvidenceReference {
+            kind: BuiltinEvidenceKind::UnitTest,
+            label: "Position and match-array behavior",
+            location: "crates/runmat-runtime/src/builtins/strings/transform/compat/tests.rs",
+        }],
+        notes: &[],
+    },
+    status: Some(BuiltinDocumentationStatus::Partial),
+    ..EXTRACT_AFTER_CATALOG_ENTRY.documentation
+};
+
+pub const EXTRACT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    identity: BuiltinCatalogIdentity { name: "extract" },
+    descriptor: &DESCRIPTOR,
+    documentation: DOCUMENTATION,
+    contract: BuiltinContractDeclaration {
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
+        ..EXTRACT_AFTER_CATALOG_ENTRY.contract
+    },
+    extensions: &[],
+    integer_capabilities: &[
+        BuiltinIntegerCapabilityDescriptor {
+            form: "newStr = extract(str, integer_pos)",
+            backend: BuiltinIntegerBackendRule::HostOnly,
+            notes: "Positions are exact one-based controls. String inputs return strings; character and cell inputs return cells of character vectors.",
+            ..EXTRACT_AFTER_INTEGER_CAPABILITIES[0]
+        },
+        BuiltinIntegerCapabilityDescriptor {
+            form: "newStr = extract(integer_str, selector)",
+            ..EXTRACT_AFTER_INTEGER_CAPABILITIES[1]
+        },
+    ],
+    integer_audit: None,
+    ..EXTRACT_AFTER_CATALOG_ENTRY
+};
+
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&EXTRACT_CATALOG_ENTRY];
+
+fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if request.arguments.len() != 2 {
+        diagnostics.push(argument_error(
+            "RM-EXTRACT-ARITY",
+            "expected text and a pattern or position",
+            0,
+        ));
+    }
+    let output = match request.arguments.first().map(|value| &value.kind) {
+        Some(ValueKindFact::String) => host(ValueKindFact::String, ShapeFact::Unknown),
+        Some(ValueKindFact::Character | ValueKindFact::Cell(_)) => host(
+            ValueKindFact::Cell(CellFact {
+                element: Box::new(host(ValueKindFact::Character, ShapeFact::Unknown)),
+                elements: Vec::new(),
+                elements_complete: false,
+            }),
+            ShapeFact::Unknown,
+        ),
+        _ => ValueFact::unknown(DynamicReason::RuntimeValue),
+    };
+    finish_fixed(entry, request, output, diagnostics)
+}
