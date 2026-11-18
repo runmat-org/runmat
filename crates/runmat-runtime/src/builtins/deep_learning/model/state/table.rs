@@ -42,6 +42,11 @@ pub(in crate::builtins::deep_learning::model) fn initial_with_defaults(
     function: &'static str,
 ) -> BuiltinResult<Value> {
     let keys = schema::keys(layers, function)?;
+    if keys.is_empty() {
+        // There are no recurrent defaults to type. The network's parameter
+        // owner still validates learnables against the admitted producer graph.
+        return table(&keys, Vec::new(), function);
+    }
     let mut precision = vec![None; layers.len()];
     if initialize {
         for row in super::super::parameters::view_layers(layers, function)? {
