@@ -44,8 +44,12 @@ impl JsonWriter {
     fn write_number(&mut self, number: &JsonNumber) {
         match number {
             JsonNumber::Float(f) => {
-                if f.is_nan() || !f.is_finite() {
-                    self.output.push_str("null");
+                if f.is_nan() {
+                    self.output.push_str("NaN");
+                } else if *f == f64::INFINITY {
+                    self.output.push_str("Infinity");
+                } else if *f == f64::NEG_INFINITY {
+                    self.output.push_str("-Infinity");
                 } else {
                     self.output.push_str(&format_number(*f));
                 }

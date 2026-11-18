@@ -297,13 +297,13 @@ fn jsonencode_documented_convert_inf_numeric_bool_remains_public() {
     .expect("documented numeric one");
     assert_eq!(as_string(encoded), "1");
 
-    let error = block_on(jsonencode_builtin(
+    let encoded = block_on(jsonencode_builtin(
         None,
         Value::Num(f64::NAN),
         vec![Value::from("ConvertInfAndNaN"), Value::Num(0.0)],
     ))
-    .expect_err("documented numeric zero disables conversion");
-    assert_eq!(error.message(), JSONENCODE_ERROR_INF_NAN.message);
+    .expect("documented numeric zero preserves the literal");
+    assert_eq!(as_string(encoded), "NaN");
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -105,11 +105,8 @@ fn int_to_number(value: &IntValue) -> JsonNumber {
 }
 
 fn number_to_json(value: f64, options: &JsonEncodeOptions) -> BuiltinResult<JsonValue> {
-    if !value.is_finite() {
-        if options.convert_inf_and_nan {
-            return Ok(JsonValue::Null);
-        }
-        return Err(jsonencode_error(&JSONENCODE_ERROR_INF_NAN));
+    if !value.is_finite() && options.convert_inf_and_nan {
+        return Ok(JsonValue::Null);
     }
     Ok(JsonValue::Number(JsonNumber::Float(value)))
 }

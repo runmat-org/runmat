@@ -16,12 +16,12 @@ use std::fmt::Write as FmtWrite;
 
 use runmat_builtins::{
     BuiltinErrorDescriptor, JsonEncodeOptionName, JSONENCODE_COMPLEX_INPUT_EXTENSION,
-    JSONENCODE_ERROR_INF_NAN, JSONENCODE_ERROR_INTERNAL, JSONENCODE_ERROR_NAME_VALUE_PAIRS,
-    JSONENCODE_ERROR_OPTIONS_CONFIG, JSONENCODE_ERROR_OPTION_NAME, JSONENCODE_ERROR_OPTION_VALUE,
-    JSONENCODE_ERROR_UNEXPECTED_GPU, JSONENCODE_ERROR_UNKNOWN_OPTION,
-    JSONENCODE_ERROR_UNSUPPORTED_TYPE, JSONENCODE_NUMERIC_OPTION_EXTENSION,
-    JSONENCODE_RESIDENT_INPUT_EXTENSION, JSONENCODE_SPARSE_INPUT_EXTENSION,
-    JSONENCODE_TEXT_OPTION_EXTENSION, JSONENCODE_TYPED_INTEGER_OPTION_EXTENSION,
+    JSONENCODE_ERROR_INTERNAL, JSONENCODE_ERROR_NAME_VALUE_PAIRS, JSONENCODE_ERROR_OPTIONS_CONFIG,
+    JSONENCODE_ERROR_OPTION_NAME, JSONENCODE_ERROR_OPTION_VALUE, JSONENCODE_ERROR_UNEXPECTED_GPU,
+    JSONENCODE_ERROR_UNKNOWN_OPTION, JSONENCODE_ERROR_UNSUPPORTED_TYPE,
+    JSONENCODE_NUMERIC_OPTION_EXTENSION, JSONENCODE_RESIDENT_INPUT_EXTENSION,
+    JSONENCODE_SPARSE_INPUT_EXTENSION, JSONENCODE_TEXT_OPTION_EXTENSION,
+    JSONENCODE_TYPED_INTEGER_OPTION_EXTENSION,
 };
 #[cfg(test)]
 use runmat_builtins::{
@@ -125,10 +125,27 @@ async fn jsonencode_builtin(
 
     preflight_option_extensions(&layout, gathered_args.view())?;
     let options = parse_options(&layout, gathered_args.view())?;
-    let json_value = value_to_json(&host_value, &options)?;
-    let json_string = render_json(&json_value, &options);
+    let json_string = encode_host_value(
+        &host_value,
+        options.pretty_print,
+        options.convert_inf_and_nan,
+    )?;
 
     Ok(Value::CharArray(CharArray::new_row(&json_string)))
+}
+
+/// Serialize a host value using the same conversion rules for text and file output.
+pub(in crate::builtins::io) fn encode_host_value(
+    value: &Value,
+    pretty_print: bool,
+    convert_inf_and_nan: bool,
+) -> BuiltinResult<String> {
+    let options = JsonEncodeOptions {
+        pretty_print,
+        convert_inf_and_nan,
+    };
+    let value = value_to_json(value, &options)?;
+    Ok(render_json(&value, &options))
 }
 
 #[cfg(test)]

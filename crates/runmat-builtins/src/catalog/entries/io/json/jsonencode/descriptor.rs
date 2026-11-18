@@ -229,12 +229,6 @@ pub const JSONENCODE_ERROR_UNKNOWN_OPTION: BuiltinErrorDescriptor = BuiltinError
     when: "Option name is not recognized.",
     message: "jsonencode: unknown option name",
 };
-pub const JSONENCODE_ERROR_INF_NAN: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
-    code: "RM.JSONENCODE.INF_NAN",
-    identifier: None,
-    when: "Input contains NaN/Inf while ConvertInfAndNaN is false.",
-    message: "jsonencode: ConvertInfAndNaN must be true to encode NaN or Inf values",
-};
 pub const JSONENCODE_ERROR_UNSUPPORTED_TYPE: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.JSONENCODE.UNSUPPORTED_TYPE",
     identifier: None,
@@ -254,13 +248,12 @@ pub const JSONENCODE_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescri
     when: "Internal JSON conversion or container materialization fails.",
     message: "jsonencode: internal conversion failed",
 };
-const JSONENCODE_ERRORS: [BuiltinErrorDescriptor; 9] = [
+const JSONENCODE_ERRORS: [BuiltinErrorDescriptor; 8] = [
     JSONENCODE_ERROR_OPTIONS_CONFIG,
     JSONENCODE_ERROR_NAME_VALUE_PAIRS,
     JSONENCODE_ERROR_OPTION_NAME,
     JSONENCODE_ERROR_OPTION_VALUE,
     JSONENCODE_ERROR_UNKNOWN_OPTION,
-    JSONENCODE_ERROR_INF_NAN,
     JSONENCODE_ERROR_UNSUPPORTED_TYPE,
     JSONENCODE_ERROR_UNEXPECTED_GPU,
     JSONENCODE_ERROR_INTERNAL,

@@ -61,22 +61,26 @@ fn jsonencode_options_accept_scalar_logical_array() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn jsonencode_convert_inf_and_nan_controls_null_output() {
-    let tensor = Tensor::new(vec![1.0, f64::NAN], vec![1, 2]).expect("tensor");
+    let tensor = Tensor::new(
+        vec![1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY],
+        vec![1, 4],
+    )
+    .expect("tensor");
     let encoded = block_on(jsonencode_builtin(
         None,
         Value::Tensor(tensor.clone()),
         Vec::new(),
     ))
     .expect("jsonencode");
-    assert_eq!(as_string(encoded), "[1,null]");
+    assert_eq!(as_string(encoded), "[1,null,null,null]");
 
-    let err = block_on(jsonencode_builtin(
+    let encoded = block_on(jsonencode_builtin(
         None,
         Value::Tensor(tensor),
         vec![Value::from("ConvertInfAndNaN"), Value::Bool(false)],
     ))
-    .expect_err("expected failure");
-    assert_eq!(error_message(err), JSONENCODE_ERROR_INF_NAN.message);
+    .expect("nonfinite literals");
+    assert_eq!(as_string(encoded), "[1,NaN,Infinity,-Infinity]");
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
