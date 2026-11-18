@@ -87,6 +87,7 @@ pub use object::optimization_model;
 pub use object::optimization_variable;
 pub use object::warm_start;
 pub use object::LinearRowRole;
+pub use object::{AnalyzerReportEvidence, AnalyzerSourceRevision};
 pub use object::{
     ContainersMapEntry, ContainersMapKey, ContainersMapKeyType, ContainersMapStorage,
     ContainersMapValueClass, ContainersMapValueType, DynamicPropertyAdmissionError,

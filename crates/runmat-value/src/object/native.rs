@@ -9,8 +9,9 @@ use super::optimization_model::{
 };
 use super::warm_start::ActiveSetWarmStartData;
 use super::{
-    optimization_variable::OptimizationVariablePayload, ContainersMapStorage, GraphicsReceiverRef,
-    MemmapReceiverAuthority, MemmapReceiverState, NumericFactorData, ObjectInstance,
+    optimization_variable::OptimizationVariablePayload, AnalyzerReportEvidence,
+    ContainersMapStorage, GraphicsReceiverRef, MemmapReceiverAuthority, MemmapReceiverState,
+    NumericFactorData, ObjectInstance,
 };
 use crate::optimization_model::PreparedOptimizationNative;
 use crate::{ExactArrayClaimPromotionError, SharedStorageIdentity};
@@ -123,6 +124,7 @@ pub(super) enum NativeObjectPayload {
     TcpAuthority(ForeignRef),
     GraphicsReceiver(GraphicsReceiverRef),
     NumericFactor(SharedNativeState<NumericFactorData>),
+    AnalyzerReport(SharedNativeState<AnalyzerReportEvidence>),
     OptimizationVariable(SharedNativeState<OptimizationVariablePayload>),
     OptimizationModel(SharedNativeState<OptimizationModelPayload>),
     OptimizationProblem(SharedNativeState<OptimizationProblemData>),
@@ -131,6 +133,22 @@ pub(super) enum NativeObjectPayload {
 }
 
 impl NativeObjectPayload {
+    pub(super) fn analyzer_report_requested_bytes(
+        report: &AnalyzerReportEvidence,
+    ) -> Result<usize, ExactHostNumericAllocationError> {
+        ExactShared::<SharedNativePayload<AnalyzerReportEvidence>>::requested_bytes()
+            .checked_add(report.retained_physical_bytes()?)
+            .ok_or(ExactHostNumericAllocationError::LayoutOverflow)
+    }
+
+    pub(super) fn analyzer_report_exact(
+        report: AnalyzerReportEvidence,
+        permit: &dyn ExactHostAllocationPermit,
+    ) -> Result<Self, ExactHostNumericAllocationError> {
+        let bytes = report.retained_physical_bytes()?;
+        SharedNativeState::try_new_exact(report, bytes, permit).map(Self::AnalyzerReport)
+    }
+
     pub(in crate::object) fn optimization_native_requested_bytes() -> usize {
         ExactShared::<SharedNativePayload<OptimizationVariablePayload>>::requested_bytes()
     }
@@ -202,6 +220,7 @@ impl NativeObjectPayload {
             Self::TcpAuthority(value) => Self::TcpAuthority(value.clone()),
             Self::GraphicsReceiver(value) => Self::GraphicsReceiver(value.clone()),
             Self::NumericFactor(value) => Self::NumericFactor(value.clone()),
+            Self::AnalyzerReport(value) => Self::AnalyzerReport(value.clone()),
             Self::OptimizationVariable(value) => Self::OptimizationVariable(value.clone()),
             Self::OptimizationModel(value) => Self::OptimizationModel(value.clone()),
             Self::OptimizationProblem(value) => Self::OptimizationProblem(value.clone()),
@@ -224,6 +243,7 @@ pub enum ObjectPersistencePayloadKind {
     TcpAuthority,
     GraphicsReceiver,
     NumericFactor,
+    AnalyzerReport,
     OptimizationVariable,
     OptimizationModel,
 }
@@ -242,7 +262,7 @@ impl Trace for NativeObjectPayload {
             | Self::MatFileAuthority(_)
             | Self::TcpAuthority(_)
             | Self::GraphicsReceiver(_) => {}
-            Self::NumericFactor(_) => {}
+            Self::NumericFactor(_) | Self::AnalyzerReport(_) => {}
             Self::OptimizationVariable(value) => value.get().trace(tracer),
             Self::OptimizationModel(value) => value.get().trace(tracer),
             Self::OptimizationProblem(value) => value.get().trace(tracer),
@@ -270,6 +290,7 @@ impl ObjectInstance {
             Some(NativeObjectPayload::ContainersMap(storage)) => storage.has_retained_claim(),
             Some(NativeObjectPayload::MemmapReceiver(storage)) => storage.has_retained_claim(),
             Some(NativeObjectPayload::NumericFactor(storage)) => storage.has_retained_claim(),
+            Some(NativeObjectPayload::AnalyzerReport(storage)) => storage.has_retained_claim(),
             Some(NativeObjectPayload::OptimizationVariable(storage)) => {
                 storage.has_retained_claim()
             }
@@ -306,6 +327,10 @@ impl ObjectInstance {
             NativeObjectPayload::NumericFactor(storage) if !storage.has_retained_claim() => {
                 Ok((NativeObjectPayload::numeric_factor_requested_bytes(), 1))
             }
+            NativeObjectPayload::AnalyzerReport(storage) if !storage.has_retained_claim() => Ok((
+                NativeObjectPayload::analyzer_report_requested_bytes(storage.get())?,
+                1,
+            )),
             NativeObjectPayload::ContainersMap(storage) if !storage.has_retained_claim() => Ok((
                 NativeObjectPayload::containers_map_requested_bytes(storage.get())?,
                 1,
@@ -336,6 +361,9 @@ impl ObjectInstance {
                 | NativeObjectPayload::EquationProblem(_),
             ) => Err(ExactHostNumericAllocationError::UnsupportedClass),
             Some(NativeObjectPayload::NumericFactor(storage)) => storage.try_admit_exact(0, permit),
+            Some(NativeObjectPayload::AnalyzerReport(storage)) => {
+                storage.try_admit_exact(storage.get().retained_physical_bytes()?, permit)
+            }
             Some(NativeObjectPayload::ContainersMap(storage)) => {
                 storage.try_admit_exact(storage.get().retained_physical_bytes()?, permit)
             }
@@ -379,6 +407,9 @@ impl ObjectInstance {
             }
             Some(NativeObjectPayload::NumericFactor(_)) => {
                 ObjectPersistencePayloadKind::NumericFactor
+            }
+            Some(NativeObjectPayload::AnalyzerReport(_)) => {
+                ObjectPersistencePayloadKind::AnalyzerReport
             }
             Some(NativeObjectPayload::OptimizationVariable(_)) => {
                 ObjectPersistencePayloadKind::OptimizationVariable
@@ -490,6 +521,17 @@ impl ObjectInstance {
     }
     pub fn with_numeric_factor_data(self, data: NumericFactorData) -> Self {
         self.with_native(NativeObjectPayload::numeric_factor_unbounded(data))
+    }
+    pub fn with_analyzer_report_evidence(self, report: AnalyzerReportEvidence) -> Self {
+        self.with_native(NativeObjectPayload::AnalyzerReport(SharedNativeState::new(
+            report,
+        )))
+    }
+    pub fn analyzer_report_evidence(&self) -> Option<&AnalyzerReportEvidence> {
+        match self.generation().native_payload.as_ref()? {
+            NativeObjectPayload::AnalyzerReport(report) => Some(report.get()),
+            _ => None,
+        }
     }
     pub fn numeric_factor_data(&self) -> Option<&NumericFactorData> {
         match self.generation().native_payload.as_ref() {

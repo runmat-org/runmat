@@ -147,6 +147,7 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
     };
     let report = read("/analyzer/report.json");
     assert_eq!(report["CodeAnalyzerConfiguration"], "factory");
+    assert_eq!(report.as_object().unwrap().len(), 6);
     let sarif = read("/analyzer/report.sarif");
     assert_eq!(sarif["version"], "2.1.0");
     let run = &sarif["runs"][0];

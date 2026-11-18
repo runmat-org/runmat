@@ -7,12 +7,17 @@ use crate::class_registry::{
     register_builtin_class, ClassRegistration, RuntimeClass, RuntimeMethod, RuntimeProperty,
 };
 use crate::context::{
-    host_allocation::require_unbounded_workspace, AnalyzerConfiguration, RuntimeContext,
+    host_allocation::require_unbounded_workspace, AnalyzedSource, AnalyzerConfiguration,
+    RuntimeContext,
 };
-use crate::execution::{object::construct_object_from_borrowed_fields, RootedValue};
+use crate::execution::{
+    object::{construct_object_from_fields_with_native, ObjectNativeInitialization},
+    RootedValue,
+};
 use crate::{build_runtime_error, BuiltinResult, GpuGatherRetry, RuntimeError};
 use runmat_types::{MemberAccess, StaticClassIdentity};
-use runmat_value::{StringArray, Value};
+use runmat_value::{AnalyzerReportEvidence, AnalyzerSourceRevision, StringArray, Value};
+use std::path::{Path, PathBuf};
 
 const NAME: &str = "codeIssues";
 const CLASS: StaticClassIdentity = StaticClassIdentity::new(NAME);
@@ -198,14 +203,33 @@ pub async fn code_issues_builtin(
     let configuration = match options.configuration.as_str() {
         "active" => AnalyzerConfiguration::Active,
         "factory" => AnalyzerConfiguration::Factory,
-        filename => AnalyzerConfiguration::File(filename.into()),
+        filename => {
+            let (_, path) = runtime
+                .scope(async { runmat_filesystem::capture_provider_path(Path::new(filename)) })
+                .await
+                .map_err(invalid)?;
+            AnalyzerConfiguration::File(path)
+        }
+    };
+    let configuration_file = match &configuration {
+        AnalyzerConfiguration::File(path) => Some(path.clone()),
+        _ => None,
     };
     let reports = runtime
         .analyze_m_targets_with_configuration(NAME, &options.paths, options.descend, configuration)
         .await?;
+    report_object(&runtime, reports, options.configuration, configuration_file).await
+}
+
+async fn report_object(
+    runtime: &RuntimeContext,
+    reports: Vec<AnalyzedSource>,
+    configuration_name: String,
+    configuration_file: Option<PathBuf>,
+) -> BuiltinResult<RootedValue> {
     let [issues, suppressed] = runtime.analyzer_issue_tables(&reports)?;
     let date = crate::dispatcher::call_builtin_async_with_outputs_in_context(
-        &runtime,
+        runtime,
         "datetime",
         &[Value::string("now")],
         1,
@@ -221,7 +245,7 @@ pub async fn code_issues_builtin(
     .map(Value::StringArray)
     .map_err(invalid)?;
     let release = Value::string(concat!("RunMat ", env!("CARGO_PKG_VERSION")));
-    let configuration = Value::string(options.configuration);
+    let configuration = Value::string(configuration_name);
     let values = [
         date.value(),
         &release,
@@ -232,9 +256,20 @@ pub async fn code_issues_builtin(
     ];
     let _scope = runtime.enter();
     register();
-    construct_object_from_borrowed_fields(
-        Some(&runtime),
+    let evidence = AnalyzerReportEvidence::new(
+        reports
+            .into_iter()
+            .map(|report| AnalyzerSourceRevision {
+                path: report.path,
+                digest: report.source_revision,
+            })
+            .collect(),
+        configuration_file,
+    );
+    construct_object_from_fields_with_native(
+        Some(runtime),
         CLASS.display_name(),
         PROPERTIES.into_iter().zip(values),
+        Some(ObjectNativeInitialization::AnalyzerReport(evidence)),
     )
 }

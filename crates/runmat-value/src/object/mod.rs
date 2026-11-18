@@ -1,3 +1,4 @@
+mod analyzer_report;
 mod array;
 mod builder;
 mod containers_map;
@@ -19,6 +20,7 @@ mod payload;
 mod selected_class;
 pub mod warm_start;
 
+pub use analyzer_report::{AnalyzerReportEvidence, AnalyzerSourceRevision};
 pub use array::{
     ObjectArray, ObjectArrayAdmission, ObjectArrayBuildError, ObjectArrayBuilder,
     ObjectArrayElementError, ObjectArrayQuote, ValidatedObjectArrayParts,

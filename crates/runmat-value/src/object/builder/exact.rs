@@ -542,6 +542,19 @@ impl ExactObjectBuilder {
         let value = NativeObjectPayload::numeric_factor_exact(value, permit)?;
         Ok(self.try_set_native(value))
     }
+    pub fn analyzer_report_native_requested_bytes(
+        report: &super::super::AnalyzerReportEvidence,
+    ) -> Result<usize, ExactHostNumericAllocationError> {
+        NativeObjectPayload::analyzer_report_requested_bytes(report)
+    }
+    pub fn try_set_analyzer_report_evidence(
+        &mut self,
+        report: super::super::AnalyzerReportEvidence,
+        permit: &dyn ExactHostAllocationPermit,
+    ) -> Result<bool, ExactHostNumericAllocationError> {
+        let value = NativeObjectPayload::analyzer_report_exact(report, permit)?;
+        Ok(self.try_set_native(value))
+    }
     pub fn try_set_optimization_native(
         &mut self,
         value: crate::optimization_model::PreparedOptimizationNative,

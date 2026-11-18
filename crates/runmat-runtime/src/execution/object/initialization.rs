@@ -12,16 +12,23 @@ pub(crate) enum ObjectNativeInitialization<'a> {
     #[cfg(feature = "plot-core")]
     GraphicsReceiver(GraphicsReceiverRef),
     NumericFactor(&'a runmat_value::NumericFactorData),
+    AnalyzerReport(runmat_value::AnalyzerReportEvidence),
 }
 impl ObjectNativeInitialization<'_> {
-    pub(super) fn additional_quote(&self) -> (usize, usize) {
-        match self {
+    pub(super) fn additional_quote(
+        &self,
+    ) -> Result<(usize, usize), runmat_value::ExactHostNumericAllocationError> {
+        Ok(match self {
             Self::NumericFactor(_) => (
                 ExactObjectBuilder::numeric_factor_native_requested_bytes(),
                 ExactObjectBuilder::numeric_factor_native_retained_claim_count(),
             ),
+            Self::AnalyzerReport(report) => (
+                ExactObjectBuilder::analyzer_report_native_requested_bytes(report)?,
+                1,
+            ),
             _ => (0, 0),
-        }
+        })
     }
     pub(super) fn install_exact(
         self,
@@ -38,6 +45,9 @@ impl ObjectNativeInitialization<'_> {
             Self::NumericFactor(value) => {
                 return builder.try_set_numeric_factor_data(value.clone(), permit)
             }
+            Self::AnalyzerReport(report) => {
+                return builder.try_set_analyzer_report_evidence(report, permit)
+            }
         })
     }
     pub(super) fn install_ordinary(self, object: ObjectInstance) -> ObjectInstance {
@@ -49,6 +59,7 @@ impl ObjectNativeInitialization<'_> {
             #[cfg(feature = "plot-core")]
             Self::GraphicsReceiver(value) => object.with_graphics_receiver(value),
             Self::NumericFactor(value) => object.with_numeric_factor_data(value.clone()),
+            Self::AnalyzerReport(report) => object.with_analyzer_report_evidence(report),
         }
     }
 }

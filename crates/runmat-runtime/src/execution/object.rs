@@ -133,7 +133,9 @@ where
     let mut physical = quote.requested_bytes;
     let mut claims = quote.retained_claims;
     if let Some(native) = native.as_ref() {
-        let (bytes, native_claims) = native.additional_quote();
+        let (bytes, native_claims) = native
+            .additional_quote()
+            .map_err(|source| allocation(runtime, HostAllocationError::Numeric(source)))?;
         physical = physical
             .checked_add(bytes)
             .ok_or_else(|| allocation(runtime, HostAllocationError::Overflow))?;
