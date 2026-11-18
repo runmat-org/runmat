@@ -382,6 +382,8 @@ pub fn register_class(def: RuntimeClass) {
 
 /// Publish a runtime-owned class from a compile-time class identity. An
 /// ordinary/source re-registration of the same class invalidates this marker.
+/// Declared builtin method targets bind directly, without same-name user-function
+/// capture. Non-builtin declarations retain the ordinary resolution fallback.
 pub fn register_builtin_class(identity: StaticClassIdentity, def: RuntimeClass) {
     register_builtin_class_kind(identity, def, false);
 }
@@ -399,11 +401,7 @@ fn register_builtin_class_kind(
         def.name.is(identity),
         "builtin class registration identity mismatch"
     );
-    let class = def.name.clone();
-    register_class_with_modifiers(def, false, is_abstract);
-    with_state_mut(|state| {
-        state.builtin_issuances.insert(class, state.generation);
-    });
+    register_class_with_ownership(def, false, is_abstract, true);
 }
 
 pub fn register_class_with_sealed(def: RuntimeClass, is_sealed: bool) {
@@ -411,19 +409,37 @@ pub fn register_class_with_sealed(def: RuntimeClass, is_sealed: bool) {
 }
 
 pub fn register_class_with_modifiers(def: RuntimeClass, is_sealed: bool, is_abstract: bool) {
+    register_class_with_ownership(def, is_sealed, is_abstract, false);
+}
+
+fn register_class_with_ownership(
+    def: RuntimeClass,
+    is_sealed: bool,
+    is_abstract: bool,
+    runtime_owned: bool,
+) {
     retained::note_default_roots(&def);
     let class_name = def.name.clone();
     with_state_mut(|state| {
         state.builtin_issuances.remove(&class_name);
         state.generation = state.generation.wrapping_add(1).max(1);
-        let bindings =
-            bind_methods_for_class(&def, ClassRegistryRevision::Current(state.generation))
-                .collect::<Vec<_>>();
+        let bindings = bind_methods_for_class_with_ownership(
+            &def,
+            ClassRegistryRevision::Current(state.generation),
+            None,
+            runtime_owned,
+        )
+        .collect::<Vec<_>>();
         state
             .method_bindings
             .retain(|(owner, _), _| owner != &class_name);
         state.method_bindings.extend(bindings);
         state.classes.insert(class_name.clone(), def);
+        if runtime_owned {
+            state
+                .builtin_issuances
+                .insert(class_name.clone(), state.generation);
+        }
         set_membership(&mut state.sealed, &class_name, is_sealed);
         set_membership(&mut state.abstract_classes, &class_name, is_abstract);
         state.enumerations.entry(class_name).or_default();
@@ -827,6 +843,15 @@ fn bind_methods_for_class_with<'a>(
     generation: ClassRegistryRevision,
     explicit: Option<&'a std::collections::HashMap<MethodName, runmat_value::BoundFunctionBinding>>,
 ) -> impl Iterator<Item = ((ClassIdentity, MethodName), BoundRuntimeMethod)> + 'a {
+    bind_methods_for_class_with_ownership(class, generation, explicit, false)
+}
+
+fn bind_methods_for_class_with_ownership<'a>(
+    class: &'a RuntimeClass,
+    generation: ClassRegistryRevision,
+    explicit: Option<&'a std::collections::HashMap<MethodName, runmat_value::BoundFunctionBinding>>,
+    runtime_owned: bool,
+) -> impl Iterator<Item = ((ClassIdentity, MethodName), BoundRuntimeMethod)> + 'a {
     class.methods.values().cloned().map(move |declaration| {
         let method = declaration.name.clone();
         let bound_function = explicit.and_then(|bindings| bindings.get(&method)).cloned();
@@ -835,6 +860,10 @@ fn bind_methods_for_class_with<'a>(
                 CallableIdentity::BoundFunction(runmat_types::FunctionId(binding.function)),
                 CallableFallbackPolicy::None,
             )
+        } else if runtime_owned {
+            runmat_builtins::builtin_callable_identity_by_name(declaration.function_name.trim())
+                .map(|callable| (callable, CallableFallbackPolicy::None))
+                .unwrap_or_else(|| resolve_method_callable(&class.name, &declaration))
         } else {
             resolve_method_callable(&class.name, &declaration)
         };
@@ -1084,6 +1113,94 @@ mod tests {
             assert!(!replacement.is_current_in_context(&first));
         }
         assert!(issue_builtin_class_in_context(&second, &class).is_none());
+    }
+
+    #[test]
+    fn runtime_owned_methods_bind_builtin_without_capturing_same_named_user_function() {
+        use crate::call::descriptor::{CallableCallKind, CallableDescriptor};
+        use crate::context::{RuntimeContext, RuntimeContextGuard};
+        use crate::execution::RuntimeExecutionService;
+        use futures::executor::block_on;
+        use std::{rc::Rc, sync::Arc};
+
+        const CLASS: StaticClassIdentity = StaticClassIdentity::new("BuiltinMethodBindingFixture");
+        let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        let _scope = RuntimeContextGuard::enter(runtime.clone());
+        let _resolver =
+            crate::user_functions::install_semantic_function_resolver(Some(Arc::new(|name| {
+                matches!(name, "isnumeric" | "userOnlyBindingFixture").then_some(973)
+            })))
+            .unwrap();
+        let _invoker = crate::user_functions::install_semantic_function_invoker(Some(Arc::new(
+            |function, _, requested| {
+                assert_eq!(function, 973);
+                assert_eq!(requested, 1);
+                Box::pin(async {
+                    crate::user_functions::test_support::rooted_single_value_sequence(Value::Num(
+                        71.,
+                    ))
+                })
+            },
+        )))
+        .unwrap();
+        let mut definition = class_with_method(CLASS.owned(), "probe", "isnumeric");
+        let callback = class_with_method(CLASS.owned(), "callback", "userOnlyBindingFixture");
+        definition.methods.extend(callback.methods);
+        register_builtin_class(CLASS, definition.clone());
+        let bound = lookup_bound_method(&CLASS.owned(), &"probe".into()).unwrap();
+        assert_eq!(
+            bound.callable,
+            runmat_builtins::builtin_callable_identity_by_name("isnumeric").unwrap()
+        );
+        assert_eq!(bound.fallback, CallableFallbackPolicy::None);
+        let callback = lookup_bound_method(&CLASS.owned(), &"callback".into()).unwrap();
+        assert_eq!(
+            callback.callable,
+            CallableIdentity::BoundFunction(runmat_types::FunctionId(973)),
+            "non-builtin fallback is unchanged"
+        );
+        let receiver = Value::Object(runmat_value::ObjectInstance::new(CLASS));
+        let actual = block_on(
+            crate::object::dispatch::call_object_named_method_with_outputs(
+                receiver.clone(),
+                "probe".into(),
+                vec![],
+                1,
+            ),
+        )
+        .unwrap()
+        .try_into_single()
+        .unwrap();
+        assert_eq!(actual.value(), &Value::Bool(false));
+        // Ordinary user-name selection retains its existing precedence.
+        let ordinary = CallableDescriptor::resolved(
+            CallableIdentity::DynamicName(SymbolName("isnumeric".into())),
+            vec![Value::Num(2.)],
+            1,
+            CallableFallbackPolicy::RuntimeNameResolution,
+            CallableCallKind::Direct,
+        );
+        let actual = block_on(
+            crate::call::descriptor::execute_callable_descriptor_in_context(&runtime, ordinary),
+        )
+        .unwrap()
+        .try_into_single()
+        .unwrap();
+        assert_eq!(actual.value(), &Value::Num(71.));
+        // A source registration deliberately restores source method resolution.
+        register_class(definition);
+        let actual = block_on(
+            crate::object::dispatch::call_object_named_method_with_outputs(
+                receiver,
+                "probe".into(),
+                vec![],
+                1,
+            ),
+        )
+        .unwrap()
+        .try_into_single()
+        .unwrap();
+        assert_eq!(actual.value(), &Value::Num(71.));
     }
 
     #[test]
