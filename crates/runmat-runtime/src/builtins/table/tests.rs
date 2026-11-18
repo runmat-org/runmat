@@ -2185,9 +2185,12 @@ fn empty_width_geometry_recovers_legacy_axes_and_rejects_inconsistent_persisted_
     );
     let props = Value::Struct(props.finish());
     let mut legacy = runmat_value::UnboundedObjectBuilder::with_property_capacity(TABLE_CLASS, 3);
-    legacy.insert(TABLE_VARIABLES_FIELD, Value::Struct(StructValue::new()));
-    legacy.insert(TABLE_PROPERTIES_FIELD, props.clone());
-    legacy.insert(PROPERTIES_MEMBER, props);
+    legacy.insert(
+        TABLE_VARIABLES_FIELD.to_owned(),
+        Value::Struct(StructValue::new()),
+    );
+    legacy.insert(TABLE_PROPERTIES_FIELD.to_owned(), props.clone());
+    legacy.insert(PROPERTIES_MEMBER.to_owned(), props);
     let mut legacy = legacy.finish();
     assert_eq!(table_height(&legacy).unwrap(), 3);
     let payload =
@@ -2213,7 +2216,10 @@ fn empty_width_geometry_recovers_legacy_axes_and_rejects_inconsistent_persisted_
     ))
     .unwrap();
     let mut payload = crate::execution::value_codec::encode_durable_value(&valid).unwrap();
-    let runmat_execution::value::InlineValue::DurablePlainObject(encoded) = payload.as_mut() else {
+    let runmat_execution::value::ValuePayload::Inline(inline) = &mut payload else {
+        panic!("inline durable value")
+    };
+    let runmat_execution::value::InlineValue::DurablePlainObject(encoded) = inline.as_mut() else {
         panic!("durable table")
     };
     encoded
@@ -3192,7 +3198,7 @@ fn empty_width_timetables_keep_explicit_axes_and_recover_legacy_height() {
         .iter()
         .filter(|(name, _)| *name != TABLE_EMPTY_HEIGHT_FIELD)
     {
-        legacy.insert(name, value.clone());
+        legacy.insert(name.to_owned(), value.clone());
     }
     let legacy = legacy.finish();
     assert!(legacy.property(TABLE_EMPTY_HEIGHT_FIELD).is_none());

@@ -1142,7 +1142,7 @@ fn managed_empty_width_padding_updates_only_canonical_geometry_and_time_axis() {
                 .iter()
                 .filter(|(name, _)| *name != "__table_empty_height")
             {
-                legacy.insert(name, value.clone());
+                legacy.insert(name.to_owned(), value.clone());
             }
             Value::Object(legacy.finish())
         } else {
