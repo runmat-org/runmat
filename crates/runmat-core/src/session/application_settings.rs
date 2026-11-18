@@ -63,41 +63,88 @@ mod tests {
         ));
         runmat_filesystem::set_current_dir(root).expect("select fixture current directory");
         let shared = Rc::new(IsolatedMemoryPreferenceService::new());
+        let validator_file = format!("{root}/checkSettingLimit.m");
+        let write_validator = |body: &str| {
+            futures::executor::block_on(runmat_filesystem::write_async(
+                &validator_file,
+                body.as_bytes(),
+            ))
+            .expect("write selected validator source");
+        };
+        write_validator("function checkSettingLimit(x)\nassert(x < 10);\nend\n");
 
         let mut first = RunMatSession::with_options(false, false).expect("first session");
         first.set_compat_mode(runmat_parser::CompatMode::RunMat);
         assert!(!first.user_path_hydrated);
         first.install_application_settings(shared.clone()).unwrap();
-        assert!(first
-            .runtime_context
-            .service_ports()
-            .preferences()
-            .is_some());
+        assert!(
+            first
+                .runtime_context
+                .service_ports()
+                .preferences()
+                .is_some()
+        );
         assert!(first.runtime_context.service_ports().user_path().is_some());
         execute(
             &mut first,
             "setpref('Example', 'Value', 7); userpath('relative/MiXeD');",
         );
         assert!(first.user_path_hydrated);
-        assert!(first
-            .install_application_settings(Rc::new(IsolatedMemoryPreferenceService::new()))
-            .is_err());
-        execute(&mut first, "assert(getpref('Example', 'Value') == 7); assert(strcmp(userpath(), 'relative/MiXeD'));");
+        assert!(
+            first
+                .install_application_settings(Rc::new(IsolatedMemoryPreferenceService::new()))
+                .is_err()
+        );
+        execute(
+            &mut first,
+            "assert(getpref('Example', 'Value') == 7); assert(strcmp(userpath(), 'relative/MiXeD'));",
+        );
+        execute(
+            &mut first,
+            "s = settings(); x = addSetting(s, 'Limit', 'ValidationFcn', @checkSettingLimit, 'PersonalValue', 7); assert(x.ActiveValue == 7);",
+        );
         drop(first);
+
+        // The reopened engine must select and compile the current validator file.
+        write_validator(
+            "function checkSettingLimit(x)\nif x < 10\nerror('RunMat:SettingFixture:TooSmall', 'Limit must be at least 10');\nend\nend\n",
+        );
 
         let mut later = RunMatSession::with_options(false, false).expect("later session");
         later.set_compat_mode(runmat_parser::CompatMode::RunMat);
         later.install_application_settings(shared).unwrap();
         assert!(!later.user_path_hydrated);
-        execute(&mut later, "assert(getpref('Example', 'Value') == 7); assert(strcmp(userpath(), 'relative/MiXeD'));");
+        execute(
+            &mut later,
+            "assert(getpref('Example', 'Value') == 7); assert(strcmp(userpath(), 'relative/MiXeD'));",
+        );
+        execute(
+            &mut later,
+            r#"
+                s = settings(); x = s.Limit;
+                assert(x.ActiveValue == 7);
+                caught = false;
+                try
+                    x.PersonalValue = 5;
+                catch err
+                    caught = strcmp(err.identifier, 'RunMat:SettingFixture:TooSmall');
+                end
+                assert(caught);
+                assert(x.ActiveValue == 7);
+                x.PersonalValue = 17;
+                assert(x.ActiveValue == 17);
+            "#,
+        );
         assert!(later.user_path_hydrated);
         let expected = std::path::Path::new(root).join("relative/MiXeD");
-        assert!(later
-            .runtime_context
-            .search_path()
-            .unwrap()
-            .current_string()
-            .starts_with(expected.to_str().unwrap()));
+        assert!(
+            later
+                .runtime_context
+                .search_path()
+                .unwrap()
+                .current_string()
+                .starts_with(expected.to_str().unwrap())
+        );
         drop(later);
 
         let mut independent =
@@ -106,7 +153,10 @@ mod tests {
         independent
             .install_application_settings(Rc::new(IsolatedMemoryPreferenceService::new()))
             .unwrap();
-        execute(&mut independent, "assert(ispref('Example', 'Value') == 0); assert(strcmp(userpath(), 'relative/MiXeD') == 0);");
+        execute(
+            &mut independent,
+            "assert(ispref('Example', 'Value') == 0); assert(strcmp(userpath(), 'relative/MiXeD') == 0);",
+        );
         assert!(independent.user_path_hydrated);
     }
 }
