@@ -20,6 +20,7 @@ fn registry_preserves_reviewed_family_order_and_entry_identity() {
         super::super::pcode::ENTRIES,
         super::super::preferences::ENTRIES,
         super::super::pwd::ENTRIES,
+        super::super::file_dialog::ENTRIES,
         super::super::rehash::ENTRIES,
         super::super::restoredefaultpath::ENTRIES,
         super::super::rmpath::ENTRIES,
