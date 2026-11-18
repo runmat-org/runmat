@@ -33,6 +33,8 @@ fn cb_sequence_preserves_axes_and_backpropagates_through_shared_kernels() {
         HostValue::Real(input),
         axes("CBT", &[2, 1, 3]),
         true,
+        None,
+        "test",
     )
     .unwrap();
     assert_eq!(result.axes.layout().labels(), "CBT");
@@ -77,7 +79,15 @@ fn reverse_uses_forward_parameter_snapshot_after_caller_drops_steps() {
                 bias: &bias,
             },
         ];
-        execute(&steps, HostValue::Real(input), axes("CB", &[2, 1]), true).unwrap()
+        execute(
+            &steps,
+            HostValue::Real(input),
+            axes("CB", &[2, 1]),
+            true,
+            None,
+            "test",
+        )
+        .unwrap()
     };
     let _unrelated_weights = Tensor::new(vec![99., 0., 0., 99.], vec![2, 2]).unwrap();
     let gradient = Tensor::new(vec![1., 1.], vec![2, 1]).unwrap();
@@ -107,7 +117,15 @@ fn reverse_uses_forward_parameter_snapshot_after_caller_drops_steps() {
 fn identity_only_route_rejects_mismatched_input_axes() {
     let input = Tensor::new(vec![1., 2.], vec![2, 1]).unwrap();
     let wrong = axes("BC", &[1, 2]);
-    assert!(execute(&[HostStep::Input], HostValue::Real(input), wrong, false).is_err());
+    assert!(execute(
+        &[HostStep::Input],
+        HostValue::Real(input),
+        wrong,
+        false,
+        None,
+        "test"
+    )
+    .is_err());
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -119,6 +137,8 @@ fn identity_trace_preserves_rank_one_real_and_complex_and_rejects_reshaped_gradi
         HostValue::Real(input),
         axes("C", &[2]),
         true,
+        None,
+        "test",
     )
     .unwrap();
     let trace = result.trace.as_ref().unwrap();
@@ -140,6 +160,8 @@ fn identity_trace_preserves_rank_one_real_and_complex_and_rejects_reshaped_gradi
         HostValue::Complex(input),
         axes("C", &[2]),
         true,
+        None,
+        "test",
     )
     .unwrap();
     let trace = result.trace.as_ref().unwrap();
@@ -156,4 +178,56 @@ fn identity_trace_preserves_rank_one_real_and_complex_and_rejects_reshaped_gradi
         backward(trace, HostValue::Complex(row), &[]),
         Err(super::types::HostError::TraceMismatch)
     ));
+}
+
+#[test]
+fn dropout_complex_adjoint_reuses_the_real_mask_for_both_components() {
+    use crate::builtins::common::random;
+    use crate::context::RuntimeContext;
+    use std::rc::Rc;
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+    let mut turn = random::try_acquire_turn(Some(&runtime), "test").unwrap();
+    random::set_seed_in_turn(&mut turn, 123).unwrap();
+    let input = runmat_value::ComplexTensor::from_f32(vec![(1., 4.); 32], vec![4, 2, 4]).unwrap();
+    let expected = random::generate_uniform(&mut turn, 32, "test").unwrap();
+    random::set_seed_in_turn(&mut turn, 123).unwrap();
+    let result = execute(
+        &[HostStep::Input, HostStep::Dropout { probability: 0.5 }],
+        HostValue::Complex(input),
+        axes("CBT", &[4, 2, 4]),
+        true,
+        Some(&mut turn),
+        "test",
+    )
+    .unwrap();
+    let HostValue::Complex(output) = result.value else {
+        panic!("complex output")
+    };
+    assert_eq!(output.numeric_dtype(), NumericDType::F32);
+    assert_eq!(
+        output.materialize_f64(),
+        expected
+            .iter()
+            .map(|&r| if r < 0.5 { (0., 0.) } else { (2., 8.) })
+            .collect::<Vec<_>>()
+    );
+    let incoming =
+        runmat_value::ComplexTensor::from_f32(vec![(3., -2.); 32], vec![4, 2, 4]).unwrap();
+    let reverse = backward(
+        result.trace.as_ref().unwrap(),
+        HostValue::Complex(incoming),
+        &[],
+    )
+    .unwrap();
+    let HostValue::Complex(gradient) = reverse.input_gradient else {
+        panic!("complex gradient")
+    };
+    assert_eq!(gradient.numeric_dtype(), NumericDType::F32);
+    assert_eq!(
+        gradient.materialize_f64(),
+        expected
+            .iter()
+            .map(|&r| if r < 0.5 { (0., 0.) } else { (6., -4.) })
+            .collect::<Vec<_>>()
+    );
 }

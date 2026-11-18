@@ -482,6 +482,10 @@ pub(crate) async fn resolve_mat_object_class(
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::builtins::math::optim::integer_constraint::ensure_registered();
     }
+    if let Some(kind) = crate::builtins::deep_learning::layers::serialized_layer_kind(&class) {
+        let _entry = runtime.map(crate::context::RuntimeContext::enter);
+        crate::builtins::deep_learning::layers::ensure_serialized_layer_class_registered(kind);
+    }
     let product = match runtime {
         Some(runtime) => runtime.resolve_current_object_class(&class).await?,
         None => crate::class_registry::issue_builtin_class_ordinary(&class)
@@ -706,6 +710,19 @@ pub(crate) fn reconcile_mat_object_product(
             product,
             crate::context::CurrentClassProductResolution::RegisteredBuiltin(_)
         );
+    let builtin_layer = matches!(
+        product,
+        crate::context::CurrentClassProductResolution::RegisteredBuiltin(_)
+    )
+    .then(|| crate::builtins::deep_learning::layers::serialized_layer_kind(class))
+    .flatten();
+    if handle && builtin_layer.is_some() {
+        return Err(serialization_error(
+            LOADOBJ_METHOD.display_name(),
+            &SERIALIZATION_ERROR_ARGUMENT,
+            "this deep learning layer is a value class",
+        ));
+    }
     if handle && builtin_domain {
         return Err(serialization_error(
             LOADOBJ_METHOD.display_name(),
@@ -747,6 +764,11 @@ pub(crate) fn reconcile_mat_object_product(
                 if builtin_domain {
                     crate::builtins::math::optim::integer_constraint::schema::validate(&object,runtime)
                         .map_err(|error|crate::builtins::math::optim::integer_constraint::validation_error(runtime,error))?;
+                }
+                if let Some(kind) = builtin_layer {
+                    crate::builtins::deep_learning::layers::reconcile_serialized_layer(
+                        &mut object, kind, runtime,
+                    )?;
                 }
                 Ok(Value::Object(object))
             }

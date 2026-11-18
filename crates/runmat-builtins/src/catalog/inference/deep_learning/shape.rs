@@ -111,12 +111,15 @@ pub(super) fn output_shape(
                 // represented in ObjectFact. Neither rank nor width is proven.
                 return ShapeFact::Unknown;
             }
-            DeepLearningLayerKind::FeatureInput | DeepLearningLayerKind::SequenceInput => {
+            DeepLearningLayerKind::Input
+            | DeepLearningLayerKind::FeatureInput
+            | DeepLearningLayerKind::SequenceInput => {
                 return ShapeFact::Unknown;
             }
             DeepLearningLayerKind::LayerNormalization
             | DeepLearningLayerKind::Relu
             | DeepLearningLayerKind::Elu
+            | DeepLearningLayerKind::Dropout
             | DeepLearningLayerKind::Softmax
             | DeepLearningLayerKind::ClassificationOutput
             | DeepLearningLayerKind::RegressionOutput => {}

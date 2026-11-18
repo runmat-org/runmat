@@ -264,7 +264,7 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
                 let plan = HostNetworkPlan::admit(&network, &input_batch, function)?;
                 let prepared = plan.prepare_for_training().await?;
                 let prepared_input = prepared.prepare_input(&input_batch).await?;
-                let execution = prepared.execute(prepared_input, true)?;
+                let execution = prepared.execute(prepared_input, true, runtime).await?;
                 let original_parameters = prepared.original_parameters();
                 (execution, original_parameters)
             };

@@ -1,38 +1,56 @@
 use super::DeepLearningLayerKind;
 
-/// Read-only constructor-defined properties, distinct from operational
+/// Constructor-defined structural properties, distinct from operational
 /// name-value controls. Imported/restored objects use the same identity test.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DeepLearningLayerStructuralProperty {
     Type,
     InputSize,
+    InputFormat,
     OutputSize,
     FilterSize,
     NumFilters,
     NumHiddenUnits,
     Alpha,
+    Probability,
+    NumInputs,
+    InputNames,
+    NumOutputs,
+    OutputNames,
 }
 
 impl DeepLearningLayerStructuralProperty {
     pub const ALL: &'static [Self] = &[
         Self::Type,
         Self::InputSize,
+        Self::InputFormat,
         Self::OutputSize,
         Self::FilterSize,
         Self::NumFilters,
         Self::NumHiddenUnits,
         Self::Alpha,
+        Self::Probability,
+        Self::NumInputs,
+        Self::InputNames,
+        Self::NumOutputs,
+        Self::OutputNames,
     ];
 
     pub const fn canonical_name(self) -> &'static str {
         match self {
             Self::Type => "Type",
             Self::InputSize => "InputSize",
+            Self::InputFormat => "InputFormat",
             Self::OutputSize => "OutputSize",
             Self::FilterSize => "FilterSize",
             Self::NumFilters => "NumFilters",
             Self::NumHiddenUnits => "NumHiddenUnits",
             Self::Alpha => "Alpha",
+            Self::Probability => "Probability",
+            Self::NumInputs => "NumInputs",
+            Self::InputNames => "InputNames",
+            Self::NumOutputs => "NumOutputs",
+            Self::OutputNames => "OutputNames",
         }
     }
 
@@ -47,11 +65,16 @@ impl DeepLearningLayerStructuralProperty {
         use DeepLearningLayerKind as K;
         match self {
             Self::Type => true,
-            Self::InputSize => matches!(kind, K::FeatureInput | K::SequenceInput),
+            Self::InputSize => kind.is_input(),
+            Self::InputFormat => matches!(kind, K::Input),
             Self::OutputSize => matches!(kind, K::FullyConnected),
             Self::FilterSize | Self::NumFilters => matches!(kind, K::Convolution1D),
             Self::NumHiddenUnits => matches!(kind, K::Lstm | K::Bilstm),
             Self::Alpha => matches!(kind, K::Elu),
+            Self::Probability => matches!(kind, K::Dropout),
+            Self::NumInputs | Self::InputNames | Self::NumOutputs | Self::OutputNames => {
+                matches!(kind, K::Input | K::Dropout)
+            }
         }
     }
 }

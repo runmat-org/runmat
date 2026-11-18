@@ -191,6 +191,8 @@ impl Encoder {
             DeepLearningLayerKind::Softmax => 10,
             DeepLearningLayerKind::ClassificationOutput => 11,
             DeepLearningLayerKind::RegressionOutput => 12,
+            DeepLearningLayerKind::Input => 13,
+            DeepLearningLayerKind::Dropout => 14,
         });
     }
 
@@ -261,6 +263,15 @@ impl Encoder {
             }
             Controls::Softmax => self.tag(8),
             Controls::Output => self.tag(9),
+            Controls::ConfiguredInput => self.tag(10),
+            Controls::Dropout {
+                probability,
+                training,
+            } => {
+                self.tag(11);
+                self.tag(u8::from(training));
+                self.count(probability.to_bits());
+            }
         }
     }
 }

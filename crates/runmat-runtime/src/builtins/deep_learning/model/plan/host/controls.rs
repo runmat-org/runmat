@@ -18,6 +18,7 @@ use crate::BuiltinResult;
 #[derive(Clone, Copy)]
 pub(in crate::builtins::deep_learning) enum Controls {
     Input { min_length: usize },
+    ConfiguredInput,
     Dense,
     Convolution(conv::ConvOptions),
     Recurrent(recurrent::RecurrentOptions),
@@ -25,6 +26,7 @@ pub(in crate::builtins::deep_learning) enum Controls {
     Pooling,
     Relu,
     Elu { alpha: f64 },
+    Dropout { probability: f64, training: bool },
     Softmax,
     Output,
 }
@@ -78,6 +80,7 @@ pub(super) fn decode(
     function: &'static str,
 ) -> BuiltinResult<Controls> {
     Ok(match kind {
+        K::Input => Controls::ConfiguredInput,
         K::FeatureInput | K::SequenceInput => {
             let min_length = if kind == K::SequenceInput {
                 positive(layer, kind, O::MinLength, 1, function)?
@@ -213,6 +216,20 @@ pub(super) fn decode(
             Controls::Elu { alpha }
         }
         K::Softmax => Controls::Softmax,
+        K::Dropout => {
+            let probability = layer
+                .properties()
+                .get(P::Probability.canonical_name())
+                .map(|value| {
+                    crate::builtins::deep_learning::layers::dropout_probability(value, function)
+                })
+                .transpose()?
+                .unwrap_or(runmat_builtins::DROPOUT_DEFAULT_PROBABILITY);
+            Controls::Dropout {
+                probability,
+                training: function != "predict" && probability != 0.0,
+            }
+        }
         K::ClassificationOutput | K::RegressionOutput => Controls::Output,
     })
 }

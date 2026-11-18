@@ -18,6 +18,12 @@ pub use options::{
 };
 pub use properties::DeepLearningLayerStructuralProperty;
 
+pub const DROPOUT_DEFAULT_PROBABILITY: f64 = 0.5;
+
+pub fn valid_dropout_probability(value: f64) -> bool {
+    (0.0..1.0).contains(&value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -25,6 +31,7 @@ mod tests {
     #[test]
     fn every_exposed_constructor_round_trips_through_one_class_identity() {
         let names = [
+            "inputLayer",
             "featureInputLayer",
             "sequenceInputLayer",
             "fullyConnectedLayer",
@@ -35,6 +42,7 @@ mod tests {
             "globalAveragePooling1dLayer",
             "reluLayer",
             "eluLayer",
+            "dropoutLayer",
             "softmaxLayer",
             "classificationLayer",
             "regressionLayer",

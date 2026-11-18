@@ -1,6 +1,7 @@
 mod activation;
 pub(in crate::builtins::deep_learning) mod conv;
 pub(in crate::builtins::deep_learning) mod dense;
+mod dropout;
 pub(in crate::builtins::deep_learning) mod normalization;
 pub(in crate::builtins::deep_learning) mod numeric;
 pub(in crate::builtins::deep_learning) mod pooling;

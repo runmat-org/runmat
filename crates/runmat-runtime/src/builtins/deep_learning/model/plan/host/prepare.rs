@@ -8,7 +8,7 @@ use runmat_value::{Tensor, Value};
 use super::controls::Controls;
 use super::geometry::{HostNetworkPlan, InputPayloadKind};
 use crate::builtins::deep_learning::model::{
-    execution::host::network::{self, HostExecutionResult, HostStep, HostValue},
+    execution::host::network::{self, HostError, HostExecutionResult, HostStep, HostValue},
     parameters::{ParameterKey, ParameterRole},
     precision::project_owned,
     state::StateRole,
@@ -178,7 +178,7 @@ impl PreparedHostNetwork<'_> {
             .map(|descriptor| {
                 let index = descriptor.index;
                 match descriptor.controls {
-                    Controls::Input { .. } => HostStep::Input,
+                    Controls::Input { .. } | Controls::ConfiguredInput => HostStep::Input,
                     Controls::Dense => HostStep::FullyConnected {
                         weights: self.parameter(index, ParameterRole::Weights),
                         bias: self.parameter(index, ParameterRole::Bias),
@@ -205,6 +205,12 @@ impl PreparedHostNetwork<'_> {
                     Controls::Relu => HostStep::Relu,
                     Controls::Elu { alpha } => HostStep::Elu { alpha },
                     Controls::Softmax => HostStep::Softmax,
+                    Controls::Dropout {
+                        probability,
+                        training,
+                    } => HostStep::Dropout {
+                        probability: if training { probability } else { 0.0 },
+                    },
                     Controls::Output => match descriptor.kind {
                         runmat_builtins::DeepLearningLayerKind::ClassificationOutput => {
                             HostStep::ClassificationOutput
@@ -216,13 +222,29 @@ impl PreparedHostNetwork<'_> {
             .collect()
     }
 
-    pub(in crate::builtins::deep_learning) fn execute(
+    pub(in crate::builtins::deep_learning) async fn execute(
         &self,
         input: HostValue,
         capture: bool,
+        runtime: Option<&crate::context::RuntimeContext>,
     ) -> BuiltinResult<HostExecutionResult> {
-        let result = network::execute(&self.steps(), input, self.plan.input_axes.clone(), capture)
-            .map_err(|error| fail(self.plan.function, error))?;
+        let mut random = if self.plan.has_training_dropout() {
+            Some(crate::builtins::common::random::acquire_turn(runtime, self.plan.function).await?)
+        } else {
+            None
+        };
+        let result = network::execute(
+            &self.steps(),
+            input,
+            self.plan.input_axes.clone(),
+            capture,
+            random.as_mut(),
+            self.plan.function,
+        )
+        .map_err(|error| match error {
+            HostError::Random(error) => error,
+            other => fail(self.plan.function, other),
+        })?;
         if result.axes != self.plan.output_axes {
             return Err(fail(
                 self.plan.function,

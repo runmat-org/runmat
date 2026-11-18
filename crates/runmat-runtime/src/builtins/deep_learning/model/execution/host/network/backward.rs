@@ -59,6 +59,9 @@ pub(in crate::builtins::deep_learning) fn backward(
         }
         let step = &record.step;
         let (next, parameters) = match (step, &record.input, &gradient, &record.cache) {
+            (PinnedStep::Dropout, _, dy, StepCache::Dropout(mask)) => {
+                (mask.apply(dy)?, StepGradients::None)
+            }
             (
                 PinnedStep::FullyConnected { weights, bias },
                 HostValue::Real(input),

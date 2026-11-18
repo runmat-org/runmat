@@ -8,6 +8,10 @@ pub const FEATURE_INPUT_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.FeatureInputLayer");
 pub const SEQUENCE_INPUT_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.SequenceInputLayer");
+pub const INPUT_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.cnn.layer.InputLayer");
+pub const DROPOUT_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.cnn.layer.DropoutLayer");
 pub const RELU_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.ReLULayer");
 pub const ELU_LAYER_CLASS: StaticClassIdentity =

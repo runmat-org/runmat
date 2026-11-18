@@ -254,7 +254,9 @@ impl DeepLearningLayerKind {
             K::Lstm | K::Bilstm => recurrent::supports(option),
             K::LayerNormalization => normalization::supports(option),
             K::ClassificationOutput | K::RegressionOutput => output::supports(self, option),
-            K::GlobalAveragePooling1D | K::Relu | K::Elu | K::Softmax => false,
+            K::Input | K::Dropout | K::GlobalAveragePooling1D | K::Relu | K::Elu | K::Softmax => {
+                false
+            }
         }
     }
 }

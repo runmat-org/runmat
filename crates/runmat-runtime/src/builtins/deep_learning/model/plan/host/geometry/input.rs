@@ -8,6 +8,7 @@ use runmat_builtins::{
 use runmat_value::{NumericDType, ObjectInstance, Value};
 
 use crate::builtins::deep_learning::model::admission::forward_data;
+use crate::builtins::deep_learning::model::input_spec::InputSpec;
 use crate::builtins::deep_learning::model::plan::axes::AxisPlan;
 use crate::builtins::deep_learning::{deep_learning_error, numeric_vector, DLARRAY_CLASS};
 use crate::BuiltinResult;
@@ -172,6 +173,49 @@ pub(super) fn kind(
         (K::SequenceInput, false) => DeepLearningInputKind::SpatialSequence1d,
         _ => return Err(fail(function, "network must start with an input layer")),
     })
+}
+
+pub(super) fn configured_axes(
+    layer: &ObjectInstance,
+    format: &str,
+    shape: &[usize],
+    function: &'static str,
+) -> BuiltinResult<AxisPlan> {
+    let InputSpec {
+        mut extents,
+        layout,
+    } = InputSpec::from_layer(layer, function)?;
+    let axes = match layout {
+        Some(layout) => layout.axes().to_vec(),
+        None if format.is_empty() => vec![A::Unspecified; extents.len()],
+        None => return Err(fail(function, "inputLayer expects unformatted input")),
+    };
+    let mut axes = axes;
+    if shape.len() > axes.len() && shape[axes.len()..].iter().all(|&size| size == 1) {
+        axes.resize(shape.len(), A::Unspecified);
+        extents.resize(shape.len(), 1.0);
+    }
+    let expected =
+        DeepLearningAxisLayout::from_axes(&axes).map_err(|error| fail(function, error))?;
+    let actual = if format.is_empty() {
+        expected.clone()
+    } else {
+        DeepLearningAxisLayout::parse(format, shape.len()).map_err(|error| fail(function, error))?
+    };
+    let order = actual
+        .permutation_to(&expected)
+        .map_err(|_| fail(function, "input axes do not match InputFormat"))?;
+    if extents.len() != shape.len()
+        || order
+            .target_to_source()
+            .iter()
+            .zip(extents)
+            .any(|(&axis, extent)| !extent.is_nan() && shape[axis] != extent as usize)
+    {
+        return Err(fail(function, "input extents do not match InputSize"));
+    }
+    AxisPlan::new(actual, shape)
+        .map_err(|error| fail(function, format!("invalid input axes: {error:?}")))
 }
 
 #[cfg(test)]

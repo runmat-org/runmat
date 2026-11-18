@@ -1,10 +1,11 @@
 use crate::builtins::deep_learning::model::plan::axes::AxisPlan;
 
-use super::super::{activation, conv, dense, normalization, pooling, recurrent, softmax};
+use super::super::{activation, conv, dense, dropout, normalization, pooling, recurrent, softmax};
 use super::types::{
     HostError, HostExecutionResult, HostStep, HostTrace, HostValue, PinnedStep, StepCache,
     StepRecord,
 };
+use crate::builtins::common::random::RandomTurn;
 use crate::builtins::deep_learning::model::state::{StateRole, StateUpdate};
 
 /// Execute a previously admitted network. Only CPU-owned tensors may reach
@@ -14,6 +15,8 @@ pub(in crate::builtins::deep_learning) fn execute(
     input: HostValue,
     input_axes: AxisPlan,
     capture: bool,
+    mut random: Option<&mut RandomTurn>,
+    function: &'static str,
 ) -> Result<HostExecutionResult, HostError> {
     if !matches_payload_axes(&input, &input_axes) {
         return Err(HostError::Invalid(
@@ -31,7 +34,17 @@ pub(in crate::builtins::deep_learning) fn execute(
         ) {
             continue;
         }
-        let (output, output_axes, cache, state) = apply(step, &value, &axes, capture)?;
+        if matches!(step, HostStep::Dropout { probability } if *probability == 0.0) {
+            continue;
+        }
+        let (output, output_axes, cache, state) = apply(
+            step,
+            &value,
+            &axes,
+            capture,
+            random.as_deref_mut(),
+            function,
+        )?;
         if capture {
             records.push(StepRecord {
                 step_index,
@@ -84,8 +97,28 @@ fn apply(
     value: &HostValue,
     axes: &AxisPlan,
     capture: bool,
+    random: Option<&mut RandomTurn>,
+    function: &'static str,
 ) -> Result<Applied, HostError> {
     match (step, value) {
+        (HostStep::Dropout { probability }, input) => {
+            let random = random.ok_or(HostError::Invalid(
+                "training dropout requires a random turn",
+            ))?;
+            let mask =
+                dropout::DropoutMask::sample(random, axes.element_count(), *probability, function)?;
+            let output = mask.apply(input)?;
+            Ok((
+                output,
+                axes.clone(),
+                if capture {
+                    StepCache::Dropout(mask)
+                } else {
+                    StepCache::None
+                },
+                Vec::new(),
+            ))
+        }
         (HostStep::FullyConnected { weights, bias }, HostValue::Real(input)) => {
             let output = dense::forward(input, weights, bias, axes)?;
             Ok((

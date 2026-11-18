@@ -1,0 +1,114 @@
+//! Metadata shared by the constructor, parameter initialization, and the axis plan.
+
+use runmat_builtins::{DeepLearningAxisLabel as A, DeepLearningAxisLayout};
+use runmat_value::{ObjectInstance, Value};
+
+use crate::builtins::deep_learning::{
+    arguments::positive_usize_from_f64, deep_learning_error, scalar_text,
+};
+use crate::BuiltinResult;
+
+#[derive(Debug)]
+pub(in crate::builtins::deep_learning) struct InputSpec {
+    pub extents: Vec<f64>,
+    pub layout: Option<DeepLearningAxisLayout>,
+}
+
+fn fail(function: &'static str, detail: impl std::fmt::Display) -> crate::RuntimeError {
+    deep_learning_error(function, format!("{function}: {detail}"))
+}
+
+pub(in crate::builtins::deep_learning) fn parse_size(
+    value: &Value,
+    function: &'static str,
+) -> BuiltinResult<Vec<f64>> {
+    let sizes = match value {
+        Value::Num(n) => vec![*n],
+        Value::Int(n) => vec![n.to_f64()],
+        Value::Tensor(t) if matches!(t.shape(), [_] | [1, _]) && !t.is_empty() => (0..t.len())
+            .map(|index| crate::builtins::common::tensor::tensor_value_f64(t, index))
+            .collect(),
+        _ => {
+            return Err(fail(
+                function,
+                "InputSize must be a nonempty real row vector",
+            ))
+        }
+    };
+    if !crate::builtins::common::validation::native_integer_value_is_exact_f64(value) {
+        return Err(fail(
+            function,
+            "InputSize cannot be represented exactly in layer metadata",
+        ));
+    }
+    for &extent in &sizes {
+        if !extent.is_nan() {
+            positive_usize_from_f64(extent, function, "InputSize dimension")?;
+        }
+    }
+    Ok(sizes)
+}
+
+pub(in crate::builtins::deep_learning) fn parse_format(
+    format: &str,
+    sizes: &[f64],
+    function: &'static str,
+) -> BuiltinResult<Option<DeepLearningAxisLayout>> {
+    if format.is_empty() {
+        return Ok(None);
+    }
+    let layout = DeepLearningAxisLayout::parse(format, sizes.len())
+        .map_err(|error| fail(function, error))?;
+    if let Some(index) = layout
+        .axes()
+        .iter()
+        .rposition(|axis| *axis == A::Unspecified)
+    {
+        if sizes.len() > 2 && sizes[index] <= 1.0 {
+            return Err(fail(
+                function,
+                "the rightmost U dimension must exceed 1 for inputs with more than two dimensions",
+            ));
+        }
+    }
+    if layout
+        .axes()
+        .iter()
+        .zip(sizes)
+        .any(|(axis, extent)| extent.is_nan() && !matches!(axis, A::Batch | A::Time))
+    {
+        return Err(fail(
+            function,
+            "only B and T dimensions can have variable formatted sizes",
+        ));
+    }
+    Ok(Some(layout))
+}
+
+pub(in crate::builtins::deep_learning) fn text(
+    value: &Value,
+    function: &'static str,
+) -> BuiltinResult<String> {
+    match value {
+        Value::CharArray(chars) if chars.shape() == [0, 0] => Ok(String::new()),
+        Value::CharArray(chars) if chars.shape().len() != 2 => Err(fail(
+            function,
+            "InputFormat must be a character row or string scalar",
+        )),
+        _ => scalar_text(value, function),
+    }
+}
+
+impl InputSpec {
+    pub fn from_layer(layer: &ObjectInstance, function: &'static str) -> BuiltinResult<Self> {
+        let property = |name| {
+            layer
+                .property(name)
+                .ok_or_else(|| fail(function, format!("inputLayer is missing {name}")))
+        };
+        let extents = parse_size(property("InputSize")?, function)?;
+        let format = text(property("InputFormat")?, function)?;
+        let layout = parse_format(&format, &extents, function)?;
+        Ok(Self { extents, layout })
+    }
+}

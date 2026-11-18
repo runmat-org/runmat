@@ -26,6 +26,54 @@ pub(in crate::builtins) fn ensure_dlarray_class_registered() {
     });
 }
 
+pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningLayerKind) {
+    use runmat_builtins::DeepLearningLayerStructuralProperty as P;
+    let identity = kind.class();
+    crate::class_registry::ClassRegistration::new(identity).ensure(|| {
+        let mut properties = HashMap::new();
+        let mut add = |name: &str, set_access| {
+            properties.insert(
+                name.into(),
+                crate::class_registry::RuntimeProperty {
+                    name: name.into(),
+                    is_static: false,
+                    is_constant: false,
+                    is_dependent: false,
+                    get_access: MemberAccess::Public,
+                    set_access,
+                    default_value: None,
+                },
+            );
+        };
+        add("Name", MemberAccess::Public);
+        add("Description", MemberAccess::Public);
+        for property in P::ALL
+            .iter()
+            .copied()
+            .filter(|property| property.belongs_to(kind))
+        {
+            add(
+                property.canonical_name(),
+                if property == P::Probability {
+                    MemberAccess::Public
+                } else {
+                    MemberAccess::Private
+                },
+            );
+        }
+        crate::class_registry::register_builtin_class(
+            identity,
+            crate::class_registry::RuntimeClass {
+                name: identity.owned(),
+                parent: None,
+                properties,
+                methods: HashMap::new(),
+                events: Default::default(),
+            },
+        );
+    });
+}
+
 pub(in crate::builtins) fn ensure_network_class_registered(
     identity: runmat_types::StaticClassIdentity,
 ) {

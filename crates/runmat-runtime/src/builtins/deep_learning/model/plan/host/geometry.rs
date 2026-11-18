@@ -76,6 +76,12 @@ impl<'a> HostNetworkPlan<'a> {
         self.function
     }
 
+    pub(super) fn has_training_dropout(&self) -> bool {
+        self.steps
+            .iter()
+            .any(|step| matches!(step.controls, Controls::Dropout { training: true, .. }))
+    }
+
     pub(in crate::builtins::deep_learning) fn execution_precision(&self) -> NumericDType {
         self.precision
     }
@@ -220,9 +226,13 @@ fn admit_layers(
     let options = LayerOperationalPlan::inspect(layers, function)?;
     options.require_consumed(function, options::consumed)?;
     let (shape, precision, format, input_payload_kind) = input::metadata(input, function)?;
-    let input_kind = input::kind(first, first_kind, function)?;
     let channel_policy = ChannelPolicy::for_layers(layers);
-    let input_axes = input::axes(&format, input_kind, shape, channel_policy, function)?;
+    let input_axes = if first_kind == K::Input {
+        input::configured_axes(first, &format, shape, function)?
+    } else {
+        let input_kind = input::kind(first, first_kind, function)?;
+        input::axes(&format, input_kind, shape, channel_policy, function)?
+    };
     let mut axes = input_axes.clone();
     let mut steps = Vec::with_capacity(layers.len());
     for (index, value) in layers.iter().enumerate() {
@@ -232,7 +242,9 @@ fn admit_layers(
         let kind = K::from_identity(layer.class_name())
             .ok_or_else(|| fail(function, "unsupported layer"))?;
         if input_payload_kind == InputPayloadKind::Complex
-            && !(kind.is_input() || kind == K::GlobalAveragePooling1D || kind.is_output())
+            && !(kind.is_input()
+                || matches!(kind, K::GlobalAveragePooling1D | K::Dropout)
+                || kind.is_output())
         {
             return Err(fail(
                 function,

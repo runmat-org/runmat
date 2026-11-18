@@ -76,6 +76,24 @@ layer_entry!(
     &contract::SEQUENCE_INTEGER_CAPABILITIES
 );
 layer_entry!(
+    INPUT_CATALOG_ENTRY,
+    "inputLayer",
+    INPUT,
+    INPUT_DESCRIPTOR,
+    input,
+    &[],
+    &contract::INPUT_INTEGER_CAPABILITIES
+);
+layer_entry!(
+    DROPOUT_CATALOG_ENTRY,
+    "dropoutLayer",
+    DROPOUT,
+    DROPOUT_DESCRIPTOR,
+    dropout,
+    &[],
+    &[]
+);
+layer_entry!(
     RELU_CATALOG_ENTRY,
     "reluLayer",
     RELU,
@@ -170,6 +188,8 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &FULLY_CONNECTED_CATALOG_ENTRY,
     &FEATURE_INPUT_CATALOG_ENTRY,
     &SEQUENCE_INPUT_CATALOG_ENTRY,
+    &INPUT_CATALOG_ENTRY,
+    &DROPOUT_CATALOG_ENTRY,
     &RELU_CATALOG_ENTRY,
     &ELU_CATALOG_ENTRY,
     &SOFTMAX_CATALOG_ENTRY,

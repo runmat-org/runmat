@@ -54,7 +54,8 @@ pub(super) fn keys(layers: &[Value], function: &'static str) -> BuiltinResult<Ve
             Some(DeepLearningLayerKind::Lstm) => 1,
             Some(DeepLearningLayerKind::Bilstm) => 2,
             Some(
-                DeepLearningLayerKind::FeatureInput
+                DeepLearningLayerKind::Input
+                | DeepLearningLayerKind::FeatureInput
                 | DeepLearningLayerKind::SequenceInput
                 | DeepLearningLayerKind::FullyConnected
                 | DeepLearningLayerKind::Convolution1D
@@ -62,6 +63,7 @@ pub(super) fn keys(layers: &[Value], function: &'static str) -> BuiltinResult<Ve
                 | DeepLearningLayerKind::GlobalAveragePooling1D
                 | DeepLearningLayerKind::Relu
                 | DeepLearningLayerKind::Elu
+                | DeepLearningLayerKind::Dropout
                 | DeepLearningLayerKind::Softmax
                 | DeepLearningLayerKind::ClassificationOutput
                 | DeepLearningLayerKind::RegressionOutput,

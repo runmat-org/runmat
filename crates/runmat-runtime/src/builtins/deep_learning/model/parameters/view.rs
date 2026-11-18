@@ -132,6 +132,25 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
             unreachable!("validated layers")
         };
         match DeepLearningLayerKind::from_identity(layer.class_name()) {
+            Some(DeepLearningLayerKind::Input) => {
+                use runmat_builtins::DeepLearningAxisLabel as A;
+                let spec = super::super::input_spec::InputSpec::from_layer(layer, function)?;
+                channels = spec.layout.as_ref().and_then(|layout| {
+                    layout
+                        .index(A::Channel)
+                        .map(|axis| spec.extents[axis] as usize)
+                });
+                input_geometry = spec.layout.as_ref().map(|layout| {
+                    match (
+                        layout.index(A::Spatial).is_some(),
+                        layout.index(A::Time).is_some(),
+                    ) {
+                        (true, true) => InputGeometry::SpatialSequence,
+                        (false, true) => InputGeometry::VectorSequence,
+                        (_, false) => InputGeometry::Feature,
+                    }
+                });
+            }
             Some(DeepLearningLayerKind::FeatureInput | DeepLearningLayerKind::SequenceInput) => {
                 // A vector InputSize can be stored by deferred construction;
                 // it does not give one flattened execution width here.
@@ -269,6 +288,7 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
             Some(
                 DeepLearningLayerKind::Relu
                 | DeepLearningLayerKind::Elu
+                | DeepLearningLayerKind::Dropout
                 | DeepLearningLayerKind::Softmax
                 | DeepLearningLayerKind::ClassificationOutput
                 | DeepLearningLayerKind::RegressionOutput,

@@ -79,7 +79,10 @@ pub(in crate::builtins::deep_learning) fn validate(
     use DeepLearningLayerOption as O;
     let label = option.canonical_name();
     match option {
-        O::Name | O::Description => {
+        O::Name => {
+            super::layer_name(value, function)?;
+        }
+        O::Description => {
             scalar_text(value, function)?;
         }
         O::OutputMode => {

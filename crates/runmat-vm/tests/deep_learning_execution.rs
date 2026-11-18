@@ -4,6 +4,89 @@ mod test_helpers;
 use test_helpers::execute_source;
 
 #[test]
+fn configured_input_with_dropout_preserves_axes_and_reuses_the_rng_mask_in_reverse() {
+    execute_source(
+        r#"
+        input = inputLayer([2 NaN NaN], 'CBT', 'Name', 'stream');
+        drop = dropoutLayer('Name', 'mask');
+        net = dlnetwork({input; drop});
+        data = single(ones(2, 4, 8));
+        x = dlarray(data, 'CBT');
+        rng(173);
+        expected = single(rand(2, 4, 8) >= 0.5) .* single(2);
+        rng(173);
+        [y, dx] = dlfeval(@runDropout, net, x);
+        assert(strcmp(y.Format, 'CBT') && strcmp(class(y.Data), 'single'));
+        assert(isequal(y.Data, expected) && isequal(dx.Data, expected));
+        assert(isequal(size(dx.Data), [2 4 8]));
+        rng(173);
+        result = predict(net, x);
+        assert(isequal(result.Data, data));
+        assert(isequal(predict(net, data), data));
+        assert(isequal(single(rand(2, 4, 8) >= 0.5) .* single(2), expected));
+        zero = dlnetwork({input; dropoutLayer(0)});
+        rng(173);
+        identity = forward(zero, x);
+        assert(isequal(identity.Data, data));
+        assert(isequal(single(rand(2, 4, 8) >= 0.5) .* single(2), expected));
+        function [y, dx] = runDropout(net, x)
+            y = forward(net, x);
+            dx = dlgradient(sum(y, 'all'), x);
+        end
+        "#,
+    )
+    .expect("configured input and dropout share the network axes, random stream and tape");
+}
+
+#[test]
+fn configured_input_with_dropout_passes_training_mask_to_the_supervised_loss() {
+    execute_source(
+        r#"
+        input = inputLayer([NaN 1], 'BC');
+        dense = fullyConnectedLayer(1, 'Weights', 1, 'Bias', 0);
+        net = dlnetwork({input; dropoutLayer(0.5); dense});
+        opts = trainingOptions('adam', 'MaxEpochs', 1, 'MiniBatchSize', 64, 'Shuffle', 'never');
+        rng(173);
+        expected = 4 * sum(rand(64, 1) >= 0.5) / 64;
+        rng(173);
+        [trained, info] = trainnet(ones(64, 1), zeros(64, 1), net, 'mse', opts);
+        assert(info.TrainingLoss == expected);
+        assert(~isequal(predict(trained, ones(64, 1)), ones(64, 1)));
+        "#,
+    )
+    .expect("trainnet uses the sampled mask and updates canonical learnables through its trace");
+}
+
+#[test]
+fn configured_input_rejects_mismatches_and_supports_unformatted_and_permuted_axes() {
+    execute_source(
+        r#"
+        input = inputLayer([NaN 2], 'BC', 'Name', 'in');
+        net = dlnetwork({input; dropoutLayer(0.25)});
+        data = single(reshape(1:6, 2, 3));
+        x = dlarray(data, 'CB');
+        y = predict(net, x);
+        assert(strcmp(y.Format, 'CB') && isequal(y.Data, data));
+        raw = inputLayer([2 3]);
+        unformatted = dlnetwork({raw; dropoutLayer(0)});
+        d = dlarray(data);
+        y2 = forward(unformatted, d);
+        assert(strcmp(y2.Format, '') && isequal(y2.Data, data));
+        "#,
+    )
+    .expect("inputLayer checks sizes in declared axes and preserves the supplied payload");
+    let error = execute_source(
+        "net = dlnetwork({inputLayer([2 NaN], 'CB'); dropoutLayer(0)}); forward(net, dlarray(ones(3, 2), 'CB'));",
+    ).expect_err("fixed extent mismatch must fail");
+    assert!(
+        error
+            .to_string()
+            .contains("input extents do not match InputSize"),
+        "{error}"
+    );
+}
+
+#[test]
 fn compiled_nested_gradient_targets_preserve_native_leaf_values_and_requested_prefix() {
     execute_source(
         r#"

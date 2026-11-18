@@ -14,7 +14,11 @@ pub use contract::{TRAINNET_DESCRIPTOR, TRAIN_NETWORK_DESCRIPTOR};
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
     &[&TRAIN_NETWORK_CATALOG_ENTRY, &TRAINNET_CATALOG_ENTRY];
 
-const TRAINING_EFFECTS: &[EffectKind] = &[EffectKind::MaySuspend, EffectKind::MayThrow];
+const TRAINING_EFFECTS: &[EffectKind] = &[
+    EffectKind::Randomness,
+    EffectKind::MaySuspend,
+    EffectKind::MayThrow,
+];
 const TRAINING_PLACEMENT: BuiltinPlacementContract = BuiltinPlacementContract {
     preparation: BuiltinOperandPreparation::RuntimeOwned,
     portability: BuiltinPortability::NativeAndWasm,

@@ -1,12 +1,13 @@
 use runmat_builtins::{
     DeepLearningLayerKind, DeepLearningLayerOption, LayerOptionDefault,
-    CLASSIFICATION_OUTPUT_LAYER_CLASS, CONVOLUTION_1D_LAYER_CLASS, ELU_LAYER_CLASS,
-    FEATURE_INPUT_LAYER_CLASS, FULLY_CONNECTED_LAYER_CLASS, GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS,
-    LAYER_NORMALIZATION_LAYER_CLASS, REGRESSION_OUTPUT_LAYER_CLASS, RELU_LAYER_CLASS,
-    SEQUENCE_INPUT_LAYER_CLASS, SOFTMAX_LAYER_CLASS,
+    CLASSIFICATION_OUTPUT_LAYER_CLASS, CONVOLUTION_1D_LAYER_CLASS, DROPOUT_LAYER_CLASS,
+    ELU_LAYER_CLASS, FEATURE_INPUT_LAYER_CLASS, FULLY_CONNECTED_LAYER_CLASS,
+    GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS, INPUT_LAYER_CLASS, LAYER_NORMALIZATION_LAYER_CLASS,
+    REGRESSION_OUTPUT_LAYER_CLASS, RELU_LAYER_CLASS, SEQUENCE_INPUT_LAYER_CLASS,
+    SOFTMAX_LAYER_CLASS,
 };
 use runmat_macros::runtime_builtin;
-use runmat_value::Value;
+use runmat_value::{ObjectInstance, Value};
 
 use crate::{gather_if_needed_async, BuiltinResult};
 
@@ -214,6 +215,120 @@ pub(super) async fn sequence_input_layer_builtin(
         admitted_layer_options(rest, "sequenceInputLayer").await?,
         "sequenceInputLayer",
     )
+}
+
+#[runtime_builtin(
+    name = "inputLayer",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::deep_learning::layers"
+)]
+pub(super) async fn input_layer_builtin(
+    input_size: Value,
+    mut rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    const FUNCTION: &str = "inputLayer";
+    super::errors::admit_single_output(FUNCTION, &runmat_builtins::LAYER_INVALID_INPUT)?;
+    let format = if rest.len().is_multiple_of(2) {
+        String::new()
+    } else {
+        let value = rest.pop_front().expect("positional input format");
+        super::model::input_spec::text(&value, FUNCTION)?
+    };
+    let extents = super::model::input_spec::parse_size(&input_size, FUNCTION)?;
+    super::model::input_spec::parse_format(&format, &extents, FUNCTION)?;
+    let rank = extents.len();
+    let input_size = tensor_value(extents, vec![1, rank], FUNCTION)?;
+    layer_object(
+        INPUT_LAYER_CLASS,
+        "Input",
+        vec![
+            ("InputSize", input_size),
+            ("InputFormat", super::layer_helpers::character_row(&format)),
+        ],
+        admitted_layer_options(rest, FUNCTION).await?,
+        FUNCTION,
+    )
+}
+
+#[runtime_builtin(
+    name = "dropoutLayer",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::deep_learning::layers"
+)]
+pub(super) async fn dropout_layer_builtin(
+    mut rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    const FUNCTION: &str = "dropoutLayer";
+    super::errors::admit_single_output(FUNCTION, &runmat_builtins::LAYER_INVALID_INPUT)?;
+    let probability = if rest.len().is_multiple_of(2) {
+        runmat_builtins::DROPOUT_DEFAULT_PROBABILITY
+    } else {
+        let value = rest.pop_front().expect("positional dropout probability");
+        preflight_layer_options(rest.view(), FUNCTION)?;
+        let value = gather_if_needed_async(&value).await?;
+        dropout_probability(&value, FUNCTION)?
+    };
+    layer_object(
+        DROPOUT_LAYER_CLASS,
+        "Dropout",
+        vec![("Probability", Value::Num(probability))],
+        admitted_layer_options(rest, FUNCTION).await?,
+        FUNCTION,
+    )
+}
+
+pub(super) fn dropout_probability(value: &Value, function: &'static str) -> BuiltinResult<f64> {
+    let probability = numeric_scalar(value, function, "Probability")?;
+    if !runmat_builtins::valid_dropout_probability(probability) {
+        return Err(deep_learning_error(
+            function,
+            format!("{function}: Probability must be in [0, 1)"),
+        ));
+    }
+    Ok(probability)
+}
+
+pub(crate) fn serialized_layer_kind(
+    class: &runmat_types::ClassIdentity,
+) -> Option<DeepLearningLayerKind> {
+    DeepLearningLayerKind::from_identity(class).filter(|kind| {
+        matches!(
+            kind,
+            DeepLearningLayerKind::Input | DeepLearningLayerKind::Dropout
+        )
+    })
+}
+
+pub(crate) fn ensure_serialized_layer_class_registered(kind: DeepLearningLayerKind) {
+    super::class_registration::ensure_layer_class_registered(kind);
+}
+
+pub(crate) fn reconcile_serialized_layer(
+    object: &mut ObjectInstance,
+    kind: DeepLearningLayerKind,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<()> {
+    use super::arguments::DeepLearningObjectEdit as _;
+    const FUNCTION: &str = "load";
+    match kind {
+        DeepLearningLayerKind::Input => {
+            super::model::input_spec::InputSpec::from_layer(object, FUNCTION)?;
+        }
+        DeepLearningLayerKind::Dropout => {
+            let probability = object.property("Probability").ok_or_else(|| {
+                deep_learning_error(FUNCTION, "load: dropoutLayer is missing Probability")
+            })?;
+            dropout_probability(probability, FUNCTION)?;
+        }
+        _ => unreachable!("serialized layer admission only recognizes Input and Dropout"),
+    }
+    let _entry = runtime.map(crate::context::RuntimeContext::enter);
+    // The MAT decoder can decode a character-only cell as a string array.
+    // Ports are invariant for these two canonical layer classes.
+    for (name, value) in super::layer_helpers::port_properties(kind, FUNCTION)? {
+        object.replace_dl_property(name, value)?;
+    }
+    Ok(())
 }
 
 #[runtime_builtin(
