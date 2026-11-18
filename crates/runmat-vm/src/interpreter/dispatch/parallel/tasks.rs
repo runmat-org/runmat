@@ -113,6 +113,19 @@ pub(super) fn create_future(
     descriptor: runmat_runtime::call::descriptor::CallableDescriptor,
     function_registry: &FunctionRegistry,
 ) -> Result<runmat_execution::FutureHandle, RuntimeError> {
+    let call = prepare_deferred_call(context, descriptor, function_registry)?;
+    context
+        .runtime
+        .execution()
+        .create_future(call)
+        .map_err(execution_error)
+}
+
+fn prepare_deferred_call(
+    context: &ExecutionContext,
+    descriptor: runmat_runtime::call::descriptor::CallableDescriptor,
+    function_registry: &FunctionRegistry,
+) -> Result<runmat_runtime::execution::DeferredCall, RuntimeError> {
     runmat_runtime::execution::validate_spawn_captures(&descriptor.args)?;
     let CallableExecutionContract {
         capabilities,
@@ -200,24 +213,83 @@ pub(super) fn create_future(
     let program_revision = program
         .program_revision(context.runtime.program_revision())
         .cloned();
-    context
+    Ok(runmat_runtime::execution::DeferredCall {
+        spawn_safety,
+        invocation,
+        retry: runmat_execution::RetryPolicy::Never,
+        program_revision,
+        environment: runmat_runtime::execution::capture_deferred_environment(&context.runtime)?,
+        console: context
+            .runtime
+            .service_ports()
+            .host()
+            .and_then(|host| host.console_limits()),
+        capabilities,
+        program,
+    })
+}
+
+pub(super) fn submit_batch(
+    stack: &mut crate::interpreter::stack::InterpreterStack,
+    context: &ExecutionContext,
+    function_registry: &FunctionRegistry,
+    arg_count: usize,
+) -> Result<(), RuntimeError> {
+    let mut values = crate::call::builtins::collect_call_args(stack, arg_count)?;
+    if values
+        .first()
+        .is_some_and(runmat_runtime::parallel::cluster::is_cluster)
+    {
+        runmat_runtime::parallel::cluster::validate(&context.runtime, &values.remove(0))?;
+    }
+    // Validate all inputs before admitting work. In particular a script name
+    // cannot accidentally become a zero-argument function submission.
+    if values.len() != 3 {
+        return Err(crate::interpreter::errors::mex("RunMat:batch:UnsupportedSignature",
+            "batch currently supports only batch([cluster,] function, N, {arguments}); scripts, expressions and name-value options are not implemented"));
+    }
+    let callable = values.remove(0);
+    if !matches!(
+        &callable,
+        Value::FunctionHandle(_)
+            | Value::ExternalFunctionHandle(_)
+            | Value::BoundFunctionHandle(_)
+            | Value::ScopedFunctionHandle(_)
+            | Value::MethodFunctionHandle(_)
+            | Value::Closure(_)
+    ) {
+        return Err(crate::interpreter::errors::mex(
+            "RunMat:batch:InvalidFunction",
+            "batch requires a function handle; script and expression text are not implemented",
+        ));
+    }
+    let outputs = requested_outputs(values.remove(0))?;
+    let Value::Cell(arguments) = values.remove(0) else {
+        return Err(crate::interpreter::errors::mex(
+            "RunMat:batch:InvalidArguments",
+            "batch function arguments must be supplied in a cell array",
+        ));
+    };
+    runmat_runtime::parallel::cluster::require_local_jobs(&context.runtime)?;
+    let descriptor = resolved_feval_descriptor(
+        callable,
+        arguments.data().to_vec(),
+        outputs,
+        function_registry,
+    )?;
+    let call = prepare_deferred_call(context, descriptor, function_registry)?;
+    let options = context
         .runtime
         .execution()
-        .create_future(runmat_runtime::execution::DeferredCall {
-            spawn_safety,
-            invocation,
-            retry: runmat_execution::RetryPolicy::Never,
-            program_revision,
-            environment: runmat_runtime::execution::capture_deferred_environment(&context.runtime)?,
-            console: context
-                .runtime
-                .service_ports()
-                .host()
-                .and_then(|host| host.console_limits()),
-            capabilities,
-            program,
-        })
-        .map_err(execution_error)
+        .local_job_options()
+        .map_err(execution_error)?;
+    let job = context
+        .runtime
+        .execution()
+        .submit_job(call, options)
+        .map_err(execution_error)?;
+    stack.try_push(Value::Job(job.into()))?;
+    Ok(())
 }
 
 pub(super) fn semantic_descriptor(
@@ -535,6 +607,21 @@ pub(super) async fn fetch_outputs(
     requested_outputs: usize,
     uniform_output: bool,
 ) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
+    if matches!(futures, Value::Job(_)) {
+        if requested_outputs > 1 || !uniform_output {
+            return Err(crate::interpreter::errors::mex(
+                "RunMat:fetchOutputs:InvalidJobOptions",
+                "fetchOutputs(job) returns one cell array and does not accept future-array options",
+            ));
+        }
+        let cell =
+            runmat_runtime::parallel::cluster::fetch(&context.runtime, futures.clone()).await?;
+        return runmat_runtime::execution::RootedValueSequence::in_context(
+            runmat_value::ValueSequence::single(cell)
+                .map_err(runmat_runtime::sequence::sequence_error_to_runtime)?,
+            &context.runtime,
+        );
+    }
     let tasks = runmat_runtime::parallel::future::output_tasks(futures).ok_or_else(|| {
         crate::interpreter::errors::mex(
             "InvalidFuture",

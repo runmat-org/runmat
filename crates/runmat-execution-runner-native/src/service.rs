@@ -128,6 +128,7 @@ pub struct NativeExecutionService {
     scope_id: ExecutionScopeId,
     driver: Arc<LocalDriver>,
     durable: DurableJobBridge,
+    local_job_resources: runmat_execution::resource::ResourceRequest,
     state: Mutex<State>,
 }
 
@@ -146,11 +147,25 @@ impl NativeExecutionService {
         let nonce = NEXT_NATIVE_SCOPE.fetch_add(1, Ordering::Relaxed);
         let scope_id = fresh_scope_id(b"native-session", nonce);
         config.scope_store(scope_id);
+        let local_job_resources = runmat_execution::resource::ResourceRequest {
+            cpu_millicores: config.worker_cpu_millicores,
+            memory_bytes: config.worker_memory_bytes,
+            scratch_bytes: config.worker_scratch_bytes,
+            max_wall_millis: 24 * 60 * 60 * 1000,
+            max_artifact_bytes: u64::from(config.max_message_bytes),
+            max_egress_bytes: 0,
+            max_relay_bytes: 0,
+            accelerators: vec![],
+            required_capabilities: std::collections::BTreeSet::from([
+                runmat_execution::resource::Capability::ProcessIsolation,
+            ]),
+        };
         Ok(Self {
             scope_id,
             driver: LocalDriver::new(config, scope_id)?,
             durable: DurableJobBridge::start()
                 .map_err(|error| crate::NativeExecutionError::Configuration(error.to_string()))?,
+            local_job_resources,
             state: Mutex::new(State {
                 next_future: 0,
                 next_task: 0,
@@ -695,11 +710,54 @@ impl RuntimeExecutionServices for NativeExecutionService {
         Ok(())
     }
 
+    fn supports_local_jobs(&self) -> bool {
+        true
+    }
+
+    fn local_job_options(&self) -> Result<DurableJobOptions, ExecutionServiceError> {
+        Ok(DurableJobOptions {
+            idempotency_key: None,
+            retention_millis: 24 * 60 * 60 * 1000,
+            resources: self.local_job_resources.clone(),
+        })
+    }
+
+    fn inspect_job(
+        &self,
+        job: &runmat_value::SharedJobHandle,
+    ) -> Result<runmat_execution::ExecutionHandleSnapshot, ExecutionServiceError> {
+        use crate::supervisor::LocalJobState;
+        use runmat_execution::ExecutionHandleState;
+        self.prune_expired_job_receipt(job.id)?;
+        let _record = self.durable_receipt(job)?;
+        let state = match self.durable.state(job.clone())? {
+            LocalJobState::Queued | LocalJobState::Starting => ExecutionHandleState::Queued,
+            LocalJobState::Running | LocalJobState::Cancelling => ExecutionHandleState::Running,
+            LocalJobState::Succeeded => ExecutionHandleState::Finished,
+            LocalJobState::Failed => match self.durable.try_response(job) {
+                Ok(Some(runmat_execution_artifact::ProgramExecutionResponse::RuntimeFailure {
+                    ..
+                })) => ExecutionHandleState::Finished,
+                _ => ExecutionHandleState::Failed,
+            },
+            LocalJobState::Indeterminate => ExecutionHandleState::Failed,
+            LocalJobState::Cancelled => ExecutionHandleState::Cancelled,
+        };
+        Ok(runmat_execution::ExecutionHandleSnapshot {
+            state,
+            outputs: job.outputs.clone(),
+            read: false,
+        })
+    }
+
     fn submit_job(
         &self,
         call: DeferredCall,
         options: DurableJobOptions,
     ) -> Result<JobHandle, ExecutionServiceError> {
+        if let runmat_types::SpawnSafetyFact::NotSpawnSafe { reason } = call.spawn_safety {
+            return Err(ExecutionServiceError::SpawnUnsafe(reason));
+        }
         // Best-effort reclamation cannot prevent a valid new submission when
         // the supervisor is temporarily unavailable.
         let _ = self.prune_expired_job_receipts();

@@ -46,6 +46,17 @@ pub fn load_member(
                 .and_then(|snapshot| pool_property(snapshot, property)),
         ),
         Value::Job(handle) => Some(match property.to_ascii_lowercase().as_str() {
+            "state" => context
+                .execution()
+                .inspect_job(handle)
+                .map(|snapshot| {
+                    Value::string(if snapshot.state == ExecutionHandleState::Cancelled {
+                        "finished"
+                    } else {
+                        state_name(snapshot.state)
+                    })
+                })
+                .map_err(|error| service_error("job", error)),
             "id" => Ok(Value::string(handle.id.to_string())),
             "runid" => Ok(Value::string(handle.run_id.to_string())),
             "numoutputarguments" => Ok(Value::Num(f64::from(handle.outputs.requested_outputs))),

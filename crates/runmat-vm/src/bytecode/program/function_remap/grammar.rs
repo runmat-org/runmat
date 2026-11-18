@@ -168,6 +168,7 @@ macro_rules! with_instruction_function_references {
             | crate::bytecode::Instr::CallFevalExpandMultiOutput(..)
             | crate::bytecode::Instr::CallFevalExpandMultiOutputUsingOutputSlot(..)
             | crate::bytecode::Instr::ScheduleFeval { .. }
+            | crate::bytecode::Instr::SubmitBatch { .. }
             | crate::bytecode::Instr::Spawn
             | crate::bytecode::Instr::SpawnOn
             | crate::bytecode::Instr::Await

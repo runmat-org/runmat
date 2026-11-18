@@ -38,7 +38,40 @@ async fn parfeval_on_all_builtin(
     builtin_path = "crate::builtins::parallel::future"
 )]
 async fn fetch_outputs_builtin(_future: Value) -> crate::BuiltinResult<Value> {
+    if matches!(_future, Value::Job(_)) {
+        let context =
+            crate::context::legacy::active().ok_or_else(|| lowering_error("fetchOutputs"))?;
+        return crate::parallel::cluster::fetch(&context, _future).await;
+    }
     Err(lowering_error("fetchOutputs"))
+}
+
+#[runtime_builtin(
+    name = "batch",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::future"
+)]
+async fn batch_builtin(_arguments: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
+    Err(lowering_error("batch"))
+}
+
+#[runtime_builtin(
+    name = "wait",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::future"
+)]
+async fn wait_builtin(
+    job: Value,
+    options: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    if !options.view().is_empty() {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:wait:UnsupportedOptions",
+            "wait(job) does not yet support state or timeout options",
+        ));
+    }
+    let context = crate::context::legacy::active().ok_or_else(|| lowering_error("wait"))?;
+    crate::parallel::cluster::wait(&context, job).await
 }
 
 #[runtime_builtin(

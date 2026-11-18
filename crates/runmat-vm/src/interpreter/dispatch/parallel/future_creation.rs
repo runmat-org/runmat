@@ -80,6 +80,9 @@ async fn dispatch(state: ParallelDispatchState<'_>) -> ParallelDispatchResult {
         Instr::ScheduleFeval { arg_count, on_all } => {
             tasks::schedule_feval(stack, execution, function_registry, *arg_count, *on_all)?;
         }
+        Instr::SubmitBatch { arg_count } => {
+            tasks::submit_batch(stack, execution, function_registry, *arg_count)?;
+        }
         Instr::Spawn => tasks::spawn(stack, execution, false)?,
         Instr::SpawnOn => tasks::spawn(stack, execution, true)?,
         _ => return Ok(None),

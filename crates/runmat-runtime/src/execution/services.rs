@@ -350,6 +350,22 @@ pub trait RuntimeExecutionServices {
         }
         self.spawn(future)
     }
+    /// Whether this service admits durable local-process jobs. This does not
+    /// describe remote cluster profiles or the interactive pool.
+    fn supports_local_jobs(&self) -> bool {
+        false
+    }
+    fn local_job_options(&self) -> Result<DurableJobOptions, ExecutionServiceError> {
+        Err(ExecutionServiceError::Failed(
+            "local durable-job resource policy is unavailable".into(),
+        ))
+    }
+    fn inspect_job(
+        &self,
+        _job: &runmat_value::SharedJobHandle,
+    ) -> Result<ExecutionHandleSnapshot, ExecutionServiceError> {
+        Err(ExecutionServiceError::UnknownHandle)
+    }
     fn submit_job(
         &self,
         _call: DeferredCall,

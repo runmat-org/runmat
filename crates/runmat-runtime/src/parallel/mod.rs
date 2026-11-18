@@ -1,6 +1,7 @@
 //! MATLAB-facing parallel semantics over executor-neutral execution services.
 
 pub mod assembly;
+pub mod cluster;
 pub mod codistributor;
 pub mod composite;
 pub mod current;
