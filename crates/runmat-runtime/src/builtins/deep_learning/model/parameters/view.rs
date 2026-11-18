@@ -10,6 +10,7 @@ enum InputGeometry {
     Feature,
     VectorSequence,
     SpatialSequence,
+    Image,
 }
 
 fn push_parameter<'a>(
@@ -167,24 +168,48 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
                     Some(InputGeometry::Feature | InputGeometry::VectorSequence) => {
                         (dimensions.len() == 1).then_some(dimensions[0])
                     }
-                    Some(InputGeometry::SpatialSequence) => dimensions.last().copied(),
+                    Some(InputGeometry::SpatialSequence | InputGeometry::Image) => {
+                        dimensions.last().copied()
+                    }
                     None => None,
                 };
             }
             Some(DeepLearningLayerKind::ImageInput) => {
                 let size = super::super::input_spec::ImageInputSize::from_layer(layer, function)?;
                 channels = Some(size.output_channels(layer, function)?);
-                spatial_elements = size.height.checked_mul(size.width);
-                input_geometry = None;
+                spatial_elements = Some(size.height.checked_mul(size.width).ok_or_else(|| {
+                    deep_learning_error(
+                        function,
+                        format!("{function}: image spatial size overflows"),
+                    )
+                })?);
+                input_geometry = Some(InputGeometry::Image);
             }
             Some(DeepLearningLayerKind::FullyConnected) => {
                 let output_width = positive_property_usize(layer, "OutputSize", function)?;
+                let image = matches!(input_geometry, Some(InputGeometry::Image));
+                let columns = if image {
+                    let known = channels
+                        .zip(spatial_elements)
+                        .map(|(channels, spatial)| {
+                            channels.checked_mul(spatial).ok_or_else(|| {
+                                deep_learning_error(
+                                    function,
+                                    format!("{function}: flattened image input size overflows"),
+                                )
+                            })
+                        })
+                        .transpose()?;
+                    width_option(layer, "InputSize", known, function)?
+                } else {
+                    channels
+                };
                 for (role, expected_shape) in [
                     (
                         ParameterRole::Weights,
                         ParameterShape::Matrix {
                             rows: output_width,
-                            columns: channels,
+                            columns,
                         },
                     ),
                     (ParameterRole::Bias, ParameterShape::Elements(output_width)),
@@ -200,6 +225,10 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
                     )?;
                 }
                 channels = Some(output_width);
+                if image {
+                    spatial_elements = Some(1);
+                    input_geometry = Some(InputGeometry::Feature);
+                }
             }
             Some(DeepLearningLayerKind::Convolution1D) => {
                 let filter = positive_property_usize(layer, "FilterSize", function)?;

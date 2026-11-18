@@ -148,3 +148,53 @@ fn caffe_layer_import_admits_only_real_sequential_layer_mappings() {
         .message()
         .contains("cannot override"));
 }
+
+#[test]
+fn caffe_layer_import_leaves_inner_product_learnables_empty_until_initialization() {
+    let dense = r#"layer { name:"dense" type:"InnerProduct" bottom:"out" top:"scores"
+       inner_product_param { num_output: 2 } }"#;
+    let softmax = r#"layer { name:"probs" type:"Softmax" bottom:"scores" top:"probs"
+       softmax_param { axis: -1 } }"#;
+    let document = format!("{IMAGE_CHAIN}{dense}{softmax}");
+    let imported = from_bytes(document.as_bytes(), None, None).unwrap();
+    let Value::ObjectArray(row) = imported.value() else {
+        panic!("typed Layer array");
+    };
+    let before = check_layer(&row.data()[3], K::FullyConnected, "dense");
+    assert_eq!(before.property("OutputSize"), Some(&Value::Num(2.)));
+    for name in ["Weights", "Bias"] {
+        assert!(matches!(before.property(name), Some(Value::Tensor(t)) if t.is_empty()));
+    }
+
+    let net = block_on(dlnetwork_builtin(vec![imported.value().clone()])).unwrap();
+    let Value::Object(net) = net.value() else {
+        panic!("canonical dlnetwork");
+    };
+    let layers =
+        crate::builtins::deep_learning::model::layer_collection::stored_layers(net, FUNCTION)
+            .unwrap();
+    let after = check_layer(&layers[3], K::FullyConnected, "dense");
+    assert!(matches!(after.property("Weights"), Some(Value::Tensor(t)) if t.shape() == [2, 6]));
+    assert!(matches!(before.property("Weights"), Some(Value::Tensor(t)) if t.is_empty()));
+    let x = Value::Tensor(Tensor::from_f32(vec![0.; 12], vec![2, 3, 1, 2]).unwrap());
+    let output = block_on(predict_deep_learning_object(net.clone(), x, vec![])).unwrap();
+    let [Value::Tensor(output)] = output.as_slice() else {
+        panic!("numeric prediction");
+    };
+    assert_eq!(output.shape(), [2, 2]);
+    assert_eq!(output.as_f32_slice().unwrap(), &[0.5; 4]);
+
+    for wrong in [
+        document.replace("num_output: 2", "num_output: 2 bias_term:false"),
+        document.replace("num_output: 2", "num_output: 2 transpose:true"),
+        document.replace("axis: -1", "axis: -3"), // Rank is 2 after InnerProduct.
+    ] {
+        assert_eq!(
+            from_bytes(wrong.as_bytes(), None, None)
+                .unwrap_err()
+                .identifier
+                .as_deref(),
+            Some("RunMat:deepLearning:Unsupported"),
+        );
+    }
+}

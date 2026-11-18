@@ -1,4 +1,4 @@
-use runmat_builtins::DeepLearningAxisLabel;
+use runmat_builtins::{DeepLearningAxisLabel, DeepLearningAxisLayout};
 use runmat_value::{NumericDType, Tensor};
 
 use crate::builtins::deep_learning::model::plan::axes::{AxisGeometryError, AxisPlan};
@@ -37,11 +37,24 @@ pub(super) struct Geometry {
     pub input_channels: usize,
     pub output_channels: usize,
     pub samples: usize,
-    input_channel_stride: usize,
+    input_features: InputFeatures,
     output_channel_stride: usize,
     sample_shape: Vec<usize>,
     input_sample_strides: Vec<usize>,
     output_sample_strides: Vec<usize>,
+}
+
+#[derive(Clone, Copy)]
+enum InputFeatures {
+    Channel {
+        stride: usize,
+    },
+    // MATLAB flattens image coordinates in column-major H, W, C order.
+    Image {
+        height: usize,
+        width: usize,
+        strides: [usize; 3],
+    },
 }
 
 fn strides(shape: &[usize]) -> Result<Vec<usize>, DenseError> {
@@ -83,29 +96,9 @@ impl Geometry {
         weights_shape: &[usize],
         bias_shape: &[usize],
     ) -> Result<Self, DenseError> {
-        use DeepLearningAxisLabel::{Batch as B, Channel as C, Time as T};
-        if !matches!(
-            axes.layout().axes(),
-            [B, C] | [C, B] | [C, B, T] | [C, T] | [C]
-        ) {
+        if weights_shape.len() != 2 || weights_shape.contains(&0) {
             return Err(DenseError::Invalid(
-                "fullyConnectedLayer requires admitted feature or vector-sequence axes",
-            ));
-        }
-        let channel_axis =
-            axes.layout()
-                .index(DeepLearningAxisLabel::Channel)
-                .ok_or(DenseError::Invalid(
-                    "fullyConnectedLayer needs a channel axis",
-                ))?;
-        let input_channels = axes.shape()[channel_axis];
-        if input_channels == 0
-            || weights_shape.len() != 2
-            || weights_shape[0] == 0
-            || weights_shape[1] != input_channels
-        {
-            return Err(DenseError::Invalid(
-                "fullyConnectedLayer Weights must be output-by-input channels",
+                "fullyConnectedLayer Weights must be a nonempty output-by-input matrix",
             ));
         }
         let output_channels = weights_shape[0];
@@ -119,6 +112,86 @@ impl Geometry {
                 "fullyConnectedLayer Bias must contain one value per output channel",
             ));
         }
+        let geometry = if let Some(geometry) = Self::image(axes, output_channels)? {
+            geometry
+        } else {
+            Self::vector(axes, output_channels)?
+        };
+        if weights_shape[1] != geometry.input_channels {
+            return Err(DenseError::Invalid(
+                "fullyConnectedLayer Weights columns must match the flattened input size",
+            ));
+        }
+        Ok(geometry)
+    }
+
+    fn image(axes: &AxisPlan, output_channels: usize) -> Result<Option<Self>, DenseError> {
+        use DeepLearningAxisLabel::{Batch as B, Channel as C, Spatial as S};
+        let labels = axes.layout().axes();
+        if !labels.iter().all(|label| matches!(label, S | C | B)) {
+            return Ok(None);
+        }
+        let mut spatial = labels
+            .iter()
+            .enumerate()
+            .filter_map(|(axis, &label)| (label == S).then_some(axis));
+        let (Some(h), Some(w), None) = (spatial.next(), spatial.next(), spatial.next()) else {
+            return Ok(None);
+        };
+        let shape = axes.shape();
+        let input_strides = strides(shape)?;
+        let channel = axes.layout().index(C);
+        let batch = axes.layout().index(B);
+        let area = shape[h].checked_mul(shape[w]).ok_or(DenseError::Overflow)?;
+        let channels = channel.map_or(1, |axis| shape[axis]);
+        let input_channels = area.checked_mul(channels).ok_or(DenseError::Overflow)?;
+        let image_strides = [
+            input_strides[h],
+            input_strides[w],
+            channel.map_or(0, |axis| input_strides[axis]),
+        ];
+        let input_features = if image_strides[0] == 1
+            && image_strides[1] == shape[h]
+            && (channels == 1 || image_strides[2] == area)
+        {
+            InputFeatures::Channel { stride: 1 }
+        } else {
+            InputFeatures::Image {
+                height: shape[h],
+                width: shape[w],
+                strides: image_strides,
+            }
+        };
+        let samples = batch.map_or(1, |axis| shape[axis]);
+        let output_axes = AxisPlan::new(
+            DeepLearningAxisLayout::from_axes(&[C, B]).map_err(AxisGeometryError::from)?,
+            &[output_channels, samples],
+        )?;
+        Ok(Some(Self {
+            output_axes,
+            input_channels,
+            output_channels,
+            samples,
+            input_features,
+            output_channel_stride: 1,
+            sample_shape: vec![samples],
+            input_sample_strides: vec![batch.map_or(0, |axis| input_strides[axis])],
+            output_sample_strides: vec![output_channels],
+        }))
+    }
+
+    fn vector(axes: &AxisPlan, output_channels: usize) -> Result<Self, DenseError> {
+        use DeepLearningAxisLabel::{Batch as B, Channel as C, Time as T};
+        if !matches!(
+            axes.layout().axes(),
+            [B, C] | [C, B] | [C, B, T] | [C, T] | [C]
+        ) {
+            return Err(DenseError::Invalid(
+                "fullyConnectedLayer requires admitted feature, vector-sequence, or 2-D image axes",
+            ));
+        }
+        let channel_axis = axes.layout().index(C).expect("admitted channel axis");
+        let input_channels = axes.shape()[channel_axis];
         let output_axes = axes.with_channel_extent(output_channels)?;
         let input_strides = strides(axes.shape())?;
         let output_strides = strides(output_axes.shape())?;
@@ -142,7 +215,9 @@ impl Geometry {
             input_channels,
             output_channels,
             samples,
-            input_channel_stride: input_strides[channel_axis],
+            input_features: InputFeatures::Channel {
+                stride: input_strides[channel_axis],
+            },
             output_channel_stride: output_strides[channel_axis],
             sample_shape,
             input_sample_strides,
@@ -163,7 +238,17 @@ impl Geometry {
     }
 
     pub fn input_offset(&self, base: usize, channel: usize) -> usize {
-        base + channel * self.input_channel_stride
+        base + match self.input_features {
+            InputFeatures::Channel { stride } => channel * stride,
+            InputFeatures::Image {
+                height,
+                width,
+                strides: [h, w, c],
+            } => {
+                let x = channel / height;
+                (channel % height) * h + (x % width) * w + (x / width) * c
+            }
+        }
     }
     pub fn output_offset(&self, base: usize, channel: usize) -> usize {
         base + channel * self.output_channel_stride

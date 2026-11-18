@@ -161,12 +161,24 @@ pub(super) async fn fully_connected_layer_builtin(
         )?
         .into();
     }
+    fully_connected_object(
+        output_size,
+        admitted_layer_options(options, "fullyConnectedLayer").await?,
+        "fullyConnectedLayer",
+    )
+}
+
+pub(super) fn fully_connected_object(
+    output_size: usize,
+    options: std::collections::BTreeMap<DeepLearningLayerOption, Value>,
+    function: &'static str,
+) -> BuiltinResult<Value> {
     layer_object(
         FULLY_CONNECTED_LAYER_CLASS,
         "Fully Connected",
         vec![("OutputSize", Value::Num(output_size as f64))],
-        admitted_layer_options(options, "fullyConnectedLayer").await?,
-        "fullyConnectedLayer",
+        options,
+        function,
     )
 }
 

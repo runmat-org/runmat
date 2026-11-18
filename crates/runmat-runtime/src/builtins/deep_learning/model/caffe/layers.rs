@@ -1,11 +1,17 @@
 //! Admit an exactly mapped sequential deployment before allocating layer objects.
 use std::collections::BTreeMap;
 
-use runmat_builtins::{DeepLearningLayerKind as K, DeepLearningLayerOption as O};
-use runmat_value::Value;
+use runmat_builtins::{
+    DeepLearningDenseOperationDimension, DeepLearningLayerKind as K, DeepLearningLayerOption as O,
+};
+use runmat_value::{Tensor, Value};
 
 use crate::{
-    builtins::deep_learning::{layer_object, layers::image_input},
+    builtins::deep_learning::{
+        layer_helpers::character_row,
+        layer_object,
+        layers::{fully_connected_object, image_input},
+    },
     context::RuntimeContext,
     execution::RootedValue,
     BuiltinResult,
@@ -85,6 +91,7 @@ enum Step {
     Relu,
     Dropout(f64),
     Softmax,
+    Dense { outputs: usize },
 }
 
 pub(super) fn admit<'a>(
@@ -103,14 +110,23 @@ pub(super) fn admit<'a>(
     };
     let input = InputSize::resolve(shapes[0], supplied)?;
     let mut steps = Vec::with_capacity(rest.len());
+    let mut source_rank = 4;
     for node in rest {
         let operation = &node.operation;
         let step = match *operation {
             Op::Relu { negative_slope } if negative_slope == 0.0 => Step::Relu,
             Op::Dropout { probability } => Step::Dropout(f64::from(probability)),
-            // Both spellings select the channel of a four-dimensional NCHW
-            // tensor. SoftmaxLayer uses the channel label after H/W/C mapping.
-            Op::Softmax { axis: 1 | -3 } => Step::Softmax,
+            // SoftmaxLayer uses the channel label after H/W/C mapping.
+            Op::Softmax { axis } if axis == 1 || axis == 1 - source_rank => Step::Softmax,
+            Op::InnerProduct {
+                outputs,
+                bias: true,
+                transpose: false,
+                axis,
+            } if axis == 1 || axis == 1 - source_rank => {
+                source_rank = 2; // Caffe preserves N and replaces the other axes by the output width.
+                Step::Dense { outputs }
+            }
             _ => {
                 return Err(unsupported(format!(
                     "layer '{}' cannot be imported in this profile: {operation}",
@@ -150,6 +166,24 @@ pub(super) fn publish(
                 vec![("Probability", Value::Num(probability))],
             ),
             Step::Softmax => (K::Softmax, "Softmax", vec![]),
+            Step::Dense { outputs } => {
+                let empty =
+                    Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).expect("empty weights"));
+                let mut options = options(name);
+                options.extend([
+                    (O::Weights, empty.clone()),
+                    (O::Bias, empty),
+                    (O::InputSize, character_row("auto")),
+                    (
+                        O::OperationDimension,
+                        character_row(
+                            DeepLearningDenseOperationDimension::SpatialChannel.canonical_name(),
+                        ),
+                    ),
+                ]);
+                values.push(fully_connected_object(outputs, options, FUNCTION)?);
+                continue;
+            }
         };
         values.push(layer_object(
             kind.class(),

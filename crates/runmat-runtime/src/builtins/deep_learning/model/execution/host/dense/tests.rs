@@ -57,6 +57,36 @@ fn cbt_f32_forward_backward_are_native_and_nonzero() {
     assert_eq!(gradients.bias.as_f32_slice().unwrap(), &[10.]);
 }
 
+#[test]
+fn image_dense_flattens_height_width_channel_and_keeps_batches_independent() {
+    // Physical order B,H,C,W interleaves both batch items in memory. The
+    // learned columns still follow H,W,C order, with H varying fastest.
+    let x = Tensor::from_f32((1..=24).map(|n| n as f32).collect(), vec![2, 2, 2, 3]).unwrap();
+    let mut weight_data = vec![0.; 24];
+    weight_data[0] = 1.;
+    weight_data[2] = -2.;
+    weight_data[20] = 3.;
+    weight_data[7] = 5.;
+    let w = Tensor::from_f32(weight_data, vec![2, 12]).unwrap();
+    let b = Tensor::from_f32(vec![4., -1.], vec![2, 1]).unwrap();
+    let plan = axes("BSCS", x.shape());
+    let result = forward(&x, &w, &b, &plan).unwrap();
+    assert_eq!(result.axes, axes("CB", &[2, 2]));
+    assert_eq!(
+        result.tensor.as_f32_slice(),
+        Some([62., 54., 64., 59.].as_slice())
+    );
+    let dy = Tensor::from_f32(vec![1., 2., 3., 4.], vec![2, 2]).unwrap();
+    let dbw = backward(&x, &w, &b, &plan, &dy).unwrap();
+    assert_eq!(dbw.input.shape(), x.shape());
+    let dx = dbw.input.as_f32_slice().unwrap();
+    assert_eq!(&dx[..4], &[1., 3., -2., -6.]);
+    assert_eq!(&dx[10..12], &[10., 20.]);
+    assert_eq!(&dx[20..22], &[3., 9.]);
+    assert_eq!(&dbw.weights.as_f32_slice().unwrap()[20..22], &[87., 130.]);
+    assert_eq!(dbw.bias.as_f32_slice().unwrap(), &[4., 6.]);
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn backward_rejects_equal_length_but_different_output_axes_shape() {
