@@ -154,7 +154,52 @@ pub async fn wait_finished(
     job: &Value,
     timeout: Option<std::time::Duration>,
 ) -> BuiltinResult<bool> {
+    if timeout.is_some_and(|duration| duration.is_zero()) {
+        let Value::Job(handle) = job else {
+            return Err(error(
+                "RunMat:wait:InvalidJob",
+                "wait accepts one scalar batch job",
+            ));
+        };
+        let inspection = async {
+            context
+                .execution()
+                .inspect_job_in_context(handle, context)
+                .map_err(|failure| failure.into_runtime_error())?
+                .await
+                .map_err(|failure| failure.into_runtime_error())
+        };
+        return match observe_once(context, inspection).await? {
+            Some(snapshot) => terminal_for_wait(snapshot.state, true),
+            None => Ok(false),
+        };
+    }
     wait_with_deadline(context, wait_terminal(context, job, true), timeout).await
+}
+
+async fn observe_once<T>(
+    context: &RuntimeContext,
+    observing: impl std::future::Future<Output = BuiltinResult<T>>,
+) -> BuiltinResult<Option<T>> {
+    let mut observing = std::pin::pin!(observing);
+    std::future::poll_fn(|poll| {
+        if context.is_cancelled() {
+            return std::task::Poll::Ready(Err(
+                crate::execution::ExecutionServiceError::Cancelled.into_runtime_error()
+            ));
+        }
+        let observed = std::future::Future::poll(observing.as_mut(), poll);
+        if context.is_cancelled() {
+            return std::task::Poll::Ready(Err(
+                crate::execution::ExecutionServiceError::Cancelled.into_runtime_error()
+            ));
+        }
+        std::task::Poll::Ready(match observed {
+            std::task::Poll::Ready(completed) => completed.map(Some),
+            std::task::Poll::Pending => Ok(None),
+        })
+    })
+    .await
 }
 
 async fn wait_with_deadline(
@@ -166,29 +211,9 @@ async fn wait_with_deadline(
         return waiting.await.map(|()| true);
     };
     if timeout.is_zero() {
-        // One observation uses the existing admitted inspection/progress
-        // owner. Pending means this client wait expired; dropping it neither
-        // cancels the job nor consumes its completion. The concrete child is
-        // pinned inline in its caller, with no timer or extra Box allocation.
-        let mut waiting = std::pin::pin!(waiting);
-        return std::future::poll_fn(|poll| {
-            if context.is_cancelled() {
-                return std::task::Poll::Ready(Err(
-                    crate::execution::ExecutionServiceError::Cancelled.into_runtime_error(),
-                ));
-            }
-            let observed = std::future::Future::poll(waiting.as_mut(), poll);
-            if context.is_cancelled() {
-                return std::task::Poll::Ready(Err(
-                    crate::execution::ExecutionServiceError::Cancelled.into_runtime_error(),
-                ));
-            }
-            std::task::Poll::Ready(match observed {
-                std::task::Poll::Ready(completed) => completed.map(|()| true),
-                std::task::Poll::Pending => Ok(false),
-            })
-        })
-        .await;
+        return observe_once(context, waiting)
+            .await
+            .map(|observed| observed.is_some());
     }
     crate::context::host_allocation::require_unbounded_workspace(
         Some(context),

@@ -40,6 +40,8 @@ struct Jobs {
     state: Cell<ExecutionHandleState>,
     inspected: Cell<usize>,
     retired: Cell<usize>,
+    inspection_requests: Cell<usize>,
+    pending_inspection: Cell<bool>,
     cancelled: Cell<usize>,
     cancel_on_inspection: Cell<bool>,
     cancellation: runmat_execution::cancellation::CancellationSource,
@@ -61,6 +63,8 @@ impl Jobs {
             state: Cell::new(ExecutionHandleState::Running),
             inspected: Cell::new(0),
             retired: Cell::new(0),
+            inspection_requests: Cell::new(0),
+            pending_inspection: Cell::new(false),
             cancelled: Cell::new(0),
             cancel_on_inspection: Cell::new(false),
             cancellation: runmat_execution::cancellation::CancellationSource::new(),
@@ -154,15 +158,18 @@ impl RuntimeExecutionServices for Jobs {
             read: false,
         })
     }
-    fn wait_pending<'a>(
+    fn inspect_job_in_context<'a>(
         &'a self,
-        value: &Value,
+        job: &'a runmat_value::SharedJobHandle,
         runtime: &'a RuntimeContext,
     ) -> Result<
-        Option<crate::execution::AdmittedExecutionSupervisor<'a, (), ExecutionServiceError>>,
+        crate::execution::AdmittedExecutionSupervisor<
+            'a,
+            ExecutionHandleSnapshot,
+            ExecutionServiceError,
+        >,
         ExecutionServiceError,
     > {
-        assert!(matches!(value, Value::Job(job) if job == &self.job));
         struct Retired<'a>(&'a Jobs);
         impl Drop for Retired<'_> {
             fn drop(&mut self) {
@@ -175,9 +182,23 @@ impl RuntimeExecutionServices for Jobs {
         }
         crate::execution::admit_execution_supervisor_with(runtime, || async move {
             let _retired = Retired(self);
-            std::future::pending().await
+            self.inspection_requests
+                .set(self.inspection_requests.get() + 1);
+            if self.pending_inspection.get() {
+                std::future::pending::<()>().await;
+            }
+            self.inspect_job(job)
         })
-        .map(Some)
+    }
+    fn wait_pending<'a>(
+        &'a self,
+        _value: &Value,
+        _runtime: &'a RuntimeContext,
+    ) -> Result<
+        Option<crate::execution::AdmittedExecutionSupervisor<'a, (), ExecutionServiceError>>,
+        ExecutionServiceError,
+    > {
+        panic!("zero-timeout observation must never start a progress waiter")
     }
 }
 
@@ -201,10 +222,28 @@ fn finite_job_wait_uses_admitted_service_and_retires_without_clock_or_result_con
         !futures::executor::block_on(wait_finished(&runtime, &job, Some(Duration::ZERO))).unwrap()
     );
     assert_eq!(jobs.inspected.get(), 1);
+    assert_eq!(jobs.inspection_requests.get(), 1);
     assert_eq!(jobs.retired.get(), 1);
     assert_eq!(jobs.cancelled.get(), 0);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     assert!(ledger.snapshot().peak_reserved_bytes > 0);
+    jobs.pending_inspection.set(true);
+    assert!(
+        !futures::executor::block_on(wait_finished(&runtime, &job, Some(Duration::ZERO))).unwrap()
+    );
+    assert_eq!(
+        jobs.inspected.get(),
+        1,
+        "pending inspection did not publish a snapshot"
+    );
+    assert_eq!(
+        jobs.inspection_requests.get(),
+        2,
+        "one admitted inspection per zero-timeout call"
+    );
+    assert_eq!(jobs.retired.get(), 2);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    jobs.pending_inspection.set(false);
     jobs.state.set(ExecutionHandleState::Finished);
     for state in [
         Value::from("finished"),
