@@ -71,6 +71,7 @@ struct Options {
     output: Option<OutputLayer>,
     input_format: Option<Format>,
     output_format: Option<Format>,
+    image_input_size: Option<ImageInputSize>,
 }
 
 fn fail(function: &'static str, message: impl std::fmt::Display) -> crate::RuntimeError {
@@ -122,6 +123,32 @@ fn parse_options(
                         _ => return Err(fail(function, "unknown OutputLayerType")),
                     },
                 );
+            }
+            "imageinputsize" => {
+                let normalized;
+                let value = match value {
+                    Value::Tensor(tensor) if matches!(tensor.shape(), [2 | 3, 1] | [2 | 3]) => {
+                        normalized = Value::Tensor(
+                            tensor
+                                .clone()
+                                .reshape(vec![1, tensor.len()])
+                                .map_err(|error| fail(function, error))?,
+                        );
+                        &normalized
+                    }
+                    other => other,
+                };
+                let size = ImageInputSize::parse(value, function)
+                    .map_err(|error| {
+                        fail(
+                            function,
+                            format!("invalid ImageInputSize: {}", error.message()),
+                        )
+                    })?
+                    .0;
+                if options.image_input_size.replace(size).is_some() {
+                    return Err(fail(function, "duplicate ImageInputSize option"));
+                }
             }
             "inputdataformats" | "outputdataformats" => {
                 let value = match value {
@@ -242,15 +269,28 @@ enum Geometry {
 }
 
 impl Geometry {
-    fn from_input(dims: &[Option<usize>], function: &'static str) -> BuiltinResult<Self> {
+    fn from_input(
+        dims: &[Option<usize>],
+        supplied: Option<&ImageInputSize>,
+        function: &'static str,
+    ) -> BuiltinResult<Self> {
         match dims {
             [Some(width)] if (1..=1_000_000).contains(width) => Ok(Self::Feature(*width)),
             [Some(_)] => Err(fail(
                 function,
                 "ONNX input feature width exceeds the reader limit",
             )),
-            [Some(channels), Some(height), Some(width)] => {
-                Self::image([*height, *width, *channels], function)
+            [channels, height, width] => {
+                let height = height.or(supplied.map(|size| size.height));
+                let width = width.or(supplied.map(|size| size.width));
+                let channels = channels.or(supplied.map(|size| size.channels));
+                let (Some(height), Some(width), Some(channels)) = (height, width, channels) else {
+                    return Err(unsupported(
+                        function,
+                        "specify ImageInputSize for unspecified BCSS image dimensions",
+                    ));
+                };
+                Self::image([height, width, channels], function)
             }
             _ => Err(unsupported(
                 function,
@@ -421,7 +461,8 @@ fn admit_graph(
             "incompatible ONNX batch dimensions or element classes",
         ));
     }
-    let mut geometry = Geometry::from_input(input_shape, function)?;
+    let mut geometry =
+        Geometry::from_input(input_shape, options.image_input_size.as_ref(), function)?;
     geometry.check_format(options.input_format, "InputDataFormats", function)?;
     if geometry.format() == Format::Bcss && options.target != Target::Dl {
         return Err(unsupported(function,

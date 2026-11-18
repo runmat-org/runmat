@@ -53,12 +53,14 @@ fn node(op: &str, inputs: &[&str], output: &str, attrs: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
-fn info(name: &str, [channels, height, width]: [u64; 3]) -> Vec<u8> {
+fn info(name: &str, extents: &[Option<u64>]) -> Vec<u8> {
     let mut shape = Vec::new();
     bytes(&mut shape, 1, b"\x12\x05batch");
-    for extent in [channels, height, width] {
+    for &extent in extents {
         let mut dim = Vec::new();
-        number(&mut dim, 1, extent);
+        if let Some(extent) = extent {
+            number(&mut dim, 1, extent);
+        }
         bytes(&mut shape, 1, &dim);
     }
     let mut tensor = Vec::new();
@@ -72,8 +74,11 @@ fn info(name: &str, [channels, height, width]: [u64; 3]) -> Vec<u8> {
     out
 }
 
-fn model(output_width: u64, count_pad: bool) -> Vec<u8> {
+const IMAGE: [Option<u64>; 3] = [Some(3), Some(2), Some(3)];
+
+fn model(input: [Option<u64>; 3], output_width: u64, count_pad: bool, left_pad: u64) -> Vec<u8> {
     let mut graph = Vec::new();
+    bytes(&mut graph, 2, b"SpatialWitness");
     for op in [
         node(
             "Conv",
@@ -90,7 +95,7 @@ fn model(output_width: u64, count_pad: bool) -> Vec<u8> {
             "average",
             &[
                 ints("kernel_shape", &[1, 2]),
-                ints("pads", &[0, 1, 0, 0]),
+                ints("pads", &[0, left_pad, 0, 0]),
                 attribute("count_include_pad", 2, |attr| {
                     number(attr, 3, u64::from(count_pad))
                 }),
@@ -117,8 +122,12 @@ fn model(output_width: u64, count_pad: bool) -> Vec<u8> {
             NumericDType::F64,
         ),
     );
-    bytes(&mut graph, 11, &info("x", [3, 2, 3]));
-    bytes(&mut graph, 12, &info("y", [3, 1, output_width]));
+    bytes(&mut graph, 11, &info("x", &input));
+    bytes(
+        &mut graph,
+        12,
+        &info("y", &[Some(3), Some(1), Some(output_width)]),
+    );
     let mut model = Vec::new();
     number(&mut model, 1, 10);
     bytes(&mut model, 7, &graph);
@@ -141,10 +150,10 @@ fn imports_bcss_convolution_and_pooling_through_both_onnx_apis() {
         Value::string("OutputDataFormats"),
         Value::string("BCSS"),
     ];
-    std::fs::write(&path, model(2, false)).unwrap();
+    std::fs::write(&path, model(IMAGE, 2, false, 1)).unwrap();
     let error = block_on(call_builtin_async("importONNXNetwork", &args)).unwrap_err();
     assert!(error.message().contains("terminal tensor and dimensions"));
-    std::fs::write(&path, model(3, false)).unwrap();
+    std::fs::write(&path, model(IMAGE, 3, false, 1)).unwrap();
     let error = block_on(call_builtin_async("importONNXNetwork", &[file])).unwrap_err();
     assert!(error.message().contains("legacy pixel output layers"));
     let mut wrong_format = args.clone();
@@ -210,10 +219,42 @@ fn imports_bcss_convolution_and_pooling_through_both_onnx_apis() {
     for net in [assembled.value(), network.value()] {
         verify(net, &[37., 42., 34., 50., 55., 30., 400., 450., 550.]);
     }
-    std::fs::write(&path, model(3, true)).unwrap();
+    std::fs::write(&path, model(IMAGE, 3, true, 1)).unwrap();
     let network = block_on(call_builtin_async("importONNXNetwork", &args)).unwrap();
     verify(
         network.value(),
         &[18.5, 42., 34., 25., 55., 30., 200., 450., 550.],
+    );
+
+    // A two-column leading pad would create a window with no contributors.
+    // Refuse it during geometry admission, before a zero divisor can occur.
+    std::fs::write(&path, model(IMAGE, 4, false, 2)).unwrap();
+    let error = block_on(call_builtin_async("importONNXNetwork", &args)).unwrap_err();
+    assert!(error.message().contains("padding smaller than kernel"));
+
+    let missing = [Some(3), Some(2), None];
+    std::fs::write(&path, model(missing, 3, false, 1)).unwrap();
+    let error = block_on(call_builtin_async("importONNXLayers", &args)).unwrap_err();
+    assert!(error.message().contains("specify ImageInputSize"));
+    let mut supplied = args.to_vec();
+    supplied.extend([
+        Value::string("ImageInputSize"),
+        Value::Tensor(Tensor::new(vec![10., 3., 8.], vec![3, 1]).unwrap()),
+    ]);
+    // Only width comes from the option. The model still owns height and channels.
+    let graph = block_on(call_builtin_async("importONNXLayers", &supplied)).unwrap();
+    let assembled = block_on(call_builtin_async("dlnetwork", &[graph.value().clone()])).unwrap();
+    verify(
+        assembled.value(),
+        &[37., 42., 34., 50., 55., 30., 400., 450., 550.],
+    );
+
+    std::fs::write(&path, model([None; 3], 3, false, 1)).unwrap();
+    *supplied.last_mut().unwrap() =
+        Value::Tensor(Tensor::new(vec![2., 3., 3.], vec![1, 3]).unwrap());
+    let network = block_on(call_builtin_async("importONNXNetwork", &supplied)).unwrap();
+    verify(
+        network.value(),
+        &[37., 42., 34., 50., 55., 30., 400., 450., 550.],
     );
 }

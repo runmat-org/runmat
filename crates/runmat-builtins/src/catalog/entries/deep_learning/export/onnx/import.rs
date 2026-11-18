@@ -31,7 +31,7 @@ const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Variadic,
     default: None,
-    description: "Optional TargetNetwork, InputDataFormats, OutputDataFormats, OutputLayerType, GenerateCustomLayers, Namespace, and FoldConstants controls for the supported subset.",
+    description: "Optional TargetNetwork, InputDataFormats, OutputDataFormats, ImageInputSize, OutputLayerType, GenerateCustomLayers, Namespace, and FoldConstants controls for the supported subset.",
 };
 const OUT_LAYERS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "lgraph",
@@ -117,13 +117,14 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
             "Inline FLOAT and DOUBLE weights preserve their numeric class. Initializers can also come from earlier Constant nodes with an inline tensor value. Supported data operators are Gemm with unit alpha and beta and transA=0, rank-two MatMul with constant weights, ReLU, ELU, channel-wise Softmax, and Identity. A constant Add after MatMul becomes the dense layer's bias. Gemm and this Add accept a scalar or one value per output channel.",
             "Channel-wise LayerNormalization supports FLOAT input with ONNX opset 17 or later, FLOAT statistics, constant scale, and optional constant bias. The importer maps it to the existing layer normalization kernel.",
             "For image chains, set TargetNetwork to dlnetwork. The imported image input uses height-by-width-by-channel-by-observation data without normalization or channel reordering. Conv supports inline FLOAT or DOUBLE weights, optional bias, grouping, strides, dilation, and explicit or automatic zero padding. AveragePool and MaxPool support floor-mode windows without dilation; AveragePool honors count_include_pad. GlobalAveragePool and GlobalMaxPool span the full image. Spatial Softmax requires opset 13 or later and the channel axis.",
+            "Use ImageInputSize=[height width channels] to fill unspecified dimensions of a rank-four BCSS input. A two-element size supplies one channel. Model dimensions take precedence over the option. The importer still requires the file to specify the input rank.",
         ],
     },
     BuiltinDocumentationSection {
         heading: "Options and limits",
         paragraphs: &[
             "TargetNetwork defaults to dagnetwork. The feature dagnetwork route uses a classification layer after Softmax and otherwise uses a regression layer. OutputLayerType selects either one explicitly for that route. Use dlnetwork for a graph or network without an added terminal layer. InputDataFormats and OutputDataFormats accept a single BC or BCSS format that agrees with the model, or an empty value for inference.",
-            "GenerateCustomLayers, Namespace, and FoldConstants are accepted for the supported built-in mapping. Import does not generate custom code or run a general constant-folding engine. Models requiring external tensors, plugins, custom or placeholder layers, local ONNX functions, sparse or quantized weights, or data branches raise an error. ImageInputSize, Classes, legacy image output layers, flattening image features into a dense head, pooling index outputs, and spatial GPU or differentiable execution are outside this profile.",
+            "GenerateCustomLayers, Namespace, and FoldConstants are accepted for the supported built-in mapping. Import does not generate custom code or run a general constant-folding engine. Models requiring external tensors, plugins, custom or placeholder layers, local ONNX functions, sparse or quantized weights, or data branches raise an error. Classes, legacy image output layers, flattening image features into a dense head, fully padded or index-output pooling, and spatial GPU or differentiable execution are outside this profile.",
         ],
     },
 ];
