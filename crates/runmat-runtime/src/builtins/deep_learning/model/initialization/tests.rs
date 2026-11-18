@@ -374,7 +374,7 @@ fn staged_dlarray_extra_handle_survives_collecting_publication_retirement() {
         .expect("register collecting retirement observer");
         let published = publish_staged_parameters(
             None,
-            &mut layers,
+            layers.as_mut_slice(),
             vec![StagedParameter {
                 layer_index: 0,
                 role: ParameterRole::Weights,
