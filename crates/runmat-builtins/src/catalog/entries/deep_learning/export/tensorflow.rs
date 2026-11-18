@@ -105,9 +105,9 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ]},
         BuiltinDocumentationSection { heading: "Admitted models", paragraphs: &[
             "Supply a local folder with a nonempty saved_model.pb of at most 32 MiB. RunMat selects the TensorFlow 2 serve MetaGraph and its serving_default signature. The signature has one real single or double input and output with dynamic batch.",
-            "Feature graphs support Identity, untransposed MatMul, an optional BiasAdd after the dot product, ReLU, and feature Softmax. Image dlnetwork graphs support Identity, ungrouped NHWC Conv2D with VALID or SAME padding, an optional BiasAdd after correlation, and ReLU. RunMat preserves channel order when converting row-major HWIO filters.",
+            "Feature graphs support Identity, untransposed MatMul, an optional BiasAdd after the dot product, ReLU, and feature Softmax. Image dlnetwork graphs support Identity, ungrouped NHWC Conv2D, an optional BiasAdd after correlation, ReLU, and spatial AvgPool. Convolution and pooling accept VALID or SAME padding. AvgPool excludes the padded positions; the public PaddingValue property does not expose the 'mean' spelling yet.",
             "Parameters can be frozen constants or read-only variables with an explicit V2 SaverDef binding to a local single-shard TensorBundle. RunMat reads the selected variables through the saved assignment and RestoreV2 result metadata without running TensorFlow or any restore, assignment, initializer, or asset operation.",
-            "BiasAdd outside a preceding MatMul or Conv2D, pooling, spatial Softmax, image-to-feature conversion, grouped convolution, explicit padding, NCHW, legacy image and pixel outputs, saved loss discovery, multiple inputs or outputs, branched graphs, custom layers, resident execution and managed host budgets remain unsupported.",
+            "BiasAdd outside a preceding MatMul or Conv2D, MaxPool, global pooling, spatial Softmax, image-to-feature conversion, grouped convolution, explicit padding, NCHW, legacy image and pixel outputs, saved loss discovery, multiple inputs or outputs, branched graphs, custom layers, resident execution and managed host budgets remain unsupported.",
         ]},
     ],
     examples: &[],

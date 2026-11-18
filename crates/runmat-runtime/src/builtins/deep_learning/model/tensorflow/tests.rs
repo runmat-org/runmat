@@ -840,7 +840,12 @@ const IMAGE_KERNEL: &str = "conv2d/kernel/.ATTRIBUTES/VARIABLE_VALUE";
 const IMAGE_BIAS: &str = "conv2d/bias/.ATTRIBUTES/VARIABLE_VALUE";
 
 #[cfg(not(target_arch = "wasm32"))]
-fn spatial_model(hwio: &[f32; 16], bias: Option<[f32; 2]>, checkpoint: bool) -> Vec<u8> {
+fn spatial_model(
+    hwio: &[f32; 16],
+    bias: Option<[f32; 2]>,
+    checkpoint: bool,
+    pool: Option<&str>,
+) -> Vec<u8> {
     const KERNEL_SHAPE: [i64; 4] = [2, 2, 2, 2];
     let mut graph = Vec::new();
     let mut library = Vec::new();
@@ -1002,11 +1007,35 @@ fn spatial_model(hwio: &[f32; 16], bias: Option<[f32; 2]>, checkpoint: bool) -> 
         relu_input = "add:output:0";
     }
     serving.push(unary("relu", "Relu", relu_input));
+    let (tail, output_dims) = if let Some(mode) = pool {
+        let mut avg = unary("avg", "AvgPool", "relu:activations:0");
+        for (key, values) in [("ksize", [1, 2, 2, 1]), ("strides", [1, 1, 2, 1])] {
+            let mut list = Vec::new();
+            bytes(&mut list, 3, values);
+            let mut attr = Vec::new();
+            bytes(&mut attr, 1, list);
+            map(&mut avg, 5, key, attr);
+        }
+        let mut attr = Vec::new();
+        bytes(&mut attr, 2, mode);
+        map(&mut avg, 5, "padding", attr);
+        serving.push(avg);
+        (
+            "avg:output:0",
+            if mode == "SAME" {
+                [-1, 2, 2, 2]
+            } else {
+                [-1, 1, 1, 2]
+            },
+        )
+    } else {
+        ("relu:activations:0", dims)
+    };
     let wrapper = typed_function(
         "spatial_inference",
         captures,
         ("output", 1),
-        "relu:activations:0",
+        tail,
         &serving,
         controls,
     );
@@ -1024,7 +1053,12 @@ fn spatial_model(hwio: &[f32; 16], bias: Option<[f32; 2]>, checkpoint: bool) -> 
         "image",
         shaped_endpoint("image:0", &dims),
     );
-    map(&mut signature, 2, "output", shaped_endpoint(call_op, &dims));
+    map(
+        &mut signature,
+        2,
+        "output",
+        shaped_endpoint(call_op, &output_dims),
+    );
     bytes(&mut signature, 3, "tensorflow/serving/predict");
     map(&mut meta, 5, "serving_default", signature);
     let mut model = Vec::new();
@@ -1049,7 +1083,7 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(
         directory.path().join("saved_model.pb"),
-        spatial_model(&hwio, None, false),
+        spatial_model(&hwio, None, false, None),
     )
     .unwrap();
     let folder = Value::string(directory.path().to_string_lossy().into_owned());
@@ -1132,7 +1166,7 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
         super::checkpoint::tests::f32_bundle(&[(IMAGE_KERNEL, &[2, 2, 2, 2], &hwio)]);
     std::fs::create_dir(directory.path().join("variables")).unwrap();
     for (member, bytes) in [
-        ("saved_model.pb", spatial_model(&hwio, None, true)),
+        ("saved_model.pb", spatial_model(&hwio, None, true, None)),
         (super::checkpoint::INDEX, index),
         (super::checkpoint::NUMERIC_SHARD, shard),
     ] {
@@ -1187,7 +1221,7 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
     for checkpoint in [false, true] {
         std::fs::write(
             directory.path().join("saved_model.pb"),
-            spatial_model(&biased_kernel, Some(offset), checkpoint),
+            spatial_model(&biased_kernel, Some(offset), checkpoint, None),
         )
         .unwrap();
         let net = import("dlnetwork", Some(image_size(3.))).unwrap();
@@ -1216,5 +1250,38 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
             output.as_f32_slice().unwrap(),
             [1., 1., 1., 1., big, big, 7., 17., 27., 37., 47., 57.]
         );
+    }
+
+    for (padding, shape, expected) in [
+        (
+            "SAME",
+            [2, 2, 2],
+            &[43., 53., 3., 6., 22.5, 27., 49.5, 54.][..],
+        ),
+        ("VALID", [1, 1, 2], &[43., 22.5][..]),
+    ] {
+        std::fs::write(
+            directory.path().join("saved_model.pb"),
+            spatial_model(&hwio, None, false, Some(padding)),
+        )
+        .unwrap();
+        let net = import("dlnetwork", Some(image_size(3.))).unwrap();
+        let Value::Object(network) = net.value() else {
+            panic!("typed pooled dlnetwork");
+        };
+        let Some(Value::ObjectArray(layers)) = network.property("Layers") else {
+            panic!("typed layer column");
+        };
+        assert!(
+            matches!(layers.data().last(), Some(Value::Object(pool)) if pool.class_name().is(K::AveragePooling2D.class()))
+        );
+        let pooled = predict(net.value());
+        let Value::Tensor(pooled) = pooled.value() else {
+            panic!("pooled image tensor");
+        };
+        assert_eq!(pooled.shape(), shape);
+        // SAME's edge windows divide by the number of live samples, with
+        // one contributor at the lower-right corner; VALID omits them.
+        assert_eq!(pooled.as_f32_slice(), Some(expected));
     }
 }

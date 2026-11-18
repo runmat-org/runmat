@@ -19,9 +19,12 @@ use super::restore::{self, Resource};
 use super::spatial::{self, Geometry};
 use crate::builtins::deep_learning::{
     layer_helpers::layer_object,
-    layers::{fully_connected_object_with_bias_mode, image_input, spatial::convolution_2d},
+    layers::{
+        fully_connected_object_with_bias_mode, image_input,
+        spatial::{convolution_2d, pooling_2d},
+    },
     model::{
-        execution::host::{conv::spatial::Spec, dense::BiasMode},
+        execution::host::{conv::spatial::Spec, dense::BiasMode, pooling::spatial as pool},
         input_spec::ImageInputSize,
     },
 };
@@ -82,6 +85,7 @@ enum Step<'a> {
         weights: Parameter<'a>,
         bias: Option<Parameter<'a>>,
     },
+    AveragePool(pool::Spec),
     Relu,
     Softmax,
 }
@@ -322,6 +326,7 @@ impl<'a> Lowering<'a, '_> {
                 &["T", "transpose_a", "transpose_b", "grad_a", "grad_b"][..],
             ),
             "Conv2D" => ("output", spatial::CONV_ATTRIBUTES),
+            "AvgPool" => ("output", spatial::AVG_POOL_ATTRIBUTES),
             "Relu" => ("activations", &["T"][..]),
             "Softmax" => ("softmax", &["T"][..]),
             "BiasAdd" => ("output", &["T", "data_format"][..]),
@@ -523,6 +528,23 @@ impl<'a> Lowering<'a, '_> {
                     output,
                     dtype,
                 )
+            }
+            "AvgPool" => {
+                let [Operand::Flow(input)] = values.as_slice() else {
+                    return Err(Unsupported("TensorFlow AvgPool requires one image input"));
+                };
+                let Geometry::Image(image) = input.geometry else {
+                    return Err(Unsupported(
+                        "TensorFlow AvgPool requires an NHWC image input",
+                    ));
+                };
+                let dtype = dtype(&node, "T")?;
+                if dtype != input.dtype {
+                    return Err(Invalid("TensorFlow AvgPool operand type differs from T"));
+                }
+                self.require_tail(*input)?;
+                let (spec, output) = spatial::average_pooling(&node, image)?;
+                self.append(Step::AveragePool(spec), output, dtype)
             }
             "BiasAdd" => {
                 let [Operand::Flow(flow), offset] = values.as_slice() else {
@@ -925,6 +947,9 @@ impl Plan<'_> {
                         .map_err(super::model_error)?,
                     name,
                 )?,
+                Step::AveragePool(spec) => {
+                    pooling_2d(spec, &format!("avgpool_{}", position + 1), name)?
+                }
                 Step::Relu => layer_object(
                     K::Relu.class(),
                     "ReLU",

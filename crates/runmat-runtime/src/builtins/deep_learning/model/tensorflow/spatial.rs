@@ -2,7 +2,10 @@
 use runmat_value::NumericStorage;
 
 use super::super::protobuf::ReadError;
-use super::super::{execution::host::conv::spatial::Spec, input_spec::ImageInputSize};
+use super::super::{
+    execution::host::{conv::spatial::Spec, pooling::spatial as pool},
+    input_spec::ImageInputSize,
+};
 use super::proto::{boolean, EndpointShape, Node, MAX_AXIS};
 use ReadError::{Invalid, Unsupported};
 
@@ -95,14 +98,36 @@ pub(super) const CONV_ATTRIBUTES: &[&str] = &[
     "dilations",
     "use_cudnn_on_gpu",
 ];
+pub(super) const AVG_POOL_ATTRIBUTES: &[&str] =
+    &["T", "ksize", "strides", "padding", "data_format"];
 
 fn spatial_pair(values: &[i64]) -> Result<[usize; 2]> {
     match values {
         [1, h, w, 1] if (1..=MAX_AXIS as i64).contains(h) && (1..=MAX_AXIS as i64).contains(w) => {
             Ok([*h as usize, *w as usize])
         }
-        _ => Err(Unsupported("TensorFlow Conv2D requires bounded spatial strides and dilations with batch and channel entries equal to one")),
+        _ => Err(Unsupported("TensorFlow spatial geometry requires positive bounded height/width and batch/channel entries equal to one")),
     }
+}
+
+fn require_nhwc(node: &Node<'_>) -> Result<()> {
+    if node
+        .attribute("data_format", 2)?
+        .map(|value| value.bytes())
+        .transpose()?
+        .is_some_and(|value| value != b"NHWC")
+    {
+        return Err(Unsupported(
+            "TensorFlow spatial operators require NHWC format",
+        ));
+    }
+    Ok(())
+}
+
+fn required_pair(node: &Node<'_>, name: &str) -> Result<[usize; 2]> {
+    spatial_pair(&node.integers(name)?.ok_or(Invalid(
+        "TensorFlow spatial operator lacks required geometry",
+    ))?)
 }
 
 pub(super) fn convolution(
@@ -113,14 +138,7 @@ pub(super) fn convolution(
     if inputs != channels {
         return Err(Unsupported("TensorFlow Conv2D requires the kernel to span all input channels; groups are unsupported"));
     }
-    if node
-        .attribute("data_format", 2)?
-        .map(|value| value.bytes())
-        .transpose()?
-        .is_some_and(|value| value != b"NHWC")
-    {
-        return Err(Unsupported("TensorFlow Conv2D requires NHWC format"));
-    }
+    require_nhwc(node)?;
     if node
         .integers("explicit_paddings")?
         .is_some_and(|value| !value.is_empty())
@@ -133,58 +151,86 @@ pub(super) fn convolution(
     if let Some(value) = node.attribute("use_cudnn_on_gpu", 5)? {
         boolean(value)?;
     }
-    let stride = spatial_pair(
-        &node
-            .integers("strides")?
-            .ok_or(Invalid("TensorFlow Conv2D has no strides"))?,
-    )?;
+    let stride = required_pair(node, "strides")?;
     let dilation = match node.integers("dilations")? {
         Some(values) => spatial_pair(&values)?,
         None => [1; 2],
     };
-    let mut spec = Spec {
+    let spec = Spec {
         kernel: [kh, kw],
         stride,
         dilation,
-        pad: [0; 4],
+        pad: padding(node, [height, width], [kh, kw], stride, dilation)?,
         filters,
         has_bias: false,
         groups: None,
     };
-    let padding = node
-        .attribute("padding", 2)?
-        .ok_or(Invalid("TensorFlow Conv2D has no padding mode"))?
-        .bytes()?;
-    match padding {
-        b"VALID" => {}
-        b"SAME" => {
-            for (axis, input) in [height, width].into_iter().enumerate() {
-                let effective = (spec.kernel[axis] - 1)
-                    .checked_mul(dilation[axis])
-                    .and_then(|value| value.checked_add(1))
-                    .ok_or(Invalid("TensorFlow Conv2D kernel extent overflows"))?;
-                let total = ((input - 1) / stride[axis] * stride[axis])
-                    .checked_add(effective)
-                    .ok_or(Invalid("TensorFlow Conv2D padded extent overflows"))?
-                    .saturating_sub(input);
-                if total > MAX_AXIS {
-                    return Err(Unsupported("TensorFlow Conv2D padding exceeds its bound"));
-                }
-                // TensorFlow puts the odd extra cell on the trailing side.
-                spec.pad[axis * 2] = total / 2;
-                spec.pad[axis * 2 + 1] = total - total / 2;
-            }
-        }
-        _ => {
-            return Err(Unsupported(
-                "TensorFlow Conv2D requires VALID or SAME padding",
-            ))
-        }
-    }
     let [h, w] = spec
         .output_spatial([height, width])
         .map_err(|_| Invalid("invalid TensorFlow Conv2D output geometry"))?;
     Ok((spec, image([h, w, filters])?))
+}
+
+pub(super) fn average_pooling(
+    node: &Node<'_>,
+    [height, width, channels]: [usize; 3],
+) -> Result<(pool::Spec, Geometry)> {
+    require_nhwc(node)?;
+    let kernel = required_pair(node, "ksize")?;
+    let stride = required_pair(node, "strides")?;
+    let spec = pool::Spec {
+        kernel,
+        stride,
+        pad: padding(node, [height, width], kernel, stride, [1; 2])?,
+        reduction: pool::Reduction::Average,
+        // TensorFlow's average excludes all out-of-bounds coordinates.
+        policy: pool::WindowPolicy::FullExcludePadding,
+    };
+    let [h, w] = spec
+        .output_spatial([height, width])
+        .map_err(|_| Invalid("invalid TensorFlow AvgPool output geometry"))?;
+    Ok((spec, image([h, w, channels])?))
+}
+
+fn padding(
+    node: &Node<'_>,
+    input: [usize; 2],
+    kernel: [usize; 2],
+    stride: [usize; 2],
+    dilation: [usize; 2],
+) -> Result<[usize; 4]> {
+    let mut pad = [0; 4];
+    let padding = node
+        .attribute("padding", 2)?
+        .ok_or(Invalid("TensorFlow spatial operator has no padding mode"))?
+        .bytes()?;
+    match padding {
+        b"VALID" => {}
+        b"SAME" => {
+            for (axis, input) in input.into_iter().enumerate() {
+                let effective = (kernel[axis] - 1)
+                    .checked_mul(dilation[axis])
+                    .and_then(|value| value.checked_add(1))
+                    .ok_or(Invalid("TensorFlow spatial kernel extent overflows"))?;
+                let total = ((input - 1) / stride[axis] * stride[axis])
+                    .checked_add(effective)
+                    .ok_or(Invalid("TensorFlow padded extent overflows"))?
+                    .saturating_sub(input);
+                if total > MAX_AXIS {
+                    return Err(Unsupported("TensorFlow padding exceeds its bound"));
+                }
+                // TensorFlow puts the odd extra cell on the trailing side.
+                pad[axis * 2] = total / 2;
+                pad[axis * 2 + 1] = total - total / 2;
+            }
+        }
+        _ => {
+            return Err(Unsupported(
+                "TensorFlow spatial operators require VALID or SAME padding",
+            ))
+        }
+    }
+    Ok(pad)
 }
 
 /// Preserve source words while permuting row-major HWIO to column-major HWIO.
