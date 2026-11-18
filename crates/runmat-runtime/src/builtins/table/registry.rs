@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use super::object::default_properties_for_class;
 use super::{
     ARRAY_DATASTORE_CLASS, CATEGORICAL_CLASS, DICTIONARY_CLASS, FILE_DATASTORE_CLASS,
-    PARQUET_DATASTORE_CLASS, PROPERTIES_MEMBER, ROWFILTER_CLASS, TABLE_CLASS, TIMERANGE_CLASS,
-    TIMETABLE_CLASS, UITABLE_CLASS, VARTYPE_CLASS,
+    NOMINAL_CLASS, PARQUET_DATASTORE_CLASS, PROPERTIES_MEMBER, ROWFILTER_CLASS, TABLE_CLASS,
+    TIMERANGE_CLASS, TIMETABLE_CLASS, UITABLE_CLASS, VARTYPE_CLASS,
 };
 
 static TABLE_CLASS_REGISTERED: crate::class_registry::ClassRegistration =
@@ -17,6 +17,7 @@ pub fn ensure_table_class_registered() {
         register_tabular_class(TABLE_CLASS);
         register_tabular_class(TIMETABLE_CLASS);
         register_plain_object_class(CATEGORICAL_CLASS, &["Codes", "Categories", "Ordinal"]);
+        register_plain_object_class(NOMINAL_CLASS, &[]);
         register_dictionary_class();
         register_plain_object_class(TIMERANGE_CLASS, &["Start", "End", "Inclusivity"]);
         register_plain_object_class(VARTYPE_CLASS, &["Type"]);

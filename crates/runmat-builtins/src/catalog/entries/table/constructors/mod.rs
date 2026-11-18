@@ -1,4 +1,5 @@
 mod categorical;
+mod nominal;
 mod ordinal;
 mod dictionary;
 mod table;
@@ -9,6 +10,7 @@ mod options;
 mod tests;
 pub use categorical::*;
 pub use dictionary::*;
+pub use nominal::*;
 pub use options::*;
 pub use ordinal::*;
 pub use table::*;
@@ -17,4 +19,5 @@ pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
     &ORDINAL_CATALOG_ENTRY,
     &DICTIONARY_CATALOG_ENTRY,
     &TABLE_CATALOG_ENTRY,
+    &NOMINAL_CATALOG_ENTRY,
 ];

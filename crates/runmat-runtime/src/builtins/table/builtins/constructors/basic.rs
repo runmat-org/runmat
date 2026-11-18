@@ -121,6 +121,30 @@ pub(crate) async fn ordinal_builtin(
     work.check()?;
     work.finish(ordinal_from_args(args.view()))
 }
+
+#[runtime_builtin(
+    name = "nominal",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn nominal_builtin(
+    runtime: Option<RuntimeContext>,
+    args: BuiltinArguments,
+) -> BuiltinResult<Value> {
+    crate::output_count::validate_fixed_outputs(
+        &runmat_builtins::NOMINAL_DESCRIPTOR,
+        &TABLE_ERROR_INVALID_ARGUMENT,
+        "nominal",
+    )?;
+    let work = UnboundedTabularWork::admit(runtime.as_ref(), "nominal")?;
+    if args.iter().any(crate::value_contains_gpu) {
+        return Err(invalid_argument("nominal requires host inputs"));
+    }
+    ensure_table_class_registered();
+    work.finish(nominal_from_args(args.view()))
+}
+
 #[runtime_builtin(
     name = "dictionary",
     binding_variant = "default",

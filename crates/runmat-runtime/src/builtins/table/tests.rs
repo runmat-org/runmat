@@ -4636,6 +4636,84 @@ fn file_datastore_default_binding_enforces_fixed_outputs_and_validates_discarded
 }
 
 #[test]
+fn nominal_constructor_forms_keep_class_and_exact_level_identity() {
+    let array = |values: &[f64]| {
+        Value::Tensor(Tensor::new(values.to_vec(), vec![1, values.len()]).unwrap())
+    };
+    let names = |names: &[&str]| {
+        Value::StringArray(
+            StringArray::new(
+                names.iter().copied().map(str::to_owned).collect(),
+                vec![1, names.len()],
+            )
+            .unwrap(),
+        )
+    };
+    let call = |args: &[Value], expected_labels: &[&str], expected_codes: &[f64]| {
+        let output = block_on(crate::call_builtin_async("nominal", args)).unwrap();
+        let Value::Object(object) = output.value() else {
+            panic!("expected nominal array");
+        };
+        assert!(object.is_class(NOMINAL_CLASS));
+        assert!(matches!(
+            block_on(iscategorical_builtin(output.value().clone())).unwrap(),
+            Value::Bool(false)
+        ));
+        let Some(Value::StringArray(labels)) = object.properties().get("Categories") else {
+            panic!("expected nominal level labels");
+        };
+        assert_eq!(labels.data(), expected_labels);
+        let Some(Value::Tensor(codes)) = object.properties().get("Codes") else {
+            panic!("expected nominal codes");
+        };
+        assert_eq!(codes.shape(), [1, expected_codes.len()]);
+        for (actual, &expected) in codes.materialize_f64().into_iter().zip(expected_codes) {
+            assert!(actual == expected || (actual.is_nan() && expected.is_nan()));
+        }
+    };
+    call(
+        &[array(&[3., -0., 0., f64::NAN])],
+        &["0", "3"],
+        &[2., 1., 1., f64::NAN],
+    );
+    let integers = Value::Tensor(
+        Tensor::new_integer(
+            IntegerStorage::U64(vec![
+                9_007_199_254_740_993,
+                9_007_199_254_740_992,
+                9_007_199_254_740_994,
+            ]),
+            vec![1, 3],
+        )
+        .unwrap(),
+    );
+    call(
+        &[integers, names(&["near", "separate", "near"])],
+        &["near", "separate"],
+        &[2., 1., 1.],
+    );
+    call(
+        &[
+            array(&[2., f64::NAN, 42.]),
+            names(&["reported missing", "two"]),
+            array(&[f64::NAN, 2.]),
+        ],
+        &["reported missing", "two"],
+        &[2., 1., f64::NAN],
+    );
+    call(
+        &[
+            array(&[0., 1., 2., 3.]),
+            names(&["low", "high"]),
+            array(&[]),
+            array(&[0., 1., 2.]),
+        ],
+        &["low", "high"],
+        &[1., 2., 2., f64::NAN],
+    );
+}
+
+#[test]
 fn ordinal_constructor_sets_ordered_categorical_semantics() {
     let default_ordered = block_on(ordinal_builtin(
         None,

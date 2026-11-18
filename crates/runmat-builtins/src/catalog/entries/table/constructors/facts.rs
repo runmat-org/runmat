@@ -66,7 +66,9 @@ pub(super) fn code_shape(value: &ValueFact) -> ShapeFact {
             Some(1),
         ]),
         ValueKindFact::Object(object)
-            if object.runtime_class.as_ref() == Some(&standard::CATEGORICAL.owned()) =>
+            if object.runtime_class.as_ref().is_some_and(|class| {
+                class == &standard::CATEGORICAL.owned() || class == &standard::NOMINAL.owned()
+            }) =>
         {
             object
                 .properties
@@ -78,8 +80,12 @@ pub(super) fn code_shape(value: &ValueFact) -> ShapeFact {
     }
 }
 pub(super) fn categorical(shape: ShapeFact) -> ValueFact {
+    discrete_array(standard::CATEGORICAL, shape)
+}
+
+pub(super) fn discrete_array(class: StaticClassIdentity, shape: ShapeFact) -> ValueFact {
     object(
-        standard::CATEGORICAL,
+        class,
         BTreeMap::from([
             (
                 "Codes".into(),

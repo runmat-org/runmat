@@ -13,8 +13,8 @@ pub(crate) struct CategoricalLabelView<'a> {
 pub(crate) fn categorical_label_view(
     object: &ObjectInstance,
 ) -> BuiltinResult<CategoricalLabelView<'_>> {
-    if !object.is_class(CATEGORICAL_CLASS) {
-        return Err(invalid_variable("categorical: expected categorical object"));
+    if !has_category_storage(object) {
+        return Err(invalid_variable("expected a categorical or nominal array"));
     }
     let categories = match object.properties().get("Categories") {
         Some(Value::StringArray(array)) => {

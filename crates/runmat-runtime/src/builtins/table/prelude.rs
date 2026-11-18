@@ -22,6 +22,8 @@ pub const TIMETABLE_CLASS: runmat_types::StaticClassIdentity = runmat_types::sta
 
 pub(in crate::builtins::table) const CATEGORICAL_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::standard::CATEGORICAL;
+pub(in crate::builtins::table) const NOMINAL_CLASS: runmat_types::StaticClassIdentity =
+    runmat_types::standard::NOMINAL;
 pub(in crate::builtins::table) const DICTIONARY_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::standard::DICTIONARY;
 pub(in crate::builtins::table) const TIMERANGE_CLASS: runmat_types::StaticClassIdentity =

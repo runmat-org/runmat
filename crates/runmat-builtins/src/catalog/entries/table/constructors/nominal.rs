@@ -1,0 +1,155 @@
+//! Legacy nominal constructor; methods register through their own contracts.
+use super::{entry, facts};
+use crate::{
+    catalog::inference::{argument_error, finish_fixed},
+    *,
+};
+use runmat_types::{standard, CallInference, CallRequest, ShapeFact};
+
+const X: BuiltinParamDescriptor = parameter("X", "Source observations.");
+const LABELS: BuiltinParamDescriptor = parameter("labels", "One text label per level or bin.");
+const LEVELS: BuiltinParamDescriptor = parameter("levels", "Explicit levels in label order.");
+const EMPTY: BuiltinParamDescriptor = parameter("levels", "Empty array for the edge form.");
+const EDGES: BuiltinParamDescriptor = parameter("edges", "Strictly increasing numeric bin edges.");
+const OUTPUT: BuiltinParamDescriptor = parameter("B", "A legacy nominal array.");
+
+const fn parameter(name: &'static str, description: &'static str) -> BuiltinParamDescriptor {
+    BuiltinParamDescriptor {
+        name,
+        description,
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+    }
+}
+
+pub const NOMINAL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "B = nominal(X)",
+            inputs: &[X],
+            outputs: &[OUTPUT],
+        },
+        BuiltinSignatureDescriptor {
+            label: "B = nominal(X, labels)",
+            inputs: &[X, LABELS],
+            outputs: &[OUTPUT],
+        },
+        BuiltinSignatureDescriptor {
+            label: "B = nominal(X, labels, levels)",
+            inputs: &[X, LABELS, LEVELS],
+            outputs: &[OUTPUT],
+        },
+        BuiltinSignatureDescriptor {
+            label: "B = nominal(X, labels, [], edges)",
+            inputs: &[X, LABELS, EMPTY, EDGES],
+            outputs: &[OUTPUT],
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[TABLE_ERROR_INVALID_ARGUMENT, TABLE_ERROR_INVALID_VARIABLE],
+};
+
+const REFERENCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
+    label: "MathWorks nominal reference",
+    target: BuiltinDocumentationLinkTarget::External(
+        "https://www.mathworks.com/help/stats/nominal.html",
+    ),
+};
+const SOURCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
+    label: "Shared category storage and constructor",
+    target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/table/containers/categorical.rs"),
+};
+
+const NOMINAL_CONSTRUCTOR: BuiltinCatalogEntry = entry::entry(entry::Definition {
+    name: "nominal",
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    descriptor: &NOMINAL_DESCRIPTOR,
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("nominal"),
+        slug: Some("nominal"),
+        summary: "Create a legacy nominal array from unordered observations.",
+        description: "Use `nominal(X)` to assign labels to the sorted levels in `X`. For new code, use `categorical`.",
+        keywords: &["nominal", "unordered", "category", "levels", "labels", "bins"],
+        related: &["categorical", "iscategorical", "ordinal"],
+        sections: &[
+            BuiltinDocumentationSection { heading: "Label levels and bins", paragraphs: &[
+                "Supply labels in inferred level order or pass the levels explicitly. Duplicate labels combine levels. An observation outside the explicit levels is undefined.",
+                "For numeric bins, pass an empty third argument and one more edge than labels. Bins include their left edge. The last bin also includes its right edge.",
+            ]},
+            BuiltinDocumentationSection { heading: "Input and result", paragraphs: &[
+                "Use real numeric, logical, text, or categorical observations. Character matrices supply one observation per row. Numeric levels compare at their stored precision; provide explicit labels to keep an explicit NaN level.",
+                "The result has class nominal. The constructor requires host values and unrestricted workspace. Legacy array methods and grouping behavior are not yet fully implemented.",
+            ]},
+        ],
+        examples: &[BuiltinExample {
+            id: "nominal-class",
+            title: "Retain the legacy class",
+            program: "B = nominal([3 1 3]);",
+            display_output: None,
+            compatibility: BuiltinExampleCompatibility::Matlab,
+            harness: BuiltinExampleHarness::Portable,
+            fixture: BuiltinExampleFixture::None,
+            requirements: BuiltinExampleRequirements::NONE,
+            verification: BuiltinExampleVerification::Assertions {
+                source: "assert(strcmp(class(B), 'nominal'));\nassert(~iscategorical(B));",
+            },
+        }],
+        example_exemption: None,
+        faqs: &[],
+        links: &[REFERENCE, SOURCE],
+        media: &[],
+        evidence: BuiltinDocumentationEvidence {
+            implementation: &[SOURCE],
+            verification: &[BuiltinEvidenceReference {
+                kind: BuiltinEvidenceKind::UnitTest,
+                label: "Shared ordered and nominal constructor behavior",
+                location: "crates/runmat-runtime/src/builtins/table/tests.rs",
+            }],
+            notes: &[],
+        },
+        introduced: None,
+        status: Some(BuiltinDocumentationStatus::Partial),
+    },
+    inference: infer,
+    extensions: &[],
+    integer_capabilities: &[],
+});
+
+pub const NOMINAL_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    placement: BuiltinPlacementContract {
+        residency: BuiltinResidencyPolicy::Host,
+        ..NOMINAL_CONSTRUCTOR.placement
+    },
+    ..NOMINAL_CONSTRUCTOR
+};
+
+fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    facts::arity(request, 1, Some(4), &mut diagnostics);
+    if request.arguments.len() == 4
+        && request.arguments[2]
+            .shape
+            .element_count()
+            .is_some_and(|n| n != 0)
+    {
+        diagnostics.push(argument_error(
+            TABLE_ERROR_INVALID_ARGUMENT.code,
+            "nominal edges require an empty levels argument",
+            2,
+        ));
+    }
+    let shape = request
+        .arguments
+        .first()
+        .map(facts::code_shape)
+        .unwrap_or(ShapeFact::Unknown);
+    finish_fixed(
+        entry,
+        request,
+        facts::discrete_array(standard::NOMINAL, shape),
+        diagnostics,
+    )
+}

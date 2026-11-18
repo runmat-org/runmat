@@ -38,6 +38,7 @@ pub(crate) fn categorical_from_args(
         source,
         labels,
         category_plan,
+        CATEGORICAL_CLASS,
         parsed.ordinal,
         parsed.protected.unwrap_or(false),
     )
@@ -47,6 +48,7 @@ fn categorical_object_from_plan(
     source: &Value,
     labels: Vec<StringElement>,
     category_plan: CategoryPlan,
+    class: runmat_types::StaticClassIdentity,
     ordinal: bool,
     protected: bool,
 ) -> BuiltinResult<Value> {
@@ -62,40 +64,141 @@ fn categorical_object_from_plan(
             codes.push(f64::NAN);
         }
     }
-    categorical_object_from_codes(source, codes, category_plan.categories, ordinal, protected)
+    categorical_object_from_codes(
+        source,
+        codes,
+        category_plan.categories,
+        class,
+        ordinal,
+        protected,
+    )
+}
+
+/// Values of either class use the same native category code and dictionary
+/// contract. Predicates and language operations still own class admission.
+fn has_category_storage(object: &ObjectInstance) -> bool {
+    object.is_class(CATEGORICAL_CLASS) || object.is_class(NOMINAL_CLASS)
+}
+
+#[derive(Clone, Copy)]
+enum LegacyDiscreteKind {
+    Ordinal,
+    Nominal,
+}
+
+impl LegacyDiscreteKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Ordinal => "ordinal",
+            Self::Nominal => "nominal",
+        }
+    }
+
+    fn class(self) -> runmat_types::StaticClassIdentity {
+        match self {
+            Self::Ordinal => CATEGORICAL_CLASS,
+            Self::Nominal => NOMINAL_CLASS,
+        }
+    }
+
+    fn is_ordinal(self) -> bool {
+        matches!(self, Self::Ordinal)
+    }
+
+    fn build_from_plan(
+        self,
+        source: &Value,
+        labels: Vec<StringElement>,
+        plan: CategoryPlan,
+    ) -> BuiltinResult<Value> {
+        categorical_object_from_plan(source, labels, plan, self.class(), self.is_ordinal(), false)
+    }
+
+    fn validate_source(self, value: &Value, argument: &str) -> BuiltinResult<()> {
+        if self.is_ordinal() {
+            return Ok(());
+        }
+        let valid = match value {
+            Value::Num(_)
+            | Value::Int(_)
+            | Value::Tensor(_)
+            | Value::Bool(_)
+            | Value::LogicalArray(_)
+            | Value::CharArray(_)
+            | Value::String(_)
+            | Value::StringArray(_) => true,
+            Value::Cell(cell) => cell
+                .iter_column_major()
+                .all(|value| matches!(value, Value::CharArray(chars) if chars.rows <= 1)),
+            Value::Object(object) => has_category_storage(object),
+            _ => false,
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(invalid_argument(format!(
+                "nominal: {argument} requires real numeric, logical, text, or categorical observations"
+            )))
+        }
+    }
 }
 
 pub(in crate::builtins::table) fn ordinal_from_args(
     args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
-    if args.is_empty() {
-        return Err(invalid_argument("ordinal: X is required"));
-    }
+    legacy_discrete_from_args(args, LegacyDiscreteKind::Ordinal)
+}
+
+pub(in crate::builtins::table) fn nominal_from_args(
+    args: crate::call::FunctionArgumentView<'_>,
+) -> BuiltinResult<Value> {
+    legacy_discrete_from_args(args, LegacyDiscreteKind::Nominal)
+}
+
+fn legacy_discrete_from_args(
+    args: crate::call::FunctionArgumentView<'_>,
+    kind: LegacyDiscreteKind,
+) -> BuiltinResult<Value> {
+    let source = args
+        .first()
+        .ok_or_else(|| invalid_argument(format!("{}: X is required", kind.name())))?;
+    kind.validate_source(source, "X")?;
     if args.len() == 1 {
-        let source = args.first().expect("one source");
+        if !kind.is_ordinal()
+            && matches!(source, Value::Object(object) if object.is_class(NOMINAL_CLASS))
+        {
+            return Ok(source.clone());
+        }
+        if !kind.is_ordinal() && categorical_numeric_dtype(source).is_some() {
+            return nominal_numeric_levels(source, None, None);
+        }
         let labels = categorical_labels(source)?;
         let plan = categorical_category_plan(source, &labels, None, None)?;
-        return categorical_object_from_plan(source, labels, plan, true, true);
+        return kind.build_from_plan(source, labels, plan);
     }
     if args.len() > 4 {
-        return Err(invalid_argument(
-            "ordinal: expected X, optional labels, optional levels, or empty levels plus edges",
-        ));
+        return Err(invalid_argument(format!(
+            "{}: expected X, optional labels, optional levels, or empty levels plus edges",
+            kind.name()
+        )));
     }
-    let source = &args[0];
     let category_names = categorical_category_names(&args[1])?;
     match args.len() {
-        2 => ordinal_from_inferred_levels(source, category_names),
-        3 => ordinal_from_explicit_levels(source, &args[2], category_names),
-        4 => ordinal_from_edges(source, &args[2], &args[3], category_names),
-        _ => unreachable!("ordinal arity checked above"),
+        2 => legacy_from_inferred_levels(source, category_names, kind),
+        3 => legacy_from_explicit_levels(source, &args[2], category_names, kind),
+        4 => legacy_from_edges(source, &args[2], &args[3], category_names, kind),
+        _ => unreachable!("legacy discrete array arity checked above"),
     }
 }
 
-fn ordinal_from_inferred_levels(
+fn legacy_from_inferred_levels(
     source: &Value,
     category_names: Vec<String>,
+    kind: LegacyDiscreteKind,
 ) -> BuiltinResult<Value> {
+    if !kind.is_ordinal() && categorical_numeric_dtype(source).is_some() {
+        return nominal_numeric_levels(source, None, Some(category_names));
+    }
     let labels = categorical_labels(source)?;
     let mut lookup = labels
         .iter()
@@ -108,33 +211,132 @@ fn ordinal_from_inferred_levels(
         .collect::<Vec<_>>();
     sort_categorical_values(&mut lookup, categorical_numeric_dtype(source))?;
     lookup.dedup();
-    let plan = ordinal_category_plan(lookup.into_iter().map(Into::into).collect(), category_names)?;
-    categorical_object_from_plan(source, labels, plan, true, true)
+    let plan = legacy_category_plan(
+        lookup.into_iter().map(Into::into).collect(),
+        category_names,
+        kind,
+    )?;
+    kind.build_from_plan(source, labels, plan)
 }
 
-fn ordinal_from_explicit_levels(
+fn legacy_from_explicit_levels(
     source: &Value,
     levels: &Value,
     category_names: Vec<String>,
+    kind: LegacyDiscreteKind,
 ) -> BuiltinResult<Value> {
-    ensure_ordinal_vector(levels, "levels")?;
+    kind.validate_source(levels, "levels")?;
+    ensure_legacy_vector(levels, "levels", kind)?;
+    if !kind.is_ordinal()
+        && (categorical_numeric_dtype(source).is_some()
+            || categorical_numeric_dtype(levels).is_some())
+    {
+        return nominal_numeric_levels(source, Some(levels), Some(category_names));
+    }
     let labels = categorical_labels(source)?;
     let lookup = categorical_labels(levels)?;
     ensure_unique_valueset(&lookup, true)?;
-    let plan = ordinal_category_plan(lookup, category_names)?;
-    categorical_object_from_plan(source, labels, plan, true, true)
+    let plan = legacy_category_plan(lookup, category_names, kind)?;
+    kind.build_from_plan(source, labels, plan)
 }
 
-fn ordinal_category_plan(
+fn nominal_numeric_levels(
+    source: &Value,
+    levels: Option<&Value>,
+    labels: Option<Vec<String>>,
+) -> BuiltinResult<Value> {
+    use crate::builtins::logical::rel::integer_comparison::compare_numeric_scalars_exact;
+    use std::cmp::Ordering;
+
+    let equal = |a: NumericScalar, b: NumericScalar| {
+        (a.is_nan() && b.is_nan()) || compare_numeric_scalars_exact(a, b) == Some(Ordering::Equal)
+    };
+    let kind = LegacyDiscreteKind::Nominal;
+    let values = legacy_numeric_values(source, "X", kind)?;
+    let keys = if let Some(levels) = levels {
+        let keys = legacy_numeric_values(levels, "levels", kind)?;
+        if keys
+            .iter()
+            .enumerate()
+            .any(|(index, &key)| keys[..index].iter().any(|&prior| equal(prior, key)))
+        {
+            return Err(invalid_argument("nominal: explicit levels must be unique"));
+        }
+        keys
+    } else {
+        let mut ordered = values
+            .iter()
+            .copied()
+            .filter(|key| !key.is_nan())
+            .collect::<Vec<_>>();
+        ordered.sort_by(|&a, &b| {
+            compare_numeric_scalars_exact(a, b).expect("admitted real numeric levels without NaN")
+        });
+        ordered.dedup_by(|a, b| equal(*a, *b));
+        ordered
+    };
+    let (categories, level_codes) = if let Some(labels) = labels {
+        check_legacy_label_count(keys.len(), labels.len(), kind)?;
+        legacy_label_codes(&labels)?
+    } else {
+        let display_keys = keys
+            .iter()
+            .copied()
+            .map(categorical_numeric_label)
+            .map(category_name_from_element)
+            .collect::<BuiltinResult<Vec<_>>>()?;
+        let categories = default_category_names(&display_keys, categorical_numeric_dtype(source))?;
+        let codes = (0..categories.len()).collect();
+        (categories, codes)
+    };
+    let codes = values
+        .into_iter()
+        .map(|value| {
+            let level = if levels.is_none() && !value.is_nan() {
+                keys.binary_search_by(|&key| {
+                    compare_numeric_scalars_exact(key, value)
+                        .expect("admitted real numeric levels without NaN")
+                })
+                .ok()
+            } else {
+                keys.iter().position(|&key| equal(key, value))
+            };
+            level.map_or(f64::NAN, |index| (level_codes[index] + 1) as f64)
+        })
+        .collect();
+    categorical_object_from_codes(source, codes, categories, NOMINAL_CLASS, false, false)
+}
+
+fn legacy_category_plan(
     lookup: Vec<StringElement>,
     category_names: Vec<String>,
+    kind: LegacyDiscreteKind,
 ) -> BuiltinResult<CategoryPlan> {
-    if lookup.len() != category_names.len() {
-        return Err(invalid_argument(
-            "ordinal: labels must contain one entry for every level",
-        ));
+    check_legacy_label_count(lookup.len(), category_names.len(), kind)?;
+    let (categories, codes) = legacy_label_codes(&category_names)?;
+    Ok(CategoryPlan {
+        lookup,
+        codes,
+        categories,
+    })
+}
+
+fn check_legacy_label_count(
+    level_count: usize,
+    label_count: usize,
+    kind: LegacyDiscreteKind,
+) -> BuiltinResult<()> {
+    if level_count != label_count {
+        return Err(invalid_argument(format!(
+            "{}: labels must contain one entry for every level",
+            kind.name()
+        )));
     }
-    let categories = unique_nonempty(category_names.clone())?;
+    Ok(())
+}
+
+fn legacy_label_codes(category_names: &[String]) -> BuiltinResult<(Vec<String>, Vec<usize>)> {
+    let categories = unique_nonempty(category_names.to_vec())?;
     let codes = category_names
         .iter()
         .map(|label| {
@@ -144,50 +346,41 @@ fn ordinal_category_plan(
                 .expect("validated nonempty category name")
         })
         .collect();
-    Ok(CategoryPlan {
-        lookup,
-        codes,
-        categories,
-    })
+    Ok((categories, codes))
 }
 
-fn ordinal_from_edges(
+fn legacy_from_edges(
     source: &Value,
     empty_levels: &Value,
     edges: &Value,
     category_names: Vec<String>,
+    kind: LegacyDiscreteKind,
 ) -> BuiltinResult<Value> {
     if value_element_count(empty_levels) != Some(0) {
-        return Err(invalid_argument(
-            "ordinal: the third argument must be an empty levels array when edges are supplied",
-        ));
+        return Err(invalid_argument(format!(
+            "{}: the third argument must be an empty levels array when edges are supplied",
+            kind.name()
+        )));
     }
-    ensure_ordinal_vector(edges, "edges")?;
-    let source_values = ordinal_numeric_values(source, "X")?;
-    let edge_values = ordinal_numeric_values(edges, "edges")?;
+    ensure_legacy_vector(edges, "edges", kind)?;
+    let source_values = legacy_numeric_values(source, "X", kind)?;
+    let edge_values = legacy_numeric_values(edges, "edges", kind)?;
     if edge_values.len() != category_names.len().saturating_add(1) {
-        return Err(invalid_argument(
-            "ordinal: edges must contain one more element than labels",
-        ));
+        return Err(invalid_argument(format!(
+            "{}: edges must contain one more element than labels",
+            kind.name()
+        )));
     }
     use crate::builtins::logical::rel::integer_comparison::compare_numeric_scalars_exact;
     if edge_values.windows(2).any(|pair| {
         compare_numeric_scalars_exact(pair[0], pair[1]) != Some(std::cmp::Ordering::Less)
     }) {
-        return Err(invalid_argument(
-            "ordinal: edges must be finite and strictly increasing",
-        ));
+        return Err(invalid_argument(format!(
+            "{}: edges must be strictly increasing",
+            kind.name()
+        )));
     }
-    let categories = unique_nonempty(category_names.clone())?;
-    let bin_codes = category_names
-        .iter()
-        .map(|label| {
-            categories
-                .iter()
-                .position(|category| category == label)
-                .expect("validated nonempty ordinal label")
-        })
-        .collect::<Vec<_>>();
+    let (categories, bin_codes) = legacy_label_codes(&category_names)?;
     let mut codes = Vec::with_capacity(source_values.len());
     for value in source_values {
         let mut selected = None;
@@ -207,19 +400,26 @@ fn ordinal_from_edges(
         }
         codes.push(selected.map_or(f64::NAN, |code| (code + 1) as f64));
     }
-    categorical_object_from_codes(source, codes, categories, true, true)
+    categorical_object_from_codes(
+        source,
+        codes,
+        categories,
+        kind.class(),
+        kind.is_ordinal(),
+        false,
+    )
 }
 
 fn categorical_object_from_codes(
     source: &Value,
     codes: Vec<f64>,
     categories: Vec<String>,
+    class: runmat_types::StaticClassIdentity,
     ordinal: bool,
     protected: bool,
 ) -> BuiltinResult<Value> {
     let category_count = categories.len();
-    let mut object =
-        runmat_value::UnboundedObjectBuilder::with_property_capacity(CATEGORICAL_CLASS, 4);
+    let mut object = runmat_value::UnboundedObjectBuilder::with_property_capacity(class, 4);
     object.insert(
         "Codes".to_string(),
         Value::Tensor(
@@ -237,29 +437,42 @@ fn categorical_object_from_codes(
     Ok(Value::Object(object.finish()))
 }
 
-fn ordinal_numeric_values(value: &Value, context: &str) -> BuiltinResult<Vec<NumericScalar>> {
+fn legacy_numeric_values(
+    value: &Value,
+    context: &str,
+    kind: LegacyDiscreteKind,
+) -> BuiltinResult<Vec<NumericScalar>> {
     match value {
         Value::Num(value) => Ok(vec![NumericScalar::F64(*value)]),
         Value::Int(value) => Ok(vec![NumericScalar::from(value.clone())]),
         Value::Tensor(tensor) => (0..tensor.len())
             .map(|index| {
                 tensor.numeric_value_at(index).ok_or_else(|| {
-                    invalid_argument(format!("ordinal: {context} has invalid numeric storage"))
+                    invalid_argument(format!(
+                        "{}: {context} has invalid numeric storage",
+                        kind.name()
+                    ))
                 })
             })
             .collect(),
         _ => Err(invalid_argument(format!(
-            "ordinal: {context} must be a real numeric array"
+            "{}: {context} must be a real numeric array",
+            kind.name()
         ))),
     }
 }
 
-fn ensure_ordinal_vector(value: &Value, context: &str) -> BuiltinResult<()> {
+fn ensure_legacy_vector(
+    value: &Value,
+    context: &str,
+    kind: LegacyDiscreteKind,
+) -> BuiltinResult<()> {
     let shape = value_shape_or_column(value)?;
     let non_singleton = shape.iter().filter(|&&dimension| dimension > 1).count();
     if non_singleton > 1 {
         return Err(invalid_argument(format!(
-            "ordinal: {context} must be a vector"
+            "{}: {context} must be a vector",
+            kind.name()
         )));
     }
     Ok(())
@@ -490,7 +703,7 @@ pub(crate) fn categorical_labels(value: &Value) -> BuiltinResult<Vec<StringEleme
             .map(|flag| StringElement::text(if *flag != 0 { "true" } else { "false" }))
             .collect()),
         Value::Cell(cell) => cell.iter_column_major().map(cell_scalar_label).collect(),
-        Value::Object(object) if object.is_class(CATEGORICAL_CLASS) => {
+        Value::Object(object) if has_category_storage(object) => {
             categorical_observation_labels(object).map(|labels| {
                 labels
                     .into_iter()
@@ -538,7 +751,7 @@ pub(in crate::builtins::table) fn value_shape_or_column(
         Value::LogicalArray(array) => Ok(array.shape.to_vec()),
         Value::Cell(cell) => Ok(cell.shape().to_vec()),
         Value::CharArray(array) => Ok(vec![array.rows, 1]),
-        Value::Object(object) if object.is_class(CATEGORICAL_CLASS) => {
+        Value::Object(object) if has_category_storage(object) => {
             categorical_codes(object).map(|codes| codes.shape().to_vec())
         }
         _ => Ok(vec![1, 1]),

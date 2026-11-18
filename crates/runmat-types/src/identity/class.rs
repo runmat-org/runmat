@@ -270,6 +270,7 @@ pub mod standard {
     pub const TABLE: StaticClassIdentity = StaticClassIdentity::new("table");
     pub const TIMETABLE: StaticClassIdentity = StaticClassIdentity::new("timetable");
     pub const CATEGORICAL: StaticClassIdentity = StaticClassIdentity::new("categorical");
+    pub const NOMINAL: StaticClassIdentity = StaticClassIdentity::new("nominal");
     pub const DICTIONARY: StaticClassIdentity = StaticClassIdentity::new("dictionary");
     pub const DECOMPOSITION: StaticClassIdentity = StaticClassIdentity::new("decomposition");
     pub const DATETIME: StaticClassIdentity = StaticClassIdentity::new("datetime");
