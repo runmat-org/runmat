@@ -2,8 +2,6 @@ use runmat_types::MemberAccess;
 use runmat_value::Value;
 use std::collections::HashMap;
 
-use crate::{OBJECT_SUBSASGN_METHOD, OBJECT_SUBSREF_METHOD};
-
 use super::object::default_properties_for_class;
 use super::{
     ARRAY_DATASTORE_CLASS, CATEGORICAL_CLASS, DICTIONARY_CLASS, FILE_DATASTORE_CLASS,
@@ -61,22 +59,7 @@ fn register_tabular_class(name: runmat_types::StaticClassIdentity) {
         },
     );
 
-    let mut methods = HashMap::new();
-    for method_name in [OBJECT_SUBSREF_METHOD, OBJECT_SUBSASGN_METHOD] {
-        methods.insert(
-            method_name.into(),
-            crate::class_registry::RuntimeMethod {
-                name: method_name.into(),
-                is_static: false,
-                is_abstract: false,
-                is_sealed: false,
-                access: MemberAccess::Public,
-                function_name: format!("{TABLE_CLASS}.{method_name}"),
-                implicit_class_argument: None,
-                role: runmat_types::ClassMethodRole::Ordinary,
-            },
-        );
-    }
+    let methods = crate::class_registry::standard_runtime_methods(name);
 
     crate::class_registry::register_builtin_class(
         name,
@@ -119,6 +102,7 @@ fn register_plain_object_class(name: runmat_types::StaticClassIdentity, property
 }
 
 fn register_dictionary_class() {
+    use crate::{OBJECT_SUBSASGN_METHOD, OBJECT_SUBSREF_METHOD};
     let mut properties = HashMap::new();
     for property_name in ["Keys", "Values"] {
         properties.insert(

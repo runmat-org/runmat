@@ -126,7 +126,7 @@ const fn documentation(name: &'static str, minus: bool) -> BuiltinDocumentation 
             BuiltinDocumentationLink { label: "MathWorks uplus reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/double.uplus.html") },
             BuiltinDocumentationLink { label: "MathWorks uminus reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/double.uminus.html") },
         ],
-        evidence: BuiltinDocumentationEvidence { implementation: &[BuiltinDocumentationLink { label: "Shared unary operator implementation", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/unary_arithmetic.rs") }], verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Callable unary and shared operator regressions", location: "crates/runmat-runtime/src/builtins/math/elementwise/binary_arithmetic/unary.rs" }, BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Operator class and overload behavior", location: "crates/runmat-runtime/src/unary_arithmetic/tests.rs" }], notes: &["Tabular and distributed required behaviors and datetime unary-minus qualification remain unfinished."] },
+        evidence: BuiltinDocumentationEvidence { implementation: &[BuiltinDocumentationLink { label: "Shared unary operator implementation", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/unary_arithmetic.rs") }], verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Callable unary and shared operator regressions", location: "crates/runmat-runtime/src/builtins/math/elementwise/binary_arithmetic/unary.rs" }, BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Operator class and overload behavior", location: "crates/runmat-runtime/src/unary_arithmetic/tests.rs" }], notes: &["Distributed temporal/tabular schemas, datetime unary-minus behavior and end-to-end execution qualification remain open."] },
         ..super::TIMES_CATALOG_ENTRY.documentation
     }
 }
@@ -172,11 +172,18 @@ pub const UPLUS_CATALOG_ENTRY: BuiltinCatalogEntry = entry("uplus", &UPLUS_DESCR
 pub const UMINUS_CATALOG_ENTRY: BuiltinCatalogEntry = entry("uminus", &UMINUS_DESCRIPTOR, true);
 
 fn temporal_infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let output = request
+    let mut output = request
         .arguments
         .first()
         .cloned()
         .unwrap_or_else(|| ValueFact::unknown(DynamicReason::RuntimeValue));
+    if entry.identity.name.starts_with("table.") || entry.identity.name.starts_with("timetable.") {
+        if let ValueKindFact::Object(object) = &mut output.kind {
+            // Variable methods may promote classes or alter inner widths.
+            object.properties.clear();
+            object.properties_complete = false;
+        }
+    }
     let mut contract = CallContract::fixed(vec![output]);
     contract.effects = entry.contract.effect_set();
     let mut result = infer_call(&contract, request);
@@ -268,6 +275,59 @@ temporal_entry!(
     CALENDAR_DURATION_UMINUS_DESCRIPTOR,
     "calendarDuration.uminus",
     "C = uminus(calendarDurationArray)",
+    true
+);
+
+macro_rules! tabular_entry {
+    ($entry:ident,$descriptor:ident,$name:literal,$minus:literal) => {
+        pub const $descriptor: BuiltinDescriptor = BuiltinDescriptor {
+            signatures: &[BuiltinSignatureDescriptor { label:if $minus { "C = T.uminus()" } else { "C = T.uplus()" },inputs:INPUTS,outputs:OUTPUTS }],
+            output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::MethodOnly,
+            errors:&[BuiltinErrorDescriptor { code:"RM.TABULAR_UNARY.INVALID_INPUT",identifier:Some("RunMat:UnaryTable:InvalidInput"),when:"Receiver class, variable storage or result row count is invalid, or excess outputs are requested.",message:"tabular unary operation: invalid receiver or variable result" }],
+        };
+        pub const $entry: BuiltinCatalogEntry = BuiltinCatalogEntry {
+            identity:BuiltinCatalogIdentity { name:$name },descriptor:&$descriptor,
+            documentation:BuiltinDocumentation {
+                title:Some($name),slug:Some($name),summary:"Apply unary arithmetic to each tabular variable.",
+                description:"The bound unary method applies unary arithmetic once to each variable and preserves the table or timetable class, variable ordering, Properties, row names and row times. Every variable must support the operation and preserve its row count. Errors leave the input unchanged. Exact structure and object replacement retain managed ownership across variable calls.",
+                sections:&[],
+                examples:&[BuiltinExample {
+                    id:"bound-tabular-unary",title:"Call a bound tabular unary method",
+                    program:if $minus { "T = table([1;-2]); U = T.uminus();" } else { "T = table([1;-2]); U = T.uplus();" },
+                    display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Portable,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,
+                    verification:BuiltinExampleVerification::Assertions { source:if $minus { "assert(isequal(U.Var1, [-1;2])); assert(isequal(T.Var1, [1;-2]));" } else { "assert(isequal(U.Var1, [1;-2]));" } },
+                }],
+                ..documentation($name,$minus)
+            },
+            contract:BuiltinContractDeclaration { maturity:BuiltinContractMaturity::Complete,inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(temporal_infer)),..UPLUS_CATALOG_ENTRY.contract },
+            placement:BuiltinPlacementContract { distributed:BuiltinDistributedPolicy::Unsupported,..UPLUS_CATALOG_ENTRY.placement },
+            integer_capabilities:&[],integer_audit:Some(&BuiltinIntegerAuditDescriptor { kind:BuiltinIntegerAuditKind::NotApplicable,canonical_builtin:None,notes:"The receiver is a tabular value object. Integer variables use the ordinary uplus/uminus integer contract; the receiver is not an integer alias." }),
+            ..UPLUS_CATALOG_ENTRY
+        };
+    };
+}
+tabular_entry!(
+    TABLE_UPLUS_CATALOG_ENTRY,
+    TABLE_UPLUS_DESCRIPTOR,
+    "table.uplus",
+    false
+);
+tabular_entry!(
+    TABLE_UMINUS_CATALOG_ENTRY,
+    TABLE_UMINUS_DESCRIPTOR,
+    "table.uminus",
+    true
+);
+tabular_entry!(
+    TIMETABLE_UPLUS_CATALOG_ENTRY,
+    TIMETABLE_UPLUS_DESCRIPTOR,
+    "timetable.uplus",
+    false
+);
+tabular_entry!(
+    TIMETABLE_UMINUS_CATALOG_ENTRY,
+    TIMETABLE_UMINUS_DESCRIPTOR,
+    "timetable.uminus",
     true
 );
 

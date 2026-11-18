@@ -51,7 +51,7 @@ fn unary_duration_preserves_shape_format_and_temporal_special_values() {
         assert_eq!(duration_format_from_value(&minus).unwrap(), "hh:mm");
         for (output, sign) in [(&*plus, 1.0), (&*minus, -1.0)] {
             let days = duration_tensor_from_duration_value(output).unwrap();
-            assert_eq!(days.shape, shape);
+            assert_eq!(days.shape(), shape);
             for (actual, source) in days.materialize_f64().into_iter().zip(&data) {
                 if source.is_nan() {
                     assert!(actual.is_nan());

@@ -49,9 +49,7 @@ pub(crate) async fn evaluate(
     for field in fields {
         let shape = match object.property(field) {
             Some(Value::Num(_)) => &[1, 1][..],
-            Some(Value::Tensor(tensor)) if tensor.integer_storage().is_none() => {
-                tensor.shape.as_slice()
-            }
+            Some(Value::Tensor(tensor)) if tensor.integer_storage().is_none() => tensor.shape(),
             _ => {
                 return Err(invalid(
                     "temporal components must use real floating host storage",
@@ -196,7 +194,7 @@ mod tests {
             let Value::Tensor(days) = object.property(field).unwrap() else {
                 panic!("day tensor")
             };
-            assert_eq!(days.shape, vec![2, 1]);
+            assert_eq!(days.shape(), vec![2, 1]);
             assert_eq!(days.materialize_f64(), vec![-1.0, 2.0]);
             if !calendar {
                 assert_eq!(object.property("Format"), Some(&Value::from("hh:mm")));

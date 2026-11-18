@@ -5,7 +5,7 @@ use runmat_value::Value;
 use crate::execution::RootedValue;
 use crate::BuiltinResult;
 pub(crate) mod temporal;
-mod tabular;
+pub(crate) mod tabular;
 
 #[derive(Clone, Copy, Debug)]
 pub enum UnaryArithmeticOperation {
