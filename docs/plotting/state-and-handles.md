@@ -44,7 +44,20 @@ That axes-local ownership explains several MATLAB behaviors:
 - `cla` clears one axes, while `clf` clears the whole figure.
 - `get(ax, ...)` and `set(ax, ...)` expose axes state; plot-child handles expose object state.
 
-The figure still owns top-level identity, layout, active axes selection, super-title state, and background. The axes own the interpretation context for the plotted data.
+The figure owns its identity, layout, active axes selection, super-title, background, and palette. The axes own the interpretation context for the plotted data.
+
+## Set a Figure Palette
+
+Use `theme(f, 'dark')` or `theme(f, 'light')` to select a palette for one figure. Omit `f` to use the current figure. Use `theme(f, 'auto')` to follow the host palette again.
+
+```matlab
+f = figure;
+selected = theme(f, 'dark');
+other = figure;
+theme(other, selected);
+```
+
+`theme(f)` returns a `GraphicsTheme` with `Name` and `BaseColorStyle` properties. `get(f, 'ThemeMode')` reports `'auto'` or `'manual'`. An explicit palette changes the figure only; the application keeps its own appearance, fonts, and layout.
 
 ## Handle Resolution
 
