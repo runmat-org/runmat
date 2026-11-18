@@ -64,6 +64,15 @@ fn groot_supports_root_handle_properties_and_dot_access() {
         if get(r, 'CurrentFigure') ~= f; error('current figure mismatch'); end; \
         children = get(r, 'Children'); \
         if numel(children) ~= 1 || children(1) ~= f; error('children mismatch'); end; \
+        setappdata(r, 'settings', {uint64(17), true}); \
+        setappdata(f, \"settings\", [4 6]); \
+        setappdata(f, 'settings', [5 7]); \
+        rootData = getappdata(r); \
+        if ~isequal(rootData.settings, {uint64(17), true}); error('app data type changed'); end; \
+        if ~isequal(getappdata(f, 'settings'), [5 7]); error('figure app data mismatch'); end; \
+        if ~isempty(getappdata(f, 'Settings')); error('app data keys are case sensitive'); end; \
+        clf(f); \
+        if ~isequal(getappdata(f, 'settings'), [5 7]); error('clearing lost figure app data'); end; \
         out = r.Type;";
     execute_source(input).expect("execute groot property script");
 }

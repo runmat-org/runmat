@@ -89,41 +89,53 @@ impl PlotRegistry {
 
 pub(crate) fn store(
     runtime: Option<&RuntimeContext>,
-    receiver: &GraphicsReceiverRef,
+    receiver: Option<&GraphicsReceiverRef>,
     name: Arc<str>,
     value: Value,
 ) -> BuiltinResult<()> {
     const BUILTIN: &str = "setappdata";
     let token = retain_value_in_context(runtime, value, BUILTIN)?;
-    let replaced = {
-        let mut reg = registry();
-        let data = reg.app_data_mut(receiver).ok_or_else(|| retired(BUILTIN))?;
-        match data.entries.iter_mut().find(|(key, _)| key == &name) {
-            Some((_, old)) if old.is_live() && !old.is_visible_to(runtime) => {
-                return Err(foreign_value(BUILTIN));
+    let mut retired_entries = Vec::new();
+    let replaced =
+        {
+            let mut reg = registry();
+            let data = match receiver {
+                Some(receiver) => reg.app_data_mut(receiver).ok_or_else(|| retired(BUILTIN))?,
+                None => &mut reg.root_app_data,
+            };
+            retired_entries.extend(data.entries.extract_if(.., |(_, old)| !old.is_live()));
+            match data.entries.iter_mut().find(|(key, old)| {
+                key == &name && (receiver.is_some() || old.is_visible_to(runtime))
+            }) {
+                Some((_, old)) if old.is_live() && !old.is_visible_to(runtime) => {
+                    return Err(foreign_value(BUILTIN));
+                }
+                Some((_, old)) => Some(std::mem::replace(old, token)),
+                None => {
+                    data.entries.push((name, token));
+                    None
+                }
             }
-            Some((_, old)) => Some(std::mem::replace(old, token)),
-            None => {
-                data.entries.push((name, token));
-                None
-            }
-        }
-    };
+        };
     // Resolving or retiring a root can run a resource finalizer. The registry
     // guard must be gone before either operation.
     drop(replaced);
+    drop(retired_entries);
     Ok(())
 }
 
 pub(crate) fn load_named(
     runtime: Option<&RuntimeContext>,
-    receiver: &GraphicsReceiverRef,
+    receiver: Option<&GraphicsReceiverRef>,
     name: &str,
 ) -> BuiltinResult<Option<Value>> {
     const BUILTIN: &str = "getappdata";
     let token = {
         let reg = registry();
-        let data = reg.app_data(receiver).ok_or_else(|| retired(BUILTIN))?;
+        let data = match receiver {
+            Some(receiver) => reg.app_data(receiver).ok_or_else(|| retired(BUILTIN))?,
+            None => &reg.root_app_data,
+        };
         data.entries
             .iter()
             .find(|(key, token)| key.as_ref() == name && token.is_visible_to(runtime))
@@ -134,12 +146,15 @@ pub(crate) fn load_named(
 
 pub(crate) fn load_all(
     runtime: Option<&RuntimeContext>,
-    receiver: &GraphicsReceiverRef,
+    receiver: Option<&GraphicsReceiverRef>,
 ) -> BuiltinResult<StructValue> {
     const BUILTIN: &str = "getappdata";
     let entries = {
         let reg = registry();
-        let data = reg.app_data(receiver).ok_or_else(|| retired(BUILTIN))?;
+        let data = match receiver {
+            Some(receiver) => reg.app_data(receiver).ok_or_else(|| retired(BUILTIN))?,
+            None => &reg.root_app_data,
+        };
         data.entries
             .iter()
             .filter(|(_, token)| token.is_visible_to(runtime))

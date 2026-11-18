@@ -305,7 +305,7 @@ mod tests {
             original.kind(),
             original.generation(),
         )));
-        app_data::store(None, &original, "data".into(), Value::Num(11.0)).unwrap();
+        app_data::store(None, Some(&original), "data".into(), Value::Num(11.0)).unwrap();
 
         let other_id = register_line_handle(figure, 0, 1) as u64;
         let (original_state, other_state) = {
@@ -353,7 +353,7 @@ mod tests {
             "metadata replacement does not forge a new receiver"
         );
         assert_eq!(
-            app_data::load_named(None, &original, "data").unwrap(),
+            app_data::load_named(None, Some(&original), "data").unwrap(),
             Some(Value::Num(11.0))
         );
         assert!(
@@ -382,7 +382,7 @@ mod tests {
         assert!(!original.shares_lease(&replacement));
         assert!(!graphics_receiver_valid(&original));
         assert_eq!(
-            app_data::load_named(None, &replacement, "data").unwrap(),
+            app_data::load_named(None, Some(&replacement), "data").unwrap(),
             None
         );
         assert!(graphics_receiver_valid(&replacement));
@@ -552,16 +552,16 @@ mod tests {
         assert!(graphics_receiver_valid(&selected));
         let forged = GraphicsReceiverRef::issued(selected.kind(), selected.generation());
         assert!(!graphics_receiver_valid(&forged));
-        app_data::store(None, &figure, "data".into(), Value::Bool(true)).unwrap();
-        app_data::store(None, &selected, "data".into(), Value::Num(5.0)).unwrap();
-        app_data::store(None, &selected, "data".into(), Value::Num(7.0)).unwrap();
-        assert!(app_data::load_named(None, &forged, "data").is_err());
+        app_data::store(None, Some(&figure), "data".into(), Value::Bool(true)).unwrap();
+        app_data::store(None, Some(&selected), "data".into(), Value::Num(5.0)).unwrap();
+        app_data::store(None, Some(&selected), "data".into(), Value::Num(7.0)).unwrap();
+        assert!(app_data::load_named(None, Some(&forged), "data").is_err());
         assert_eq!(
-            app_data::load_named(None, &selected, "data").unwrap(),
+            app_data::load_named(None, Some(&selected), "data").unwrap(),
             Some(Value::Num(7.0))
         );
         assert_eq!(
-            app_data::load_all(None, &figure)
+            app_data::load_all(None, Some(&figure))
                 .unwrap()
                 .fields
                 .get("data"),
@@ -574,16 +574,16 @@ mod tests {
         assert!(graphics_receiver_valid(&selected));
         clear_figure(Some(handle)).expect("clear");
         assert!(!graphics_receiver_valid(&selected));
-        assert!(app_data::load_named(None, &selected, "data").is_err());
+        assert!(app_data::load_named(None, Some(&selected), "data").is_err());
         assert_eq!(
-            app_data::load_named(None, &figure, "data").unwrap(),
+            app_data::load_named(None, Some(&figure), "data").unwrap(),
             Some(Value::Bool(true))
         );
         close_figure(Some(handle)).expect("retire owning figure");
         select_figure(handle);
         let replacement = figure_graphics_receiver(handle).unwrap().unwrap();
         assert_eq!(
-            app_data::load_named(None, &replacement, "data").unwrap(),
+            app_data::load_named(None, Some(&replacement), "data").unwrap(),
             None
         );
     }

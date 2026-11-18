@@ -163,7 +163,7 @@ pub(crate) use plot_transaction::PreparedPlotTarget;
 #[path = "state/graphics_receiver.rs"]
 mod graphics_receiver;
 #[path = "state/app_data.rs"]
-mod app_data;
+pub(crate) mod app_data;
 use app_data::{AppData, AxesReceiverEntry};
 #[path = "state/plot_child_registry.rs"]
 mod plot_child_registry;
@@ -682,6 +682,7 @@ struct PlotRegistry {
     scene_transaction_lease: Option<GraphicsSceneLease>,
     extra_scene_transaction_leases: Vec<GraphicsSceneLease>,
     root_defaults: HashMap<String, RootPropertyEntry>,
+    root_app_data: AppData,
     root_units: String,
     root_show_hidden_handles: bool,
     next_plot_child_handle: u64,
@@ -1309,6 +1310,7 @@ impl Default for PlotRegistry {
             scene_transaction_lease: None,
             extra_scene_transaction_leases: Vec::new(),
             root_defaults: HashMap::new(),
+            root_app_data: AppData::default(),
             root_units: "pixels".to_string(),
             root_show_hidden_handles: false,
             next_plot_child_handle: 1u64 << 40,
