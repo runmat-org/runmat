@@ -62,14 +62,24 @@ async fn builtin(
             "graph recipe weakens builtin accelerator requirements",
         ));
     }
-    runmat_runtime::call_builtin_sequence_async_with_outputs_in_context(
+    let result = runmat_runtime::call_builtin_sequence_async_with_outputs_in_context(
         runtime,
         &name.0,
         values.values(),
         usize::from(request.requested_outputs),
     )
     .await
-    .map_err(|error| graph_runtime_failure_response(error, runtime, selected))
+    .map_err(|error| graph_runtime_failure_response(error, runtime, selected))?;
+    // Direct builtin dispatch retains its legacy presentation value (for
+    // example disp's empty placeholder). The Graph root owns the semantic
+    // output request, just as CallableDescriptor does for callable roots.
+    // Execute first so effects and errors remain observable, then retain no
+    // output values for an explicitly zero-output invocation.
+    if request.requested_outputs == 0 {
+        Ok(RootedValueSequence::empty())
+    } else {
+        Ok(result)
+    }
 }
 
 async fn parallel_region(

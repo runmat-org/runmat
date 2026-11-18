@@ -636,3 +636,49 @@ fn validate_graph_response_against(
         )),
     }
 }
+
+#[cfg(test)]
+mod response_output_tests {
+    use super::*;
+    use runmat_execution::value::{InlineValue, ValuePayload};
+    use runmat_execution::{Digest, ExecutableSourceRecordV2};
+
+    #[test]
+    fn zero_graph_outputs_require_zero_roots_without_relaxing_positive_contracts() {
+        let sources = ExecutableSourceMapV2::new(vec![ExecutableSourceRecordV2 {
+            source_id: runmat_types::ProgramSourceId(0),
+            owner_identity: "output-contract".into(),
+            relative_path: "output.m".into(),
+            display_name: "output.m".into(),
+            text: String::new(),
+            content_revision: Digest::sha256(b""),
+        }])
+        .unwrap();
+        let schema = GraphRequiredSchema::SelectedValuesV11;
+        let empty = ProgramExecutionResponse::GraphSuccess {
+            graph: PayloadGraph {
+                roots: vec![],
+                nodes: vec![],
+            },
+        };
+        let one = ProgramExecutionResponse::GraphSuccess {
+            graph: PayloadGraph {
+                roots: vec![GraphNodeRef(0)],
+                nodes: vec![GraphNode::Leaf {
+                    value: ValuePayload::Inline(Box::new(InlineValue::F64Bits(5f64.to_bits()))),
+                }],
+            },
+        };
+        assert!(validate_graph_response_against(&empty, &sources, 1, 0, schema).is_ok());
+        assert!(validate_graph_response_against(&one, &sources, 1, 1, schema).is_ok());
+        assert!(
+            validate_graph_response_against(&one, &sources, 1, 0, schema).is_err(),
+            "a legacy presentation placeholder is not a zero-output Graph result"
+        );
+        assert!(
+            validate_graph_response_against(&empty, &sources, 1, 1, schema).is_err(),
+            "a genuine missing output must remain a contract violation"
+        );
+        assert!(validate_graph_response_against(&one, &sources, 1, 2, schema).is_err());
+    }
+}

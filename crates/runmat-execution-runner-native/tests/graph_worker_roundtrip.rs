@@ -128,6 +128,13 @@ async fn roundtrip(class_worker_only: bool) {
     assert_eq!(variables.get("secondValue"), Some(&Value::Num(42.0)));
     assert_eq!(variables.get("clientValue"), Some(&Value::Num(41.0)));
 
+    execute(
+        &mut session,
+        "graph_builtin_zero_outputs.m",
+        "zeroFuture = parfeval(pool, @disp, 0, 'GRAPH_ZERO_OUTPUT'); fetchOutputs(zeroFuture); assert(strcmp(zeroFuture.State,'finished')); oneFuture = parfeval(pool, @plus, 1, 2, 3); oneOutput = fetchOutputs(oneFuture); assert(oneOutput==5); caught=false; try; rejectedFuture = parfeval(pool, @disp, 1, 'NOT_A_VALID_OUTPUT'); rejectedOutput=fetchOutputs(rejectedFuture); catch; caught=true; end; assert(caught);",
+    )
+    .await;
+
     parallel_numerical_callbacks_use_real_selected_workers(&mut session).await;
     parallel_pattern_callbacks_use_real_selected_workers(&mut session).await;
 
