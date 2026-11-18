@@ -7,6 +7,57 @@ use runmat_value::{CellArray, UnboundedObjectBuilder, Value};
 const CLUSTER_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("parallel.cluster.Local");
 const SCOPE: &str = "__runmat_execution_scope";
+const REMOTE_CLUSTER_CLASS: runmat_types::StaticClassIdentity =
+    runmat_types::StaticClassIdentity::new("parallel.cluster.Generic");
+const REMOTE_TARGET: &str = "__runmat_remote_cluster_selection";
+const REMOTE_PROFILE: &str = "__runmat_remote_cluster_profile";
+
+pub enum BatchJobTarget {
+    Local,
+    Remote(String),
+}
+
+pub async fn select(
+    context: &RuntimeContext,
+    arguments: crate::call::FunctionArgumentView<'_>,
+) -> BuiltinResult<Value> {
+    if arguments.len() > 1 {
+        return local(context, arguments);
+    }
+    let Some(value) = arguments.first() else {
+        return local(context, arguments);
+    };
+    let profile = String::try_from(value).map_err(|_| {
+        error(
+            "RunMat:parcluster:InvalidProfile",
+            "cluster profile must be scalar text",
+        )
+    })?;
+    if matches!(profile.to_ascii_lowercase().as_str(), "local" | "processes") {
+        return local(context, arguments);
+    }
+    if !context.execution().supports_remote_jobs() {
+        return Err(error(
+            "RunMat:parcluster:UnsupportedProfile",
+            "this host has no remote cluster transport",
+        ));
+    }
+    let selected = context
+        .execution()
+        .resolve_remote_cluster_in_context(&profile, context)
+        .map_err(|error| error.into_runtime_error())?
+        .await
+        .map_err(|error| error.into_runtime_error())?;
+    let mut cluster = UnboundedObjectBuilder::new(REMOTE_CLUSTER_CLASS.to_string());
+    cluster.insert("Profile".into(), Value::string(selected.profile.clone()));
+    cluster.insert(REMOTE_PROFILE.into(), Value::string(selected.profile));
+    cluster.insert(
+        SCOPE.into(),
+        Value::string(context.execution().scope_id().to_string()),
+    );
+    cluster.insert(REMOTE_TARGET.into(), Value::string(selected.token));
+    Ok(Value::Object(cluster.finish()))
+}
 
 fn error(identifier: &str, message: impl Into<String>) -> RuntimeError {
     crate::runtime_error::semantic_error(identifier, message)
@@ -45,7 +96,27 @@ pub fn local(
 }
 
 pub fn is_cluster(value: &Value) -> bool {
-    matches!(value, Value::Object(object) if object.class_name().is(CLUSTER_CLASS))
+    matches!(value, Value::Object(object) if object.class_name().is(CLUSTER_CLASS) || object.class_name().is(REMOTE_CLUSTER_CLASS))
+}
+
+pub fn job_target(context: &RuntimeContext, value: &Value) -> BuiltinResult<BatchJobTarget> {
+    if let Value::Object(object) = value {
+        if object.class_name().is(REMOTE_CLUSTER_CLASS)
+            && object.properties().get(SCOPE)
+                == Some(&Value::string(context.execution().scope_id().to_string()))
+            && object.properties().get("Profile") == object.properties().get(REMOTE_PROFILE)
+        {
+            if let Some(token) = object
+                .properties()
+                .get(REMOTE_TARGET)
+                .and_then(|value| String::try_from(value).ok())
+            {
+                return Ok(BatchJobTarget::Remote(token));
+            }
+        }
+    }
+    validate(context, value)?;
+    Ok(BatchJobTarget::Local)
 }
 
 pub fn validate(context: &RuntimeContext, value: &Value) -> BuiltinResult<()> {
@@ -79,7 +150,9 @@ pub async fn wait(context: &RuntimeContext, job: Value) -> BuiltinResult<Value> 
     loop {
         let state = context
             .execution()
-            .inspect_job(handle)
+            .inspect_job_in_context(handle, context)
+            .map_err(|error| error.into_runtime_error())?
+            .await
             .map_err(|error| error.into_runtime_error())?
             .state;
         if matches!(
@@ -91,9 +164,14 @@ pub async fn wait(context: &RuntimeContext, job: Value) -> BuiltinResult<Value> 
             return Ok(Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])));
         }
         if let Err(failure) = wait_progress(context, &job).await {
+            if context.is_cancelled() {
+                return Err(failure);
+            }
             let state = context
                 .execution()
-                .inspect_job(handle)
+                .inspect_job_in_context(handle, context)
+                .map_err(|error| error.into_runtime_error())?
+                .await
                 .map_err(|error| error.into_runtime_error())?
                 .state;
             if !matches!(
@@ -155,7 +233,9 @@ pub async fn fetch(context: &RuntimeContext, job: Value) -> BuiltinResult<Value>
     };
     let state = context
         .execution()
-        .inspect_job(handle)
+        .inspect_job_in_context(handle, context)
+        .map_err(|error| error.into_runtime_error())?
+        .await
         .map_err(|error| error.into_runtime_error())?
         .state;
     if matches!(

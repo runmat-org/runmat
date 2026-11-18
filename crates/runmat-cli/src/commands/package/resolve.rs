@@ -139,13 +139,37 @@ pub(crate) async fn install_project_for_source(
     let Some(project) = resolve_for_source(source, cli).await? else {
         return Ok(None);
     };
-    session
+    let frozen = &project.resolved.frozen;
+    let policy = capture_remote_job_policy(frozen)?;
+    let revision = session
         .install_project_handoff(runmat_package::FrozenProjectHandoff::new(
             project.resolved.frozen.clone(),
         ))
         .await
         .context("failed to install resolved project graph")?;
+    session
+        .install_remote_job_project_policy(&revision, policy)
+        .context("failed to retain frozen project policy for remote jobs")?;
     Ok(Some(project))
+}
+
+fn capture_remote_job_policy(frozen: &runmat_package::FrozenProject) -> Result<Arc<[u8]>> {
+    use runmat_config::document::RunmatConfigFormat;
+    let source = std::fs::read_to_string(&frozen.manifest_path)
+        .context("read the explicitly selected frozen project manifest")?;
+    let format = RunmatConfigFormat::from_path(&frozen.manifest_path)?;
+    let manifest = match format {
+        RunmatConfigFormat::Toml => runmat_config::project::parse_project_manifest_toml(&source)?,
+        RunmatConfigFormat::Json => runmat_config::project::parse_project_manifest_json(&source)?,
+    };
+    frozen
+        .validate_root_manifest(&manifest)
+        .map_err(anyhow::Error::msg)?;
+    let policy =
+        runmat_config::runtime::ClusterRuntimePolicy::from_project_document(&source, format)?;
+    let object = runmat_core::cluster_settings::capture_project_policy(&policy)
+        .map_err(anyhow::Error::msg)?;
+    Ok(Arc::from(serde_json::to_vec(&object)?))
 }
 
 /// Project ownership comes from the frozen access row, not an absolute path

@@ -1,0 +1,194 @@
+use super::*;
+
+struct IssuingReceipt(runmat_execution::ExecutionScopeId);
+impl GraphResultReceipt for IssuingReceipt {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn same_selected_admission(&self, other: &dyn GraphResultReceipt) -> bool {
+        other
+            .as_any()
+            .downcast_ref::<Self>()
+            .is_some_and(|other| other.0 == self.0)
+    }
+    fn check_issuing_context(&self, runtime: &RuntimeContext) -> Result<(), ExecutionServiceError> {
+        if runtime.execution().scope_id() == self.0 {
+            Ok(())
+        } else {
+            Err(ExecutionServiceError::ForeignScope)
+        }
+    }
+    fn decode_in_context(
+        &self,
+        runtime: &RuntimeContext,
+        _graph: &runmat_execution::value::PayloadGraph,
+    ) -> Result<RootedValueSequence, ExecutionServiceError> {
+        self.check_issuing_context(runtime)?;
+        Ok(RootedValueSequence::empty())
+    }
+    fn decode_failure_in_context(
+        &self,
+        runtime: &RuntimeContext,
+        _failure: &runmat_execution::ProgramRuntimeFailure,
+    ) -> Result<runmat_runtime::RuntimeError, ExecutionServiceError> {
+        self.check_issuing_context(runtime)?;
+        Ok(runmat_runtime::runtime_error::semantic_error(
+            "Cluster:TestFailure",
+            "test failure",
+        ))
+    }
+}
+
+#[derive(Default)]
+struct Transport {
+    calls: Cell<u32>,
+    refuse_next_read: Cell<bool>,
+}
+impl RemoteJobTransport for Transport {
+    fn install_project_policy(
+        &self,
+        _revision: ProgramRevision,
+        _policy: Arc<[u8]>,
+    ) -> Result<(), ExecutionServiceError> {
+        Ok(())
+    }
+    fn resolve_cluster<'a>(
+        &'a self,
+        _profile: &'a str,
+        _runtime: &'a RuntimeContext,
+    ) -> Result<
+        AdmittedExecutionSupervisor<'a, RemoteJobCluster, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        Err(ExecutionServiceError::UnknownHandle)
+    }
+    fn submit<'a>(
+        &'a self,
+        _cluster: &'a str,
+        _request: GraphExecutionRequest,
+        _runtime: &'a RuntimeContext,
+    ) -> Result<
+        AdmittedExecutionSupervisor<'a, RemoteJobSubmission, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        Err(ExecutionServiceError::UnknownHandle)
+    }
+    fn inspect<'a>(
+        &'a self,
+        _run: &'a str,
+        runtime: &'a RuntimeContext,
+    ) -> Result<
+        AdmittedExecutionSupervisor<'a, ExecutionHandleState, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        admit_execution_supervisor_with(runtime, || async { Ok(ExecutionHandleState::Queued) })
+    }
+    fn outputs<'a>(
+        &'a self,
+        _run: &'a str,
+        runtime: &'a RuntimeContext,
+    ) -> Result<
+        AdmittedExecutionSupervisor<'a, ProgramExecutionOutputs, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        admit_execution_supervisor_with(runtime, || async {
+            self.calls.set(self.calls.get() + 1);
+            if self.refuse_next_read.replace(false) {
+                return Err(ExecutionServiceError::Infrastructure(
+                    "transient read failure".into(),
+                ));
+            }
+            ProgramExecutionOutputs::new(
+                ProgramExecutionResponse::GraphSuccess {
+                    graph: runmat_execution::value::PayloadGraph {
+                        roots: vec![],
+                        nodes: vec![],
+                    },
+                },
+                vec![],
+            )
+            .map_err(protocol)
+        })
+    }
+    fn cancel<'a>(
+        &'a self,
+        _run: &'a str,
+        runtime: &'a RuntimeContext,
+    ) -> Result<AdmittedExecutionSupervisor<'a, (), ExecutionServiceError>, ExecutionServiceError>
+    {
+        admit_execution_supervisor_with(runtime, || async { Ok(()) })
+    }
+}
+
+fn runtime() -> RuntimeContext {
+    RuntimeContext::new(Rc::new(
+        runmat_runtime::execution::RuntimeExecutionService::new(),
+    ))
+}
+fn record(runtime: &RuntimeContext) -> Rc<RemoteJobReceipt> {
+    Rc::new(RemoteJobReceipt {
+        handle: JobHandle {
+            id: JobId::derive(&[b"remote-test"]),
+            run_id: RunId::derive(&[b"remote-test-run"]),
+            generation: 1,
+            outputs: OutputContract {
+                requested_outputs: 0,
+                owned_work: None,
+            },
+        },
+        run: "test-run".into(),
+        authority: Rc::new(IssuingReceipt(runtime.execution().scope_id())),
+        state: Cell::new(ExecutionHandleState::Queued),
+        terminal: RefCell::new(None),
+        publishing: Cell::new(false),
+    })
+}
+
+#[test]
+fn remote_result_wait_retains_issuing_authority_and_refetches_one_completion() {
+    futures::executor::block_on(async {
+        let runtime = runtime();
+        let foreign = self::runtime();
+        let transport = Rc::new(Transport::default());
+        let jobs = RemoteJobs::new(transport.clone());
+        let record = record(&runtime);
+        jobs.jobs
+            .borrow_mut()
+            .insert(record.handle.id, record.clone());
+        assert!(matches!(
+            jobs.wait(record.clone(), &foreign),
+            Err(ExecutionServiceError::ForeignScope)
+        ));
+        assert_eq!(transport.calls.get(), 0);
+        jobs.wait(record.clone(), &runtime).unwrap().await.unwrap();
+        jobs.wait(record.clone(), &runtime).unwrap().await.unwrap();
+        assert_eq!(transport.calls.get(), 1);
+        assert_eq!(record.snapshot().state, ExecutionHandleState::Finished);
+        assert!(
+            matches!(record.begin_await(&runtime, Value::Job(record.handle.clone().into())).unwrap(), runmat_runtime::execution::AwaitAction::Completed(outputs) if outputs.is_empty())
+        );
+        let mut forged = record.handle.clone();
+        forged.generation += 1;
+        assert!(matches!(
+            jobs.receipt(&forged.into()),
+            Err(ExecutionServiceError::UnknownHandle)
+        ));
+    });
+}
+
+#[test]
+fn a_transport_read_failure_does_not_invent_a_failed_scheduler_state() {
+    futures::executor::block_on(async {
+        let runtime = runtime();
+        let transport = Rc::new(Transport::default());
+        transport.refuse_next_read.set(true);
+        let jobs = RemoteJobs::new(transport.clone());
+        let record = record(&runtime);
+        assert!(jobs.wait(record.clone(), &runtime).unwrap().await.is_err());
+        assert_eq!(record.snapshot().state, ExecutionHandleState::Queued);
+        assert!(record.terminal.borrow().is_none());
+        jobs.wait(record.clone(), &runtime).unwrap().await.unwrap();
+        assert_eq!(transport.calls.get(), 2);
+        assert_eq!(record.snapshot().state, ExecutionHandleState::Finished);
+    });
+}

@@ -101,6 +101,8 @@ mod remote;
 mod remote_exact_meshing_executor;
 mod runtime_meshing_provider;
 mod service;
+mod remote_jobs;
+pub use remote_jobs::{RemoteJobSubmission, RemoteJobTransport};
 mod structural_study_root;
 mod study_family;
 pub mod cooperative;

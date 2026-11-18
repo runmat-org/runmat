@@ -36,5 +36,5 @@ async fn gcp_builtin(arguments: crate::call::BuiltinArguments) -> crate::Builtin
 async fn parcluster_builtin(
     arguments: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    crate::parallel::cluster::local(&active_context("parcluster")?, arguments.view())
+    crate::parallel::cluster::select(&active_context("parcluster")?, arguments.view()).await
 }

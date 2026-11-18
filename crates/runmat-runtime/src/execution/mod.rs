@@ -20,6 +20,8 @@ mod program_capture;
 mod retained_value;
 pub(crate) mod rooted_continuation;
 mod running_future;
+mod remote_jobs;
+pub use remote_jobs::RemoteJobCluster;
 pub(crate) mod scoped_callable;
 pub use future_handle::{FutureCompletionRef, FutureExecutionHandle, FutureExecutionIdentity};
 pub(crate) mod object;

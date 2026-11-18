@@ -469,7 +469,9 @@ fn print_materialized_mesh(
     Ok(())
 }
 
-async fn saved_client(run_id: &str) -> Result<(ExecutionClient, secret::SavedRemoteRun)> {
+pub(super) async fn saved_client(
+    run_id: &str,
+) -> Result<(ExecutionClient, secret::SavedRemoteRun)> {
     let mut saved = secret::load(run_id)?;
     let mut config = RemoteConfig::load()?;
     let current_server = resolve_server_url(&config, None)?;
