@@ -68,17 +68,28 @@ const REFERENCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
 const EXAMPLE: BuiltinExample = BuiltinExample {
     id: "keras-json-architecture",
     title: "Import a local feature model and initialize its weights",
-    program: r#"fid = fopen('features.json', 'w');
-fprintf(fid, '%s', '{"class_name":"Sequential","config":{"name":"features","layers":[{"class_name":"Dense","config":{"name":"dense","batch_input_shape":[null,3],"units":2,"kernel_initializer":"ones","bias_initializer":"zeros"}}]},"backend":"tensorflow","keras_version":"2.2.4"}');
-fclose(fid);
-layers = importKerasLayers('features.json');
+    program: r#"layers = importKerasLayers('features.json');
 net = dlnetwork(layers);
 y = predict(net, [2 3 4]);
 disp(y);"#,
     display_output: Some("9  9"),
     compatibility: BuiltinExampleCompatibility::RunMat,
     harness: BuiltinExampleHarness::NativeFilesystem,
-    fixture: BuiltinExampleFixture::None,
+    fixture: BuiltinExampleFixture::Filesystem(BuiltinFilesystemFixture {
+        id: BuiltinExampleFixtureId {
+            local_name: "keras-json-source",
+        },
+        root: BuiltinFilesystemRoot::IsolatedWorkspace,
+        entries: &[BuiltinFilesystemEntry::File {
+            relative_path: "features.json",
+            content: BuiltinFixtureContent::Utf8(concat!(
+                r#"{"class_name":"Sequential","config":{"name":"features","layers":["#,
+                r#"{"class_name":"Dense","config":{"name":"dense","batch_input_shape":[null,3],"#,
+                r#""units":2,"kernel_initializer":"ones","bias_initializer":"zeros"}}]},"#,
+                r#""backend":"tensorflow","keras_version":"2.2.4"}"#,
+            )),
+        }],
+    }),
     requirements: BuiltinExampleRequirements::NONE,
     verification: BuiltinExampleVerification::Assertions {
         source: "assert(net.Initialized); assert(isequal(y, [9 9]));",
@@ -136,6 +147,7 @@ pub const IMPORT_KERAS_LAYERS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalo
         workspace_effect: None,
         environment_effect: None,
         effects: &[
+            EffectKind::EnvironmentRead,
             EffectKind::FilesystemRead,
             EffectKind::MaySuspend,
             EffectKind::MayThrow,

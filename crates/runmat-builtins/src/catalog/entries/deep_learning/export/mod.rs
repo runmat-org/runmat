@@ -2,12 +2,15 @@
 // Projection schema: runmat-builtin-module-composition-projection/v6
 
 mod caffe;
+mod keras;
 mod onnx;
 
 pub use self::caffe::*;
+pub use self::keras::*;
 pub use self::onnx::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
     values.extend(caffe::ENTRIES.iter().copied());
+    values.extend(keras::ENTRIES.iter().copied());
     values.extend(onnx::ENTRIES.iter().copied());
 }

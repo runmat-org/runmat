@@ -167,6 +167,7 @@ pub const IMPORT_CAFFE_LAYERS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalo
         workspace_effect: None,
         environment_effect: None,
         effects: &[
+            EffectKind::EnvironmentRead,
             EffectKind::FilesystemRead,
             EffectKind::MaySuspend,
             EffectKind::MayThrow,
