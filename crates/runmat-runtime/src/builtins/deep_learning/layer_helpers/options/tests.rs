@@ -75,6 +75,31 @@ fn constructor_admission_uses_the_canonical_convolution_modes() {
 }
 
 #[test]
+fn average_pool_padding_accepts_only_zero_or_mean() {
+    let kind = DeepLearningLayerKind::AveragePooling2D;
+    let validate = |value| {
+        parse_layer_options(
+            crate::call::FunctionArgumentView::from_slice(&[Value::string("PaddingValue"), value]),
+            kind,
+            "averagePooling2dLayer",
+        )
+    };
+    for value in [Value::Num(0.0), Value::string("mean")] {
+        assert!(validate(value).is_ok());
+    }
+    for value in [
+        Value::Num(1.0),
+        Value::Bool(false),
+        Value::string("replicate"),
+    ] {
+        assert!(validate(value)
+            .unwrap_err()
+            .message()
+            .contains("PaddingValue"));
+    }
+}
+
+#[test]
 fn constructor_admission_uses_the_canonical_recurrent_modes() {
     for kind in [DeepLearningLayerKind::Lstm, DeepLearningLayerKind::Bilstm] {
         for (option, values) in [

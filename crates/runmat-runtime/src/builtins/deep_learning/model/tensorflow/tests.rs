@@ -1126,11 +1126,14 @@ fn spatial_model(
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
+    use crate::builtins::deep_learning::arguments::DeepLearningObjectEdit as _;
     use crate::builtins::table::categorical_observation_labels;
-    use crate::dispatcher::{call_builtin_async, call_builtin_async_with_outputs};
+    use crate::dispatcher::{
+        call_builtin_async, call_builtin_async_in_context, call_builtin_async_with_outputs,
+    };
     use futures::executor::block_on;
     use runmat_builtins::DeepLearningLayerKind as K;
-    use runmat_value::{StringArray, Tensor, Value};
+    use runmat_value::{CharArray, ObjectInstance, StringArray, Tensor, Value};
 
     let hwio = [
         1., -1., -0., 1., 0., 0., 1., 0., 2., 0., -1., 0., 3., 0., 0., 0.,
@@ -1329,9 +1332,18 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
         let Some(Value::ObjectArray(layers)) = network.property("Layers") else {
             panic!("typed layer column");
         };
-        assert!(
-            matches!(layers.data().last(), Some(Value::Object(pool)) if pool.class_name().is(K::AveragePooling2D.class()))
-        );
+        let assert_mean_padding = |pool: &ObjectInstance| {
+            assert!(pool.class_name().is(K::AveragePooling2D.class()));
+            assert_eq!(
+                pool.property("PaddingValue"),
+                Some(&Value::CharArray(CharArray::new_row("mean")))
+            );
+            assert!(pool.property("_WindowPolicy").is_none());
+        };
+        let Some(Value::Object(pool)) = layers.data().last() else {
+            panic!("typed average pooling layer");
+        };
+        assert_mean_padding(pool);
         let pooled = predict(net.value());
         let Value::Tensor(pooled) = pooled.value() else {
             panic!("pooled image tensor");
@@ -1340,6 +1352,58 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
         // SAME's edge windows divide by the number of live samples, with
         // one contributor at the lower-right corner; VALID omits them.
         assert_eq!(pooled.as_f32_slice(), Some(expected));
+
+        if padding == "SAME" {
+            let mut old = network.clone();
+            let mut old_layers = layers.data().to_vec();
+            let Some(Value::Object(pool)) = old_layers.last_mut() else {
+                panic!("typed old average pooling layer");
+            };
+            pool.replace_dl_property("PaddingValue", Value::Num(0.0))
+                .unwrap();
+            pool.replace_dl_property(
+                "_WindowPolicy",
+                Value::CharArray(CharArray::new_row("full-exclude-padding")),
+            )
+            .unwrap();
+            let old_layers =
+                super::super::layer_collection::layer_vector(None, &old_layers, super::NAME)
+                    .unwrap();
+            old.replace_dl_property("Layers", old_layers.value().clone())
+                .unwrap();
+            let old = Value::Object(old);
+            for (value, filename) in [
+                (net.value(), "mean-pool.mat"),
+                (&old, "legacy-mean-pool.mat"),
+            ] {
+                let (reader, read) = super::super::persistence::fresh_mat_roundtrip(
+                    value,
+                    &directory.path().join(filename),
+                );
+                let read = read.expect("new or legacy average pooling MAT restore");
+                let Value::Struct(fields) = read.value() else {
+                    panic!("MAT variables");
+                };
+                let value = fields.fields.get("network").unwrap();
+                let Value::Object(network) = value else {
+                    panic!("restored typed network");
+                };
+                let Some(Value::ObjectArray(layers)) = network.property("Layers") else {
+                    panic!("restored layer column");
+                };
+                let Some(Value::Object(pool)) = layers.data().last() else {
+                    panic!("restored average pooling");
+                };
+                assert_mean_padding(pool);
+                let result = block_on(call_builtin_async_in_context(
+                    &reader,
+                    "predict",
+                    &[value.clone(), image.clone()],
+                ))
+                .unwrap();
+                assert_eq!(result.value(), &Value::Tensor(pooled.clone()));
+            }
+        }
     }
 
     let model_path = directory.path().join("saved_model.pb");

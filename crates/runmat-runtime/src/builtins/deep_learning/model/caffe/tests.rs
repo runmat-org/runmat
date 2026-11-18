@@ -1,5 +1,7 @@
 use super::*;
 
+#[cfg(not(target_arch = "wasm32"))]
+use super::super::persistence::fresh_mat_roundtrip;
 use crate::builtins::deep_learning::model::caffe::{deployment, layers};
 use runmat_value::{Tensor, Value};
 
@@ -703,60 +705,6 @@ fn caffe_grouped_convolution_preserves_compact_rgb_and_learned_group_order() {
         verify(Some(&reader), fields.fields.get("network").unwrap()),
         before
     );
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn fresh_mat_roundtrip(
-    network: &Value,
-    path: &std::path::Path,
-) -> (
-    crate::context::RuntimeContext,
-    crate::BuiltinResult<crate::execution::RootedValue>,
-) {
-    use crate::{
-        builtins::{
-            common::test_support::builtin_arguments,
-            io::mat::matfile::{matfile_builtin, matfile_subsasgn},
-        },
-        context::RuntimeContext,
-        dispatcher::call_builtin_async_with_outputs_in_context,
-        execution::RuntimeExecutionService,
-        object::indexing::standard_substruct_fixture_from_parts,
-    };
-    use futures::executor::block_on;
-
-    let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
-    let saved = Value::string(path.to_string_lossy().into_owned());
-    {
-        let writer = runtime();
-        block_on(writer.scope(async {
-            let handle = matfile_builtin(
-                Some(writer.clone()),
-                saved.clone(),
-                builtin_arguments(vec![Value::string("Writable"), Value::Bool(true)]),
-            )
-            .await
-            .unwrap();
-            let member =
-                standard_substruct_fixture_from_parts(".", Value::string("network")).unwrap();
-            matfile_subsasgn(
-                Some(writer.clone()),
-                handle.value().clone(),
-                member,
-                network.clone(),
-            )
-            .await
-            .unwrap();
-        }));
-    }
-    let reader = runtime();
-    let loaded = block_on(call_builtin_async_with_outputs_in_context(
-        &reader,
-        "load",
-        &[saved],
-        1,
-    ));
-    (reader, loaded)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

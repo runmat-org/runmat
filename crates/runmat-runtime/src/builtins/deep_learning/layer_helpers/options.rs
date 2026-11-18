@@ -195,6 +195,9 @@ pub(in crate::builtins::deep_learning) fn validate(
                 return Err(invalid_value(function, label));
             }
         }
+        O::PaddingValue if kind == DeepLearningLayerKind::AveragePooling2D => {
+            AveragePaddingValue::decode(value, function)?;
+        }
         O::PaddingValue => {
             if let Ok(text) = scalar_text(value, function) {
                 if DeepLearningConvolutionPaddingValueMode::from_name(&text).is_none() {
@@ -226,6 +229,45 @@ pub(in crate::builtins::deep_learning) fn validate(
         | O::ResponseNames => {}
     }
     Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::builtins::deep_learning) enum AveragePaddingValue {
+    Zero,
+    Mean,
+}
+
+impl AveragePaddingValue {
+    pub fn decode(value: &Value, function: &'static str) -> BuiltinResult<Self> {
+        use DeepLearningLayerOption as O;
+        if matches!(
+            value,
+            Value::String(_) | Value::CharArray(_) | Value::StringArray(_)
+        ) {
+            if scalar_text(value, function)
+                .is_ok_and(|text| text.eq_ignore_ascii_case(O::AVERAGE_POOLING_PADDING_MEAN))
+            {
+                return Ok(Self::Mean);
+            }
+        } else if numeric_scalar(value, function, O::PaddingValue.canonical_name())
+            .is_ok_and(|number| number == 0.0)
+        {
+            return Ok(Self::Zero);
+        }
+        Err(deep_learning_error(
+            function,
+            format!("{function}: PaddingValue must be numeric zero or 'mean'"),
+        ))
+    }
+
+    pub fn into_value(self) -> Value {
+        match self {
+            Self::Zero => Value::Num(0.0),
+            Self::Mean => {
+                super::character_row(DeepLearningLayerOption::AVERAGE_POOLING_PADDING_MEAN)
+            }
+        }
+    }
 }
 
 fn invalid_value(function: &'static str, label: &str) -> crate::RuntimeError {

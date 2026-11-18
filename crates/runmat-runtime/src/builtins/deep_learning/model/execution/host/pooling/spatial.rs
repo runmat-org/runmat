@@ -1,12 +1,13 @@
 //! Canonical real image pooling. A window policy selects the border rules;
 //! geometry, storage, and numerical execution are shared across policies.
 
-use runmat_builtins::DeepLearningLayerStructuralProperty as P;
+use runmat_builtins::{DeepLearningLayerOption as O, DeepLearningLayerStructuralProperty as P};
 use runmat_value::{ObjectInstance, Tensor};
 
 use crate::builtins::deep_learning::model::plan::axes::AxisPlan;
 use crate::builtins::deep_learning::{
-    deep_learning_error, logical_scalar, numeric_scalar, numeric_values, numeric_vector,
+    arguments::DeepLearningObjectEdit as _, deep_learning_error,
+    layer_helpers::options::AveragePaddingValue, logical_scalar, numeric_values, numeric_vector,
     scalar_text,
 };
 use crate::BuiltinResult;
@@ -14,7 +15,7 @@ use crate::BuiltinResult;
 use super::super::{numeric::Real, spatial::ImageAxes};
 
 const CAFFE_WINDOW: &str = "ceil-clipped";
-const EXCLUDE_PADDING: &str = "full-exclude-padding";
+const LEGACY_EXCLUDE_PADDING: &str = "full-exclude-padding";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::builtins::deep_learning) enum WindowPolicy {
@@ -26,11 +27,65 @@ pub(in crate::builtins::deep_learning) enum WindowPolicy {
 impl WindowPolicy {
     pub fn persisted_name(self) -> Option<&'static str> {
         match self {
-            Self::Full => None,
+            Self::Full | Self::FullExcludePadding => None,
             Self::CeilClipped => Some(CAFFE_WINDOW),
-            Self::FullExcludePadding => Some(EXCLUDE_PADDING),
         }
     }
+
+    pub fn average_padding_value(self) -> AveragePaddingValue {
+        match self {
+            Self::Full | Self::CeilClipped => AveragePaddingValue::Zero,
+            Self::FullExcludePadding => AveragePaddingValue::Mean,
+        }
+    }
+}
+
+fn padding_value(
+    layer: &ObjectInstance,
+    function: &'static str,
+) -> BuiltinResult<AveragePaddingValue> {
+    layer
+        .property(O::PaddingValue.canonical_name())
+        .map(|value| AveragePaddingValue::decode(value, function))
+        .transpose()
+        .map(|value| value.unwrap_or(AveragePaddingValue::Zero))
+}
+
+fn private_window_policy(
+    layer: &ObjectInstance,
+    function: &'static str,
+) -> BuiltinResult<Option<String>> {
+    layer
+        .property(P::WindowPolicy.canonical_name())
+        .map(|value| scalar_text(value, function))
+        .transpose()
+}
+
+/// Upgrade the old MAT envelope, which recorded exclusion under a private
+/// window marker beside a public zero. New values use only PaddingValue.
+pub(in crate::builtins::deep_learning) fn reconcile_average_padding(
+    layer: &mut ObjectInstance,
+    function: &'static str,
+) -> BuiltinResult<()> {
+    let mut value = padding_value(layer, function)?;
+    if private_window_policy(layer, function)?.as_deref() == Some(LEGACY_EXCLUDE_PADDING) {
+        if value != AveragePaddingValue::Zero {
+            return Err(deep_learning_error(
+                function,
+                format!(
+                    "{function}: legacy average pooling window policy conflicts with PaddingValue"
+                ),
+            ));
+        }
+        layer.remove_dl_property(P::WindowPolicy.canonical_name())?;
+        value = AveragePaddingValue::Mean;
+    }
+    let property = O::PaddingValue.canonical_name();
+    let value = value.into_value();
+    if layer.property(property) != Some(&value) {
+        layer.replace_dl_property(property, value)?;
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -103,16 +158,8 @@ impl Spec {
         };
         if layer.property("Padding").is_some()
             || !scalar_text(required("PaddingMode")?, function)?.eq_ignore_ascii_case("manual")
-            || layer
-                .property("PaddingValue")
-                .map(|value| numeric_scalar(value, function, "PaddingValue"))
-                .transpose()?
-                .unwrap_or(0.0)
-                != 0.0
         {
-            return Err(err(
-                "2-D pooling supports only explicit padding and zero average-padding values",
-            ));
+            return Err(err("2-D pooling supports only explicit padding"));
         }
         if layer
             .property("HasUnpoolingOutputs")
@@ -135,15 +182,21 @@ impl Spec {
                 Err(err("PaddingSize must contain nonnegative integers"))
             }
         };
-        let policy = match layer.property(P::WindowPolicy.canonical_name()) {
-            None => WindowPolicy::Full,
-            Some(value) => match scalar_text(value, function)?.as_str() {
-                CAFFE_WINDOW => WindowPolicy::CeilClipped,
-                EXCLUDE_PADDING if reduction == Reduction::Average => {
-                    WindowPolicy::FullExcludePadding
-                }
-                _ => return Err(err("invalid internal 2-D pooling window policy")),
-            },
+        let policy = match (
+            private_window_policy(layer, function)?.as_deref(),
+            padding_value(layer, function)?,
+            reduction,
+        ) {
+            (None, AveragePaddingValue::Zero, _) => WindowPolicy::Full,
+            (None, AveragePaddingValue::Mean, Reduction::Average) => {
+                WindowPolicy::FullExcludePadding
+            }
+            (Some(CAFFE_WINDOW), AveragePaddingValue::Zero, _) => WindowPolicy::CeilClipped,
+            _ => {
+                return Err(err(
+                    "invalid 2-D pooling padding and window policy combination",
+                ))
+            }
         };
         Ok(Self {
             kernel: pair("PoolSize")?,

@@ -4,11 +4,16 @@ use super::{
 };
 
 impl DeepLearningLayerOption {
+    pub const AVERAGE_POOLING_PADDING_MEAN: &'static str = "mean";
+
     pub const fn execution_for(self, kind: DeepLearningLayerKind) -> LayerOptionExecution {
         use DeepLearningLayerOption as O;
         match self {
             O::Name | O::Description => LayerOptionExecution::Metadata,
             O::Weights | O::Bias if matches!(kind, DeepLearningLayerKind::FullyConnected) => {
+                LayerOptionExecution::Executable
+            }
+            O::PaddingValue if matches!(kind, DeepLearningLayerKind::AveragePooling2D) => {
                 LayerOptionExecution::Executable
             }
             _ => LayerOptionExecution::PendingExecution,
@@ -57,7 +62,10 @@ impl DeepLearningLayerOption {
             }
             // The convolution1dLayer default is zero padding on both sides.
             (DeepLearningLayerKind::Convolution1D, O::Padding) => Some(D::Number(0.0)),
-            (DeepLearningLayerKind::Convolution1D, O::PaddingValue) => Some(D::Number(0.0)),
+            (
+                DeepLearningLayerKind::Convolution1D | DeepLearningLayerKind::AveragePooling2D,
+                O::PaddingValue,
+            ) => Some(D::Number(0.0)),
             (DeepLearningLayerKind::Convolution1D, O::NumChannels) => Some(D::Text("auto")),
             (
                 DeepLearningLayerKind::Lstm
@@ -130,6 +138,9 @@ impl DeepLearningLayerOption {
             }
             O::OperationDimension => Some(DeepLearningDenseOperationDimension::NAMES),
             O::Padding => Some(super::DeepLearningConvolutionPaddingMode::NAMES),
+            O::PaddingValue if matches!(kind, DeepLearningLayerKind::AveragePooling2D) => {
+                Some(&[O::AVERAGE_POOLING_PADDING_MEAN])
+            }
             O::PaddingValue => Some(super::DeepLearningConvolutionPaddingValueMode::NAMES),
             O::InputSize | O::NumChannels => Some(&["auto"]),
             _ => None,

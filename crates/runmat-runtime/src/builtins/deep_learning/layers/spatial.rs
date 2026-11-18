@@ -104,6 +104,14 @@ pub(in crate::builtins::deep_learning) fn pooling_2d(
     name: &str,
     function: &'static str,
 ) -> BuiltinResult<Value> {
+    if spec.reduction == pool::Reduction::Maximum
+        && spec.policy == pool::WindowPolicy::FullExcludePadding
+    {
+        return Err(super::super::deep_learning_error(
+            function,
+            "exclude-padding requires average pooling",
+        ));
+    }
     let mut properties = vec![
         ("PoolSize", row(&spec.kernel, function)?),
         ("PaddingMode", character_row("manual")),
@@ -122,7 +130,10 @@ pub(in crate::builtins::deep_learning) fn pooling_2d(
             (K::MaxPooling2D, "Max Pooling")
         }
         pool::Reduction::Average => {
-            options.insert(O::PaddingValue, Value::Num(0.0));
+            options.insert(
+                O::PaddingValue,
+                spec.policy.average_padding_value().into_value(),
+            );
             (K::AveragePooling2D, "Average Pooling")
         }
     };

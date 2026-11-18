@@ -476,7 +476,7 @@ fn imports_bcss_convolution_and_pooling_through_both_onnx_apis() {
     let graph = block_on(call_builtin_async("importONNXLayers", &args)).unwrap();
     let assembled = block_on(call_builtin_async("dlnetwork", &[graph.value().clone()])).unwrap();
     let network = block_on(call_builtin_async("importONNXNetwork", &args)).unwrap();
-    let verify = |net: &Value, expected: &[f64]| {
+    let verify = |net: &Value, expected: &[f64], count_pad: bool| {
         let Value::Object(net) = net else {
             panic!("canonical network")
         };
@@ -492,6 +492,13 @@ fn imports_bcss_convolution_and_pooling_through_both_onnx_apis() {
         assert!(conv.class_name().is(K::GroupedConvolution2D.class()));
         assert!(avg.class_name().is(K::AveragePooling2D.class()));
         assert!(max.class_name().is(K::MaxPooling2D.class()));
+        let padding = if count_pad {
+            Value::Num(0.0)
+        } else {
+            Value::CharArray(CharArray::new_row("mean"))
+        };
+        assert_eq!(avg.property("PaddingValue"), Some(&padding));
+        assert!(avg.property("_WindowPolicy").is_none());
         let Some(Value::Tensor(weights)) = conv.property("Weights") else {
             panic!("bound weights")
         };
@@ -529,13 +536,18 @@ fn imports_bcss_convolution_and_pooling_through_both_onnx_apis() {
     // left average window sees one real number; the final max is per column.
     // Distinct first and third channel results detect an RGB/BGR swap.
     for net in [assembled.value(), network.value()] {
-        verify(net, &[37., 42., 34., 50., 55., 30., 400., 450., 550.]);
+        verify(
+            net,
+            &[37., 42., 34., 50., 55., 30., 400., 450., 550.],
+            false,
+        );
     }
     std::fs::write(&path, model(IMAGE, 3, true, 1)).unwrap();
     let network = block_on(call_builtin_async("importONNXNetwork", &args)).unwrap();
     verify(
         network.value(),
         &[18.5, 42., 34., 25., 55., 30., 200., 450., 550.],
+        true,
     );
 
     // A two-column leading pad would create a window with no contributors.

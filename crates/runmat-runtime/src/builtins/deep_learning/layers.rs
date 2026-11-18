@@ -535,6 +535,11 @@ pub(crate) fn reconcile_serialized_layer(
         | DeepLearningLayerKind::AveragePooling2D
         | DeepLearningLayerKind::ClassificationOutput
         | DeepLearningLayerKind::RegressionOutput => {
+            if kind == DeepLearningLayerKind::AveragePooling2D {
+                super::model::execution::host::pooling::spatial::reconcile_average_padding(
+                    object, FUNCTION,
+                )?;
+            }
             super::model::plan::host::validate_serialized_controls(object, kind, FUNCTION)?;
             if !super::layer_helpers::publishes_fixed_ports(kind) {
                 return Ok(());

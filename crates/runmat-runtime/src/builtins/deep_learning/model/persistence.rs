@@ -5,6 +5,60 @@ use crate::builtins::deep_learning::{
     arguments::DeepLearningObjectEdit as _, layer_helpers::layer_name,
 };
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(super) fn fresh_mat_roundtrip(
+    network: &Value,
+    path: &std::path::Path,
+) -> (
+    crate::context::RuntimeContext,
+    crate::BuiltinResult<RootedValue>,
+) {
+    use crate::{
+        builtins::{
+            common::test_support::builtin_arguments,
+            io::mat::matfile::{matfile_builtin, matfile_subsasgn},
+        },
+        context::RuntimeContext,
+        dispatcher::call_builtin_async_with_outputs_in_context,
+        execution::RuntimeExecutionService,
+        object::indexing::standard_substruct_fixture_from_parts,
+    };
+    use futures::executor::block_on;
+
+    let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
+    let saved = Value::string(path.to_string_lossy().into_owned());
+    {
+        let writer = runtime();
+        block_on(writer.scope(async {
+            let handle = matfile_builtin(
+                Some(writer.clone()),
+                saved.clone(),
+                builtin_arguments(vec![Value::string("Writable"), Value::Bool(true)]),
+            )
+            .await
+            .unwrap();
+            let member =
+                standard_substruct_fixture_from_parts(".", Value::string("network")).unwrap();
+            matfile_subsasgn(
+                Some(writer.clone()),
+                handle.value().clone(),
+                member,
+                network.clone(),
+            )
+            .await
+            .unwrap();
+        }));
+    }
+    let reader = runtime();
+    let loaded = block_on(call_builtin_async_with_outputs_in_context(
+        &reader,
+        "load",
+        &[saved],
+        1,
+    ));
+    (reader, loaded)
+}
+
 pub(crate) fn mat_layer_collection_properties(
     object: &ObjectInstance,
     runtime: Option<&crate::context::RuntimeContext>,
