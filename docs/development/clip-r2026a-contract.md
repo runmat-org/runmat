@@ -38,6 +38,25 @@ NaN bounds, mixed-class conversion edges, zoned datetime comparisons and ordinal
 text-bound edge cases also need reference qualification. Host source coverage
 does not establish GPU/distributed execution or generated-code capability.
 
+The datetime owner currently stores a local-naive serial component and Format;
+its constructor rejects TimeZone. Clip now also rejects a nonempty TimeZone label
+on an input or temporal bound instead of comparing those serials as instants.
+An empty text TimeZone retains the unzoned route. Zoned support requires an issued
+instant representation and zone conversion from the datetime owner.
+
+The sparse mapping owner (`math/elementwise/sparse.rs::map_sparse_real_values`)
+currently materializes stored values through f64 and can create a dense result
+when zero maps to a nonzero value. It has ordinary Vec workspace. It cannot
+establish finite typed sparse clip behavior or its MATLAB output-storage contract.
+The clip catalog forbids resident execution, and no clip provider operation is
+declared. These existing owners do not justify a gather/densification fallback.
+
+The precise remaining observations are recorded in
+[the R2026a oracle request](clip-r2026a-oracle.md). This includes append-order
+qualification: the current ordinary selector returns explicit name/index order,
+while the managed selection bitmap traverses source order. The reference example
+uses matching orders and does not settle that distinction.
+
 ## Qualify the source checkpoint
 
 Extend the existing clip fixtures rather than introduce a second harness:

@@ -488,6 +488,56 @@ fn temporal_clipping_preserves_format_shape_and_missing_components() {
 }
 
 #[test]
+fn datetime_clip_refuses_zone_labels_without_an_instant_owner_on_any_operand() {
+    fn date(zone: Option<Value>) -> Value {
+        let value = crate::builtins::datetime::datetime_object_from_serial_tensor(
+            None,
+            Tensor::new(vec![3.], vec![1, 1]).unwrap(),
+            "yyyy-MM-dd",
+        )
+        .unwrap();
+        let Value::Object(object) = value else {
+            panic!("datetime")
+        };
+        let mut object = object
+            .into_unbounded_builder()
+            .expect("ordinary datetime fixture");
+        if let Some(zone) = zone {
+            object.insert("TimeZone".into(), zone);
+        }
+        Value::Object(object.finish())
+    }
+    for position in 0..3 {
+        let mut inputs = [date(None), date(None), date(None)];
+        inputs[position] = date(Some(Value::from("UTC")));
+        let error = block_on(evaluate(None, &inputs[0], &inputs[1], &inputs[2])).unwrap_err();
+        assert!(error.to_string().contains("absolute-instant"));
+        assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+    }
+    for zone in [
+        Value::from(""),
+        Value::CharArray(runmat_value::CharArray::new_row("")),
+        Value::StringArray(runmat_value::StringArray::new(vec!["".into()], vec![1, 1]).unwrap()),
+    ] {
+        let input = date(Some(zone));
+        let output = block_on(evaluate(
+            None,
+            &input,
+            &Value::Num(f64::NEG_INFINITY),
+            &Value::Num(f64::INFINITY),
+        ))
+        .unwrap();
+        let Value::Object(original) = &input else {
+            panic!("input")
+        };
+        let Value::Object(output) = output.value() else {
+            panic!("output")
+        };
+        assert_eq!(output.property("TimeZone"), original.property("TimeZone"));
+    }
+}
+
+#[test]
 fn temporal_clip_uses_exact_managed_object_replacement_and_releases_claims() {
     use crate::context::{
         host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
@@ -552,6 +602,67 @@ fn host_clip_preserves_missing_values_and_broadcasts_bounds_without_expansion() 
             &Value::Num(hi)
         ))
         .is_err());
+    }
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+    };
+    use std::rc::Rc;
+    for managed in [false, true] {
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+        let runtime = managed.then_some(&runtime);
+        for input in [
+            Tensor::new(
+                vec![
+                    f64::NEG_INFINITY,
+                    f64::from_bits(0x7ff8_0000_0000_0001),
+                    -0.,
+                    f64::INFINITY,
+                ],
+                vec![2, 2],
+            )
+            .unwrap(),
+            Tensor::from_f32(
+                vec![
+                    f32::NEG_INFINITY,
+                    f32::from_bits(0x7fc0_0001),
+                    -0.,
+                    f32::INFINITY,
+                ],
+                vec![2, 2],
+            )
+            .unwrap(),
+        ] {
+            let dtype = input.numeric_dtype();
+            let input = Value::Tensor(input);
+            let Value::Tensor(output) = block_on(numeric::evaluate(
+                runtime,
+                &input,
+                &Value::Num(-1.),
+                &Value::Num(1.),
+            ))
+            .unwrap() else {
+                panic!("bounded tensor")
+            };
+            assert_eq!(output.numeric_dtype(), dtype);
+            assert_eq!(output.shape(), &[2, 2]);
+            let values = output.materialize_f64();
+            assert_eq!(values[0], -1.);
+            assert!(values[1].is_nan());
+            assert_eq!(values[2].to_bits(), (-0f64).to_bits());
+            assert_eq!(values[3], 1.);
+            if dtype == NumericDType::F32 {
+                assert_eq!(output.as_f32_slice().unwrap()[1].to_bits(), 0x7fc0_0001);
+            } else {
+                assert_eq!(values[1].to_bits(), 0x7ff8_0000_0000_0001);
+            }
+            drop(output);
+            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        }
     }
 }
 

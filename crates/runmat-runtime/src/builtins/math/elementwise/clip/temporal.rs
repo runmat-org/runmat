@@ -19,6 +19,18 @@ fn component<'a>(value: &'a Value, datetime: bool) -> BuiltinResult<&'a Value> {
     if !object.is_class(class) {
         return Err(invalid("temporal bounds must have the input class"));
     }
+    if datetime
+        && object
+            .property("TimeZone")
+            .is_some_and(|zone| !empty_zone(zone))
+    {
+        // The current datetime owner carries local-naive serials and Format,
+        // not an issued absolute-instant/zone mapping. A zone label cannot
+        // authorize comparing those serials as if they were absolute instants.
+        return Err(invalid(
+            "zoned datetime clipping requires an absolute-instant component; timezone-bearing serial storage is unsupported",
+        ));
+    }
     let field = if datetime {
         runmat_builtins::DATETIME_SERIAL_PROPERTY
     } else {
@@ -30,6 +42,24 @@ fn component<'a>(value: &'a Value, datetime: bool) -> BuiltinResult<&'a Value> {
         _ => Err(invalid(
             "temporal values require real floating host component storage",
         )),
+    }
+}
+
+fn empty_zone(value: &Value) -> bool {
+    match value {
+        Value::String(text) => text.as_str() == Some(""),
+        Value::StringArray(array) => {
+            array.validate_layout().is_ok()
+                && array.data().len() == 1
+                && array.data()[0].as_str() == Some("")
+        }
+        Value::CharArray(array) => {
+            array.validate_layout().is_ok()
+                && array.data().is_empty()
+                && array.rows <= 1
+                && array.shape().iter().skip(2).all(|&extent| extent == 1)
+        }
+        _ => false,
     }
 }
 
