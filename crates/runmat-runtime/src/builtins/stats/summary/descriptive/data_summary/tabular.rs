@@ -1,5 +1,6 @@
 //! Selected table columns share array reductions and canonical Properties.
 use super::*;
+use crate::builtins::common::shape::{value_dimensions_borrowed, ValueDimensions};
 use crate::builtins::table;
 use runmat_value::StructValue;
 mod timetable;
@@ -183,7 +184,11 @@ pub(super) async fn evaluate(
                 "table variable height disagrees with the observation owner",
             ));
         }
-        let shape = crate::builtins::common::shape::value_dimensions_borrowed(value)?;
+        let shape = if categorical::is_categorical(value) {
+            ValueDimensions::Stored(categorical::shape(value)?)
+        } else {
+            value_dimensions_borrowed(value)?
+        };
         let integer = matches!(value, Value::Int(_))
             || matches!(value, Value::Tensor(value) if value.integer_storage().is_some());
         let mut values = vec![value.clone(), Value::Num(1.0)];
