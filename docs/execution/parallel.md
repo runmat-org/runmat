@@ -136,8 +136,12 @@ preferences, presenters, network handles or mutable working-directory owners.
 Explicit selected local permissions retain their original verified issuers and
 provider; the worker owns a separate directory snapshot. Missing selected local
 permission refuses ambient filesystem/environment fallback. Selected-foreign
-Script lifecycles and inherited console/presenter routes remain unsupported at
-this boundary. Assigned job/task requests also remain refused until the
+Script lifecycles remain unsupported at this boundary. A selected host can
+explicitly attach its existing `PortableConsoleHost` to Script admission. The
+subgrant checks original Runtime/program, captured limits, live retention and
+owner identity. The worker uses that same capture and sink; the host still
+seals it once after execution and cleanup. Generic caller presenters are never
+inherited. Assigned job/task requests also remain refused until the
 existing durable attempt owner can issue their scope into the fresh worker;
 wire job IDs and placement fields alone do not issue that authority. Public
 submission, scheduler labels and default worker

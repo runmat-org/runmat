@@ -39,7 +39,10 @@ impl Drop for BaseRetirement {
 }
 
 impl ScriptWorkerHost {
-    pub(super) fn prepare(parent: &RuntimeContext) -> Result<Self, runmat_runtime::RuntimeError> {
+    pub(super) fn prepare(
+        parent: &RuntimeContext,
+        console: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
+    ) -> Result<Self, runmat_runtime::RuntimeError> {
         let runtime = parent.fork_selected_script_worker()?;
         let owner = BaseWorkspaceOwner::new();
         let projection = Rc::new(BaseWorkspaceProjectionService::new_for_context(
@@ -73,6 +76,10 @@ impl ScriptWorkerHost {
             .with_workspace(projection.clone())
             .with_base_workspace(base)
             .with_local_tasks(supervisor.submission_port(runtime.local_identity()));
+        let ports = match console {
+            Some(console) => ports.with_host(console),
+            None => ports,
+        };
         let runtime = runtime.with_service_ports(ports);
         let publication = projection.terminal_publication(&runtime)?;
         let lifecycle = RuntimeLifecycleHost::new(&runtime, Rc::clone(&supervisor))?;

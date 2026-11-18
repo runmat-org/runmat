@@ -354,3 +354,93 @@ async fn script_worker_admission_requires_selected_capability_runtime_and_exact_
         if message.contains("selected Runtime or primary program"))
     );
 }
+
+#[tokio::test]
+async fn script_worker_console_subgrant_requires_original_live_owner_and_limits() {
+    use runmat_execution::console::ConsoleLimits;
+    use runmat_execution::resource::Capability;
+    use runmat_runtime::context::{PortableConsoleHost, RuntimeContext};
+    let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let foreign = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let mut request = request().await;
+    let limits = ConsoleLimits {
+        max_records: 4,
+        max_text_bytes: 1024,
+    };
+    let (without_controls, _) = request
+        .clone()
+        .into_validated()
+        .unwrap()
+        .into_admitted_with_bundles();
+    let capabilities = [Capability::GraphScriptWorkspaceV15].into_iter().collect();
+    assert!(runmat_vm::SelectedScriptWorkerAdmission::for_selected_host(
+        &runtime,
+        &without_controls,
+        &capabilities
+    )
+    .unwrap()
+    .with_console(
+        &runtime,
+        &without_controls,
+        Rc::new(PortableConsoleHost::new(limits).unwrap())
+    )
+    .is_err());
+    request.invocation_controls = Some(runmat_execution_artifact::GraphInvocationControls {
+        environment: Default::default(),
+        console: Some(limits),
+    });
+    let (admitted, bundles) = request
+        .into_validated()
+        .unwrap()
+        .into_admitted_with_bundles();
+    let admission = || {
+        runmat_vm::SelectedScriptWorkerAdmission::for_selected_host(
+            &runtime,
+            &admitted,
+            &capabilities,
+        )
+        .unwrap()
+    };
+    let original = Rc::new(PortableConsoleHost::new(limits).unwrap());
+    assert!(admission()
+        .with_console(&foreign, &admitted, Rc::clone(&original))
+        .is_err());
+    let wrong = Rc::new(
+        PortableConsoleHost::new(ConsoleLimits {
+            max_records: 3,
+            ..limits
+        })
+        .unwrap(),
+    );
+    assert!(admission()
+        .with_console(&runtime, &admitted, wrong)
+        .is_err());
+    let grant = admission()
+        .with_console(&runtime, &admitted, Rc::clone(&original))
+        .unwrap();
+    let replacement = Rc::new(PortableConsoleHost::new(limits).unwrap());
+    assert!(grant
+        .with_console(&runtime, &admitted, replacement)
+        .is_err());
+    let grant = admission()
+        .with_console(&runtime, &admitted, Rc::clone(&original))
+        .unwrap()
+        .with_console(&runtime, &admitted, Rc::clone(&original))
+        .unwrap();
+    original.finish(true).unwrap();
+    assert!(admission()
+        .with_console(&runtime, &admitted, Rc::clone(&original))
+        .is_err());
+    let result = runmat_vm::prepare_graph_request_with_worker_admission_recording(
+        admitted,
+        bundles,
+        runtime,
+        None,
+        grant,
+        &runmat_vm::GraphFailureSourceRecorder::new(),
+    );
+    assert!(
+        matches!(result, Err(ProgramExecutionResponse::Failure { message })
+        if message.contains("captured Graph console"))
+    );
+}

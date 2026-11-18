@@ -110,13 +110,14 @@ pub(super) fn prepare(
         &admitted.request().roots,
         runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. }
     );
+    let mut script_console = None;
     if is_script {
         let admission = worker_admission.ok_or_else(|| {
             failure(
                 "script workspace execution requires explicit selected worker capability admission",
             )
         })?;
-        admission.check(&runtime, &admitted)?;
+        script_console = admission.check(&runtime, &admitted)?;
         runmat_runtime::context::host_allocation::require_unbounded_workspace(
             Some(&runtime),
             "batch",
@@ -164,7 +165,7 @@ pub(super) fn prepare(
     }
     let script_host = if is_script {
         Some(
-            ScriptWorkerHost::prepare(&runtime)
+            ScriptWorkerHost::prepare(&runtime, script_console)
                 .map(Box::new)
                 .map_err(|error| runtime_failure_response(error, &runtime))?,
         )

@@ -139,7 +139,7 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
         let _files = runmat_filesystem::provider_override_lock();
         let directory = tempfile::TempDir::new().unwrap();
         let path = directory.path().join("snapshot.m");
-        let original = "created = input + 1;\n";
+        let original = "created = input + 1; disp(created);\n";
         std::fs::write(&path, original).unwrap();
         let foreign: Rc<dyn runmat_runtime::context::RuntimeForeignService> =
             Rc::new(UncalledForeign);
@@ -270,9 +270,18 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
                 ),
             )
             .unwrap();
+        let console_limits = runmat_execution::console::ConsoleLimits {
+            max_records: 4,
+            max_text_bytes: 1024,
+        };
+        let console =
+            Rc::new(runmat_runtime::context::PortableConsoleHost::new(console_limits).unwrap());
         let request = runmat_execution_artifact::GraphExecutionRequest {
             schema_version: runmat_execution::value::GRAPH_REQUEST_SCHEMA_V15,
-            invocation_controls: None,
+            invocation_controls: Some(runmat_execution_artifact::GraphInvocationControls {
+                environment: Default::default(),
+                console: Some(console_limits),
+            }),
             project_runtime_policy: None,
             recipe,
             artifact,
@@ -323,6 +332,8 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
                         &admitted,
                         &capabilities,
                     )
+                    .unwrap()
+                    .with_console(&worker_parent, &admitted, Rc::clone(&console))
                     .unwrap();
                     let (prepared, cleanup) =
                         runmat_vm::prepare_graph_request_with_worker_admission_recording(
@@ -348,6 +359,15 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
                 .unwrap()
         });
         response_authority.validate_response(&response).unwrap();
+        let transcript = console.finish(true).unwrap();
+        assert!(transcript
+            .records()
+            .iter()
+            .any(|record| record.text.contains('8')));
+        assert!(
+            console.finish(true).is_err(),
+            "the existing owner is sealed exactly once by its host"
+        );
         let runmat_execution_artifact::ProgramExecutionResponse::GraphSuccess {
             graph: worker_graph,
         } = response
