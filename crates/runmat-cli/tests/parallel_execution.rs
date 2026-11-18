@@ -60,13 +60,8 @@ for invalid_timeout = [-1 0.5 Inf]
   end
   assert(caught);
 end
-caught = false;
-try
-  wait(j,'running',0);
-catch err
-  caught = strcmp(err.identifier,'RunMat:wait:UnsupportedState');
-end
-assert(caught);
+wait(j,'queued'); wait(j,'running');
+assert(wait(j,'queued',0)); assert(wait(j,"running",0));
 data = fetchOutputs(j);
 assert(iscell(data)); assert(isequal(size(data),[1 1])); assert(data{1} == 5);
 assert(isequal(data,fetchOutputs(j)));

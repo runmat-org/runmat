@@ -39,6 +39,10 @@ pub enum SupervisorCommand {
     Show {
         job_id: JobId,
     },
+    ObserveJobState {
+        handle: runmat_execution::JobHandle,
+        state: runmat_runtime::execution::HistoricalJobState,
+    },
     Attach {
         job_id: JobId,
         stdout_offset: u64,
@@ -86,6 +90,12 @@ pub enum SupervisorResponse {
     },
     Job {
         record: LocalJobRecord,
+    },
+    JobStateObservation {
+        handle: runmat_execution::JobHandle,
+        state: runmat_runtime::execution::HistoricalJobState,
+        reached: bool,
+        terminal: bool,
     },
     Attachment {
         attachment: Box<JobAttachment>,
@@ -154,5 +164,19 @@ mod tests {
             .unwrap()
             .remove("generation");
         assert!(serde_json::from_value::<SupervisorCommand>(incomplete).is_err());
+        let observing = serde_json::to_value(SupervisorCommand::ObserveJobState {
+            handle,
+            state: runmat_runtime::execution::HistoricalJobState::Running,
+        })
+        .unwrap();
+        assert!(serde_json::from_value::<SupervisorCommand>(observing.clone()).is_ok());
+        for field in ["handle", "state"] {
+            let mut missing = observing.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(serde_json::from_value::<SupervisorCommand>(missing).is_err());
+        }
+        let mut invalid = observing;
+        invalid["state"] = serde_json::json!("finished");
+        assert!(serde_json::from_value::<SupervisorCommand>(invalid).is_err());
     }
 }

@@ -177,6 +177,15 @@ pub struct DurableJobOptions {
     pub resources: ResourceRequest,
 }
 
+/// Historical states require evidence from the issuing scheduler, not ordering
+/// comparisons against a current or terminal snapshot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoricalJobState {
+    Queued,
+    Running,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum AwaitAction {
     Passthrough(Value),
@@ -427,6 +436,24 @@ pub trait RuntimeExecutionServices {
         _job: &runmat_value::SharedJobHandle,
     ) -> Result<ExecutionHandleSnapshot, ExecutionServiceError> {
         Err(ExecutionServiceError::UnknownHandle)
+    }
+    /// `observe_once` performs one observation without registering a timer or
+    /// progress waiter. Otherwise success means the exact state was reached.
+    fn wait_for_job_state_in_context<'a>(
+        &'a self,
+        _job: &'a runmat_value::SharedJobHandle,
+        _state: HistoricalJobState,
+        _observe_once: bool,
+        _runtime: &'a crate::context::RuntimeContext,
+    ) -> Result<
+        super::AdmittedExecutionSupervisor<'a, bool, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        Err(crate::runtime_error::semantic_error(
+            "RunMat:wait:UnsupportedState",
+            "the issuing execution service does not expose exact historical job state",
+        )
+        .into())
     }
     fn inspect_job_in_context<'a>(
         &'a self,

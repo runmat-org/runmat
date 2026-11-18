@@ -91,15 +91,18 @@ async fn wait_builtin(
             "job state must be scalar text",
         ));
     }
-    if !wait_state_equals(state, "finished") {
-        if wait_state_equals(state, "queued") || wait_state_equals(state, "running") {
-            return Err(crate::runtime_error::semantic_error("RunMat:wait:UnsupportedState", "queued/running waits require scheduler state history; current-only snapshots cannot prove a state was previously reached"));
-        }
+    let historical = if wait_state_equals(state, "queued") {
+        Some(crate::execution::HistoricalJobState::Queued)
+    } else if wait_state_equals(state, "running") {
+        Some(crate::execution::HistoricalJobState::Running)
+    } else if wait_state_equals(state, "finished") {
+        None
+    } else {
         return Err(crate::runtime_error::semantic_error(
             "RunMat:wait:InvalidState",
             "job state must be nonmissing scalar text naming queued, running or finished",
         ));
-    }
+    };
     let timeout = options
         .get(1)
         .map(|value| {
@@ -137,7 +140,12 @@ async fn wait_builtin(
             Ok(duration)
         })
         .transpose()?;
-    let finished = crate::parallel::cluster::wait_finished(&context, &job, timeout).await?;
+    let finished = match historical {
+        Some(state) => {
+            crate::parallel::cluster::wait_historical(&context, &job, state, timeout).await?
+        }
+        None => crate::parallel::cluster::wait_finished(&context, &job, timeout).await?,
+    };
     if timeout.is_some() {
         Ok(Value::Bool(finished))
     } else {

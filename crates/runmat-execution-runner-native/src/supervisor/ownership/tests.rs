@@ -54,6 +54,12 @@ fn admitted(
             ),
         ))
         .unwrap();
+    for target in [
+        runmat_runtime::execution::HistoricalJobState::Queued,
+        runmat_runtime::execution::HistoricalJobState::Running,
+    ] {
+        assert!(scheduler.reached_state(record.handle.id, target).unwrap());
+    }
     drop(scheduler);
     drop(store);
     (supervisor, config, record.handle.id, request)

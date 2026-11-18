@@ -316,6 +316,21 @@ async fn exact_program_submission_round_trips_through_durable_storage() {
     assert!(!scheduler.matches_settled_record(&settled_hint).unwrap());
     let original = scheduler.history(record.handle.id).unwrap().unwrap();
     original.validate().unwrap();
+    assert!(scheduler
+        .reached_state(
+            record.handle.id,
+            runmat_runtime::execution::HistoricalJobState::Queued
+        )
+        .unwrap());
+    assert!(
+        !scheduler
+            .reached_state(
+                record.handle.id,
+                runmat_runtime::execution::HistoricalJobState::Running
+            )
+            .unwrap(),
+        "a failed attempt without Started must not manufacture historical running"
+    );
     let mut preflight = original.attempts[0].clone();
     assert!(!preflight.certifies_not_started());
     preflight.state = runmat_execution::state::AttemptState::Rejected;
@@ -358,6 +373,35 @@ async fn exact_program_submission_round_trips_through_durable_storage() {
     );
     drop(scheduler);
     drop(store);
+    assert_eq!(
+        supervisor
+            .observe_job_state(
+                &record.handle,
+                runmat_runtime::execution::HistoricalJobState::Queued
+            )
+            .await
+            .unwrap(),
+        (true, true)
+    );
+    assert_eq!(
+        supervisor
+            .observe_job_state(
+                &record.handle,
+                runmat_runtime::execution::HistoricalJobState::Running
+            )
+            .await
+            .unwrap(),
+        (false, true)
+    );
+    let mut foreign_history = record.handle.clone();
+    foreign_history.run_id = runmat_execution::RunId::derive(&[b"foreign-history-run"]);
+    assert!(supervisor
+        .observe_job_state(
+            &foreign_history,
+            runmat_runtime::execution::HistoricalJobState::Queued
+        )
+        .await
+        .is_err());
     let lookup = supervisor
         .raw_output_attempt(record.handle.clone(), u32::from(request.ordinal))
         .await
@@ -384,6 +428,18 @@ async fn exact_program_submission_round_trips_through_durable_storage() {
     drop(supervisor);
     let reopened = LocalSupervisor::open(config).unwrap();
     let scheduler = reopened.scheduler.lock().await;
+    assert!(scheduler
+        .reached_state(
+            record.handle.id,
+            runmat_runtime::execution::HistoricalJobState::Queued
+        )
+        .unwrap());
+    assert!(!scheduler
+        .reached_state(
+            record.handle.id,
+            runmat_runtime::execution::HistoricalJobState::Running
+        )
+        .unwrap());
     assert_eq!(
         scheduler.history(record.handle.id).unwrap().unwrap(),
         original

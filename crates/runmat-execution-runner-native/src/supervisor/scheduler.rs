@@ -252,6 +252,43 @@ impl DurableScheduler {
         Ok(())
     }
 
+    pub(super) fn reached_state(
+        &self,
+        job: JobId,
+        state: runmat_runtime::execution::HistoricalJobState,
+    ) -> NativeExecutionResult<bool> {
+        use runmat_execution::state::TaskState;
+        use runmat_execution_runner::driver::DriverEventKind;
+        let task = self
+            .task_for_job(job)
+            .ok_or_else(|| invalid("job has no retained scheduler history"))?;
+        // The exclusively owned journal retains a contiguous event inventory.
+        // A terminal snapshot/assigned attempt alone cannot prove running.
+        Ok(self
+            .driver
+            .snapshot_ref()
+            .events
+            .iter()
+            .any(|event| match (&event.kind, state) {
+                (
+                    DriverEventKind::TaskSubmitted { task_id, .. },
+                    runmat_runtime::execution::HistoricalJobState::Queued,
+                ) => *task_id == task,
+                (
+                    DriverEventKind::TaskStateChanged {
+                        task_id,
+                        state: TaskState::Running,
+                    },
+                    runmat_runtime::execution::HistoricalJobState::Running,
+                )
+                | (
+                    DriverEventKind::AttemptStarted { task_id, .. },
+                    runmat_runtime::execution::HistoricalJobState::Running,
+                ) => *task_id == task,
+                _ => false,
+            }))
+    }
+
     pub(super) fn history(
         &self,
         job_id: JobId,

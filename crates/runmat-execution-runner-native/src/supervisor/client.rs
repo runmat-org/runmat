@@ -191,6 +191,29 @@ impl LocalSupervisorClient {
         }
     }
 
+    pub async fn observe_job_state(
+        &self,
+        handle: runmat_execution::JobHandle,
+        state: runmat_runtime::execution::HistoricalJobState,
+    ) -> NativeExecutionResult<(bool, bool)> {
+        self.connect_or_start().await?;
+        match self
+            .request(SupervisorCommand::ObserveJobState {
+                handle: handle.clone(),
+                state,
+            })
+            .await?
+        {
+            SupervisorResponse::JobStateObservation {
+                handle: observed,
+                state: target,
+                reached,
+                terminal,
+            } if observed == handle && target == state => Ok((reached, terminal)),
+            response => unexpected(response),
+        }
+    }
+
     pub async fn attach(
         &self,
         job_id: JobId,

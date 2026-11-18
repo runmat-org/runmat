@@ -11,6 +11,9 @@ pub(super) fn reject_until_closed(commands: mpsc::Receiver<Command>, error: Exec
 
 fn reject(command: Command, error: &ExecutionServiceError) {
     match command {
+        Command::ObserveJobState { response, .. } => {
+            let _ = response.send(Err(error.clone()));
+        }
         Command::InspectState { response, .. } => {
             let _ = response.send(Err(error.clone()));
         }
@@ -95,6 +98,13 @@ mod tests {
                 },
             });
             assert_eq!(bridge.try_response(&handle), Err(original.clone()));
+            assert_eq!(
+                bridge.observe_job_state(
+                    handle.clone(),
+                    runmat_runtime::execution::HistoricalJobState::Running
+                ),
+                Err(original.clone())
+            );
             assert_eq!(bridge.state(handle.clone()), Err(original.clone()));
             assert_eq!(bridge.workload_kind(handle.clone()), Err(original.clone()));
             assert_eq!(

@@ -80,8 +80,8 @@ pub use running_future::RunningFutureLease;
 pub use services::{
     AdmittedCallableReentry, AwaitAction, DeferredCall, DeferredGraphCapture, DeferredGraphProgram,
     DeferredGraphSnapshot, DeferredInvocation, DeferredProgram, DeferredSelectedCodeCapture,
-    DurableJobOptions, GraphResultReceipt, RestoredCallableGraph, RuntimeExecutionService,
-    RuntimeExecutionServices, SpmdExecutionMode, SpmdGangCall, SpmdGangResults, SpmdRankResult,
-    TaskRetention,
+    DurableJobOptions, GraphResultReceipt, HistoricalJobState, RestoredCallableGraph,
+    RuntimeExecutionService, RuntimeExecutionServices, SpmdExecutionMode, SpmdGangCall,
+    SpmdGangResults, SpmdRankResult, TaskRetention,
 };
 pub use storable::validate_storable_value;

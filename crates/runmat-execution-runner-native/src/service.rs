@@ -820,6 +820,56 @@ impl RuntimeExecutionServices for NativeExecutionService {
         })
     }
 
+    fn wait_for_job_state_in_context<'a>(
+        &'a self,
+        job: &'a runmat_value::SharedJobHandle,
+        state: runmat_runtime::execution::HistoricalJobState,
+        observe_once: bool,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<'a, bool, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        if runtime.is_cancelled() {
+            return Err(ExecutionServiceError::Cancelled);
+        }
+        if let Some(remote) = &self.remote_jobs {
+            if let Some(record) = remote.receipt(job)? {
+                record.check_context(runtime)?;
+                return Err(runmat_runtime::runtime_error::semantic_error(
+                    "RunMat:wait:UnsupportedState",
+                    "the selected remote transport does not expose exact historical job state",
+                )
+                .into());
+            }
+        }
+        job_output::require_local_bridge_workspace(runtime)?;
+        self.prune_expired_job_receipt(job.id)?;
+        let record = self.durable_receipt(job)?;
+        record.authority.check_context(runtime)?;
+        runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
+            loop {
+                record.authority.check_context(runtime)?;
+                if runtime.is_cancelled() {
+                    return Err(ExecutionServiceError::Cancelled);
+                }
+                let (reached, terminal) = self.durable.observe_job_state(job.clone(), state)?;
+                if runtime.is_cancelled() {
+                    return Err(ExecutionServiceError::Cancelled);
+                }
+                if reached || observe_once {
+                    return Ok(reached);
+                }
+                if terminal {
+                    return Err(runmat_runtime::runtime_error::semantic_error(
+                        "RunMat:wait:StateNotReached", "the original job is terminal without a journaled transition to the requested state",
+                    ).into());
+                }
+                tokio::time::sleep(crate::durable::AWAIT_POLL_INTERVAL).await;
+            }
+        })
+    }
+
     fn inspect_job_in_context<'a>(
         &'a self,
         job: &'a runmat_value::SharedJobHandle,

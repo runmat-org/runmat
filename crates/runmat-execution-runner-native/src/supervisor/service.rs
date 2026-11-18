@@ -224,6 +224,27 @@ impl LocalSupervisor {
         Ok(attachment)
     }
 
+    pub async fn observe_job_state(
+        &self,
+        handle: &runmat_execution::JobHandle,
+        state: runmat_runtime::execution::HistoricalJobState,
+    ) -> NativeExecutionResult<(bool, bool)> {
+        self.reconcile_active().await?;
+        let store = self.store.lock().await;
+        let _request = self.prepare_request(&store, handle.id).await?;
+        let record = store.recover_record(handle.id)?;
+        if record.handle != *handle {
+            return Err(NativeExecutionError::Protocol(
+                "historical state handle differs from its original job".into(),
+            ));
+        }
+        let scheduler = self.scheduler.lock().await;
+        Ok((
+            scheduler.reached_state(handle.id, state)?,
+            record.state.is_terminal(),
+        ))
+    }
+
     pub async fn reconcile(&self) -> NativeExecutionResult<()> {
         self.reconcile_jobs(true).await
     }
@@ -456,6 +477,15 @@ impl LocalSupervisor {
             SupervisorCommand::Show { job_id } => SupervisorResponse::Job {
                 record: self.show(job_id).await?,
             },
+            SupervisorCommand::ObserveJobState { handle, state } => {
+                let (reached, terminal) = self.observe_job_state(&handle, state).await?;
+                SupervisorResponse::JobStateObservation {
+                    handle,
+                    state,
+                    reached,
+                    terminal,
+                }
+            }
             SupervisorCommand::Attach {
                 job_id,
                 stdout_offset,

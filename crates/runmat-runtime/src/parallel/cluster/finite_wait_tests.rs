@@ -52,6 +52,7 @@ struct Jobs {
     ledger: ManagedHostEffectLedger,
     owner: Cell<Option<crate::context::RuntimeContextLocalId>>,
     progress_failure: RefCell<Option<ExecutionServiceError>>,
+    history: Cell<Option<crate::execution::HistoricalJobState>>,
 }
 impl Jobs {
     fn new(ledger: ManagedHostEffectLedger) -> Self {
@@ -77,6 +78,7 @@ impl Jobs {
             ledger,
             owner: Cell::new(None),
             progress_failure: RefCell::new(None),
+            history: Cell::new(None),
         }
     }
 }
@@ -166,6 +168,39 @@ impl RuntimeExecutionServices for Jobs {
             read: false,
         })
     }
+    fn wait_for_job_state_in_context<'a>(
+        &'a self,
+        job: &'a runmat_value::SharedJobHandle,
+        state: crate::execution::HistoricalJobState,
+        _observe_once: bool,
+        runtime: &'a RuntimeContext,
+    ) -> Result<
+        crate::execution::AdmittedExecutionSupervisor<'a, bool, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        if self.owner.get() != Some(runtime.local_identity()) || job != &self.job {
+            return Err(ExecutionServiceError::ForeignScope);
+        }
+        let reached = self.history.get().ok_or_else(|| {
+            ExecutionServiceError::from(crate::runtime_error::semantic_error(
+                "RunMat:wait:UnsupportedState",
+                "fixture has no selected historical observer",
+            ))
+        })?;
+        crate::execution::admit_execution_supervisor_with(runtime, move || async move {
+            self.inspection_requests
+                .set(self.inspection_requests.get() + 1);
+            if self.pending_inspection.get() {
+                std::future::pending::<()>().await;
+            }
+            assert!(self.ledger.snapshot().live_reserved_bytes > 0);
+            if self.cancel_on_inspection.get() {
+                self.cancellation.cancel(CancellationReason::User);
+            }
+            Ok(state == reached || state == crate::execution::HistoricalJobState::Queued)
+        })
+    }
+
     fn inspect_job_in_context<'a>(
         &'a self,
         job: &'a runmat_value::SharedJobHandle,
@@ -350,16 +385,90 @@ fn finite_job_wait_uses_admitted_service_and_retires_without_clock_or_result_con
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     assert_eq!(jobs.cancelled.get(), 0);
     assert!(!jobs.cancellation.token().is_cancelled());
+    let unsupported = futures::executor::block_on(wait_historical(
+        &runtime,
+        &job,
+        crate::execution::HistoricalJobState::Queued,
+        Some(Duration::ZERO),
+    ))
+    .unwrap_err();
+    assert_eq!(
+        unsupported.identifier(),
+        Some("RunMat:wait:UnsupportedState")
+    );
+    jobs.history
+        .set(Some(crate::execution::HistoricalJobState::Queued));
+    let requests = jobs.inspection_requests.get();
+    assert!(!futures::executor::block_on(wait_historical(
+        &runtime,
+        &job,
+        crate::execution::HistoricalJobState::Running,
+        Some(Duration::ZERO)
+    ))
+    .unwrap());
+    assert_eq!(jobs.inspection_requests.get(), requests + 1);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    jobs.pending_inspection.set(true);
+    assert!(!futures::executor::block_on(wait_historical(
+        &runtime,
+        &job,
+        crate::execution::HistoricalJobState::Running,
+        Some(Duration::ZERO)
+    ))
+    .unwrap());
+    assert_eq!(jobs.inspection_requests.get(), requests + 2);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    jobs.pending_inspection.set(false);
+    jobs.history
+        .set(Some(crate::execution::HistoricalJobState::Running));
+    let args = [job.clone(), Value::from("running"), Value::Num(0.)];
+    let output = futures::executor::block_on(
+        crate::call_builtin_sequence_async_with_outputs_in_context(&runtime, "wait", &args, 1),
+    )
+    .unwrap();
+    assert_eq!(output.as_slice(), &[Value::Bool(true)]);
+    drop(output);
+    assert!(futures::executor::block_on(wait_historical(
+        &runtime,
+        &job,
+        crate::execution::HistoricalJobState::Running,
+        None
+    ))
+    .unwrap());
+    let foreign = RuntimeContext::new(jobs.clone());
+    assert_eq!(
+        futures::executor::block_on(wait_historical(
+            &foreign,
+            &job,
+            crate::execution::HistoricalJobState::Running,
+            Some(Duration::ZERO)
+        ))
+        .unwrap_err()
+        .identifier(),
+        Some("RunMat:parallel:ForeignScope")
+    );
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    assert_eq!(jobs.cancelled.get(), 0);
 }
 
 #[test]
 fn finite_wait_denial_revocation_and_cancellation_do_not_publish_timeout() {
     let (runtime, jobs, ledger) = fixture(0);
     let job = Value::Job(jobs.job.clone());
+    jobs.history
+        .set(Some(crate::execution::HistoricalJobState::Running));
+    assert!(futures::executor::block_on(wait_historical(
+        &runtime,
+        &job,
+        crate::execution::HistoricalJobState::Running,
+        Some(Duration::ZERO)
+    ))
+    .is_err());
     assert!(
         futures::executor::block_on(wait_finished(&runtime, &job, Some(Duration::ZERO))).is_err()
     );
     assert_eq!(jobs.inspected.get(), 0);
+    assert_eq!(jobs.inspection_requests.get(), 0);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     let (runtime, jobs, ledger) = fixture(1 << 20);
     let job = Value::Job(jobs.job.clone());
@@ -386,4 +495,20 @@ fn finite_wait_denial_revocation_and_cancellation_do_not_publish_timeout() {
         "positive finite wait still requires an admitted physical timer"
     );
     assert_eq!(jobs.inspected.get(), 0);
+    let (runtime, jobs, ledger) = fixture(1 << 20);
+    let job = Value::Job(jobs.job.clone());
+    jobs.history
+        .set(Some(crate::execution::HistoricalJobState::Running));
+    jobs.cancel_on_inspection.set(true);
+    let cancelled = futures::executor::block_on(wait_historical(
+        &runtime,
+        &job,
+        crate::execution::HistoricalJobState::Running,
+        Some(Duration::ZERO),
+    ))
+    .unwrap_err();
+    assert_eq!(cancelled.identifier(), Some("RunMat:parallel:Cancelled"));
+    assert_eq!(jobs.inspection_requests.get(), 1);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    assert_eq!(jobs.cancelled.get(), 0);
 }

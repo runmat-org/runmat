@@ -16,6 +16,11 @@ mod startup;
 mod response;
 
 enum Command {
+    ObserveJobState {
+        handle: SharedJobHandle,
+        state: runmat_runtime::execution::HistoricalJobState,
+        response: mpsc::Sender<Result<(bool, bool), ExecutionServiceError>>,
+    },
     InspectState {
         handle: SharedJobHandle,
         response: mpsc::Sender<Result<crate::supervisor::LocalJobState, ExecutionServiceError>>,
@@ -78,6 +83,17 @@ pub(crate) struct SubmittedJob {
 pub(crate) const AWAIT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 impl DurableJobBridge {
+    pub(crate) fn observe_job_state(
+        &self,
+        handle: SharedJobHandle,
+        state: runmat_runtime::execution::HistoricalJobState,
+    ) -> Result<(bool, bool), ExecutionServiceError> {
+        self.request(|response| Command::ObserveJobState {
+            handle,
+            state,
+            response,
+        })
+    }
     pub(crate) fn state(
         &self,
         handle: SharedJobHandle,
@@ -251,6 +267,16 @@ fn bridge_main(commands: mpsc::Receiver<Command>) {
     };
     while let Ok(command) = commands.recv() {
         match command {
+            Command::ObserveJobState {
+                handle,
+                state,
+                response,
+            } => {
+                let result = runtime
+                    .block_on(client.observe_job_state((*handle).clone(), state))
+                    .map_err(service_error);
+                let _ = response.send(result);
+            }
             Command::InspectState { handle, response } => {
                 let result = runtime
                     .block_on(client.show(handle.id))

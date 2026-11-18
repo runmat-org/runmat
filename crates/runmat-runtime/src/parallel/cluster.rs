@@ -177,6 +177,49 @@ pub async fn wait_finished(
     wait_with_deadline(context, wait_terminal(context, job, true), timeout).await
 }
 
+pub async fn wait_historical(
+    context: &RuntimeContext,
+    job: &Value,
+    state: crate::execution::HistoricalJobState,
+    timeout: Option<std::time::Duration>,
+) -> BuiltinResult<bool> {
+    let Value::Job(handle) = job else {
+        return Err(error(
+            "RunMat:wait:InvalidJob",
+            "wait accepts one scalar batch job",
+        ));
+    };
+    let once = timeout.is_some_and(|duration| duration.is_zero());
+    let observing = async {
+        context
+            .execution()
+            .wait_for_job_state_in_context(handle, state, once, context)
+            .map_err(|failure| failure.into_runtime_error())?
+            .await
+            .map_err(|failure| failure.into_runtime_error())
+    };
+    if once {
+        return observe_once(context, observing)
+            .await
+            .map(|result| result.unwrap_or(false));
+    }
+    wait_with_deadline(
+        context,
+        async {
+            if observing.await? {
+                Ok(())
+            } else {
+                Err(error(
+                    "RunMat:wait:StateNotReached",
+                    "the issuing state waiter returned before observing the requested state",
+                ))
+            }
+        },
+        timeout,
+    )
+    .await
+}
+
 async fn observe_once<T>(
     context: &RuntimeContext,
     observing: impl std::future::Future<Output = BuiltinResult<T>>,
