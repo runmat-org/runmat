@@ -114,6 +114,8 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     ..CONTAINS_CATALOG_ENTRY.documentation
 };
 
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&COUNT_CATALOG_ENTRY];
+
 pub const COUNT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
     identity: BuiltinCatalogIdentity { name: "count" },

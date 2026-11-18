@@ -3,6 +3,8 @@ use crate::catalog::inference::{argument_error, finish_fixed};
 use crate::*;
 use runmat_types::{CallInference, CallRequest, ResidencyFact, ValueFact, ValueKindFact};
 
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&CAN_USE_GPU_CATALOG_ENTRY];
+
 const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "tf = canUseGPU()",

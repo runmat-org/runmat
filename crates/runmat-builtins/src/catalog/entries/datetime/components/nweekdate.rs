@@ -106,6 +106,8 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     ..CALENDAR_CATALOG_ENTRY.documentation
 };
 
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&NWEEKDATE_CATALOG_ENTRY];
+
 pub const NWEEKDATE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
     identity: BuiltinCatalogIdentity { name: "nweekdate" },

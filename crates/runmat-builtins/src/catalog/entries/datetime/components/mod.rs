@@ -13,8 +13,8 @@ mod second;
 #[cfg(test)]
 mod tests;
 
-pub use self::capabilities::*;
 pub use self::calendar::CALENDAR_CATALOG_ENTRY;
+pub use self::capabilities::*;
 pub use self::contracts::{
     TodayOutputType, CLOCK_DESCRIPTOR, DATETIME_DAY_DESCRIPTOR, DATETIME_HOUR_DESCRIPTOR,
     DATETIME_MINUTE_DESCRIPTOR, DATETIME_MONTH_DESCRIPTOR, DATETIME_YEAR_DESCRIPTOR,
@@ -30,7 +30,7 @@ pub use self::second::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
     values.extend(declarations::ENTRIES.iter().copied());
-    values.push(&CALENDAR_CATALOG_ENTRY);
-    values.push(&NWEEKDATE_CATALOG_ENTRY);
+    values.extend(calendar::ENTRIES.iter().copied());
+    values.extend(nweekdate::ENTRIES.iter().copied());
     values.extend(second::ENTRIES.iter().copied());
 }

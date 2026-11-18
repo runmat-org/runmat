@@ -119,12 +119,68 @@ pub const PADDATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             BuiltinDocumentationSection { heading:"Pad structures by element", paragraphs:&["Structure padding preserves field names and copies whole field values. New elements have empty double arrays in every field by default. A custom FillValue must be a scalar structure with the same field names and count; its field order may differ. Patterns repeat complete structure elements rather than resize arrays stored inside fields."] },
             BuiltinDocumentationSection { heading:"Pad date and time arrays", paragraphs:&["Datetime padding adds NaT values by default. Duration and calendarDuration padding add zero-length intervals. A custom FillValue currently must be a scalar of the input class. Padding preserves the input display format and other metadata, and patterns repeat complete temporal elements. The runtime's existing timezone limitations also apply here."] },
             BuiltinDocumentationSection { heading:"Pad categorical arrays", paragraphs:&["Categorical padding adds undefined values by default and preserves category order, ordinal status and protection. Patterns repeat observations, including undefined observations. Custom scalar categorical or text fills can select an existing category. A new text category is appended for unprotected input; protected input rejects new categories. Empty and missing text produce undefined observations. Categorical fills currently require the same category set and ordinal status as the input; ordinal fills also require the same category order.","Categorical fills with different category sets remain unqualified. The current route accepts the canonical floating code storage used by categorical construction; native integer code storage remains unsupported."] },
-            BuiltinDocumentationSection { heading:"Pad table observations", paragraphs:&["Tables with canonical metadata and no row names support a scalar row target, automatic or explicit Dimension=1, and every padding pattern and side. Each variable is padded along its first dimension, including variables with multiple columns or pages. A FillValue cell array supplies one fill per variable; a scalar fill applies to every variable. Variable names, order and other metadata are retained.","Named tables support trailing growth when the generated names do not collide with existing names. New rows receive RowN, where N is the output row number, independently of Pattern or FillValue. Leading/both named-row growth and generated-name collisions currently raise an error. Targets that do not grow the table preserve its row names.","Zero-variable inputs retain and update their canonical row count. Their padding supports managed allocation; default metadata construction, empty-width slicing and first-variable name-metadata growth currently require an unrestricted workspace.","Timetables with at least two finite, strictly increasing duration row times support trailing growth when the stored times agree exactly with a fixed-step sequence, including zero-variable timetables. Row times extend by that step independently of the data pattern or fill, and the duration format is retained. Targets above 2^53 rows are rejected.","Nested table variables and broader table dimension forms remain unqualified. Leading/both timetable padding, irregular or near-regular time storage, empty/singleton axes, datetime/calendar axes and their DST behavior remain unverified."] },
+            BuiltinDocumentationSection {
+                heading:"Pad table observations",
+                paragraphs:&[
+                    "Tables with canonical metadata and no row names support a scalar row target, automatic or explicit Dimension=1, and every padding pattern and side. Each variable is padded along its first dimension, including variables with multiple columns or pages. A FillValue cell array supplies one fill per variable; a scalar fill applies to every variable. Variable names, order and other metadata are retained.",
+                    "Named tables support trailing growth when the generated names do not collide with existing names. New rows receive RowN, where N is the output row number, independently of Pattern or FillValue. Leading/both named-row growth and generated-name collisions currently raise an error. Targets that do not grow the table preserve its row names.",
+                    "Zero-variable inputs retain and update their canonical row count. Their padding supports managed allocation; default metadata construction, empty-width slicing and first-variable name-metadata growth currently require an unrestricted workspace.",
+                    "Timetables with at least two finite, strictly increasing duration row times support trailing growth when the stored times agree exactly with a fixed-step sequence, including zero-variable timetables. Row times extend by that step independently of the data pattern or fill, and the duration format is retained. Targets above 2^53 rows are rejected.",
+                    "Nested table variables and broader table dimension forms remain unqualified. Leading/both timetable padding, irregular or near-regular time storage, empty/singleton axes, datetime/calendar axes and their DST behavior remain unverified."
+                ]
+            },
             BuiltinDocumentationSection { heading:"Check supported input classes", paragraphs:&["Numeric, logical, character, string, cell, structure, datetime, duration, calendarDuration, categorical and the table forms above support managed allocation. Complex fill for integer or logical arrays, complex integer storage, remaining tabular forms, sparse, GPU and distributed routes remain unfinished or unqualified."] },
         ],
         examples:&[BuiltinExample { id:"pad-row", title:"Extend a row vector", program:"B = paddata([2 4 6 8],6);", display_output:None, compatibility:BuiltinExampleCompatibility::Matlab, harness:BuiltinExampleHarness::Portable, fixture:BuiltinExampleFixture::None, requirements:BuiltinExampleRequirements::NONE, verification:BuiltinExampleVerification::Assertions { source:"assert(isequal(B,[2 4 6 8 0 0]));" } }],
-        links:&[BuiltinDocumentationLink { label:"MathWorks paddata reference", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/paddata.html") },BuiltinDocumentationLink { label:"MathWorks resize reference", target:BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/resize.html") },BuiltinDocumentationLink { label:"MathWorks trimdata reference", target:BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/trimdata.html") },BuiltinDocumentationLink { label:"MathWorks cell-array expansion defaults", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/matlab_prog/add-cells-to-a-cell-array.html") },BuiltinDocumentationLink { label:"MathWorks string-array expansion defaults", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/matlab_prog/create-string-arrays.html") },BuiltinDocumentationLink { label:"MathWorks structure-array fields and expansion", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/matlab_prog/create-a-structure-array.html") }],
-        evidence:BuiltinDocumentationEvidence { implementation:&[BuiltinDocumentationLink { label:"Host padding owner", target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/array/shape/paddata/numeric.rs") },BuiltinDocumentationLink { label:"Text and cell padding owner", target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/array/shape/paddata/containers.rs") }], verification:&[BuiltinEvidenceReference { kind:BuiltinEvidenceKind::UnitTest, label:"Patterns, native classes, container layout, roots and managed output", location:"crates/runmat-runtime/src/builtins/array/shape/paddata/tests.rs" }], notes:&["The current official reference is R2026b; R2026a paddata archive access and pin-specific control edge cases remain unverified. The R2026a vertcat table example (https://www.mathworks.com/help/releases/R2026a/matlab/ref/double.vertcat.html) establishes trailing default row names Row4 through Row6. Applying that property behavior to paddata also follows the current paddata reference; a direct pinned paddata oracle remains open, including collisions and leading/both sides.","Character default follows the existing zero-code-unit assignment owner; pinned MATLAB confirmation remains open. Explicit scalar-target expansion over a dimension vector, empty targets, empty-source nonconstant patterns and mixed-class fill edges need oracle qualification."] },
+        links:&[
+            BuiltinDocumentationLink {
+                label:"MathWorks paddata reference",
+                target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/paddata.html")
+            },
+            BuiltinDocumentationLink {
+                label:"MathWorks resize reference",
+                target:BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/resize.html")
+            },
+            BuiltinDocumentationLink {
+                label:"MathWorks trimdata reference",
+                target:BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/trimdata.html")
+            },
+            BuiltinDocumentationLink {
+                label:"MathWorks cell-array expansion defaults",
+                target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/matlab_prog/add-cells-to-a-cell-array.html")
+            },
+            BuiltinDocumentationLink {
+                label:"MathWorks string-array expansion defaults",
+                target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/matlab_prog/create-string-arrays.html")
+            },
+            BuiltinDocumentationLink {
+                label:"MathWorks structure-array fields and expansion",
+                target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/matlab_prog/create-a-structure-array.html")
+            }
+        ],
+        evidence:BuiltinDocumentationEvidence {
+            implementation:&[
+                BuiltinDocumentationLink {
+                    label:"Host padding owner",
+                    target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/array/shape/paddata/numeric.rs")
+                },
+                BuiltinDocumentationLink {
+                    label:"Text and cell padding owner",
+                    target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/array/shape/paddata/containers.rs")
+                }
+            ],
+            verification:&[
+                BuiltinEvidenceReference {
+                    kind:BuiltinEvidenceKind::UnitTest,
+                    label:"Patterns, native classes, container layout, roots and managed output",
+                    location:"crates/runmat-runtime/src/builtins/array/shape/paddata/tests.rs"
+                }
+            ],
+            notes:&[
+                "The current official reference is R2026b; R2026a paddata archive access and pin-specific control edge cases remain unverified. The R2026a vertcat table example (https://www.mathworks.com/help/releases/R2026a/matlab/ref/double.vertcat.html) establishes trailing default row names Row4 through Row6. Applying that property behavior to paddata also follows the current paddata reference; a direct pinned paddata oracle remains open, including collisions and leading/both sides.",
+                "Character default follows the existing zero-code-unit assignment owner; pinned MATLAB confirmation remains open. Explicit scalar-target expansion over a dimension vector, empty targets, empty-source nonconstant patterns and mixed-class fill edges need oracle qualification."
+            ]
+        },
         ..crate::REPMAT_CATALOG_ENTRY.documentation
     },
     contract:BuiltinContractDeclaration { maturity:BuiltinContractMaturity::Incomplete, inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)), ..crate::REPMAT_CATALOG_ENTRY.contract },

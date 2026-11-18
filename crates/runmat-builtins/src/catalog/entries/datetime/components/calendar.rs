@@ -64,6 +64,8 @@ const CALENDAR_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     }],
 };
 
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&CALENDAR_CATALOG_ENTRY];
+
 pub const CALENDAR_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
     identity: BuiltinCatalogIdentity { name: "calendar" },

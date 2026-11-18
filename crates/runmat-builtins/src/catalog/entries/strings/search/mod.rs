@@ -17,7 +17,7 @@ pub use self::strfind::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
     values.extend(contains::ENTRIES.iter().copied());
-    values.push(&COUNT_CATALOG_ENTRY);
+    values.extend(count::ENTRIES.iter().copied());
     values.extend(matches::ENTRIES.iter().copied());
     values.extend(endswith::ENTRIES.iter().copied());
     values.extend(startswith::ENTRIES.iter().copied());

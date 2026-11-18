@@ -10,7 +10,7 @@ pub use self::device::*;
 pub use self::info::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
-    values.push(&CAN_USE_GPU_CATALOG_ENTRY);
+    values.extend(availability::ENTRIES.iter().copied());
     values.extend(device::ENTRIES.iter().copied());
     values.extend(info::ENTRIES.iter().copied());
 }
