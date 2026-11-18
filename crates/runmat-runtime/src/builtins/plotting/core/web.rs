@@ -89,11 +89,19 @@ pub(crate) mod wasm {
 
     struct SurfaceEntry {
         lifetime: std::rc::Rc<()>,
+        binding: std::rc::Rc<()>,
         renderer: WebRenderer,
         bound_target: Option<BoundSurfaceTarget>,
         last_revision: Option<u64>,
         geometry_presentation: GeometryScenePresentation,
         geometry_pick_index: Option<CachedGeometryPickIndex>,
+    }
+
+    impl SurfaceEntry {
+        fn replace_binding(&mut self, target: Option<BoundSurfaceTarget>) {
+            self.bound_target = target;
+            self.binding = std::rc::Rc::new(());
+        }
     }
 
     struct CachedGeometryPickIndex {
@@ -119,6 +127,7 @@ pub(crate) mod wasm {
                 surface_id,
                 SurfaceEntry {
                     lifetime: std::rc::Rc::new(()),
+                    binding: std::rc::Rc::new(()),
                     renderer,
                     bound_target: None,
                     last_revision: None,
@@ -147,7 +156,13 @@ pub(crate) mod wasm {
     }
 
     /// Borrow the exact installed lifetime, never extend it beyond its map entry.
-    pub(super) fn surface_lifetime(surface_id: u32) -> BuiltinResult<std::rc::Weak<()>> {
+    pub(super) fn surface_selection(
+        surface_id: u32,
+    ) -> BuiltinResult<(
+        std::rc::Weak<()>,
+        std::rc::Weak<()>,
+        runmat_value::GraphicsReceiverRef,
+    )> {
         SURFACES.with(|slot| {
             let surfaces = slot
                 .try_borrow()
@@ -155,7 +170,23 @@ pub(crate) mod wasm {
             let entry = surfaces
                 .get(&surface_id)
                 .ok_or_else(|| web_error("selected plot surface is absent"))?;
-            Ok(std::rc::Rc::downgrade(&entry.lifetime))
+            let Some(BoundSurfaceTarget::Figure(figure)) = entry.bound_target else {
+                return Err(web_error(
+                    "selected surface requires an already bound Figure",
+                ));
+            };
+            let receiver = crate::builtins::plotting::state::figure_graphics_receiver(
+                FigureHandle::from(figure),
+            )
+            .map_err(|error| {
+                web_error_with_source("selected Figure receiver is unavailable", error)
+            })?
+            .ok_or_else(|| web_error("selected Figure receiver is absent"))?;
+            Ok((
+                std::rc::Rc::downgrade(&entry.lifetime),
+                std::rc::Rc::downgrade(&entry.binding),
+                receiver,
+            ))
         })
     }
 
@@ -166,11 +197,12 @@ pub(crate) mod wasm {
         receiver: &runmat_value::GraphicsReceiverRef,
         scene: &runmat_value::GraphicsSceneLease,
     ) -> BuiltinResult<()> {
-        port.validate(runtime, &entry.lifetime)?;
+        port.validate(runtime, &entry.lifetime, &entry.binding)?;
         let runmat_value::GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
             return Err(web_error("selected surface requires a Figure receiver"));
         };
-        if entry.bound_target != Some(BoundSurfaceTarget::Figure(figure))
+        if !port.receiver().shares_lease(receiver)
+            || entry.bound_target != Some(BoundSurfaceTarget::Figure(figure))
             || !crate::builtins::plotting::state::figure_scene_is_current(receiver, scene)
         {
             return Err(web_error(
@@ -278,7 +310,7 @@ pub(crate) mod wasm {
             let mut map = slot.borrow_mut();
             for entry in map.values_mut() {
                 if entry.bound_target == Some(BoundSurfaceTarget::Figure(handle)) {
-                    entry.bound_target = None;
+                    entry.replace_binding(None);
                     entry.last_revision = None;
                     entry.geometry_pick_index = None;
                     entry
@@ -325,7 +357,7 @@ pub(crate) mod wasm {
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
                 ))
             })?;
-            entry.bound_target = Some(BoundSurfaceTarget::Figure(handle));
+            entry.replace_binding(Some(BoundSurfaceTarget::Figure(handle)));
             // Force a re-prime on next present.
             entry.last_revision = None;
             Ok(())
@@ -385,7 +417,7 @@ pub(crate) mod wasm {
                 ))
             })?;
             if entry.bound_target != Some(BoundSurfaceTarget::Figure(handle)) {
-                entry.bound_target = Some(BoundSurfaceTarget::Figure(handle));
+                entry.replace_binding(Some(BoundSurfaceTarget::Figure(handle)));
                 entry.last_revision = None;
                 entry.geometry_pick_index = None;
             }
@@ -411,7 +443,7 @@ pub(crate) mod wasm {
             {
                 entry.geometry_pick_index = None;
             }
-            entry.bound_target = Some(BoundSurfaceTarget::GeometryScene(handle));
+            entry.replace_binding(Some(BoundSurfaceTarget::GeometryScene(handle)));
             entry.last_revision = Some(scene.revision);
             let presentation = entry.geometry_presentation.clone();
             entry

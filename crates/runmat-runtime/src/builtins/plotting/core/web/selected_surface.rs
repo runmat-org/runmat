@@ -9,9 +9,14 @@ use std::rc::{Rc, Weak};
 pub struct WebSurfacePresentationPort {
     surface: u32,
     lifetime: Weak<()>,
+    binding: Weak<()>,
+    receiver: runmat_value::GraphicsReceiverRef,
     context: RuntimeContextLocalId,
 }
 impl WebSurfacePresentationPort {
+    pub fn receiver(&self) -> &runmat_value::GraphicsReceiverRef {
+        &self.receiver
+    }
     pub(super) fn surface_id(&self) -> u32 {
         self.surface
     }
@@ -20,12 +25,17 @@ impl WebSurfacePresentationPort {
         &self,
         runtime: &RuntimeContext,
         current: &Rc<()>,
+        binding: &Rc<()>,
     ) -> Result<(), RuntimeError> {
         if self.context != runtime.local_identity()
             || !self
                 .lifetime
                 .upgrade()
                 .is_some_and(|original| Rc::ptr_eq(&original, current))
+            || !self
+                .binding
+                .upgrade()
+                .is_some_and(|original| Rc::ptr_eq(&original, binding))
         {
             return Err(build_runtime_error(
                 "selected web surface lifetime or Runtime differs from its original attachment",
@@ -79,9 +89,12 @@ pub fn capture_surface_presentation_port(
         "selected web presentation",
         "the existing Web renderer requires unrestricted workspace",
     )?;
+    let (lifetime, binding, receiver) = super::wasm::surface_selection(surface)?;
     Ok(WebSurfacePresentationPort {
         surface,
-        lifetime: super::wasm::surface_lifetime(surface)?,
+        lifetime,
+        binding,
+        receiver,
         context: runtime.local_identity(),
     })
 }
@@ -107,20 +120,35 @@ mod tests {
         let foreign =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
         let installed = Rc::new(());
+        let binding = Rc::new(());
         let port = WebSurfacePresentationPort {
             surface: 7,
             lifetime: Rc::downgrade(&installed),
+            binding: Rc::downgrade(&binding),
+            receiver: runmat_value::GraphicsReceiverRef::issued(
+                runmat_value::GraphicsReceiverKind::Figure { figure: 7 },
+                1,
+            ),
             context: runtime.local_identity(),
         };
         assert_eq!(port.surface_id(), 7);
-        assert!(port.validate(&runtime, &installed).is_ok());
-        assert!(port.validate(&foreign, &installed).is_err());
+        assert!(port.validate(&runtime, &installed, &binding).is_ok());
+        assert!(port.validate(&foreign, &installed, &binding).is_err());
+        let rebound = Rc::new(());
+        assert!(
+            port.validate(&runtime, &installed, &rebound).is_err(),
+            "A to B to A cannot revive the selected binding"
+        );
+        assert_eq!(
+            port.receiver().kind(),
+            runmat_value::GraphicsReceiverKind::Figure { figure: 7 }
+        );
         let replacement = Rc::new(());
-        assert!(port.validate(&runtime, &replacement).is_err());
-        cancellation.cancel(runmat_execution::cancellation::CancellationReason::User);
-        assert!(port.validate(&runtime, &installed).is_err());
+        assert!(port.validate(&runtime, &replacement, &binding).is_err());
+        cancellation.cancel(runmat_execution::CancellationReason::User);
+        assert!(port.validate(&runtime, &installed, &binding).is_err());
         drop(installed);
         assert!(port.lifetime.upgrade().is_none());
-        assert!(port.validate(&runtime, &replacement).is_err());
+        assert!(port.validate(&runtime, &replacement, &binding).is_err());
     }
 }
