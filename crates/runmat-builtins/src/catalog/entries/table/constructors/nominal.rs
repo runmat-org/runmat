@@ -85,7 +85,7 @@ const DEFINITION: entry::Definition = entry::Definition {
             ]},
             BuiltinDocumentationSection { heading: "Read labels and select observations", paragraphs: &[
                 "Use `B.getlabels()` to read level labels as a row cell array of character vectors. The result includes declared levels that have no observations. Parenthesis selection uses ordinary array indices, including logical indices, colon and multidimensional selectors. Selected arrays retain the original level dictionary, including unused levels and undefined observations.",
-                "Label output supports finite managed host allocation. Parenthesis indexing and dotted method path decoding currently require unrestricted host workspace. Assignment, level mutation, legacy conversions and grouping methods remain unsupported. The ordinal constructor currently returns an ordinal categorical array; these nominal methods do not change that separate compatibility limit.",
+                "Label output and single-step parenthesis selection support finite managed host allocation. Dotted and chained method resolution currently require unrestricted host workspace. Assignment, level mutation, legacy conversions and grouping methods remain unsupported. The ordinal constructor currently returns an ordinal categorical array; these nominal methods do not change that separate compatibility limit.",
             ]},
         ],
         examples: &[BuiltinExample {

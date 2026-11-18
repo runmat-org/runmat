@@ -6,6 +6,7 @@ use crate::{runtime_error::semantic_error, RuntimeError};
 
 mod standard_substruct;
 pub use standard_substruct::parse_standard_substruct;
+pub(crate) use standard_substruct::parse_standard_substruct_with_context;
 mod path;
 pub use path::{ObjectSubscript, ObjectSubscriptOrigin, ObjectSubscriptPath};
 mod plan;

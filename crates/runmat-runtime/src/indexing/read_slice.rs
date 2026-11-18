@@ -224,6 +224,22 @@ pub fn read_tensor_slice_from_plan_in_context(
     )
 }
 
+/// Keep a one-element selection in its typed array representation. Object-backed
+/// arrays replace their physical component without scalarizing and rebuilding it.
+pub(crate) fn read_tensor_array_from_plan_in_context(
+    context: Option<&crate::context::RuntimeContext>,
+    tensor: &Tensor,
+    plan: &IndexPlan,
+) -> Result<Tensor, RuntimeError> {
+    payload::real_tensor(
+        tensor,
+        plan.indices.len(),
+        |position| Ok(plan.indices[position] as usize),
+        plan.output_shape.clone(),
+        context,
+    )
+}
+
 fn sparse_output_shape(plan: &IndexPlan) -> Result<(usize, usize), RuntimeError> {
     match plan.output_shape.as_slice() {
         [rows, cols] => Ok((*rows, *cols)),

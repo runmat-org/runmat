@@ -206,10 +206,38 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
             drop(result);
         }
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        for indices in [
+            Value::Num(1.),
+            Value::Tensor(Tensor::new(vec![2., 1.], vec![1, 2]).unwrap()),
+            Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap()),
+        ] {
+            let selected = block_on(nominal_subsref(
+                Some(runtime.clone()),
+                source.clone(),
+                key(indices),
+            ));
+            if budget == 1 {
+                assert!(selected.is_err());
+            } else {
+                let selected = selected.unwrap();
+                let Value::Object(object) = selected.value() else {
+                    panic!("nominal subset")
+                };
+                assert!(object.is_class(NOMINAL_CLASS));
+                assert!(matches!(object.property("Codes"), Some(Value::Tensor(_))));
+                assert!(ledger.snapshot().live_reserved_bytes > 0);
+                drop(selected);
+            }
+            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        }
+        let dotted = crate::object::indexing::ObjectSubscriptPath::new(
+            crate::object::indexing::ObjectSubscript::dotted_invoke("getlabels", vec![]).into(),
+        )
+        .unwrap();
         assert!(block_on(nominal_subsref(
             Some(runtime),
             source.clone(),
-            key(Value::Num(1.))
+            dotted.to_standard_substruct_value().unwrap()
         ))
         .is_err());
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);

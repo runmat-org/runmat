@@ -7,18 +7,33 @@ use crate::RuntimeError;
 use runmat_value::Value;
 
 pub fn parse_standard_substruct(value: &Value) -> Result<ObjectSubscriptPath, RuntimeError> {
-    let (types, selectors): (Vec<&Value>, Vec<&Value>) = match value {
+    parse_standard_substruct_with_context(None, value)
+}
+
+/// Decode directly into the admitted path and selector owners. The caller keeps
+/// the original descriptor rooted while consuming its retained selector Values.
+pub(crate) fn parse_standard_substruct_with_context(
+    runtime: Option<&crate::context::RuntimeContext>,
+    value: &Value,
+) -> Result<ObjectSubscriptPath, RuntimeError> {
+    let owner = crate::context::host_allocation::HostAllocationReceipt::capture_owner(runtime)
+        .map_err(|cause| super::allocation_error(runtime, cause))?;
+    let check = || -> Result<(), RuntimeError> {
+        if let Some(owner) = &owner {
+            owner
+                .check(runtime.expect("managed parser owner"))
+                .map_err(|cause| super::allocation_error(runtime, cause))?;
+        }
+        Ok(())
+    };
+    let (types, selectors): (&[Value], &[Value]) = match value {
         Value::Struct(structure) => (
-            vec![required_field(structure.fields.get("type"), "type")?],
-            vec![required_field(structure.fields.get("subs"), "subs")?],
+            std::slice::from_ref(required_field(structure.fields.get("type"), "type")?),
+            std::slice::from_ref(required_field(structure.fields.get("subs"), "subs")?),
         ),
         Value::StructArray(array) => (
-            required_column(array.field_values("type"), "type")?
-                .iter()
-                .collect(),
-            required_column(array.field_values("subs"), "subs")?
-                .iter()
-                .collect(),
+            required_column(array.field_values("type"), "type")?,
+            required_column(array.field_values("subs"), "subs")?,
         ),
         _ => return Err(invalid("subscript descriptor must be a structure array")),
     };
@@ -27,12 +42,13 @@ pub fn parse_standard_substruct(value: &Value) -> Result<ObjectSubscriptPath, Ru
             "subscript descriptor fields have inconsistent lengths",
         ));
     }
-    let steps = types
-        .into_iter()
-        .zip(selectors)
-        .map(|(kind, selector)| parse_step(kind, selector))
-        .collect::<Result<Vec<_>, _>>()?;
-    ObjectSubscriptPath::new(steps)
+    let steps = super::array_in_context(runtime, types.len(), |index| {
+        check()?;
+        parse_step(runtime, &types[index], &selectors[index])
+    })?;
+    let path = ObjectSubscriptPath::from_storage(steps)?;
+    check()?;
+    Ok(path)
 }
 
 impl ObjectSubscript {
@@ -154,49 +170,66 @@ fn standard_subscript_type(kind: ObjectIndexKind) -> &'static str {
     }
 }
 
-fn parse_step(kind: &Value, selector: &Value) -> Result<ObjectSubscript, RuntimeError> {
-    let kind = scalar_text(kind)?;
-    match ObjectIndexKind::from_protocol_name(&kind) {
-        Some(ObjectIndexKind::Paren) => Ok(ObjectSubscript::parentheses(index_values(selector)?)),
-        Some(ObjectIndexKind::Brace) => Ok(ObjectSubscript::braces(index_values(selector)?)),
-        Some(ObjectIndexKind::Member) => Ok(ObjectSubscript::member(scalar_text(selector)?)),
-        None => Err(invalid(format!("unsupported subscript type '{kind}'"))),
+fn parse_step(
+    runtime: Option<&crate::context::RuntimeContext>,
+    kind: &Value,
+    selector: &Value,
+) -> Result<ObjectSubscript, RuntimeError> {
+    let kind = scalar_text(kind, runtime)?;
+    match ObjectIndexKind::from_protocol_name(kind.as_str()) {
+        Some(ObjectIndexKind::Paren) => Ok(ObjectSubscript::parentheses(index_values(
+            selector, runtime,
+        )?)),
+        Some(ObjectIndexKind::Brace) => {
+            Ok(ObjectSubscript::braces(index_values(selector, runtime)?))
+        }
+        Some(ObjectIndexKind::Member) => Ok(ObjectSubscript::member_retained(scalar_text(
+            selector, runtime,
+        )?)),
+        None => Err(invalid(format!(
+            "unsupported subscript type '{}'",
+            kind.as_str()
+        ))),
     }
 }
 
-fn index_values(value: &Value) -> Result<ObjectIndexSelector, RuntimeError> {
+fn index_values(
+    value: &Value,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> Result<ObjectIndexSelector, RuntimeError> {
     let Value::Cell(cell) = value else {
         return Err(invalid(
             "parentheses and brace subscripts must be a cell array",
         ));
     };
-    Ok(ObjectIndexSelector::IndexValues {
-        components: runmat_value::ExactArrayStorage::shared_unbounded(
-            cell.data()
-                .iter()
-                .cloned()
-                .map(ObjectIndexComponent::from_protocol_value)
-                .collect::<Vec<_>>(),
-        ),
-    })
+    cell.validate_layout().map_err(invalid)?;
+    let owner = crate::context::host_allocation::HostAllocationReceipt::capture_owner(runtime)
+        .map_err(|cause| super::allocation_error(runtime, cause))?;
+    let components = super::array_in_context(runtime, cell.data().len(), |index| {
+        if let Some(owner) = &owner {
+            owner
+                .check(runtime.expect("managed selector owner"))
+                .map_err(|cause| super::allocation_error(runtime, cause))?;
+        }
+        Ok(ObjectIndexComponent::from_protocol_value(
+            cell.data()[index].clone(),
+        ))
+    })?;
+    Ok(ObjectIndexSelector::IndexValues { components })
 }
 
-fn scalar_text(value: &Value) -> Result<String, RuntimeError> {
+fn scalar_text(
+    value: &Value,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> Result<runmat_value::Utf8Text, RuntimeError> {
     match value {
-        Value::String(value) => value
-            .as_str()
-            .map(str::to_owned)
-            .ok_or_else(|| invalid("subscript type and member selectors must be scalar text")),
-        Value::CharArray(value) if value.rows == 1 => value
-            .try_row_string()
-            .map_err(|source| {
-                crate::runtime_error::semantic_error_with_source(
-                    "InvalidObjectSubscriptPath",
-                    "subscript text contains malformed UTF-16",
-                    source,
-                )
-            })?
-            .ok_or_else(|| invalid("subscript type and member selectors must be scalar text")),
+        Value::String(text) if text.as_str().is_some() => {
+            crate::call::argument_text::convert(value, runtime)
+        }
+        Value::CharArray(text) if text.rows == 1 => {
+            text.validate_layout().map_err(invalid)?;
+            crate::call::argument_text::copy_chars(text.data(), runtime)
+        }
         _ => Err(invalid(
             "subscript type and member selectors must be scalar text",
         )),

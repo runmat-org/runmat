@@ -77,7 +77,7 @@ const GETLABELS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     related: &["nominal", "nominal.subsref"],
     sections: &[BuiltinDocumentationSection { heading: "Allocate the label result", paragraphs: &[
         "Direct selected-method invocation supports finite managed host outputs through exact rooted slots, character storage and Cell shape admission. It copies labels without replacing the dictionary.",
-        "Dotted method syntax traverses the shared subscript decoder and currently requires unrestricted host workspace. Ordinal receivers and other legacy methods are not admitted by this nominal method.",
+        "Dotted method resolution currently requires unrestricted host workspace. Ordinal receivers and other legacy methods are not admitted by this nominal method.",
     ]}],
     examples: &[BuiltinExample {
         id: "read-level-labels", title: "Read unused and observed levels",
@@ -102,7 +102,7 @@ const SUBSREF_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[BuiltinDocumentationSection { heading: "Select observations", paragraphs: &[
         "Numeric, logical, colon and multidimensional selectors use the existing array indexing rules. Undefined observations remain undefined. Scalar and empty selections retain the original dictionary.",
         "Declared dotted method paths can return another type, including the cell label result. General path inference therefore leaves the output unknown.",
-        "Path decoding currently requires unrestricted host workspace and refuses finite managed contexts before ordinary control allocation. Brace indexing, private storage property access and assignment are not implemented by this method.",
+        "Single-step parenthesis selection admits path, selector, tensor and object replacement storage under finite managed authority. Dotted and chained method resolution still require unrestricted host workspace. Brace indexing, private storage property access and assignment are not implemented by this method.",
     ]}],
     examples: &[BuiltinExample {
         id: "select-nominal", title: "Keep levels when selecting observations",

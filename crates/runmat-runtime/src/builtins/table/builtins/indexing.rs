@@ -112,14 +112,21 @@ pub(crate) async fn nominal_subsref(
     if !matches!(&value, Value::Object(object) if object.is_class(NOMINAL_CLASS)) {
         return Err(invalid_argument("nominal.subsref requires a nominal array"));
     }
-    // The shared standard-substruct decoder still owns ordinary Vec control
-    // storage. Refuse before decoding under finite authority.
-    crate::context::host_allocation::require_unbounded_workspace(
+    let path = crate::object::indexing::parse_standard_substruct_with_context(
         runtime.as_ref(),
-        "nominal.subsref",
-        "nominal subscript path decoding requires unrestricted host workspace",
+        &subscript,
     )?;
-    let path = crate::object::indexing::parse_standard_substruct(&subscript)?;
+    // General declared-method resolution still copies owned MethodName/class
+    // metadata. Admit only this single physical array selection under finite
+    // authority; do not turn a decoded path into an unbounded method lookup.
+    if !matches!(path.steps(), [step] if step.kind() == crate::object::indexing::ObjectIndexKind::Paren)
+    {
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime.as_ref(),
+            "nominal.subsref",
+            "nominal dotted and chained method resolution requires unrestricted host workspace",
+        )?;
+    }
     if let [member, arguments, ..] = path.steps() {
         if let crate::object::indexing::ObjectIndexSelector::Member(name) = member.selector() {
             let access =
@@ -175,23 +182,16 @@ pub(crate) async fn nominal_subsref(
                     crate::object::indexing::plan_for_shape(codes.shape(), &step, false).await?
                 }
             };
-            let selected = crate::indexing::read_slice::read_tensor_slice_from_plan_in_context(
+            let selected = crate::indexing::read_slice::read_tensor_array_from_plan_in_context(
                 runtime_for_read.as_ref(),
                 codes,
                 &plan,
             )?;
-            let selected = match selected {
-                Value::Tensor(codes) => Value::Tensor(codes),
-                Value::Num(code) => {
-                    Value::Tensor(Tensor::new(vec![code], vec![1, 1]).map_err(invalid_variable)?)
-                }
-                _ => return Err(invalid_variable("nominal: invalid observation code class")),
-            };
             crate::execution::object::replacement::replace_property(
                 runtime_for_read.as_ref(),
                 &mut object,
                 "Codes",
-                selected,
+                Value::Tensor(selected),
                 |_, cause| {
                     crate::context::host_allocation::host_allocation_runtime_error(
                         runtime_for_read.as_ref(),

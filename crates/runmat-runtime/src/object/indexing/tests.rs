@@ -60,6 +60,10 @@ fn contextual_standard_substruct_preserves_shapes_and_retires_physical_claims() 
             .unwrap();
         assert_eq!(result.value(), &expected);
         assert!(ledger.snapshot().live_claimed_bytes > 0);
+        let decoded =
+            parse_standard_substruct_with_context(Some(&runtime), result.value()).unwrap();
+        assert_eq!(decoded, path);
+        drop(decoded);
         drop(result);
         assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
@@ -68,9 +72,27 @@ fn contextual_standard_substruct_preserves_shapes_and_retires_physical_claims() 
         assert!(path
             .to_standard_substruct_value_in_context(&context(&denied))
             .is_err());
+        assert!(parse_standard_substruct_with_context(Some(&context(&denied)), &expected).is_err());
         assert_eq!(denied.snapshot().live_claimed_bytes, 0);
         assert_eq!(denied.snapshot().live_reserved_bytes, 0);
     }
+    let descriptor = Value::Struct(runmat_value::StructValue::from_fields_unbounded([
+        (
+            "type".into(),
+            Value::CharArray(runmat_value::CharArray::new_row(".")),
+        ),
+        (
+            "subs".into(),
+            Value::CharArray(runmat_value::CharArray::new_row("α😀")),
+        ),
+    ]));
+    let ledger = ManagedHostEffectLedger::new(1 << 20);
+    let decoded =
+        parse_standard_substruct_with_context(Some(&context(&ledger)), &descriptor).unwrap();
+    assert_eq!(decoded.steps(), &[ObjectSubscript::member("α😀")]);
+    assert!(ledger.snapshot().live_claimed_bytes > 0);
+    drop(decoded);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 
 #[test]

@@ -25,12 +25,17 @@ source witnesses still require compiled qualification.
 
 `B(indices)` uses the shared object selector planner and numeric payload reader.
 Scalar selection remains a nominal array with a 1-by-1 codes component. Empty
-selection keeps the dictionary. This route currently refuses finite managed
-contexts before standard-substruct parsing: that shared parser still creates
-ordinary control vectors. Closing that boundary requires admitted parsing in the
-existing object indexing owner, followed by tensor-only scalar publication.
-Dotted `B.getlabels()` traverses the same subscript decoder and shares that limit;
-direct selected-method invocation can admit managed label output.
+selection keeps the dictionary. Single-step parenthesis selection supports finite
+managed contexts. The shared parser decodes directly into admitted path and
+component arrays, retains existing UTF-8 text and copies character selectors
+through the canonical exact text owner. It validates Cell geometry and checks the
+original allocation authority during decoding. A tensor-only view of the existing
+numeric payload reader preserves scalar components without a second allocation.
+
+Dotted `B.getlabels()` and chained paths still require unrestricted workspace:
+general declared-method resolution copies owned method/class metadata beyond the
+path decoder. Nominal refuses that route before entering it under finite
+authority. Direct selected-method invocation can admit managed label output.
 
 ## Reference evidence
 
@@ -71,4 +76,6 @@ contracts. Categorical support alone does not establish nominal support.
 
 The existing table indexing fixture covers distinct class identity, dictionary
 retention, undefined/scalar/empty selections, bound/dotted label lookup and exact
-managed label admission/release. Source checks are not compiled qualification.
+managed label and subset admission/release. The existing object indexing fixture
+also round-trips admitted paths and checks denied decode cleanup. Source checks
+are not compiled qualification.
