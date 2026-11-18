@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 #[path = "dynamic_admission/script.rs"]
 mod script;
-pub use script::SelectedScriptWorkspaceCapture;
+pub use script::{materialize_selected_script_submission, SelectedScriptWorkspaceCapture};
 
 /// A deliberately small, typed proof that this invocation cannot create or
 /// submit an isolated callback. Unknown instructions, user dispatch, overloads,

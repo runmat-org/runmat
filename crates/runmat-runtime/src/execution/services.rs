@@ -15,9 +15,9 @@ use super::{CpuCooperationPolicy, ExecutionServiceError};
 #[path = "services/deferred_program.rs"]
 mod deferred_program;
 pub use deferred_program::{
-    AdmittedCallableReentry, DeferredGraphCapture, DeferredGraphProgram, DeferredGraphSnapshot,
-    DeferredProgram, DeferredSelectedCodeCapture, GraphResultReceipt, RestoredCallableGraph,
-    RootedNamedWorkspace, SelectedScriptSubmission,
+    AdmittedCallableReentry, CapturedScriptInvocation, DeferredGraphCapture, DeferredGraphProgram,
+    DeferredGraphSnapshot, DeferredProgram, DeferredSelectedCodeCapture, GraphResultReceipt,
+    RestoredCallableGraph, RootedNamedWorkspace, SelectedScriptSubmission,
 };
 
 static NEXT_SERVICE_NONCE: AtomicU64 = AtomicU64::new(1);

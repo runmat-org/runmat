@@ -17,27 +17,26 @@ pub use named_workspace::RootedNamedWorkspace;
 mod reentry;
 pub use reentry::AdmittedCallableReentry;
 
+/// Original selected source and controls, ready for the VM's Graph builder.
+/// The graph already carries its caller-local result receipt. This describes
+/// neither worker authority nor an artifact, and cannot select another source.
+pub struct CapturedScriptInvocation {
+    pub graph: DeferredGraphCapture,
+    pub environment: runmat_execution::EnvironmentSnapshot,
+    pub console: Option<runmat_execution::console::ConsoleLimits>,
+}
+
 /// Host-local selected producer, consumed exactly once by the selected service.
-/// The production VM implementation retains its opaque original capture and
-/// materializes the request and result receipt together through Graph's builder.
-/// This is neither serialized worker authority nor an independent receipt port.
 pub trait SelectedScriptSubmission {
     fn check_issuing_context(
         &self,
         runtime: &crate::context::RuntimeContext,
     ) -> Result<(), crate::RuntimeError>;
 
-    fn materialize(
+    fn into_invocation(
         self: Box<Self>,
         runtime: &crate::context::RuntimeContext,
-        target: runmat_execution_artifact::ProgramTarget,
-    ) -> Result<
-        (
-            runmat_execution_artifact::GraphExecutionRequest,
-            Rc<dyn GraphResultReceipt>,
-        ),
-        crate::RuntimeError,
-    >;
+    ) -> Result<CapturedScriptInvocation, crate::RuntimeError>;
 }
 
 /// Exact accepted-task result authority. The implementation retains admitted

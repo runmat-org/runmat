@@ -1,6 +1,13 @@
 //! One local selected source producer; no worker or submission permission.
 use super::*;
-use runmat_runtime::{context::RuntimeContextLocalId, execution::DeferredGraphCapture};
+use runmat_execution_artifact::{GraphExecutionRequest, GraphInvocationControls, ProgramTarget};
+use runmat_runtime::{
+    context::RuntimeContextLocalId,
+    execution::{
+        CapturedScriptInvocation, DeferredGraphCapture, GraphResultReceipt,
+        SelectedScriptSubmission,
+    },
+};
 
 /// Issued only by the invocation's selected admission port. Its immutable
 /// Graph and original named result receipt stay paired until the issuing host
@@ -8,69 +15,49 @@ use runmat_runtime::{context::RuntimeContextLocalId, execution::DeferredGraphCap
 pub struct SelectedScriptWorkspaceCapture {
     context: RuntimeContextLocalId,
     capture: DeferredGraphCapture,
-    controls: runmat_execution_artifact::GraphInvocationControls,
+    controls: GraphInvocationControls,
 }
 
-impl runmat_runtime::execution::SelectedScriptSubmission for SelectedScriptWorkspaceCapture {
+impl SelectedScriptSubmission for SelectedScriptWorkspaceCapture {
     fn check_issuing_context(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
         SelectedScriptWorkspaceCapture::check_issuing_context(self, runtime)
     }
 
-    fn materialize(
+    fn into_invocation(
         self: Box<Self>,
         runtime: &RuntimeContext,
-        target: runmat_execution_artifact::ProgramTarget,
-    ) -> Result<
-        (
-            runmat_execution_artifact::GraphExecutionRequest,
-            Rc<dyn runmat_runtime::execution::GraphResultReceipt>,
-        ),
-        RuntimeError,
-    > {
-        SelectedScriptWorkspaceCapture::materialize(*self, runtime, target)
+    ) -> Result<CapturedScriptInvocation, RuntimeError> {
+        (*self).consume_invocation(runtime)
     }
 }
 
+/// Build the request and result receipt together at the VM/artifact boundary.
+/// The selected host supplies its target and keeps project-policy ownership.
+pub fn materialize_selected_script_submission(
+    submission: Box<dyn SelectedScriptSubmission>,
+    runtime: &RuntimeContext,
+    target: ProgramTarget,
+) -> Result<(GraphExecutionRequest, Rc<dyn GraphResultReceipt>), RuntimeError> {
+    let invocation = submission.into_invocation(runtime)?;
+    materialize_invocation(runtime, invocation, target)
+}
+
 impl SelectedScriptWorkspaceCapture {
-    /// Consume the original snapshot and invocation controls through Graph's
-    /// canonical builder. Project-only policy is attached by its existing
-    /// selected host owner before assignment. No ambient settings are read.
-    pub fn materialize(
+    fn consume_invocation(
         self,
         runtime: &RuntimeContext,
-        target: runmat_execution_artifact::ProgramTarget,
-    ) -> Result<
-        (
-            runmat_execution_artifact::GraphExecutionRequest,
-            Rc<dyn runmat_runtime::execution::GraphResultReceipt>,
-        ),
-        RuntimeError,
-    > {
+    ) -> Result<CapturedScriptInvocation, RuntimeError> {
         self.check_issuing_context(runtime)?;
         runmat_runtime::context::host_allocation::require_unbounded_workspace(
             Some(runtime),
             "batch",
             "Script materialization requires admitted control storage",
         )?;
-        let (_, request, receipt) = crate::program_execution::materialize_graph_capture(
-            self.capture,
-            runmat_execution::OutputContract {
-                requested_outputs: 0,
-                owned_work: None,
-            },
-            target,
-            crate::program_execution::GraphInvocationMaterialization::Script(self.controls),
-        )
-        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
-        receipt
-            .check_issuing_context(runtime)
-            .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
-        runmat_runtime::context::host_allocation::require_unbounded_workspace(
-            Some(runtime),
-            "batch",
-            "Script materialization requires admitted control storage",
-        )?;
-        Ok((request, receipt))
+        Ok(CapturedScriptInvocation {
+            graph: self.capture,
+            environment: self.controls.environment,
+            console: self.controls.console,
+        })
     }
 
     pub fn check_issuing_context(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
@@ -85,22 +72,45 @@ impl SelectedScriptWorkspaceCapture {
             .check_issuing_context(runtime)
             .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))
     }
+}
 
-    /// Release the existing paired capture only to its original host context.
-    /// This grants no scheduler placement or worker capability and performs no
-    /// serialization, source lookup, workspace mutation or execution.
-    pub fn into_graph_capture(
-        self,
-        runtime: &RuntimeContext,
-    ) -> Result<DeferredGraphCapture, RuntimeError> {
-        self.check_issuing_context(runtime)?;
-        runmat_runtime::context::host_allocation::require_unbounded_workspace(
-            Some(runtime),
-            "batch",
-            "selected Script capture transfer requires admitted control storage",
-        )?;
-        Ok(self.capture)
-    }
+fn materialize_invocation(
+    runtime: &RuntimeContext,
+    invocation: CapturedScriptInvocation,
+    target: ProgramTarget,
+) -> Result<(GraphExecutionRequest, Rc<dyn GraphResultReceipt>), RuntimeError> {
+    invocation
+        .graph
+        .receipt
+        .check_issuing_context(runtime)
+        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
+    runmat_runtime::context::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        "batch",
+        "Script materialization requires admitted control storage",
+    )?;
+    let (_, request, receipt) = crate::program_execution::materialize_graph_capture(
+        invocation.graph,
+        runmat_execution::OutputContract {
+            requested_outputs: 0,
+            owned_work: None,
+        },
+        target,
+        crate::program_execution::GraphInvocationMaterialization::Script(GraphInvocationControls {
+            environment: invocation.environment,
+            console: invocation.console,
+        }),
+    )
+    .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
+    receipt
+        .check_issuing_context(runtime)
+        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
+    runmat_runtime::context::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        "batch",
+        "Script materialization requires admitted control storage",
+    )?;
+    Ok((request, receipt))
 }
 
 impl DynamicEvalAdmissionPort {
@@ -184,7 +194,7 @@ fn finish_script_capture(
         "batch",
         "selected Script controls require admitted storage",
     )?;
-    let controls = runmat_execution_artifact::GraphInvocationControls {
+    let controls = GraphInvocationControls {
         environment: runmat_runtime::execution::capture_deferred_environment(runtime)?,
         console: runtime
             .service_ports()

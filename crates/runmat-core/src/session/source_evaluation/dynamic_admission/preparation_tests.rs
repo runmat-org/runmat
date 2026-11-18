@@ -292,14 +292,13 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
                 ValueLimits::default(),
             )
             .unwrap();
-        assert!(wrong_transfer
-            .materialize(
-                &wrong_caller,
-                runmat_execution_artifact::ProgramTarget::portable(
-                    "selected-script-worker-fixture"
-                )
-            )
-            .is_err());
+        use runmat_vm::materialize_selected_script_submission;
+        assert!(materialize_selected_script_submission(
+            Box::new(wrong_transfer),
+            &wrong_caller,
+            runmat_execution_artifact::ProgramTarget::portable("selected-script-worker-fixture")
+        )
+        .is_err());
         assert!(port
             .freeze_selected_script_workspace(
                 &wrong_caller,
@@ -344,14 +343,12 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
         runtime
             .install_environment_snapshot(vec![("SCRIPT_FREEZE_ENV".into(), "later-caller".into())])
             .unwrap();
-        let (request, receipt) = frozen
-            .materialize(
-                &runtime,
-                runmat_execution_artifact::ProgramTarget::portable(
-                    "selected-script-worker-fixture",
-                ),
-            )
-            .unwrap();
+        let (request, receipt) = materialize_selected_script_submission(
+            Box::new(frozen),
+            &runtime,
+            runmat_execution_artifact::ProgramTarget::portable("selected-script-worker-fixture"),
+        )
+        .unwrap();
         let captured_graph = request.graph.clone();
         let fields = captured_graph
             .named_workspace_fields(ValueLimits::default())
@@ -668,15 +665,13 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
         drop(receipt);
         assert_eq!(Rc::strong_count(&foreign), foreign_references);
         cancellation.cancel(runmat_execution::CancellationReason::User);
-        let cancelled_transfer = cancelled_materialization
-            .materialize(
-                &runtime,
-                runmat_execution_artifact::ProgramTarget::portable(
-                    "selected-script-worker-fixture",
-                ),
-            )
-            .err()
-            .unwrap();
+        let cancelled_transfer = materialize_selected_script_submission(
+            Box::new(cancelled_materialization),
+            &runtime,
+            runmat_execution_artifact::ProgramTarget::portable("selected-script-worker-fixture"),
+        )
+        .err()
+        .unwrap();
         assert!(
             runmat_runtime::runtime_error::error_has_control_cancellation_origin(
                 &cancelled_transfer

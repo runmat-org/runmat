@@ -78,11 +78,11 @@ pub use rooted_continuation::{
 pub(crate) use rooted_continuation::admit_optional_hostcall_with_contextual_error as admit_borrowed_operation_with_contextual_error;
 pub use running_future::RunningFutureLease;
 pub use services::{
-    AdmittedCallableReentry, AwaitAction, DeferredCall, DeferredGraphCapture, DeferredGraphProgram,
-    DeferredGraphSnapshot, DeferredInvocation, DeferredProgram, DeferredSelectedCodeCapture,
-    DurableJobOptions, GraphResultReceipt, HistoricalJobState, RestoredCallableGraph,
-    RootedNamedWorkspace, RuntimeExecutionService, RuntimeExecutionServices,
-    SelectedScriptSubmission, SpmdExecutionMode, SpmdGangCall, SpmdGangResults, SpmdRankResult,
-    TaskRetention,
+    AdmittedCallableReentry, AwaitAction, CapturedScriptInvocation, DeferredCall,
+    DeferredGraphCapture, DeferredGraphProgram, DeferredGraphSnapshot, DeferredInvocation,
+    DeferredProgram, DeferredSelectedCodeCapture, DurableJobOptions, GraphResultReceipt,
+    HistoricalJobState, RestoredCallableGraph, RootedNamedWorkspace, RuntimeExecutionService,
+    RuntimeExecutionServices, SelectedScriptSubmission, SpmdExecutionMode, SpmdGangCall,
+    SpmdGangResults, SpmdRankResult, TaskRetention,
 };
 pub use storable::validate_storable_value;

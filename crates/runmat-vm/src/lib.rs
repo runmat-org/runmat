@@ -13,6 +13,7 @@ pub(crate) mod layout;
 pub(crate) mod object;
 pub(crate) mod ops;
 mod program_execution;
+pub use program_execution::dynamic_admission::materialize_selected_script_submission;
 pub use program_execution::validate_script_workspace_names;
 pub(crate) mod runtime;
 

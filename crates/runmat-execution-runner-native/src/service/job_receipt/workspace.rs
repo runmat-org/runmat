@@ -31,16 +31,16 @@ impl super::super::NativeExecutionService {
             .map_err(ExecutionServiceError::from)?;
         runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
             runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
-            let (mut request, receipt) = capture
-                .materialize(
-                    runtime,
-                    runmat_execution_artifact::ProgramTarget::portable(format!(
-                        "{}-{}-interpreter-bytecode-v2",
-                        std::env::consts::ARCH,
-                        std::env::consts::OS
-                    )),
-                )
-                .map_err(ExecutionServiceError::from)?;
+            let (mut request, receipt) = runmat_vm::materialize_selected_script_submission(
+                capture,
+                runtime,
+                runmat_execution_artifact::ProgramTarget::portable(format!(
+                    "{}-{}-interpreter-bytecode-v2",
+                    std::env::consts::ARCH,
+                    std::env::consts::OS
+                )),
+            )
+            .map_err(ExecutionServiceError::from)?;
             receipt.check_issuing_context(runtime)?;
             request
                 .validate_v15_script_target()
