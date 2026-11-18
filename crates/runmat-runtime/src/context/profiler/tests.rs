@@ -113,6 +113,18 @@ fn nested_invocations_keep_parent_identity_and_history_saturation_keeps_timings(
     );
     assert_eq!(event.is_exit, frozen.history()[0].exit);
     assert!(frozen.status.history_truncated);
+    let projected = futures::executor::block_on(frozen.project_recorded_function_history(&runtime))
+        .unwrap()
+        .unwrap();
+    let runmat_value::Value::Tensor(history) = projected.value() else {
+        panic!("double FunctionHistory");
+    };
+    let epoch = event.timestamp.unwrap().epoch_since_unix();
+    assert_eq!(history.shape(), &[4, 1]);
+    assert_eq!(
+        history.as_f64_slice().unwrap(),
+        [0.0, 1.0, epoch.as_secs() as f64, f64::from(epoch.subsec_micros())]
+    );
     assert!(!frozen.complete_call_coverage());
     assert_eq!(frozen.clock_precision(), None);
     assert!(matches!(
@@ -167,6 +179,12 @@ fn control_options_persist_without_reinterpreting_recorded_history() {
         .history()
         .iter()
         .all(|event| event.timestamp.is_none()));
+    assert_eq!(
+        block_on(snapshot.project_recorded_function_history(&runtime))
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:Profiler:IncompleteReport")
+    );
     assert!(matches!(
         apply(&["resume", "-timestamp"]),
         Err(ProfilerCollectorError::TransitionConflict)
@@ -183,6 +201,26 @@ fn control_options_persist_without_reinterpreting_recorded_history() {
     apply(&["resume"]).unwrap();
     assert_eq!(runtime.profiler_collector_status().unwrap().invocations, 0);
     assert_eq!(snapshot.history().len(), 2);
+    let definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+    let (observed, frame) = runtime
+        .clone()
+        .enter_semantic_profiler_frame(
+            runmat_value::FunctionDefinitionOwner::issue(&definition, 1),
+            None,
+        )
+        .unwrap();
+    frame.complete(&observed, Ok(())).unwrap();
+    let ProfilerControlResult::Info(known) = apply(&["info"]).unwrap() else {
+        panic!("expected frozen observations");
+    };
+    let projected = block_on(known.project_recorded_function_history(&runtime))
+        .unwrap()
+        .unwrap();
+    let runmat_value::Value::Tensor(history) = projected.value() else {
+        panic!("double FunctionHistory");
+    };
+    assert_eq!(history.shape(), &[2, 2]);
+    assert_eq!(history.as_f64_slice().unwrap(), [0.0, 1.0, 1.0, 1.0]);
     assert!(matches!(
         ProfilerControlRequest::parse(&["on", "-historysize", "0"]),
         Err(ProfilerControlParseError::UnsupportedHistorySize)

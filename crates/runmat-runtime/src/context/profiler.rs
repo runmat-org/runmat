@@ -6,6 +6,7 @@ use super::{
 };
 use std::{rc::Weak, time::Duration};
 mod control;
+mod history_projection;
 mod lines;
 mod language;
 mod snapshot;
