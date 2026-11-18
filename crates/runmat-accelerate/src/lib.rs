@@ -22,6 +22,8 @@ pub mod native_auto;
 pub mod placement;
 pub mod precision;
 mod reduction_meta;
+#[cfg(not(target_arch = "wasm32"))]
+mod device_inventory;
 pub mod simple_provider;
 mod sortrows_host;
 pub mod telemetry;
@@ -206,6 +208,8 @@ impl AccelerateInitOptions {
 
 /// Initialize the global acceleration provider using the supplied options.
 pub fn initialize_acceleration_provider_with(options: &AccelerateInitOptions) {
+    #[cfg(not(target_arch = "wasm32"))]
+    device_inventory::install();
     configure_auto_offload(options.effective_auto_offload());
 
     #[cfg(all(feature = "cuda", not(target_arch = "wasm32")))]

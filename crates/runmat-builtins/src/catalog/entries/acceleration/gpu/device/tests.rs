@@ -14,6 +14,28 @@ fn request(arguments: Vec<ValueFact>) -> CallRequest {
 }
 
 #[test]
+fn device_count_preserves_count_and_row_index_outputs_without_computation_capability() {
+    let mut request = request(vec![]);
+    request.outputs = OutputSelection::new(RequestedOutputCount::Exactly(2));
+    let result = inventory::infer_count(&request, &inventory::COUNT);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    assert_eq!(result.outputs.len(), 2);
+    assert_eq!(
+        result.outputs[1].shape,
+        ShapeFact::from(vec![Some(1), None])
+    );
+    assert!(inventory::COUNT.contract.capabilities.is_empty());
+    assert_eq!(
+        inventory::COUNT.contract.maturity,
+        BuiltinContractMaturity::Incomplete
+    );
+    assert_eq!(
+        inventory::TABLE.contract.maturity,
+        BuiltinContractMaturity::Incomplete
+    );
+}
+
+#[test]
 fn device_is_a_host_typed_handle_with_read_only_provider_property_types() {
     for entry in ENTRIES {
         assert_eq!(
@@ -21,10 +43,16 @@ fn device_is_a_host_typed_handle_with_read_only_provider_property_types() {
             BuiltinAcceleratorPolicy::Forbidden
         );
         assert_eq!(entry.placement.residency, BuiltinResidencyPolicy::Host);
-        assert!(entry
-            .contract
-            .capabilities
-            .contains(&CapabilityRequirement::Accelerator));
+        match entry.identity.name {
+            "gpuDeviceCount" | "gpuDeviceTable" => assert!(
+                entry.contract.capabilities.is_empty(),
+                "physical detection must not require a working compute provider"
+            ),
+            _ => assert!(entry
+                .contract
+                .capabilities
+                .contains(&CapabilityRequirement::Accelerator)),
+        }
     }
     let result = inference::infer(&request(vec![]), &GPU_DEVICE_CATALOG_ENTRY);
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);

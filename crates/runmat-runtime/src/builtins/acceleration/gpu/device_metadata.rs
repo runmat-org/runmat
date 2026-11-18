@@ -8,12 +8,15 @@ use runmat_value::{IntValue, StructValue, Value};
 pub(super) fn active_device_metadata() -> Option<ActiveDeviceMetadata> {
     let provider = runmat_accelerate_api::provider()?;
     Some(ActiveDeviceMetadata {
+        index: runmat_accelerate_api::gpu_inventory_registered_index(provider)
+            .unwrap_or(GPU_DEVICE_ACTIVE_INDEX),
         info: provider.device_info_struct(),
         precision: provider.precision(),
     })
 }
 
 pub(super) struct ActiveDeviceMetadata {
+    index: u32,
     info: ApiDeviceInfo,
     precision: ProviderPrecision,
 }
@@ -22,7 +25,7 @@ impl ActiveDeviceMetadata {
     pub(super) fn into_struct(self) -> StructValue {
         let mut result = runmat_value::UnboundedStructValueBuilder::new();
         result.insert("device_id", Value::Int(IntValue::U32(self.info.device_id)));
-        result.insert("index", Value::Int(IntValue::U32(GPU_DEVICE_ACTIVE_INDEX)));
+        result.insert("index", Value::Int(IntValue::U32(self.index)));
         result.insert("name", Value::string(self.info.name));
         result.insert("vendor", Value::string(self.info.vendor));
         if let Some(backend) = self.info.backend {

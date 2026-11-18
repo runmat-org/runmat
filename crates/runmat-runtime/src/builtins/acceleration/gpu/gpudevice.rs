@@ -9,6 +9,7 @@ use runmat_accelerate_api::AccelProvider;
 use runmat_builtins::GpuDeviceProperty;
 mod object;
 mod availability;
+pub(crate) mod inventory;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use availability::__runmat_wasm_register_builtin_can_use_gpu_builtin;
 
@@ -109,7 +110,7 @@ async fn gpu_device_builtin(
         ) {
             return empty_result(&runtime);
         }
-        let (provider, _) = current_device(&runtime)?;
+        let (provider, _) = current_device(&runtime).await?;
         runtime.reset_gpu_device(provider, true).await?;
         return empty_result(&runtime);
     }
@@ -122,8 +123,8 @@ async fn gpu_device_builtin(
         })
         .transpose()?;
     let (provider, index) = match selected {
-        Some(index) => (device_at_index(index)?, index),
-        None => current_device(&runtime)?,
+        Some(index) => (device_at_index(&runtime, index).await?, index),
+        None => current_device(&runtime).await?,
     };
     if selected.is_some() {
         runtime.reset_gpu_device(provider, false).await?;
@@ -132,13 +133,23 @@ async fn gpu_device_builtin(
             "GPU session cannot select a device during a pending or failed reset",
         ));
     }
+    // SAFETY: indexed/retained owners have process lifetime and unique device
+    // IDs. Register only after successful selection, never during inspection;
+    // otherwise the provider registry's fallback would change canUseGPU.
+    unsafe { runmat_accelerate_api::register_device_provider(provider) };
     object::create(&runtime, provider, index)
 }
 
 fn lifecycle(message: impl Into<String>) -> RuntimeError {
     gpu_device_error_with_message(message, &GPU_DEVICE_ERROR_LIFECYCLE)
 }
-fn device_at_index(index: u32) -> BuiltinResult<&'static dyn AccelProvider> {
+async fn device_at_index(
+    runtime: &RuntimeContext,
+    index: u32,
+) -> BuiltinResult<&'static dyn AccelProvider> {
+    if runmat_accelerate_api::gpu_device_inventory_is_installed() {
+        return inventory::provider_at_index(runtime, index).await;
+    }
     let mut after = None;
     let mut current = 0u32;
     while let Some((id, provider)) = runmat_accelerate_api::next_registered_provider(after) {
@@ -160,7 +171,9 @@ fn device_at_index(index: u32) -> BuiltinResult<&'static dyn AccelProvider> {
         &GPU_DEVICE_ERROR_DEVICE_NOT_AVAILABLE,
     ))
 }
-fn current_device(runtime: &RuntimeContext) -> BuiltinResult<(&'static dyn AccelProvider, u32)> {
+async fn current_device(
+    runtime: &RuntimeContext,
+) -> BuiltinResult<(&'static dyn AccelProvider, u32)> {
     let preferred = match runtime.gpu_device_selection() {
         crate::context::gpu_device::GpuDeviceSelection::Selected(provider) => Some(provider),
         crate::context::gpu_device::GpuDeviceSelection::Resetting(_)
@@ -171,6 +184,9 @@ fn current_device(runtime: &RuntimeContext) -> BuiltinResult<(&'static dyn Accel
         }
         _ => runmat_accelerate_api::provider_without_registry_allocation(),
     };
+    if runmat_accelerate_api::gpu_device_inventory_is_installed() {
+        return inventory::current_provider(runtime, preferred).await;
+    }
     let mut after = None;
     let mut index = 0u32;
     let mut first = None;

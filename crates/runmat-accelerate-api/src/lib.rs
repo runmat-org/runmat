@@ -20,6 +20,15 @@ pub use numeric_readback::{
     authorize_numeric_readback, numeric_readback_for_handle, NumericReadback, NumericReadbackFuture,
 };
 mod device_control;
+mod device_inventory;
+#[cfg(not(target_arch = "wasm32"))]
+pub use device_inventory::register_gpu_device_inventory_source;
+pub use device_inventory::{
+    gpu_device_inventory_is_installed, gpu_device_inventory_snapshot,
+    gpu_inventory_registered_index, gpu_inventory_registered_provider, GpuComputeCapability,
+    GpuDeviceInventoryRow, GpuDeviceInventorySnapshot, GpuDeviceInventorySource, GpuDeviceSupport,
+    GpuInventoryQuery, MAX_GPU_INVENTORY_DEVICES,
+};
 mod provider_registry;
 pub use device_control::{
     current_device_allocation_scope, device_control_provider_is_authorized,
