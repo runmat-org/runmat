@@ -7,6 +7,8 @@ mod properties;
 mod rows;
 mod selectors;
 mod structure;
+mod observations;
+pub(crate) use observations::table_replace_observations_owned;
 
 pub use analytics::sortrows_table;
 pub(crate) use analytics::sortrows_table_view;

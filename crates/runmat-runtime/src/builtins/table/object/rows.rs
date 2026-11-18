@@ -41,11 +41,15 @@ pub(crate) fn value_row_count(value: &Value) -> BuiltinResult<usize> {
         Value::LogicalArray(array) => Ok(array.shape.first().copied().unwrap_or(array.data.len())),
         Value::Cell(cell) => Ok(cell.rows),
         Value::CharArray(array) => Ok(array.rows),
+        Value::StructArray(array) => Ok(array.shape().first().copied().unwrap_or(1)),
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
             temporal_component_rows(obj.property(runmat_builtins::DATETIME_SERIAL_PROPERTY))
         }
         Value::Object(obj) if obj.is_class(runmat_types::standard::DURATION) => {
             temporal_component_rows(obj.property(runmat_builtins::DURATION_DAYS_PROPERTY))
+        }
+        Value::Object(obj) if obj.is_class(runmat_types::standard::CALENDAR_DURATION) => {
+            temporal_component_rows(obj.property(runmat_builtins::CALENDAR_MONTHS_PROPERTY))
         }
         Value::Object(obj) if obj.is_class(CATEGORICAL_CLASS) => obj
             .properties()
