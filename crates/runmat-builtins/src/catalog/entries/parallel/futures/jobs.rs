@@ -25,7 +25,21 @@ fn infer_dynamic(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInfe
     )
 }
 fn infer_wait(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed_outputs(entry, request, vec![], vec![])
+    let diagnostics = if !(1..=3).contains(&request.arguments.len()) {
+        vec![crate::catalog::inference::argument_error(
+            "RM.WAIT.ARITY",
+            "wait accepts job, optional state and optional timeout",
+            0,
+        )]
+    } else {
+        vec![]
+    };
+    let outputs = if request.arguments.len() == 3 {
+        vec![ValueFact::scalar(ValueKindFact::Logical)]
+    } else {
+        vec![]
+    };
+    crate::catalog::inference::finish_fixed_outputs(entry, request, outputs, diagnostics)
 }
 
 const INPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
@@ -79,17 +93,42 @@ const CLUSTER_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDesc
     }],
     outputs: OUTPUTS,
 }];
-const WAIT_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
-    label: "wait(job)",
-    inputs: &[BuiltinParamDescriptor {
-        name: "job",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Scalar durable batch job to wait for.",
-    }],
-    outputs: &[],
+const WAIT_JOB: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "job",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Scalar durable batch job to wait for.",
+};
+const WAIT_STATE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "state", ty: BuiltinParamType::StringScalar, arity: BuiltinParamArity::Required, default: None,
+    description: "The checkpoint supports finished. Documented queued/running waits remain unsupported until exact state history is available.",
+};
+const WAIT_TIMEOUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "timeout", ty: BuiltinParamType::NumericScalar, arity: BuiltinParamArity::Required, default: None,
+    description: "Nonnegative finite scalar integer seconds within the host clock range. Zero checks without waiting.",
+};
+const WAIT_RESULT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "tf", ty: BuiltinParamType::LogicalArray, arity: BuiltinParamArity::Optional, default: None,
+    description: "Logical scalar: true when finished is observed, false when the client wait expires. A scheduler failure raises an error.",
 }];
+const WAIT_SIGNATURES: &[BuiltinSignatureDescriptor] = &[
+    BuiltinSignatureDescriptor {
+        label: "wait(job)",
+        inputs: &[WAIT_JOB],
+        outputs: &[],
+    },
+    BuiltinSignatureDescriptor {
+        label: "wait(job,state)",
+        inputs: &[WAIT_JOB, WAIT_STATE],
+        outputs: &[],
+    },
+    BuiltinSignatureDescriptor {
+        label: "tf = wait(job,state,timeout)",
+        inputs: &[WAIT_JOB, WAIT_STATE, WAIT_TIMEOUT],
+        outputs: WAIT_RESULT,
+    },
+];
 macro_rules! job_descriptor {
     ($name:ident, $signatures:ident) => {
         const $name: BuiltinDescriptor = BuiltinDescriptor {
@@ -102,9 +141,27 @@ macro_rules! job_descriptor {
 }
 job_descriptor!(BATCH_DESCRIPTOR, BATCH_SIGNATURES);
 job_descriptor!(CLUSTER_DESCRIPTOR, CLUSTER_SIGNATURES);
-job_descriptor!(WAIT_DESCRIPTOR, WAIT_SIGNATURES);
+const WAIT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: WAIT_SIGNATURES,
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[
+        BuiltinErrorDescriptor { code: "RM.WAIT.INPUT", identifier: Some("RunMat:wait:InvalidJob"), when: "The job is not a scalar durable job handle.", message: "wait accepts one scalar batch job" },
+        BuiltinErrorDescriptor { code: "RM.WAIT.STATE", identifier: Some("RunMat:wait:InvalidState"), when: "State is not scalar text naming queued, running or finished.", message: "invalid job wait state" },
+        BuiltinErrorDescriptor { code: "RM.WAIT.HISTORY", identifier: Some("RunMat:wait:UnsupportedState"), when: "A queued/running wait requires state history not carried by current snapshots.", message: "exact historical job state is unavailable" },
+        BuiltinErrorDescriptor { code: "RM.WAIT.TIMEOUT", identifier: Some("RunMat:wait:InvalidTimeout"), when: "Timeout is not nonnegative finite scalar integer seconds or exceeds the host clock range.", message: "invalid job wait timeout" },
+        BuiltinErrorDescriptor { code: "RM.WAIT.FAILED", identifier: Some("RunMat:wait:JobFailed"), when: "An explicit finished-state wait observes a scheduler failure rather than completed tasks.", message: "scheduler reported a failed job" },
+        BuiltinErrorDescriptor { code: "RM.WAIT.OUTPUT", identifier: Some("RunMat:wait:TooManyOutputs"), when: "Output is requested without a timeout, or more than one output is requested.", message: "only the timed wait form returns one logical output" },
+        BuiltinErrorDescriptor { code: "RM.WAIT.OPTIONS", identifier: Some("RunMat:wait:UnsupportedOptions"), when: "More than a state and timeout are supplied.", message: "wait accepts a job, optional state and optional timeout" },
+    ],
+};
 
 const SECTIONS: &[BuiltinDocumentationSection] = &[
+    BuiltinDocumentationSection { heading: "Wait for a function job", paragraphs: &[
+        "`wait(j)` returns after the scalar job is terminal, including scheduler failure. `wait(j,'finished')` waits for completed tasks; `tf = wait(j,'finished',timeout)` additionally returns false if the client wait expires. Timeout is nonnegative finite scalar integer seconds; zero checks the current state without waiting for completion. A finished task with a runtime error or a cancelled task still has job State finished. fetchOutputs retains the original error or cancellation. An explicit finished-state wait raises RunMat:wait:JobFailed for a scheduler-failed job rather than reporting that it finished successfully.",
+        "The timed form uses the session's admitted timing service and the job's existing async inspection/progress owner. Timeout abandons only this client wait. It does not cancel the job, consume its outputs, manufacture a state transition or discard the issuing result authority. You can wait again or cancel explicitly. Transport and cancellation errors are propagated instead of being converted to false.",
+        "MATLAB also accepts queued and running states and returns immediately if the job previously reached the target state. Current job snapshots contain no exact state history, so those two forms currently raise RunMat:wait:UnsupportedState. State/timeout option metadata and the timed wait race require unrestricted host allocation in this checkpoint; finite-control admission remains unfinished. Job arrays, Future/GPUDevice wait dispatch, timeout fractions/infinity and full pinned failure/history behavior remain unqualified. The implementation remains incomplete.",
+    ] },
     BuiltinDocumentationSection { heading: "Run a function in a local job", paragraphs: &[
         "Create a selector with `c = parcluster()` or `parcluster('Processes')`, submit `j = batch(c,@myFunction,N,{arguments})`, call `wait(j)`, then retrieve `data = fetchOutputs(j)`. The result is a 1-by-N cell array. `cancel(j)` requests cancellation through the existing supervisor. `j.State` queries that supervisor. Completed tasks, including tasks with runtime errors and cancelled tasks, expose the job state `finished`; scheduler failures expose `failed`. Fetching outputs preserves the original worker error or cancellation.",
         "Submission captures the selected executable, callable, arguments, environment and source authority through the same admission path as parfeval. Local jobs use the native process supervisor independently of the interactive pool. parcluster does not create a pool or start a job. Each selector and result handle belongs to its issuing execution session.",
@@ -116,7 +173,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         "Remote State reads await the actual scheduler. wait blocks without blocking the async executor; cancel sends the normal authenticated run cancellation. Interrupting a remote wait stops that client wait and leaves the run's scheduler disposition unchanged. A later wait/fetch in the issuing session can retry a transport read. Results and console output are validated before publication, and repeated fetches reuse the retained completion.",
     ] },
     BuiltinDocumentationSection { heading: "Current limits", paragraphs: &[
-        "The adapter supports scalar function-handle jobs with positional inputs supplied in a cell array. Script and expression jobs, function-name text, name-value options, batch pools, attachment staging, scheduler callbacks, job discovery/deletion, saved MATLAB profiles, cluster class hierarchy/methods and property mutation remain unsupported. Unknown options are rejected before submission. wait supports only one scalar job without state, timeout or output options.",
+        "The adapter supports scalar function-handle jobs with positional inputs supplied in a cell array. Script and expression jobs, function-name text, name-value options, batch pools, attachment staging, scheduler callbacks, job discovery/deletion, saved MATLAB profiles, cluster class hierarchy/methods and property mutation remain unsupported. Unknown options are rejected before submission. wait supports one scalar job and the explicit finished-state/timeout forms described above; historical queued/running waits remain unsupported.",
         "The native CLI supplies the current remote transport. Browser and other embeddings must explicitly install their own equivalent host transport and project policy; an absent service reports a capability error. Accelerator graphs, externalized result objects and nested remote batch submission from a remote driver remain unsupported. This API does not enroll nodes: existing nodes join through `runmat cluster join`, and the same Server scheduler selects their allocations for both batch and `runmat ... --cluster`.",
         "Local jobs request native worker CPU, memory, scratch and message limits, a 24-hour wall-time limit and 24-hour result retention. Remote jobs use the ordinary CLI admission budgets and artifact retention, including its one-hour maximum run duration. The selected scheduler owns admission. Handles retain issuing-session result authority; reconnecting a MATLAB job object by run ID from another session and loading MATLAB job storage remain unsupported.",
     ] },
@@ -124,14 +181,14 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
 const EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
     id: "local-function-job",
     title: "Submit a function to the local supervisor",
-    program: "c = parcluster();\nj = batch(c,@plus,1,{2,3});\nwait(j);\ndata = fetchOutputs(j);",
+    program: "c = parcluster();\nj = batch(c,@plus,1,{2,3});\nwait(j);\nfinished = wait(j,'finished',0);\ndata = fetchOutputs(j);",
     display_output: None,
     compatibility: BuiltinExampleCompatibility::Matlab,
     harness: BuiltinExampleHarness::Native,
     fixture: BuiltinExampleFixture::None,
     requirements: BuiltinExampleRequirements::NONE,
     verification: BuiltinExampleVerification::Assertions {
-        source: "assert(iscell(data)); assert(isequal(size(data),[1 1])); assert(data{1} == 5);",
+        source: "assert(islogical(finished) && finished); assert(iscell(data)); assert(isequal(size(data),[1 1])); assert(data{1} == 5);",
     },
 }];
 macro_rules! job_documentation {
@@ -139,7 +196,7 @@ macro_rules! job_documentation {
         authority: BuiltinDocumentationAuthority::Catalog, title: Some($name), slug: Some($name),
         summary: $summary, description: $summary, keywords: &["parallel", "cluster", "batch", "job"],
         related: &["batch", "parcluster", "wait", "fetchOutputs", "cancel"], sections: SECTIONS,
-        examples: EXAMPLES, example_exemption: None, faqs: &[], links: &[], media: &[],
+        examples: EXAMPLES, example_exemption: None, faqs: &[], links: &[BuiltinDocumentationLink { label: "MATLAB R2026a job wait", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/parallel-computing/parallel.job.wait.html") }], media: &[],
         evidence: BuiltinDocumentationEvidence {
             implementation: &[BuiltinDocumentationLink { label: "Local batch adapter", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/parallel/cluster.rs") }],
             verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Batch job lifecycle regressions", location: "crates/runmat-cli/tests/parallel_execution.rs" }],
@@ -190,5 +247,47 @@ parallel_entry!(
     BuiltinContractMaturity::Incomplete,
     BuiltinAsyncBehavior::MaySuspend,
     BuiltinPurity::Impure,
-    &FETCH_EFFECTS
+    &[
+        EffectKind::Clock,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow
+    ]
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use runmat_types::{LiteralContext, OutputSelection, RequestedOutputCount};
+    fn request(inputs: usize, outputs: usize) -> CallRequest {
+        CallRequest {
+            arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue); inputs],
+            literals: LiteralContext::default(),
+            outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
+        }
+    }
+    #[test]
+    fn job_wait_output_depends_on_timeout_form_and_declares_clock_effect() {
+        for inputs in [1, 2] {
+            assert!(infer_wait(&request(inputs, 0), &WAIT_CATALOG_ENTRY)
+                .diagnostics
+                .is_empty());
+            assert!(!infer_wait(&request(inputs, 1), &WAIT_CATALOG_ENTRY)
+                .diagnostics
+                .is_empty());
+        }
+        let timed = infer_wait(&request(3, 1), &WAIT_CATALOG_ENTRY);
+        assert!(timed.diagnostics.is_empty());
+        assert_eq!(timed.outputs[0].kind, ValueKindFact::Logical);
+        assert!(timed.effects.0.contains(&EffectKind::Clock));
+        assert!(!infer_wait(&request(3, 2), &WAIT_CATALOG_ENTRY)
+            .diagnostics
+            .is_empty());
+        assert!(!infer_wait(&request(4, 0), &WAIT_CATALOG_ENTRY)
+            .diagnostics
+            .is_empty());
+        assert_eq!(
+            WAIT_CATALOG_ENTRY.contract.maturity,
+            BuiltinContractMaturity::Incomplete
+        );
+    }
+}

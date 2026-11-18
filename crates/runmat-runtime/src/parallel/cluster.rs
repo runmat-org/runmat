@@ -144,10 +144,79 @@ pub fn require_local_jobs(context: &RuntimeContext) -> BuiltinResult<()> {
 }
 
 pub async fn wait(context: &RuntimeContext, job: Value) -> BuiltinResult<Value> {
-    let Value::Job(handle) = &job else {
+    wait_terminal(context, &job, false).await?;
+    Ok(Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])))
+}
+
+/// A timeout retires only this client wait future, never the submitted job.
+pub async fn wait_finished(
+    context: &RuntimeContext,
+    job: &Value,
+    timeout: Option<std::time::Duration>,
+) -> BuiltinResult<bool> {
+    wait_with_deadline(context, wait_terminal(context, job, true), timeout).await
+}
+
+async fn wait_with_deadline(
+    context: &RuntimeContext,
+    waiting: impl std::future::Future<Output = BuiltinResult<()>>,
+    timeout: Option<std::time::Duration>,
+) -> BuiltinResult<bool> {
+    let Some(timeout) = timeout else {
+        return waiting.await.map(|()| true);
+    };
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(context),
+        "wait",
+        "timed job wait race does not yet have a finite control-allocation plan",
+    )?;
+    let waiting = Box::pin(waiting);
+    let timing = context.service_ports().timing()?;
+    let deadline = timing
+        .monotonic_elapsed()
+        .checked_add(timeout)
+        .ok_or_else(|| {
+            error(
+                "RunMat:wait:InvalidTimeout",
+                "timeout exceeds the selected timing service's monotonic range",
+            )
+        })?;
+    let expired = Box::pin(async move {
+        // A cold sleep starts only when polled. Include preparation/inspection
+        // time in the same selected clock domain before scheduling its remainder.
+        let remaining = deadline.saturating_sub(timing.monotonic_elapsed());
+        timing.sleep(remaining).await
+    });
+    context
+        .cpu_cooperation()
+        .await_cancellable(async move {
+            match futures::future::select(waiting, expired).await {
+                futures::future::Either::Left((finished, _sleep)) => finished.map(|()| true),
+                futures::future::Either::Right((elapsed, _waiting)) => elapsed.map(|()| false),
+            }
+        })
+        .await
+        .map_err(crate::execution::ExecutionServiceError::into_runtime_error)?
+}
+
+fn terminal_for_wait(state: ExecutionHandleState, require_finished: bool) -> BuiltinResult<bool> {
+    match state {
+        ExecutionHandleState::Finished | ExecutionHandleState::Cancelled => Ok(true),
+        ExecutionHandleState::Failed if require_finished => Err(error("RunMat:wait:JobFailed", "the scheduler reported a failed job rather than a finished task; inspect the job before retrying")),
+        ExecutionHandleState::Failed => Ok(true),
+        _ => Ok(false),
+    }
+}
+
+async fn wait_terminal(
+    context: &RuntimeContext,
+    job: &Value,
+    require_finished: bool,
+) -> BuiltinResult<()> {
+    let Value::Job(handle) = job else {
         return Err(error(
             "RunMat:wait:InvalidJob",
-            "wait currently accepts one scalar batch job without options",
+            "wait accepts one scalar batch job",
         ));
     };
     loop {
@@ -158,15 +227,10 @@ pub async fn wait(context: &RuntimeContext, job: Value) -> BuiltinResult<Value> 
             .await
             .map_err(|error| error.into_runtime_error())?
             .state;
-        if matches!(
-            state,
-            ExecutionHandleState::Finished
-                | ExecutionHandleState::Failed
-                | ExecutionHandleState::Cancelled
-        ) {
-            return Ok(Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])));
+        if terminal_for_wait(state, require_finished)? {
+            return Ok(());
         }
-        if let Err(failure) = wait_progress(context, &job).await {
+        if let Err(failure) = wait_progress(context, job).await {
             if context.is_cancelled() {
                 return Err(failure);
             }
@@ -177,14 +241,10 @@ pub async fn wait(context: &RuntimeContext, job: Value) -> BuiltinResult<Value> 
                 .await
                 .map_err(|error| error.into_runtime_error())?
                 .state;
-            if !matches!(
-                state,
-                ExecutionHandleState::Finished
-                    | ExecutionHandleState::Failed
-                    | ExecutionHandleState::Cancelled
-            ) {
+            if !terminal_for_wait(state, require_finished)? {
                 return Err(failure);
             }
+            return Ok(());
         }
     }
 }
@@ -270,6 +330,56 @@ pub async fn fetch(context: &RuntimeContext, job: Value) -> BuiltinResult<Value>
 mod tests {
     use super::*;
     use std::rc::Rc;
+
+    #[test]
+    fn timed_wait_retires_only_the_wait_and_preserves_completion_and_cancellation() {
+        use std::cell::Cell;
+        use std::time::Duration;
+        let cancellation = runmat_execution::cancellation::CancellationSource::new();
+        let context = RuntimeContext::with_cancellation(
+            Rc::new(crate::execution::RuntimeExecutionService::new()),
+            cancellation.token(),
+        );
+        let dropped = Rc::new(Cell::new(false));
+        struct RetainedWait(Rc<Cell<bool>>);
+        impl Drop for RetainedWait {
+            fn drop(&mut self) {
+                self.0.set(true);
+            }
+        }
+        let retained = RetainedWait(dropped.clone());
+        let unfinished = async move {
+            let _retained = retained;
+            std::future::pending::<BuiltinResult<()>>().await
+        };
+        assert!(!futures::executor::block_on(wait_with_deadline(
+            &context,
+            unfinished,
+            Some(Duration::ZERO)
+        ))
+        .unwrap());
+        assert!(dropped.get());
+        assert!(
+            !cancellation.token().is_cancelled(),
+            "timeout must not cancel the job/session authority"
+        );
+        assert!(futures::executor::block_on(wait_with_deadline(
+            &context,
+            std::future::ready(Ok(())),
+            Some(Duration::ZERO)
+        ))
+        .unwrap());
+        assert!(terminal_for_wait(ExecutionHandleState::Cancelled, true).unwrap());
+        assert!(terminal_for_wait(ExecutionHandleState::Failed, true).is_err());
+        assert!(terminal_for_wait(ExecutionHandleState::Failed, false).unwrap());
+        cancellation.cancel(runmat_execution::CancellationReason::User);
+        assert!(futures::executor::block_on(wait_with_deadline(
+            &context,
+            std::future::pending(),
+            Some(Duration::ZERO)
+        ))
+        .is_err());
+    }
 
     #[test]
     fn local_cluster_requires_a_real_durable_service_and_never_creates_a_pool() {
