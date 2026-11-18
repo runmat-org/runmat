@@ -194,6 +194,116 @@ fn default_tabular_clipping_reuses_exact_field_owners_under_finite_admission() {
 }
 
 #[test]
+fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+    };
+    use runmat_value::{CharArray, LogicalArray, StringArray};
+    use std::rc::Rc;
+    let x = crate::builtins::table::table_from_columns(
+        vec!["Count".into(), "Measure".into(), "Label".into()],
+        vec![
+            Value::Tensor(
+                Tensor::new_integer(IntegerStorage::U64(vec![1, u64::MAX]), vec![2, 1]).unwrap(),
+            ),
+            Value::Tensor(Tensor::from_f32(vec![-1.0, 3.0], vec![2, 1]).unwrap()),
+            Value::StringArray(
+                StringArray::new(vec!["keep".into(), "both".into()], vec![2, 1]).unwrap(),
+            ),
+        ],
+    )
+    .unwrap();
+    let mut vartype = runmat_value::UnboundedObjectBuilder::with_property_capacity("vartype", 1);
+    vartype.insert(
+        "Type".into(),
+        Value::CharArray(CharArray::new_row("uint64")),
+    );
+    let selectors = [
+        Value::from("Count"),
+        Value::CharArray(CharArray::new_row("Count")),
+        Value::StringArray(StringArray::new(vec!["Count".into()], vec![1, 1]).unwrap()),
+        Value::Cell(
+            runmat_value::CellArray::new(vec![Value::CharArray(CharArray::new_row("Count"))], 1, 1)
+                .unwrap(),
+        ),
+        Value::Int(IntValue::U64(1)),
+        Value::Tensor(Tensor::new_integer(IntegerStorage::I64(vec![1]), vec![1, 1]).unwrap()),
+        Value::Bool(true),
+        Value::LogicalArray(LogicalArray::new(vec![1], vec![1, 1]).unwrap()),
+        Value::Object(vartype.finish()),
+    ];
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    for selector in selectors {
+        let options = [
+            Value::from("DataVariables"),
+            selector,
+            Value::from("ReplaceValues"),
+            Value::LogicalArray(LogicalArray::new(vec![1], vec![1, 1]).unwrap()),
+        ];
+        let result = block_on(crate::builtins::table::clip_tabular(
+            Some(&runtime),
+            &x,
+            &Value::Num(2.0),
+            &Value::Int(IntValue::U64(u64::MAX - 1)),
+            crate::call::FunctionArgumentView::from_slice(&options),
+        ))
+        .unwrap();
+        let Value::Object(output) = result.value() else {
+            panic!("table")
+        };
+        let columns = crate::builtins::table::table_variables_ref(output)
+            .unwrap()
+            .unwrap();
+        let Value::Tensor(count) = columns.fields.get("Count").unwrap() else {
+            panic!("count")
+        };
+        assert_eq!(
+            count.integer_storage(),
+            Some(&IntegerStorage::U64(vec![2, u64::MAX - 1]))
+        );
+        let Value::Tensor(measure) = columns.fields.get("Measure").unwrap() else {
+            panic!("measure")
+        };
+        assert_eq!(measure.numeric_dtype(), NumericDType::F32);
+        assert_eq!(measure.materialize_f64(), [-1.0, 3.0]);
+        let Value::Object(input) = &x else {
+            unreachable!()
+        };
+        assert_eq!(output.property("Properties"), input.property("Properties"));
+    }
+    let predicate = [
+        Value::from("DataVariables"),
+        Value::function_handle("isnumeric"),
+    ];
+    let result = block_on(crate::builtins::table::clip_tabular(
+        Some(&runtime),
+        &x,
+        &Value::Num(2.0),
+        &Value::Num(4.0),
+        crate::call::FunctionArgumentView::from_slice(&predicate),
+    ))
+    .unwrap();
+    let Value::Object(output) = result.value() else {
+        panic!("table")
+    };
+    let columns = crate::builtins::table::table_variables_ref(output)
+        .unwrap()
+        .unwrap();
+    let Value::Tensor(measure) = columns.fields.get("Measure").unwrap() else {
+        panic!("measure")
+    };
+    assert_eq!(measure.materialize_f64(), [2.0, 3.0]);
+    drop(result);
+    drop(predicate);
+    drop(x);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
 fn temporal_clipping_preserves_format_shape_and_missing_components() {
     for datetime in [false, true] {
         let make = |data: Vec<f64>, shape: Vec<usize>, format: &str| {
@@ -525,6 +635,23 @@ fn managed_clip_capacity_and_turn_cancellation_release_partial_storage() {
             ));
         } else {
             assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+        }
+        let table =
+            crate::builtins::table::table_from_columns(vec!["Count".into()], vec![input]).unwrap();
+        let options = [Value::from("DataVariables"), Value::from("Count")];
+        let error = block_on(crate::builtins::table::clip_tabular(
+            Some(&runtime),
+            &table,
+            &Value::Num(0.0),
+            &Value::Num(3.0),
+            crate::call::FunctionArgumentView::from_slice(&options),
+        ))
+        .unwrap_err();
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        if cancel {
+            assert!(crate::runtime_error::error_has_control_cancellation_origin(
+                &error
+            ));
         }
     }
 }
