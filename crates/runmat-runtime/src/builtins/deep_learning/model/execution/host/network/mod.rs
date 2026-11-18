@@ -8,7 +8,9 @@ pub(in crate::builtins::deep_learning) mod backward;
 mod forward;
 mod types;
 
-pub(in crate::builtins::deep_learning) use backward::{backward, HostBackwardResult};
+pub(in crate::builtins::deep_learning) use backward::{
+    backward, backward_in_runtime, HostBackwardResult,
+};
 pub(in crate::builtins::deep_learning) use forward::execute;
 pub(in crate::builtins::deep_learning) use types::{
     HostError, HostExecutionResult, HostStep, HostTrace, HostValue,

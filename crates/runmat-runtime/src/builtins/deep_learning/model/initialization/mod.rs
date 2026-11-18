@@ -1,6 +1,6 @@
 //! One-shot network initialization. Structural admission precedes all random
 //! draws and user callbacks; generated values are published only as a set.
-use super::input_spec::{empty_image_statistic, image_zero_center_mean};
+use super::input_spec::{empty_image_statistic, image_statistic, ImageNormalization};
 use super::layer_collection::LayerSlots;
 use super::parameters::{ParameterRole, ParameterShape};
 use super::*;
@@ -57,23 +57,26 @@ pub(in crate::builtins::deep_learning) async fn initialise_layers_in_runtime<
     let mut statistics = Vec::new();
     for (index, value) in layers.layers().iter().enumerate() {
         if let Value::Object(layer) = value {
-            if let Some(mean) = image_zero_center_mean(layer, function)? {
-                let default = Value::Num(0.0);
-                let pending = empty_image_statistic(mean);
-                if pending || function == "dlnetwork" {
-                    let source = if pending { &default } else { mean };
-                    let value = image_statistics::single(source, runtime, function).await?;
-                    statistics.try_reserve(1).map_err(|_| {
-                        deep_learning_error(
-                            function,
-                            "cannot reserve image normalization initialization",
-                        )
-                    })?;
-                    statistics.push(StagedImageStatistic {
-                        layer_index: index,
-                        property: "Mean",
-                        value: RootedValue::in_optional_context(value, runtime)?,
-                    });
+            if let Some(mode) = ImageNormalization::from_layer(layer, function) {
+                for &(property, fallback) in mode.default_statistics() {
+                    let statistic = image_statistic(layer, property, function)?;
+                    let default = Value::Num(fallback);
+                    let pending = empty_image_statistic(statistic);
+                    if pending || function == "dlnetwork" {
+                        let source = if pending { &default } else { statistic };
+                        let value = image_statistics::single(source, runtime, function).await?;
+                        statistics.try_reserve(1).map_err(|_| {
+                            deep_learning_error(
+                                function,
+                                "cannot reserve image normalization initialization",
+                            )
+                        })?;
+                        statistics.push(StagedImageStatistic {
+                            layer_index: index,
+                            property,
+                            value: RootedValue::in_optional_context(value, runtime)?,
+                        });
+                    }
                 }
             }
         }

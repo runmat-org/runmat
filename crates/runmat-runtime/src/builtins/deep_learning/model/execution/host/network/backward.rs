@@ -39,6 +39,16 @@ pub(in crate::builtins::deep_learning) fn backward(
     output_gradient: HostValue,
     state_gradients: &[StateUpdate],
 ) -> Result<HostBackwardResult, HostError> {
+    backward_in_runtime(trace, output_gradient, state_gradients, None, "dlgradient")
+}
+
+pub(in crate::builtins::deep_learning) fn backward_in_runtime(
+    trace: &HostTrace,
+    output_gradient: HostValue,
+    state_gradients: &[StateUpdate],
+    runtime: Option<&crate::context::RuntimeContext>,
+    function: &'static str,
+) -> Result<HostBackwardResult, HostError> {
     if !matches_axes(&output_gradient, &trace.output_axes) {
         return Err(HostError::TraceMismatch);
     }
@@ -234,6 +244,11 @@ pub(in crate::builtins::deep_learning) fn backward(
     }
     if !state_seeds.is_empty() {
         return Err(HostError::TraceMismatch);
+    }
+    if let Some(scale) = &trace.input_scale {
+        gradient = scale
+            .apply(gradient, runtime, function)
+            .map_err(HostError::ImageNormalization)?;
     }
     parameter_gradients.reverse();
     Ok(HostBackwardResult {

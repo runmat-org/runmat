@@ -263,6 +263,91 @@ fn image_input_rounds_statistics_once_at_network_initialization() {
 }
 
 #[test]
+fn image_input_zscore_uses_fixed_broadcast_statistics_and_saved_adjoint() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    use crate::builtins::deep_learning::model::{
+        execution::host::network::HostValue,
+        plan::host::{reverse, HostNetworkPlan},
+    };
+    let size = Value::Tensor(Tensor::new(vec![2., 1., 2.], vec![1, 3]).unwrap());
+    let make = |mut options: Vec<Value>| {
+        options.extend([Value::string("Normalization"), Value::string("zscore")]);
+        let layer = block_on(image_input_layer_builtin(
+            size.clone(),
+            builtin_arguments(options),
+        ))
+        .unwrap();
+        block_on(dlnetwork_builtin(vec![Value::Cell(
+            CellArray::new(vec![layer], 1, 1).unwrap(),
+        )]))
+        .unwrap()
+    };
+    let default = make(vec![]);
+    let Value::Object(default) = default.value() else {
+        panic!("default network")
+    };
+    let [Value::Object(layer)] =
+        super::super::layer_collection::stored_layers(default, "test").unwrap()
+    else {
+        panic!("single image layer")
+    };
+    for (property, expected) in [("Mean", 0.0), ("StandardDeviation", 1.0)] {
+        let Some(Value::Tensor(value)) = layer.property(property) else {
+            panic!("initialized {property}")
+        };
+        assert_eq!(value.as_f32_slice(), Some([expected].as_slice()));
+    }
+    let deviation = Value::Tensor(Tensor::new(vec![2., 4.], vec![1, 1, 2]).unwrap());
+    let shape = vec![2, 1, 2, 2];
+    let input = Value::Tensor(
+        Tensor::from_f32(vec![3., 5., 5., 9., 7., 9., 13., 17.], shape.clone()).unwrap(),
+    );
+    let result = {
+        let network = make(vec![
+            Value::string("Mean"),
+            Value::Num(1.0),
+            Value::string("StandardDeviation"),
+            deviation,
+        ]);
+        let Value::Object(network) = network.value() else {
+            panic!("image network")
+        };
+        let plan = HostNetworkPlan::admit(network, &input, "forward").unwrap();
+        let prepared = block_on(plan.prepare()).unwrap();
+        let x = block_on(prepared.prepare_input(&input)).unwrap();
+        block_on(prepared.execute(x, true, None)).unwrap()
+    };
+    let HostValue::Real(output) = result.value else {
+        panic!("single prediction")
+    };
+    assert_eq!(
+        output.as_f32_slice().unwrap(),
+        &[1., 2., 1., 2., 3., 4., 3., 4.]
+    );
+    let seed = HostValue::Real(Tensor::from_f32(vec![8.; 8], shape.clone()).unwrap());
+    let backward = reverse(result.trace.as_ref().unwrap(), seed, &[]).unwrap();
+    let HostValue::Real(dx) = backward.input_gradient else {
+        panic!("single gradient")
+    };
+    assert_eq!(dx.shape(), shape);
+    assert_eq!(
+        dx.as_f32_slice().unwrap(),
+        &[4., 4., 2., 2., 4., 4., 2., 2.]
+    );
+    assert!(backward.parameter_gradients.is_empty());
+    let invalid = make(vec![Value::string("StandardDeviation"), Value::Num(0.0)]);
+    let Value::Object(invalid) = invalid.value() else {
+        panic!("invalid fixed configuration")
+    };
+    let error = HostNetworkPlan::admit(invalid, &input, "forward")
+        .err()
+        .expect("zero divisor is unsupported");
+    assert!(error
+        .message()
+        .contains("finite positive StandardDeviation"));
+}
+
+#[test]
 fn image_input_training_fits_on_all_observations_or_keeps_fixed_statistics() {
     use crate::builtins::common::test_support::builtin_arguments;
     use crate::builtins::deep_learning::{
@@ -350,6 +435,36 @@ fn image_input_training_fits_on_all_observations_or_keeps_fixed_statistics() {
         }
         assert_eq!(mean_of(original_network), initial_mean);
     }
+    let zscore = block_on(image_input_layer_builtin(
+        Value::Tensor(Tensor::new(vec![2., 1., 1.], vec![1, 3]).unwrap()),
+        builtin_arguments(vec![
+            Value::string("Normalization"),
+            Value::string("zscore"),
+            Value::string("Mean"),
+            Value::Num(2.0),
+            Value::string("StandardDeviation"),
+            Value::Num(2.0),
+        ]),
+    ))
+    .unwrap();
+    let zscore = Value::Cell(CellArray::new(vec![zscore], 1, 1).unwrap());
+    let error = train(None, zscore.clone())
+        .err()
+        .expect("zscore fitting remains unsupported");
+    assert!(error
+        .message()
+        .contains("fitting image zscore statistics is not supported"));
+    let trained = train(Some(false), zscore).unwrap();
+    let Value::Object(trained) = trained.value() else {
+        panic!("trained zscore network")
+    };
+    let Some(Value::Struct(info)) = trained.property("TrainingInfo") else {
+        panic!("training info")
+    };
+    let Some(Value::Tensor(loss)) = info.fields.get("TrainingLoss") else {
+        panic!("loss history")
+    };
+    assert_eq!(loss.materialize_f64(), vec![0.875]);
 }
 
 #[test]

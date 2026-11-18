@@ -14,8 +14,14 @@ use crate::builtins::deep_learning::deep_learning_error;
 use crate::builtins::deep_learning::model::plan::{axes::AxisPlan, options::LayerOperationalPlan};
 use crate::builtins::deep_learning::model::{
     admission::forward_data,
-    execution::host::normalization::{center::FixedMean, fit::ImageMeanFit},
-    input_spec::{empty_image_statistic, image_statistic_dimension, image_zero_center_mean},
+    execution::host::normalization::{
+        center::{FixedImageNormalization, ImageStatistic},
+        fit::ImageMeanFit,
+    },
+    input_spec::{
+        empty_image_statistic, image_statistic, image_statistic_dimension, image_zero_center_mean,
+        ImageNormalization,
+    },
     is_deep_learning_network_object, layers_from_network_ref,
     parameters::{self, ParameterView},
     ports,
@@ -49,7 +55,7 @@ pub(in crate::builtins::deep_learning) struct HostNetworkPlan<'a> {
     pub(super) output_axes: AxisPlan,
     pub(super) precision: NumericDType,
     pub(super) input_payload_kind: InputPayloadKind,
-    pub(super) image_center: Option<FixedMean<'a>>,
+    pub(super) image_normalization: Option<FixedImageNormalization<'a>>,
     pub(super) function: &'static str,
 }
 
@@ -107,8 +113,8 @@ impl<'a> HostNetworkPlan<'a> {
         self.network
     }
 
-    pub(in crate::builtins::deep_learning) fn has_image_center(&self) -> bool {
-        self.image_center.is_some()
+    pub(in crate::builtins::deep_learning) fn has_image_normalization(&self) -> bool {
+        self.image_normalization.is_some()
     }
 
     /// A bounded first resident route. The same admitted geometry is used by
@@ -199,8 +205,14 @@ impl<'a> HostNetworkPlan<'a> {
             function,
         )?;
         validate_hidden_batches(&steps, &batches, function)?;
-        let image_center =
-            admit_image_center(first, &input_axes, input_payload_kind, false, function)?;
+        let image_normalization = admit_image_normalization(
+            first,
+            &input_axes,
+            precision,
+            input_payload_kind,
+            false,
+            function,
+        )?;
         Ok(Self {
             network,
             input,
@@ -212,7 +224,7 @@ impl<'a> HostNetworkPlan<'a> {
             output_axes: axes,
             precision,
             input_payload_kind,
-            image_center,
+            image_normalization,
             function,
         })
     }
@@ -339,7 +351,14 @@ fn admit_uninitialized_geometry(
             function,
         )?)
     } else {
-        admit_image_center(first, &input_axes, input_payload_kind, true, function)?;
+        admit_image_normalization(
+            first,
+            &input_axes,
+            precision,
+            input_payload_kind,
+            true,
+            function,
+        )?;
         None
     };
     Ok(TrainingGeometry {
@@ -351,35 +370,49 @@ fn admit_uninitialized_geometry(
     })
 }
 
-fn admit_image_center<'a>(
+fn admit_image_normalization<'a>(
     first: &'a ObjectInstance,
     input_axes: &AxisPlan,
+    precision: NumericDType,
     kind: InputPayloadKind,
     allow_initialization: bool,
     function: &'static str,
-) -> BuiltinResult<Option<FixedMean<'a>>> {
-    let Some(mean) = image_zero_center_mean(first, function)? else {
+) -> BuiltinResult<Option<FixedImageNormalization<'a>>> {
+    let Some(mode @ (ImageNormalization::ZeroCenter | ImageNormalization::Zscore)) =
+        ImageNormalization::from_layer(first, function)
+    else {
         return Ok(None);
     };
-    if empty_image_statistic(mean) {
-        return if allow_initialization {
-            Ok(None)
-        } else {
-            Err(fail(
-                function,
-                "image Mean must be initialized before execution",
-            ))
-        };
-    }
     let dimension = image_statistic_dimension(first, function)?;
-    FixedMean::admit(
-        mean,
-        dimension,
-        input_axes,
-        kind == InputPayloadKind::Complex,
-        function,
-    )
-    .map(Some)
+    let bound = |property, complex| {
+        let statistic = image_statistic(first, property, function)?;
+        if empty_image_statistic(statistic) {
+            if allow_initialization {
+                return Ok(None);
+            }
+            return Err(fail(
+                function,
+                format!("image {property} must be initialized before execution"),
+            ));
+        }
+        ImageStatistic::admit(
+            statistic, dimension, input_axes, complex, property, function,
+        )
+        .map(Some)
+    };
+    let mean = bound("Mean", kind == InputPayloadKind::Complex)?;
+    let deviation = if mode == ImageNormalization::Zscore {
+        let deviation = bound("StandardDeviation", false)?;
+        if let Some(deviation) = &deviation {
+            deviation.require_positive_deviation(precision, function)?;
+        } else {
+            return Ok(None);
+        }
+        deviation
+    } else {
+        None
+    };
+    Ok(mean.map(|mean| FixedImageNormalization { mean, deviation }))
 }
 
 fn bind_hidden_shapes(
@@ -482,6 +515,7 @@ fn admit_layers(
                 Controls::Input { .. }
                     | Controls::ConfiguredInput
                     | Controls::ImageZeroCenter
+                    | Controls::ImageZscore
                     | Controls::Output
                     | Controls::Dropout { .. }
             )

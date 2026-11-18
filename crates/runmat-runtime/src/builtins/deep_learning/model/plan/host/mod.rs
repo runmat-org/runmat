@@ -17,7 +17,7 @@ impl HostNetworkPlan<'_> {
 
 use crate::builtins::deep_learning::deep_learning_error;
 use crate::builtins::deep_learning::model::execution::host::network::{
-    self, HostBackwardResult, HostTrace, HostValue,
+    self, HostBackwardResult, HostError, HostTrace, HostValue,
 };
 use crate::builtins::deep_learning::model::state::StateUpdate;
 use crate::BuiltinResult;
@@ -29,8 +29,10 @@ pub(in crate::builtins::deep_learning) fn reverse(
     output_gradient: HostValue,
     state_gradients: &[StateUpdate],
 ) -> BuiltinResult<HostBackwardResult> {
-    network::backward(trace, output_gradient, state_gradients)
-        .map_err(|error| deep_learning_error("dlgradient", format!("dlgradient: {error}")))
+    network::backward(trace, output_gradient, state_gradients).map_err(|error| match error {
+        HostError::ImageNormalization(error) => error,
+        other => deep_learning_error("dlgradient", format!("dlgradient: {other}")),
+    })
 }
 
 #[cfg(test)]

@@ -20,6 +20,7 @@ pub(in crate::builtins::deep_learning) enum Controls {
     Input { min_length: usize },
     ConfiguredInput,
     ImageZeroCenter,
+    ImageZscore,
     Dense,
     Convolution(conv::ConvOptions),
     Recurrent(recurrent::RecurrentOptions),
@@ -83,22 +84,26 @@ pub(super) fn decode(
     Ok(match kind {
         K::Input => Controls::ConfiguredInput,
         K::ImageInput => {
-            let mode = value(layer, kind, O::Normalization)
-                .and_then(|mode| scalar_text(mode, function).ok())
+            use crate::builtins::deep_learning::model::input_spec::{
+                empty_image_statistic, ImageNormalization as Mode,
+            };
+            let mode = Mode::from_layer(layer, function)
                 .ok_or_else(|| invalid(function, O::Normalization))?;
-            match mode.to_ascii_lowercase().as_str() {
-                "none" => {
-                    if value(layer, kind, O::Mean).is_some_and(|mean| {
-                        !crate::builtins::deep_learning::model::input_spec::empty_image_statistic(
-                            mean,
-                        )
-                    }) {
-                        return Err(invalid(function, O::Mean));
-                    }
-                    Controls::ConfiguredInput
+            for option in [O::Mean, O::StandardDeviation] {
+                let uses = match option {
+                    O::Mean => mode != Mode::None,
+                    _ => mode == Mode::Zscore,
+                };
+                if !uses
+                    && value(layer, kind, option).is_some_and(|value| !empty_image_statistic(value))
+                {
+                    return Err(invalid(function, option));
                 }
-                "zerocenter" => Controls::ImageZeroCenter,
-                _ => return Err(invalid(function, O::Normalization)),
+            }
+            match mode {
+                Mode::None => Controls::ConfiguredInput,
+                Mode::ZeroCenter => Controls::ImageZeroCenter,
+                Mode::Zscore => Controls::ImageZscore,
             }
         }
         K::FeatureInput | K::SequenceInput => {

@@ -51,23 +51,55 @@ impl ImageInputSize {
     }
 }
 
-/// Only the image layer's own zerocenter mode uses this statistic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::builtins::deep_learning) enum ImageNormalization {
+    None,
+    ZeroCenter,
+    Zscore,
+}
+
+impl ImageNormalization {
+    pub fn from_layer(layer: &ObjectInstance, function: &'static str) -> Option<Self> {
+        if !layer.class_name().is(K::ImageInput.class()) {
+            return None;
+        }
+        let mode = scalar_text(layer.property("Normalization")?, function).ok()?;
+        match mode.to_ascii_lowercase().as_str() {
+            "none" => Some(Self::None),
+            "zerocenter" => Some(Self::ZeroCenter),
+            "zscore" => Some(Self::Zscore),
+            _ => None,
+        }
+    }
+
+    pub const fn default_statistics(self) -> &'static [(&'static str, f64)] {
+        match self {
+            Self::None => &[],
+            Self::ZeroCenter => &[("Mean", 0.0)],
+            Self::Zscore => &[("Mean", 0.0), ("StandardDeviation", 1.0)],
+        }
+    }
+}
+
+pub(in crate::builtins::deep_learning) fn image_statistic<'a>(
+    layer: &'a ObjectInstance,
+    property: &'static str,
+    function: &'static str,
+) -> BuiltinResult<&'a Value> {
+    layer
+        .property(property)
+        .ok_or_else(|| fail(function, format!("imageInputLayer is missing {property}")))
+}
+
+/// The existing fitted-mean owner handles zerocenter independently of zscore.
 pub(in crate::builtins::deep_learning) fn image_zero_center_mean<'a>(
     layer: &'a ObjectInstance,
     function: &'static str,
 ) -> BuiltinResult<Option<&'a Value>> {
-    if !layer.class_name().is(K::ImageInput.class())
-        || !layer
-            .property("Normalization")
-            .and_then(|value| scalar_text(value, function).ok())
-            .is_some_and(|mode| mode.eq_ignore_ascii_case("zerocenter"))
-    {
+    if ImageNormalization::from_layer(layer, function) != Some(ImageNormalization::ZeroCenter) {
         return Ok(None);
     }
-    layer
-        .property("Mean")
-        .map(Some)
-        .ok_or_else(|| fail(function, "imageInputLayer is missing Mean"))
+    image_statistic(layer, "Mean", function).map(Some)
 }
 
 pub(in crate::builtins::deep_learning) fn empty_image_statistic(value: &Value) -> bool {

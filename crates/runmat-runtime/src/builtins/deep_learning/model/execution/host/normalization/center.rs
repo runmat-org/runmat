@@ -1,4 +1,4 @@
-//! Subtract a fixed scalar, channel, or image mean in the predictor's precision.
+//! Apply fixed image statistics and their input adjoint in the predictor's precision.
 
 use runmat_value::{
     ComplexElement, ComplexStorage, ComplexTensor, ExactHostComplexTensorAllocation, NumericDType,
@@ -17,7 +17,7 @@ use crate::BuiltinResult;
 use super::image_axes::{image_axes, StatisticDimensions as D};
 
 #[derive(Clone, Copy)]
-pub(in crate::builtins::deep_learning) struct FixedMean<'a> {
+pub(in crate::builtins::deep_learning) struct ImageStatistic<'a> {
     value: &'a Value,
     stat_strides: [usize; 3],
     // Per H/W/C label in physical input order. Each tuple gives extent and
@@ -25,13 +25,14 @@ pub(in crate::builtins::deep_learning) struct FixedMean<'a> {
     input_geometry: [(usize, usize); 3],
 }
 
-impl<'a> FixedMean<'a> {
+impl<'a> ImageStatistic<'a> {
     /// Plan against the exact input, without reading or expanding statistics.
     pub fn admit(
         value: &'a Value,
         dimension: &Value,
         axes: &AxisPlan,
         complex_input: bool,
+        property: &'static str,
         function: &'static str,
     ) -> BuiltinResult<Self> {
         let (shape, complex): (&[usize], bool) = match value {
@@ -42,14 +43,14 @@ impl<'a> FixedMean<'a> {
             _ => {
                 return Err(deep_learning_error(
                     function,
-                    "image Mean must contain host numeric data",
+                    format!("image {property} must contain host numeric data"),
                 ))
             }
         };
         if complex && !complex_input {
             return Err(deep_learning_error(
                 function,
-                "complex image Mean with real input requires an output-domain promotion",
+                format!("complex image {property} is not supported for this input domain"),
             ));
         }
         let [height_axis, width_axis, channel_axis, _] = image_axes(axes, function)?;
@@ -74,14 +75,16 @@ impl<'a> FixedMean<'a> {
                     && matches!(dimension, D::Auto | D::Element) =>
             {
                 let plane = height.checked_mul(width).ok_or_else(|| {
-                    deep_learning_error(function, "image Mean geometry overflows")
+                    deep_learning_error(function, format!("image {property} geometry overflows"))
                 })?;
                 [1, height, plane]
             }
             _ => {
                 return Err(deep_learning_error(
                     function,
-                    "image Mean shape differs from InputSize or NormalizationDimension",
+                    format!(
+                        "image {property} shape differs from InputSize or NormalizationDimension"
+                    ),
                 ))
             }
         };
@@ -101,7 +104,11 @@ impl<'a> FixedMean<'a> {
                 offset += (index / stride % extent) * stat_stride;
             }
         }
-        match self.value {
+        Self::read(self.value, offset)
+    }
+
+    fn read(value: &Value, offset: usize) -> (NumericScalar, Option<NumericScalar>) {
+        match value {
             Value::Num(value) => (NumericScalar::F64(*value), None),
             Value::Int(value) => (value.clone().into(), None),
             Value::Tensor(tensor) => (
@@ -121,8 +128,62 @@ impl<'a> FixedMean<'a> {
         }
     }
 
-    /// Same-domain translation: no gradient is needed for Mean, which is a
-    /// fixed statistical property, and the input adjoint is the identity.
+    pub fn require_positive_deviation(
+        &self,
+        dtype: NumericDType,
+        function: &'static str,
+    ) -> BuiltinResult<()> {
+        let len = match self.value {
+            Value::Tensor(tensor) => tensor.len(),
+            _ => 1,
+        };
+        for index in 0..len {
+            let (value, complex) = Self::read(self.value, index);
+            let deviation = match dtype {
+                NumericDType::F32 => f64::from(value.materialize_f32()),
+                _ => value.materialize_f64(),
+            };
+            if complex.is_some() || !deviation.is_finite() || deviation <= 0.0 {
+                return Err(deep_learning_error(function,
+                    "image zscore requires finite positive StandardDeviation in the predictor precision",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::builtins::deep_learning) struct FixedImageNormalization<'a> {
+    pub mean: ImageStatistic<'a>,
+    pub deviation: Option<ImageStatistic<'a>>,
+}
+
+impl FixedImageNormalization<'_> {
+    /// Mean and deviation are fixed, not learnable. A zscore trace only pins
+    /// the divisor and its admitted physical index mapping.
+    pub fn adjoint(
+        &self,
+        axes: &AxisPlan,
+        dtype: NumericDType,
+        complex: bool,
+    ) -> Option<ScaleAdjoint> {
+        self.deviation.map(|statistic| {
+            let mut shape = [1; 4];
+            let rank = axes.shape().len();
+            shape[..rank].copy_from_slice(axes.shape());
+            ScaleAdjoint {
+                deviation: statistic.value.clone(),
+                stat_strides: statistic.stat_strides,
+                input_geometry: statistic.input_geometry,
+                shape,
+                rank,
+                dtype,
+                complex,
+            }
+        })
+    }
+
     pub async fn apply(
         self,
         input: HostValue,
@@ -206,7 +267,11 @@ impl<'a> FixedMean<'a> {
         }
         macro_rules! real {
             ($src:expr, $scalar:ident, $native:ty, $dest:ident, $constructor:ident) => {{
-                let produce = |i: usize| $src[i] - self.statistic(i).0.$scalar();
+                let produce = |i: usize| {
+                    let centered = $src[i] - self.mean.statistic(i).0.$scalar();
+                    self.deviation
+                        .map_or(centered, |scale| centered / scale.statistic(i).0.$scalar())
+                };
                 let out = if let Some((receipt, runtime)) = owner {
                     let output = receipt
                         .exact_output_tensor(runtime, dtype, shape)
@@ -232,8 +297,13 @@ impl<'a> FixedMean<'a> {
             ($src:expr, $scalar:ident, $native:ty, $kind:ident, $set:expr) => {{
                 let produce = |i: usize| {
                     let ComplexElement(re, im) = $src[i];
-                    let (a, b) = self.statistic(i);
-                    ComplexElement(re - a.$scalar(), b.map_or(im, |b| im - b.$scalar()))
+                    let (a, b) = self.mean.statistic(i);
+                    let centered =
+                        ComplexElement(re - a.$scalar(), b.map_or(im, |b| im - b.$scalar()));
+                    self.deviation.map_or(centered, |scale| {
+                        let divisor = scale.statistic(i).0.$scalar();
+                        ComplexElement(centered.0 / divisor, centered.1 / divisor)
+                    })
                 };
                 let out = if let Some((receipt, runtime)) = owner {
                     let output = receipt
@@ -307,6 +377,183 @@ impl<'a> FixedMean<'a> {
     }
 }
 
+/// Adjoint of division by a real, fixed statistic. The forward trace owns the
+/// same immutable scalar/payload and the same H/W/C mapping.
+pub(in crate::builtins::deep_learning) struct ScaleAdjoint {
+    deviation: Value,
+    stat_strides: [usize; 3],
+    input_geometry: [(usize, usize); 3],
+    shape: [usize; 4],
+    rank: usize,
+    dtype: NumericDType,
+    complex: bool,
+}
+
+impl ScaleAdjoint {
+    pub fn apply(
+        &self,
+        gradient: HostValue,
+        runtime: Option<&RuntimeContext>,
+        function: &'static str,
+    ) -> BuiltinResult<HostValue> {
+        let (dtype, shape, len, complex) = match &gradient {
+            HostValue::Real(tensor) => {
+                (tensor.numeric_dtype(), tensor.shape(), tensor.len(), false)
+            }
+            HostValue::Complex(tensor) => {
+                (tensor.numeric_dtype(), tensor.shape(), tensor.len(), true)
+            }
+        };
+        if dtype != self.dtype || complex != self.complex || shape != &self.shape[..self.rank] {
+            return Err(deep_learning_error(
+                function,
+                "image zscore adjoint differs from the saved shape or precision",
+            ));
+        }
+        let active = crate::context::legacy::active();
+        let runtime = runtime.or(active.as_ref());
+        let allocation = |source| {
+            host_allocation_runtime_error(
+                runtime,
+                "RunMat:deepLearning:ImageNormalization",
+                format!("{function}: could not allocate image zscore gradient"),
+                source,
+            )
+        };
+        let retained = if complex {
+            HostAllocationPlan::retained_complex_tensor_bytes(dtype, shape)
+        } else {
+            HostAllocationPlan::retained_tensor_bytes(dtype, shape)
+        }
+        .map_err(allocation)?;
+        let receipt = HostAllocationReceipt::admit(
+            runtime,
+            HostAllocationPlan::new(0, retained).map_err(allocation)?,
+        )
+        .map_err(allocation)?;
+        let owner = receipt.as_ref().zip(runtime);
+        let check = || {
+            if let Some((receipt, runtime)) = owner {
+                receipt.checkpoint(runtime).map_err(allocation)?;
+            } else if let Some(runtime) = runtime.filter(|runtime| runtime.is_cancelled()) {
+                return Err(crate::execution::ExecutionServiceError::Cancelled
+                    .into_runtime_error_in_context(Some(runtime)));
+            }
+            Ok(())
+        };
+        let deviation = ImageStatistic {
+            value: &self.deviation,
+            stat_strides: self.stat_strides,
+            input_geometry: self.input_geometry,
+        };
+        macro_rules! fill {
+            ($write:expr) => {{
+                for start in (0..len).step_by(4096) {
+                    check()?;
+                    for i in start..start.saturating_add(4096).min(len) {
+                        ($write)(i);
+                    }
+                }
+                check()?;
+            }};
+        }
+        let reserve = |_| deep_learning_error(function, "could not reserve image zscore gradient");
+        macro_rules! write {
+            ($prepare:expr, $destination:ident, $from:expr, $produce:expr, $variant:ident) => {{
+                let produce = $produce;
+                let out = if let Some((receipt, runtime)) = owner {
+                    let mut output = ($prepare)(receipt, runtime)?;
+                    let data = output
+                        .$destination()
+                        .expect("admitted image gradient dtype");
+                    fill!(|i| data[i] = produce(i));
+                    output
+                        .into_tensor()
+                        .map_err(|source| allocation(source.into()))?
+                } else {
+                    let mut data = Vec::new();
+                    data.try_reserve_exact(len).map_err(reserve)?;
+                    fill!(|i| data.push(produce(i)));
+                    ($from)(data).map_err(|source| deep_learning_error(function, source))?
+                };
+                HostValue::$variant(out)
+            }};
+        }
+        let real = |receipt: &HostAllocationReceipt, runtime: &RuntimeContext| {
+            receipt
+                .exact_output_tensor(runtime, dtype, shape)
+                .map_err(allocation)
+        };
+        let complex = |receipt: &HostAllocationReceipt, runtime: &RuntimeContext| {
+            receipt
+                .with_output_allocation(runtime, |permit| {
+                    ExactHostComplexTensorAllocation::new(dtype, shape, permit)
+                })
+                .map_err(allocation)
+        };
+        Ok(match (&gradient, dtype) {
+            (HostValue::Real(tensor), NumericDType::F32) => {
+                let src = tensor.as_f32_slice().expect("single gradient");
+                write!(
+                    real,
+                    as_f32_slice_mut,
+                    |values| Tensor::from_f32(values, shape.to_vec()),
+                    |i: usize| src[i] / deviation.statistic(i).0.materialize_f32(),
+                    Real
+                )
+            }
+            (HostValue::Real(tensor), NumericDType::F64) => {
+                let src = tensor.as_f64_slice().expect("double gradient");
+                write!(
+                    real,
+                    as_f64_slice_mut,
+                    |values| Tensor::new(values, shape.to_vec()),
+                    |i: usize| src[i] / deviation.statistic(i).0.materialize_f64(),
+                    Real
+                )
+            }
+            (HostValue::Complex(tensor), NumericDType::F32) => {
+                let src = tensor.as_f32_slice().expect("complex single gradient");
+                write!(
+                    complex,
+                    as_complex_f32_slice_mut,
+                    |values: Vec<ComplexElement<f32>>| ComplexTensor::from_complex_storage(
+                        ComplexStorage::F32(values.into()),
+                        shape.to_vec()
+                    ),
+                    |i: usize| {
+                        let scale = deviation.statistic(i).0.materialize_f32();
+                        ComplexElement(src[i].0 / scale, src[i].1 / scale)
+                    },
+                    Complex
+                )
+            }
+            (HostValue::Complex(tensor), NumericDType::F64) => {
+                let src = tensor.as_f64_slice().expect("complex double gradient");
+                write!(
+                    complex,
+                    as_complex_f64_slice_mut,
+                    |values: Vec<ComplexElement<f64>>| ComplexTensor::from_complex_storage(
+                        ComplexStorage::F64(values.into()),
+                        shape.to_vec()
+                    ),
+                    |i: usize| {
+                        let scale = deviation.statistic(i).0.materialize_f64();
+                        ComplexElement(src[i].0 / scale, src[i].1 / scale)
+                    },
+                    Complex
+                )
+            }
+            _ => {
+                return Err(deep_learning_error(
+                    function,
+                    "image zscore gradient must be floating",
+                ))
+            }
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,7 +576,10 @@ mod tests {
             ComplexTensor::new(vec![(1.0, -2.0), (3.0, 4.0)], vec![1, 1, 2]).unwrap(),
         );
         let dimension = Value::string("auto");
-        let plan = FixedMean::admit(&mean, &dimension, &axes, true, "test").unwrap();
+        let plan = FixedImageNormalization {
+            mean: ImageStatistic::admit(&mean, &dimension, &axes, true, "Mean", "test").unwrap(),
+            deviation: None,
+        };
         let HostValue::Complex(output) =
             futures::executor::block_on(plan.apply(data, None, "test")).unwrap()
         else {

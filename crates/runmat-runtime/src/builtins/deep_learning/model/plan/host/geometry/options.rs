@@ -50,7 +50,9 @@ pub(super) fn consumed(requirement: &LayerOptionRequirement) -> bool {
         | Epsilon => true,
         OperationDimension => matches!(requirement.kind, K::LayerNormalization),
         HasStateInputs | HasStateOutputs => requirement.kind == K::Gru,
-        Normalization | NormalizationDimension | Mean => requirement.kind == K::ImageInput,
+        Normalization | NormalizationDimension | Mean | StandardDeviation => {
+            requirement.kind == K::ImageInput
+        }
         // Output metadata is not a numerical forward transform.
         Classes | ClassWeights | ResponseNames => requirement.kind.is_output(),
         // Input transforms, callable controls, and any future option

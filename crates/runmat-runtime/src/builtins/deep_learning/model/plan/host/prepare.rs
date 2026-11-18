@@ -215,7 +215,8 @@ impl PreparedHostNetwork<'_> {
                 match descriptor.controls {
                     Controls::Input { .. }
                     | Controls::ConfiguredInput
-                    | Controls::ImageZeroCenter => HostStep::Input,
+                    | Controls::ImageZeroCenter
+                    | Controls::ImageZscore => HostStep::Input,
                     Controls::Dense => HostStep::FullyConnected {
                         weights: self.parameter(index, ParameterRole::Weights),
                         bias: self.parameter(index, ParameterRole::Bias),
@@ -266,14 +267,13 @@ impl PreparedHostNetwork<'_> {
         capture: bool,
         runtime: Option<&crate::context::RuntimeContext>,
     ) -> BuiltinResult<HostExecutionResult> {
-        // Center the already admitted input exactly once, including each
-        // separately executed training minibatch. The fixed, same-domain
-        // translation has identity adjoint; downstream tape inputs must pin the
-        // centered tensor, not the predictors before this step.
-        let input = if let Some(center) = self.plan.image_center {
-            let (shape, dtype) = match &input {
-                HostValue::Real(tensor) => (tensor.shape(), tensor.numeric_dtype()),
-                HostValue::Complex(tensor) => (tensor.shape(), tensor.numeric_dtype()),
+        // Normalize the admitted input exactly once per execution, including each
+        // minibatch. Downstream tape inputs pin the normalized predictor.
+        let mut input_scale = None;
+        let input = if let Some(normalization) = self.plan.image_normalization {
+            let (shape, dtype, complex) = match &input {
+                HostValue::Real(tensor) => (tensor.shape(), tensor.numeric_dtype(), false),
+                HostValue::Complex(tensor) => (tensor.shape(), tensor.numeric_dtype(), true),
             };
             if shape != self.plan.input_axes.shape() || dtype != self.plan.precision {
                 return Err(fail(
@@ -281,7 +281,12 @@ impl PreparedHostNetwork<'_> {
                     "image payload differs from its admitted geometry or precision",
                 ));
             }
-            center.apply(input, runtime, self.plan.function).await?
+            if capture {
+                input_scale = normalization.adjoint(&self.plan.input_axes, dtype, complex);
+            }
+            normalization
+                .apply(input, runtime, self.plan.function)
+                .await?
         } else {
             input
         };
@@ -290,7 +295,7 @@ impl PreparedHostNetwork<'_> {
         } else {
             None
         };
-        let result = network::execute(
+        let mut result = network::execute(
             &self.steps(),
             input,
             self.plan.input_axes.clone(),
@@ -302,6 +307,9 @@ impl PreparedHostNetwork<'_> {
             HostError::Random(error) => error,
             other => fail(self.plan.function, other),
         })?;
+        if let (Some(scale), Some(trace)) = (input_scale, &mut result.trace) {
+            trace.bind_input_scale(scale);
+        }
         if result.axes != self.plan.output_axes {
             return Err(fail(
                 self.plan.function,

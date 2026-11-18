@@ -58,11 +58,19 @@ pub(in crate::builtins::deep_learning) struct HostExecutionResult {
 pub(in crate::builtins::deep_learning) struct HostTrace {
     pub(super) records: Vec<StepRecord>,
     pub(super) output_axes: AxisPlan,
+    pub(super) input_scale: Option<normalization::center::ScaleAdjoint>,
 }
 
 impl HostTrace {
     pub(in crate::builtins::deep_learning) fn output_axes(&self) -> &AxisPlan {
         &self.output_axes
+    }
+
+    pub(in crate::builtins::deep_learning) fn bind_input_scale(
+        &mut self,
+        scale: normalization::center::ScaleAdjoint,
+    ) {
+        self.input_scale = Some(scale);
     }
 }
 
@@ -184,6 +192,7 @@ pub(in crate::builtins::deep_learning) enum HostError {
     Pooling(pooling::PoolError),
     Recurrent(recurrent::RecurrentError),
     Random(crate::RuntimeError),
+    ImageNormalization(crate::RuntimeError),
     Storage(String),
 }
 
@@ -202,6 +211,7 @@ impl std::fmt::Display for HostError {
             Self::Pooling(error) => error.fmt(f),
             Self::Recurrent(error) => error.fmt(f),
             Self::Random(error) => error.fmt(f),
+            Self::ImageNormalization(error) => error.fmt(f),
             Self::Storage(error) => f.write_str(error),
         }
     }

@@ -274,6 +274,7 @@ impl Encoder {
             Controls::Output => self.tag(9),
             Controls::ConfiguredInput => self.tag(10),
             Controls::ImageZeroCenter => self.tag(12),
+            Controls::ImageZscore => self.tag(13),
             Controls::Dropout {
                 probability,
                 training,

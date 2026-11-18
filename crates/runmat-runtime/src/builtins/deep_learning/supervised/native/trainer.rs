@@ -29,7 +29,8 @@ use super::{
     progress, resources,
 };
 use model::{
-    execution::host::network::{self, HostValue},
+    execution::host::network::{self, HostError, HostValue},
+    input_spec::ImageNormalization,
     plan::host::HostNetworkPlan,
 };
 
@@ -222,6 +223,14 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
     let function = caller.function();
     let layers = model::layers_from_network_ref(source, function)?;
     model::validate_forward_layers(layers, function)?;
+    if config.reset_input_normalization
+        && layers.iter().any(|value| {
+            matches!(value, Value::Object(layer)
+            if ImageNormalization::from_layer(layer, function) == Some(ImageNormalization::Zscore))
+        })
+    {
+        return Err(fail(function, "fitting image zscore statistics is not supported; set ResetInputNormalization=false to use fixed statistics"));
+    }
     let fit_image_mean =
         config.reset_input_normalization && matches!(caller, TrainingCaller::Trainnet);
     if config.reset_input_normalization && !fit_image_mean {
@@ -352,8 +361,17 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
                 .trace
                 .take()
                 .ok_or_else(|| fail(function, "shared host execution omitted training trace"))?;
-            let reverse = network::backward(&trace, HostValue::Real(loss.output_gradient), &[])
-                .map_err(|error| fail(function, error))?;
+            let reverse = network::backward_in_runtime(
+                &trace,
+                HostValue::Real(loss.output_gradient),
+                &[],
+                runtime,
+                function,
+            )
+            .map_err(|error| match error {
+                HostError::ImageNormalization(error) => error,
+                other => fail(function, other),
+            })?;
             let gradients = canonical_gradients(&network, reverse, function)?;
             let updates = optimizer.propose(
                 &network,
