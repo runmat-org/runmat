@@ -30,6 +30,9 @@ fn median_literal_control(literal: &LiteralValue) -> Option<LiteralReductionCont
     Some(match MedianControl::from_literal(literal)? {
         MedianControl::All => LiteralReductionControl::All,
         MedianControl::Missing(_) => LiteralReductionControl::Missing,
+        // Undefined flags require the actual categorical receiver; numeric
+        // facts cannot establish a successful call from this token alone.
+        MedianControl::Undefined(_) => LiteralReductionControl::RequiresRuntimeValue,
         MedianControl::Weights => LiteralReductionControl::RequiresRuntimeValue,
     })
 }

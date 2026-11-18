@@ -1,10 +1,10 @@
 use crate::*;
 const MEDIAN_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "M",
-    ty: BuiltinParamType::NumericArray,
+    ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Median reduction result.",
+    description: "Median reduction result in the supported input class, including ordinal categorical values.",
 }];
 
 const MEDIAN_INPUTS_A: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
@@ -195,10 +195,16 @@ pub const MEDIAN_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescriptor
     message: "median: internal reduction failure",
 };
 
-const MEDIAN_ERRORS: [BuiltinErrorDescriptor; 3] = [
+const MEDIAN_ERRORS: [BuiltinErrorDescriptor; 4] = [
     MEDIAN_ERROR_INVALID_ARGUMENT,
     MEDIAN_ERROR_INVALID_INPUT,
     MEDIAN_ERROR_INTERNAL,
+    BuiltinErrorDescriptor {
+        code: "RM.MEDIAN.UNSUPPORTED_FORM",
+        identifier: Some("RunMat:median:UnsupportedForm"),
+        when: "The categorical floating dictionary exceeds exact midpoint precision.",
+        message: "median: unsupported form",
+    },
 ];
 
 pub const MEDIAN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {

@@ -65,11 +65,16 @@ fn descriptor_preserves_forms_and_error_identity() {
         .find(|input| input.name == "missingflag")
         .expect("missing flag");
     assert_eq!(missing.default, Some("\"includemissing\""));
-    assert_eq!(MEDIAN_DESCRIPTOR.errors.len(), 3);
+    assert_eq!(MEDIAN_DESCRIPTOR.errors.len(), 4);
+    assert_eq!(
+        MEDIAN_DESCRIPTOR.signatures[0].outputs[0].ty,
+        BuiltinParamType::Any
+    );
     for code in [
         MEDIAN_ERROR_INVALID_ARGUMENT.code,
         MEDIAN_ERROR_INVALID_INPUT.code,
         MEDIAN_ERROR_INTERNAL.code,
+        "RM.MEDIAN.UNSUPPORTED_FORM",
     ] {
         assert!(MEDIAN_DESCRIPTOR
             .errors
@@ -141,6 +146,7 @@ fn logical_class_is_retained_and_empty_class_is_dynamic() {
 fn weights_conflicts_and_resident_shape_do_not_overclaim() {
     let shape = ShapeFact::from(vec![Some(3), Some(2)]);
     for controls in [
+        vec![LiteralValue::String("omitundefined".into())],
         vec![
             LiteralValue::String("Weights".into()),
             LiteralValue::Unknown,

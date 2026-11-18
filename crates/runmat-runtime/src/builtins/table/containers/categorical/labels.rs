@@ -4,6 +4,7 @@ use super::*;
 use std::collections::HashSet;
 
 pub(crate) struct CategoricalLabelView<'a> {
+    object: &'a ObjectInstance,
     categories: &'a [runmat_value::StringElement],
     codes: &'a Tensor,
     ordinal: bool,
@@ -27,6 +28,7 @@ pub(crate) fn categorical_label_view(
         _ => return Err(invalid_variable("categorical: missing Codes property")),
     };
     Ok(CategoricalLabelView {
+        object,
         categories,
         codes,
         ordinal: categorical_is_ordinal(object),
@@ -34,11 +36,82 @@ pub(crate) fn categorical_label_view(
 }
 
 impl<'a> CategoricalLabelView<'a> {
+    /// Retain the physical numeric representation only after the shared
+    /// dictionary and exact typed decoder have validated every observation.
+    pub(crate) async fn checked_code_component(
+        &self,
+        runtime: Option<&crate::context::RuntimeContext>,
+    ) -> BuiltinResult<&'a Tensor> {
+        self.checked_dictionary(runtime).await?;
+        let mut cooperation = runtime.map(crate::context::RuntimeContext::cpu_cooperation);
+        for index in 0..self.len() {
+            self.observation_label_at(index)?;
+            if let Some(cooperation) = &mut cooperation {
+                cooperation
+                    .checkpoint(1)
+                    .await
+                    .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
+            }
+            projection_workspace(runtime)?;
+        }
+        projection_workspace(runtime)?;
+        Ok(self.codes)
+    }
+
+    /// Publish checked reduced codes through the original categorical object
+    /// generation. Dictionary, ordinal/protection flags and native metadata
+    /// remain owned by the exact property replacement path.
+    pub(crate) async fn with_reduced_codes(
+        &self,
+        runtime: Option<&crate::context::RuntimeContext>,
+        codes: Tensor,
+    ) -> BuiltinResult<crate::execution::RootedValue> {
+        projection_workspace(runtime)?;
+        let source = crate::execution::RootedValue::in_optional_context(
+            Value::Object(self.object.clone()),
+            runtime,
+        )?;
+        let codes =
+            crate::execution::RootedValue::in_optional_context(Value::Tensor(codes), runtime)?;
+        let Value::Object(original) = source.value() else {
+            unreachable!("categorical view source")
+        };
+        let mut output = original.clone();
+        crate::execution::object::replacement::replace_properties(
+            runtime,
+            &mut output,
+            std::iter::once(("Codes", codes.value())),
+            |_, cause| {
+                let mut error = crate::context::host_allocation::host_allocation_runtime_error(
+                    runtime,
+                    "RunMat:categorical:AllocationFailed",
+                    "categorical reduced-code replacement failed",
+                    cause,
+                );
+                error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+                error
+            },
+            invalid_variable,
+        )?;
+        let output =
+            crate::execution::RootedValue::in_optional_context(Value::Object(output), runtime)?;
+        let Value::Object(object) = output.value() else {
+            unreachable!("categorical replacement")
+        };
+        categorical_label_view(object)?
+            .checked_code_component(runtime)
+            .await?;
+        projection_workspace(runtime)?;
+        Ok(output)
+    }
     pub(crate) fn shape(&self) -> &'a [usize] {
         self.codes.shape()
     }
     pub(crate) fn is_ordinal(&self) -> bool {
         self.ordinal
+    }
+    pub(crate) fn dictionary_len(&self) -> usize {
+        self.categories.len()
     }
 
     /// Borrow the source dictionary in its declared order. This ordinary-host
@@ -202,6 +275,15 @@ mod tests {
             futures::executor::block_on(view.observation_mask(None, Some("two"))).unwrap();
         assert!(
             matches!(selected.value(), Value::LogicalArray(mask) if mask.data.as_slice() == [1] && mask.shape.as_slice() == [1,1])
+        );
+        assert!(futures::executor::block_on(
+            view.with_reduced_codes(None, Tensor::new(vec![3.], vec![1, 1]).unwrap())
+        )
+        .is_err());
+        assert_eq!(
+            view.observation_label_at(0).unwrap(),
+            Some("two"),
+            "failed replacement must leave the source generation unchanged"
         );
     }
 

@@ -506,6 +506,34 @@ fn invalid_forms_and_unbounded_workspace_frontier_fail_without_partial_results()
     let view = crate::builtins::table::categorical_label_view(object).unwrap();
     assert!(block_on(view.checked_dictionary(Some(&runtime))).is_err());
     assert!(block_on(view.observation_mask(Some(&runtime), None)).is_err());
+    let ordinal = category_array(&["red", "green"], &[2, 1], &["red", "green"], true);
+    let arguments = crate::builtins::common::test_support::builtin_arguments(vec![]);
+    let failure = block_on(crate::builtins::math::reduction::median::median_builtin(
+        Some(runtime.clone()),
+        ordinal,
+        arguments,
+    ))
+    .unwrap_err();
+    assert_eq!(
+        failure.identifier(),
+        Some("RunMat:Placement:InsufficientResourceEvidence")
+    );
+    let arguments =
+        crate::builtins::common::test_support::builtin_arguments(vec![array(&[1., 2.], &[1, 2])]);
+    let future = {
+        let _scope = runtime.enter();
+        crate::builtins::math::reduction::median::median_with_nan_policy(
+            input(),
+            arguments,
+            Some(runmat_builtins::ReductionNaN::Omit),
+        )
+    };
+    let failure = block_on(future).unwrap_err();
+    assert_eq!(
+        failure.identifier(),
+        Some("RunMat:Placement:InsufficientResourceEvidence"),
+        "compatibility median wrapper must retain its original finite context across first poll"
+    );
     for value in [
         input(),
         mixed_table(),
@@ -747,7 +775,7 @@ fn categorical_counts_preserve_dictionary_and_dimensional_groups() {
 }
 
 #[test]
-fn categorical_display_keeps_schema_and_ordinal_frontiers() {
+fn categorical_display_keeps_structured_count_frontier() {
     let dictionary = ["green", "red", "blue", "Size", "with space"];
     let source = category_array(
         &["red", "green", "blue", "blue", "red", ""],
@@ -859,13 +887,29 @@ fn categorical_display_keeps_schema_and_ordinal_frontiers() {
         run(vec![ordinal.clone()]).unwrap_err().identifier(),
         Some("RunMat:summary:UnsupportedForm")
     );
+    {
+        crate::console::reset_thread_buffer();
+        let _outputs = crate::output_count::push_output_count(Some(0)).unwrap();
+        run(vec![ordinal.clone()]).unwrap();
+        let text = crate::console::take_thread_buffer()
+            .into_iter()
+            .map(|entry| entry.text.to_string())
+            .collect::<String>();
+        assert!(text.contains("Median"));
+        assert!(text.contains("Min"));
+        assert!(text.contains("Max"));
+    }
     let result = run(vec![
         ordinal,
         Value::from("Statistics"),
-        list(&["min", "max"]),
+        list(&["min", "median", "max"]),
     ])
     .unwrap();
-    for (field, expected) in [("Min", ["green", "red"]), ("Max", ["blue", "blue"])] {
+    for (field, expected) in [
+        ("Min", ["green", "red"]),
+        ("Median", ["red", "blue"]),
+        ("Max", ["blue", "blue"]),
+    ] {
         let Value::Object(value) = &structure(&result).fields[field] else {
             panic!("real ordinal categorical extrema")
         };

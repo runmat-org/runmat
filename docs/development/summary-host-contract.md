@@ -58,7 +58,7 @@ reordered selection, a real numeric predicate, display modes and one-row data.
 | --- | --- | --- |
 | Remaining table variable metadata | `table/object/selectors.rs::parse_data_variable_selector`, canonical table geometry, Properties and variable storage | Nonempty typed continuity/custom-property projection, duplicate selections, and the remaining column statistic owners |
 | Remaining timetable row times | Canonical RowTimes column and shared exact-affine duration inspector | Pinned singleton, irregular, datetime/calendar and DST classification; do not invent cadence or reduce datetime serials |
-| Remaining categorical statistics and structured category/logical counts | Canonical categorical observation view and logical typed storage | Exact Categories/Counts or logical field names, classes and order; ordinal median/defaults and remaining explicit applicability |
+| Remaining categorical statistics and structured category/logical counts | Canonical categorical observation view, ordinal median and logical typed storage | Exact Categories/Counts or logical field names, classes and order; remaining explicit applicability and bound-method discovery |
 | R2026a enumeration counts | Canonical enumeration class/member registry and underlying values | `Members`/`Counts` shape, member order, underlying-type defaults and aliases; never reconstruct enum identity from display text |
 | Datetime, duration and calendarDuration | Existing component, missing-value, typed replacement and reduction owners | Exact statistic classes and metadata; preserve timezone and calendar semantics without reducing raw serial components as substitutes |
 | Character, string and cell text | Canonical missing-domain and shape owners | Per-container Size and NumMissing shape/class, especially multirow character arrays and empty/missing text |
@@ -167,9 +167,15 @@ a scalar and lists nonordinal counts/nummissing versus ordinal additional
 min/median/max defaults. The implementation accepts scalar dimensions,
 including dimensions beyond the source rank, and shares sum's checked output
 geometry for multidimensional groups. It rejects all and dimension vectors.
-Explicit ordinal min/max call the existing categorical extrema owners. Full
-ordinal defaults remain unsupported because no canonical categorical median
-owner exists; numeric midpoint codes cannot supply a categorical median.
+Ordinal min/max call the existing categorical extrema owners. Median now uses
+the canonical median, rounding and checked categorical replacement owners.
+Ordinal default display includes counts, NumMissing, Min, Median and Max;
+explicit known statistics can return their native categorical fields without
+Counts. Structured defaults remain fenced by the unresolved Counts schema.
+The exact [R2026a median reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/double.median.html)
+establishes the category-position midpoint and upward half-category tie rule.
+Summary requests omission of undefined observations. Its existing fixture now
+covers typed Median fields and full ordinal default display.
 
 The R2026a summary HTML archive still could not be retrieved on 2026-11-18.
 Structured category Counts needs an exact oracle for field names, field order,
@@ -177,9 +183,10 @@ category-label container class/orientation, count matrix layout, and whether
 metadata remains present with Statistics='none'. Request row and column vectors,
 a 3-by-2 matrix, trailing-dimension and empty/all-undefined cases, plus unused
 categories. Verify Detail low/high interactions with explicit counts and none,
-including category metadata in structured output. Also request the ordinal
-even-sample median/tie/missing rules before
-implementing that owner. Older dataset.summary and third-party emulations do
+including category metadata in structured output. The pinned median algorithm
+now supplies the ordinal middle/missing rules; exact zero-total-weight behavior
+and broader empty numeric classes remain separate qualification questions.
+Older dataset.summary and third-party emulations do
 not establish these release contracts. Current enumeration Counts is recorded
 as R2026a, while default integer Std was added in R2026b; neither change grants
 a categorical structured-output schema.
@@ -247,8 +254,8 @@ existing mode fixture also covers all and multiple axes. Run the existing
 categorical label-view fixture for the projection seam. Its summary extension
 uses real constructors, declared/unused labels, undefined observations,
 row/column/ND/empty groups, finite rejection, table selection/display and existing
-ordinal extrema. Structured Counts and unsupported default/axis cases stay
-asserted. Run the existing paddata fixture as well to qualify the shared scan's
+ordinal min/median/max and ordinal default display. Structured Counts and
+unsupported axis cases stay asserted. Run the existing paddata fixture as well to qualify the shared scan's
 unchanged finite and ordinary behavior. No builds or tests ran for this source
 checkpoint. After central composition/catalog/Wasm registration,
 run the fixture through the normal Runtime harness and the catalog examples

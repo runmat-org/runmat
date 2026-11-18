@@ -8,11 +8,18 @@ pub enum MedianControl {
     All,
     Weights,
     Missing(ReductionNaN),
+    Undefined(ReductionNaN),
 }
 
 impl MedianControl {
     pub fn from_public_option(option: &str) -> Option<Self> {
         let axis_option = option.trim();
+        if axis_option.eq_ignore_ascii_case("omitundefined") {
+            return Some(Self::Undefined(ReductionNaN::Omit));
+        }
+        if axis_option.eq_ignore_ascii_case("includeundefined") {
+            return Some(Self::Undefined(ReductionNaN::Include));
+        }
         if let Some(policy) = ReductionNaN::from_public_option(axis_option) {
             return Some(Self::Missing(policy));
         }
@@ -64,5 +71,13 @@ mod tests {
             Some(MedianControl::Missing(ReductionNaN::Omit))
         );
         assert_eq!(MedianControl::from_public_option("native"), None);
+        assert_eq!(
+            MedianControl::from_public_option(" omitundefined "),
+            Some(MedianControl::Undefined(ReductionNaN::Omit))
+        );
+        assert_eq!(
+            MedianControl::from_literal(&LiteralValue::Character("includeundefined".into())),
+            Some(MedianControl::Undefined(ReductionNaN::Include))
+        );
     }
 }

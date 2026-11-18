@@ -16,7 +16,13 @@ pub(super) fn defaults(value: &Value) -> BuiltinResult<&'static [Statistic]> {
         unreachable!("categorical admission")
     };
     if table::categorical_label_view(object)?.is_ordinal() {
-        return Err(frontier("ordinal categorical defaults require the missing canonical median owner; use explicit counts, nummissing, min, max or none"));
+        return Ok(&[
+            Statistic::Counts,
+            Statistic::Missing,
+            Statistic::Min,
+            Statistic::Median,
+            Statistic::Max,
+        ]);
     }
     Ok(&[Statistic::Counts, Statistic::Missing])
 }
@@ -30,9 +36,13 @@ pub(super) fn qualify(value: &Value, options: &Options) -> BuiltinResult<()> {
     let ordinal = table::categorical_label_view(object)?.is_ordinal();
     if options.statistics.iter().any(|statistic| {
         !matches!(statistic, Statistic::Counts | Statistic::Missing)
-            && !(ordinal && matches!(statistic, Statistic::Min | Statistic::Max))
+            && !(ordinal
+                && matches!(
+                    statistic,
+                    Statistic::Min | Statistic::Median | Statistic::Max
+                ))
     }) {
-        return Err(frontier("categorical statistics beyond counts, nummissing and canonical ordinal extrema require their typed owners"));
+        return Err(frontier("categorical statistics beyond counts, nummissing and canonical ordinal min/median/max require their typed owners"));
     }
     Ok(())
 }

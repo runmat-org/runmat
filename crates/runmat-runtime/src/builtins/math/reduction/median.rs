@@ -18,7 +18,10 @@ use runmat_value::{
     Value,
 };
 
+use crate::context::RuntimeContext;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
+#[path = "median/categorical.rs"]
+mod categorical;
 
 const NAME: &str = "median";
 
@@ -117,20 +120,50 @@ struct MedianWeights {
 #[runtime_builtin(
     name = "median",
     binding_variant = "default",
+    context = true,
     builtin_path = "crate::builtins::math::reduction::median"
 )]
 pub(crate) async fn median_builtin(
+    runtime: Option<RuntimeContext>,
     value: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    median_with_nan_policy(value, rest, None).await
+    crate::context::RuntimeScopeFactory::new(runtime.clone(), move || async move {
+        median_with_nan_policy_in_context(runtime.as_ref(), value, rest, None).await
+    })
+    .construct()
+    .await
 }
 
-pub(crate) async fn median_with_nan_policy(
+pub(crate) fn median_with_nan_policy(
+    value: Value,
+    rest: crate::call::BuiltinArguments,
+    imposed_nan_mode: Option<ReductionNaN>,
+) -> impl std::future::Future<Output = crate::BuiltinResult<Value>> {
+    // Compatibility callers retain the context selected before polling this
+    // future. The canonical entrypoint supplies its explicit original context.
+    let runtime = crate::context::legacy::active();
+    crate::context::RuntimeScopeFactory::new(runtime.clone(), move || async move {
+        median_with_nan_policy_in_context(runtime.as_ref(), value, rest, imposed_nan_mode).await
+    })
+    .construct()
+}
+
+async fn median_with_nan_policy_in_context(
+    runtime: Option<&RuntimeContext>,
     value: Value,
     rest: crate::call::BuiltinArguments,
     imposed_nan_mode: Option<ReductionNaN>,
 ) -> crate::BuiltinResult<Value> {
+    let is_categorical = categorical::accepts(&value);
+    let categorical = if is_categorical {
+        if imposed_nan_mode.is_some() {
+            return Err(median_invalid_input("legacy nanmedian categorical forms remain unqualified; use median with omitundefined"));
+        }
+        Some(categorical::prepare(runtime, &value).await?)
+    } else {
+        None
+    };
     let protected = rest
         .iter()
         .filter_map(|value| match value {
@@ -149,21 +182,25 @@ pub(crate) async fn median_with_nan_policy(
                 _ => None,
             },
         ));
-    let mut parsed = parse_arguments(rest.view(), &mut admission).await?;
+    let mut parsed = parse_arguments(rest.view(), &mut admission, is_categorical).await?;
     if let Some(mode) = imposed_nan_mode {
         parsed.nan_mode = mode;
     }
     admission.before_effect()?;
     drop(admission);
+    if let Some(source) = categorical {
+        return categorical::evaluate(runtime, source, &parsed).await;
+    }
     match value {
-        Value::GpuTensor(handle) => median_gpu(handle, &parsed, &protected).await,
-        other => median_host(other, &parsed),
+        Value::GpuTensor(handle) => median_gpu(handle, &parsed, &protected, runtime).await,
+        other => median_host(other, &parsed, runtime),
     }
 }
 
 async fn parse_arguments(
     args: crate::call::FunctionArgumentView<'_>,
     admission: &mut resident::InputAdmission<'_>,
+    is_categorical: bool,
 ) -> BuiltinResult<ParsedArguments> {
     let mut axes = MedianAxes::Default;
     let mut axes_set = false;
@@ -189,6 +226,24 @@ async fn parse_arguments(
                     continue;
                 }
                 Some(MedianControl::Missing(mode)) => {
+                    if is_categorical
+                        && (keyword.trim().eq_ignore_ascii_case("omitnan")
+                            || keyword.trim().eq_ignore_ascii_case("includenan"))
+                    {
+                        return Err(median_invalid_argument(
+                            "ordinal categorical input uses undefined or generic missing flags",
+                        ));
+                    }
+                    nan_mode = mode;
+                    idx += 1;
+                    continue;
+                }
+                Some(MedianControl::Undefined(mode)) => {
+                    if !is_categorical {
+                        return Err(median_invalid_argument(
+                            "undefined missing flags require ordinal categorical input",
+                        ));
+                    }
                     nan_mode = mode;
                     idx += 1;
                     continue;
@@ -311,12 +366,17 @@ async fn parse_weights(
     Ok(MedianWeights { values, shape })
 }
 
-fn median_host(value: Value, args: &ParsedArguments) -> BuiltinResult<Value> {
+fn median_host(
+    value: Value,
+    args: &ParsedArguments,
+    runtime: Option<&RuntimeContext>,
+) -> BuiltinResult<Value> {
     match value {
-        Value::LogicalArray(logical) => median_logical_host(logical, args),
+        Value::LogicalArray(logical) => median_logical_host(logical, args, runtime),
         Value::Bool(value) => median_logical_host(
             LogicalArray::new(vec![u8::from(value)], vec![1, 1]).map_err(median_internal_error)?,
             args,
+            runtime,
         ),
         other => {
             let tensor =
@@ -326,13 +386,18 @@ fn median_host(value: Value, args: &ParsedArguments) -> BuiltinResult<Value> {
                 args.axes.clone(),
                 args.nan_mode,
                 args.weights.as_ref(),
+                runtime,
             )?;
             Ok(tensor::tensor_into_value(reduced))
         }
     }
 }
 
-fn median_logical_host(logical: LogicalArray, args: &ParsedArguments) -> BuiltinResult<Value> {
+fn median_logical_host(
+    logical: LogicalArray,
+    args: &ParsedArguments,
+    runtime: Option<&RuntimeContext>,
+) -> BuiltinResult<Value> {
     let tensor = Tensor::new_integer(
         IntegerStorage::U8(logical.data.into_vec()),
         logical.shape.clone(),
@@ -343,6 +408,7 @@ fn median_logical_host(logical: LogicalArray, args: &ParsedArguments) -> Builtin
         args.axes.clone(),
         args.nan_mode,
         args.weights.as_ref(),
+        runtime,
     )?;
     logical_value_from_reduction(reduced)
 }
@@ -386,6 +452,7 @@ async fn median_gpu(
     handle: GpuTensorHandle,
     args: &ParsedArguments,
     protected: &[&GpuTensorHandle],
+    runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<Value> {
     let _residency = gpu_helpers::ResidencyRestoreGuard::new(&handle);
     let provider = gpu_helpers::exact_provider_for_handle(&handle)
@@ -424,6 +491,7 @@ async fn median_gpu(
         args.axes.clone(),
         args.nan_mode,
         args.weights.as_ref(),
+        runtime,
     )?;
     let result = if is_logical {
         Value::LogicalArray(logical_array_from_reduction(reduced)?)
@@ -438,6 +506,7 @@ fn median_tensor(
     axes: MedianAxes,
     nan_mode: ReductionNaN,
     weights: Option<&MedianWeights>,
+    runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<Tensor> {
     if let Some(weights) = weights {
         return match axes {
@@ -460,9 +529,8 @@ fn median_tensor(
                 // The documented default 0-by-0 form returns one missing value.
                 // Explicit dimension geometry and the existing empty-class
                 // policy remain with the single-axis kernel.
-                let runtime = crate::context::legacy::active();
                 crate::context::host_allocation::require_unbounded_workspace(
-                    runtime.as_ref(),
+                    runtime,
                     "median",
                     "default empty median workspace requires an unrestricted host context",
                 )?;
@@ -473,7 +541,7 @@ fn median_tensor(
             reduce_tensor_median_dim(tensor, dim, nan_mode)
         }
         MedianAxes::Dim(dim) => reduce_tensor_median_dim(tensor, dim, nan_mode),
-        MedianAxes::Vec(dims) => joint::reduce(tensor, dims, nan_mode),
+        MedianAxes::Vec(dims) => joint::reduce(tensor, dims, nan_mode, runtime),
         MedianAxes::All => {
             if tensor.shape().is_empty() {
                 Ok(tensor)
@@ -501,7 +569,7 @@ async fn parse_axes(
         }
         return match MedianControl::from_public_option(&text) {
             Some(MedianControl::All) => Ok(Some(MedianAxes::All)),
-            Some(MedianControl::Missing(_)) => Ok(None),
+            Some(MedianControl::Missing(_) | MedianControl::Undefined(_)) => Ok(None),
             Some(MedianControl::Weights) | None => Err(median_invalid_argument(format!(
                 "median: unrecognised argument '{trimmed}'"
             ))),
@@ -1170,9 +1238,164 @@ pub(crate) mod tests {
 
     fn median_builtin(value: Value, rest: Vec<Value>) -> BuiltinResult<Value> {
         block_on(super::median_builtin(
+            None,
             value,
             crate::builtins::common::test_support::builtin_arguments(rest),
         ))
+    }
+
+    fn ordinal_array(values: &[f64], shape: &[usize], ordinal: bool) -> Value {
+        let values = Value::Tensor(Tensor::new(values.to_vec(), shape.to_vec()).unwrap());
+        let set = Value::Tensor(Tensor::new((1..=6).map(f64::from).collect(), vec![1, 6]).unwrap());
+        let labels = Value::StringArray(
+            runmat_value::StringArray::new(
+                ["omega", "beta", "zeta", "alpha", "eta", "unused"]
+                    .into_iter()
+                    .map(Into::into)
+                    .collect(),
+                vec![1, 6],
+            )
+            .unwrap(),
+        );
+        let args = test_support::builtin_arguments(vec![
+            values,
+            set,
+            labels,
+            Value::from("Ordinal"),
+            Value::Bool(ordinal),
+        ]);
+        block_on(crate::dispatcher::call_retained_builtin_single(
+            "categorical",
+            args,
+            None,
+        ))
+        .unwrap()
+        .value()
+        .clone()
+    }
+    fn ordinal_codes(value: &Value) -> Vec<Option<String>> {
+        let Value::Object(object) = value else {
+            panic!("native categorical result")
+        };
+        let view = crate::builtins::table::categorical_label_view(object).unwrap();
+        assert!(view.is_ordinal());
+        (0..view.len())
+            .map(|index| view.observation_label_at(index).unwrap().map(str::to_owned))
+            .collect()
+    }
+
+    #[test]
+    fn ordinal_median_uses_midpoint_categories_missing_modes_axes_and_weights() {
+        // Consecutive, odd-gap and even-gap midpoint rules; the middle label
+        // may be absent from the observations and ordering is not lexical.
+        for (pair, expected) in [
+            ([1., 2.], "beta"),
+            ([1., 3.], "beta"),
+            ([1., 4.], "zeta"),
+            ([2., 5.], "alpha"),
+        ] {
+            let source = ordinal_array(&pair, &[2, 1], true);
+            let result = median_builtin(source.clone(), vec![]).unwrap();
+            assert_eq!(ordinal_codes(&result), [Some(expected.into())]);
+            let (Value::Object(source), Value::Object(result)) = (&source, &result) else {
+                unreachable!()
+            };
+            for field in ["Categories", "Ordinal", "Protected"] {
+                assert_eq!(source.property(field), result.property(field), "{field}");
+            }
+        }
+        let source = ordinal_array(&[1., f64::NAN, 5.], &[3, 1], true);
+        for flag in [None, Some("includeundefined"), Some("includemissing")] {
+            let args = flag.into_iter().map(Value::from).collect();
+            assert_eq!(
+                ordinal_codes(&median_builtin(source.clone(), args).unwrap()),
+                [None]
+            );
+        }
+        for flag in ["omitundefined", "omitmissing"] {
+            assert_eq!(
+                ordinal_codes(&median_builtin(source.clone(), vec![Value::from(flag)]).unwrap()),
+                [Some("zeta".into())]
+            );
+        }
+        let weights = Value::Tensor(Tensor::new(vec![1., 99., 3.], vec![3, 1]).unwrap());
+        let weighted = median_builtin(
+            source,
+            vec![
+                Value::from("omitundefined"),
+                Value::from("Weights"),
+                weights,
+            ],
+        )
+        .unwrap();
+        assert_eq!(ordinal_codes(&weighted), [Some("eta".into())]);
+        let source = ordinal_array(&[1., 2., 4., 5.], &[2, 2], true);
+        assert_eq!(
+            ordinal_codes(&median_builtin(source.clone(), vec![Value::Num(2.)]).unwrap()),
+            [Some("zeta".into()), Some("alpha".into())]
+        );
+        let axes = Value::Tensor(Tensor::new(vec![2., 1.], vec![1, 2]).unwrap());
+        assert_eq!(
+            ordinal_codes(&median_builtin(source.clone(), vec![axes]).unwrap()),
+            [Some("zeta".into())]
+        );
+        assert_eq!(
+            ordinal_codes(&median_builtin(source.clone(), vec![Value::from("all")]).unwrap()),
+            [Some("zeta".into())]
+        );
+        assert_eq!(
+            ordinal_codes(&median_builtin(source.clone(), vec![Value::Num(4.)]).unwrap()),
+            ordinal_codes(&source)
+        );
+        for (shape, expected) in [(vec![0, 0], 1), (vec![0, 1], 1)] {
+            let source = ordinal_array(&[], &shape, true);
+            assert_eq!(
+                ordinal_codes(&median_builtin(source, vec![]).unwrap()),
+                vec![None; expected]
+            );
+        }
+        let empty = ordinal_array(&[], &[0, 3], true);
+        let empty =
+            median_builtin(empty, vec![Value::Num(1.), Value::from("omitundefined")]).unwrap();
+        assert_eq!(ordinal_codes(&empty), [None, None, None]);
+        let Value::Object(object) = &empty else {
+            unreachable!()
+        };
+        assert_eq!(
+            crate::builtins::table::categorical_label_view(object)
+                .unwrap()
+                .shape(),
+            [1, 3]
+        );
+        let missing = ordinal_array(&[f64::NAN, f64::NAN], &[2, 1], true);
+        assert_eq!(
+            ordinal_codes(&median_builtin(missing, vec![Value::from("omitundefined")]).unwrap()),
+            [None]
+        );
+        assert!(median_builtin(ordinal_array(&[1., 2.], &[2, 1], false), vec![]).is_err());
+        assert!(median_builtin(Value::Num(1.), vec![Value::from("omitundefined")]).is_err());
+        assert!(median_builtin(source, vec![Value::from("omitnan")]).is_err());
+        for codes in [
+            Tensor::from_f32(vec![1., 4.], vec![2, 1]).unwrap(),
+            Tensor::new_integer(IntegerStorage::U64(vec![1, 4]), vec![2, 1]).unwrap(),
+            Tensor::from_f32(vec![2.], vec![1, 1]).unwrap(),
+        ] {
+            let source = ordinal_array(&[1., 4.], &[2, 1], true);
+            let Value::Object(object) = &source else {
+                unreachable!()
+            };
+            let expected = if codes.len() == 1 { "beta" } else { "zeta" };
+            let typed = block_on(
+                crate::builtins::table::categorical_label_view(object)
+                    .unwrap()
+                    .with_reduced_codes(None, codes),
+            )
+            .unwrap();
+            assert_eq!(
+                ordinal_codes(&median_builtin(typed.value().clone(), vec![]).unwrap()),
+                [Some(expected.into())]
+            );
+        }
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1554,7 +1777,7 @@ pub(crate) mod tests {
         }
         // Sequential column/row medians give 26.5, not the joint 2.5.
         let source = || Value::Tensor(Tensor::new(vec![1., 2., 100., 3.], vec![2, 2]).unwrap());
-        let dims = || Value::Tensor(Tensor::new(vec![2., 1., 2.], vec![1, 3]).unwrap());
+        let dims = || Value::Tensor(Tensor::new(vec![2., 1.], vec![1, 2]).unwrap());
         assert_eq!(
             median_builtin(source(), vec![dims()]).unwrap(),
             Value::Num(2.5)
@@ -1860,13 +2083,13 @@ pub(crate) mod tests {
             nan_mode: ReductionNaN::Include,
             weights: None,
         };
-        let cpu = median_host(Value::Tensor(tensor.clone()), &args_dim1).expect("cpu median");
+        let cpu = median_host(Value::Tensor(tensor.clone()), &args_dim1, None).expect("cpu median");
         let view = runmat_accelerate_api::HostTensorView {
             data: &tensor.materialize_f64(),
             shape: tensor.shape(),
         };
         let handle = provider.upload(&view).expect("upload");
-        let gpu_value = block_on(median_gpu(handle, &args_dim1, &[])).expect("gpu median");
+        let gpu_value = block_on(median_gpu(handle, &args_dim1, &[], None)).expect("gpu median");
         let gathered = test_support::gather(gpu_value).expect("gather");
         match (cpu, gathered) {
             (Value::Tensor(ct), gt) => {
@@ -1898,6 +2121,7 @@ pub(crate) mod tests {
                 weights: None,
             },
             &[],
+            None,
         ))
         .unwrap();
         assert!(
@@ -1913,7 +2137,7 @@ pub(crate) mod tests {
             weights: None,
         };
         let cpu_all =
-            median_host(Value::Tensor(tensor.clone()), &args_all).expect("cpu median all");
+            median_host(Value::Tensor(tensor.clone()), &args_all, None).expect("cpu median all");
         let gpu_all = block_on(median_gpu(
             provider
                 .upload(&runmat_accelerate_api::HostTensorView {
@@ -1923,6 +2147,7 @@ pub(crate) mod tests {
                 .expect("upload"),
             &args_all,
             &[],
+            None,
         ))
         .expect("gpu median all");
         let gathered_all = test_support::gather(gpu_all).expect("gather");

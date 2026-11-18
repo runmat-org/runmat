@@ -5,11 +5,12 @@ pub(super) fn reduce(
     tensor: Tensor,
     mut dims: Vec<usize>,
     nan_mode: ReductionNaN,
+    runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<Tensor> {
     dims.sort_unstable();
     dims.dedup();
     if dims.is_empty() {
-        return median_tensor(tensor, MedianAxes::Default, nan_mode, None);
+        return median_tensor(tensor, MedianAxes::Default, nan_mode, None, runtime);
     }
     if dims.contains(&0) {
         return Err(median_invalid_argument("median: dimension must be >= 1"));
@@ -24,10 +25,9 @@ pub(super) fn reduce(
     if in_bounds.next().is_none() {
         return reduce_tensor_median_dim(tensor, first, nan_mode);
     }
-    let runtime = crate::context::legacy::active();
     let check = || {
         crate::context::host_allocation::require_unbounded_workspace(
-            runtime.as_ref(),
+            runtime,
             "median",
             "joint vecdim reorder workspace requires an unrestricted host context",
         )
