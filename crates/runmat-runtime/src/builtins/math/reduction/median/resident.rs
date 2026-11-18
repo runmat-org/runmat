@@ -59,6 +59,11 @@ pub(super) async fn try_reduce(
     axes: &MedianAxes,
     protected: &[&GpuTensorHandle],
 ) -> BuiltinResult<Option<GpuTensorHandle>> {
+    if matches!(axes, MedianAxes::Default) && original.shape() == [0, 0] {
+        // The default empty form is one missing scalar, not a 1-by-0
+        // per-dimension result. Reuse the canonical host empty policy.
+        return Ok(None);
+    }
     if matches!(axes, MedianAxes::All) {
         if original.shape().is_empty() {
             return Ok(Some(original.clone()));
@@ -85,6 +90,17 @@ pub(super) async fn try_reduce(
     };
     dims.sort_unstable();
     dims.dedup();
+    if dims
+        .iter()
+        .filter(|&&dim| dim > 0 && dim <= original.shape().len())
+        .count()
+        > 1
+    {
+        // Per-dimension median hooks cannot express a joint median. Decline
+        // before effects; the existing checked readback/restoration owner
+        // computes the full joint slice on the host.
+        return Ok(None);
+    }
     let mut current = original.clone();
     for dim in dims {
         if dim == 0 {

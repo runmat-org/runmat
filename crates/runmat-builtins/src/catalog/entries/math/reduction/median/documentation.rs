@@ -10,8 +10,12 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     related: &["mean", "sum", "prod", "gpuArray", "gather", "all", "any", "cummax", "cummin", "cumprod", "cumsum", "diff", "max", "min", "nnz", "std", "var"],
     sections: &[
         BuiltinDocumentationSection { heading: "Dimensions and missing values", paragraphs: &[
-            "For an m-by-n matrix, `median(X)` returns a 1-by-n row of column medians. `median(X,2)` returns an m-by-1 column of row medians. A dimension vector reduces each selected axis while preserving the others; `median(X,'all')` finds one overall median. A dimension beyond the stored rank leaves values unchanged.",
+            "For an m-by-n matrix, `median(X)` returns a 1-by-n row of column medians. `median(X,2)` returns an m-by-1 column of row medians. A dimension vector computes one joint median over each slice spanning the selected axes, preserving the others; `median(X,'all')` finds one overall median. A dimension beyond the stored rank leaves values unchanged.",
             "An odd-length slice selects its middle sorted value. An even-length slice takes the midpoint of its two central values. `includenan` is the default and propagates NaNs; `omitnan` ignores them, returning NaN if no observations remain. Empty floating slices return NaN in the selected output shape.",
+        ]},
+        BuiltinDocumentationSection { heading: "Reduce joint dimensions", paragraphs: &[
+            "Joint vecdim reduction uses the checked reduction geometry and the same single-axis median kernel after grouping each complete slice. For example, `median([1 100;2 3],[1 2])` is 2.5. This host reorder currently requires an unrestricted workspace; finite-managed joint reductions fail explicitly.",
+            "Existing scalar and all-dimension resident hooks retain their ownership checks. Multi-axis vecdim uses the existing checked host fallback and restores the result to the original provider. Default `median([])` returns one missing value and currently requires unrestricted host workspace. Explicit empty dimension geometry remains unchanged; the current host empty kernel emits double NaN, and exact empty single/integer class qualification remains open.",
         ]},
         BuiltinDocumentationSection { heading: "Classes and weights", paragraphs: &[
             "Single and double data retain their floating class. Native integer data retain their integer class, including even-length medians rounded at the integer result boundary. Logical data return logical results rather than being promoted to double. Complex data are not currently accepted by this builtin.",
@@ -40,6 +44,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationFaq { question: "Can a resident input remain on the GPU?", answer: "An eligible form uses the owning provider; unsupported forms calculate on the host and restore class and residency when supported." },
     ],
     links: &[
+        BuiltinDocumentationLink { label: "MathWorks R2026a median reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/matlab/ref/double.median.html") },
         BuiltinDocumentationLink { label: "mean", target: BuiltinDocumentationLinkTarget::Builtin("mean") },
         BuiltinDocumentationLink { label: "sum", target: BuiltinDocumentationLinkTarget::Builtin("sum") },
         BuiltinDocumentationLink { label: "prod", target: BuiltinDocumentationLinkTarget::Builtin("prod") },

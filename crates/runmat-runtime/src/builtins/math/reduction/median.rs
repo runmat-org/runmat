@@ -6,6 +6,8 @@ use runmat_accelerate_api::{AccelProvider, GpuTensorHandle};
 
 #[path = "median/resident.rs"]
 mod resident;
+#[path = "median/joint.rs"]
+mod joint;
 use runmat_builtins::{
     BuiltinErrorDescriptor, MedianControl, MEDIAN_ERROR_INTERNAL, MEDIAN_ERROR_INVALID_ARGUMENT,
     MEDIAN_ERROR_INVALID_INPUT,
@@ -454,24 +456,24 @@ fn median_tensor(
 
     match axes {
         MedianAxes::Default => {
+            if tensor.shape() == [0, 0] {
+                // The documented default 0-by-0 form returns one missing value.
+                // Explicit dimension geometry and the existing empty-class
+                // policy remain with the single-axis kernel.
+                let runtime = crate::context::legacy::active();
+                crate::context::host_allocation::require_unbounded_workspace(
+                    runtime.as_ref(),
+                    "median",
+                    "default empty median workspace requires an unrestricted host context",
+                )?;
+                let empty = tensor.reshape(vec![0, 1]).map_err(median_internal_error)?;
+                return reduce_tensor_median_dim(empty, 1, nan_mode);
+            }
             let dim = default_dimension(&tensor);
             reduce_tensor_median_dim(tensor, dim, nan_mode)
         }
         MedianAxes::Dim(dim) => reduce_tensor_median_dim(tensor, dim, nan_mode),
-        MedianAxes::Vec(mut dims) => {
-            let mut current = tensor;
-            dims.sort_unstable();
-            dims.dedup();
-            if dims.is_empty() {
-                let dim = default_dimension(&current);
-                current = reduce_tensor_median_dim(current, dim, nan_mode)?;
-                return Ok(current);
-            }
-            for dim in dims {
-                current = reduce_tensor_median_dim(current, dim, nan_mode)?;
-            }
-            Ok(current)
-        }
+        MedianAxes::Vec(dims) => joint::reduce(tensor, dims, nan_mode),
         MedianAxes::All => {
             if tensor.shape().is_empty() {
                 Ok(tensor)
@@ -1550,6 +1552,41 @@ pub(crate) mod tests {
             }
             other => panic!("expected tensor result, got {other:?}"),
         }
+        // Sequential column/row medians give 26.5, not the joint 2.5.
+        let source = || Value::Tensor(Tensor::new(vec![1., 2., 100., 3.], vec![2, 2]).unwrap());
+        let dims = || Value::Tensor(Tensor::new(vec![2., 1., 2.], vec![1, 3]).unwrap());
+        assert_eq!(
+            median_builtin(source(), vec![dims()]).unwrap(),
+            Value::Num(2.5)
+        );
+        let missing =
+            || Value::Tensor(Tensor::new(vec![1., f64::NAN, 100., 3.], vec![2, 2]).unwrap());
+        assert_eq!(
+            median_builtin(missing(), vec![dims(), Value::from("omitmissing")]).unwrap(),
+            Value::Num(3.)
+        );
+        assert!(
+            matches!(median_builtin(missing(), vec![dims()]).unwrap(), Value::Num(value) if value.is_nan())
+        );
+        let exact = Value::Tensor(
+            Tensor::new_integer(
+                IntegerStorage::U64(vec![
+                    9_007_199_254_740_992,
+                    9_007_199_254_740_993,
+                    9_007_199_254_740_994,
+                    9_007_199_254_741_092,
+                ]),
+                vec![2, 2],
+            )
+            .unwrap(),
+        );
+        let exact = median_builtin(exact, vec![dims()]).unwrap();
+        let exact = match exact {
+            Value::Int(value) => value,
+            Value::Tensor(value) => value.numeric_value_at(0).unwrap().into_int_value().unwrap(),
+            other => panic!("exact integer median {other:?}"),
+        };
+        assert_eq!(exact, IntValue::U64(9_007_199_254_740_994));
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1625,6 +1662,15 @@ pub(crate) mod tests {
         match result {
             Value::Num(n) => assert!(n.is_nan()),
             other => panic!("expected NaN scalar, got {other:?}"),
+        }
+        for missing in ["includemissing", "omitmissing"] {
+            let empty = Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap());
+            assert!(
+                matches!(median_builtin(empty.clone(), vec![Value::from(missing)]).unwrap(), Value::Num(value) if value.is_nan())
+            );
+            let selected =
+                median_builtin(empty, vec![Value::Num(1.), Value::from(missing)]).unwrap();
+            assert!(matches!(selected, Value::Tensor(value) if value.shape() == [1,0]));
         }
     }
 
@@ -1837,6 +1883,30 @@ pub(crate) mod tests {
         }
 
         // Global median ('all') remains consistent
+        let distinguishing = Tensor::new(vec![1., 2., 100., 3.], vec![2, 2]).unwrap();
+        let handle = provider
+            .upload(&runmat_accelerate_api::HostTensorView {
+                data: &distinguishing.materialize_f64(),
+                shape: distinguishing.shape(),
+            })
+            .unwrap();
+        let joint = block_on(median_gpu(
+            handle,
+            &ParsedArguments {
+                axes: MedianAxes::Vec(vec![1, 2]),
+                nan_mode: ReductionNaN::Include,
+                weights: None,
+            },
+            &[],
+        ))
+        .unwrap();
+        assert!(
+            matches!(&joint, Value::GpuTensor(_)),
+            "joint host fallback must restore residency"
+        );
+        let joint = test_support::gather(joint).unwrap();
+        assert!((joint.materialize_f64()[0] - 2.5).abs() < 1e-6);
+
         let args_all = ParsedArguments {
             axes: MedianAxes::All,
             nan_mode: ReductionNaN::Include,
