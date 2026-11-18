@@ -20,6 +20,7 @@ use super::LocalSupervisorConfig;
 pub struct LocalSupervisor {
     // This guard outlives all service-owned reconciliation and connection futures.
     _authority: runmat_filesystem::ExclusiveFileLock,
+    script_admission: Option<super::config::SelectedScriptHostAdmission>,
     pub(super) config: LocalSupervisorConfig,
     pub(super) store: Mutex<JobStore>,
     pub(super) scheduler: Mutex<super::scheduler::DurableScheduler>,
@@ -55,12 +56,22 @@ impl LocalSupervisor {
     }
     pub fn open(config: LocalSupervisorConfig) -> NativeExecutionResult<Arc<Self>> {
         config.validate()?;
+        let script_admission = if config
+            .execution
+            .worker_capabilities
+            .contains(&runmat_execution::resource::Capability::GraphScriptWorkspaceV15)
+        {
+            Some(super::config::SelectedScriptHostAdmission::issue(&config)?)
+        } else {
+            None
+        };
         secure_directory(&config.paths.root)?;
         let authority = acquire_supervisor_lock(&config.paths)?;
         let store = JobStore::open(config.paths.clone())?;
         let scheduler = super::scheduler::DurableScheduler::open(&config, &authority)?;
         Ok(Arc::new(Self {
             _authority: authority,
+            script_admission,
             config,
             store: Mutex::new(store),
             scheduler: Mutex::new(scheduler),
@@ -127,12 +138,24 @@ impl LocalSupervisor {
         &self,
         submission: GraphBatchSubmission,
     ) -> NativeExecutionResult<(LocalJobRecord, bool)> {
+        self.check_script_profile()?;
         self.submit_graph_selected(
             submission,
             runmat_runtime::analysis::fea_run_admission::current_local_fea_organization_hint(),
             true,
         )
         .await
+    }
+
+    fn check_script_profile(&self) -> NativeExecutionResult<()> {
+        self.script_admission
+            .as_ref()
+            .ok_or_else(|| {
+                NativeExecutionError::Configuration(
+                    "supervisor has no selected Script host admission".into(),
+                )
+            })?
+            .check(&self.config)
     }
 
     async fn submit_graph_selected(
@@ -494,9 +517,14 @@ impl LocalSupervisor {
                 SupervisorResponse::Submitted { record, duplicate }
             }
             SupervisorCommand::SubmitGraph { submission } => {
-                let (record, duplicate) = self
-                    .submit_graph_with_organization(*submission, organization)
-                    .await?;
+                let (record, duplicate) = if submission.is_script_workspace() {
+                    self.check_script_profile()?;
+                    self.submit_graph_selected(*submission, organization, true)
+                        .await?
+                } else {
+                    self.submit_graph_with_organization(*submission, organization)
+                        .await?
+                };
                 SupervisorResponse::Submitted { record, duplicate }
             }
             SupervisorCommand::List => SupervisorResponse::Jobs {

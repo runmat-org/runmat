@@ -1,6 +1,35 @@
 use super::SupervisorPaths;
 use crate::{NativeExecutionError, NativeExecutionResult};
 
+/// Local selection from a real frozen profile, never a wire capability claim.
+pub(crate) struct SelectedScriptHostAdmission(runmat_execution::Digest);
+impl SelectedScriptHostAdmission {
+    pub(crate) fn issue(config: &LocalSupervisorConfig) -> NativeExecutionResult<Self> {
+        config.validate()?;
+        use runmat_execution::resource::Capability;
+        if ![
+            Capability::ProcessIsolation,
+            Capability::GraphScriptWorkspaceV15,
+        ]
+        .iter()
+        .all(|cap| config.execution.worker_capabilities.contains(cap))
+        {
+            return Err(NativeExecutionError::Configuration(
+                "selected supervisor profile does not admit Script workers".into(),
+            ));
+        }
+        Ok(Self(config.identity()?))
+    }
+    pub(crate) fn check(&self, config: &LocalSupervisorConfig) -> NativeExecutionResult<()> {
+        if self.0 != config.identity()? {
+            return Err(NativeExecutionError::Configuration(
+                "Script admission differs from its frozen supervisor profile".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct LocalSupervisorConfig {
     pub execution: crate::NativeExecutionConfig,

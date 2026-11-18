@@ -52,6 +52,10 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
     .unwrap();
     let (record, created, snapshot) = store.create_prepared_graph(prepared, None, 1).unwrap();
     assert!(created);
+    drop(snapshot);
+    drop(store);
+    selected_profile_ipc(&supervisor, &config, &submission, record.handle.id).await;
+    let store = supervisor.store.lock().await;
     let mut scheduler = supervisor.scheduler.lock().await;
     scheduler.tick().unwrap();
     let assigned = scheduler
@@ -74,7 +78,6 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
     };
     store.assign_program(record.handle.id, &attempt).unwrap();
     drop(scheduler);
-    drop(snapshot);
     drop(store);
     let lease = super::super::DurableAttemptLease::acquire_for_job(
         &attempt.job_directory,
@@ -262,4 +265,79 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
         .is_err(),
         "released physical attempt cannot replay"
     );
+}
+
+async fn selected_profile_ipc(
+    supervisor: &std::sync::Arc<LocalSupervisor>,
+    config: &LocalSupervisorConfig,
+    submission: &GraphBatchSubmission,
+    job: runmat_execution::JobId,
+) {
+    use super::super::{JobSubmissionDisposition, LocalSupervisorClient};
+    let ordinary = LocalSupervisorClient::new(config.clone());
+    assert!(
+        ordinary.check_script_profile().is_err(),
+        "actual V15 config alone cannot opt an ordinary client in"
+    );
+    assert!(ordinary
+        .submit_selected_script_graph(submission.clone())
+        .await
+        .is_err());
+    let mut unconfigured = config.clone();
+    unconfigured
+        .execution
+        .worker_capabilities
+        .remove(&runmat_execution::resource::Capability::GraphScriptWorkspaceV15);
+    assert!(LocalSupervisorClient::for_selected_script_profile(unconfigured).is_err());
+    let selected = LocalSupervisorClient::for_selected_script_profile(config.clone()).unwrap();
+    assert!(
+        selected.submit_graph(submission.clone()).await.is_err(),
+        "generic entry stays Script-refusing even on a selected client"
+    );
+    let admission = super::super::config::SelectedScriptHostAdmission::issue(config).unwrap();
+    let mut different = config.clone();
+    different.execution.max_stderr_bytes += 1;
+    assert!(admission.check(&different).is_err());
+    let mismatched = LocalSupervisorClient::for_selected_script_profile(different).unwrap();
+    let token = super::super::auth::load_or_create_token(&config.paths).unwrap();
+    let listener =
+        super::super::server::run_listener(config.paths.clone(), supervisor.clone(), token);
+    tokio::pin!(listener);
+    let exchange = async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if ordinary.ping().await.is_ok() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(
+            mismatched
+                .submit_selected_script_graph(submission.clone())
+                .await
+                .is_err(),
+            "mismatched profile cannot rebootstrap or publish"
+        );
+        assert!(
+            !config.paths.root.join("supervisor-profile.json").exists(),
+            "profile mismatch must not bootstrap a replacement authority"
+        );
+        let (returned, disposition) = selected
+            .submit_selected_script_graph(submission.clone())
+            .await
+            .unwrap();
+        assert_eq!(returned.handle.id, job);
+        assert_eq!(disposition, JobSubmissionDisposition::Duplicate);
+        assert!(
+            returned.driver_process_id.is_none(),
+            "duplicate acceptance cannot launch a new worker"
+        );
+    };
+    tokio::select! {
+        result = &mut listener => panic!("selected profile listener stopped: {result:?}"),
+        () = exchange => {},
+    }
 }
