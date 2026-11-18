@@ -15,6 +15,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &ISORDINAL_ENTRY,
     &ISTABLE_ENTRY,
     &ISTIMETABLE_ENTRY,
+    &ISTABULAR_ENTRY,
 ];
 
 const fn entry(
@@ -92,4 +93,12 @@ pub const ISTIMETABLE_ENTRY: BuiltinCatalogEntry = entry(
     &ISTIMETABLE_DESCRIPTOR,
     inference::istimetable,
     &integer::ISTIMETABLE,
+);
+
+pub const ISTABULAR_ENTRY: BuiltinCatalogEntry = entry(
+    "istabular",
+    documentation::ISTABULAR_DOCUMENTATION,
+    &ISTABULAR_DESCRIPTOR,
+    inference::istabular,
+    &integer::ISTABULAR,
 );

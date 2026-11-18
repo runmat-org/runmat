@@ -2653,6 +2653,10 @@ fn table_conversion_builtins_round_trip_arrays_cells_and_structs() {
         block_on(istable_builtin(table.clone())).unwrap(),
         Value::Bool(true)
     ));
+    assert_eq!(
+        block_on(istabular_builtin(table.clone())).unwrap(),
+        Value::Bool(true)
+    );
     let array = block_on(table2array_builtin(table.clone())).unwrap();
     match array {
         Value::Tensor(tensor) => assert_eq!(tensor.materialize_f64(), vec![1.0, 2.0, 3.0, 4.0]),
@@ -3305,6 +3309,10 @@ fn timetable_conversion_predicates_and_head_work() {
         block_on(istimetable_builtin(timetable.clone())).unwrap(),
         Value::Bool(true)
     ));
+    assert_eq!(
+        block_on(istabular_builtin(timetable.clone())).unwrap(),
+        Value::Bool(true)
+    );
     let first_two = block_on(head_builtin(
         None,
         timetable.clone(),

@@ -1,0 +1,410 @@
+//! Elementwise Student-t distribution moments.
+use super::*;
+mod host;
+
+#[runtime_builtin(
+    name = "tstat",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::stats::summary::distributions::tstat"
+)]
+pub(crate) async fn tstat_context(
+    runtime: Option<crate::context::RuntimeContext>,
+    nu: Value,
+) -> BuiltinResult<Value> {
+    evaluate(runtime.as_ref(), nu).await
+}
+
+fn admit_workspace(runtime: Option<&crate::context::RuntimeContext>) -> BuiltinResult<()> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime, "tstat",
+        "finite host-memory execution is unsupported; moment output and provider restoration storage do not yet have a complete resource bound",
+    )
+}
+
+async fn evaluate(
+    runtime: Option<&crate::context::RuntimeContext>,
+    nu: Value,
+) -> BuiltinResult<Value> {
+    let count = crate::output_count::current_output_count().unwrap_or(1);
+    if count > 2 {
+        return Err(normal_error("tstat", "tstat: expected at most two outputs"));
+    }
+    // Reject unsupported classes before gathering a resident payload.
+    if !matches!(&nu, Value::Num(_) | Value::Tensor(_) | Value::GpuTensor(_))
+        || is_typed_integer_value(&nu)
+        || is_logical_value(&nu)
+    {
+        return Err(normal_error(
+            "tstat",
+            "tstat: nu must be real single or double",
+        ));
+    }
+    if let Some(runtime) = runtime {
+        use crate::context::host_allocation::{HostAllocationPolicy, HostAllocationReceipt};
+        let policy = HostAllocationReceipt::policy(Some(runtime))
+            .map_err(|source| host::allocation_error(runtime, source))?;
+        if policy == HostAllocationPolicy::Managed && !matches!(&nu, Value::GpuTensor(_)) {
+            return host::evaluate(runtime, &nu, count.max(1)).await;
+        }
+    }
+    // GPU restoration has no complete finite workspace contract yet. Ordinary
+    // host execution below also rechecks its initially unrestricted policy.
+    admit_workspace(runtime)?;
+    let mut cooperation = super::super::inferential::Cooperation::new(runtime);
+    cooperation.completed(0).await?;
+    admit_workspace(runtime)?;
+    numeric_inputs("tstat", &[&nu], NumericShapePolicy::Broadcast)?;
+    let mean_plan = NormalOutputPlan::inspect(
+        "tstat",
+        &nu,
+        crate::call::FunctionArgumentView::from_slice(&[]),
+    )?;
+    let variance_plan = NormalOutputPlan::inspect(
+        "tstat",
+        &nu,
+        crate::call::FunctionArgumentView::from_slice(&[]),
+    )?;
+    let nu = normal_value_to_tensor("tstat", "nu", nu).await?;
+    admit_workspace(runtime)?;
+    let shape = nu.shape.clone();
+    let mut means = Vec::with_capacity(nu.len());
+    let mut variances = Vec::with_capacity(if count == 2 { nu.len() } else { 0 });
+    for start in (0..nu.len()).step_by(1024) {
+        let end = (start + 1024).min(nu.len());
+        for index in start..end {
+            let value = match nu
+                .numeric_value_at(index)
+                .expect("validated floating tensor")
+            {
+                NumericScalar::F64(value) => value,
+                NumericScalar::F32(value) => f64::from(value),
+                _ => unreachable!("admitted real floating input"),
+            };
+            let (mean, variance) = moments(value);
+            means.push(mean);
+            if count == 2 {
+                variances.push(variance);
+            }
+        }
+        cooperation.completed(end - start).await?;
+        admit_workspace(runtime)?;
+    }
+    cooperation.completed(0).await?;
+    admit_workspace(runtime)?;
+    let mean = mean_plan.finish("tstat", shape.clone(), means)?;
+    if count == 2 {
+        let variance = variance_plan.finish("tstat", shape, variances)?;
+        Ok(Value::output_list(vec![mean, variance]))
+    } else {
+        Ok(mean)
+    }
+}
+
+#[cfg(test)]
+async fn tstat_builtin(nu: Value) -> BuiltinResult<Value> {
+    evaluate(None, nu).await
+}
+
+fn moments(nu: f64) -> (f64, f64) {
+    let mean = if nu > 1.0 { 0.0 } else { f64::NAN };
+    // MATLAB reports undefined variance as NaN, including 1 < nu <= 2.
+    let variance = if nu == f64::INFINITY {
+        1.0
+    } else if nu > 2.0 {
+        nu / (nu - 2.0)
+    } else {
+        f64::NAN
+    };
+    (mean, variance)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::executor::block_on;
+    use runmat_value::IntValue;
+
+    struct Finite(crate::context::host_effect::ManagedHostEffectLedger);
+    impl crate::context::RuntimeParallelService for Finite {
+        fn supports(&self, _: crate::context::ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> crate::context::RuntimeParallelResources {
+            let snapshot = self.0.snapshot();
+            crate::context::RuntimeParallelResources {
+                memory_available_bytes: Some(snapshot.free_bytes()),
+                epoch: snapshot.epoch,
+                ..Default::default()
+            }
+        }
+        fn managed_host_effect_ledger(
+            &self,
+        ) -> Option<crate::context::host_effect::ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+
+    #[test]
+    fn finite_host_scalar_executes_without_retained_payload_and_preserves_typed_cancellation() {
+        use crate::context::{
+            host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+        };
+        use std::rc::Rc;
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+        let before = ledger.snapshot().free_bytes();
+        assert_eq!(
+            block_on(evaluate(Some(&runtime), Value::Num(3.0))).unwrap(),
+            Value::Num(0.0)
+        );
+        assert_eq!(ledger.snapshot().free_bytes(), before);
+        let cancellation = runmat_execution::cancellation::CancellationSource::new();
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_cancellation_token(cancellation.token());
+        runtime.set_error_namespace("MomentsScope");
+        cancellation.cancel(runmat_execution::CancellationReason::User);
+        let error = block_on(evaluate(Some(&runtime), Value::Num(3.0))).unwrap_err();
+        assert_eq!(error.identifier(), Some("MomentsScope:Cancelled"));
+        assert!(crate::runtime_error::error_has_control_cancellation_origin(
+            &error
+        ));
+    }
+
+    #[test]
+    fn finite_host_outputs_retain_exact_claims_without_input_copy_or_scan_scratch() {
+        use crate::context::{
+            host_allocation::HostAllocationPlan, host_effect::ManagedHostEffectLedger,
+            RuntimeContext, RuntimeServicePorts,
+        };
+        use runmat_value::OutputListStorage;
+        use std::rc::Rc;
+        for single in [false, true] {
+            for shape in [vec![2, 1, 2], vec![0, 3]] {
+                for count in [1, 2] {
+                    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+                    let runtime = RuntimeContext::new(Rc::new(
+                        crate::execution::RuntimeExecutionService::new(),
+                    ))
+                    .with_service_ports(
+                        RuntimeServicePorts::default()
+                            .with_parallel(Rc::new(Finite(ledger.clone()))),
+                    );
+                    let len = shape.iter().product();
+                    let input = if single {
+                        Tensor::from_f32(vec![3.0; len], shape.clone()).unwrap()
+                    } else {
+                        Tensor::new(vec![3.0; len], shape.clone()).unwrap()
+                    };
+                    let dtype = input.numeric_dtype();
+                    let mut quote = HostAllocationPlan::retained_tensor_bytes(dtype, &shape)
+                        .unwrap()
+                        * count as u64;
+                    if count == 2 {
+                        quote += HostAllocationPlan::retained_exact_output_bytes(
+                            OutputListStorage::requested_bytes(2).unwrap() as u64,
+                            1,
+                        )
+                        .unwrap();
+                    }
+                    let _count = crate::output_count::push_output_count(Some(count)).unwrap();
+                    let before = ledger.snapshot().free_bytes();
+                    let output = block_on(evaluate(Some(&runtime), Value::Tensor(input))).unwrap();
+                    let values = match &output {
+                        Value::OutputList(values) => values.as_slice(),
+                        value => std::slice::from_ref(value),
+                    };
+                    for (index, value) in values.iter().enumerate() {
+                        let Value::Tensor(tensor) = value else {
+                            panic!("shaped floating output")
+                        };
+                        assert_eq!(tensor.shape, shape);
+                        assert_eq!(tensor.numeric_dtype(), dtype);
+                        assert_eq!(
+                            tensor.materialize_f64(),
+                            vec![if index == 0 { 0.0 } else { 3.0 }; len]
+                        );
+                    }
+                    assert_eq!(before - ledger.snapshot().free_bytes(), quote);
+                    let retained = output.clone();
+                    drop(output);
+                    assert_eq!(before - ledger.snapshot().free_bytes(), quote);
+                    drop(retained);
+                    assert_eq!(before, ledger.snapshot().free_bytes());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn finite_capacity_denial_releases_all_partial_outputs_and_gpu_route_stays_closed() {
+        use crate::builtins::common::test_support;
+        use crate::context::{
+            host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+        };
+        use std::rc::Rc;
+        let ledger = ManagedHostEffectLedger::new(1);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+        let input = Tensor::new(vec![3.0; 64], vec![8, 8]).unwrap();
+        let before = ledger.snapshot().free_bytes();
+        let error = block_on(evaluate(Some(&runtime), Value::Tensor(input))).unwrap_err();
+        assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+        assert_eq!(before, ledger.snapshot().free_bytes());
+        test_support::with_test_provider(|provider| {
+            let source =
+                gpu_helpers::upload_tensor(provider, &Tensor::new(vec![3.0], vec![1, 1]).unwrap())
+                    .unwrap();
+            let error = block_on(evaluate(Some(&runtime), Value::GpuTensor(source))).unwrap_err();
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:Placement:InsufficientResourceEvidence")
+            );
+            assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+        });
+    }
+
+    #[test]
+    fn managed_host_scan_preserves_turn_cancellation_and_releases_partial_results() {
+        use crate::context::{
+            host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+        };
+        use crate::execution::{
+            CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService,
+        };
+        use std::{num::NonZeroU64, rc::Rc};
+        fn cancelled_turn(
+        ) -> crate::context::RuntimeServiceFuture<Result<(), ExecutionServiceError>> {
+            Box::pin(async { Err(ExecutionServiceError::Cancelled) })
+        }
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let execution = RuntimeExecutionService::new().with_cpu_task_turn(
+            CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
+            cancelled_turn,
+        );
+        let runtime = RuntimeContext::new(Rc::new(execution)).with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+        runtime.set_error_namespace("MomentsTurnScope");
+        let _count = crate::output_count::push_output_count(Some(2)).unwrap();
+        let error = block_on(evaluate(
+            Some(&runtime),
+            Value::Tensor(Tensor::new(vec![3.0; 4], vec![2, 2]).unwrap()),
+        ))
+        .unwrap_err();
+        assert_eq!(error.identifier(), Some("MomentsTurnScope:Cancelled"));
+        assert!(crate::runtime_error::error_has_control_cancellation_origin(
+            &error
+        ));
+        assert!(ledger.snapshot().peak_reserved_bytes > 0);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+
+    #[test]
+    fn moments_cover_undefined_fractional_and_normal_limit() {
+        for nu in [f64::NEG_INFINITY, -1.0, 0.0, 0.5, 1.0, f64::NAN] {
+            let (mean, variance) = moments(nu);
+            assert!(mean.is_nan());
+            assert!(variance.is_nan());
+        }
+        for nu in [1.5, 2.0] {
+            let (mean, variance) = moments(nu);
+            assert_eq!(mean, 0.0);
+            assert!(variance.is_nan());
+        }
+        assert_eq!(moments(3.0), (0.0, 3.0));
+        assert_eq!(moments(4.5), (0.0, 1.8));
+        assert_eq!(moments(f64::INFINITY), (0.0, 1.0));
+    }
+
+    #[test]
+    fn mean_preserves_single_shape_and_empty_arrays() {
+        for shape in [vec![2, 1, 2], vec![0, 3]] {
+            let len = shape.iter().product();
+            let input = Tensor::from_f32(vec![3.0; len], shape.clone()).unwrap();
+            let Value::Tensor(output) = block_on(tstat_builtin(Value::Tensor(input))).unwrap()
+            else {
+                panic!("single output must remain a single tensor")
+            };
+            assert_eq!(output.shape, shape);
+            assert_eq!(output.numeric_dtype(), NumericDType::F32);
+            assert_eq!(output.materialize_f64(), vec![0.0; len]);
+        }
+    }
+
+    #[test]
+    fn rejects_nonfloating_inputs() {
+        for input in [
+            Value::Bool(true),
+            Value::Int(IntValue::I32(3)),
+            Value::from("3"),
+            Value::Complex(3.0, 1.0),
+        ] {
+            assert!(block_on(tstat_builtin(input)).is_err());
+        }
+    }
+
+    #[test]
+    fn requested_outputs_include_variance_and_reject_excess() {
+        {
+            let _count = crate::output_count::push_output_count(Some(2)).unwrap();
+            let Value::OutputList(values) = block_on(tstat_builtin(Value::Num(3.0))).unwrap()
+            else {
+                panic!("two outputs")
+            };
+            assert_eq!(values.as_slice(), &[Value::Num(0.0), Value::Num(3.0)]);
+        }
+        let _count = crate::output_count::push_output_count(Some(3)).unwrap();
+        assert!(block_on(tstat_builtin(Value::Num(3.0))).is_err());
+    }
+
+    #[test]
+    fn resident_single_moments_return_through_the_input_owner() {
+        use crate::builtins::common::test_support;
+        test_support::with_test_provider(|provider| {
+            let input = Tensor::from_f32(vec![3.0, 4.0], vec![1, 2]).unwrap();
+            let source = gpu_helpers::upload_tensor(provider, &input).unwrap();
+            let _count = crate::output_count::push_output_count(Some(2)).unwrap();
+            let Value::OutputList(values) =
+                block_on(tstat_builtin(Value::GpuTensor(source.clone()))).unwrap()
+            else {
+                panic!("two outputs")
+            };
+            for value in values.as_slice() {
+                let Value::GpuTensor(handle) = value else {
+                    panic!("resident output")
+                };
+                assert_eq!(handle.device_id(), source.device_id());
+                assert_eq!(
+                    runmat_accelerate_api::handle_precision(handle),
+                    Some(ProviderPrecision::F32)
+                );
+                assert!(
+                    gpu_helpers::exact_provider_for_handle(handle).is_some_and(|owner| {
+                        runmat_accelerate_api::same_provider_instance(owner, provider)
+                    })
+                );
+            }
+            assert_eq!(
+                test_support::gather(values.as_slice()[0].clone())
+                    .unwrap()
+                    .materialize_f64(),
+                vec![0.0, 0.0]
+            );
+            assert_eq!(
+                test_support::gather(values.as_slice()[1].clone())
+                    .unwrap()
+                    .materialize_f64(),
+                vec![3.0, 2.0]
+            );
+        });
+    }
+}

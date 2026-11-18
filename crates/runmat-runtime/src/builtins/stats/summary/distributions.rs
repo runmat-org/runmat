@@ -26,6 +26,7 @@ pub mod normcdf;
 pub mod norminv;
 
 pub mod tpdf;
+pub mod tstat;
 
 pub mod tcdf;
 

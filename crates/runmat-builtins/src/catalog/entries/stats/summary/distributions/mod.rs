@@ -7,6 +7,7 @@ mod normpdf;
 mod normcdf;
 mod norminv;
 mod tpdf;
+mod tstat;
 mod tcdf;
 mod tinv;
 mod binocdf;
@@ -25,6 +26,7 @@ pub use policy::*;
 pub use tcdf::*;
 pub use tinv::*;
 pub use tpdf::*;
+pub use tstat::*;
 pub use wblinv::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
@@ -32,6 +34,7 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(normcdf::ENTRIES.iter().copied());
     values.extend(norminv::ENTRIES.iter().copied());
     values.extend(tpdf::ENTRIES.iter().copied());
+    values.extend(tstat::ENTRIES.iter().copied());
     values.extend(tcdf::ENTRIES.iter().copied());
     values.extend(tinv::ENTRIES.iter().copied());
     values.extend(binocdf::ENTRIES.iter().copied());

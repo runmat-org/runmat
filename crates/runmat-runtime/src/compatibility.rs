@@ -18,6 +18,10 @@ pub const MATLAB_COMPATIBILITY_RELEASE: &str = "R2026a";
 /// Numeric product version corresponding to `MATLAB_COMPATIBILITY_RELEASE`.
 pub const MATLAB_COMPATIBILITY_VERSION: &str = "26.1";
 
+/// Initial general-release baseline; no MATLAB installation is queried.
+pub const MATLAB_COMPATIBILITY_STAGE: &str = "release";
+pub const MATLAB_COMPATIBILITY_UPDATE: u32 = 0;
+
 fn pinned_release() -> Result<MatlabRelease, RuntimeError> {
     let body = MATLAB_COMPATIBILITY_RELEASE
         .strip_prefix('R')

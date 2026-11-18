@@ -31,6 +31,9 @@ pub(super) fn isordinal(request: &CallRequest, entry: &BuiltinCatalogEntry) -> C
 pub(super) fn istable(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     predicate(request, entry)
 }
+pub(super) fn istabular(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    predicate(request, entry)
+}
 pub(super) fn istimetable(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     predicate(request, entry)
 }

@@ -1,12 +1,14 @@
 use crate::*;
 mod contract;
 mod inference;
+mod release;
 mod documentation_isdeployed;
 mod documentation_ver_less_than;
 mod documentation_version;
 #[cfg(test)]
 mod tests;
 pub use contract::*;
+pub use release::*;
 
 pub const ISDEPLOYED_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
@@ -140,4 +142,6 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &ISDEPLOYED_CATALOG_ENTRY,
     &VER_LESS_THAN_CATALOG_ENTRY,
     &VERSION_CATALOG_ENTRY,
+    &MATLAB_RELEASE_CATALOG_ENTRY,
+    &IS_MATLAB_RELEASE_OLDER_THAN_CATALOG_ENTRY,
 ];
