@@ -835,6 +835,147 @@ fn tensor_flow_saved_model_folder_initializes_real_dense_for_dl_and_legacy_netwo
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+const IMAGE_KERNEL: &str = "conv2d/kernel/.ATTRIBUTES/VARIABLE_VALUE";
+
+#[cfg(not(target_arch = "wasm32"))]
+fn spatial_model(hwio: &[f32; 16], checkpoint: bool) -> Vec<u8> {
+    const KERNEL_SHAPE: [i64; 4] = [2, 2, 2, 2];
+    let mut graph = Vec::new();
+    let mut library = Vec::new();
+    let mut meta = Vec::new();
+    let dims = [-1, if checkpoint { 2 } else { -1 }, 3, 2];
+    bytes(&mut graph, 1, placeholder("image", 1, &dims));
+    let (call_op, kernel, kernel_port, captures, controls) = if checkpoint {
+        let mut restore = node(
+            "restore",
+            "RestoreV2",
+            &["prefix", "keys:output:0", "slices:output:0"],
+        );
+        typed_list(&mut restore, "dtypes", &[1]);
+        let mut assign = node(
+            "assign",
+            "AssignVariableOp",
+            &["captured", "restore:tensors:0"],
+        );
+        attr_dtype(&mut assign, "dtype");
+        let mut return_prefix = node("return_prefix", "Identity", &["prefix", "^assign"]);
+        typed_attr(&mut return_prefix, "T", 7);
+        bytes(
+            &mut library,
+            1,
+            typed_function(
+                "restore_filter",
+                &[("prefix", 7), ("captured", 20)],
+                ("out", 7),
+                "return_prefix:output:0",
+                &[
+                    strings("keys", &[IMAGE_KERNEL]),
+                    strings("slices", &[""]),
+                    restore,
+                    assign,
+                    return_prefix,
+                ],
+                Some(&["assign"]),
+            ),
+        );
+        for node in [
+            placeholder("saver_filename", 7, &[]),
+            handle("graph_filter", "non_checkpoint_shared_name", &KERNEL_SHAPE),
+            typed_call(
+                "restore_call",
+                true,
+                &["saver_filename", "graph_filter"],
+                "restore_filter",
+                &[7, 20],
+                &[7],
+            ),
+            typed_call(
+                "StatefulPartitionedCall",
+                true,
+                &["image", "graph_filter"],
+                "spatial_inference",
+                &[1, 20],
+                &[1],
+            ),
+            node("NoOp", "NoOp", &[]),
+        ] {
+            bytes(&mut graph, 1, node);
+        }
+        let mut saver = Vec::new();
+        bytes(&mut saver, 1, "saver_filename:0");
+        bytes(&mut saver, 3, "restore_call");
+        integer(&mut saver, 7, 2);
+        bytes(&mut meta, 3, saver);
+        let mut init = Vec::new();
+        let mut init_op = Vec::new();
+        bytes(&mut init_op, 1, "NoOp");
+        map(&mut init, 2, "__saved_model_init_op", init_op);
+        map(&mut meta, 5, "__saved_model_init_op", init);
+        let mut read = node("kernel", "ReadVariableOp", &["captured"]);
+        attr_dtype(&mut read, "dtype");
+        (
+            "StatefulPartitionedCall:0",
+            read,
+            "kernel:value:0",
+            &[("x", 1), ("captured", 20)][..],
+            Some(&["kernel"][..]),
+        )
+    } else {
+        bytes(
+            &mut graph,
+            1,
+            call("PartitionedCall", "image", "spatial_inference"),
+        );
+        (
+            "PartitionedCall:0",
+            constant("kernel", &KERNEL_SHAPE, hwio, false),
+            "kernel:output:0",
+            &[("x", 1)][..],
+            None,
+        )
+    };
+    let mut conv = node("conv", "Conv2D", &["x", kernel_port]);
+    attr_dtype(&mut conv, "T");
+    let mut list = Vec::new();
+    bytes(&mut list, 3, [1; 4]);
+    let mut attr = Vec::new();
+    bytes(&mut attr, 1, list);
+    map(&mut conv, 5, "strides", attr);
+    let mut attr = Vec::new();
+    bytes(&mut attr, 2, "SAME");
+    map(&mut conv, 5, "padding", attr);
+    let wrapper = typed_function(
+        "spatial_inference",
+        captures,
+        ("output", 1),
+        "relu:activations:0",
+        &[kernel, conv, unary("relu", "Relu", "conv:output:0")],
+        controls,
+    );
+    bytes(&mut library, 1, wrapper);
+    bytes(&mut graph, 2, library);
+    let mut info = Vec::new();
+    bytes(&mut info, 4, "serve");
+    bytes(&mut info, 5, "2.15.0");
+    bytes(&mut meta, 1, info);
+    bytes(&mut meta, 2, graph);
+    let mut signature = Vec::new();
+    map(
+        &mut signature,
+        1,
+        "image",
+        shaped_endpoint("image:0", &dims),
+    );
+    map(&mut signature, 2, "output", shaped_endpoint(call_op, &dims));
+    bytes(&mut signature, 3, "tensorflow/serving/predict");
+    map(&mut meta, 5, "serving_default", signature);
+    let mut model = Vec::new();
+    integer(&mut model, 1, 1);
+    bytes(&mut model, 2, meta);
+    model
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
     use crate::dispatcher::call_builtin_async;
@@ -845,64 +986,14 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
     let hwio = [
         1., -1., -0., 1., 0., 0., 1., 0., 2., 0., -1., 0., 3., 0., 0., 0.,
     ];
-    let mut conv = node("conv", "Conv2D", &["x", "kernel:output:0"]);
-    attr_dtype(&mut conv, "T");
-    let mut list = Vec::new();
-    bytes(&mut list, 3, [1; 4]);
-    let mut attr = Vec::new();
-    bytes(&mut attr, 1, list);
-    map(&mut conv, 5, "strides", attr);
-    let mut attr = Vec::new();
-    bytes(&mut attr, 2, "SAME");
-    map(&mut conv, 5, "padding", attr);
-    let wrapper = function(
-        "spatial_inference",
-        "output",
-        "relu:activations:0",
-        &[
-            constant("kernel", &[2, 2, 2, 2], &hwio, false),
-            conv,
-            unary("relu", "Relu", "conv:output:0"),
-        ],
-    );
-    let mut graph = Vec::new();
-    let dims = [-1, -1, 3, 2];
-    bytes(&mut graph, 1, placeholder("image", 1, &dims));
-    bytes(
-        &mut graph,
-        1,
-        call("PartitionedCall", "image", "spatial_inference"),
-    );
-    let mut library = Vec::new();
-    bytes(&mut library, 1, wrapper);
-    bytes(&mut graph, 2, library);
-    let mut info = Vec::new();
-    bytes(&mut info, 4, "serve");
-    let mut meta = Vec::new();
-    bytes(&mut meta, 1, info);
-    bytes(&mut meta, 2, graph);
-    let mut signature = Vec::new();
-    map(
-        &mut signature,
-        1,
-        "image",
-        shaped_endpoint("image:0", &dims),
-    );
-    map(
-        &mut signature,
-        2,
-        "output",
-        shaped_endpoint("PartitionedCall:0", &dims),
-    );
-    bytes(&mut signature, 3, "tensorflow/serving/predict");
-    map(&mut meta, 5, "serving_default", signature);
-    let mut model = Vec::new();
-    integer(&mut model, 1, 1);
-    bytes(&mut model, 2, meta);
 
     let _provider = runmat_filesystem::provider_override_lock();
     let directory = tempfile::tempdir().unwrap();
-    std::fs::write(directory.path().join("saved_model.pb"), model).unwrap();
+    std::fs::write(
+        directory.path().join("saved_model.pb"),
+        spatial_model(&hwio, false),
+    )
+    .unwrap();
     let folder = Value::string(directory.path().to_string_lossy().into_owned());
     let image_size = |width| Value::Tensor(Tensor::new(vec![2., width, 2.], vec![3, 1]).unwrap());
     let import = |target, size| {
@@ -964,8 +1055,11 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
         )
         .unwrap(),
     );
-    let output = block_on(call_builtin_async("predict", &[net.value().clone(), image])).unwrap();
-    let Value::Tensor(output) = output.value() else {
+    let predict = |net: &Value| {
+        block_on(call_builtin_async("predict", &[net.clone(), image.clone()])).unwrap()
+    };
+    let frozen = predict(net.value());
+    let Value::Tensor(output) = frozen.value() else {
         panic!("typed image prediction");
     };
     // SAME has an odd pad on bottom/right. Compare the full, distinctly
@@ -975,4 +1069,35 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
         output.as_f32_slice().unwrap(),
         [27., 42., 39., 64., 0., 6., 9., 18., 27., 36., 45., 54.]
     );
+
+    let (index, shard) =
+        super::checkpoint::tests::f32_bundle(&[(IMAGE_KERNEL, &[2, 2, 2, 2], &hwio)]);
+    std::fs::create_dir(directory.path().join("variables")).unwrap();
+    for (member, bytes) in [
+        ("saved_model.pb", spatial_model(&hwio, true)),
+        (super::checkpoint::INDEX, index),
+        (super::checkpoint::NUMERIC_SHARD, shard),
+    ] {
+        std::fs::write(directory.path().join(member), bytes).unwrap();
+    }
+    // The checkpoint graph specifies complete input geometry. The
+    // inconsistent fallback does not change that declaration.
+    let restored = import("dlnetwork", Some(image_size(4.))).unwrap();
+    let Value::Object(network) = restored.value() else {
+        panic!("typed checkpoint dlnetwork");
+    };
+    let slots = super::super::parameters::view(network, super::NAME).unwrap();
+    let [slot] = slots.as_slice() else {
+        panic!("only the restored filter learnable");
+    };
+    let Some(Value::Tensor(restored_weights)) = slot.value else {
+        panic!("checkpoint HWIO filter");
+    };
+    let restored_words = restored_weights.as_f32_slice().unwrap();
+    assert_eq!(restored_weights.shape(), weights.shape());
+    assert!(restored_words
+        .iter()
+        .zip(values)
+        .all(|(restored, frozen)| restored.to_bits() == frozen.to_bits()));
+    assert_eq!(predict(restored.value()).value(), frozen.value());
 }

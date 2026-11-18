@@ -91,31 +91,37 @@ pub(in crate::builtins::deep_learning::model::tensorflow) fn feature_checkpoint(
     kernel: [f32; 6],
     bias: [f32; 2],
 ) -> (Vec<u8>, Vec<u8>) {
+    f32_bundle(&[(BIAS, &[2], &bias), (KERNEL, &[3, 2], &kernel)])
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::builtins::deep_learning::model::tensorflow) fn f32_bundle(
+    tensors: &[(&str, &[i64], &[f32])],
+) -> (Vec<u8>, Vec<u8>) {
     let mut version = Vec::new();
     integer(&mut version, 1, 1);
     let mut header = Vec::new();
     integer(&mut header, 1, 1);
     bytes(&mut header, 3, version);
-    let bias = bias
-        .into_iter()
-        .flat_map(f32::to_le_bytes)
-        .collect::<Vec<_>>();
-    let kernel = kernel
-        .into_iter()
-        .flat_map(f32::to_le_bytes)
-        .collect::<Vec<_>>();
-    let a = entry(1, &[2], 0, &bias, false);
-    let b = entry(1, &[3, 2], bias.len(), &kernel, false);
+    let mut shard = Vec::new();
+    let mut entries = Vec::new();
+    for &(key, shape, words) in tensors {
+        let offset = shard.len();
+        shard.extend(words.iter().copied().flat_map(f32::to_le_bytes));
+        entries.push((key, entry(1, shape, offset, &shard[offset..], false)));
+    }
+    let mut records = vec![("", header.as_slice())];
+    records.extend(entries.iter().map(|(key, value)| (*key, value.as_slice())));
     let mut table = Vec::new();
-    let data = stored_block(&mut table, &[("", &header), (BIAS, &a), (KERNEL, &b)]);
+    let data = stored_block(&mut table, &records);
     let meta = stored_block(&mut table, &[]);
-    let index = stored_block(&mut table, &[(KERNEL, &data)]);
+    let index = stored_block(&mut table, &[(records.last().unwrap().0, &data)]);
     let footer = table.len();
     table.extend(meta);
     table.extend(index);
     table.resize(footer + 40, 0);
     table.extend(0xdb47_7524_8b80_fb57u64.to_le_bytes());
-    (table, [bias, kernel].concat())
+    (table, shard)
 }
 
 #[test]
