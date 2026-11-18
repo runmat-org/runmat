@@ -116,33 +116,10 @@ async fn invoke(
         let execution =
             model::gpu::softmax_resident(handle, &axes, admission.is_some(), runtime, FUNCTION)
                 .await?;
-        let node = match (admission, execution.trace) {
-            (Some(admission), Some(trace)) => super::super::network::record_resident_output(
-                admission,
-                &execution.output,
-                trace,
-                axes,
-                FUNCTION,
-            )?,
-            (None, None) => None,
-            _ => return Err(invalid("resident execution omitted its admitted trace")),
-        };
-        let output = crate::builtins::common::gpu_helpers::resident_gpu_value(execution.output)?;
         if is_dlarray {
-            let (format, labels) = dlarray_format_and_labels(&input);
-            let Value::Object(mut output) = crate::builtins::deep_learning::object_with_identity(
-                DLARRAY_CLASS,
-                [("Data", output), ("Format", format), ("Labels", labels)],
-            )?
-            else {
-                unreachable!("dlarray object constructor");
-            };
-            if let Some(node) = node {
-                attach_node_to_object(&mut output, node)?;
-            }
-            return Ok(Value::Object(output));
+            return present_resident_unary(&input, execution, admission, axes, FUNCTION);
         }
-        return Ok(output);
+        return crate::builtins::common::gpu_helpers::resident_gpu_value(execution.output);
     }
     let payload = Payload::parse(input, FUNCTION)?;
     let original_shape = payload.tensor.shape();
