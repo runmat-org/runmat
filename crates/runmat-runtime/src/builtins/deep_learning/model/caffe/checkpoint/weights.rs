@@ -19,6 +19,13 @@ enum Layout {
 }
 
 impl Layout {
+    fn has_bias(self) -> bool {
+        match self {
+            Self::Dense { .. } => true,
+            Self::Convolution(conv) => conv.spec.has_bias,
+        }
+    }
+
     fn source_shapes(self) -> (Vec<usize>, [usize; 1]) {
         match self {
             Self::Dense { spec, inputs } => (vec![spec.outputs, inputs], [spec.outputs]),
@@ -57,7 +64,7 @@ impl Layout {
 struct Binding<'a> {
     layout: Layout,
     weights: Words<'a>,
-    bias: Words<'a>,
+    bias: Option<Words<'a>>,
 }
 
 fn invalid(
@@ -112,25 +119,36 @@ pub(in crate::builtins::deep_learning::model::caffe) fn bind<'a>(
             },
             Learnables::Conv(spec) => Layout::Convolution(spec),
         };
-        let [weights, bias] = record.blobs.as_slice() else {
-            return Err(invalid(
-                function,
-                name,
-                "expected exactly two blobs in Weights/Bias order",
-            ));
+        let (weights, bias) = match (layout.has_bias(), record.blobs.as_slice()) {
+            (true, [weights, bias]) => (weights, Some(bias)),
+            (false, [weights]) => (weights, None),
+            (true, _) => {
+                return Err(invalid(
+                    function,
+                    name,
+                    "expected exactly two blobs in Weights/Bias order",
+                ))
+            }
+            (false, _) => {
+                return Err(invalid(
+                    function,
+                    name,
+                    "bias_term:false requires exactly one Weights blob",
+                ))
+            }
         };
         let (w, b) = layout.source_shapes();
-        if weights.shape != w || bias.shape != b {
-            return Err(invalid(
-                function,
-                name,
-                format!(
+        if weights.shape != w || bias.is_some_and(|blob| blob.shape != b) {
+            let detail = match bias {
+                Some(bias) => format!(
                     "expected Weights {w:?} and Bias {b:?}, got {:?} and {:?}",
                     weights.shape, bias.shape,
                 ),
-            ));
+                None => format!("expected Weights {w:?}, got {:?}", weights.shape),
+            };
+            return Err(invalid(function, name, detail));
         }
-        if weights.data.word_size() != bias.data.word_size() {
+        if bias.is_some_and(|bias| weights.data.word_size() != bias.data.word_size()) {
             return Err(invalid(
                 function,
                 name,
@@ -142,7 +160,7 @@ pub(in crate::builtins::deep_learning::model::caffe) fn bind<'a>(
             Binding {
                 layout,
                 weights: weights.data,
-                bias: bias.data,
+                bias: bias.map(|blob| blob.data),
             },
         );
     }
@@ -169,7 +187,7 @@ impl Bound<'_> {
         &self,
         name: &str,
         function: &'static str,
-    ) -> BuiltinResult<(Tensor, Tensor)> {
+    ) -> BuiltinResult<(Tensor, Option<Tensor>)> {
         let binding = self
             .parameters
             .get(name)
@@ -177,31 +195,46 @@ impl Bound<'_> {
         let (weight_shape, bias_shape) = binding.layout.target_shapes();
         let convert_error = |detail| invalid(function, name, detail);
         match (binding.weights, binding.bias) {
-            (Words::Single(weights), Words::Single(bias)) => Ok((
-                Tensor::from_f32(
+            (Words::Single(weights), bias) => {
+                let weights = Tensor::from_f32(
                     binding.convert(weights, f32::from_le_bytes, false, name, function)?,
                     weight_shape,
                 )
-                .map_err(convert_error)?,
-                Tensor::from_f32(
-                    binding.convert(bias, f32::from_le_bytes, true, name, function)?,
-                    bias_shape,
-                )
-                .map_err(convert_error)?,
-            )),
-            (Words::Double(weights), Words::Double(bias)) => Ok((
-                Tensor::new(
+                .map_err(convert_error)?;
+                let bias = bias
+                    .map(|bias| {
+                        let Words::Single(bias) = bias else {
+                            unreachable!("precision equality was checked before publication");
+                        };
+                        Tensor::from_f32(
+                            binding.convert(bias, f32::from_le_bytes, true, name, function)?,
+                            bias_shape,
+                        )
+                        .map_err(convert_error)
+                    })
+                    .transpose()?;
+                Ok((weights, bias))
+            }
+            (Words::Double(weights), bias) => {
+                let weights = Tensor::new(
                     binding.convert(weights, f64::from_le_bytes, false, name, function)?,
                     weight_shape,
                 )
-                .map_err(convert_error)?,
-                Tensor::new(
-                    binding.convert(bias, f64::from_le_bytes, true, name, function)?,
-                    bias_shape,
-                )
-                .map_err(convert_error)?,
-            )),
-            _ => unreachable!("precision equality was checked before publication"),
+                .map_err(convert_error)?;
+                let bias = bias
+                    .map(|bias| {
+                        let Words::Double(bias) = bias else {
+                            unreachable!("precision equality was checked before publication");
+                        };
+                        Tensor::new(
+                            binding.convert(bias, f64::from_le_bytes, true, name, function)?,
+                            bias_shape,
+                        )
+                        .map_err(convert_error)
+                    })
+                    .transpose()?;
+                Ok((weights, bias))
+            }
         }
     }
 }

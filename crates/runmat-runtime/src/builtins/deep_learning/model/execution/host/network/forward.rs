@@ -352,7 +352,7 @@ fn apply(
             },
             HostValue::Real(input),
         ) => {
-            let (tensor, output_axes) = conv::spatial::forward(input, weights, bias, axes, *spec)?;
+            let (tensor, output_axes) = conv::spatial::forward(input, weights, *bias, axes, *spec)?;
             Ok((
                 HostValue::Real(tensor),
                 output_axes,

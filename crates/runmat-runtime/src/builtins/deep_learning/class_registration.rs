@@ -36,9 +36,13 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
             is_static: false,
             is_constant: false,
             is_dependent: false,
-            get_access: if [P::WindowPolicy, P::AdditionAccumulator]
-                .iter()
-                .any(|property| name == property.canonical_name())
+            get_access: if [
+                P::WindowPolicy,
+                P::AdditionAccumulator,
+                P::ConvolutionHasBias,
+            ]
+            .iter()
+            .any(|property| name == property.canonical_name())
             {
                 MemberAccess::Private
             } else {

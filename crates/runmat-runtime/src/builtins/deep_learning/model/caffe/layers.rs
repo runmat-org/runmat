@@ -354,7 +354,7 @@ pub(super) fn admit_model<'a>(
                 pad,
                 dilation,
                 groups: 1,
-                bias: true,
+                bias,
             } => {
                 let DenseInput::Image {
                     height,
@@ -376,6 +376,7 @@ pub(super) fn admit_model<'a>(
                         dilation,
                         pad: [pad[0], pad[0], pad[1], pad[1]],
                         filters: outputs,
+                        has_bias: bias,
                     },
                     channels,
                     bgr_input,
@@ -560,9 +561,9 @@ pub(super) fn publish(
     plan: Plan<'_>,
     runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<RootedValue> {
-    let values = materialize(plan, None, FUNCTION, |_| {
+    let values = materialize(plan, None, FUNCTION, |_, has_bias| {
         let empty = Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).expect("empty weights"));
-        Ok((empty.clone(), empty))
+        Ok((empty.clone(), has_bias.then_some(empty)))
     })?;
     layer_collection::layer_row(runtime, &values, FUNCTION)
 }
@@ -573,7 +574,7 @@ fn materialize(
     plan: Plan<'_>,
     mean: Option<Value>,
     function: &'static str,
-    mut parameters: impl FnMut(&str) -> BuiltinResult<(Value, Value)>,
+    mut parameters: impl FnMut(&str, bool) -> BuiltinResult<(Value, Option<Value>)>,
 ) -> BuiltinResult<Vec<Value>> {
     let options = |name: &str| BTreeMap::from([(O::Name, Value::string(name))]);
     let mut values = Vec::with_capacity(plan.steps.len() + 1);
@@ -604,7 +605,8 @@ fn materialize(
                 input
                     .width()
                     .ok_or_else(|| invalid(function, "InnerProduct input width overflows"))?;
-                let (weights, bias) = parameters(name)?;
+                let (weights, bias) = parameters(name, true)?;
+                let bias = bias.ok_or_else(|| invalid(function, "InnerProduct Bias is missing"))?;
                 let mut options = options(name);
                 options.extend([
                     (O::Weights, weights),
@@ -621,7 +623,7 @@ fn materialize(
                 continue;
             }
             Step::Conv(conv) => {
-                let (weights, bias) = parameters(name)?;
+                let (weights, bias) = parameters(name, conv.spec.has_bias)?;
                 values.push(convolution_2d(
                     conv.spec,
                     conv.channels,
@@ -673,8 +675,8 @@ pub(super) fn materialize_bound(
     mean: Option<Value>,
     function: &'static str,
 ) -> BuiltinResult<Vec<Value>> {
-    materialize(plan, mean, function, |name| {
+    materialize(plan, mean, function, |name, _| {
         let (weights, bias) = bound.parameters(name, function)?;
-        Ok((Value::Tensor(weights), Value::Tensor(bias)))
+        Ok((Value::Tensor(weights), bias.map(Value::Tensor)))
     })
 }

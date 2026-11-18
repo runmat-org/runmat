@@ -43,7 +43,7 @@ pub(in crate::builtins::deep_learning) enum HostStep<'a> {
     },
     Convolution2d {
         weights: &'a Tensor,
-        bias: &'a Tensor,
+        bias: Option<&'a Tensor>,
         spec: conv::spatial::Spec,
     },
     Pooling2d(pooling::spatial::Spec),

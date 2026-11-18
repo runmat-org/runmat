@@ -10,6 +10,7 @@ pub enum DeepLearningLayerStructuralProperty {
     OutputSize,
     FilterSize,
     NumFilters,
+    ConvolutionHasBias,
     PaddingSize,
     PaddingMode,
     PoolSize,
@@ -33,6 +34,7 @@ impl DeepLearningLayerStructuralProperty {
         Self::OutputSize,
         Self::FilterSize,
         Self::NumFilters,
+        Self::ConvolutionHasBias,
         Self::PaddingSize,
         Self::PaddingMode,
         Self::PoolSize,
@@ -56,6 +58,7 @@ impl DeepLearningLayerStructuralProperty {
             Self::OutputSize => "OutputSize",
             Self::FilterSize => "FilterSize",
             Self::NumFilters => "NumFilters",
+            Self::ConvolutionHasBias => "_HasBias",
             Self::PaddingSize => "PaddingSize",
             Self::PaddingMode => "PaddingMode",
             Self::PoolSize => "PoolSize",
@@ -89,6 +92,7 @@ impl DeepLearningLayerStructuralProperty {
             Self::FilterSize | Self::NumFilters => {
                 matches!(kind, K::Convolution1D | K::Convolution2D)
             }
+            Self::ConvolutionHasBias => matches!(kind, K::Convolution2D),
             Self::PaddingSize | Self::PaddingMode => {
                 matches!(kind, K::Convolution2D) || kind.is_spatial_pool()
             }

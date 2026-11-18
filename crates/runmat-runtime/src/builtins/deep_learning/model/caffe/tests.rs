@@ -212,7 +212,7 @@ fn caffe_checkpoint_binding_keeps_double_words_without_rounding() {
         weight.as_f64_slice().unwrap()[1].to_bits(),
         (-0.0f64).to_bits()
     );
-    assert_eq!(b.as_f64_slice().unwrap()[0].to_le_bytes(), bias);
+    assert_eq!(b.unwrap().as_f64_slice().unwrap()[0].to_le_bytes(), bias);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -440,6 +440,77 @@ fn caffe_network_import_classifies_with_trained_weights_and_documented_classes()
     // Caffe selects the top-right blue and twice the bottom-left red, then
     // adds bias. The feature row is [25.5, 46.5]; the logits are [46.5/16, 3].
     infer(network.value(), &image, 5, "2", 0.476_579_67);
+
+    use crate::builtins::deep_learning::model::parameters::{self, ParameterRole};
+
+    let biased_proto = std::fs::read_to_string(&prototxt).unwrap();
+    let bias_free_proto = biased_proto.replace("kernel_size:2", "kernel_size:2 bias_term:false");
+    std::fs::write(&prototxt, &bias_free_proto).unwrap();
+    assert!(block_on(call_builtin_async(NETWORK, &args))
+        .unwrap_err()
+        .message()
+        .contains("bias_term:false requires exactly one Weights blob"));
+
+    let no_weights = block_on(call_builtin_async(
+        "importCaffeLayers",
+        &[files[0].clone(), args[2].clone(), args[3].clone()],
+    ))
+    .unwrap();
+    let Value::ObjectArray(layer_row) = no_weights.value() else {
+        panic!("typed bias-free layer row")
+    };
+    let view = parameters::view_layers(layer_row.data(), "importCaffeLayers").unwrap();
+    let mut conv = view.iter().filter(|row| row.key.layer_index == 1);
+    let weights = conv.next().expect("untrained Weights slot");
+    assert_eq!(weights.key.role, ParameterRole::Weights);
+    assert!(matches!(weights.value, Some(Value::Tensor(value)) if value.is_empty()));
+    assert!(conv.next().is_none());
+
+    let precise = 1.000_000_000_000_000_2_f64;
+    let coeff = [0., precise, 0., 0., 0., 0., 0., 0., 0., 0., 2., 0.];
+    std::fs::write(
+        &caffemodel,
+        [
+            layer_record(
+                b"conv",
+                b"Convolution",
+                &[packed_double(&[1, 3, 2, 2], &coeff)],
+            ),
+            single_layer(b"dense", 2, 2, &[0., 1. / 16., 0., 0.], &[0., 3.]),
+        ]
+        .concat(),
+    )
+    .unwrap();
+    std::fs::write(&prototxt, &biased_proto).unwrap();
+    assert!(block_on(call_builtin_async(NETWORK, &args))
+        .unwrap_err()
+        .message()
+        .contains("expected exactly two blobs in Weights/Bias order"));
+    std::fs::write(&prototxt, bias_free_proto).unwrap();
+    let bias_free = block_on(call_builtin_async(NETWORK, &args)).unwrap();
+    let Value::Object(net) = bias_free.value() else {
+        panic!("canonical initialized network")
+    };
+    let Some(Value::ObjectArray(layers)) = net.property("Layers") else {
+        panic!("typed layers")
+    };
+    let Value::Object(conv) = &layers.data()[1] else {
+        panic!("canonical 2-D layer")
+    };
+    assert!(conv.class_name().is(K::Convolution2D.class()));
+    let Some(Value::Tensor(weights)) = conv.property("Weights") else {
+        panic!("bound double weights")
+    };
+    assert_eq!(weights.shape(), [2, 2, 3, 1]);
+    // Top-right blue: Caffe channel zero maps to MATLAB channel two.
+    assert_eq!(
+        weights.as_f64_slice().unwrap()[10].to_bits(),
+        precise.to_bits()
+    );
+    assert!(matches!(conv.property("Bias"), Some(Value::Tensor(value)) if value.is_empty()));
+    // The feature row is now [25,46], yielding [46/16,3]. An accidental
+    // bias or an uninitialized, unfilled slot must not pass this fixture.
+    infer(bias_free.value(), &image, 5, "2", 0.468_790_62);
 
     std::fs::write(
         &caffemodel,

@@ -1,15 +1,15 @@
 //! Real 2-D cross-correlation for the canonical image convolution layer.
 
-use runmat_builtins::DeepLearningAxisLabel as A;
-use runmat_value::{ObjectInstance, Tensor};
+use runmat_builtins::{DeepLearningAxisLabel as A, DeepLearningLayerStructuralProperty as P};
+use runmat_value::{NumericDType, ObjectInstance, Tensor, Value};
 
 use crate::builtins::deep_learning::model::{
     execution::host::{numeric::Real, spatial::ImageAxes},
     plan::axes::AxisPlan,
 };
 use crate::builtins::deep_learning::{
-    deep_learning_error, numeric_scalar, numeric_values, numeric_vector, positive_usize,
-    scalar_text,
+    deep_learning_error, logical_scalar, numeric_scalar, numeric_values, numeric_vector,
+    positive_usize, scalar_text,
 };
 use crate::BuiltinResult;
 
@@ -23,6 +23,7 @@ pub(in crate::builtins::deep_learning) struct Spec {
     /// Top, bottom, left, right.
     pub pad: [usize; 4],
     pub filters: usize,
+    pub has_bias: bool,
 }
 
 impl Spec {
@@ -58,6 +59,22 @@ impl Spec {
                 Err(err("PaddingSize must contain nonnegative integer extents"))
             }
         };
+        // Old and ordinarily-constructed Convolution2D layers are biased.
+        let has_bias = layer
+            .property(P::ConvolutionHasBias.canonical_name())
+            .map(|value| logical_scalar(value, function, P::ConvolutionHasBias.canonical_name()))
+            .transpose()?
+            .unwrap_or(true);
+        if !has_bias
+            && layer.property("Bias").is_some_and(|value| {
+                !matches!(value, Value::Tensor(tensor) if tensor.shape() == [0, 0]
+                    && matches!(tensor.numeric_dtype(), NumericDType::F32 | NumericDType::F64))
+            })
+        {
+            return Err(err(
+                "bias-free 2-D convolution cannot contain a Bias parameter",
+            ));
+        }
         Ok(Self {
             kernel: pair("FilterSize")?,
             stride: pair("Stride")?,
@@ -69,6 +86,7 @@ impl Spec {
                 extent(*right)?,
             ],
             filters: positive_usize(required("NumFilters")?, function, "NumFilters")?,
+            has_bias,
         })
     }
 
@@ -110,7 +128,7 @@ impl Spec {
 pub(in crate::builtins::deep_learning) fn admit(
     axes: &AxisPlan,
     weights: &[usize],
-    bias: &[usize],
+    bias: Option<&[usize]>,
     spec: Spec,
 ) -> Result<AxisPlan, ConvError> {
     let image = ImageAxes::from_plan(axes).ok_or(ConvError::Invalid(
@@ -120,7 +138,10 @@ pub(in crate::builtins::deep_learning) fn admit(
         || spec.filters == 0
         || image.batch == Some(0)
         || weights != spec.weight_shape(image.channels)
-        || bias != spec.bias_shape()
+        || !match bias {
+            Some(shape) => spec.has_bias && shape == spec.bias_shape(),
+            None => !spec.has_bias,
+        }
     {
         return Err(ConvError::Invalid(
             "2-D convolution Weights/Bias must match the image channels and filter geometry",
@@ -134,32 +155,30 @@ pub(in crate::builtins::deep_learning) fn admit(
 pub(in crate::builtins::deep_learning) fn forward(
     input: &Tensor,
     weights: &Tensor,
-    bias: &Tensor,
+    bias: Option<&Tensor>,
     axes: &AxisPlan,
     spec: Spec,
 ) -> Result<(Tensor, AxisPlan), ConvError> {
-    let output = admit(axes, weights.shape(), bias.shape(), spec)?;
+    let output = admit(axes, weights.shape(), bias.map(Tensor::shape), spec)?;
     if input.shape() != axes.shape() {
         return Err(ConvError::Invalid(
             "2-D convolution input differs from admitted geometry",
         ));
     }
     let shape = output.shape().to_vec();
-    let tensor = match (
-        input.as_f32_slice(),
-        weights.as_f32_slice(),
-        bias.as_f32_slice(),
-    ) {
-        (Some(x), Some(w), Some(b)) => {
-            Tensor::from_f32(correlate(x, w, b, axes, &output, spec)?, shape)
+    let tensor = match (input.as_f32_slice(), weights.as_f32_slice()) {
+        (Some(x), Some(w)) => {
+            let bias = bias
+                .map(|bias| bias.as_f32_slice().ok_or(ConvError::UnsupportedPrecision))
+                .transpose()?;
+            Tensor::from_f32(correlate(x, w, bias, axes, &output, spec)?, shape)
         }
-        _ => match (
-            input.as_f64_slice(),
-            weights.as_f64_slice(),
-            bias.as_f64_slice(),
-        ) {
-            (Some(x), Some(w), Some(b)) => {
-                Tensor::new(correlate(x, w, b, axes, &output, spec)?, shape)
+        _ => match (input.as_f64_slice(), weights.as_f64_slice()) {
+            (Some(x), Some(w)) => {
+                let bias = bias
+                    .map(|bias| bias.as_f64_slice().ok_or(ConvError::UnsupportedPrecision))
+                    .transpose()?;
+                Tensor::new(correlate(x, w, bias, axes, &output, spec)?, shape)
             }
             _ => return Err(ConvError::UnsupportedPrecision),
         },
@@ -171,7 +190,7 @@ pub(in crate::builtins::deep_learning) fn forward(
 fn correlate<T: Real>(
     input: &[T],
     weights: &[T],
-    bias: &[T],
+    bias: Option<&[T]>,
     axes: &AxisPlan,
     output: &AxisPlan,
     spec: Spec,
@@ -186,7 +205,8 @@ fn correlate<T: Real>(
         .try_reserve_exact(output.element_count())
         .map_err(|error| ConvError::Storage(error.to_string()))?;
     for batch in 0..batches {
-        for (filter, &bias) in bias.iter().enumerate() {
+        for filter in 0..spec.filters {
+            let bias = bias.map(|bias| bias[filter]);
             for x in 0..out_w {
                 for y in 0..out_h {
                     let mut total = T::zero();
@@ -212,7 +232,7 @@ fn correlate<T: Real>(
                             }
                         }
                     }
-                    values.push(total + bias);
+                    values.push(bias.map_or(total, |bias| total + bias));
                 }
             }
         }

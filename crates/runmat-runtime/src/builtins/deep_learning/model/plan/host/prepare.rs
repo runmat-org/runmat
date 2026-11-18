@@ -234,7 +234,9 @@ impl PreparedHostNetwork<'_> {
                     },
                     Controls::SpatialConvolution(spec) => HostStep::Convolution2d {
                         weights: self.parameter(index, ParameterRole::Weights),
-                        bias: self.parameter(index, ParameterRole::Bias),
+                        bias: spec
+                            .has_bias
+                            .then(|| self.parameter(index, ParameterRole::Bias)),
                         spec,
                     },
                     Controls::SpatialPooling(spec) => HostStep::Pooling2d(spec),

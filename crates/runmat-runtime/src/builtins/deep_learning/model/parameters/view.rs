@@ -316,20 +316,22 @@ fn view_layers_with_dag<'a>(
                 let channels_in = channels.ok_or_else(|| {
                     deep_learning_error(function, "2-D convolution requires known image channels")
                 })?;
-                for (role, dimensions) in [
-                    (
-                        ParameterRole::Weights,
-                        spec.weight_shape(channels_in).to_vec(),
-                    ),
-                    (ParameterRole::Bias, spec.bias_shape().to_vec()),
-                ] {
+                let weights = spec.weight_shape(channels_in);
+                let bias = spec.bias_shape();
+                let slots = [(ParameterRole::Weights, weights.as_slice())]
+                    .into_iter()
+                    .chain(
+                        spec.has_bias
+                            .then_some((ParameterRole::Bias, bias.as_slice())),
+                    );
+                for (role, dimensions) in slots {
                     push_parameter(
                         &mut out,
                         layer,
                         index,
                         &names[index],
                         role,
-                        ParameterShape::Dimensions(dimensions.into_iter().map(Some).collect()),
+                        ParameterShape::Dimensions(dimensions.iter().copied().map(Some).collect()),
                         function,
                     )?;
                 }

@@ -30,18 +30,34 @@ pub(in crate::builtins::deep_learning) fn convolution_2d(
     channels: usize,
     name: &str,
     weights: Value,
-    bias: Value,
+    bias: Option<Value>,
     function: &'static str,
 ) -> BuiltinResult<Value> {
+    let mut properties = vec![
+        ("FilterSize", row(&spec.kernel, function)?),
+        ("NumFilters", Value::Num(spec.filters as f64)),
+        ("PaddingMode", character_row("manual")),
+        ("PaddingSize", row(&spec.pad, function)?),
+    ];
+    if bias.is_some() != spec.has_bias {
+        return Err(super::super::deep_learning_error(
+            function,
+            "2-D convolution Bias must agree with its declared parameter slots",
+        ));
+    }
+    if !spec.has_bias {
+        properties.push((P::ConvolutionHasBias.canonical_name(), Value::Bool(false)));
+    }
+    let bias = match bias {
+        Some(bias) => bias,
+        // Keep the public property available. This empty value is not a
+        // learnable and never reaches the numerical plan.
+        None => tensor_value(Vec::new(), vec![0, 0], function)?,
+    };
     layer_object(
         K::Convolution2D.class(),
         "Convolution",
-        vec![
-            ("FilterSize", row(&spec.kernel, function)?),
-            ("NumFilters", Value::Num(spec.filters as f64)),
-            ("PaddingMode", character_row("manual")),
-            ("PaddingSize", row(&spec.pad, function)?),
-        ],
+        properties,
         BTreeMap::from([
             (O::Name, Value::string(name)),
             (O::NumChannels, Value::Num(channels as f64)),

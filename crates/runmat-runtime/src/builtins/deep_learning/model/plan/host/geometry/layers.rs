@@ -107,7 +107,9 @@ pub(super) fn admit(
         Controls::SpatialConvolution(spec) => conv::spatial::admit(
             axes,
             resources.parameter_shape(index, ParameterRole::Weights, function)?,
-            resources.parameter_shape(index, ParameterRole::Bias, function)?,
+            spec.has_bias
+                .then(|| resources.parameter_shape(index, ParameterRole::Bias, function))
+                .transpose()?,
             spec,
         )
         .map_err(|error| fail(function, error)),

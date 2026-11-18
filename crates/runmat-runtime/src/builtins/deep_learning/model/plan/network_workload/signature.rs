@@ -240,7 +240,7 @@ impl Encoder {
                 }
             }
             Controls::SpatialConvolution(spec) => {
-                self.tag(16);
+                self.tag(if spec.has_bias { 16 } else { 19 });
                 for extent in spec
                     .kernel
                     .into_iter()
