@@ -233,8 +233,8 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn unavailable_calendar_does_not_fall_back_to_utc() {
         let timing = PlatformTimingService {
-            origin: Instant::now(),
             calendar: None,
+            ..PlatformTimingService::new()
         };
         let local = NaiveDate::from_ymd_opt(2024, 1, 1)
             .expect("test date")
