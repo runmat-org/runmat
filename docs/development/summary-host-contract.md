@@ -9,6 +9,25 @@ output, so a display-only outer invocation does not change reducer demand.
 Display uses the existing numeric formatter and console recorder. One output
 returns the structure without console writes; zero outputs returns no values.
 
+The ordinary-table slice uses the same `summary_fields` and `reduction`
+functions. It fixes the operating dimension to one, so one-row multicolumn
+variables retain independent column statistics. The existing DataVariables
+selector handles names, indices, masks, patterns, vartype and predicates;
+its original table input remains rooted during callback selection. Selected
+labels and metadata positions stay tied to the full source name order.
+Nested structures publish Size, Type, Description, Units, Continuity and then
+applicable statistics. Numeric columns preserve existing precision rules.
+String columns use the missing-domain owner, including its distinction between
+an empty string and a missing string; numeric statistics are inapplicable.
+
+The authored `table/metadata.rs` accessor delegates to the canonical immutable
+Properties reader and carries the original runtime authority. It does not
+create another metadata store or mutate the table. Empty Continuity is
+supported; nonempty typed continuity and custom properties fail explicitly.
+Metadata-only summaries work for other canonical column shapes. Detail changes
+standard-property console display, not the returned structure. A failed column
+or selector publishes no partial structure or console summary.
+
 ## Compare the reference releases
 
 The official [R2024b summary reference](https://www.mathworks.com/help/releases/R2024b/matlab/ref/double.summary.html)
@@ -26,11 +45,18 @@ metadata, applicability, errors and display. Current reference examples and
 the archived R2024b contract establish a source starting point, not a completed
 release qualification.
 
+The archived [R2024b table-variable guide](https://www.mathworks.com/help/releases/R2024b/matlab/matlab_prog/rename-and-describe-table-variables.html)
+also supplies a two-column blood-pressure result with the exact metadata field
+order and classes used here. Its example shows Description and Units as
+character vectors and an empty Continuity field. The existing summary fixture
+now combines this metadata with double, single and missing/empty string data,
+reordered selection, a real numeric predicate, display modes and one-row data.
+
 ## Reuse these owners for the remaining forms
 
 | Remaining form | Existing authority | Required next contract or oracle |
 | --- | --- | --- |
-| Table and timetable variables | `table/object/selectors.rs::parse_data_variable_selector`, canonical table geometry, Properties and variable storage | Exact returned metadata fields for empty and populated metadata; selection order, omitted variables and row-time inclusion |
+| Remaining table variable metadata | `table/object/selectors.rs::parse_data_variable_selector`, canonical table geometry, Properties and variable storage | Nonempty typed continuity/custom-property projection, duplicate selections, and the remaining column statistic owners |
 | Timetable row times | Canonical RowTimes column and temporal object owners | Pinned Size/Type/time-zone/start/sample-rate/TimeStep fields for regular, irregular, empty and singleton axes; do not infer calendar or DST steps |
 | Categorical and logical counts | Categorical dictionary/countcats and logical typed storage | Pinned Categories/Counts or logical count field layout, undefined counts, ordinal defaults and multidimensional shapes |
 | R2026a enumeration counts | Canonical enumeration class/member registry and underlying values | `Members`/`Counts` shape, member order, underlying-type defaults and aliases; never reconstruct enum identity from display text |
@@ -48,6 +74,19 @@ failure as a missing statistic. Several existing numeric errors still have an
 unclassified failure origin. Complete omission needs a positive typed
 language-error contract at the selected callable/reduction boundary. Matching
 error messages or identifiers cannot grant that authority.
+
+Timetable summary remains a concrete owner dependency. Constructors own valid
+RowTimes, and `timetable_row_times` reads that canonical value, but there is no
+shared query that supplies summary SampleRate, StartTime and TimeStep. The
+duration-padding implementation has a private exact-affine regularity probe;
+it cannot establish monthly/calendar/DST regularity. A next bounded slice can
+extract a read-only duration-axis inspector into the timetable owner, share it
+with padding, and construct typed duration metadata through the existing object
+owner. Qualify units and the returned metadata shape before publishing it.
+Keep empty, singleton, irregular and calendar axes explicit until those owners
+can answer. The summary must include its row-time field even with selected data
+variables; returning only the numeric variables would be an incomplete success.
+The present implementation refuses timetable input before summary publication.
 
 ## Bound the next managed slice
 
@@ -69,7 +108,11 @@ precede a later console/host failure; display is not a transaction.
 The focused `data_summary::tests` fixture covers default missing-aware
 statistics, class/shape metadata, additional statistics, selected dimensions,
 quartiles/range/mode, exact wide-integer extrema, single storage, output versus
-display, and explicit unsupported/managed boundaries. No builds or tests ran
+display, and explicit unsupported/managed boundaries. Its table extension uses
+canonical construction and Properties assignment, double/single/string columns,
+multicolumn metadata, original labels, reordered and abbreviated logical
+selection, a real numeric predicate, metadata-only results and both display
+detail modes. No builds or tests ran
 for this source checkpoint. After central composition/catalog/Wasm registration,
 run the fixture through the normal Runtime harness and the two catalog examples
 through the existing compiled example harness. Keep actual hashes and results

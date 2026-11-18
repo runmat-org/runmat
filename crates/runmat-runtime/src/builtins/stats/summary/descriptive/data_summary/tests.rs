@@ -280,7 +280,309 @@ fn invalid_forms_and_unbounded_workspace_frontier_fail_without_partial_results()
         crate::context::RuntimeServicePorts::default()
             .with_parallel(std::rc::Rc::new(Finite(ledger.clone()))),
     );
-    let args = crate::builtins::common::test_support::builtin_arguments(vec![input()]);
-    assert!(block_on(evaluate(Some(&runtime), args)).is_err());
-    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    for value in [input(), mixed_table()] {
+        let args = crate::builtins::common::test_support::builtin_arguments(vec![value]);
+        assert!(block_on(evaluate(Some(&runtime), args)).is_err());
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+}
+
+fn with_properties(value: Value, updates: Vec<(&str, Value)>) -> Value {
+    let Value::Object(object) = &value else {
+        panic!("table fixture")
+    };
+    let mut properties = crate::builtins::table::table_summary_properties(None, object).unwrap();
+    for (name, value) in updates {
+        let _ = crate::builtins::common::test_support::replace_struct_field_unbounded(
+            &mut properties,
+            name,
+            value,
+        );
+    }
+    // Use the actual language property-assignment owner, including alias sync.
+    let subscript = Value::Struct(StructValue::from_fields_unbounded([
+        ("type".into(), Value::from(".")),
+        ("subs".into(), Value::from("Properties")),
+    ]));
+    block_on(call(
+        None,
+        "subsasgn",
+        &[value, subscript, Value::Struct(properties)],
+    ))
+    .unwrap()
+    .value()
+    .clone()
+}
+fn mixed_table() -> Value {
+    let table = crate::builtins::table::table_from_columns(
+        vec!["BP".into(), "Temp".into(), "Patient".into()],
+        vec![
+            array(&[120., 130., f64::NAN, 80., 90., 100.], &[3, 2]),
+            Value::Tensor(Tensor::from_f32(vec![36., 37., 38.], vec![3, 1]).unwrap()),
+            Value::StringArray(
+                StringArray::from_elements_unbounded(
+                    vec![
+                        "Ada".into(),
+                        runmat_value::StringElement::Missing,
+                        "".into(),
+                    ],
+                    vec![3, 1],
+                )
+                .unwrap(),
+            ),
+        ],
+    )
+    .unwrap();
+    with_properties(
+        table,
+        vec![
+            ("Description", Value::from("Visit measurements")),
+            (
+                "VariableDescriptions",
+                list(&["Systolic and diastolic", "Body temperature", "Patient name"]),
+            ),
+            ("VariableUnits", list(&["mm Hg", "degC", ""])),
+            ("VariableContinuity", array(&[], &[0, 0])),
+            (
+                "UserData",
+                Value::CharArray(CharArray::new_row("unit-test-marker")),
+            ),
+            (
+                "RowNames",
+                Value::StringArray(
+                    StringArray::new(vec!["r1".into(), "r2".into(), "r3".into()], vec![3, 1])
+                        .unwrap(),
+                ),
+            ),
+        ],
+    )
+}
+fn variable<'a>(value: &'a RootedValue, name: &str) -> &'a StructValue {
+    let Value::Struct(value) = &structure(value).fields[name] else {
+        panic!("nested variable summary")
+    };
+    value
+}
+
+#[test]
+fn table_summary_preserves_ordered_metadata_and_reuses_numeric_and_string_reductions() {
+    crate::console::reset_thread_buffer();
+    let table = mixed_table();
+    let result = run(vec![table.clone()]).unwrap();
+    assert_eq!(
+        structure(&result).field_names().collect::<Vec<_>>(),
+        ["BP", "Temp", "Patient"]
+    );
+    let bp = variable(&result, "BP");
+    assert_eq!(
+        bp.field_names().take(5).collect::<Vec<_>>(),
+        ["Size", "Type", "Description", "Units", "Continuity"]
+    );
+    assert_eq!(numbers(&bp.fields["Size"]), [3., 2.]);
+    assert_eq!(
+        bp.fields["Description"],
+        Value::CharArray(CharArray::new_row("Systolic and diastolic"))
+    );
+    assert_eq!(
+        bp.fields["Units"],
+        Value::CharArray(CharArray::new_row("mm Hg"))
+    );
+    assert!(matches!(&bp.fields["Continuity"], Value::Tensor(value) if value.shape() == [0,0]));
+    assert_eq!(numbers(&bp.fields["Mean"]), [125., 90.]);
+    assert_eq!(numbers(&bp.fields["NumMissing"]), [1., 0.]);
+    let Value::Tensor(single) = &variable(&result, "Temp").fields["Mean"] else {
+        panic!("single mean")
+    };
+    assert_eq!(single.numeric_dtype(), NumericDType::F32);
+    let patient = variable(&result, "Patient");
+    assert_eq!(numbers(&patient.fields["NumMissing"]), [1.]);
+    assert!(!patient.fields.contains_key("Mean"));
+    assert_eq!(crate::console::take_thread_buffer().into_iter().count(), 0);
+    let selected = run(vec![
+        table.clone(),
+        Value::from("DataVariables"),
+        list(&["Patient", "BP"]),
+    ])
+    .unwrap();
+    assert_eq!(
+        structure(&selected).field_names().collect::<Vec<_>>(),
+        ["Patient", "BP"]
+    );
+    assert_eq!(
+        variable(&selected, "BP").fields["Units"],
+        bp.fields["Units"]
+    );
+    let predicate = run(vec![
+        table.clone(),
+        Value::from("DataVariables"),
+        Value::FunctionHandle("isnumeric".into()),
+    ])
+    .unwrap();
+    assert_eq!(
+        structure(&predicate).field_names().collect::<Vec<_>>(),
+        ["BP", "Temp"]
+    );
+    let mask = run(vec![
+        table.clone(),
+        Value::from("DataVariables"),
+        Value::LogicalArray(runmat_value::LogicalArray::new(vec![0, 1], vec![1, 2]).unwrap()),
+    ])
+    .unwrap();
+    assert_eq!(structure(&mask).field_names().collect::<Vec<_>>(), ["Temp"]);
+    assert_eq!(
+        variable(&mask, "Temp").fields["Units"],
+        Value::CharArray(CharArray::new_row("degC"))
+    );
+    let explicit = run(vec![
+        table.clone(),
+        Value::from("Statistics"),
+        Value::from("mean"),
+    ])
+    .unwrap();
+    assert_eq!(
+        variable(&explicit, "Patient").fields.len(),
+        5,
+        "known inapplicable numeric statistics do not become fake string results"
+    );
+    let none = run(vec![
+        table,
+        Value::from("DataVariables"),
+        Value::Bool(false),
+    ])
+    .unwrap();
+    assert!(structure(&none).fields.is_empty());
+    let one_row = crate::builtins::table::table_from_columns(
+        vec!["Readings".into()],
+        vec![array(&[2., 4., 8.], &[1, 3])],
+    )
+    .unwrap();
+    let one_row = run(vec![one_row]).unwrap();
+    assert_eq!(
+        numbers(&variable(&one_row, "Readings").fields["Mean"]),
+        [2., 4., 8.],
+        "reduce rows, not the first nonsingleton data-column dimension"
+    );
+}
+
+#[test]
+fn table_detail_changes_only_console_presentation_and_keeps_metadata_only_results_equal() {
+    let table = mixed_table();
+    let low = run(vec![
+        table.clone(),
+        Value::from("Statistics"),
+        Value::from("none"),
+        Value::from("Detail"),
+        Value::from("low"),
+    ])
+    .unwrap();
+    let high = run(vec![
+        table.clone(),
+        Value::from("Detail"),
+        Value::from("high"),
+        Value::from("Statistics"),
+        Value::from("none"),
+    ])
+    .unwrap();
+    assert_eq!(low.value(), high.value());
+    for (detail, marker) in [("low", false), ("high", true)] {
+        crate::console::reset_thread_buffer();
+        let _outputs = crate::output_count::push_output_count(Some(0)).unwrap();
+        let result = run(vec![
+            table.clone(),
+            Value::from("Detail"),
+            Value::from(detail),
+            Value::from("Statistics"),
+            Value::from("none"),
+        ])
+        .unwrap();
+        assert!(matches!(result.value(), Value::OutputList(value) if value.is_empty()));
+        let text = crate::console::take_thread_buffer()
+            .into_iter()
+            .map(|entry| entry.text.to_string())
+            .collect::<String>();
+        for expected in [
+            "3x3 table",
+            "Visit measurements",
+            "BP",
+            "mm Hg",
+            "Systolic and diastolic",
+            "Patient",
+        ] {
+            assert!(text.contains(expected), "{expected}");
+        }
+        assert_eq!(text.contains("unit-test-marker"), marker);
+        assert!(!text.contains("NumMissing"));
+    }
+}
+
+#[test]
+fn table_unready_axes_metadata_and_statistics_fail_before_display_without_swallowing_errors() {
+    let table = mixed_table();
+    for rest in [
+        vec![Value::Num(2.)],
+        vec![Value::from("Detail"), Value::from("bad")],
+        vec![Value::from("DataVariables"), Value::from("unknown")],
+    ] {
+        let mut args = vec![table.clone()];
+        args.extend(rest);
+        assert!(run(args).is_err());
+    }
+    let continuity = with_properties(
+        table.clone(),
+        vec![(
+            "VariableContinuity",
+            list(&["continuous", "continuous", "unset"]),
+        )],
+    );
+    assert_eq!(
+        run(vec![continuity]).unwrap_err().identifier(),
+        Some("RunMat:summary:UnsupportedForm")
+    );
+    let custom = with_properties(
+        table,
+        vec![(
+            "CustomProperties",
+            Value::Struct(StructValue::from_fields_unbounded([(
+                "Instrument".into(),
+                Value::from("sensor"),
+            )])),
+        )],
+    );
+    assert_eq!(
+        run(vec![custom]).unwrap_err().identifier(),
+        Some("RunMat:summary:UnsupportedForm")
+    );
+    let times = block_on(call(None, "seconds", &[array(&[0., 2., 4.], &[3, 1])])).unwrap();
+    let timetable = block_on(call(
+        None,
+        "timetable",
+        &[times.value().clone(), array(&[10., 20., 30.], &[3, 1])],
+    ))
+    .unwrap();
+    assert_eq!(
+        run(vec![timetable.value().clone()])
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:summary:UnsupportedForm")
+    );
+    let boolean =
+        crate::builtins::table::table_from_columns(vec!["Flag".into()], vec![Value::Bool(true)])
+            .unwrap();
+    let metadata = run(vec![
+        boolean.clone(),
+        Value::from("Statistics"),
+        Value::from("none"),
+    ])
+    .unwrap();
+    assert_eq!(
+        variable(&metadata, "Flag").fields["Type"],
+        Value::CharArray(CharArray::new_row("logical"))
+    );
+    crate::console::reset_thread_buffer();
+    let _outputs = crate::output_count::push_output_count(Some(0)).unwrap();
+    assert_eq!(
+        run(vec![boolean]).unwrap_err().identifier(),
+        Some("RunMat:summary:UnsupportedForm")
+    );
+    assert_eq!(crate::console::take_thread_buffer().into_iter().count(), 0);
 }

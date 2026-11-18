@@ -33,6 +33,20 @@ use crate::{build_runtime_error, RuntimeError};
 
 use super::TABLE_CLASS;
 
+/// Read the canonical immutable Properties generation for metadata consumers.
+/// Defaults and legacy aliases remain owned by the table property reader.
+pub(crate) fn table_summary_properties(
+    runtime: Option<&crate::context::RuntimeContext>,
+    object: &runmat_value::ObjectInstance,
+) -> crate::BuiltinResult<runmat_value::StructValue> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        "summary",
+        "legacy table property defaults require an unrestricted workspace",
+    )?;
+    super::object::table_public_properties(object)
+}
+
 use runmat_builtins::TABLE_IMPORT_ANY_OUTPUT as ANY_OUTPUT;
 const VALUE_AND_ARGS_INPUTS: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {

@@ -4,6 +4,7 @@ use crate::context::{host_allocation::require_unbounded_workspace, RuntimeContex
 use crate::execution::RootedValue;
 use crate::{BuiltinResult, RuntimeError};
 use runmat_value::{CharArray, Tensor, Value};
+mod tabular;
 
 #[runmat_macros::runtime_builtin(
     name = "summary",
@@ -344,6 +345,9 @@ async fn evaluate(
     }
     workspace(runtime)?;
     let value = &args[0];
+    if matches!(value, Value::Object(object) if crate::builtins::table::is_tabular_object(object)) {
+        return tabular::evaluate(runtime, &args).await;
+    }
     let shape = match value {
         Value::Num(_) | Value::Int(_) => &[1, 1][..],
         Value::Tensor(tensor) => tensor.shape(),
@@ -352,6 +356,41 @@ async fn evaluate(
     let integer = matches!(value, Value::Int(_))
         || matches!(value, Value::Tensor(tensor) if tensor.integer_storage().is_some());
     let options = options(&args, shape, integer)?;
+    let fields = summary_fields(runtime, value, shape, &options).await?;
+    let rank = crate::builtins::common::shape::effective_rank(shape);
+    let class = crate::builtins::introspection::class_identity::class_name_view(value);
+    workspace(runtime)?;
+    if crate::output_count::current_output_count_in(runtime) == Some(0) {
+        let _scope = runtime.map(RuntimeContext::enter);
+        let geometry = (0..rank)
+            .map(|axis| shape.get(axis).copied().unwrap_or(1).to_string())
+            .collect::<Vec<_>>()
+            .join("x");
+        crate::console::record_console_line(
+            crate::console::ConsoleStream::Stdout,
+            format!("{geometry} {class}"),
+        )?;
+        for (name, value) in fields.iter().skip(2) {
+            let lines = crate::builtins::io::disp::format_for_disp(value.value());
+            crate::console::record_console_line(
+                crate::console::ConsoleStream::Stdout,
+                format!("    {name}: {}", lines.join("\n        ")),
+            )?;
+        }
+        return RootedValue::in_optional_context(Value::output_list(Vec::<Value>::new()), runtime);
+    }
+    crate::execution::construct_struct_from_fields_in_optional_context(
+        runtime,
+        fields.iter().map(|(name, value)| (*name, value.value())),
+    )
+}
+
+async fn summary_fields(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+    shape: &[usize],
+    options: &Options,
+) -> BuiltinResult<Vec<(&'static str, RootedValue)>> {
     let rank = crate::builtins::common::shape::effective_rank(shape);
     let size = Value::Tensor(
         Tensor::new(
@@ -385,29 +424,7 @@ async fn evaluate(
         ));
     }
     workspace(runtime)?;
-    if crate::output_count::current_output_count_in(runtime) == Some(0) {
-        let _scope = runtime.map(RuntimeContext::enter);
-        let geometry = (0..rank)
-            .map(|axis| shape.get(axis).copied().unwrap_or(1).to_string())
-            .collect::<Vec<_>>()
-            .join("x");
-        crate::console::record_console_line(
-            crate::console::ConsoleStream::Stdout,
-            format!("{geometry} {class}"),
-        )?;
-        for (name, value) in fields.iter().skip(2) {
-            let lines = crate::builtins::io::disp::format_for_disp(value.value());
-            crate::console::record_console_line(
-                crate::console::ConsoleStream::Stdout,
-                format!("    {name}: {}", lines.join("\n        ")),
-            )?;
-        }
-        return RootedValue::in_optional_context(Value::output_list(Vec::<Value>::new()), runtime);
-    }
-    crate::execution::construct_struct_from_fields_in_optional_context(
-        runtime,
-        fields.iter().map(|(name, value)| (*name, value.value())),
-    )
+    Ok(fields)
 }
 
 #[cfg(test)]

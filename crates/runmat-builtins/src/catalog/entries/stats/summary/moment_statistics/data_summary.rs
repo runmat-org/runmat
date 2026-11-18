@@ -13,7 +13,7 @@ const fn parameter(name: &'static str, description: &'static str) -> BuiltinPara
 }
 const DATA: BuiltinParamDescriptor = parameter(
     "A",
-    "Input array. This host slice accepts real dense numeric arrays.",
+    "Input array or table. This host slice supports real dense numeric arrays and selected ordinary table variables.",
 );
 const DIM: BuiltinParamDescriptor = parameter("dim", "Positive dimension, distinct positive dimension vector, or 'all'. Defaults to the first nonsingleton dimension.");
 const NAME: BuiltinParamDescriptor = parameter("Name", "Statistics for arrays; the complete MATLAB surface also has Detail and DataVariables for tables and timetables.");
@@ -38,6 +38,8 @@ pub const SUMMARY_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         signature("s = summary(A, dim)", &[DATA, DIM]),
         signature("s = summary(A, Name=Value)", &[DATA, NAME, OPTION]),
         signature("s = summary(A, dim, Name=Value)", &[DATA, DIM, NAME, OPTION]),
+        signature("s = summary(T, Name1=Value1, Name2=Value2)", &[DATA, NAME, OPTION, NAME, OPTION]),
+        signature("s = summary(T, Name1=Value1, Name2=Value2, Name3=Value3)", &[DATA, NAME, OPTION, NAME, OPTION, NAME, OPTION]),
     ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
@@ -47,12 +49,12 @@ pub const SUMMARY_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     ],
 };
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let diagnostics = if (1..=4).contains(&request.arguments.len()) {
+    let diagnostics = if matches!(request.arguments.len(), 1..=5 | 7) {
         vec![]
     } else {
         vec![argument_error(
             "RM.CATALOG.SUMMARY.ARITY",
-            "expected input data, optional dimensions and a Statistics name-value pair",
+            "expected input data, optional array dimensions, or supported summary name-value pairs",
             0,
         )]
     };
@@ -74,7 +76,7 @@ pub const SUMMARY_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         authority: BuiltinDocumentationAuthority::Catalog,
         title: Some("summary"), slug: Some("summary"),
         summary: "Display descriptive statistics or return them in a structure.",
-        description: "Call `summary(A)` to display the size, class and default statistics of a real dense numeric array. Assign `s = summary(A)` to return a scalar structure without printing. Each statistic uses the existing reduction for the selected dimensions.",
+        description: "Call `summary(A)` to display size, class and descriptive statistics. Assign `s = summary(A)` to return a scalar structure without printing. Real dense arrays use the selected reduction dimensions. Ordinary tables summarize observations in each selected variable.",
         keywords: &["summary", "statistics", "missing", "metadata"], related: &["mean", "median", "std", "ismissing", "head", "tail"],
         sections: &[
             BuiltinDocumentationSection { heading: "Choose dimensions", paragraphs: &[
@@ -82,25 +84,32 @@ pub const SUMMARY_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             ] },
             BuiltinDocumentationSection { heading: "Choose statistics", paragraphs: &[
                 "Single and double defaults are NumMissing, Min, Median, Max, Mean and Std. Integer defaults omit Std at the R2026a target; MathWorks added integer default standard deviation in R2026b. Missing observations are omitted from named statistics. NumMissing counts them instead. Standard deviation and variance use sample normalization.",
-                "Set Statistics to a text name, string array or cell array of names. Supported floating statistics are nummissing, min, median, max, mean, std, var, sum, q1, q3, range and mode. For example, `Statistics={'default','var','sum'}` extends the defaults. Duplicate names appear once, in first-request order. Mode currently requires a scalar operating dimension. Statistics='none' returns only Size and Type.",
+                "Set Statistics to a text name, string array or cell array of names. Supported floating statistics are nummissing, min, median, max, mean, std, var, sum, q1, q3, range and mode. For example, `Statistics={'default','var','sum'}` extends the defaults. Duplicate names appear once, in first-request order. Mode currently requires a scalar operating dimension. For arrays, Statistics='none' returns only Size and Type.",
                 "Integer arrays support their defaults and explicit nummissing, min, median, max, mean and sum. Extrema and median retain the canonical integer storage rather than passing through a double data mirror. Other integer opt-in statistics require applicability and error-omission qualification.",
             ] },
             BuiltinDocumentationSection { heading: "Read or display the result", paragraphs: &[
-                "With one output, s.Size is a double row vector and s.Type is a character row vector. Remaining fields have the existing reduction's shape and class. With no output, the summary uses RunMat's console and numeric display formatting, and returns no values. The display header shows size and class; source-variable labels and MATLAB's exact table layout remain unqualified.",
+                "With one output for an array, s.Size is a double row vector and s.Type is a character row vector. Remaining fields have the existing reduction's shape and class. With no output, the summary uses RunMat's console and numeric display formatting, and returns no values. The display header shows size and class; source-variable labels and MATLAB's exact table layout remain unqualified.",
+            ] },
+            BuiltinDocumentationSection { heading: "Summarize selected table variables", paragraphs: &[
+                "For a table, each output field uses the original variable label and contains an ordered scalar structure: Size, Type, Description, Units, Continuity, then applicable statistics. Description and Units are character row vectors from the canonical table Properties. This slice supports empty Continuity; nonempty typed continuity and custom table/variable properties fail explicitly until their projection owners are available.",
+                "DataVariables uses the table's existing names, indices, logical vectors, patterns, predicates and vartype selectors. Selected variables retain selector order and original metadata positions. Numeric columns share the array reducers, always along dimension one; a one-row multicolumn variable therefore retains one statistic per data column. String variables default to NumMissing. Named numeric statistics are inapplicable to strings and do not produce string statistic fields. Other column classes currently require Statistics='none' for metadata-only summaries.",
+                "Detail='low' displays table description and each selected variable's label, type, units and description. Detail='high' also displays standard table properties, variable Size and Continuity. Detail does not change the returned structure. Do not supply an operating dimension for table input. Repeated DataVariables entries, nonempty continuity, custom properties and timetable row-time summaries remain explicit unsupported forms.",
             ] },
             BuiltinDocumentationSection { heading: "Check supported data and execution paths", paragraphs: &[
-                "This checkpoint implements ordinary host execution for real dense single, double and integer arrays on portable Runtime code. Finite-managed contexts refuse the operation before option planning because its option and formatting workspace has no complete bound. GPU, sparse, distributed and tall arrays have no qualified summary route here.",
-                "The full MATLAB API also summarizes logical, categorical, character/string/cell text, temporal, enumeration, table, timetable and custom arrays. Those forms remain open here. Table options Detail and DataVariables, table metadata, timetable row-time summaries, custom statistic handles, counts, numunique, nnz and allstats need their existing domain/callback owners. They fail explicitly instead of producing placeholder fields. Combining none with other names is also unqualified.",
+                "This checkpoint implements ordinary host execution for real dense single, double and integer arrays, and ordinary tables with the column limits above, on portable Runtime code. Finite-managed contexts refuse the operation before option planning because its option and formatting workspace has no complete bound. GPU, sparse, distributed and tall statistic routes are unqualified.",
+                "Standalone logical, categorical, character/string/cell text, temporal, enumeration and custom summaries remain open. Timetable summaries require a canonical RowTimes metadata/regularity owner for SampleRate, StartTime and TimeStep; the function refuses them rather than omit the row-time field or infer calendar/DST values. Custom statistic handles, counts, numunique, nnz and allstats also need further owner work. Combining none with other names is unqualified.",
                 "MATLAB omits statistics whose functions fail. This slice propagates unexpected reduction failures, including cancellation and resource errors; it does not yet implement complete semantic-error omission. Nested callback results and their field-name/shape rules need a separate callable publication path.",
             ] },
         ],
         examples: &[
             BuiltinExample { id: "missing-column-summary", title: "Summarize measurements by column", program: "A = [1 2; 3 4; NaN 6];\ns = summary(A);\ns.Mean\ns.NumMissing", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(s.Mean,[2 4])); assert(isequal(s.NumMissing,[1 0]));" } },
             BuiltinExample { id: "additional-statistics", title: "Add variance and sum", program: "A = [1 2; 3 4; 5 6];\ns = summary(A, Statistics={'default','var','sum'});\ns.Var\ns.Sum", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(s.Var,[4 4])); assert(isequal(s.Sum,[9 12]));" } },
+            BuiltinExample { id: "selected-table-summary", title: "Summarize selected measurements", program: "BP = [120 80; 130 90];\nTemp = single([36; 38]);\nPatient = [\"Ada\"; \"Lin\"];\nT = table(BP, Temp, Patient, 'VariableNames', {'BP','Temp','Patient'});\ns = summary(T, DataVariables={'BP','Temp'});\ns.BP.Mean", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(s.BP.Mean,[125 85])); assert(strcmp(s.Temp.Type,'single'));" } },
         ],
         links: &[
             BuiltinDocumentationLink { label: "MathWorks R2024b summary reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2024b/matlab/ref/double.summary.html") },
             BuiltinDocumentationLink { label: "MathWorks summary release history", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/double.summary.html") },
+            BuiltinDocumentationLink { label: "MathWorks R2024b table variable metadata", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2024b/matlab/matlab_prog/rename-and-describe-table-variables.html") },
         ],
         evidence: BuiltinDocumentationEvidence { verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Composed numeric summaries and display", location: "builtins::stats::summary::descriptive::data_summary::tests" }], ..BuiltinDocumentationEvidence::EMPTY },
         status: Some(BuiltinDocumentationStatus::Partial), ..BuiltinDocumentation::EMPTY
