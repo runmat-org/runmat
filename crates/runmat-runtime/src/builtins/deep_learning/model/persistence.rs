@@ -1,24 +1,58 @@
-//! Restore configured-input and dropout models through the existing MAT schemas.
+//! Project runtime Layer arrays through the existing network MAT property envelope.
 
 use super::*;
 use crate::builtins::deep_learning::{
     arguments::DeepLearningObjectEdit as _, layer_helpers::layer_name,
 };
 
-pub(crate) fn reconcile_serialized_configured_model(
+pub(crate) fn mat_network_properties(
+    object: &ObjectInstance,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<Option<RootedValue>> {
+    if !object.class_name().is(DLNETWORK_CLASS)
+        || !matches!(object.property("Layers"), Some(Value::ObjectArray(_)))
+    {
+        return Ok(None);
+    }
+    let active = crate::context::legacy::active();
+    let runtime = runtime.or(active.as_ref());
+    let layers = super::layer_collection::stored_layers(object, "save")?;
+    // Persist exactly the existing network schema. A cell retains the
+    // individual scalar object tags that a MAT object-array node cannot.
+    // This cell exists only in the saved property envelope.
+    let cells =
+        crate::execution::structure::cell::from_values(runtime, &[layers.len(), 1], layers)?;
+    let fields = object.properties().iter().map(|(name, value)| {
+        (
+            name,
+            if name == "Layers" {
+                cells.value()
+            } else {
+                value
+            },
+        )
+    });
+    crate::execution::structure::construct_struct_from_fields_in_optional_context(runtime, fields)
+        .map(Some)
+}
+
+pub(crate) fn reconcile_serialized_network(
     object: &mut ObjectInstance,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<()> {
     const FUNCTION: &str = "load";
-    let Some(Value::Cell(layers)) = object.property("Layers") else {
+    let typed = object.class_name().is(DLNETWORK_CLASS);
+    if !typed && !matches!(object.property("Layers"), Some(Value::Cell(_))) {
         return Ok(());
-    };
-    let layers = layers.data();
-    if !layers.iter().any(|layer| {
-        matches!(layer, Value::Object(layer) if
+    }
+    let layers = super::layer_collection::stored_layers(object, FUNCTION)?;
+    if !typed
+        && !layers.iter().any(|layer| {
+            matches!(layer, Value::Object(layer) if
             layer.class_name().is(runmat_builtins::INPUT_LAYER_CLASS)
             || layer.class_name().is(runmat_builtins::DROPOUT_LAYER_CLASS))
-    }) {
+        })
+    {
         return Ok(());
     }
     let _entry = runtime.map(crate::context::RuntimeContext::enter);
@@ -61,6 +95,10 @@ pub(crate) fn reconcile_serialized_configured_model(
     )?;
     let layer_names = string_array(layer_names, layer_shape.to_vec(), FUNCTION)?;
     let input_names = string_array(input_names, input_shape.to_vec(), FUNCTION)?;
+    if typed && matches!(object.property("Layers"), Some(Value::Cell(_))) {
+        let published = super::layer_collection::layer_vector(runtime, layers, FUNCTION)?;
+        published.with_owned(|value| object.replace_dl_property("Layers", value))?;
+    }
     object.replace_dl_property("LayerNames", layer_names)?;
     object.replace_dl_property("InputNames", input_names)?;
     object.replace_dl_property("OutputNames", outputs)?;

@@ -1,5 +1,6 @@
 //! One-shot network initialization. Structural admission precedes all random
 //! draws and user callbacks; generated values are published only as a set.
+use super::layer_collection::LayerSlots;
 use super::parameters::{ParameterRole, ParameterShape};
 use super::*;
 use crate::builtins::deep_learning::arguments::DeepLearningObjectEdit as _;
@@ -27,22 +28,24 @@ pub(in crate::builtins) async fn initialise_layers(
     initialise_layers_in_runtime(None, layers, function).await
 }
 
-pub(in crate::builtins) async fn initialise_layers_in_runtime(
+pub(in crate::builtins::deep_learning) async fn initialise_layers_in_runtime<
+    L: LayerSlots + ?Sized,
+>(
     runtime: Option<&crate::context::RuntimeContext>,
-    layers: &mut [Value],
+    layers: &mut L,
     function: &'static str,
 ) -> BuiltinResult<RootedValueLease> {
     let active = crate::context::legacy::active();
     let runtime = runtime.or(active.as_ref());
     let _source_roots = match runtime {
-        Some(runtime) => RootedValueLease::for_values_in_context(layers, runtime)?,
+        Some(runtime) => RootedValueLease::for_values_in_context(layers.layers(), runtime)?,
         None => {
             require_ordinary_roots()?;
-            RootedValueLease::for_values(layers.iter())
+            RootedValueLease::for_values(layers.layers().iter())
                 .map_err(|error| error.into_runtime_error())?
         }
     };
-    let tasks = plan::tasks(layers, function)?;
+    let tasks = plan::tasks(layers.layers(), function)?;
     let mut replacements = Vec::new();
     replacements.try_reserve_exact(tasks.len()).map_err(|_| {
         deep_learning_error(
@@ -137,7 +140,7 @@ pub(in crate::builtins) async fn initialise_layers_in_runtime(
             existing_precision: task.precision,
         });
     }
-    let mut callback_precision = vec![None; layers.len()];
+    let mut callback_precision = vec![None; layers.layers().len()];
     for staged in &replacements {
         if staged.generated {
             continue;
@@ -181,15 +184,16 @@ pub(in crate::builtins) async fn initialise_layers_in_runtime(
     publish_staged_parameters(runtime, layers, replacements)
 }
 
-fn publish_staged_parameters(
+fn publish_staged_parameters<L: LayerSlots + ?Sized>(
     runtime: Option<&crate::context::RuntimeContext>,
-    layers: &mut [Value],
+    layers: &mut L,
     replacements: Vec<StagedParameter>,
 ) -> BuiltinResult<RootedValueLease> {
     // Register the complete old/new graph before the first mutation. This
     // registration cannot fail after a partial publication, and it survives
     // each staged owner's retirement until the caller roots the final network.
     let inputs = layers
+        .layers()
         .iter()
         .chain(replacements.iter().map(|staged| staged.value.value()));
     let publication_roots = match runtime {
@@ -200,12 +204,12 @@ fn publish_staged_parameters(
         }
     };
     for staged in replacements {
-        let Value::Object(layer) = &mut layers[staged.layer_index] else {
-            unreachable!("preflight established layer objects")
-        };
-        staged
-            .value
-            .with_owned(|value| layer.replace_dl_property(staged.role.name(), value))?;
+        layers.edit_layer(staged.layer_index, |layer| {
+            staged.value.with_owned(|value| {
+                layer.replace_dl_property(staged.role.name(), value)?;
+                Ok(())
+            })
+        })?;
     }
     Ok(publication_roots)
 }

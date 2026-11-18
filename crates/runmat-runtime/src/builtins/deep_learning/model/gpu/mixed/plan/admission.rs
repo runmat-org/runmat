@@ -54,9 +54,8 @@ fn admit_stages(
     purpose: RoutePurpose,
     function: &'static str,
 ) -> BuiltinResult<Result<(), GpuCapabilityReason>> {
-    let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
-        unreachable!("host plan admitted Layers")
-    };
+    let layers =
+        crate::builtins::deep_learning::model::layer_collection::stored_layers(network, function)?;
     let mut view = input.view().clone();
     for stage in &plan.stages {
         match stage {
@@ -158,7 +157,7 @@ fn admit_stages(
                 {
                     return Ok(Err(GpuCapabilityReason::AxisLayout));
                 }
-                let Some(Value::Object(layer)) = layers.data().get(*layer_index) else {
+                let Some(Value::Object(layer)) = layers.get(*layer_index) else {
                     unreachable!("host plan admitted convolution layer")
                 };
                 let weights = match super::super::super::parameters::admit_resident_parameter(
@@ -248,7 +247,7 @@ fn admit_stages(
                 }
             }
             Stage::Normalize { stage } => {
-                let Some(Value::Object(layer)) = layers.data().get(stage.layer_index) else {
+                let Some(Value::Object(layer)) = layers.get(stage.layer_index) else {
                     unreachable!("host plan admitted normalization layer")
                 };
                 let affine =

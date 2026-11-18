@@ -53,14 +53,9 @@ fn map_values(
     function: &'static str,
     mut mapper: impl FnMut(&StateKey, Value) -> BuiltinResult<Value>,
 ) -> BuiltinResult<Value> {
-    let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
-        return Err(deep_learning_error(
-            function,
-            format!("{function}: network is missing Layers"),
-        ));
-    };
-    table::validate_canonical(layers.data(), source, function)?;
-    let keys = schema::keys(layers.data(), function)?;
+    let layers = super::super::layer_collection::stored_layers(network, function)?;
+    table::validate_canonical(layers, source, function)?;
+    let keys = schema::keys(layers, function)?;
     let Value::Object(stored) = source else {
         unreachable!("canonical State validation admitted a table")
     };
@@ -90,7 +85,7 @@ fn map_values(
         .expect("new admitted State map contains Value");
     let replacement = crate::builtins::table::table_replace_variables_like(stored, variables)
         .map_err(|error| deep_learning_error(function, error.to_string()))?;
-    table::validate_canonical(layers.data(), &replacement, function)?;
+    table::validate_canonical(layers, &replacement, function)?;
     Ok(replacement)
 }
 

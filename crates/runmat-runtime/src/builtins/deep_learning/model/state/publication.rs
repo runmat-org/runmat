@@ -96,10 +96,8 @@ pub(in crate::builtins::deep_learning) fn publish_updates(
         ));
     }
     let result = table::table(&keys, values, function)?;
-    let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
-        unreachable!("view admitted network Layers")
-    };
-    table::validate_canonical(layers.data(), &result, function)?;
+    let layers = super::super::layer_collection::stored_layers(network, function)?;
+    table::validate_canonical(layers, &result, function)?;
     Ok(result)
 }
 

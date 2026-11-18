@@ -149,11 +149,11 @@ impl<'a> HostNetworkPlan<'a> {
         function: &'static str,
     ) -> BuiltinResult<Self> {
         let topology = Topology::from_object(network, function)?;
-        let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
-            return Err(fail(function, "network is missing Layers"));
-        };
-        validate_sequential_topology(layers.data(), function)?;
-        let Some(Value::Object(first)) = layers.data().first() else {
+        let layers = crate::builtins::deep_learning::model::layer_collection::stored_layers(
+            network, function,
+        )?;
+        validate_sequential_topology(layers, function)?;
+        let Some(Value::Object(first)) = layers.first() else {
             return Err(fail(function, "network must start with an input layer"));
         };
         let first_kind = K::from_identity(first.class_name())
@@ -169,7 +169,7 @@ impl<'a> HostNetworkPlan<'a> {
         }
         let (parameters, state) = resources::views(network, function)?;
         let mut shapes = resources::ResourceShapes::filled(&parameters, &state, function)?;
-        let ports = ports::from_layers(layers.data(), function)?.with_topology(&topology);
+        let ports = ports::from_layers(layers, function)?.with_topology(&topology);
         if !ports
             .hidden_inputs()
             .eq(hidden_inputs.iter().map(|(index, _)| *index))
@@ -181,7 +181,7 @@ impl<'a> HostNetworkPlan<'a> {
         }
         let batches = bind_hidden_shapes(&mut shapes, hidden_inputs, function)?;
         let (input_axes, axes, precision, input_payload_kind, steps) = admit_layers(
-            layers.data(),
+            layers,
             first,
             first_kind,
             input,

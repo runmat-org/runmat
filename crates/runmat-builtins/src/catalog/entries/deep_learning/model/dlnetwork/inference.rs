@@ -66,11 +66,21 @@ fn layers_count(value: &ValueFact) -> Result<Option<usize>, ()> {
             }
         }
         ValueKindFact::Object(object)
-            if object.runtime_class.as_ref().is_some_and(|identity| {
-                DeepLearningLayerKind::from_identity(identity).is_some()
-            }) =>
+            if object
+                .runtime_class
+                .as_ref()
+                .is_some_and(|identity| standard::is_layer_array_class(identity)) =>
         {
-            Ok(Some(1))
+            if value.shape.known_dims().is_some_and(|dims| {
+                !matches!(
+                    dims.as_slice(),
+                    [Some(1), _] | [_, Some(1)] | [None, _] | [_, None]
+                )
+            }) {
+                Err(())
+            } else {
+                Ok(value.shape.element_count())
+            }
         }
         _ => Err(()),
     }
@@ -96,7 +106,7 @@ fn cell(shape: ShapeFact) -> ValueFact {
     )
 }
 
-fn stored_layers(source: Option<&ValueFact>, count: Option<usize>) -> ValueFact {
+fn source_layer_facts(source: Option<&ValueFact>, count: Option<usize>) -> ValueFact {
     let source = source.and_then(|source| match &source.kind {
         ValueKindFact::Cell(_) => Some(source.clone()),
         ValueKindFact::Object(object) if object.runtime_class.is_none() => None,
@@ -117,6 +127,15 @@ fn stored_layers(source: Option<&ValueFact>, count: Option<usize>) -> ValueFact 
         {
             object.properties.get("Layers").cloned()
         }
+        ValueKindFact::Object(_) if source.shape.element_count() != Some(1) => Some(source.clone()),
+        ValueKindFact::Object(object)
+            if object
+                .runtime_class
+                .as_ref()
+                .is_some_and(|class| class.is(standard::LAYER_CLASS)) =>
+        {
+            Some(source.clone())
+        }
         ValueKindFact::Object(_) => Some(ValueFact::proven(
             ValueKindFact::Cell(CellFact {
                 element: Box::new(source.clone()),
@@ -133,8 +152,42 @@ fn stored_layers(source: Option<&ValueFact>, count: Option<usize>) -> ValueFact 
             layers.shape = column(count);
             layers
         }
+        Some(layers) if matches!(layers.kind, ValueKindFact::Object(_)) => layers,
         _ => cell(column(count)),
     }
+}
+
+fn stored_layers(source: &ValueFact, count: Option<usize>) -> ValueFact {
+    // Object facts carry shape and a nominal class, not ordered slots. Keep
+    // the inferred public property accurate instead of reporting a cell.
+    let class = match &source.kind {
+        ValueKindFact::Object(object) => object.runtime_class.clone(),
+        ValueKindFact::Cell(cell) if cell.elements_complete => {
+            let common = cell.elements.iter().try_fold(None, |common, value| {
+                let ValueKindFact::Object(object) = &value.kind else {
+                    return None;
+                };
+                let leaf = standard::layer_array_leaf(object.runtime_class.as_ref()?)?;
+                Some(Some(match common {
+                    Some(class) if class != leaf => standard::LAYER_CLASS,
+                    _ => leaf,
+                }))
+            });
+            common.flatten().map(StaticClassIdentity::owned)
+        }
+        _ => None,
+    };
+    ValueFact::proven(
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: class,
+            properties: BTreeMap::new(),
+            properties_complete: false,
+            handle_semantics: Some(false),
+        }),
+        column(count),
+        StorageFact::Opaque,
+    )
 }
 
 fn empty_struct() -> ValueFact {
@@ -202,7 +255,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         layers_count(source).unwrap_or_else(|_| {
             diagnostics.push(argument_error(
                 "RM-DL-DLNETWORK-LAYERS",
-                "layers must be a supported layer object, graph, or cell collection",
+                "layers must be a supported Layer vector, layer object, graph, or cell collection",
                 0,
             ));
             None
@@ -277,11 +330,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
         }
     }
+    let source_layers = source_layer_facts(request.arguments.first(), count);
     let mut properties: BTreeMap<String, ValueFact> = BTreeMap::from([
-        (
-            "Layers".into(),
-            stored_layers(request.arguments.first(), count),
-        ),
+        ("Layers".into(), stored_layers(&source_layers, count)),
         ("LayerNames".into(), text(column(count))),
         (
             "InputNames".into(),
@@ -312,7 +363,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ),
         ("SupportedExecution".into(), text(ShapeFact::Scalar)),
     ]);
-    if single_data_port_collection(&properties["Layers"]) {
+    if single_data_port_collection(&source_layers) {
         for name in ["InputNames", "OutputNames"] {
             properties.insert(name.into(), text(ShapeFact::from(vec![Some(1), Some(1)])));
         }

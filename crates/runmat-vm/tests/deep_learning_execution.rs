@@ -228,6 +228,8 @@ fn bracket_layer_vectors_retain_concrete_classes_and_execute_as_networks() {
         matrix = cat(1, row, row);
         assert(isequal(size(matrix), [2 3]) && strcmp(class(matrix(1, 2)), class(drop)));
         net = dlnetwork(layers);
+        assert(isequal(size(net.Layers), [3 1]) && strcmp(class(net.Layers), class(layers)));
+        assert(strcmp(class(net.Layers(2)), class(drop)) && net.Layers(2).Probability == 0.25);
         y = predict(net, dlarray(single(zeros(2, 3)), 'CB'));
         assert(isequal(y.Data, single(0.5 * ones(2, 3))));
         "#,
@@ -236,6 +238,8 @@ fn bracket_layer_vectors_retain_concrete_classes_and_execute_as_networks() {
     let error = execute_source("a = [dropoutLayer, dlarray(1)];")
         .expect_err("an unrelated object must not enter a Layer array");
     assert!(error.to_string().contains("Layer family"), "{error}");
+    execute_source("net = dlnetwork([inputLayer([2 NaN], 'CB'); dropoutLayer]); net.Layers(2) = dropoutLayer(0.25);")
+        .expect_err("the canonical Layers property remains read-only");
 }
 
 #[test]

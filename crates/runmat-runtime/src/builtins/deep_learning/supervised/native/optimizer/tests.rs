@@ -159,7 +159,7 @@ fn rejected_later_gradient_does_not_advance_earlier_private_slots() {
     let Value::Object(network) = network.value() else {
         panic!("network object")
     };
-    let Value::Cell(layers) = network.properties().get("Layers").unwrap() else {
+    let Value::ObjectArray(layers) = network.properties().get("Layers").unwrap() else {
         panic!("canonical Layers")
     };
     let factors = FactorPlan::admit(layers.data(), "test").unwrap();

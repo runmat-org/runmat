@@ -40,10 +40,8 @@ impl Topology {
         if implicit_connections(value) {
             return Ok(Self::default());
         }
-        let Some(Value::Cell(layers)) = network.property("Layers") else {
-            return Err(connection_error(function, "missing Layers collection"));
-        };
-        Self::admit(layers.data(), value, function)
+        let layers = super::layer_collection::stored_layers(network, function)?;
+        Self::admit(layers, value, function)
     }
 
     pub(super) fn admit(

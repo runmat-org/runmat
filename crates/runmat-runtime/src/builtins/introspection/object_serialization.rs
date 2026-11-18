@@ -407,10 +407,21 @@ pub(crate) fn prepare_mat_object_element(
         // Its Decline path requires a property fallback at this output boundary.
         match call_saveobj_if_available(value, runtime).await? {
             ControlFlow::Break(saved) => Ok(saved),
-            ControlFlow::Continue(original) => original.try_map_owned(
-                |value| Ok(Value::Struct(into_object_properties_payload(value)?)),
-                |error| error.into_runtime_error(),
-            ),
+            ControlFlow::Continue(original) => {
+                if let Value::Object(object) = original.value() {
+                    if let Some(payload) =
+                        crate::builtins::deep_learning::model::mat_network_properties(
+                            object, runtime,
+                        )?
+                    {
+                        return Ok(payload);
+                    }
+                }
+                original.try_map_owned(
+                    |value| Ok(Value::Struct(into_object_properties_payload(value)?)),
+                    |error| error.into_runtime_error(),
+                )
+            }
         }
     }
 }
@@ -787,7 +798,7 @@ pub(crate) fn reconcile_mat_object_product(
                     )?;
                 }
                 if builtin_network {
-                    crate::builtins::deep_learning::model::reconcile_serialized_configured_model(
+                    crate::builtins::deep_learning::model::reconcile_serialized_network(
                         &mut object, runtime,
                     )?;
                 }

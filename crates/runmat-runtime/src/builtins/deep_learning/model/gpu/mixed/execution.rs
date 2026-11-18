@@ -79,9 +79,8 @@ pub(super) async fn execute(
 ) -> Result<ResidentExecution, StageExecutionFailure> {
     let provider = crate::builtins::common::gpu_helpers::exact_provider_for_handle(input)
         .ok_or_else(|| admission::invalid_owner(function, admission::GpuOperand::Input))?;
-    let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
-        unreachable!("host plan admitted Layers")
-    };
+    let layers =
+        crate::builtins::deep_learning::model::layer_collection::stored_layers(network, function)?;
     let mut current = input.clone();
     admit_cancellation(runtime, function).map_err(StageExecutionFailure::Abandoned)?;
     let mut stochastic = super::dropout::preload(provider, &plan.stages, input, runtime, function)?;
@@ -168,7 +167,7 @@ pub(super) async fn execute(
                 (output, Some(ResidentStageKind::Transpose { materialize }))
             }
             Stage::Dense { layer_index } => {
-                let Value::Object(layer) = &layers.data()[layer_index] else {
+                let Value::Object(layer) = &layers[layer_index] else {
                     unreachable!("host plan admitted layer objects")
                 };
                 let (output, weights) =
@@ -186,7 +185,7 @@ pub(super) async fn execute(
                 layer_index,
                 request,
             } => {
-                let Value::Object(layer) = &layers.data()[layer_index] else {
+                let Value::Object(layer) = &layers[layer_index] else {
                     unreachable!("host plan admitted convolution layer objects")
                 };
                 let check = || admit_cancellation(runtime, function);

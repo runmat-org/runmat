@@ -97,10 +97,10 @@ fn static_network_identity_and_layer_geometry_follow_known_collection() {
         network.properties["Layers"].shape,
         ShapeFact::from(vec![Some(2), Some(1)])
     );
-    let ValueKindFact::Cell(layers) = &network.properties["Layers"].kind else {
-        panic!("cell fact expected")
+    let ValueKindFact::Object(layers) = &network.properties["Layers"].kind else {
+        panic!("Layer vector fact expected")
     };
-    assert_eq!(layers.elements.len(), 2);
+    assert_eq!(layers.runtime_class, Some(crate::RELU_LAYER_CLASS.owned()));
     assert!(!network.properties_complete);
     let ValueKindFact::Object(learnables) = &network.properties["Learnables"].kind else {
         panic!("Learnables must be inferred as a table object")
@@ -132,6 +132,35 @@ fn static_network_identity_and_layer_geometry_follow_known_collection() {
     assert_eq!(
         state.runtime_class,
         Some(runmat_types::standard::TABLE.owned())
+    );
+}
+
+#[test]
+fn known_typed_layer_row_is_normalized_to_a_column_property() {
+    let source = ValueFact::proven(
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(runmat_types::standard::LAYER_CLASS.owned()),
+            properties: BTreeMap::new(),
+            properties_complete: false,
+            handle_semantics: Some(false),
+        }),
+        ShapeFact::from(vec![Some(1), Some(3)]),
+        StorageFact::Opaque,
+    );
+    let result = infer(vec![source], vec![LiteralValue::Unknown]);
+    assert!(result.diagnostics.is_empty());
+    let ValueKindFact::Object(net) = &result.outputs[0].kind else {
+        panic!("network expected")
+    };
+    let layers = &net.properties["Layers"];
+    assert_eq!(layers.shape, ShapeFact::from(vec![Some(3), Some(1)]));
+    let ValueKindFact::Object(layers) = &layers.kind else {
+        panic!("Layer vector expected")
+    };
+    assert_eq!(
+        layers.runtime_class,
+        Some(runmat_types::standard::LAYER_CLASS.owned())
     );
 }
 
@@ -336,9 +365,9 @@ fn unknown_object_identity_does_not_imply_one_layer() {
         network.properties["Layers"].shape,
         ShapeFact::from(vec![None, Some(1)])
     );
-    let ValueKindFact::Cell(layers) = &network.properties["Layers"].kind else {
-        panic!("cell fact expected")
+    let ValueKindFact::Object(layers) = &network.properties["Layers"].kind else {
+        panic!("Layer vector fact expected")
     };
-    assert!(!layers.elements_complete);
-    assert!(layers.elements.is_empty());
+    assert!(layers.runtime_class.is_none());
+    assert!(!layers.properties_complete);
 }

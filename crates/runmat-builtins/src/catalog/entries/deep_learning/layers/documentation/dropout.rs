@@ -26,7 +26,7 @@ pub(in crate::catalog::entries::deep_learning::layers) const DROPOUT: BuiltinDoc
                 heading: "Building a layer vector",
                 paragraphs: &[
                     "Use brackets to combine supported layer objects, for example `[inputLayer([2 NaN], 'CB'); dropoutLayer; softmaxLayer]`. Pass the resulting Layer vector to `dlnetwork`. Index a single element to recover its concrete layer and properties.",
-                    "RunMat still exposes a cell vector in the network's Layers property. Standalone heterogeneous Layer vectors cannot yet be saved to MAT.",
+                    "Use `net.Layers(k)` to inspect a layer in a network. Standalone heterogeneous Layer vectors cannot yet be saved to MAT.",
                 ],
             },
             BuiltinDocumentationSection {

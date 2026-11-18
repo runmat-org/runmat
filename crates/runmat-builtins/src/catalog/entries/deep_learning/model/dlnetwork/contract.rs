@@ -5,7 +5,8 @@ const LAYERS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "One supported layer object, a cell collection, or a layer-graph/network object.",
+    description:
+        "A Layer vector, supported scalar layer, cell vector, or layer-graph/network object.",
 }];
 const INITIALIZED_INPUTS: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
@@ -14,7 +15,7 @@ const INITIALIZED_INPUTS: [BuiltinParamDescriptor; 3] = [
         arity: BuiltinParamArity::Required,
         default: None,
         description:
-            "One supported layer object, a cell collection, or a layer-graph/network object.",
+            "A Layer vector, supported scalar layer, cell vector, or layer-graph/network object.",
     },
     BuiltinParamDescriptor {
         name: super::DeepLearningNetworkOption::Initialize.name(),
@@ -60,7 +61,7 @@ const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Value-backed dlnetwork with canonical Layers and a derived Learnables table.",
+    description: "Value-backed dlnetwork with a column Layer array and a derived Learnables table.",
 }];
 const EXAMPLE_INPUTS: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {

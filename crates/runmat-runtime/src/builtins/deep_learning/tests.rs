@@ -51,6 +51,23 @@ pub(crate) async fn fully_connected_layer_fixture<A: FixtureBuiltinArguments>(
     fully_connected_layer_builtin(None, output_size, options).await
 }
 
+pub(crate) fn fixture_edit_layer(
+    network: &mut ObjectInstance,
+    index: usize,
+    edit: impl FnOnce(&mut ObjectInstance),
+) {
+    use super::model::layer_collection::{EditedLayers, LayerSlots as _};
+    let active = crate::context::legacy::active();
+    let mut layers = EditedLayers::copy(network, active.as_ref(), "test").unwrap();
+    layers
+        .edit_layer(index, |layer| {
+            edit(layer);
+            Ok(())
+        })
+        .unwrap();
+    layers.publish(network).unwrap();
+}
+
 pub(crate) trait FixtureArrayMut {
     type Item;
 
@@ -784,16 +801,10 @@ fn forward_rejects_malformed_elu_alpha_before_resident_preparation() {
         let Value::Object(network) = &mut net else {
             panic!("network expected")
         };
-        let Some(Value::Cell(layers)) = network.fixture_dl_property_mut("Layers") else {
-            panic!("layers expected")
-        };
-        let Value::Object(elu) =
-            &mut crate::builtins::deep_learning::tests::fixture_array_mut(layers)[1]
-        else {
-            panic!("ELU layer expected")
-        };
-        elu.replace_dl_property("Alpha", alpha)
-            .expect("fixture property");
+        crate::builtins::deep_learning::tests::fixture_edit_layer(network, 1, |elu| {
+            elu.replace_dl_property("Alpha", alpha)
+                .expect("fixture property");
+        });
         let allocation = runmat_accelerate_api::test_support::TestAllocationOwner::new()
             .allocate_zeroed(
                 vec![1, 2],
@@ -907,8 +918,8 @@ fn network_learnables_setter_updates_only_canonical_layers() {
         panic!("expected updated network")
     };
     assert!(!updated.properties().contains_key("Learnables"));
-    let Value::Cell(layers) = updated.properties().get("Layers").unwrap() else {
-        panic!("expected Layers cell")
+    let Value::ObjectArray(layers) = updated.properties().get("Layers").unwrap() else {
+        panic!("expected Layer vector")
     };
     let Value::Object(fc) = &layers.data()[1] else {
         panic!("expected FC layer")
@@ -1085,7 +1096,7 @@ fn network_learnables_empty_then_replacement_updates_initialization_lifecycle() 
         uninitialized.properties().get("Initialized"),
         Some(&Value::Bool(false))
     );
-    let Value::Cell(layers) = uninitialized.properties().get("Layers").unwrap() else {
+    let Value::ObjectArray(layers) = uninitialized.properties().get("Layers").unwrap() else {
         panic!("expected layers")
     };
     let Value::Object(fc) = &layers.data()[1] else {
@@ -1160,8 +1171,8 @@ fn dlnetwork_rejects_unknown_options_and_preserves_resident_learnables() {
         let Value::Object(object) = net.value() else {
             panic!("network object expected")
         };
-        let Value::Cell(layers) = object.properties().get("Layers").unwrap() else {
-            panic!("layers cell expected")
+        let Value::ObjectArray(layers) = object.properties().get("Layers").unwrap() else {
+            panic!("Layer vector expected")
         };
         let Value::Object(fc) = &layers.data()[1] else {
             panic!("layer expected")
@@ -1182,19 +1193,13 @@ fn forward_rejects_host_known_late_matrix_error_before_resident_input_download()
         let Value::Object(net_object) = &mut net else {
             panic!("network expected")
         };
-        let Value::Cell(layers) = net_object.fixture_dl_property_mut("Layers").unwrap() else {
-            panic!("layers expected")
-        };
-        let Value::Object(fc) =
-            &mut crate::builtins::deep_learning::tests::fixture_array_mut(layers)[1]
-        else {
-            panic!("fc expected")
-        };
-        fc.replace_dl_property(
-            "Weights",
-            Value::Tensor(Tensor::new(vec![1.0, 2.0, 3.0], vec![1, 3]).unwrap()),
-        )
-        .expect("fixture property");
+        crate::builtins::deep_learning::tests::fixture_edit_layer(net_object, 1, |fc| {
+            fc.replace_dl_property(
+                "Weights",
+                Value::Tensor(Tensor::new(vec![1.0, 2.0, 3.0], vec![1, 3]).unwrap()),
+            )
+            .expect("fixture property");
+        });
         let input = provider
             .upload(&HostTensorView {
                 data: &[1.0, 2.0],
@@ -2301,8 +2306,8 @@ fn dlupdate_traverses_dlnetwork_learnables_and_rebuilds_layers() {
     let Value::Object(network) = out.value() else {
         panic!("expected network object");
     };
-    let Value::Cell(layers) = network.properties().get("Layers").unwrap() else {
-        panic!("expected layer cell");
+    let Value::ObjectArray(layers) = network.properties().get("Layers").unwrap() else {
+        panic!("expected Layer vector");
     };
     let Value::Object(fc) = &layers.data()[1] else {
         panic!("expected fc layer");

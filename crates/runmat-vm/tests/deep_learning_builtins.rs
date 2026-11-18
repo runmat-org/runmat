@@ -114,8 +114,8 @@ fn input_and_dropout_layer_metadata_and_validation() {
         explicit = inputLayer([2 3], '');
         assert(ischar(explicit.InputFormat) && isempty(explicit.InputFormat) && isempty(explicit.Name));
         netInput = dlnetwork(input);
-        assert(isempty(input.Name) && ~isempty(netInput.Layers{1}.Name));
-        assert(ischar(netInput.Layers{1}.Name) && strcmp(netInput.InputNames(1), netInput.Layers{1}.Name));
+        assert(isempty(input.Name) && ~isempty(netInput.Layers(1).Name));
+        assert(ischar(netInput.Layers(1).Name) && strcmp(netInput.InputNames(1), netInput.Layers(1).Name));
         assert(drop.Probability == 0.5 && isempty(drop.Name) && strcmp(class(drop.Name), 'char'));
         assert(drop.NumInputs == 1 && drop.NumOutputs == 1 && strcmp(drop.InputNames{1}, 'in'));
         assert(iscell(drop.OutputNames) && strcmp(drop.OutputNames{1}, 'out'));
@@ -131,9 +131,9 @@ fn input_and_dropout_layer_metadata_and_validation() {
         assert(ischar(drop.Name) && strcmp(drop.Name, 'renamed'));
         original = unnamed;
         net = dlnetwork({inputLayer([NaN 2], 'BC', 'Name', 'layer_2'); unnamed});
-        assert(isempty(original.Name) && ~isempty(net.Layers{2}.Name));
-        assert(strcmp(net.LayerNames(2), net.Layers{2}.Name));
-        assert(~strcmp(net.Layers{2}.Name, 'layer_2'));
+        assert(isempty(original.Name) && ~isempty(net.Layers(2).Name));
+        assert(strcmp(net.LayerNames(2), net.Layers(2).Name));
+        assert(~strcmp(net.Layers(2).Name, 'layer_2'));
         "#,
     ).expect("canonical typed properties and both name-value forms");
     for source in [
@@ -176,7 +176,7 @@ fn input_and_dropout_layers_and_network_restore_in_a_fresh_mat_session() {
         "x = inputLayer([2 NaN], 'CB', 'Name', 'input'); x.Name = \"stored\"; passthrough = dlnetwork(inputLayer([2 NaN], 'CB')); d = dropoutLayer(0.25, 'Name', 'mask'); g = gruLayer(2, 'ResetGateMode', 'before-multiplication', 'HasStateOutputs', true); dense = fullyConnectedLayer(1, 'Weights', [2 3], 'Bias', 1, 'Name', 'proj'); n = dlnetwork({{featureInputLayer(2, 'Normalization', 'none', 'Name', 'features'); dropoutLayer; dense}}); save('{quoted}', 'x', 'd', 'g', 'n', 'passthrough');"
     )).unwrap();
     let load = compile_source(&format!(
-        "S = load('{quoted}'); x = S.x; d = S.d; g = S.g; assert(iscell(x.InputNames) && isempty(x.InputNames)); assert(ischar(x.Name) && strcmp(x.Name, 'stored')); assert(iscell(d.InputNames)); assert(strcmp(d.InputNames{{1}}, 'in')); assert(strcmp(d.Name, 'mask') && d.Probability == 0.25); assert(strcmp(g.ResetGateMode, 'before-multiplication') && strcmp(g.OutputNames{{2}}, 'hidden')); n = S.n; assert(isa(n, 'dlnetwork') && n.Initialized); assert(isa(n.InputNames, 'string') && isa(n.OutputNames, 'string')); assert(strcmp(n.InputNames(1), 'features') && strcmp(n.OutputNames(1), 'proj')); assert(isequal(predict(n, [1 4; 2 5; 3 6]), [15; 20; 25])); assert(strcmp(n.Layers{{2}}.Name, n.LayerNames(2)) && n.Layers{{2}}.Probability == 0.5); assert(istable(n.State) && iscell(n.State.Value) && isempty(n.State.Value)); assert(height(n.Learnables) == 2); net = dlnetwork({{x; d}}); assert(isequal(predict(net, [1 2 3; 4 5 6]), [1 2 3; 4 5 6])); p = S.passthrough; assert(isa(p.InputNames, 'string') && isa(p.OutputNames, 'string')); assert(ischar(p.Layers{{1}}.Name) && ~isempty(p.Layers{{1}}.Name) && strcmp(p.InputNames(1), p.Layers{{1}}.Name)); assert(istable(p.State) && iscell(p.State.Value) && isempty(p.State.Value)); assert(isequal(predict(p, [1 2 3; 4 5 6]), [1 2 3; 4 5 6]));"
+        "S = load('{quoted}'); x = S.x; d = S.d; g = S.g; assert(iscell(x.InputNames) && isempty(x.InputNames)); assert(ischar(x.Name) && strcmp(x.Name, 'stored')); assert(iscell(d.InputNames)); assert(strcmp(d.InputNames{{1}}, 'in')); assert(strcmp(d.Name, 'mask') && d.Probability == 0.25); assert(strcmp(g.ResetGateMode, 'before-multiplication') && strcmp(g.OutputNames{{2}}, 'hidden')); n = S.n; assert(isa(n, 'dlnetwork') && n.Initialized); assert(strcmp(class(n.Layers), 'nnet.cnn.layer.Layer') && isequal(size(n.Layers), [3 1])); assert(isa(n.InputNames, 'string') && isa(n.OutputNames, 'string')); assert(strcmp(n.InputNames(1), 'features') && strcmp(n.OutputNames(1), 'proj')); assert(isequal(predict(n, [1 4; 2 5; 3 6]), [15; 20; 25])); assert(strcmp(n.Layers(2).Name, n.LayerNames(2)) && n.Layers(2).Probability == 0.5); assert(istable(n.State) && iscell(n.State.Value) && isempty(n.State.Value)); assert(height(n.Learnables) == 2); net = dlnetwork({{x; d}}); assert(isequal(predict(net, [1 2 3; 4 5 6]), [1 2 3; 4 5 6])); p = S.passthrough; assert(isa(p.InputNames, 'string') && isa(p.OutputNames, 'string')); assert(ischar(p.Layers(1).Name) && ~isempty(p.Layers(1).Name) && strcmp(p.InputNames(1), p.Layers(1).Name)); assert(istable(p.State) && iscell(p.State.Value) && isempty(p.State.Value)); assert(isequal(predict(p, [1 2 3; 4 5 6]), [1 2 3; 4 5 6]));"
     )).unwrap();
     interpret_in_context(&save, runtime()).expect("save canonical layers and network");
     let restored = interpret_in_context(&load, runtime());

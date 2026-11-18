@@ -192,11 +192,9 @@ pub(super) fn for_call<'a>(
     mut rest: FunctionArgumentView<'a>,
     function: &'static str,
 ) -> BuiltinResult<(Ports, Vec<(usize, &'a Value)>, FunctionArgumentView<'a>)> {
-    let Some(Value::Cell(layers)) = network.property("Layers") else {
-        return Err(fail(function, "network is missing Layers"));
-    };
+    let layers = super::layer_collection::stored_layers(network, function)?;
     let topology = Topology::from_object(network, function)?;
-    let ports = from_layers(layers.data(), function)?.with_topology(&topology);
+    let ports = from_layers(layers, function)?.with_topology(&topology);
     let mut inputs = Vec::new();
     for (port, name) in &ports.inputs {
         if let Port::Hidden(index) = port {

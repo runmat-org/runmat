@@ -159,24 +159,19 @@ pub(in crate::builtins::deep_learning) fn view<'a>(
             format!("{function}: expected network object"),
         ));
     }
-    let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
-        return Err(deep_learning_error(
-            function,
-            format!("{function}: network is missing Layers"),
-        ));
-    };
+    let layers = super::layer_collection::stored_layers(network, function)?;
     let stored = network.properties().get(STORAGE_PROPERTY).ok_or_else(|| {
         deep_learning_error(
             function,
             format!("{function}: network is missing canonical State"),
         )
     })?;
-    table::validate_canonical(layers.data(), stored, function)?;
+    table::validate_canonical(layers, stored, function)?;
     let Value::Object(table) = stored else {
         unreachable!("validated State table")
     };
     let values = super::table_rows::values(table, "State", function)?;
-    Ok(schema::keys(layers.data(), function)?
+    Ok(schema::keys(layers, function)?
         .into_iter()
         .zip(values.data())
         .map(|(key, value)| StateView { key, value })
@@ -184,19 +179,14 @@ pub(in crate::builtins::deep_learning) fn view<'a>(
 }
 
 pub(super) fn all_filled(network: &ObjectInstance, function: &'static str) -> BuiltinResult<bool> {
-    let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
-        return Err(deep_learning_error(
-            function,
-            format!("{function}: network is missing Layers"),
-        ));
-    };
+    let layers = super::layer_collection::stored_layers(network, function)?;
     let stored = network.properties().get(STORAGE_PROPERTY).ok_or_else(|| {
         deep_learning_error(
             function,
             format!("{function}: network is missing canonical State"),
         )
     })?;
-    table::all_filled(layers.data(), stored, function)
+    table::all_filled(layers, stored, function)
 }
 
 /// Fill only missing canonical recurrent State rows after layer learnables have
@@ -207,13 +197,8 @@ pub(in crate::builtins::deep_learning) fn initialize_missing(
     network: &mut ObjectInstance,
     function: &'static str,
 ) -> BuiltinResult<()> {
-    let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
-        return Err(deep_learning_error(
-            function,
-            format!("{function}: network is missing Layers"),
-        ));
-    };
-    let keys = schema::keys(layers.data(), function)?;
+    let layers = super::layer_collection::stored_layers(network, function)?;
+    let keys = schema::keys(layers, function)?;
     let current = view(network, function)?;
     if current.iter().all(|row| {
         parameters::numeric_payload_shape(row.value, row.key.role.name(), function)
@@ -223,7 +208,7 @@ pub(in crate::builtins::deep_learning) fn initialize_missing(
         network.replace_dl_property("Initialized", Value::Bool(initialized))?;
         return Ok(());
     }
-    let defaults = table::initial_with_defaults(layers.data(), true, function)?;
+    let defaults = table::initial_with_defaults(layers, true, function)?;
     let Value::Object(default_table) = &defaults else {
         unreachable!("State owner constructs a table")
     };
@@ -238,9 +223,9 @@ pub(in crate::builtins::deep_learning) fn initialize_missing(
         });
     }
     let replacement = table::table(&keys, values, function)?;
-    table::validate_canonical(layers.data(), &replacement, function)?;
+    table::validate_canonical(layers, &replacement, function)?;
     let initialized = parameters::all_filled(network, function)?
-        && table::all_filled(layers.data(), &replacement, function)?;
+        && table::all_filled(layers, &replacement, function)?;
     network.replace_dl_property(STORAGE_PROPERTY, replacement)?;
     network.replace_dl_property("Initialized", Value::Bool(initialized))?;
     Ok(())
@@ -264,16 +249,8 @@ pub(in crate::builtins) fn apply(
             format!("{function}: expected network object"),
         ));
     }
-    let Value::Cell(layers) = network.properties().get("Layers").ok_or_else(|| {
-        deep_learning_error(function, format!("{function}: network is missing Layers"))
-    })?
-    else {
-        return Err(deep_learning_error(
-            function,
-            format!("{function}: Layers must be a cell array"),
-        ));
-    };
-    let admitted = table::validated_replacement(layers.data(), replacement, function)?;
+    let layers = super::layer_collection::stored_layers(&network, function)?;
+    let admitted = table::validated_replacement(layers, replacement, function)?;
     network.replace_dl_property(STORAGE_PROPERTY, admitted)?;
     let initialized =
         super::parameters::all_filled(&network, function)? && all_filled(&network, function)?;

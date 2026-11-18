@@ -1,4 +1,5 @@
 //! Whole-table validation and atomic replacement of canonical layer parameters.
+use super::super::layer_collection::{EditedLayers, LayerSlots as _};
 use super::*;
 use crate::builtins::deep_learning::arguments::DeepLearningObjectEdit as _;
 use runmat_value::NumericDType;
@@ -14,36 +15,24 @@ pub(in crate::builtins::deep_learning) struct ParameterUpdate {
 fn install(
     network: &mut ObjectInstance,
     replacements: Vec<(ParameterKey, Option<Value>)>,
-    _function: &'static str,
+    function: &'static str,
 ) -> BuiltinResult<()> {
-    let Value::Cell(layers) = network
-        .property("Layers")
-        .expect("parameter view admitted Layers")
-    else {
-        unreachable!("parameter view admitted Layers cell")
-    };
     let context = crate::context::legacy::active();
-    let prepared_layers = crate::execution::structure::replacement::cell(layers, context.as_ref())?;
-    let _roots = prepared_layers.1;
-    let mut layers = prepared_layers.0;
-    let layer_values = layers
-        .try_data_mut_unique()
-        .expect("private Layers destination");
+    let mut layers = EditedLayers::copy(network, context.as_ref(), function)?;
     for (key, value) in replacements {
-        let Value::Object(layer) = &mut layer_values[key.layer_index] else {
-            unreachable!("parameter view admitted layer object")
-        };
-        match value {
-            Some(value) => {
-                layer.replace_dl_property(key.role.name(), value)?;
+        layers.edit_layer(key.layer_index, |layer| {
+            match value {
+                Some(value) => {
+                    layer.replace_dl_property(key.role.name(), value)?;
+                }
+                None => {
+                    layer.remove_dl_property(key.role.name())?;
+                }
             }
-            None => {
-                layer.remove_dl_property(key.role.name())?;
-            }
-        }
+            Ok(())
+        })?;
     }
-    network.replace_dl_property("Layers", Value::Cell(layers))?;
-    Ok(())
+    layers.publish(network)
 }
 
 /// Atomic selected-role publication for the native trainer. Full topology,

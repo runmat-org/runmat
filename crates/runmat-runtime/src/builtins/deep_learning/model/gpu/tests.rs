@@ -505,7 +505,7 @@ fn gpu_route_keeps_supported_fully_connected_execution_ready() {
         let Value::Object(network) = network_owner.value() else {
             panic!("network object expected")
         };
-        let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
+        let Some(Value::ObjectArray(layers)) = network.properties().get("Layers") else {
             panic!("network layers expected")
         };
         provider.reset_telemetry();
@@ -642,17 +642,11 @@ fn incompatible_resident_parameter_owner_is_error_before_gpu_effects() {
         let Value::Object(network_object) = &mut network else {
             panic!("network object expected")
         };
-        let Some(Value::Cell(layers)) = network_object.fixture_dl_property_mut("Layers") else {
-            panic!("network layers expected")
-        };
-        let Value::Object(layer) =
-            &mut crate::builtins::deep_learning::tests::fixture_array_mut(layers)[1]
-        else {
-            panic!("dense layer expected")
-        };
-        layer
-            .replace_dl_property("Weights", Value::GpuTensor(foreign.handle.clone()))
-            .expect("fixture property");
+        crate::builtins::deep_learning::tests::fixture_edit_layer(network_object, 1, |layer| {
+            layer
+                .replace_dl_property("Weights", Value::GpuTensor(foreign.handle.clone()))
+                .expect("fixture property");
+        });
         let resident_input = object(
             "dlarray",
             vec![

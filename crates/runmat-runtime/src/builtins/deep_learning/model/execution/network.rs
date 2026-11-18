@@ -165,11 +165,9 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
                 Err(_) => {}
             }
         }
-        let Some(Value::Cell(layers)) = request.network.properties().get("Layers") else {
-            unreachable!("whole-network admission validated Layers")
-        };
+        let layers = super::super::layer_collection::stored_layers(request.network, function)?;
         let route = gpu::admit_gpu_forward(
-            layers.data(),
+            layers,
             handle,
             plan.input_axes(),
             plan.output_axes(),

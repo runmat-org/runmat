@@ -75,24 +75,7 @@ fn layer_metadata_matches(left: &ObjectInstance, right: &ObjectInstance) -> bool
             .all(|(name, value)| right.properties().get(name) == Some(value))
 }
 
-fn layers<'a>(network: &'a ObjectInstance, function: &'static str) -> BuiltinResult<&'a [Value]> {
-    let stored = network.properties().get("Layers").ok_or_else(|| {
-        deep_learning_error(function, format!("{function}: network is missing Layers"))
-    })?;
-    let Value::Cell(cell) = stored else {
-        return Err(deep_learning_error(
-            function,
-            format!("{function}: Layers must be a cell array"),
-        ));
-    };
-    if cell.shape != [cell.data().len(), 1] {
-        return Err(deep_learning_error(
-            function,
-            format!("{function}: Layers must be a column cell array"),
-        ));
-    }
-    Ok(cell.data())
-}
+use super::super::layer_collection::stored_layers as layers;
 
 /// Borrow the parameters consumed by supported sequential execution without
 /// materializing host payloads or downloading GPU buffers.

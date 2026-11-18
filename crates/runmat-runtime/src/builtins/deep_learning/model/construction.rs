@@ -39,8 +39,8 @@ pub(in crate::builtins) fn layers_from_network_ref<'a>(
                 || is_deep_learning_network_object(object) =>
         {
             validate_sequential_connections(object, function)?;
-            match object.properties().get("Layers") {
-                Some(layers) => layer_slice(layers, function),
+            match object.property("Layers") {
+                Some(_) => super::layer_collection::stored_layers(object, function),
                 None => Ok(&[]),
             }
         }
@@ -179,9 +179,16 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
         requested_initialize.unwrap_or(true),
         function,
     )?;
-    let layers_cell = Value::Cell(layers);
+    let (layers_value, published_roots) = if class_name == DLNETWORK_CLASS {
+        let (value, roots) =
+            super::layer_collection::layer_vector(context.as_ref(), layers.data(), function)?
+                .into_value_and_lease();
+        (value, Some(roots))
+    } else {
+        (Value::Cell(layers), None)
+    };
     let mut properties = vec![
-        ("Layers".to_string(), layers_cell),
+        ("Layers".to_string(), layers_value),
         (
             "LayerNames".to_string(),
             string_array(names.clone(), vec![layer_count, 1], function)?,
@@ -214,6 +221,7 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
     }
     super::super::class_registration::ensure_network_class_registered(class_name);
     let mut network = super::object_with_identity(class_name, properties)?;
+    drop(published_roots);
     let Value::Object(object) = &mut network else {
         unreachable!("network constructor creates an object")
     };

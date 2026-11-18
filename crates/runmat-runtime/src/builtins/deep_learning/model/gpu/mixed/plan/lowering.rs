@@ -235,9 +235,8 @@ fn lower_for_purpose(
             "physical input differs from admitted axes",
         ));
     }
-    let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
-        unreachable!("host plan admitted Layers")
-    };
+    let layers =
+        crate::builtins::deep_learning::model::layer_collection::stored_layers(network, function)?;
     let mut physical = host.input_axes().clone();
     let mut view = source_view;
     let mut stages = Vec::with_capacity(steps.len() + 2);
@@ -433,7 +432,7 @@ fn lower_for_purpose(
                     .with_layout(GpuTensorLayout::Contiguous);
             }
             Controls::Recurrent(_) => {
-                let Value::Object(layer) = &layers.data()[step.index] else {
+                let Value::Object(layer) = &layers[step.index] else {
                     unreachable!("host plan admitted layer objects")
                 };
                 return Ok(Some(Err(GpuCapabilityReason::Layer(

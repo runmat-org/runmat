@@ -241,16 +241,10 @@ fn invalid_last_parameter_is_rejected_before_creating_any_leaf() {
         ),
     ]);
     let original_initialized = network.properties().get("Initialized").cloned();
-    let Some(Value::Cell(layers)) = network.fixture_dl_property_mut("Layers") else {
-        panic!("Layers")
-    };
-    let Value::Object(last) =
-        &mut crate::builtins::deep_learning::tests::fixture_array_mut(layers)[1]
-    else {
-        panic!("normalization layer")
-    };
-    last.replace_dl_property("Offset", Value::String("invalid".into()))
-        .expect("fixture property");
+    crate::builtins::deep_learning::tests::fixture_edit_layer(&mut network, 1, |last| {
+        last.replace_dl_property("Offset", Value::String("invalid".into()))
+            .expect("fixture property");
+    });
 
     let tape = Rc::new(RefCell::new(Tape::new()));
     let _activation = TapeActivation::enter(tape.clone());
@@ -260,7 +254,7 @@ fn invalid_last_parameter_is_rejected_before_creating_any_leaf() {
         network.properties().get("Initialized"),
         original_initialized.as_ref()
     );
-    let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
+    let Some(Value::ObjectArray(layers)) = network.properties().get("Layers") else {
         panic!("Layers")
     };
     let Value::Object(last) = &layers.data()[1] else {

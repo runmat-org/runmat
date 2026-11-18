@@ -104,18 +104,11 @@ async fn initialized_network(
     if let Value::Object(existing) = source {
         if model::is_deep_learning_network_object(existing) {
             let mut network = existing.clone();
-            let Some(Value::Cell(layers)) = network.property("Layers") else {
-                return Err(fail(function, "network is missing Layers"));
-            };
-            let prepared_layers = crate::execution::structure::replacement::cell(layers, runtime)?;
-            let _layer_roots = prepared_layers.1;
-            let mut layers = prepared_layers.0;
-            let layer_values = layers
-                .try_data_mut_unique()
-                .expect("private Layers destination");
+            let mut layers =
+                model::layer_collection::EditedLayers::copy(&network, runtime, function)?;
             let _initialized_roots =
-                model::initialise_layers_in_runtime(runtime, layer_values, function).await?;
-            network.replace_dl_property("Layers", Value::Cell(layers))?;
+                model::initialise_layers_in_runtime(runtime, &mut layers, function).await?;
+            layers.publish(&mut network)?;
             model::state::initialize_missing(&mut network, function)?;
             let roots = crate::execution::structure::replacement::lease(
                 &Value::Object(network.clone()),

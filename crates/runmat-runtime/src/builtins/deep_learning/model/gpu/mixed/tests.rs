@@ -215,17 +215,11 @@ fn replace_normalization_parameter(
     role: ParameterRole,
     value: Value,
 ) {
-    let Value::Cell(layers) = network.fixture_dl_property_mut("Layers").unwrap() else {
-        unreachable!()
-    };
-    let Value::Object(layer) =
-        &mut crate::builtins::deep_learning::tests::fixture_array_mut(layers)[1]
-    else {
-        unreachable!()
-    };
-    layer
-        .replace_dl_property(role.name(), value)
-        .expect("fixture property");
+    crate::builtins::deep_learning::tests::fixture_edit_layer(network, 1, |layer| {
+        layer
+            .replace_dl_property(role.name(), value)
+            .expect("fixture property");
+    });
 }
 
 #[test]

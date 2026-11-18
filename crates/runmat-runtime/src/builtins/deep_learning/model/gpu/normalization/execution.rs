@@ -128,10 +128,9 @@ async fn execute(
                     "no provider owns the GPU dlarray input",
                 ))
         })?;
-    let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
-        unreachable!("host plan admitted network Layers")
-    };
-    let Some(Value::Object(layer)) = layers.data().get(stage.layer_index) else {
+    let layers =
+        crate::builtins::deep_learning::model::layer_collection::stored_layers(network, function)?;
+    let Some(Value::Object(layer)) = layers.get(stage.layer_index) else {
         return Err(deep_learning_error(
             function,
             "admitted normalization stage no longer matches network Layers",

@@ -21,6 +21,7 @@ pub(in crate::builtins::deep_learning) mod execution;
 pub(in crate::builtins::deep_learning) mod gpu;
 mod host;
 mod initialization;
+pub(in crate::builtins::deep_learning) mod layer_collection;
 pub(super) mod input_spec;
 mod output;
 mod persistence;
@@ -35,7 +36,7 @@ mod table_rows;
 pub(super) mod topology;
 
 use admission::require_network_object;
-use construction::{layer_slice, parse_network_options};
+use construction::parse_network_options;
 use host::{elu_alpha, transpose_2d};
 use properties::normalize_numeric_tensor;
 
@@ -50,11 +51,11 @@ pub(in crate::builtins) use construction::{
     is_deep_learning_network_object, layers_from_network_ref, layers_from_network_value,
     network_object_from_layer_cell,
 };
-pub(in crate::builtins) use initialization::initialise_layers_in_runtime;
+pub(in crate::builtins::deep_learning) use initialization::initialise_layers_in_runtime;
 pub(in crate::builtins) use parameters::{
     apply as apply_learnables, project as project_learnables, validate_matching_networks,
 };
-pub(crate) use persistence::reconcile_serialized_configured_model;
+pub(crate) use persistence::{mat_network_properties, reconcile_serialized_network};
 pub(in crate::builtins) use state::{apply as apply_state, project as project_state};
 
 pub(crate) const fn state_storage_property() -> &'static str {

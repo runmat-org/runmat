@@ -79,12 +79,7 @@ pub(super) async fn evaluate_network_gpu(
                     format!("{function}: no acceleration provider owns the resident input"),
                 ))
         })?;
-    let layers = object
-        .properties()
-        .get("Layers")
-        .map(|value| layer_slice(value, function))
-        .transpose()?
-        .unwrap_or(&[]);
+    let layers = super::layer_collection::stored_layers(object, function)?;
     admission::require_gpu_forward_layers(
         layers,
         input,

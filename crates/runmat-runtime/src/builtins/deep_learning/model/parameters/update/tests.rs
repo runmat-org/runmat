@@ -180,31 +180,26 @@ fn selected_updates_reject_duplicate_foreign_and_precision_changing_keys() {
 fn selected_updates_preserve_dlarray_format_without_reusing_wrapper_identity() {
     let network_owner = network();
     let mut input = network_object(&network_owner);
-    let Value::Cell(layers) = input.fixture_dl_property_mut("Layers").unwrap() else {
-        panic!("Layers cell expected")
-    };
-    let Value::Object(dense) =
-        &mut crate::builtins::deep_learning::tests::fixture_array_mut(layers)[1]
-    else {
-        panic!("dense layer expected")
-    };
-    let original = dense
-        .remove_dl_property("Weights")
-        .expect("fixture removal")
-        .unwrap();
-    let mut wrapper = ObjectInstance::new(crate::builtins::deep_learning::DLARRAY_CLASS.owned());
-    wrapper
-        .replace_dl_property("Data", original)
-        .expect("fixture property");
-    wrapper
-        .replace_dl_property("Format", Value::String(String::new().into()))
-        .expect("fixture property");
-    wrapper
-        .replace_dl_property("Labels", Value::String(String::new().into()))
-        .expect("fixture property");
-    dense
-        .replace_dl_property("Weights", Value::Object(wrapper))
-        .expect("fixture property");
+    crate::builtins::deep_learning::tests::fixture_edit_layer(&mut input, 1, |dense| {
+        let original = dense
+            .remove_dl_property("Weights")
+            .expect("fixture removal")
+            .unwrap();
+        let mut wrapper =
+            ObjectInstance::new(crate::builtins::deep_learning::DLARRAY_CLASS.owned());
+        wrapper
+            .replace_dl_property("Data", original)
+            .expect("fixture property");
+        wrapper
+            .replace_dl_property("Format", Value::String(String::new().into()))
+            .expect("fixture property");
+        wrapper
+            .replace_dl_property("Labels", Value::String(String::new().into()))
+            .expect("fixture property");
+        dense
+            .replace_dl_property("Weights", Value::Object(wrapper))
+            .expect("fixture property");
+    });
 
     let key = view(&input, "test").unwrap()[0].key.clone();
     let Value::Object(updated) = apply_updates(

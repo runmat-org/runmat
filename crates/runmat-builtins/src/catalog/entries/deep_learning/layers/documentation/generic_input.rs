@@ -34,7 +34,7 @@ pub(in crate::catalog::entries::deep_learning::layers) const INPUT: BuiltinDocum
                 heading: "Network execution",
                 paragraphs: &[
                     "The layer validates the shape against the declared axes and passes the input through without normalizing it. Use a formatted `dlarray` to describe a different axis order. Subsequent layers must support the resulting format and data type, including unformatted or complex data.",
-                    "Build a Layer vector with brackets and pass it to `dlnetwork`. A cell vector of supported layer objects also works. RunMat still presents the network's Layers property as a cell vector. Saving a standalone heterogeneous Layer vector to MAT is not supported.",
+                    "Build a Layer vector with brackets and pass it to `dlnetwork`. A cell vector of supported layer objects also works as input. The network's `Layers` property is a column vector of layer objects. Saving a standalone heterogeneous Layer vector to MAT is not supported.",
                 ],
             },
         ],

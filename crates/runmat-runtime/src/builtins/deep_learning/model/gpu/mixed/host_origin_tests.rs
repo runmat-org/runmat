@@ -133,46 +133,34 @@ fn network_object(owner: &crate::execution::RootedValue) -> &runmat_value::Objec
 
 fn with_explicit_weights(network: &mut runmat_value::ObjectInstance, weights: GpuTensorHandle) {
     use crate::builtins::deep_learning::model::parameters::ParameterRole;
-    let Value::Cell(layers) = network.fixture_dl_property_mut("Layers").unwrap() else {
-        panic!("network must retain Layers")
-    };
-    let Value::Object(dense) =
-        &mut crate::builtins::deep_learning::tests::fixture_array_mut(layers)[1]
-    else {
-        panic!("second layer must be fully connected")
-    };
-    dense
-        .replace_dl_property(
-            ParameterRole::Weights.name(),
-            Value::GpuTensor(
-                weights
-                    .with_provenance(GpuHandleProvenance::Explicit)
-                    .unwrap(),
-            ),
-        )
-        .expect("fixture property");
+    crate::builtins::deep_learning::tests::fixture_edit_layer(network, 1, |dense| {
+        dense
+            .replace_dl_property(
+                ParameterRole::Weights.name(),
+                Value::GpuTensor(
+                    weights
+                        .with_provenance(GpuHandleProvenance::Explicit)
+                        .unwrap(),
+                ),
+            )
+            .expect("fixture property");
+    });
 }
 
 fn with_explicit_scale(network: &mut runmat_value::ObjectInstance, scale: GpuTensorHandle) {
     use crate::builtins::deep_learning::model::parameters::ParameterRole;
-    let Value::Cell(layers) = network.fixture_dl_property_mut("Layers").unwrap() else {
-        panic!("network must retain Layers")
-    };
-    let Value::Object(normalization) =
-        &mut crate::builtins::deep_learning::tests::fixture_array_mut(layers)[1]
-    else {
-        panic!("second layer must be normalization")
-    };
-    normalization
-        .replace_dl_property(
-            ParameterRole::Scale.name(),
-            Value::GpuTensor(
-                scale
-                    .with_provenance(GpuHandleProvenance::Explicit)
-                    .unwrap(),
-            ),
-        )
-        .expect("fixture property");
+    crate::builtins::deep_learning::tests::fixture_edit_layer(network, 1, |normalization| {
+        normalization
+            .replace_dl_property(
+                ParameterRole::Scale.name(),
+                Value::GpuTensor(
+                    scale
+                        .with_provenance(GpuHandleProvenance::Explicit)
+                        .unwrap(),
+                ),
+            )
+            .expect("fixture property");
+    });
 }
 
 #[test]
@@ -557,26 +545,20 @@ fn explicit_resident_parameter_precision_rejects_before_query_or_upload() {
     let _thread = runmat_accelerate_api::ThreadProviderGuard::set(Some(provider));
     let network_owner = network();
     let mut network = network_object(&network_owner).clone();
-    let Value::Cell(layers) = network.fixture_dl_property_mut("Layers").unwrap() else {
-        panic!("network must retain Layers")
-    };
-    let Value::Object(normalization) =
-        &mut crate::builtins::deep_learning::tests::fixture_array_mut(layers)[1]
-    else {
-        panic!("second layer must be normalization")
-    };
-    normalization
-        .replace_dl_property(
-            ParameterRole::Scale.name(),
-            Value::GpuTensor(
-                scale
-                    .handle
-                    .clone()
-                    .with_provenance(GpuHandleProvenance::Explicit)
-                    .unwrap(),
-            ),
-        )
-        .expect("fixture property");
+    crate::builtins::deep_learning::tests::fixture_edit_layer(&mut network, 1, |normalization| {
+        normalization
+            .replace_dl_property(
+                ParameterRole::Scale.name(),
+                Value::GpuTensor(
+                    scale
+                        .handle
+                        .clone()
+                        .with_provenance(GpuHandleProvenance::Explicit)
+                        .unwrap(),
+                ),
+            )
+            .expect("fixture property");
+    });
     let input = Value::Tensor(Tensor::from_f32(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]).unwrap());
     let host = HostNetworkPlan::admit(&network, &input, "forward").unwrap();
     let result = host_origin::admit_host_route(&host, host.output_axes(), provider);
