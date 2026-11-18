@@ -1,5 +1,17 @@
 use super::*;
 
+use crate::builtins::deep_learning::model::caffe::{deployment, layers};
+use runmat_value::{Tensor, Value};
+
+const NETWORK: &str = "importCaffeNetwork";
+const MODEL: &[u8] = br#"
+    layer { name:"source" type:"Input" top:"x" input_param { shape { dim:[1,1,2,3] } } }
+    layer { name:"flattened" type:"InnerProduct" bottom:"x" top:"hidden"
+      inner_product_param { num_output:2 } }
+    layer { name:"vector" type:"InnerProduct" bottom:"hidden" top:"y"
+      inner_product_param { num_output:1 axis:-1 } }
+"#;
+
 fn varint(mut value: u64, out: &mut Vec<u8>) {
     while value >= 0x80 {
         out.push((value as u8 & 0x7f) | 0x80);
@@ -37,6 +49,161 @@ fn layer_record(name: &[u8], kind: &[u8], blobs: &[Vec<u8>]) -> Vec<u8> {
     let mut net = Vec::new();
     bytes(100, &layer, &mut net);
     net
+}
+
+fn packed_single(shape: &[u64], numbers: &[f32]) -> Vec<u8> {
+    let data = numbers
+        .iter()
+        .flat_map(|number| number.to_le_bytes())
+        .collect::<Vec<_>>();
+    blob_field(shape, 5, &data)
+}
+
+fn single_layer(name: &[u8], inputs: u64, outputs: u64, weights: &[f32], bias: &[f32]) -> Vec<u8> {
+    layer_record(
+        name,
+        b"InnerProduct",
+        &[
+            packed_single(&[outputs, inputs], weights),
+            packed_single(&[outputs], bias),
+        ],
+    )
+}
+
+#[test]
+fn caffe_checkpoint_binding_preserves_named_image_and_vector_weights_for_prediction() {
+    use crate::builtins::deep_learning::model::{
+        network_object, predict_deep_learning_object, SERIES_NETWORK_CLASS,
+    };
+    use futures::executor::block_on;
+
+    let graph = deployment::deploy(MODEL).unwrap();
+    let plan = layers::admit(&graph, None).unwrap();
+    let weights = (1..=12).map(|number| number as f32).collect::<Vec<_>>();
+    // Checkpoint order is intentionally reversed relative to prototxt.
+    let bytes = [
+        single_layer(b"vector", 2, 1, &[0.5, -0.25], &[1.0]),
+        layer_record(b"ignored_blobless_training_record", b"Data", &[]),
+        single_layer(b"flattened", 6, 2, &weights, &[0.5, -2.0]),
+    ]
+    .concat();
+    let source = checkpoint(&bytes).unwrap();
+    let objects = layers::materialize_weighted(plan, &source, NETWORK).unwrap();
+    let Value::Object(first) = &objects[1] else {
+        panic!("first dense layer");
+    };
+    let Some(Value::Tensor(w)) = first.property("Weights") else {
+        panic!("trained weights");
+    };
+    assert_eq!(w.shape(), &[2, 6]);
+    assert_eq!(
+        w.as_f32_slice().unwrap(),
+        &[1., 7., 4., 10., 2., 8., 5., 11., 3., 9., 6., 12.]
+    );
+    let Value::Object(net) =
+        network_object(SERIES_NETWORK_CLASS, objects, BTreeMap::new(), NETWORK).unwrap()
+    else {
+        panic!("canonical network");
+    };
+    assert_eq!(net.property("Initialized"), Some(&Value::Bool(true)));
+    let x = Value::Tensor(Tensor::from_f32(vec![1., 2., 3., 4., 5., 6.], vec![2, 3]).unwrap());
+    let out = block_on(predict_deep_learning_object(net, x, vec![])).unwrap();
+    let [Value::Tensor(out)] = out.as_slice() else {
+        panic!("native numeric prediction");
+    };
+    // Caffe's row-major input is [1,3,5,2,4,6], giving [86.5,210].
+    assert_eq!(out.as_f32_slice().unwrap(), &[-8.25]);
+}
+
+#[test]
+fn caffe_checkpoint_binding_rejects_inconsistent_models_before_publication() {
+    let graph = deployment::deploy(MODEL).unwrap();
+    let valid = single_layer(b"flattened", 6, 2, &[1.; 12], &[0.; 2]);
+    let tail = single_layer(b"vector", 2, 1, &[1.; 2], &[0.]);
+    for (bytes, message) in [
+        (valid.clone(), "missing trained parameters"),
+        (
+            [valid.clone(), layer_record(b"vector", b"Convolution", &[])].concat(),
+            "expected type InnerProduct",
+        ),
+        (
+            [
+                single_layer(b"flattened", 2, 6, &[1.; 12], &[0.; 6]),
+                tail.clone(),
+            ]
+            .concat(),
+            "expected Weights [2, 6]",
+        ),
+        (
+            [
+                valid.clone(),
+                layer_record(
+                    b"vector",
+                    b"InnerProduct",
+                    &[
+                        packed_single(&[1, 2], &[1., 1.]),
+                        blob_field(&[1], 8, &1f64.to_le_bytes()),
+                    ],
+                ),
+            ]
+            .concat(),
+            "same precision",
+        ),
+        (
+            [
+                valid.clone(),
+                tail.clone(),
+                single_layer(b"unknown", 1, 1, &[1.], &[0.]),
+            ]
+            .concat(),
+            "no matching selected deployment layer",
+        ),
+        (
+            [
+                valid.clone(),
+                tail,
+                layer_record(b"source", b"Input", &[packed_single(&[1], &[1.])]),
+            ]
+            .concat(),
+            "expected no parameter blobs",
+        ),
+    ] {
+        let source = checkpoint(&bytes).unwrap();
+        let plan = layers::admit(&graph, None).unwrap();
+        let error = bind(&plan, &source, NETWORK)
+            .err()
+            .expect("mismatch must fail");
+        assert!(error.message().contains(message), "{error}");
+    }
+}
+
+#[test]
+fn caffe_checkpoint_binding_keeps_double_words_without_rounding() {
+    let graph = deployment::deploy(br#"
+      layer { name:"image" type:"Input" top:"x" input_param { shape { dim:[1,1,1,2] } } }
+      layer { name:"ip" type:"InnerProduct" bottom:"x" top:"y" inner_product_param { num_output:1 } }
+    "#).unwrap();
+    let plan = layers::admit(&graph, None).unwrap();
+    let precise = 1.000_000_000_000_000_2_f64;
+    let weight = [precise.to_le_bytes(), (-0.0f64).to_le_bytes()].concat();
+    let bias = f64::from_bits(0x7ff8_0000_0000_0015).to_le_bytes();
+    let bytes = layer_record(
+        b"ip",
+        b"InnerProduct",
+        &[blob_field(&[1, 2], 8, &weight), blob_field(&[1], 8, &bias)],
+    );
+    let source = checkpoint(&bytes).unwrap();
+    let bound = bind(&plan, &source, NETWORK).unwrap();
+    let (weight, b) = bound.dense("ip", NETWORK).unwrap();
+    assert_eq!(
+        weight.as_f64_slice().unwrap()[0].to_bits(),
+        precise.to_bits()
+    );
+    assert_eq!(
+        weight.as_f64_slice().unwrap()[1].to_bits(),
+        (-0.0f64).to_bits()
+    );
+    assert_eq!(b.as_f64_slice().unwrap()[0].to_le_bytes(), bias);
 }
 
 #[test]

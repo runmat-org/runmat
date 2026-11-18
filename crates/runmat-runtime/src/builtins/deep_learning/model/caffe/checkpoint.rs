@@ -7,12 +7,12 @@ use std::collections::BTreeMap;
 use ReadError::{Invalid, Unsupported};
 
 type Result<T> = std::result::Result<T, ReadError>;
-const MAX_CHECKPOINT_BYTES: usize = 64 * 1024 * 1024;
+pub(super) const MAX_CHECKPOINT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_BLOBS_PER_LAYER: usize = 16;
 const MAX_BLOB_RANK: usize = 8;
 
 #[derive(Debug)]
-struct Checkpoint<'a> {
+pub(super) struct Checkpoint<'a> {
     layers: BTreeMap<&'a str, LayerParameters<'a>>,
 }
 
@@ -49,7 +49,7 @@ impl Words<'_> {
     }
 }
 
-fn checkpoint(bytes: &[u8]) -> Result<Checkpoint<'_>> {
+pub(super) fn checkpoint(bytes: &[u8]) -> Result<Checkpoint<'_>> {
     if bytes.is_empty() || bytes.len() > MAX_CHECKPOINT_BYTES {
         return Err(Invalid(
             "Caffe checkpoint is empty or exceeds the reader limit",
@@ -233,5 +233,9 @@ fn unique<T>(field: &mut Option<T>, value: T) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+mod weights;
+pub(super) use weights::bind;

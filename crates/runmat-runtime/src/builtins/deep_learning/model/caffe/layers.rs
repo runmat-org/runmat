@@ -87,11 +87,54 @@ pub(super) struct Plan<'a> {
     steps: Vec<(&'a str, Step)>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum DenseInput {
+    Image {
+        height: usize,
+        width: usize,
+        channels: usize,
+    },
+    Vector(usize),
+}
+
+impl DenseInput {
+    pub(super) fn width(self) -> Option<usize> {
+        match self {
+            Self::Image {
+                height,
+                width,
+                channels,
+            } => height.checked_mul(width)?.checked_mul(channels),
+            Self::Vector(width) => Some(width),
+        }
+    }
+
+    /// Locate a MATLAB H/W/C flattened feature in the Caffe C/H/W stream.
+    #[cfg(test)]
+    pub(super) fn caffe_index(self, feature: usize) -> usize {
+        match self {
+            Self::Image { height, width, .. } => {
+                let row = feature % height;
+                let column = (feature / height) % width;
+                let channel = (feature / height) / width;
+                (channel * height + row) * width + column
+            }
+            Self::Vector(_) => feature,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Dense {
+    pub(super) input: DenseInput,
+    pub(super) outputs: usize,
+}
+
 enum Step {
     Relu,
     Dropout(f64),
     Softmax,
-    Dense { outputs: usize },
+    Dense(Dense),
 }
 
 pub(super) fn admit<'a>(
@@ -110,8 +153,17 @@ pub(super) fn admit<'a>(
     };
     let input = InputSize::resolve(shapes[0], supplied)?;
     let mut steps = Vec::with_capacity(rest.len());
-    let mut source_rank = 4;
+    let mut geometry = DenseInput::Image {
+        height: input.geometry.height,
+        width: input.geometry.width,
+        channels: input.geometry.channels,
+    };
     for node in rest {
+        let source_rank = if matches!(geometry, DenseInput::Image { .. }) {
+            4
+        } else {
+            2
+        };
         let operation = &node.operation;
         let step = match *operation {
             Op::Relu { negative_slope } if negative_slope == 0.0 => Step::Relu,
@@ -124,8 +176,12 @@ pub(super) fn admit<'a>(
                 transpose: false,
                 axis,
             } if axis == 1 || axis == 1 - source_rank => {
-                source_rank = 2; // Caffe preserves N and replaces the other axes by the output width.
-                Step::Dense { outputs }
+                let dense = Dense {
+                    input: geometry,
+                    outputs,
+                };
+                geometry = DenseInput::Vector(outputs); // Caffe preserves only N and the output width.
+                Step::Dense(dense)
             }
             _ => {
                 return Err(unsupported(format!(
@@ -143,10 +199,39 @@ pub(super) fn admit<'a>(
     })
 }
 
+#[cfg(test)]
+impl Plan<'_> {
+    pub(super) fn sources(&self) -> impl Iterator<Item = (&str, &'static str, Option<Dense>)> {
+        std::iter::once((self.name, "Input", None)).chain(self.steps.iter().map(|(name, step)| {
+            let (kind, dense) = match *step {
+                Step::Relu => ("ReLU", None),
+                Step::Dropout(_) => ("Dropout", None),
+                Step::Softmax => ("Softmax", None),
+                Step::Dense(dense) => ("InnerProduct", Some(dense)),
+            };
+            (*name, kind, dense)
+        }))
+    }
+}
+
 pub(super) fn publish(
     plan: Plan<'_>,
     runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<RootedValue> {
+    let values = materialize(plan, FUNCTION, |_| {
+        let empty = Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).expect("empty weights"));
+        Ok((empty.clone(), empty))
+    })?;
+    layer_collection::layer_row(runtime, &values, FUNCTION)
+}
+
+/// Both import paths materialize exactly the same admitted layer metadata.
+/// The caller selects empty learnables or exact checked checkpoint tensors.
+fn materialize(
+    plan: Plan<'_>,
+    function: &'static str,
+    mut dense_parameters: impl FnMut(&str) -> BuiltinResult<(Value, Value)>,
+) -> BuiltinResult<Vec<Value>> {
     let options = |name: &str| BTreeMap::from([(O::Name, Value::string(name))]);
     let mut values = Vec::with_capacity(plan.steps.len() + 1);
     let mut input_options = options(plan.name);
@@ -155,7 +240,7 @@ pub(super) fn publish(
         &plan.input.geometry,
         plan.input.row,
         input_options,
-        FUNCTION,
+        function,
     )?);
     for (name, step) in plan.steps {
         let (kind, label, properties) = match step {
@@ -166,13 +251,16 @@ pub(super) fn publish(
                 vec![("Probability", Value::Num(probability))],
             ),
             Step::Softmax => (K::Softmax, "Softmax", vec![]),
-            Step::Dense { outputs } => {
-                let empty =
-                    Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).expect("empty weights"));
+            Step::Dense(Dense { input, outputs }) => {
+                // Admit the feature extent without assigning any parameter.
+                input
+                    .width()
+                    .ok_or_else(|| invalid("InnerProduct input width overflows"))?;
+                let (weights, bias) = dense_parameters(name)?;
                 let mut options = options(name);
                 options.extend([
-                    (O::Weights, empty.clone()),
-                    (O::Bias, empty),
+                    (O::Weights, weights),
+                    (O::Bias, bias),
                     (O::InputSize, character_row("auto")),
                     (
                         O::OperationDimension,
@@ -181,7 +269,7 @@ pub(super) fn publish(
                         ),
                     ),
                 ]);
-                values.push(fully_connected_object(outputs, options, FUNCTION)?);
+                values.push(fully_connected_object(outputs, options, function)?);
                 continue;
             }
         };
@@ -190,8 +278,21 @@ pub(super) fn publish(
             label,
             properties,
             options(name),
-            FUNCTION,
+            function,
         )?);
     }
-    layer_collection::layer_row(runtime, &values, FUNCTION)
+    Ok(values)
+}
+
+#[cfg(test)]
+pub(super) fn materialize_weighted(
+    plan: Plan<'_>,
+    source: &super::checkpoint::Checkpoint<'_>,
+    function: &'static str,
+) -> BuiltinResult<Vec<Value>> {
+    let bound = super::checkpoint::bind(&plan, source, function)?;
+    materialize(plan, function, |name| {
+        let (weights, bias) = bound.dense(name, function)?;
+        Ok((Value::Tensor(weights), Value::Tensor(bias)))
+    })
 }
