@@ -12,6 +12,41 @@ use wasm_bindgen_test::wasm_bindgen_test;
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
 #[wasm_bindgen_test]
+async fn date_reads_the_browser_calendar_as_an_english_character_row() {
+    use runmat_runtime::context::RuntimeContext;
+    use runmat_runtime::execution::RuntimeExecutionService;
+    use runmat_value::CharArray;
+    use std::rc::Rc;
+
+    fn date_row() -> Value {
+        const MONTHS: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        let now = js_sys::Date::new_0();
+        Value::CharArray(CharArray::new_row(&format!(
+            "{:02}-{}-{:04}",
+            now.get_date(),
+            MONTHS[now.get_month() as usize],
+            now.get_full_year(),
+        )))
+    }
+
+    let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let before = date_row();
+    let actual = runmat_runtime::call_builtin_async_in_context(&runtime, "date", &[])
+        .await
+        .expect("read the captured browser calendar");
+    let after = date_row();
+    assert!(actual.value() == &before || actual.value() == &after);
+
+    let error =
+        runmat_runtime::call_builtin_async_with_outputs_in_context(&runtime, "date", &[], 2)
+            .await
+            .expect_err("date returns only one output");
+    assert_eq!(error.identifier(), Some("RunMat:date:TooManyOutputs"));
+}
+
+#[wasm_bindgen_test]
 fn caught_error_codec_and_rethrow_preserve_runtime_metadata() {
     let error = runmat_runtime::build_runtime_error("browser failure")
         .with_identifier("RunMat:Test:BrowserOwner")
