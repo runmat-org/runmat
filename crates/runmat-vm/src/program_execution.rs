@@ -20,6 +20,8 @@ pub mod dynamic_admission;
 
 #[path = "program_execution/graph_materialization.rs"]
 mod graph_materialization;
+mod script_workspace_names;
+pub use script_workspace_names::validate_script_workspace_names;
 #[path = "program_execution/graph_request.rs"]
 mod graph_request;
 #[path = "program_execution/region_sources.rs"]

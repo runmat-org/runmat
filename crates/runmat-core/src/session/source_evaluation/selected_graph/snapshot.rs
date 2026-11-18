@@ -70,9 +70,40 @@ impl FrozenSelectedCode {
 pub(in crate::session) struct FrozenScriptWorkspace {
     code: FrozenSelectedCode,
     roots: runmat_execution::value::GraphInvocationRoots,
+    compatibility_mode: runmat_execution::LanguageCompatibilityMode,
 }
 
 impl FrozenScriptWorkspace {
+    pub(in crate::session) fn into_graph_capture(
+        self,
+        runtime: &runmat_runtime::context::RuntimeContext,
+    ) -> Result<DeferredGraphCapture, ExecutionServiceError> {
+        self.code.result_context.check_issuing_context(runtime)?;
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "batch",
+            "script result receipt requires admitted control storage",
+        )
+        .map_err(ExecutionServiceError::from)?;
+        let code = self.code;
+        Ok(DeferredGraphCapture {
+            graph: code.graph,
+            required_schema: code.required_schema,
+            roots: self.roots,
+            primary_unit: code.primary_unit,
+            retained_units: code.retained_units,
+            selected_foreign_policies: code.selected_foreign_policies,
+            class_dependencies: code.class_dependencies,
+            class_method_dependencies: code.class_method_dependencies,
+            static_dependencies: code.static_dependencies,
+            selected_bundle_archives: code.selected_bundle_archives,
+            receipt: Rc::new(script_result::SelectedScriptResult {
+                inner: code.result_context,
+                compatibility_mode: self.compatibility_mode,
+            }),
+        })
+    }
+
     pub(in crate::session) fn graph(&self) -> &PayloadGraph {
         &self.code.graph
     }
@@ -104,11 +135,21 @@ impl SelectedGraphSnapshot {
             primary,
             evaluator: Rc::downgrade(evaluator),
         };
+        let compatibility_mode = snapshot
+            .primary
+            .revision()
+            .ok_or_else(|| invalid("script snapshot has no exact selected revision"))?
+            .environment()
+            .compatibility_mode;
         let code = snapshot.capture_prepared_data(prepared, Some(&roots), limits)?;
         code.graph
             .named_workspace_fields(limits)
             .map_err(|error| invalid(error.to_string()))?;
-        Ok(FrozenScriptWorkspace { code, roots })
+        Ok(FrozenScriptWorkspace {
+            code,
+            roots,
+            compatibility_mode,
+        })
     }
 
     pub(in crate::session) fn program(
@@ -126,6 +167,8 @@ impl SelectedGraphSnapshot {
 mod capture;
 #[path = "snapshot/restored.rs"]
 mod restored;
+#[path = "snapshot/script_result.rs"]
+mod script_result;
 
 impl DeferredGraphSnapshot for SelectedGraphSnapshot {
     fn program_revision(&self) -> Option<&runmat_execution::ProgramRevision> {
@@ -491,6 +534,40 @@ struct SelectedGraphResult {
     limits: ValueLimits,
 }
 
+impl SelectedGraphResult {
+    fn decode_values_in_context(
+        &self,
+        runtime: &runmat_runtime::context::RuntimeContext,
+        graph: &PayloadGraph,
+    ) -> Result<runmat_runtime::execution::RootedValues, ExecutionServiceError> {
+        self.check_issuing_context(runtime)?;
+        if graph.required_schema() > self.required_schema {
+            return Err(ExecutionServiceError::Failed(
+                "selected graph response requires an unadmitted value schema".into(),
+            ));
+        }
+        let values =
+            runmat_runtime::execution::value_codec::decode_payload_graph_with_selected_classes_in_context(
+                graph,
+                runtime,
+                &self.source_map,
+                &self.issuer,
+                &self.layouts,
+                &self.proofs,
+                &self.bindings,
+                &self.object_classes,
+                self.limits,
+            )
+            .map_err(|error| match error {
+                ValueCodecError::Allocation { source, .. } => {
+                    ExecutionServiceError::HostAllocation(source)
+                }
+                error => ExecutionServiceError::Failed(error.to_string()),
+            })?;
+        Ok(values)
+    }
+}
+
 impl GraphResultReceipt for SelectedGraphResult {
     fn as_any(&self) -> &dyn Any {
         self
@@ -553,30 +630,7 @@ impl GraphResultReceipt for SelectedGraphResult {
         runtime: &runmat_runtime::context::RuntimeContext,
         graph: &PayloadGraph,
     ) -> Result<RootedValueSequence, ExecutionServiceError> {
-        self.check_issuing_context(runtime)?;
-        if graph.required_schema() > self.required_schema {
-            return Err(ExecutionServiceError::Failed(
-                "selected graph response requires an unadmitted value schema".into(),
-            ));
-        }
-        let values =
-            runmat_runtime::execution::value_codec::decode_payload_graph_with_selected_classes_in_context(
-                graph,
-                runtime,
-                &self.source_map,
-                &self.issuer,
-                &self.layouts,
-                &self.proofs,
-                &self.bindings,
-                &self.object_classes,
-                self.limits,
-            )
-            .map_err(|error| match error {
-                ValueCodecError::Allocation { source, .. } => {
-                    ExecutionServiceError::HostAllocation(source)
-                }
-                error => ExecutionServiceError::Failed(error.to_string()),
-            })?;
+        let values = self.decode_values_in_context(runtime, graph)?;
         values.with_owned_output_storage(|values| {
             let sequence = ValueSequence::from_output_storage(values)
                 .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;

@@ -17,6 +17,7 @@ mod deferred_program;
 pub use deferred_program::{
     AdmittedCallableReentry, DeferredGraphCapture, DeferredGraphProgram, DeferredGraphSnapshot,
     DeferredProgram, DeferredSelectedCodeCapture, GraphResultReceipt, RestoredCallableGraph,
+    RootedNamedWorkspace,
 };
 
 static NEXT_SERVICE_NONCE: AtomicU64 = AtomicU64::new(1);

@@ -112,6 +112,16 @@ no callable result receipt or submit-ready job. Protocol names are lossless
 bounded text; the worker must apply the pinned source language's identifier
 and keyword rules before binding them.
 
+The selected script capture has a separate named-result receipt. It checks the
+original caller before decoding, validates field names with the selected
+language's lexer/parser and identifier limits, and refuses positional output
+fetch. Decoded named fields retain their existing rooted Struct owner and can
+feed the normal whole-workspace completion transaction only with a separately
+issued current target. This prerequisite does not expose a language `load`
+operation or enable a worker route. Default worker admission still refuses
+V15 until explicit selected-host capability admission and the independent
+worker/result round trip are connected.
+
 `parfeval` schedules one function invocation and returns a future:
 
 ```matlab

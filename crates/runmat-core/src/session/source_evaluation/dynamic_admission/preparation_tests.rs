@@ -250,7 +250,91 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             runtime.service_ports().foreign().unwrap(),
             &foreign
         ));
-        drop(frozen);
+        let captured = frozen.into_graph_capture(&runtime).unwrap();
+        let wrong_caller = RuntimeContext::new(Rc::new(
+            runmat_runtime::execution::RuntimeExecutionService::new(),
+        ));
+        assert!(matches!(
+            captured
+                .receipt
+                .decode_in_context(&runtime, &captured.graph),
+            Err(runmat_runtime::execution::ExecutionServiceError::InvalidOutputContract)
+        ));
+        assert!(matches!(
+            captured
+                .receipt
+                .decode_in_context(&wrong_caller, &captured.graph),
+            Err(runmat_runtime::execution::ExecutionServiceError::ForeignScope)
+        ));
+        assert!(matches!(
+            captured
+                .receipt
+                .decode_workspace_in_context(&wrong_caller, &captured.graph),
+            Err(runmat_runtime::execution::ExecutionServiceError::ForeignScope)
+        ));
+        let decoded = captured
+            .receipt
+            .decode_workspace_in_context(&runtime, &captured.graph)
+            .unwrap();
+        assert_eq!(decoded.get("input"), Some(&runmat_value::Value::Num(7.)));
+        let empty_graph = runmat_execution::value::PayloadGraph {
+            roots: vec![runmat_execution::value::GraphNodeRef(0)],
+            nodes: vec![GraphNode::Struct { fields: Vec::new() }],
+        };
+        let empty = captured
+            .receipt
+            .decode_workspace_in_context(&runtime, &empty_graph)
+            .unwrap();
+        assert!(runmat_runtime::workspace::WorkspaceCompletionSource::is_empty(&empty));
+        let positional_graph = runmat_execution::value::PayloadGraph {
+            roots: vec![runmat_execution::value::GraphNodeRef(0)],
+            nodes: vec![GraphNode::Leaf {
+                value: ValuePayload::Inline(Box::new(InlineValue::F64Bits(1f64.to_bits()))),
+            }],
+        };
+        assert!(captured
+            .receipt
+            .decode_workspace_in_context(&runtime, &positional_graph)
+            .is_err());
+        let target = base
+            .clone()
+            .capture_dynamic_workspace_target_with_context(&runtime)
+            .unwrap()
+            .unwrap();
+        assert!(decoded
+            .apply_to_target_in_context(&wrong_caller, &target)
+            .is_err());
+        decoded
+            .apply_to_target_in_context(&runtime, &target)
+            .unwrap();
+        assert_eq!(
+            workspace.snapshot().unwrap().get("input"),
+            Some(&runmat_value::Value::Num(7.))
+        );
+        // The same issued completion cannot be replayed after publication.
+        assert!(decoded
+            .apply_to_target_in_context(&runtime, &target)
+            .is_err());
+        let mut invalid_names = captured.graph.clone();
+        let GraphNode::Struct { fields } =
+            &mut invalid_names.nodes[invalid_names.roots[0].0 as usize]
+        else {
+            panic!("named root")
+        };
+        fields[0].name = "end".into();
+        assert!(captured
+            .receipt
+            .decode_workspace_in_context(&runtime, &invalid_names)
+            .is_err());
+        // Scope rejection precedes inspection of malformed names.
+        assert!(matches!(
+            captured
+                .receipt
+                .decode_workspace_in_context(&wrong_caller, &invalid_names),
+            Err(runmat_runtime::execution::ExecutionServiceError::ForeignScope)
+        ));
+        drop(decoded);
+        drop(captured);
         assert_eq!(Rc::strong_count(&foreign), foreign_references);
         cancellation.cancel(runmat_execution::CancellationReason::User);
         let cancelled = admission

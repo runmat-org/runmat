@@ -262,6 +262,18 @@ impl CoreDynamicEvalAdmission {
             limits,
         )
         .map_err(|error| script_snapshot_error(runtime, error))?;
+        runmat_vm::validate_script_workspace_names(
+            runtime,
+            frozen.graph(),
+            admitted
+                .envelope()
+                .manifest
+                .identity
+                .program
+                .environment()
+                .compatibility_mode,
+            limits,
+        )?;
         runmat_runtime::context::host_allocation::require_unbounded_workspace(
             Some(runtime),
             "batch",

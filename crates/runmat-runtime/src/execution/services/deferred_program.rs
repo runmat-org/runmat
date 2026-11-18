@@ -10,6 +10,9 @@ use crate::execution::value_codec::ValueCodecError;
 #[path = "deferred_program/capture.rs"]
 mod capture;
 pub use capture::{DeferredSelectedCodeCapture, RestoredCallableGraph};
+#[path = "deferred_program/named_workspace.rs"]
+mod named_workspace;
+pub use named_workspace::RootedNamedWorkspace;
 #[path = "deferred_program/reentry.rs"]
 mod reentry;
 pub use reentry::AdmittedCallableReentry;
@@ -40,6 +43,17 @@ pub trait GraphResultReceipt {
         runtime: &crate::context::RuntimeContext,
         graph: &PayloadGraph,
     ) -> Result<crate::execution::RootedValueSequence, super::ExecutionServiceError>;
+
+    /// Script results have named fields, never positional output ordinals.
+    /// Existing callable receipts refuse this separate consumption route.
+    fn decode_workspace_in_context(
+        &self,
+        runtime: &crate::context::RuntimeContext,
+        _graph: &PayloadGraph,
+    ) -> Result<RootedNamedWorkspace, super::ExecutionServiceError> {
+        self.check_issuing_context(runtime)?;
+        Err(super::ExecutionServiceError::InvalidOutputContract)
+    }
 
     /// Localize a structured V8 worker failure against this accepted task's
     /// exact admitted source receipt. The failure is borrowed so a foreign
