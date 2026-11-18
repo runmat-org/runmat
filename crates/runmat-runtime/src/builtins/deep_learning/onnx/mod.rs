@@ -22,7 +22,9 @@ const ONNX_DOUBLE: i32 = 11;
 mod admission;
 mod encode;
 mod graph;
+mod import;
 mod options;
+mod read;
 mod types;
 
 use admission::admit_export_call;
@@ -68,6 +70,48 @@ pub(super) async fn export_onnx_network_builtin(
             .build()
         })?;
     Ok(Value::output_list(Vec::new()))
+}
+
+#[runtime_builtin(
+    name = "importONNXLayers",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::deep_learning::onnx"
+)]
+pub(super) async fn import_onnx_layers_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    import::from_file(
+        runtime.as_ref(),
+        requested_outputs,
+        args.view(),
+        import::ResultKind::Layers,
+    )
+    .await
+}
+
+#[runtime_builtin(
+    name = "importONNXNetwork",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::deep_learning::onnx"
+)]
+pub(super) async fn import_onnx_network_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    import::from_file(
+        runtime.as_ref(),
+        requested_outputs,
+        args.view(),
+        import::ResultKind::Network,
+    )
+    .await
 }
 
 #[cfg(test)]

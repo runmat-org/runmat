@@ -1,4 +1,4 @@
-//! ONNX serialization of supported feed-forward network objects.
+//! ONNX import and export for supported feed-forward network objects.
 
 use crate::*;
 use runmat_types::{
@@ -8,6 +8,7 @@ use runmat_types::{
 mod contract;
 mod documentation;
 mod inference;
+mod import;
 mod options;
 #[cfg(test)]
 mod tests;
@@ -16,9 +17,14 @@ pub use contract::{
     EXPORT_ONNX_DESCRIPTOR, EXPORT_ONNX_INTEGER_EXTENSION, EXPORT_ONNX_INVALID_INPUT,
     EXPORT_ONNX_UNSUPPORTED,
 };
+pub use import::{IMPORT_ONNX_LAYERS_CATALOG_ENTRY, IMPORT_ONNX_NETWORK_CATALOG_ENTRY};
 pub use options::{ExportOnnxOptionKey, ExportOnnxOptionValueRole};
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&EXPORT_ONNX_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &EXPORT_ONNX_CATALOG_ENTRY,
+    &IMPORT_ONNX_LAYERS_CATALOG_ENTRY,
+    &IMPORT_ONNX_NETWORK_CATALOG_ENTRY,
+];
 
 pub const EXPORT_ONNX_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,

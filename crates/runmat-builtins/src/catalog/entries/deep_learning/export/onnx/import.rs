@@ -1,0 +1,293 @@
+use crate::{
+    catalog::inference::{argument_error, finish_fixed},
+    *,
+};
+use runmat_types::{
+    standard, CallInference, CallRequest, CapabilityRequirement, EffectKind,
+    ExecutionStackRequirement, ObjectFact, ShapeFact, StaticClassIdentity, StorageFact, ValueFact,
+    ValueKindFact,
+};
+
+const LAYERS: &str = "importONNXLayers";
+const NETWORK: &str = "importONNXNetwork";
+const LAYER_GRAPH: StaticClassIdentity = StaticClassIdentity::new("nnet.cnn.LayerGraph");
+const SOURCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
+    label: "ONNX importer and graph admission",
+    target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/deep_learning/onnx/import.rs"),
+};
+const READER: BuiltinDocumentationLink = BuiltinDocumentationLink {
+    label: "Bounded ONNX ModelProto decoder",
+    target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/deep_learning/onnx/read.rs"),
+};
+const INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "modelfile",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Path to an ONNX model file in the active filesystem.",
+};
+const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "Name,Value",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Variadic,
+    default: None,
+    description: "Optional TargetNetwork, InputDataFormats, OutputDataFormats, OutputLayerType, GenerateCustomLayers, Namespace, and FoldConstants controls for the supported subset.",
+};
+const OUT_LAYERS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "lgraph",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "LayerGraph containing the imported layers, weights, and connections.",
+};
+const OUT_NETWORK: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "net",
+    description: "Initialized DAGNetwork by default, or a dlnetwork when requested.",
+    ..OUT_LAYERS
+};
+const INVALID: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.DEEP_LEARNING.INVALID_INPUT",
+    identifier: Some("RunMat:deepLearning:InvalidInput"),
+    when: "The file cannot be read, or model structure, tensor geometry, arguments, or output arity are invalid.",
+    message: "ONNX import received invalid input",
+};
+const UNSUPPORTED: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.DEEP_LEARNING.UNSUPPORTED",
+    identifier: Some("RunMat:deepLearning:Unsupported"),
+    when: "The ONNX model requires an unsupported operator, tensor type, graph topology, or import option.",
+    message: "ONNX import does not support this model or option",
+};
+
+macro_rules! descriptor {
+    ($plain:literal, $options:literal, $output:expr) => {
+        BuiltinDescriptor {
+            signatures: &[
+                BuiltinSignatureDescriptor {
+                    label: $plain,
+                    inputs: &[INPUT],
+                    outputs: &[$output],
+                },
+                BuiltinSignatureDescriptor {
+                    label: $options,
+                    inputs: &[INPUT, OPTIONS],
+                    outputs: &[$output],
+                },
+            ],
+            output_mode: BuiltinOutputMode::Fixed,
+            completion_policy: BuiltinCompletionPolicy::Public,
+            errors: &[INVALID, UNSUPPORTED],
+        }
+    };
+}
+
+const LAYERS_DESCRIPTOR: BuiltinDescriptor = descriptor!(
+    "lgraph = importONNXLayers(modelfile)",
+    "lgraph = importONNXLayers(modelfile, Name=Value)",
+    OUT_LAYERS
+);
+const NETWORK_DESCRIPTOR: BuiltinDescriptor = descriptor!(
+    "net = importONNXNetwork(modelfile)",
+    "net = importONNXNetwork(modelfile, Name=Value)",
+    OUT_NETWORK
+);
+
+const LAYERS_EXAMPLE: BuiltinExample = BuiltinExample {
+    id: "import-onnx-layers",
+    title: "Import a feature network for reuse",
+    program: "layers = {featureInputLayer(2); fullyConnectedLayer(1, 'Weights', [2 3], 'Bias', 1)};\nexportONNXNetwork(dlnetwork(layers), 'model.onnx');\ng = importONNXLayers('model.onnx', 'TargetNetwork', 'dlnetwork');\nnet = dlnetwork(g);\ny = predict(net, [1 2]);",
+    display_output: Some("9"),
+    compatibility: BuiltinExampleCompatibility::RunMat,
+    harness: BuiltinExampleHarness::NativeFilesystem,
+    fixture: BuiltinExampleFixture::None,
+    requirements: BuiltinExampleRequirements::NONE,
+    verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(y, 9));" },
+};
+const NETWORK_EXAMPLE: BuiltinExample = BuiltinExample {
+    id: "import-onnx-network",
+    title: "Predict with a local ONNX model",
+    program: "layers = {featureInputLayer(2); fullyConnectedLayer(1, 'Weights', [2 3], 'Bias', 1)};\nexportONNXNetwork(dlnetwork(layers), 'model.onnx');\nnet = importONNXNetwork('model.onnx', 'TargetNetwork', 'dlnetwork');\ny = predict(net, [1 2]);",
+    ..LAYERS_EXAMPLE
+};
+
+const SECTIONS: &[BuiltinDocumentationSection] = &[
+    BuiltinDocumentationSection {
+        heading: "Supported models",
+        paragraphs: &[
+            "Import a local ONNX ModelProto file of at most 64 MiB. This reader supports IR versions 3 through 10 and standard ONNX operator sets 6 through 20. The model must have one rank-two batch-by-channel input and one output, with an ordered chain of supported nodes and a known input feature width.",
+            "Inline FLOAT and DOUBLE weights preserve their numeric class. Supported operators are Gemm with unit alpha and beta and transA=0, rank-two MatMul with constant weights, ReLU, ELU, channel-wise Softmax, and Identity. Gemm accepts a scalar bias or one bias value per output channel. The importer turns these nodes into ordinary RunMat layers that use the canonical network executor.",
+        ],
+    },
+    BuiltinDocumentationSection {
+        heading: "Options and limits",
+        paragraphs: &[
+            "TargetNetwork defaults to dagnetwork. Use dlnetwork for a graph or network without a terminal classification or regression layer. The dagnetwork route uses a classification layer after Softmax and otherwise uses a regression layer. OutputLayerType selects either one explicitly for that route. InputDataFormats and OutputDataFormats accept a single BC format or an empty value for inference.",
+            "GenerateCustomLayers, Namespace, and FoldConstants are accepted for the supported built-in mapping. Import does not generate custom code or run a general constant-folding engine. Models requiring external tensors, plugins, custom or placeholder layers, local ONNX functions, sparse or quantized weights, image input, or data branches raise an error. ImageInputSize, Classes, and pixel classification are not supported.",
+        ],
+    },
+];
+
+macro_rules! docs {
+    ($name:expr, $summary:expr, $description:expr, $example:expr) => {
+        BuiltinDocumentation {
+            authority: BuiltinDocumentationAuthority::Catalog,
+            title: Some($name), slug: Some($name), summary: $summary, description: $description,
+            keywords: &["deep learning", "ONNX", "import", "network", "layer graph"],
+            related: &["exportONNXNetwork", "dlnetwork", "layerGraph", "predict"],
+            sections: SECTIONS,
+            examples: &[$example], example_exemption: None,
+            faqs: &[BuiltinDocumentationFaq {
+                question: "Does the importer download models, load external weights, or write custom layers?",
+                answer: "No. It reads one model file through the active filesystem and creates built-in layers in memory.",
+            }],
+            links: &[SOURCE, READER, BuiltinDocumentationLink {
+                label: "exportONNXNetwork", target: BuiltinDocumentationLinkTarget::Builtin("exportONNXNetwork")
+            }],
+            media: &[],
+            evidence: BuiltinDocumentationEvidence {
+                implementation: &[SOURCE, READER],
+                verification: &[BuiltinEvidenceReference {
+                    kind: BuiltinEvidenceKind::UnitTest,
+                    label: "Bounded ONNX decoding and executable import round trip",
+                    location: "crates/runmat-runtime/src/builtins/deep_learning/onnx/mod.rs",
+                }],
+                notes: &[],
+            },
+            introduced: None,
+            status: Some(BuiltinDocumentationStatus::Partial),
+        }
+    };
+}
+
+macro_rules! entry {
+    ($name:expr, $descriptor:expr, $docs:expr) => {
+        BuiltinCatalogEntry {
+            audience: BuiltinCatalogAudience::Public,
+            provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+            identity: BuiltinCatalogIdentity { name: $name },
+            category: "deep_learning",
+            documentation: $docs,
+            descriptor: &$descriptor,
+            contract: BuiltinContractDeclaration {
+                maturity: BuiltinContractMaturity::Incomplete,
+                inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
+                    infer as fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
+                )),
+                compatibility: BuiltinCompatibility::Matlab,
+                async_behavior: BuiltinAsyncBehavior::MaySuspend,
+                purity: BuiltinPurity::Impure,
+                semantic_kind: BuiltinSemanticKind::Filesystem,
+                workspace_effect: None,
+                environment_effect: None,
+                effects: &[
+                    EffectKind::FilesystemRead,
+                    EffectKind::MaySuspend,
+                    EffectKind::MayThrow,
+                ],
+                capabilities: &[CapabilityRequirement::Filesystem],
+            },
+            placement: BuiltinPlacementContract {
+                preparation: BuiltinOperandPreparation::RuntimeOwned,
+                portability: BuiltinPortability::NativeAndWasm,
+                accelerator: BuiltinAcceleratorPolicy::Forbidden,
+                residency: BuiltinResidencyPolicy::Host,
+                fusion: BuiltinFusionPolicy::Boundary,
+                distributed: BuiltinDistributedPolicy::Unsupported,
+            },
+            link: BuiltinLinkContract {
+                reachability: BuiltinReachability::Always,
+                policy: BuiltinLinkPolicy::PortableRuntime,
+                execution_stack: ExecutionStackRequirement::Any,
+                artifact_dependencies: &[],
+            },
+            bindings: &REQUIRED_DEFAULT_BINDING,
+            extensions: &[],
+            integer_capabilities: &[],
+            integer_audit: None,
+            suppress_auto_output: false,
+        }
+    };
+}
+
+pub const IMPORT_ONNX_LAYERS_CATALOG_ENTRY: BuiltinCatalogEntry = entry!(
+    LAYERS, LAYERS_DESCRIPTOR, docs!(LAYERS, "Import layers and weights from a supported ONNX file.",
+        "Use `importONNXLayers(modelfile)` to read layers, trained weights, and connections into a LayerGraph. Pass the graph to `dlnetwork` for execution.", LAYERS_EXAMPLE)
+);
+pub const IMPORT_ONNX_NETWORK_CATALOG_ENTRY: BuiltinCatalogEntry = entry!(
+    NETWORK, NETWORK_DESCRIPTOR, docs!(NETWORK, "Import and initialize a supported ONNX network.",
+        "Use `importONNXNetwork(modelfile)` to create a DAGNetwork, or set `TargetNetwork='dlnetwork'` to create a dlnetwork. Use `predict` to evaluate the imported network.", NETWORK_EXAMPLE)
+);
+
+fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let args = &request.arguments;
+    let mut diagnostics = Vec::new();
+    if args.is_empty() || !args.len().saturating_sub(1).is_multiple_of(2) {
+        diagnostics.push(argument_error(
+            "RM-DL-IMPORTONNX-ARITY",
+            "ONNX import requires a filename and complete name-value pairs",
+            args.len().saturating_sub(1),
+        ));
+    }
+    let text = |value: &ValueFact| {
+        matches!(
+            &value.kind,
+            ValueKindFact::Character | ValueKindFact::String | ValueKindFact::Unknown
+        )
+    };
+    if args.first().is_some_and(|value| !text(value)) {
+        diagnostics.push(argument_error(
+            "RM-DL-IMPORTONNX-FILE",
+            "filename must be host text",
+            0,
+        ));
+    }
+    let mut network_class = Some(standard::DAG_NETWORK);
+    for index in (1..args.len()).step_by(2) {
+        if !text(&args[index]) {
+            diagnostics.push(argument_error(
+                "RM-DL-IMPORTONNX-OPTION",
+                "option name must be text",
+                index,
+            ));
+        }
+        match request.literals.literal_string_at(index) {
+            Some(name) if name.eq_ignore_ascii_case("TargetNetwork") => {
+                network_class = match request.literals.literal_string_at(index + 1).as_deref() {
+                    Some(value) if value.eq_ignore_ascii_case("dlnetwork") => {
+                        Some(standard::DL_NETWORK)
+                    }
+                    Some(value) if value.eq_ignore_ascii_case("dagnetwork") => {
+                        Some(standard::DAG_NETWORK)
+                    }
+                    Some(_) => {
+                        diagnostics.push(argument_error(
+                            "RM-DL-IMPORTONNX-TARGET",
+                            "TargetNetwork must be dlnetwork or dagnetwork",
+                            index + 1,
+                        ));
+                        None
+                    }
+                    None => None,
+                };
+            }
+            None => network_class = None,
+            _ => {}
+        }
+    }
+    let class = if entry.identity.name == LAYERS {
+        Some(LAYER_GRAPH)
+    } else {
+        network_class
+    };
+    let output = ValueFact::proven(
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: class.map(StaticClassIdentity::owned),
+            properties: Default::default(),
+            properties_complete: false,
+            handle_semantics: Some(false),
+        }),
+        ShapeFact::Scalar,
+        StorageFact::Opaque,
+    );
+    finish_fixed(entry, request, output, diagnostics)
+}
