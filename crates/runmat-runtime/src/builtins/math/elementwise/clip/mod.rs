@@ -57,6 +57,12 @@ pub(crate) async fn evaluate(
     upper: &Value,
 ) -> BuiltinResult<crate::execution::RootedValue> {
     if let Value::Object(object) = x {
+        if object.is_class(runmat_types::standard::CATEGORICAL) {
+            return Box::pin(crate::builtins::table::clip_categorical(
+                runtime, x, lower, upper,
+            ))
+            .await;
+        }
         if object.is_class(runmat_types::standard::DATETIME)
             || object.is_class(runmat_types::standard::DURATION)
         {

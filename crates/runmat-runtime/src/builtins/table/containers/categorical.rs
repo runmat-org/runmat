@@ -3,7 +3,9 @@ use crate::builtins::table::display::trim_float;
 use runmat_value::{NumericScalar, StringElement};
 
 mod labels;
+mod clip;
 pub(crate) use self::labels::categorical_label_view;
+pub(crate) use clip::clip_categorical;
 
 pub(crate) fn categorical_from_args(
     args: crate::call::FunctionArgumentView<'_>,
