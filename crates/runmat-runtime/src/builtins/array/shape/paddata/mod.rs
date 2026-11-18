@@ -6,6 +6,7 @@ mod numeric;
 mod structure;
 mod temporal;
 mod categorical;
+mod tabular;
 #[cfg(test)]
 mod tests;
 use crate::context::host_allocation::{
@@ -70,6 +71,19 @@ async fn paddata_builtin(
 }
 
 async fn evaluate(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+    target: &Value,
+    options: controls::Options<'_>,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    if matches!(value, Value::Object(object) if object.is_class(runmat_types::standard::TABLE) || object.is_class(runmat_types::standard::TIMETABLE))
+    {
+        return tabular::evaluate(runtime, value, target, options).await;
+    }
+    evaluate_column(runtime, value, target, options).await
+}
+
+async fn evaluate_column(
     runtime: Option<&RuntimeContext>,
     value: &Value,
     target: &Value,

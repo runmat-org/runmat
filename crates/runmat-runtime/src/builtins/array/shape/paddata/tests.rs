@@ -543,6 +543,460 @@ fn categorical_fixture(codes: &[f64], names: &[&str], ordinal: bool) -> Value {
     builder.insert("Protected".into(), Value::Bool(ordinal));
     Value::Object(builder.finish())
 }
+fn table_padding_fixture() -> Value {
+    crate::builtins::table::table_from_columns(
+        vec!["Count".into(), "Kind".into(), "Text".into()],
+        vec![
+            Value::Tensor(
+                Tensor::new_integer(
+                    IntegerStorage::U64(vec![u64::MAX, u64::MAX - 1]),
+                    vec![1, 2],
+                )
+                .unwrap(),
+            ),
+            categorical_fixture(&[1.], &["A", "B"], false),
+            Value::StringArray(
+                runmat_value::StringArray::new(vec!["original".into()], vec![1, 1]).unwrap(),
+            ),
+        ],
+    )
+    .unwrap()
+}
+fn timetable_padding_fixture(times: &[f64], shape: &[usize]) -> Value {
+    let table = crate::builtins::table::table_from_columns(
+        vec!["Data".into()],
+        vec![Value::Tensor(
+            Tensor::new(
+                (1..=shape[0]).map(|n| n as f64).collect(),
+                vec![shape[0], 1],
+            )
+            .unwrap(),
+        )],
+    )
+    .unwrap();
+    let Value::Object(table) = table else {
+        unreachable!()
+    };
+    let Some(Value::Struct(props)) = table.property("Properties") else {
+        unreachable!()
+    };
+    let mut properties = runmat_value::UnboundedStructValueBuilder::from_structure(props.clone());
+    properties.insert(
+        "RowTimes",
+        temporal_fixture(
+            "duration",
+            &[(runmat_builtins::DURATION_DAYS_PROPERTY, times)],
+            shape,
+        ),
+    );
+    properties.insert(
+        "DimensionNames",
+        Value::StringArray(
+            runmat_value::StringArray::new(vec!["Time".into(), "Variables".into()], vec![1, 2])
+                .unwrap(),
+        ),
+    );
+    let properties = Value::Struct(properties.finish());
+    let mut builder = runmat_value::UnboundedObjectBuilder::with_property_capacity("timetable", 3);
+    builder.insert(
+        "__table_variables".into(),
+        Value::Struct(
+            crate::builtins::table::table_variables_ref(&table)
+                .unwrap()
+                .unwrap()
+                .clone(),
+        ),
+    );
+    builder.insert("__table_properties".into(), properties.clone());
+    builder.insert("Properties".into(), properties);
+    Value::Object(builder.finish())
+}
+#[test]
+fn regular_duration_timetable_padding_extends_times_independently_of_data_pattern() {
+    for managed in [false, true] {
+        for pattern in ["constant", "edge", "circular", "flip", "reflect"] {
+            let source = timetable_padding_fixture(&[0., 1. / 12., 1. / 6.], &[3, 1]);
+            let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+            let runtime =
+                RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                    .with_service_ports(
+                        RuntimeServicePorts::default()
+                            .with_parallel(Rc::new(Finite(ledger.clone()))),
+                    );
+            let options = [Value::from("Pattern"), Value::from(pattern)];
+            let result = block_on(evaluate(
+                if managed { Some(&runtime) } else { None },
+                &source,
+                &Value::Num(6.),
+                controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&options))
+                    .unwrap(),
+            ))
+            .unwrap();
+            let Value::Object(output) = result.value() else {
+                panic!("timetable")
+            };
+            let Some(Value::Struct(props)) = output.property("Properties") else {
+                panic!("properties")
+            };
+            let Some(Value::Object(times)) = props.fields.get("RowTimes") else {
+                panic!("duration times")
+            };
+            let Some(Value::Tensor(days)) = times.property(runmat_builtins::DURATION_DAYS_PROPERTY)
+            else {
+                panic!("days")
+            };
+            assert_eq!(days.shape(), &[6, 1]);
+            assert_eq!(
+                days.materialize_f64(),
+                (0..6).map(|n| (1. / 12.) * n as f64).collect::<Vec<_>>()
+            );
+            assert_eq!(
+                times.property("Format"),
+                Some(&Value::from("retained format"))
+            );
+            assert_eq!(
+                output.property("Properties"),
+                output.property("__table_properties")
+            );
+            drop(result);
+            drop(source);
+            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        }
+    }
+    for (times, shape) in [
+        (vec![], vec![0, 1]),
+        (vec![0.], vec![1, 1]),
+        (vec![0., 1., 3.], vec![3, 1]),
+        (vec![0., 2., 1.], vec![3, 1]),
+        (vec![0., 1., f64::NAN], vec![3, 1]),
+        (vec![0., 1., 2., 3.], vec![2, 2]),
+    ] {
+        assert!(run_container(
+            &timetable_padding_fixture(&times, &shape),
+            &Value::Num(6.),
+            &[]
+        )
+        .is_err());
+    }
+    let source = timetable_padding_fixture(&[0., 1., 2.], &[3, 1]);
+    for side in ["leading", "both"] {
+        assert!(run_container(
+            &source,
+            &Value::Num(6.),
+            &[Value::from("Side"), Value::from(side)]
+        )
+        .is_err());
+    }
+}
+#[test]
+fn table_padding_uses_observation_axis_and_retains_canonical_metadata() {
+    let source = table_padding_fixture();
+    let Value::Object(original) = &source else {
+        unreachable!()
+    };
+    let fill = Value::Cell(
+        runmat_value::CellArray::new(
+            vec![
+                Value::Int(IntValue::U64(u64::MAX - 2)),
+                Value::from("C"),
+                Value::from("filled"),
+            ],
+            1,
+            3,
+        )
+        .unwrap(),
+    );
+    let result = run_container(
+        &source,
+        &Value::Num(4.),
+        &[
+            Value::from("Side"),
+            Value::from("both"),
+            Value::from("FillValue"),
+            fill,
+        ],
+    )
+    .unwrap();
+    let Value::Object(output) = result.value() else {
+        panic!("table")
+    };
+    assert_eq!(crate::builtins::table::table_height(output).unwrap(), 4);
+    assert_eq!(
+        output.property("Properties"),
+        original.property("Properties")
+    );
+    assert_eq!(
+        output.property("Properties"),
+        output.property("__table_properties")
+    );
+    let variables = crate::builtins::table::table_variables_ref(output)
+        .unwrap()
+        .unwrap();
+    let Value::Tensor(count) = variables.fields.get("Count").unwrap() else {
+        panic!("native count")
+    };
+    assert_eq!(count.shape(), &[4, 2]);
+    for (index, expected) in [
+        u64::MAX - 2,
+        u64::MAX,
+        u64::MAX - 2,
+        u64::MAX - 2,
+        u64::MAX - 2,
+        u64::MAX - 1,
+        u64::MAX - 2,
+        u64::MAX - 2,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            count.numeric_value_at(index).unwrap().into_int_value(),
+            Some(IntValue::U64(expected))
+        );
+    }
+    let Value::Object(kind) = variables.fields.get("Kind").unwrap() else {
+        panic!("categorical")
+    };
+    let Some(Value::Tensor(codes)) = kind.property("Codes") else {
+        panic!("codes")
+    };
+    assert_eq!(codes.materialize_f64(), [3., 1., 3., 3.]);
+    let Value::StringArray(text) = variables.fields.get("Text").unwrap() else {
+        panic!("text")
+    };
+    assert_eq!(
+        text.data(),
+        &[
+            "filled".into(),
+            "original".into(),
+            "filled".into(),
+            "filled".into()
+        ]
+    );
+    for pattern in ["constant", "edge", "circular", "flip", "reflect"] {
+        let result = run_container(
+            &source,
+            &Value::Num(3.),
+            &[Value::from("Pattern"), Value::from(pattern)],
+        )
+        .unwrap();
+        let Value::Object(output) = result.value() else {
+            panic!("table")
+        };
+        assert_eq!(crate::builtins::table::table_height(output).unwrap(), 3);
+    }
+}
+#[test]
+fn managed_table_padding_releases_new_columns_and_generation() {
+    let source = table_padding_fixture();
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let result = block_on(evaluate(
+        Some(&runtime),
+        &source,
+        &Value::Num(3.),
+        controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&[])).unwrap(),
+    ))
+    .unwrap();
+    let Value::Object(output) = result.value() else {
+        panic!("table")
+    };
+    assert_eq!(crate::builtins::table::table_height(output).unwrap(), 3);
+    assert_eq!(
+        output.property("Properties"),
+        output.property("__table_properties")
+    );
+    assert!(ledger.snapshot().live_reserved_bytes > 0);
+    drop(result);
+    drop(source);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+#[test]
+fn observation_replacement_validates_explicit_axes_without_extrapolating() {
+    let source = table_padding_fixture();
+    let two = run_container(&source, &Value::Num(2.), &[]).unwrap();
+    let three = run_container(&source, &Value::Num(3.), &[]).unwrap();
+    let Value::Object(two) = two.value() else {
+        panic!("table")
+    };
+    let Value::Object(three) = three.value() else {
+        panic!("table")
+    };
+    let columns = || {
+        crate::execution::RootedValue::in_optional_context(
+            Value::Struct(
+                crate::builtins::table::table_variables_ref(three)
+                    .unwrap()
+                    .unwrap()
+                    .clone(),
+            ),
+            None,
+        )
+        .unwrap()
+    };
+    let names = crate::execution::RootedValue::in_optional_context(
+        Value::StringArray(
+            runmat_value::StringArray::new(
+                vec!["one".into(), "two".into(), "three".into()],
+                vec![3, 1],
+            )
+            .unwrap(),
+        ),
+        None,
+    )
+    .unwrap();
+    let result = crate::builtins::table::table_replace_observations_owned(
+        None,
+        two,
+        columns(),
+        3,
+        Some(names),
+        None,
+    )
+    .unwrap();
+    let Value::Object(output) = result.value() else {
+        panic!("table")
+    };
+    assert_eq!(crate::builtins::table::table_height(output).unwrap(), 3);
+    assert_eq!(
+        output.property("Properties"),
+        output.property("__table_properties")
+    );
+    assert_eq!(crate::builtins::table::table_height(two).unwrap(), 2);
+    assert!(crate::builtins::table::table_replace_observations_owned(
+        None,
+        two,
+        columns(),
+        4,
+        None,
+        None
+    )
+    .is_err());
+
+    let Some(Value::Struct(props)) = two.property("Properties") else {
+        panic!("properties")
+    };
+    let mut properties = runmat_value::UnboundedStructValueBuilder::from_structure(props.clone());
+    properties.insert(
+        "RowTimes",
+        temporal_fixture(
+            "duration",
+            &[(runmat_builtins::DURATION_DAYS_PROPERTY, &[0., 2.])],
+            &[2, 1],
+        ),
+    );
+    let properties = Value::Struct(properties.finish());
+    let mut builder = runmat_value::UnboundedObjectBuilder::with_property_capacity("timetable", 3);
+    builder.insert(
+        "__table_variables".into(),
+        Value::Struct(
+            crate::builtins::table::table_variables_ref(two)
+                .unwrap()
+                .unwrap()
+                .clone(),
+        ),
+    );
+    builder.insert("__table_properties".into(), properties.clone());
+    builder.insert("Properties".into(), properties);
+    let timetable = builder.finish();
+    assert!(crate::builtins::table::table_replace_observations_owned(
+        None,
+        &timetable,
+        columns(),
+        3,
+        None,
+        None
+    )
+    .is_err());
+    let times = temporal_fixture(
+        "duration",
+        &[(runmat_builtins::DURATION_DAYS_PROPERTY, &[0., 2., 4.])],
+        &[3, 1],
+    );
+    let times = crate::execution::RootedValue::in_optional_context(times, None).unwrap();
+    let result = crate::builtins::table::table_replace_observations_owned(
+        None,
+        &timetable,
+        columns(),
+        3,
+        None,
+        Some(times),
+    )
+    .unwrap();
+    let Value::Object(output) = result.value() else {
+        panic!("timetable")
+    };
+    assert_eq!(crate::builtins::table::table_height(output).unwrap(), 3);
+    assert_eq!(
+        output.property("Properties"),
+        output.property("__table_properties")
+    );
+    assert!(run_container(&Value::Object(timetable.clone()), &Value::Num(3.), &[]).is_ok());
+    let bad_times = temporal_fixture(
+        "duration",
+        &[(
+            runmat_builtins::DURATION_DAYS_PROPERTY,
+            &[0., 1., 2., 3., 4., 5.],
+        )],
+        &[3, 2],
+    );
+    let bad_times = crate::execution::RootedValue::in_optional_context(bad_times, None).unwrap();
+    assert!(crate::builtins::table::table_replace_observations_owned(
+        None,
+        &timetable,
+        columns(),
+        3,
+        None,
+        Some(bad_times)
+    )
+    .is_err());
+    // Legacy temporal scalar components remain valid without constructing a
+    // temporary Tensor during managed axis validation.
+    let mut scalar = runmat_value::UnboundedObjectBuilder::with_property_capacity("duration", 1);
+    scalar.insert(
+        runmat_builtins::DURATION_DAYS_PROPERTY.into(),
+        Value::Num(0.),
+    );
+    let scalar =
+        crate::execution::RootedValue::in_optional_context(Value::Object(scalar.finish()), None)
+            .unwrap();
+    let Value::Object(original) = &source else {
+        unreachable!()
+    };
+    let single_columns = crate::execution::RootedValue::in_optional_context(
+        Value::Struct(
+            crate::builtins::table::table_variables_ref(original)
+                .unwrap()
+                .unwrap()
+                .clone(),
+        ),
+        None,
+    )
+    .unwrap();
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let single = crate::builtins::table::table_replace_observations_owned(
+        Some(&runtime),
+        &timetable,
+        single_columns,
+        1,
+        None,
+        Some(scalar),
+    )
+    .unwrap();
+    let Value::Object(output) = single.value() else {
+        panic!("scalar timetable")
+    };
+    assert_eq!(crate::builtins::table::table_height(output).unwrap(), 1);
+    drop(single);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
 #[test]
 fn categorical_padding_preserves_dictionary_undefined_values_and_metadata() {
     for ordinal in [false, true] {
@@ -1258,6 +1712,8 @@ fn managed_container_capacity_and_turn_cancellation_refund_unpublished_backing()
                 Value::Int(IntValue::U64(u64::MAX)),
             )])),
             categorical_fixture(&[1., 2.], &["low", "high"], false),
+            table_padding_fixture(),
+            timetable_padding_fixture(&[0., 1., 2.], &[3, 1]),
             temporal_fixture(
                 "datetime",
                 &[(runmat_builtins::DATETIME_SERIAL_PROPERTY, &[10., 20.])],
