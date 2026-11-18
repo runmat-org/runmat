@@ -522,6 +522,136 @@ fn temporal_fixture(class: &str, fields: &[(&str, &[f64])], shape: &[usize]) -> 
     builder.insert("Format".into(), Value::from("retained format"));
     Value::Object(builder.finish())
 }
+fn categorical_fixture(codes: &[f64], names: &[&str], ordinal: bool) -> Value {
+    let mut builder =
+        runmat_value::UnboundedObjectBuilder::with_property_capacity("categorical", 4);
+    builder.insert(
+        "Codes".into(),
+        Value::Tensor(Tensor::new(codes.to_vec(), vec![1, codes.len()]).unwrap()),
+    );
+    builder.insert(
+        "Categories".into(),
+        Value::StringArray(
+            runmat_value::StringArray::new(
+                names.iter().map(|&name| name.into()).collect(),
+                vec![1, names.len()],
+            )
+            .unwrap(),
+        ),
+    );
+    builder.insert("Ordinal".into(), Value::Bool(ordinal));
+    builder.insert("Protected".into(), Value::Bool(ordinal));
+    Value::Object(builder.finish())
+}
+#[test]
+fn categorical_padding_preserves_dictionary_undefined_values_and_metadata() {
+    for ordinal in [false, true] {
+        let source = categorical_fixture(&[1., f64::NAN, 2.], &["low", "high"], ordinal);
+        for pattern in [
+            None,
+            Some("edge"),
+            Some("circular"),
+            Some("flip"),
+            Some("reflect"),
+        ] {
+            let options = pattern
+                .map(|pattern| vec![Value::from("Pattern"), Value::from(pattern)])
+                .unwrap_or_default();
+            let result = run_container(&source, &Value::Num(6.), &options).unwrap();
+            let Value::Object(output) = result.value() else {
+                panic!("categorical")
+            };
+            let Value::Object(original) = &source else {
+                unreachable!()
+            };
+            for property in ["Categories", "Ordinal", "Protected"] {
+                assert_eq!(output.property(property), original.property(property));
+            }
+            let Some(Value::Tensor(values)) = output.property("Codes") else {
+                panic!("codes")
+            };
+            let values = values.materialize_f64();
+            assert_eq!(values[0], 1.);
+            assert!(values[1].is_nan());
+            assert_eq!(values[2], 2.);
+            let expected: [f64; 3] = match pattern {
+                None => [f64::NAN; 3],
+                Some("edge") => [2.; 3],
+                Some("circular") => [1., f64::NAN, 2.],
+                Some("flip") => [2., f64::NAN, 1.],
+                _ => [f64::NAN, 1., f64::NAN],
+            };
+            for (&value, &expected) in values[3..].iter().zip(&expected) {
+                assert!(value == expected || value.is_nan() && expected.is_nan());
+            }
+        }
+        for fill in [
+            Value::from("high"),
+            Value::CharArray(runmat_value::CharArray::new_row("high")),
+            categorical_fixture(&[2.], &["low", "high"], ordinal),
+        ] {
+            let result =
+                run_container(&source, &Value::Num(4.), &[Value::from("FillValue"), fill]).unwrap();
+            let Value::Object(output) = result.value() else {
+                panic!("categorical")
+            };
+            let Some(Value::Tensor(values)) = output.property("Codes") else {
+                panic!("codes")
+            };
+            assert_eq!(values.materialize_f64()[3], 2.);
+        }
+        for fill in [
+            Value::from(""),
+            Value::String(runmat_value::StringElement::Missing),
+        ] {
+            let result =
+                run_container(&source, &Value::Num(4.), &[Value::from("FillValue"), fill]).unwrap();
+            let Value::Object(output) = result.value() else {
+                panic!("categorical")
+            };
+            let Some(Value::Tensor(values)) = output.property("Codes") else {
+                panic!("codes")
+            };
+            assert!(values.materialize_f64()[3].is_nan());
+        }
+        assert!(run_container(
+            &source,
+            &Value::Num(4.),
+            &[Value::from("FillValue"), Value::from("new")]
+        )
+        .is_err());
+    }
+}
+#[test]
+fn managed_categorical_padding_releases_new_code_and_object_backing() {
+    let source = categorical_fixture(&[1., 2.], &["low", "high"], true);
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let result = block_on(evaluate(
+        Some(&runtime),
+        &source,
+        &Value::Num(4.),
+        controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&[])).unwrap(),
+    ))
+    .unwrap();
+    let Value::Object(output) = result.value() else {
+        panic!("categorical")
+    };
+    let Some(Value::Tensor(values)) = output.property("Codes") else {
+        panic!("codes")
+    };
+    assert_eq!(values.shape(), &[1, 4]);
+    assert!(values.materialize_f64()[2..]
+        .iter()
+        .all(|value| value.is_nan()));
+    assert!(ledger.snapshot().live_reserved_bytes > 0);
+    drop(result);
+    drop(source);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
 #[test]
 fn temporal_padding_preserves_components_metadata_and_class_specific_defaults() {
     for (class, fields, missing) in [
@@ -1052,6 +1182,7 @@ fn managed_container_capacity_and_turn_cancellation_refund_unpublished_backing()
                 "Count",
                 Value::Int(IntValue::U64(u64::MAX)),
             )])),
+            categorical_fixture(&[1., 2.], &["low", "high"], false),
             temporal_fixture(
                 "datetime",
                 &[(runmat_builtins::DATETIME_SERIAL_PROPERTY, &[10., 20.])],
