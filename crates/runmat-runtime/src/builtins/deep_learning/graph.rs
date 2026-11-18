@@ -1,5 +1,5 @@
 use runmat_macros::runtime_builtin;
-use runmat_value::{StructValue, Value};
+use runmat_value::{CellArray, StructValue, Value};
 
 use crate::{BuiltinResult, RuntimeError};
 
@@ -37,7 +37,6 @@ pub(super) async fn layer_graph_builtin(
             "layerGraph: layers must be a layer object or cell collection",
         ));
     };
-    let names = layer_names(layers, "layerGraph")?;
     let connections = args
         .first()
         .and_then(super::model::topology::connections_value)
@@ -51,18 +50,28 @@ pub(super) async fn layer_graph_builtin(
         layers,
     )?;
     layers_cell.with_owned(|layers_cell| {
-        object(
-            "nnet.cnn.LayerGraph",
-            vec![
-                ("Layers", layers_cell),
-                (
-                    "LayerNames",
-                    string_array(names, vec![layer_count, 1], "layerGraph")?,
-                ),
-                ("Connections", connections),
-            ],
-        )
+        let Value::Cell(layers) = layers_cell else {
+            unreachable!("cell constructor")
+        };
+        layer_graph_from_cell(layers, connections, "layerGraph")
     })
+}
+
+pub(super) fn layer_graph_from_cell(
+    layers: CellArray,
+    connections: Value,
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    let names = layer_names(layers.data(), function)?;
+    let count = names.len();
+    object(
+        "nnet.cnn.LayerGraph",
+        vec![
+            ("Layers", Value::Cell(layers)),
+            ("LayerNames", string_array(names, vec![count, 1], function)?),
+            ("Connections", connections),
+        ],
+    )
 }
 
 #[runtime_builtin(

@@ -104,6 +104,96 @@ fn categorical_text_bound_arrays_use_bounded_managed_code_storage() {
 }
 
 #[test]
+fn default_tabular_clipping_reuses_exact_field_owners_under_finite_admission() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+    };
+    use std::rc::Rc;
+    let date = |values: Vec<f64>| {
+        let rows = values.len();
+        crate::builtins::datetime::datetime_object_from_serial_tensor(
+            None,
+            Tensor::new(values, vec![rows, 1]).unwrap(),
+            "yyyy-MM-dd",
+        )
+        .unwrap()
+    };
+    let x = crate::builtins::table::table_from_columns(
+        vec!["Count".into(), "Date".into(), "Label".into()],
+        vec![
+            Value::Tensor(
+                Tensor::new_integer(IntegerStorage::U64(vec![1, u64::MAX]), vec![2, 1]).unwrap(),
+            ),
+            date(vec![1.0, 9.0]),
+            Value::StringArray(
+                runmat_value::StringArray::new(vec!["keep".into(), "both".into()], vec![2, 1])
+                    .unwrap(),
+            ),
+        ],
+    )
+    .unwrap();
+    let lower = crate::builtins::table::table_from_columns(
+        vec!["Date".into(), "Count".into()],
+        vec![date(vec![2.0]), Value::Int(IntValue::U64(2))],
+    )
+    .unwrap();
+    let upper = crate::builtins::table::table_from_columns(
+        vec!["Count".into(), "Date".into()],
+        vec![Value::Int(IntValue::U64(u64::MAX - 1)), date(vec![6.0])],
+    )
+    .unwrap();
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let result = block_on(crate::builtins::table::clip_tabular(
+        Some(&runtime),
+        &x,
+        &lower,
+        &upper,
+        crate::call::FunctionArgumentView::from_slice(&[]),
+    ))
+    .unwrap();
+    let Value::Object(object) = result.value() else {
+        panic!("table")
+    };
+    let vars = crate::builtins::table::table_variables_ref(object)
+        .unwrap()
+        .unwrap();
+    let Value::Tensor(count) = vars.fields.get("Count").unwrap() else {
+        panic!("count")
+    };
+    assert_eq!(
+        count.integer_storage(),
+        Some(&IntegerStorage::U64(vec![2, u64::MAX - 1]))
+    );
+    let Value::Object(date) = vars.fields.get("Date").unwrap() else {
+        panic!("date")
+    };
+    let Value::Tensor(date) = date
+        .property(runmat_builtins::DATETIME_SERIAL_PROPERTY)
+        .unwrap()
+    else {
+        panic!("serial")
+    };
+    assert_eq!(date.materialize_f64(), [2.0, 6.0]);
+    let Value::Object(original) = &x else {
+        unreachable!()
+    };
+    assert_eq!(
+        object.property("Properties"),
+        original.property("Properties")
+    );
+    assert!(ledger.snapshot().live_reserved_bytes > 0);
+    drop(result);
+    drop(x);
+    drop(lower);
+    drop(upper);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
 fn temporal_clipping_preserves_format_shape_and_missing_components() {
     for datetime in [false, true] {
         let make = |data: Vec<f64>, shape: Vec<usize>, format: &str| {

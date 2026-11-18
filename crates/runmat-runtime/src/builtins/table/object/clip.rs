@@ -1,5 +1,8 @@
 //! Table clipping retains the receiver's row and variable metadata.
 use super::*;
+use crate::context::host_allocation::{
+    host_allocation_runtime_error, HostAllocationError, HostAllocationPolicy, HostAllocationReceipt,
+};
 use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
 
@@ -14,7 +17,18 @@ fn check(runtime: Option<&RuntimeContext>) -> BuiltinResult<()> {
 fn bound_table(value: &Value) -> BuiltinResult<Option<&ObjectInstance>> {
     if let Value::Object(object) = value {
         if is_tabular_object(object) {
-            if !object.is_class(TABLE_CLASS) || table_height(object)? != 1 {
+            let vars = table_variables_ref(object)?
+                .ok_or_else(|| invalid_argument("clip: bound table has no variable storage"))?;
+            if !object.is_class(TABLE_CLASS)
+                || vars
+                    .fields
+                    .values()
+                    .next()
+                    .map(value_row_count)
+                    .transpose()?
+                    .unwrap_or(0)
+                    != 1
+            {
                 return Err(invalid_argument(
                     "clip: R2026a tabular bounds must be one-row tables",
                 ));
@@ -43,8 +57,11 @@ pub(crate) async fn clip_tabular(
     x: &Value,
     lower: &Value,
     upper: &Value,
-    options: &[Value],
+    options: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
+    if options.is_empty() {
+        return replace_default(runtime, x, lower, upper).await;
+    }
     check(runtime)?;
     let source = RootedValue::in_optional_context(x.clone(), runtime)?;
     let lower_root = RootedValue::in_optional_context(lower.clone(), runtime)?;
@@ -190,12 +207,179 @@ pub(crate) async fn clip_tabular(
     RootedValue::in_optional_context(Value::Object(destination), runtime)
 }
 
+/// Default replacement borrows source keys and bounds. It never builds a
+/// selector list or a second batch of column values.
+async fn replace_default(
+    runtime: Option<&RuntimeContext>,
+    x: &Value,
+    lower: &Value,
+    upper: &Value,
+) -> BuiltinResult<RootedValue> {
+    let allocation = |message: &'static str, cause: HostAllocationError| {
+        let mut error =
+            host_allocation_runtime_error(runtime, "RunMat:clip:AllocationFailed", message, cause);
+        error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+        error
+    };
+    let owner = HostAllocationReceipt::capture_owner(runtime)
+        .map_err(|cause| allocation("clip: tabular authority admission failed", cause))?;
+    let check_owner = || {
+        let result = match &owner {
+            Some(owner) => owner.check(runtime.expect("owner has runtime")),
+            None => HostAllocationReceipt::policy(runtime).and_then(|policy| {
+                if policy == HostAllocationPolicy::Unbounded {
+                    Ok(())
+                } else {
+                    Err(HostAllocationError::StaleAuthority)
+                }
+            }),
+        };
+        result.map_err(|cause| allocation("clip: tabular authority is no longer current", cause))
+    };
+    check_owner()?;
+    let source = RootedValue::in_optional_context(x.clone(), runtime)?;
+    let lower = RootedValue::in_optional_context(lower.clone(), runtime)?;
+    let upper = RootedValue::in_optional_context(upper.clone(), runtime)?;
+    let Value::Object(object) = source.value() else {
+        return Err(invalid_argument("clip: expected tabular input"));
+    };
+    let variables = table_variables_ref(object)?
+        .ok_or_else(|| invalid_variable("clip: missing variable storage"))?;
+    let lower_table = bound_table(lower.value())?;
+    let upper_table = bound_table(upper.value())?;
+    let lower_vars = lower_table.map(table_variables_ref).transpose()?.flatten();
+    let upper_vars = upper_table.map(table_variables_ref).transpose()?.flatten();
+    let mut cooperation = runtime.map(RuntimeContext::cpu_cooperation);
+    for bounds in [lower_vars, upper_vars].into_iter().flatten() {
+        for (name, value) in bounds.fields.iter() {
+            check_owner()?;
+            if !variables.fields.contains_key(name) || value_row_count(value)? != 1 {
+                return Err(invalid_variable(
+                    "clip: each one-row bound variable must match an input variable",
+                ));
+            }
+            if let Some(cooperation) = &mut cooperation {
+                cooperation
+                    .checkpoint(1)
+                    .await
+                    .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+            }
+            check_owner()?;
+        }
+    }
+    if let (Some(lower), Some(upper)) = (lower_vars, upper_vars) {
+        if lower.fields.len() != upper.fields.len() {
+            return Err(invalid_variable(
+                "clip: bound tables must identify the same operated variables",
+            ));
+        }
+        for name in lower.fields.keys() {
+            if !upper.fields.contains_key(name) {
+                return Err(invalid_variable(
+                    "clip: bound tables must identify the same operated variables",
+                ));
+            }
+            if let Some(cooperation) = &mut cooperation {
+                cooperation
+                    .checkpoint(1)
+                    .await
+                    .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+            }
+            check_owner()?;
+        }
+    }
+    let selected_bounds = lower_vars.or(upper_vars);
+    let (mut destination, mut roots) =
+        crate::execution::structure::replacement::record(variables, runtime)?;
+    let rows = variables
+        .fields
+        .values()
+        .next()
+        .map(value_row_count)
+        .transpose()?
+        .unwrap_or(0);
+    for (name, input) in variables.fields.iter() {
+        check_owner()?;
+        if value_row_count(input)? != rows {
+            return Err(invalid_variable("clip: source table row counts disagree"));
+        }
+        if selected_bounds.is_some_and(|bounds| !bounds.fields.contains_key(name)) {
+            if let Some(cooperation) = &mut cooperation {
+                cooperation
+                    .checkpoint(1)
+                    .await
+                    .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+            }
+            check_owner()?;
+            continue;
+        }
+        let lo = variable_bound(lower.value(), lower_table, name)?;
+        let hi = variable_bound(upper.value(), upper_table, name)?;
+        let result = Box::pin(crate::builtins::math::elementwise::clip::evaluate(
+            runtime, input, lo, hi,
+        ))
+        .await?;
+        check_owner()?;
+        if value_row_count(result.value())? != rows {
+            return Err(invalid_variable(
+                "clip: clipped variable changed its row count",
+            ));
+        }
+        let (replacement, replacement_roots) = result.into_value_and_lease();
+        destination
+            .try_replace_unique(name, replacement)
+            .map_err(|_| invalid_variable("clip: variable destination is no longer unique"))?;
+        roots = crate::execution::structure::replacement::lease(
+            &Value::Struct(destination.clone()),
+            runtime,
+        )?;
+        drop(replacement_roots);
+        if let Some(cooperation) = &mut cooperation {
+            cooperation
+                .checkpoint(1)
+                .await
+                .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+        }
+        check_owner()?;
+    }
+    let destination = Value::Struct(destination);
+    let mut output = object.clone();
+    crate::execution::object::replacement::replace_properties(
+        runtime,
+        &mut output,
+        std::iter::once((TABLE_VARIABLES_FIELD, &destination)),
+        allocation,
+        invalid_variable,
+    )?;
+    check_owner()?;
+    let output = RootedValue::in_optional_context(Value::Object(output), runtime)?;
+    drop(roots);
+    Ok(output)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::selectors::vartype_matches;
     use super::*;
     use futures::executor::block_on;
     use runmat_value::IntValue;
+
+    async fn clip_tabular(
+        runtime: Option<&RuntimeContext>,
+        x: &Value,
+        lower: &Value,
+        upper: &Value,
+        options: &[Value],
+    ) -> BuiltinResult<RootedValue> {
+        super::clip_tabular(
+            runtime,
+            x,
+            lower,
+            upper,
+            crate::call::FunctionArgumentView::from_slice(options),
+        )
+        .await
+    }
 
     fn column(values: &[f64]) -> Value {
         Value::Tensor(Tensor::new(values.to_vec(), vec![values.len(), 1]).unwrap())

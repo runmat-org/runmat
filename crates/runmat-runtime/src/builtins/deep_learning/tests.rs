@@ -1924,7 +1924,7 @@ fn forward_rejects_complex_gpu_dlarray_before_dense_dispatch() {
 }
 
 #[test]
-fn export_onnx_network_writes_supported_feedforward_graph() {
+fn export_and_import_onnx_preserve_the_supported_feedforward_graph() {
     let input = block_on(feature_input_layer_builtin(
         Value::Num(2.0),
         crate::builtins::common::test_support::builtin_arguments(vec![
@@ -1985,7 +1985,7 @@ fn export_onnx_network_writes_supported_feedforward_graph() {
     let path = tmp.path().join("network.onnx");
     let result = block_on(export_onnx_network_builtin(
         crate::builtins::common::test_support::builtin_arguments(vec![
-            net,
+            net.clone(),
             Value::String(path.to_string_lossy().into_owned().into()),
             Value::String("OpsetVersion".into()),
             Value::Num(14.0),
@@ -2000,7 +2000,7 @@ fn export_onnx_network_writes_supported_feedforward_graph() {
     .unwrap();
     assert_eq!(result, Value::output_list(Vec::new()));
 
-    let bytes = std::fs::read(path).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
     assert!(bytes.len() > 200);
     for needle in [
         "runmat",
@@ -2020,6 +2020,43 @@ fn export_onnx_network_writes_supported_feedforward_graph() {
             "missing ONNX payload string {needle}"
         );
     }
+    let file = Value::string(path.to_string_lossy().into_owned());
+    let target = || {
+        crate::builtins::common::test_support::builtin_arguments(vec![
+            file.clone(),
+            Value::string("TargetNetwork"),
+            Value::string("dlnetwork"),
+        ])
+    };
+    let graph = block_on(import_onnx_layers_builtin(None, Some(1), target())).unwrap();
+    let assembled = block_on(dlnetwork_builtin(vec![graph.value().clone()])).unwrap();
+    let imported = block_on(import_onnx_network_builtin(None, Some(1), target())).unwrap();
+    let dag = block_on(import_onnx_network_builtin(
+        None,
+        Some(1),
+        crate::builtins::common::test_support::builtin_arguments(vec![file]),
+    ))
+    .unwrap();
+    let x = Value::Tensor(Tensor::new(vec![1.5, -0.9, 0.3, 2.0], vec![2, 2]).unwrap());
+    let predict = |network: &Value| {
+        let Value::Object(network) = network else {
+            panic!("network expected")
+        };
+        block_on(predict_deep_learning_object(
+            network.clone(),
+            x.clone(),
+            vec![],
+        ))
+        .unwrap()
+        .remove(0)
+    };
+    let expected = predict(&net);
+    for model in [assembled.value(), imported.value(), dag.value()] {
+        assert_eq!(predict(model), expected);
+    }
+    assert!(
+        matches!(dag.value(), Value::Object(object) if object.class_name().is(DAG_NETWORK_CLASS))
+    );
 }
 
 #[test]

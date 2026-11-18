@@ -179,6 +179,30 @@ pub(in crate::builtins::deep_learning) fn connections_value(source: &Value) -> O
     }
 }
 
+/// Publish canonical connection metadata for a sequential source importer.
+pub(in crate::builtins::deep_learning) fn sequential_connections(
+    layers: &[Value],
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    let names = layer_names(layers, function)?;
+    let edges = names.len().saturating_sub(1);
+    let sources = string_array(
+        names.iter().take(edges).cloned().collect(),
+        vec![edges, 1],
+        function,
+    )?;
+    let destinations = string_array(
+        names.into_iter().skip(1).collect(),
+        vec![edges, 1],
+        function,
+    )?;
+    crate::builtins::table::table_from_columns(
+        vec!["Source".into(), "Destination".into()],
+        vec![sources, destinations],
+    )
+    .map_err(|error| deep_learning_error(function, error.to_string()))
+}
+
 pub(in crate::builtins) fn validate_forward_layers(
     layers: &[Value],
     function: &'static str,

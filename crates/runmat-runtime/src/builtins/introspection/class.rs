@@ -55,10 +55,33 @@ pub(crate) mod tests {
     fn class_identity_remains_typed_until_the_display_boundary() {
         let value = Value::Int(IntValue::I32(12));
         assert_eq!(
+            crate::builtins::introspection::class_identity::class_name_view(&value),
+            "int32"
+        );
+        assert_eq!(
             class_identity_for_value(&value),
             runmat_types::standard::INT32.owned()
         );
         assert_eq!(class_name_for_value(&value), "int32");
+    }
+
+    #[test]
+    fn class_name_view_borrows_the_original_object_identity() {
+        let value = Value::Object(
+            runmat_value::UnboundedObjectBuilder::with_property_capacity(
+                "package.OriginalClass",
+                0,
+            )
+            .finish(),
+        );
+        let Value::Object(object) = &value else {
+            unreachable!()
+        };
+        let name = crate::builtins::introspection::class_identity::class_name_view(&value);
+        assert_eq!(name, "package.OriginalClass");
+        assert_eq!(name.as_ptr(), object.class_name().display_name().as_ptr());
+        assert_eq!(class_name_for_value(&value), name);
+        assert_eq!(class_identity_for_value(&value).display_name(), name);
     }
 
     #[test]
