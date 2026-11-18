@@ -98,7 +98,7 @@ impl RuntimePreferenceService for IsolatedMemoryPreferenceService {
         runtime: RuntimeContext,
         expected: super::SettingsReceiverIdentity,
         mutation: super::CustomSettingsMutation,
-    ) -> RuntimeServiceFuture<Result<(), PreferenceServiceError>> {
+    ) -> RuntimeServiceFuture<Result<super::SettingsMutationReceipt, PreferenceServiceError>> {
         let roots = super::settings::roots(&runtime, &mutation);
         let document = self.document.clone();
         Box::pin(async move {
@@ -110,7 +110,7 @@ impl RuntimePreferenceService for IsolatedMemoryPreferenceService {
                 .await_cancellable(document.lock())
                 .await
                 .map_err(storage)?;
-            let (candidate, _) = super::document::apply_mutation(
+            let (candidate, prepared) = super::document::apply_mutation(
                 document.clone(),
                 super::document::DocumentMutation::CustomSettings {
                     mutation,
@@ -120,7 +120,9 @@ impl RuntimePreferenceService for IsolatedMemoryPreferenceService {
             .map_err(|error| PreferenceServiceError::InvalidTransaction(error.to_string()))?;
             checkpoint(&mut budget, 0).await?;
             *document = candidate;
-            Ok(())
+            Ok(prepared
+                .settings
+                .expect("custom settings mutation prepares its receipt"))
         })
     }
     fn visit_retained_values(&self, _visitor: &mut dyn FnMut(&Value) -> Option<()>) -> Option<()> {

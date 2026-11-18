@@ -178,7 +178,7 @@ pub use preferences::NativePreferenceService;
 pub use preferences::{
     CustomSetting, CustomSettingsGroup, CustomSettingsMutation, CustomSettingsSnapshot,
     IsolatedMemoryPreferenceService, PreferenceGroups, PreferenceServiceError, PreferenceValues,
-    RuntimePreferenceService, SettingsReceiverIdentity,
+    RuntimePreferenceService, SettingsMutationReceipt, SettingsReceiverIdentity,
 };
 pub use runtime::{
     ProgramExecutionAssignmentGuard, ProgramExecutionJobGuard, ProgramSourceSelectionError,

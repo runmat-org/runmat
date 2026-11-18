@@ -158,7 +158,7 @@ impl RuntimePreferenceService for BrowserPreferenceService {
         runtime: RuntimeContext,
         expected: super::SettingsReceiverIdentity,
         mutation: super::CustomSettingsMutation,
-    ) -> RuntimeServiceFuture<Result<(), PreferenceServiceError>> {
+    ) -> RuntimeServiceFuture<Result<super::SettingsMutationReceipt, PreferenceServiceError>> {
         let roots = super::settings::roots(&runtime, &mutation);
         let service = self.clone();
         Box::pin(async move {
@@ -166,7 +166,7 @@ impl RuntimePreferenceService for BrowserPreferenceService {
             let mut budget = runtime.cpu_cooperation();
             checkpoint(&mut budget, 0).await?;
             let mutation = super::settings::encode(&mutation, &mut budget, &runtime).await?;
-            service
+            let result = service
                 .mutate(
                     &mut budget,
                     DocumentMutation::CustomSettings {
@@ -176,7 +176,10 @@ impl RuntimePreferenceService for BrowserPreferenceService {
                     runtime.command_profiling(),
                 )
                 .await?;
-            Ok(())
+            let transaction::BrowserCheckedSource::Completed { settings, .. } = result else {
+                unreachable!("prepared custom settings mutation")
+            };
+            Ok(settings.expect("custom settings mutation prepares its receipt"))
         })
     }
     fn visit_retained_values(&self, _visitor: &mut dyn FnMut(&Value) -> Option<()>) -> Option<()> {

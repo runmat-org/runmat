@@ -76,7 +76,7 @@ pub(super) async fn read_or_create(
         finished_rx,
     )
     .await
-    .map(|(values, _)| values)
+    .map(|(values, _, _)| values)
 }
 
 struct SelectionWork {

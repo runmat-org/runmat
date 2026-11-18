@@ -302,15 +302,67 @@ impl SettingsReceiver {
         runtime: &'a RuntimeContext,
         mutation: CustomSettingsMutation,
     ) -> futures::future::LocalBoxFuture<'a, Result<(), PreferenceServiceError>> {
+        let mutation = self.mutate_with_receipt(runtime, mutation);
+        Box::pin(async move { mutation.await.map(|_| ()) })
+    }
+    pub(crate) fn mutate_with_receipt<'a>(
+        &'a self,
+        runtime: &'a RuntimeContext,
+        mutation: CustomSettingsMutation,
+    ) -> futures::future::LocalBoxFuture<
+        'a,
+        Result<super::SettingsMutationReceipt, PreferenceServiceError>,
+    > {
         let roots = self
             .check(runtime)
             .and_then(|_| super::preferences::settings::roots(runtime, &mutation));
         Box::pin(async move {
             let _roots = roots?;
             self.check(runtime)?;
-            self.host
+            let receipt = self
+                .host
                 .mutate_custom_settings_checked(runtime.clone(), self.identity.clone(), mutation)
-                .await
+                .await?;
+            // Retire precisely the removed identities, never a path that a
+            // concurrent writer may already have recreated. Drop roots outside
+            // the session borrow. This follows definitive commit observation.
+            let retired = {
+                let mut settings = runtime.state().settings.borrow_mut();
+                let mut retired = Vec::new();
+                let mut index = 0;
+                while index < settings.temporary.len() {
+                    let entry = &settings.temporary[index];
+                    if same_host(&entry.host, &self.host)
+                        && receipt.removed.contains(&entry.identity)
+                    {
+                        retired.push(settings.temporary.remove(index));
+                    } else {
+                        index += 1;
+                    }
+                }
+                if !retired.is_empty() {
+                    // Invalidate in-flight overlay snapshots without creating
+                    // a post-commit failure. Saturation is terminal for future
+                    // temporary writes, which use checked advancement.
+                    settings.revision = settings.revision.saturating_add(1);
+                }
+                retired
+            };
+            drop(retired);
+            Ok(receipt)
+        })
+    }
+    pub(crate) fn created_receiver(
+        &self,
+        receipt: super::SettingsMutationReceipt,
+    ) -> Result<Self, PreferenceServiceError> {
+        let identity = receipt
+            .created
+            .ok_or_else(|| invalid("settings transaction did not create a receiver"))?;
+        Ok(Self {
+            session: self.session.clone(),
+            host: self.host.clone(),
+            identity,
         })
     }
     pub async fn temporary(

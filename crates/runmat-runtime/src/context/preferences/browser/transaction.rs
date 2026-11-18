@@ -24,6 +24,7 @@ use web_sys::{Event, IdbObjectStore, IdbRequest, IdbTransaction, IdbTransactionM
 
 pub(super) enum BrowserCheckedSource {
     Completed {
+        settings: Option<super::super::SettingsMutationReceipt>,
         values: Vec<ValuePayload>,
         user_path: Option<UserPathSnapshot>,
     },
@@ -205,6 +206,7 @@ fn on_get_success(weak: &Weak<RefCell<ActiveWrite>>) {
                 .map_err(browser_error)?;
         }
         Ok(BrowserCheckedSource::Completed {
+            settings: prepared.settings,
             values: prepared.values,
             user_path: prepared.user_path,
         })

@@ -56,6 +56,14 @@ pub enum SettingsReceiverIdentity {
         identity: u64,
     },
 }
+
+/// Authoritative identities from the transaction that actually committed.
+/// These are host receipts, never language object properties or wire values.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SettingsMutationReceipt {
+    pub created: Option<SettingsReceiverIdentity>,
+    pub removed: Vec<SettingsReceiverIdentity>,
+}
 impl SettingsReceiverIdentity {
     pub(super) fn matches_operation<V>(
         &self,
@@ -92,6 +100,32 @@ impl SettingsReceiverIdentity {
         } else {
             Err("settings mutation does not target its original receiver".into())
         }
+    }
+}
+
+fn removed_identities<V>(
+    incarnation: [u8; 16],
+    path: &[String],
+    group: &CustomSettingsGroup<V>,
+    removed: &mut Vec<SettingsReceiverIdentity>,
+) {
+    removed.push(SettingsReceiverIdentity::Group {
+        incarnation,
+        path: path.to_vec(),
+        identity: group.identity,
+    });
+    for (name, setting) in &group.settings {
+        removed.push(SettingsReceiverIdentity::Setting {
+            incarnation,
+            parent: path.to_vec(),
+            name: name.clone(),
+            identity: setting.identity,
+        });
+    }
+    for (name, child) in &group.groups {
+        let mut child_path = path.to_vec();
+        child_path.push(name.clone());
+        removed_identities(incarnation, &child_path, child, removed);
     }
 }
 impl<V> Default for CustomSettingsGroup<V> {
@@ -317,8 +351,9 @@ impl StoredSettings {
     pub(super) fn mutate(
         &mut self,
         mutation: CustomSettingsMutation<ValuePayload>,
-    ) -> Result<(), String> {
+    ) -> Result<SettingsMutationReceipt, String> {
         use CustomSettingsMutation::*;
+        let mut receipt = SettingsMutationReceipt::default();
         let (parent, name) = match &mutation {
             AddGroup { parent, name, .. }
             | RemoveGroup { parent, name }
@@ -336,7 +371,11 @@ impl StoredSettings {
                 .ok_or_else(|| "parent settings group does not exist".to_string())?;
         }
         match mutation {
-            AddGroup { name, hidden, .. } => {
+            AddGroup {
+                mut parent,
+                name,
+                hidden,
+            } => {
                 if group.groups.contains_key(&name) || group.settings.contains_key(&name) {
                     return Err("settings name already exists".into());
                 }
@@ -344,6 +383,12 @@ impl StoredSettings {
                 self.next_identity = identity
                     .checked_add(1)
                     .ok_or_else(|| "settings receiver identity is exhausted".to_string())?;
+                parent.push(name.clone());
+                receipt.created = Some(SettingsReceiverIdentity::Group {
+                    incarnation: self.incarnation,
+                    path: parent,
+                    identity,
+                });
                 group.groups.insert(
                     name,
                     CustomSettingsGroup {
@@ -353,17 +398,20 @@ impl StoredSettings {
                     },
                 );
             }
-            RemoveGroup { name, .. } => {
-                if group.groups.remove(&name).is_none() {
-                    return Err("settings group does not exist".into());
-                }
+            RemoveGroup { mut parent, name } => {
+                let removed = group
+                    .groups
+                    .remove(&name)
+                    .ok_or_else(|| "settings group does not exist".to_string())?;
+                parent.push(name);
+                removed_identities(self.incarnation, &parent, &removed, &mut receipt.removed);
             }
             AddSetting {
+                parent,
                 name,
                 hidden,
                 read_only,
                 personal_value,
-                ..
             } => {
                 if group.groups.contains_key(&name) || group.settings.contains_key(&name) {
                     return Err("settings name already exists".into());
@@ -375,6 +423,12 @@ impl StoredSettings {
                 self.next_identity = identity
                     .checked_add(1)
                     .ok_or_else(|| "settings receiver identity is exhausted".to_string())?;
+                receipt.created = Some(SettingsReceiverIdentity::Setting {
+                    incarnation: self.incarnation,
+                    parent,
+                    name: name.clone(),
+                    identity,
+                });
                 group.settings.insert(
                     name,
                     CustomSetting {
@@ -385,10 +439,17 @@ impl StoredSettings {
                     },
                 );
             }
-            RemoveSetting { name, .. } => {
-                if group.settings.remove(&name).is_none() {
-                    return Err("setting does not exist".into());
-                }
+            RemoveSetting { parent, name } => {
+                let removed = group
+                    .settings
+                    .remove(&name)
+                    .ok_or_else(|| "setting does not exist".to_string())?;
+                receipt.removed.push(SettingsReceiverIdentity::Setting {
+                    incarnation: self.incarnation,
+                    parent,
+                    name,
+                    identity: removed.identity,
+                });
             }
             SetPersonalValue { name, value, .. } => {
                 let setting = group
@@ -413,7 +474,7 @@ impl StoredSettings {
                 }
             }
         }
-        Ok(())
+        Ok(receipt)
     }
     pub(super) fn check<V>(
         &self,

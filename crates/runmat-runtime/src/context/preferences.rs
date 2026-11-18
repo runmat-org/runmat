@@ -30,7 +30,7 @@ pub type PreferenceGroups = BTreeMap<String, PreferenceValues>;
 pub(super) mod settings;
 pub use settings::{
     CustomSetting, CustomSettingsGroup, CustomSettingsMutation, CustomSettingsSnapshot,
-    SettingsReceiverIdentity,
+    SettingsMutationReceipt, SettingsReceiverIdentity,
 };
 
 pub(super) async fn encode_selected_preference(
@@ -140,7 +140,7 @@ pub trait RuntimePreferenceService {
         _runtime: RuntimeContext,
         _expected: SettingsReceiverIdentity,
         _mutation: CustomSettingsMutation,
-    ) -> RuntimeServiceFuture<Result<(), PreferenceServiceError>> {
+    ) -> RuntimeServiceFuture<Result<SettingsMutationReceipt, PreferenceServiceError>> {
         Box::pin(async { Err(PreferenceServiceError::SettingsUnavailable) })
     }
     /// `None` means retained-value visibility is unavailable, not empty.

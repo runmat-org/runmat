@@ -41,7 +41,8 @@ fn checked_settings_receivers_reject_recreated_nodes_at_commit() {
         read_only: false,
         personal_value: Some(Value::Num(1.)),
     };
-    block_on(service.mutate_custom_settings_checked(runtime(), group.clone(), add())).unwrap();
+    let added =
+        block_on(service.mutate_custom_settings_checked(runtime(), group.clone(), add())).unwrap();
     let snapshot = block_on(service.custom_settings(runtime())).unwrap();
     let setting = Identity::Setting {
         incarnation: snapshot.incarnation.unwrap(),
@@ -49,6 +50,8 @@ fn checked_settings_receivers_reject_recreated_nodes_at_commit() {
         name: "value".into(),
         identity: snapshot.root.groups["tool"].settings["value"].identity,
     };
+    assert_eq!(added.created, Some(setting.clone()));
+    assert!(added.removed.is_empty());
     // Construct the original receiver's future before another transaction
     // removes and recreates its target. Authorization must occur at commit.
     let stale_write = service.mutate_custom_settings_checked(
@@ -60,7 +63,7 @@ fn checked_settings_receivers_reject_recreated_nodes_at_commit() {
             value: Value::Num(99.),
         },
     );
-    block_on(service.mutate_custom_settings_checked(
+    let removed = block_on(service.mutate_custom_settings_checked(
         runtime(),
         group.clone(),
         RemoveSetting {
@@ -69,6 +72,8 @@ fn checked_settings_receivers_reject_recreated_nodes_at_commit() {
         },
     ))
     .unwrap();
+    assert_eq!(removed.removed, vec![setting.clone()]);
+    assert!(removed.created.is_none());
     block_on(service.mutate_custom_settings_checked(runtime(), group.clone(), add())).unwrap();
     let before = block_on(service.document_bytes()).unwrap();
     assert!(block_on(stale_write).is_err());

@@ -82,7 +82,14 @@ impl NativePreferenceService {
         mut budget: CpuCooperationBudget,
         mutation: Mutation,
         profiling: Option<&CommandProfilingReceipt>,
-    ) -> Result<(Vec<Value>, Option<UserPathSnapshot>), PreferenceServiceError> {
+    ) -> Result<
+        (
+            Vec<Value>,
+            Option<UserPathSnapshot>,
+            Option<super::SettingsMutationReceipt>,
+        ),
+        PreferenceServiceError,
+    > {
         checkpoint(&mut budget, 0).await?;
         let permit = budget
             .await_cancellable(self.gate.clone().acquire_owned())
@@ -153,7 +160,14 @@ async fn observe_mutation(
     prepared_rx: oneshot::Receiver<Result<super::document::DocumentPrepared, TransactionError>>,
     authorized_tx: mpsc::Sender<()>,
     finished_rx: oneshot::Receiver<Result<(), NativeStoreError>>,
-) -> Result<(Vec<Value>, Option<UserPathSnapshot>), PreferenceServiceError> {
+) -> Result<
+    (
+        Vec<Value>,
+        Option<UserPathSnapshot>,
+        Option<super::SettingsMutationReceipt>,
+    ),
+    PreferenceServiceError,
+> {
     let prepared = budget
         .await_cancellable(prepared_rx)
         .await
@@ -182,7 +196,7 @@ async fn observe_mutation(
             .map_err(|source| indeterminate("preference commit outcome was not observed", source))?
             .map_err(store_error)?;
     }
-    Ok((values, prepared.user_path))
+    Ok((values, prepared.user_path, prepared.settings))
 }
 
 impl RuntimePreferenceService for NativePreferenceService {
@@ -232,7 +246,7 @@ impl RuntimePreferenceService for NativePreferenceService {
         runtime: RuntimeContext,
         expected: super::SettingsReceiverIdentity,
         mutation: super::CustomSettingsMutation,
-    ) -> RuntimeServiceFuture<Result<(), PreferenceServiceError>> {
+    ) -> RuntimeServiceFuture<Result<super::SettingsMutationReceipt, PreferenceServiceError>> {
         let roots = super::settings::roots(&runtime, &mutation);
         let service = self.clone();
         Box::pin(async move {
@@ -240,7 +254,7 @@ impl RuntimePreferenceService for NativePreferenceService {
             let mut budget = runtime.cpu_cooperation();
             checkpoint(&mut budget, 0).await?;
             let mutation = super::settings::encode(&mutation, &mut budget, &runtime).await?;
-            service
+            let (_, _, receipt) = service
                 .mutate(
                     &runtime,
                     budget,
@@ -251,7 +265,7 @@ impl RuntimePreferenceService for NativePreferenceService {
                     runtime.command_profiling(),
                 )
                 .await?;
-            Ok(())
+            Ok(receipt.expect("custom settings mutation prepares its receipt"))
         })
     }
     fn visit_retained_values(&self, _visitor: &mut dyn FnMut(&Value) -> Option<()>) -> Option<()> {
@@ -463,7 +477,7 @@ impl RuntimeUserPathService for NativePreferenceService {
             let setting = mutation.into_setting()?;
             let mut budget = runtime.cpu_cooperation();
             checkpoint(&mut budget, 0).await?;
-            let (_, snapshot) = service
+            let (_, snapshot, _) = service
                 .mutate(
                     &runtime,
                     budget,

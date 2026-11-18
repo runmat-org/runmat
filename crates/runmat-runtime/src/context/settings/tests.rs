@@ -39,7 +39,9 @@ impl RuntimePreferenceService for PausedSettingsRead {
         runtime: RuntimeContext,
         expected: SettingsReceiverIdentity,
         mutation: CustomSettingsMutation,
-    ) -> crate::context::RuntimeServiceFuture<Result<(), PreferenceServiceError>> {
+    ) -> crate::context::RuntimeServiceFuture<
+        Result<super::super::SettingsMutationReceipt, PreferenceServiceError>,
+    > {
         self.inner
             .mutate_custom_settings_checked(runtime, expected, mutation)
     }

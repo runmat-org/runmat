@@ -25,6 +25,7 @@ pub(in crate::context::preferences) struct DocumentPrepared {
     pub values: Vec<ValuePayload>,
     pub user_path: Option<UserPathSnapshot>,
     pub changed: bool,
+    pub settings: Option<crate::context::preferences::SettingsMutationReceipt>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -44,6 +45,7 @@ pub(in crate::context::preferences) fn apply(
     let mut values = Vec::new();
     let mut changed = false;
     let mut return_user_path = false;
+    let mut settings_receipt = None;
     match mutation {
         DocumentMutation::CustomSettings { mutation, expected } => {
             if let Some(expected) = &expected {
@@ -74,9 +76,11 @@ pub(in crate::context::preferences) fn apply(
                 .custom_settings
                 .as_mut()
                 .expect("existing or initialized settings");
-            settings
-                .mutate(mutation)
-                .map_err(DocumentMutationError::Settings)?;
+            settings_receipt = Some(
+                settings
+                    .mutate(mutation)
+                    .map_err(DocumentMutationError::Settings)?,
+            );
             settings
                 .validate()
                 .map_err(DocumentMutationError::Settings)?;
@@ -131,6 +135,7 @@ pub(in crate::context::preferences) fn apply(
         }
     }
     let prepared = DocumentPrepared {
+        settings: settings_receipt,
         values,
         user_path: return_user_path.then(|| UserPathSnapshot {
             setting: document.user_path.clone(),
