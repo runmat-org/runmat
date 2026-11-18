@@ -39,17 +39,6 @@ impl<'a> Source<'a> {
             _ => &[1, 1],
         }
     }
-    fn extent(self, axis: usize) -> usize {
-        if self.shape().len() == 1 {
-            if axis == 1 {
-                self.shape()[0]
-            } else {
-                1
-            }
-        } else {
-            self.shape().get(axis).copied().unwrap_or(1)
-        }
-    }
     fn dtype(self) -> Option<NumericDType> {
         match self.0 {
             Value::Tensor(value) => Some(value.numeric_dtype()),
