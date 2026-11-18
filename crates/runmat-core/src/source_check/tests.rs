@@ -20,7 +20,7 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
     files
         .write_project_path(
             "/analyzer/support/selected_fixture_helper.m",
-            b"function y = selected_fixture_helper(x)\ny = x;\nend\n",
+            b"function y = selected_fixture_helper(x)\ny = abs(x);\nend\n",
         )
         .unwrap();
     for (path, content) in [
@@ -42,7 +42,10 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
                 "FCNIL":{"enabled":true,"limit":1},
                 "FCNOL":{"enabled":true,"limit":0},
                 "FCNLL":{"enabled":true,"limit":4},
-                "MNCSN":{"enabled":true,"limit":1}
+                "MNCSN":{"enabled":true,"limit":1},
+                "NoNumericCalls":{"enabled":true,"severity":"error","rule":{"template":"functionCall","functionNames":["abs","median"]}},
+                "NoSizeVariable":{"enabled":true,"rule":{"template":"variableName","variableNames":"size"}},
+                "NoImplicitInputCount":{"enabled":true,"rule":{"template":"variableName","variableNames":"nargin"}}
             }
         }"#,
         ),
@@ -53,6 +56,10 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         (
             "/analyzer/support/arity.m",
             "function output = arity(first, second)\noutput = first + second;\nif first > 0\n    if second > 0\n        output = 1;\n    end\nend\nend\n",
+        ),
+        (
+            "/analyzer/support/policy.m",
+            "value = abs(-1);\nvalue = abs(-2); %#ok<NoNumericCalls>\nquoted = \"abs(-3)\";\nsize = value;\nmedian = [1, 2, 3];\nvalue = median(1);\nvalue = selected_fixture_helper(size);\n",
         ),
     ] {
         files.write_project_path(path, content.as_bytes()).unwrap();
@@ -101,6 +108,14 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(any(strcmp(arityReport.Issues.CheckID, 'FCNLL')));
         nested = strcmp(arityReport.Issues.CheckID, 'MNCSN');
         assert(sum(nested) == 1 && arityReport.Issues.LineStart(nested) == 4);
+        assert(~any(strcmp(arityReport.Issues.CheckID, 'NoImplicitInputCount')));
+        custom = codeIssues('support/policy.m', CodeAnalyzerConfiguration='analysis.json');
+        found = strcmp(custom.Issues.CheckID, 'NoNumericCalls');
+        assert(sum(found) == 1 && custom.Issues.LineStart(found) == 1);
+        assert(strcmp(custom.Issues.Severity(found), 'error'));
+        assert(sum(strcmp(custom.SuppressedIssues.CheckID, 'NoNumericCalls')) == 1);
+        vars = strcmp(custom.Issues.CheckID, 'NoSizeVariable');
+        assert(sum(vars) == 1 && custom.Issues.LineStart(vars) == 4);
         defaults = codeIssues('support/limits.m', CodeAnalyzerConfiguration='factory');
         assert(~any(strcmp(defaults.Issues.CheckID, 'LLMNC')));
     "#,

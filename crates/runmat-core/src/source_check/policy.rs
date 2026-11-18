@@ -1,12 +1,15 @@
 //! Read configuration through the selected provider and apply source-only checks.
-use runmat_hir::{HirDiagnostic, HirDiagnosticSeverity, Span};
+mod custom;
+
+use runmat_hir::{HirDiagnostic, HirDiagnosticSeverity, LoweringResult, Span};
 use runmat_runtime::context::AnalyzerConfiguration;
 use runmat_static_analysis::source_annotations::{AnalyzedBody, SourceAnnotations};
 use serde::Deserialize;
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     io,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 const DIRECTORY: &str = "resources";
@@ -18,15 +21,11 @@ const OUTPUT_COUNT_CHECK: &str = "FCNOL";
 const FUNCTION_LENGTH_CHECK: &str = "FCNLL";
 const NESTING_CHECK: &str = "MNCSN";
 
-pub(super) fn configurable_check(id: &str) -> bool {
-    matches!(
-        id,
-        LINE_LENGTH_CHECK
-            | INPUT_COUNT_CHECK
-            | OUTPUT_COUNT_CHECK
-            | FUNCTION_LENGTH_CHECK
-            | NESTING_CHECK
-    )
+const POLICY_DIAGNOSTIC_CATEGORY: &str = "analyzer-policy";
+
+pub(super) fn is_policy_diagnostic(diagnostic: &HirDiagnostic) -> bool {
+    !diagnostic.blocks_execution()
+        && diagnostic.category.as_deref() == Some(POLICY_DIAGNOSTIC_CATEGORY)
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
@@ -57,7 +56,6 @@ struct Document {
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Checks {
     #[serde(rename = "LLMNC", default)]
     line_length: LimitSettings,
@@ -69,6 +67,8 @@ struct Checks {
     function_length: LimitSettings,
     #[serde(rename = "MNCSN", default)]
     nesting: LimitSettings,
+    #[serde(flatten)]
+    custom: BTreeMap<String, custom::Settings>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -102,7 +102,7 @@ impl LimitSettings {
         }
         Ok(Some(LimitRule {
             limit,
-            severity: self.severity.unwrap_or_default().into(),
+            severity: self.severity.unwrap_or_default(),
             message: self.message_text,
         }))
     }
@@ -133,12 +133,13 @@ pub(super) struct AnalyzerPolicy {
     output_count: Option<LimitRule>,
     function_length: Option<LimitRule>,
     nesting: Option<LimitRule>,
+    custom: Arc<custom::CustomChecks>,
 }
 
 #[derive(Clone)]
 struct LimitRule {
     limit: usize,
-    severity: HirDiagnosticSeverity,
+    severity: Severity,
     message: Option<String>,
 }
 
@@ -149,15 +150,25 @@ impl LimitRule {
         span: Span,
         default: impl FnOnce() -> String,
     ) -> HirDiagnostic {
-        HirDiagnostic::new(
-            id,
-            self.severity.clone(),
-            self.message.clone().unwrap_or_else(default),
-            span,
-        )
-        .with_category("style")
-        .with_runtime_check()
+        diagnostic(id, self.severity, &self.message, span, default)
     }
+}
+
+fn diagnostic(
+    id: &str,
+    severity: Severity,
+    message: &Option<String>,
+    span: Span,
+    default: impl FnOnce() -> String,
+) -> HirDiagnostic {
+    HirDiagnostic::new(
+        id,
+        HirDiagnosticSeverity::from(severity),
+        message.clone().unwrap_or_else(default),
+        span,
+    )
+    .with_category(POLICY_DIAGNOSTIC_CATEGORY)
+    .with_runtime_check()
 }
 
 impl AnalyzerPolicy {
@@ -165,12 +176,19 @@ impl AnalyzerPolicy {
         let merged = layers
             .into_iter()
             .rev()
-            .fold(Checks::default(), |inherited, child| Checks {
-                line_length: child.line_length.overlay(inherited.line_length),
-                input_count: child.input_count.overlay(inherited.input_count),
-                output_count: child.output_count.overlay(inherited.output_count),
-                function_length: child.function_length.overlay(inherited.function_length),
-                nesting: child.nesting.overlay(inherited.nesting),
+            .fold(Checks::default(), |mut inherited, child| {
+                for (id, settings) in child.custom {
+                    let parent = inherited.custom.remove(&id).unwrap_or_default();
+                    inherited.custom.insert(id, settings.overlay(parent));
+                }
+                Checks {
+                    line_length: child.line_length.overlay(inherited.line_length),
+                    input_count: child.input_count.overlay(inherited.input_count),
+                    output_count: child.output_count.overlay(inherited.output_count),
+                    function_length: child.function_length.overlay(inherited.function_length),
+                    nesting: child.nesting.overlay(inherited.nesting),
+                    custom: inherited.custom,
+                }
             });
         Ok(Self {
             line_length: merged.line_length.effective(LINE_LENGTH_CHECK)?,
@@ -178,6 +196,7 @@ impl AnalyzerPolicy {
             output_count: merged.output_count.effective(OUTPUT_COUNT_CHECK)?,
             function_length: merged.function_length.effective(FUNCTION_LENGTH_CHECK)?,
             nesting: merged.nesting.effective(NESTING_CHECK)?,
+            custom: Arc::new(custom::CustomChecks::compile(merged.custom)?),
         })
     }
 
@@ -185,6 +204,7 @@ impl AnalyzerPolicy {
         &self,
         text: &str,
         annotations: Option<&SourceAnnotations>,
+        lowering: Option<&LoweringResult>,
     ) -> Vec<HirDiagnostic> {
         let mut diagnostics = Vec::new();
         if let Some(rule) = &self.line_length {
@@ -258,6 +278,7 @@ impl AnalyzerPolicy {
                 }
             }
         }
+        self.custom.append(text, lowering, &mut diagnostics);
         diagnostics
     }
 }
