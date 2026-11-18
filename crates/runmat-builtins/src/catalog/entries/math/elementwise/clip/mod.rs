@@ -37,11 +37,17 @@ pub const CLIP_DESCRIPTOR:BuiltinDescriptor=BuiltinDescriptor{
     errors:&[BuiltinErrorDescriptor{code:"RM.CLIP.INVALID_INPUT",identifier:Some("RunMat:clip:InvalidInput"),when:"Inputs, bounds, shape or output count are invalid, or a required unfinished domain form is requested.",message:"clip: invalid input or unsupported domain form"}],
 };
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let output = request
+    let mut output = request
         .arguments
         .first()
         .cloned()
         .unwrap_or_else(|| ValueFact::unknown(DynamicReason::RuntimeValue));
+    if let ValueKindFact::Object(object) = &mut output.kind {
+        // Selection changes stored components; tabular append can also change
+        // variable schema. Keep class identity without stale property facts.
+        object.properties.clear();
+        object.properties_complete = false;
+    }
     let mut contract = CallContract::fixed(vec![output.clone()]);
     contract.effects = entry.contract.effect_set();
     let mut result = infer_call(&contract, request);
@@ -114,11 +120,11 @@ pub const CLIP_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
                     "ReplaceValues defaults to true. Specify false or 0 to retain the original variables and append clipped variables named with the _clipped suffix. Name collisions receive numeric suffixes. Row names, timetable row times, Format and other retained table metadata are preserved; appended variables receive empty unit and description metadata."
                 ]
             },
-            BuiltinDocumentationSection{heading:"Run within allocation limits",paragraphs:&["Numeric, temporal and categorical host execution admits broadcast metadata and exact final output storage before selection. Tabular replacement borrows variable names and bound dictionaries and uses exact field replacement, including mixed-type one-row table bounds. Name, index, logical and vartype selections use an admitted bitmap. Predicate selections use exact argument slots and the existing selected-callable admission path. The scan checks cancellation and resource authority at bounded work intervals.","Pattern selectors and ReplaceValues=false currently require unrestricted host workspace for pattern compilation or appended names and metadata. A finite allocation context reports an allocation error before creating that workspace. Sparse and provider-resident input routes are not available in this implementation."]},
+            BuiltinDocumentationSection{heading:"Run within allocation limits",paragraphs:&["Numeric, temporal and categorical host execution admits broadcast metadata and exact final output storage before selection. Tabular replacement borrows variable names and bound dictionaries and uses exact field replacement, including mixed-type one-row table bounds. Name, index, logical and vartype selections use an admitted bitmap. Predicate selections use exact argument slots and the existing selected-callable admission path. The scan checks cancellation and resource authority at bounded work intervals.","ReplaceValues=false also supports finite managed host execution. Selected columns stay rooted in admitted backing while the table owner constructs exact appended names, variable storage and metadata. Original columns, row names and timetable row times remain unchanged. Pattern selectors still require unrestricted workspace in the shared regex compiler and matcher. Sparse and provider-resident input routes are not available in this implementation."]},
         ],
         examples:&[BuiltinExample{id:"native-bounds",title:"Clip matrix columns",program:"X = [1 1; 3 3; 7 7]; C = clip(X,[2 4],6);",display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Portable,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,verification:BuiltinExampleVerification::Assertions{source:"assert(isequal(C, [2 4;3 4;6 6])); assert(isequal(size(C),size(X)));"}}],
         example_exemption:None,faqs:&[],links:&[BuiltinDocumentationLink{label:"MathWorks R2026a clip reference",target:BuiltinDocumentationLinkTarget::Source("https://jp.mathworks.com/help/matlab/ref/clip.html")}],
-        evidence:BuiltinDocumentationEvidence{implementation:&[BuiltinDocumentationLink{label:"Runtime host selection",target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/math/elementwise/clip/numeric.rs")}],verification:&[BuiltinEvidenceReference{kind:BuiltinEvidenceKind::UnitTest,label:"Native clipping and managed ownership",location:"crates/runmat-runtime/src/builtins/math/elementwise/clip/tests.rs"},BuiltinEvidenceReference{kind:BuiltinEvidenceKind::UnitTest,label:"Tabular bound selection, callbacks and metadata",location:"crates/runmat-runtime/src/builtins/table/object/clip.rs"}],notes:&["Finite pattern selection and tabular append execution remain unfinished. NaN-bound, temporal, categorical text-bound, mixed-class and append-name collision edge cases require reference qualification."]},
+        evidence:BuiltinDocumentationEvidence{implementation:&[BuiltinDocumentationLink{label:"Runtime host selection",target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/math/elementwise/clip/numeric.rs")}],verification:&[BuiltinEvidenceReference{kind:BuiltinEvidenceKind::UnitTest,label:"Native clipping and managed ownership",location:"crates/runmat-runtime/src/builtins/math/elementwise/clip/tests.rs"},BuiltinEvidenceReference{kind:BuiltinEvidenceKind::UnitTest,label:"Tabular bound selection, callbacks and metadata",location:"crates/runmat-runtime/src/builtins/table/object/clip.rs"}],notes:&["Finite pattern selection remains unfinished at the shared regex owner. The Japanese official reference is labeled R2026a and documents one-row table bounds; current English R2026b per-element/timetable bounds are not imported. NaN-bound, temporal, categorical text-bound, mixed-class and append-name collision edge cases require reference qualification."]},
         ..crate::TIMES_CATALOG_ENTRY.documentation
     },
     contract:BuiltinContractDeclaration{maturity:BuiltinContractMaturity::Incomplete,inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),..crate::TIMES_CATALOG_ENTRY.contract},
@@ -167,5 +173,27 @@ mod tests {
         assert_eq!(result.outputs[0].shape, input.shape);
         request.arguments[1].shape = ShapeFact::from(vec![Some(2), Some(3), Some(2)]);
         assert!(!infer(&request, &CLIP_CATALOG_ENTRY).diagnostics.is_empty());
+        request.arguments[0] = ValueFact::proven(
+            ValueKindFact::Object(ObjectFact {
+                runtime_class: Some(standard::TABLE.owned()),
+                class: None,
+                properties: [(
+                    "VariableNames".into(),
+                    ValueFact::scalar(ValueKindFact::String),
+                )]
+                .into(),
+                properties_complete: true,
+                handle_semantics: Some(false),
+            }),
+            ShapeFact::Scalar,
+            StorageFact::Opaque,
+        );
+        let result = infer(&request, &CLIP_CATALOG_ENTRY);
+        let ValueKindFact::Object(object) = &result.outputs[0].kind else {
+            panic!("table class")
+        };
+        assert_eq!(object.runtime_class, Some(standard::TABLE.owned()));
+        assert!(object.properties.is_empty());
+        assert!(!object.properties_complete);
     }
 }

@@ -60,7 +60,7 @@ pub(crate) async fn clip_tabular(
     options: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
     if options.is_empty() {
-        return replace_default(runtime, x, lower, upper, None).await;
+        return replace_default(runtime, x, lower, upper, None, false).await;
     }
     if HostAllocationReceipt::policy(runtime).map_err(|cause| {
         host_allocation_runtime_error(
@@ -71,9 +71,9 @@ pub(crate) async fn clip_tabular(
         )
     })? == HostAllocationPolicy::Managed
     {
-        let selector =
+        let (selector, append) =
             managed_replacement_options(runtime.expect("managed policy has runtime"), options)?;
-        return replace_default(runtime, x, lower, upper, selector).await;
+        return replace_default(runtime, x, lower, upper, selector, append).await;
     }
     check(runtime)?;
     let source = RootedValue::in_optional_context(x.clone(), runtime)?;
@@ -187,14 +187,15 @@ pub(crate) async fn clip_tabular(
     super::structure::publish_transformed_variables(runtime, object, &transformed, append_names)
 }
 
-/// Default replacement borrows source keys and bounds. It never builds a
-/// selector list or a second batch of column values.
+/// Borrow source keys and bounds. Replacement updates one private record;
+/// append retains only its admitted batch of rooted new columns and names.
 async fn replace_default(
     runtime: Option<&RuntimeContext>,
     x: &Value,
     lower: &Value,
     upper: &Value,
     selector: Option<&Value>,
+    append: bool,
 ) -> BuiltinResult<RootedValue> {
     let allocation = |message: &'static str, cause: HostAllocationError| {
         let mut error =
@@ -287,8 +288,24 @@ async fn replace_default(
     } else {
         lower_vars.or(upper_vars)
     };
-    let (mut destination, mut roots) =
-        crate::execution::structure::replacement::record(variables, runtime)?;
+    let mut replacement = if append {
+        None
+    } else {
+        Some(crate::execution::structure::replacement::record(
+            variables, runtime,
+        )?)
+    };
+    let mut additions = if append {
+        Some(crate::context::host_allocation::prepare_host_array::<(
+            runmat_value::Utf8Text,
+            RootedValue,
+        )>(
+            runtime.expect("managed append has runtime"),
+            variables.fields.len(),
+        )?)
+    } else {
+        None
+    };
     let rows = variables
         .fields
         .values()
@@ -344,15 +361,33 @@ async fn replace_default(
                 "clip: clipped variable changed its row count",
             ));
         }
-        let (replacement, replacement_roots) = result.into_value_and_lease();
-        destination
-            .try_replace_unique(name, replacement)
-            .map_err(|_| invalid_variable("clip: variable destination is no longer unique"))?;
-        roots = crate::execution::structure::replacement::lease(
-            &Value::Struct(destination.clone()),
-            runtime,
-        )?;
-        drop(replacement_roots);
+        if let Some(additions) = &mut additions {
+            let runtime = runtime.expect("managed append has runtime");
+            let base = crate::call::argument_text::copy_parts(&[name, "_clipped"], Some(runtime))?;
+            let key = unique_appended_name_owned(runtime, base.as_str(), |candidate| {
+                variables.fields.contains_key(candidate)
+                    || additions
+                        .initialized()
+                        .iter()
+                        .any(|(name, _)| name.as_str() == candidate)
+            })?;
+            additions
+                .try_push((key, result))
+                .map_err(|_| invalid_variable("clip: appended column capacity changed"))?;
+        } else {
+            let (destination, roots) = replacement
+                .as_mut()
+                .expect("replacement has a private record");
+            let (replacement, replacement_roots) = result.into_value_and_lease();
+            destination
+                .try_replace_unique(name, replacement)
+                .map_err(|_| invalid_variable("clip: variable destination is no longer unique"))?;
+            *roots = crate::execution::structure::replacement::lease(
+                &Value::Struct(destination.clone()),
+                runtime,
+            )?;
+            drop(replacement_roots);
+        }
         if let Some(cooperation) = &mut cooperation {
             cooperation
                 .checkpoint(1)
@@ -361,6 +396,18 @@ async fn replace_default(
         }
         check_owner()?;
     }
+    if let Some(additions) = additions {
+        let additions = additions.finish_initialized();
+        check_owner()?;
+        let output = super::structure::publish_variable_additions_owned(
+            runtime.expect("managed append has runtime"),
+            object,
+            &additions,
+        )?;
+        check_owner()?;
+        return Ok(output);
+    }
+    let (destination, roots) = replacement.expect("replacement has a private record");
     let destination = Value::Struct(destination);
     let mut output = object.clone();
     crate::execution::object::replacement::replace_properties(
@@ -376,17 +423,17 @@ async fn replace_default(
     Ok(output)
 }
 
-/// Borrow option controls before selector admission. Append requires a separate
-/// metadata-growth owner, so it still fails before creating that workspace.
+/// Borrow controls before admitting selection or canonical metadata growth.
 fn managed_replacement_options<'a>(
-    runtime: &RuntimeContext,
+    _runtime: &RuntimeContext,
     options: crate::call::FunctionArgumentView<'a>,
-) -> BuiltinResult<Option<&'a Value>> {
+) -> BuiltinResult<(Option<&'a Value>, bool)> {
     if options.len() % 2 != 0 {
         return Err(invalid_argument("clip: expected name-value pairs"));
     }
     let mut selector = None;
     let mut replacement_seen = false;
+    let mut append = false;
     for pair in options.chunks_exact(2) {
         if borrowed_text_equals(&pair[0], "DataVariables", true)? {
             if selector.is_some() {
@@ -402,18 +449,12 @@ fn managed_replacement_options<'a>(
                 Value::LogicalArray(value) if value.data.len() == 1 => value.data[0] != 0,
                 value => zero_one_bool_scalar(value, "clip ReplaceValues")?,
             };
-            if !replace {
-                crate::context::host_allocation::require_unbounded_workspace(
-                    Some(runtime),
-                    "clip",
-                    "appended variable names and metadata have no exact finite growth owner",
-                )?;
-            }
+            append = !replace;
         } else {
             return Err(invalid_argument("clip: unrecognized name-value option"));
         }
     }
-    Ok(selector)
+    Ok((selector, append))
 }
 
 #[cfg(test)]

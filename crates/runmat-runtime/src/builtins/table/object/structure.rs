@@ -1,5 +1,122 @@
 use super::*;
 
+/// Publish already-rooted additions in one private canonical table transaction.
+/// Names are unique before entry and all columns retain the source row count.
+pub(in crate::builtins::table) fn publish_variable_additions_owned(
+    runtime: &crate::context::RuntimeContext,
+    source: &ObjectInstance,
+    additions: &[(runmat_value::Utf8Text, crate::execution::RootedValue)],
+) -> BuiltinResult<crate::execution::RootedValue> {
+    let allocation = |message, cause| {
+        crate::context::host_allocation::host_allocation_runtime_error(
+            Some(runtime),
+            "RunMat:table:AppendAllocation",
+            message,
+            cause,
+        )
+    };
+    let owner =
+        crate::context::host_allocation::HostAllocationReceipt::capture_owner(Some(runtime))
+            .map_err(|cause| allocation("table append authority failed", cause))?;
+    let check = || -> BuiltinResult<()> {
+        if let Some(owner) = &owner {
+            owner
+                .check(runtime)
+                .map_err(|cause| allocation("table append authority changed", cause))?;
+        }
+        Ok(())
+    };
+    check()?;
+    if additions.is_empty() {
+        return crate::execution::RootedValue::in_optional_context(
+            Value::Object(source.clone()),
+            Some(runtime),
+        );
+    }
+    let variables = table_variables_ref(source)?
+        .ok_or_else(|| invalid_variable("table: missing variable storage"))?;
+    let rows = table_height(source)?;
+    for (ordinal, (name, value)) in additions.iter().enumerate() {
+        check()?;
+        if name.is_empty()
+            || variables.fields.contains_key(name.as_str())
+            || additions[..ordinal].iter().any(|(other, _)| other == name)
+            || value_row_count(value.value())? != rows
+        {
+            return Err(invalid_variable(
+                "table: appended names must be unique and columns must retain source rows",
+            ));
+        }
+    }
+    let Some(Value::Struct(props)) = source
+        .property(TABLE_PROPERTIES_FIELD)
+        .or_else(|| source.property(PROPERTIES_MEMBER))
+    else {
+        return Err(invalid_variable(
+            "table: managed append requires canonical Properties storage",
+        ));
+    };
+    let Some(Value::StringArray(declared)) = props.fields.get(VARIABLE_NAMES) else {
+        return Err(invalid_variable("table: missing variable name metadata"));
+    };
+    check()?;
+    declared.validate_layout().map_err(invalid_variable)?;
+    if declared.data().len() != variables.fields.len()
+        || !declared
+            .data()
+            .iter()
+            .zip(variables.fields.keys())
+            .all(|(name, key)| name.as_str() == Some(key))
+    {
+        return Err(invalid_variable(
+            "table: source variable metadata or row counts disagree",
+        ));
+    }
+    for value in variables.fields.values() {
+        check()?;
+        if value_row_count(value)? != rows {
+            return Err(invalid_variable(
+                "table: source variable row counts disagree",
+            ));
+        }
+    }
+    let fields = variables.fields.iter().chain(
+        additions
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.value())),
+    );
+    let output = crate::execution::structure::construct_struct_from_fields_in_optional_context(
+        Some(runtime),
+        fields,
+    )?;
+    let names = variables
+        .fields
+        .keys()
+        .chain(additions.iter().map(|(name, _)| name.as_str()));
+    let (properties, property_roots) = appended_variable_metadata_owned(runtime, props, names)?;
+    let properties = Value::Struct(properties);
+    let mut destination = source.clone();
+    crate::execution::object::replacement::replace_properties(
+        Some(runtime),
+        &mut destination,
+        [
+            (TABLE_VARIABLES_FIELD, output.value()),
+            (TABLE_PROPERTIES_FIELD, &properties),
+            (PROPERTIES_MEMBER, &properties),
+        ]
+        .into_iter(),
+        allocation,
+        invalid_variable,
+    )?;
+    check()?;
+    let output = crate::execution::RootedValue::in_optional_context(
+        Value::Object(destination),
+        Some(runtime),
+    )?;
+    drop(property_roots);
+    Ok(output)
+}
+
 /// Publish transformed variables through the source table's existing rows and
 /// metadata. Results stay rooted until the complete table is ready.
 pub(crate) fn publish_transformed_variables(

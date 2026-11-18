@@ -275,6 +275,100 @@ pub(in crate::builtins::table) fn updated_variable_metadata_names(
     replace_struct_fields(runtime, props, &updates)
 }
 
+/// Grow the canonical variable metadata through exact native slot/shape owners.
+/// The caller retains the source and new columns until Properties publication.
+pub(in crate::builtins::table) fn appended_variable_metadata_owned<'a>(
+    runtime: &crate::context::RuntimeContext,
+    props: &StructValue,
+    names: impl Iterator<Item = &'a str> + Clone,
+) -> BuiltinResult<(StructValue, Option<crate::execution::RootedValueLease>)> {
+    let count = names
+        .clone()
+        .try_fold(0usize, |count, _| count.checked_add(1))
+        .ok_or_else(|| invalid_variable("table: variable metadata width overflow"))?;
+    let mut names = names;
+    let variable_names = metadata_string_row_owned(runtime, count, |_| {
+        let name = names
+            .next()
+            .ok_or_else(|| invalid_variable("table: variable name iterator changed"))?;
+        crate::call::argument_text::copy_str(name, Some(runtime)).map(Into::into)
+    })?;
+    let metadata = |field: &str| {
+        metadata_string_row_owned(runtime, count, |index| {
+            let value = props.fields.get(field).and_then(|value| match value {
+                Value::StringArray(array) => array.data().get(index),
+                _ => None,
+            });
+            match value {
+                Some(value) if value.is_missing() => Ok(value.clone()),
+                Some(value) => crate::call::argument_text::convert(
+                    &Value::String(value.clone()),
+                    Some(runtime),
+                )
+                .map(Into::into),
+                None => Ok(runmat_value::StringElement::text("")),
+            }
+        })
+    };
+    replace_struct_fields(
+        Some(runtime),
+        props,
+        &[
+            (VARIABLE_NAMES, Value::StringArray(variable_names)),
+            (
+                VARIABLE_UNITS,
+                Value::StringArray(metadata(VARIABLE_UNITS)?),
+            ),
+            (
+                VARIABLE_DESCRIPTIONS,
+                Value::StringArray(metadata(VARIABLE_DESCRIPTIONS)?),
+            ),
+        ],
+    )
+}
+
+fn metadata_string_row_owned(
+    runtime: &crate::context::RuntimeContext,
+    count: usize,
+    mut element: impl FnMut(usize) -> BuiltinResult<runmat_value::StringElement>,
+) -> BuiltinResult<StringArray> {
+    use crate::context::host_allocation::{HostAllocationPlan, HostAllocationReceipt};
+    use runmat_value::SharedShape;
+    let allocation = |cause| {
+        crate::context::host_allocation::host_allocation_runtime_error(
+            Some(runtime),
+            "RunMat:table:MetadataAllocation",
+            "variable metadata growth failed",
+            cause,
+        )
+    };
+    let owner = HostAllocationReceipt::capture_owner(Some(runtime)).map_err(allocation)?;
+    let slots =
+        crate::context::host_allocation::initialize_host_array(Some(runtime), count, |index| {
+            if let Some(owner) = &owner {
+                owner.check(runtime).map_err(allocation)?;
+            }
+            element(index)
+        })?;
+    let bytes =
+        SharedShape::requested_bytes_for_rank(2).map_err(|cause| allocation(cause.into()))?;
+    let retained =
+        HostAllocationPlan::retained_exact_output_bytes(bytes as u64, 1).map_err(allocation)?;
+    let receipt = HostAllocationReceipt::admit(
+        Some(runtime),
+        HostAllocationPlan::new(0, retained).map_err(allocation)?,
+    )
+    .map_err(allocation)?
+    .ok_or_else(|| {
+        allocation(crate::context::host_allocation::HostAllocationError::MissingManagedOwner)
+    })?;
+    let permit = receipt.output_permit(runtime).map_err(allocation)?;
+    let shape = SharedShape::new_admitted_from_slice(&[1, count], &permit)
+        .map_err(|cause| allocation(cause.into()))?;
+    receipt.checkpoint(runtime).map_err(allocation)?;
+    StringArray::from_admitted(slots, shape).map_err(invalid_variable)
+}
+
 pub(in crate::builtins::table) fn replace_struct_fields(
     runtime: Option<&crate::context::RuntimeContext>,
     source: &StructValue,

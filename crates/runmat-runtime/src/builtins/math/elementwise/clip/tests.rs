@@ -201,7 +201,12 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
     use runmat_value::{CharArray, LogicalArray, StringArray};
     use std::rc::Rc;
     let x = crate::builtins::table::table_from_columns(
-        vec!["Count".into(), "Measure".into(), "Label".into()],
+        vec![
+            "Count".into(),
+            "Measure".into(),
+            "Label".into(),
+            "Count_clipped".into(),
+        ],
         vec![
             Value::Tensor(
                 Tensor::new_integer(IntegerStorage::U64(vec![1, u64::MAX]), vec![2, 1]).unwrap(),
@@ -210,6 +215,7 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
             Value::StringArray(
                 StringArray::new(vec!["keep".into(), "both".into()], vec![2, 1]).unwrap(),
             ),
+            Value::Tensor(Tensor::new(vec![10., 20.], vec![2, 1]).unwrap()),
         ],
     )
     .unwrap();
@@ -299,8 +305,108 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
     assert_eq!(measure.materialize_f64(), [2.0, 3.0]);
     drop(result);
     drop(predicate);
+    let append = [
+        Value::from("ReplaceValues"),
+        Value::Bool(false),
+        Value::from("DataVariables"),
+        Value::from("Count"),
+    ];
+    let appended = block_on(crate::builtins::table::clip_tabular(
+        Some(&runtime),
+        &x,
+        &Value::Num(2.),
+        &Value::Num(4.),
+        crate::call::FunctionArgumentView::from_slice(&append),
+    ))
+    .unwrap();
+    let Value::Object(output) = appended.value() else {
+        panic!("appended table")
+    };
+    let columns = crate::builtins::table::table_variables_ref(output)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        columns.fields.keys().collect::<Vec<_>>(),
+        [
+            "Count",
+            "Measure",
+            "Label",
+            "Count_clipped",
+            "Count_clipped_2"
+        ]
+    );
+    let Some(Value::Tensor(original)) = columns.fields.get("Count") else {
+        panic!("original")
+    };
+    assert_eq!(
+        original.integer_storage(),
+        Some(&IntegerStorage::U64(vec![1, u64::MAX]))
+    );
+    let Some(Value::Tensor(clipped)) = columns.fields.get("Count_clipped_2") else {
+        panic!("clipped")
+    };
+    assert_eq!(
+        clipped.integer_storage(),
+        Some(&IntegerStorage::U64(vec![2, 4]))
+    );
+    let Some(Value::Struct(props)) = output.property("Properties") else {
+        panic!("metadata")
+    };
+    assert_eq!(
+        output.property("Properties"),
+        output.property("__table_properties")
+    );
+    for field in ["VariableUnits", "VariableDescriptions"] {
+        let Some(Value::StringArray(values)) = props.fields.get(field) else {
+            panic!("variable metadata")
+        };
+        assert_eq!(values.data().len(), 5);
+        assert_eq!(values.data()[4].as_str(), Some(""));
+    }
+    drop(appended);
+    drop(append);
+    let times = crate::builtins::duration::duration_object_from_days_tensor(
+        None,
+        Tensor::new(vec![0., 1.], vec![2, 1]).unwrap(),
+        "hh:mm:ss",
+    )
+    .unwrap();
+    let timetable = block_on(crate::builtins::table::builtins::timetable_builtin(
+        None,
+        crate::builtins::common::test_support::builtin_arguments(vec![
+            times.clone(),
+            Value::Tensor(Tensor::new(vec![-1., 9.], vec![2, 1]).unwrap()),
+            Value::from("VariableNames"),
+            Value::StringArray(StringArray::new(vec!["Count".into()], vec![1, 1]).unwrap()),
+        ]),
+    ))
+    .unwrap();
+    let append = [Value::from("ReplaceValues"), Value::Bool(false)];
+    let appended = block_on(crate::builtins::table::clip_tabular(
+        Some(&runtime),
+        &timetable,
+        &Value::Num(0.),
+        &Value::Num(5.),
+        crate::call::FunctionArgumentView::from_slice(&append),
+    ))
+    .unwrap();
+    let Value::Object(output) = appended.value() else {
+        panic!("timetable")
+    };
+    assert!(output.is_class(runmat_types::standard::TIMETABLE));
+    let Some(Value::Struct(props)) = output.property("Properties") else {
+        panic!("properties")
+    };
+    assert_eq!(props.fields.get("RowTimes"), Some(&times));
+    assert_eq!(
+        output.property("Properties"),
+        output.property("__table_properties")
+    );
+    drop(appended);
+    drop(timetable);
+    drop(times);
+    drop(append);
     for options in [
-        vec![Value::from("ReplaceValues"), Value::Bool(false)],
         vec![
             Value::from("DataVariables"),
             crate::builtins::strings::core::compat::pattern_object_in_context(None, "Count")
@@ -661,7 +767,12 @@ fn managed_clip_capacity_and_turn_cancellation_release_partial_storage() {
         }
         let table =
             crate::builtins::table::table_from_columns(vec!["Count".into()], vec![input]).unwrap();
-        let options = [Value::from("DataVariables"), Value::from("Count")];
+        let options = [
+            Value::from("DataVariables"),
+            Value::from("Count"),
+            Value::from("ReplaceValues"),
+            Value::Bool(false),
+        ];
         let error = block_on(crate::builtins::table::clip_tabular(
             Some(&runtime),
             &table,

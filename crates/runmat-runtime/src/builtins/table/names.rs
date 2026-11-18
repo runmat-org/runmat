@@ -179,6 +179,29 @@ pub(super) fn make_unique_names(names: Vec<String>) -> Vec<String> {
     out
 }
 
+/// Use the same base, _2, _3 sequence for an admitted appended key. Existing
+/// names remain borrowed; candidate text uses the canonical exact text owner.
+pub(super) fn unique_appended_name_owned(
+    runtime: &crate::context::RuntimeContext,
+    base: &str,
+    used: impl Fn(&str) -> bool,
+) -> BuiltinResult<runmat_value::Utf8Text> {
+    let mut candidate = crate::call::argument_text::copy_str(base, Some(runtime))?;
+    let mut suffix = 1u64;
+    while used(candidate.as_str()) {
+        suffix = suffix
+            .checked_add(1)
+            .ok_or_else(|| invalid_variable("table: variable suffix overflow"))?;
+        let digits = crate::call::argument_text::convert(
+            &Value::Int(runmat_value::IntValue::U64(suffix)),
+            Some(runtime),
+        )?;
+        candidate =
+            crate::call::argument_text::copy_parts(&[base, "_", digits.as_str()], Some(runtime))?;
+    }
+    Ok(candidate)
+}
+
 pub(super) fn make_valid_variable_name(raw: &str, fallback_index: usize) -> String {
     let mut out = String::new();
     for (idx, ch) in raw.trim().chars().enumerate() {
