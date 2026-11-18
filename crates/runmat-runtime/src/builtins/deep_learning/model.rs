@@ -24,6 +24,7 @@ pub(in crate::builtins) mod file_input;
 pub(in crate::builtins::deep_learning) mod gpu;
 mod host;
 mod initialization;
+mod keras;
 pub(in crate::builtins::deep_learning) mod layer_collection;
 pub(super) mod input_spec;
 mod output;
@@ -100,6 +101,21 @@ pub(super) async fn import_caffe_network_builtin(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
     caffe::from_files(runtime.as_ref(), requested_outputs, args.view()).await
+}
+
+#[runtime_builtin(
+    name = "importKerasLayers",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::deep_learning::model"
+)]
+pub(super) async fn import_keras_layers_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    keras::from_file(runtime.as_ref(), requested_outputs, args.view()).await
 }
 
 #[runtime_builtin(
