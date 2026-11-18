@@ -94,6 +94,9 @@ pub(crate) fn store(
     value: Value,
 ) -> BuiltinResult<()> {
     const BUILTIN: &str = "setappdata";
+    // Declare before the new token: failed publication must also revoke and
+    // retire that unpublished root after the registry borrow has ended.
+    let _retirement = super::callbacks::retire_revoked_values_on_exit(runtime);
     let token = retain_value_in_context(runtime, value, BUILTIN)?;
     let mut retired_entries = Vec::new();
     let replaced =

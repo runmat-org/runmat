@@ -42,6 +42,10 @@ pub async fn close_builtin(
         return Ok(status);
     }
 
+    #[cfg(feature = "plot-core")]
+    let _retirement = crate::builtins::plotting::state::callbacks::retire_revoked_values_on_exit(
+        runtime.as_ref(),
+    );
     close_plotting_targets(args.view())
 }
 

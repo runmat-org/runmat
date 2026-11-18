@@ -4,6 +4,9 @@ pub(super) async fn delete_handles(
     context: Option<&crate::context::RuntimeContext>,
     values: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
+    #[cfg(feature = "plot-core")]
+    let _retirement =
+        crate::builtins::plotting::state::callbacks::retire_revoked_values_on_exit(context);
     let mut mutated_last: Option<Value> = None;
     let mut total = 0usize;
     for value in values {

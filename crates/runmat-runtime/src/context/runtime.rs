@@ -909,6 +909,32 @@ impl RuntimeContext {
     }
 
     #[cfg(feature = "plot-core")]
+    pub(crate) fn prune_revoked_graphics_values(&self) {
+        // Detach one root at a time without a temporary allocation. A foreign
+        // finalizer may reenter this owner or plotting, so no value is dropped
+        // while the root-map borrow is held. New slots issued by a reentrant
+        // finalizer belong to that later mutation, not this retirement pass.
+        let last_slot = self.state.graphics_values.borrow().keys().max().copied();
+        let Some(last_slot) = last_slot else {
+            return;
+        };
+        loop {
+            let retired = {
+                let mut values = self.state.graphics_values.borrow_mut();
+                let slot = values.iter().find_map(|(&slot, root)| {
+                    (slot <= last_slot && !root.live.load(std::sync::atomic::Ordering::Acquire))
+                        .then_some(slot)
+                });
+                slot.and_then(|slot| values.remove(&slot))
+            };
+            match retired {
+                Some(root) => drop(root),
+                None => break,
+            }
+        }
+    }
+
+    #[cfg(feature = "plot-core")]
     pub(crate) fn retain_graphics_value(
         &self,
         slot: u64,

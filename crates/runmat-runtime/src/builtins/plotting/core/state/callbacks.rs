@@ -96,6 +96,26 @@ enum GraphicsValueOwner {
     DirectCall,
 }
 
+/// An exact owner-lane mutation retires revoked session roots before it
+/// returns, after later-declared registry guards and displaced tokens drop.
+/// Contextless/foreign-thread token Drop still only revokes the opaque slot.
+#[must_use]
+pub(crate) struct GraphicsValueRetirementGuard<'a>(Option<&'a crate::context::RuntimeContext>);
+
+pub(crate) fn retire_revoked_values_on_exit(
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> GraphicsValueRetirementGuard<'_> {
+    GraphicsValueRetirementGuard(runtime)
+}
+
+impl Drop for GraphicsValueRetirementGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.0 {
+            runtime.prune_revoked_graphics_values();
+        }
+    }
+}
+
 fn reserve_slot(counter: &AtomicU64, builtin: &'static str) -> BuiltinResult<u64> {
     counter
         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |slot| {
@@ -317,6 +337,170 @@ mod tests {
         });
         drop(token);
         assert_eq!(runtime.plot_callback_root_count(), 0);
+        ON_FOREIGN_RELEASE.with(|slot| assert!(slot.borrow().is_none()));
+    }
+
+    #[test]
+    fn application_data_overwrite_and_close_retire_before_return_without_a_pruning_read() {
+        use crate::builtins::plotting::state::{self, app_data};
+        use crate::builtins::plotting::tests::{ensure_plot_test_env, lock_plot_registry};
+        let _plots = lock_plot_registry();
+        ensure_plot_test_env();
+        state::reset_plot_state();
+        let runtime = crate::context::RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        let handle = state::FigureHandle::from(71);
+        state::select_figure(handle);
+        let receiver = state::figure_graphics_receiver(handle).unwrap().unwrap();
+        app_data::store(
+            Some(&runtime),
+            Some(&receiver),
+            "payload".into(),
+            reentrant_value(),
+        )
+        .unwrap();
+        let selected = runtime.clone();
+        ON_FOREIGN_RELEASE.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                // Neither observation prunes roots. The finalizer can borrow
+                // both owners only after publication released their guards.
+                assert_eq!(selected.state().graphics_values.borrow_mut().len(), 1);
+                assert_eq!(state::figure_handles(), vec![handle]);
+            }));
+        });
+        app_data::store(
+            Some(&runtime),
+            Some(&receiver),
+            "payload".into(),
+            Value::Bool(true),
+        )
+        .unwrap();
+        ON_FOREIGN_RELEASE.with(|slot| {
+            assert!(
+                slot.borrow().is_none(),
+                "overwrite must physically release the old value before returning"
+            )
+        });
+
+        app_data::store(
+            Some(&runtime),
+            Some(&receiver),
+            "payload".into(),
+            reentrant_value(),
+        )
+        .unwrap();
+        let selected = runtime.clone();
+        ON_FOREIGN_RELEASE.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                assert!(selected.state().graphics_values.borrow_mut().is_empty());
+                assert!(state::figure_handles().is_empty());
+            }));
+        });
+        futures::executor::block_on(crate::builtins::close::close_builtin(
+            Some(runtime.clone()),
+            crate::builtins::common::test_support::builtin_arguments(vec![Value::Num(71.0)]),
+        ))
+        .unwrap();
+        ON_FOREIGN_RELEASE.with(|slot| {
+            assert!(
+                slot.borrow().is_none(),
+                "ordinary close must release revoked app data before returning"
+            )
+        });
+    }
+
+    #[test]
+    fn failed_cross_session_app_data_write_retires_only_its_unpublished_root() {
+        use crate::builtins::plotting::state::{self, app_data};
+        use crate::builtins::plotting::tests::{ensure_plot_test_env, lock_plot_registry};
+        let _plots = lock_plot_registry();
+        ensure_plot_test_env();
+        state::reset_plot_state();
+        let owner = crate::context::RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        let other = crate::context::RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        let handle = state::FigureHandle::from(72);
+        state::select_figure(handle);
+        let receiver = state::figure_graphics_receiver(handle).unwrap().unwrap();
+        app_data::store(
+            Some(&owner),
+            Some(&receiver),
+            "payload".into(),
+            Value::Num(19.0),
+        )
+        .unwrap();
+        let selected = other.clone();
+        ON_FOREIGN_RELEASE.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                assert!(selected.state().graphics_values.borrow_mut().is_empty());
+                assert_eq!(state::figure_handles(), vec![handle]);
+            }));
+        });
+        let failure = app_data::store(
+            Some(&other),
+            Some(&receiver),
+            "payload".into(),
+            reentrant_value(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            failure.identifier(),
+            Some("RunMat:graphics:AppDataOwnerMismatch")
+        );
+        // Prove the failed new root was released before any getappdata/count
+        // access could incidentally prune it.
+        ON_FOREIGN_RELEASE.with(|slot| assert!(slot.borrow().is_none()));
+        assert_eq!(owner.state().graphics_values.borrow().len(), 1);
+        assert_eq!(
+            app_data::load_named(Some(&owner), Some(&receiver), "payload").unwrap(),
+            Some(Value::Num(19.0))
+        );
+        state::close_figure(Some(handle)).unwrap();
+        owner.prune_revoked_graphics_values();
+    }
+
+    #[test]
+    fn foreign_context_close_revokes_but_does_not_borrow_the_originating_value_owner() {
+        use crate::builtins::plotting::state::{self, app_data};
+        use crate::builtins::plotting::tests::{ensure_plot_test_env, lock_plot_registry};
+        let _plots = lock_plot_registry();
+        ensure_plot_test_env();
+        state::reset_plot_state();
+        let owner = crate::context::RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        let other = crate::context::RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        let handle = state::FigureHandle::from(73);
+        state::select_figure(handle);
+        let receiver = state::figure_graphics_receiver(handle).unwrap().unwrap();
+        app_data::store(
+            Some(&owner),
+            Some(&receiver),
+            "payload".into(),
+            reentrant_value(),
+        )
+        .unwrap();
+        let selected = owner.clone();
+        ON_FOREIGN_RELEASE.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                assert!(selected.state().graphics_values.borrow_mut().is_empty());
+                assert!(state::figure_handles().is_empty());
+            }));
+        });
+        futures::executor::block_on(crate::builtins::close::close_builtin(
+            Some(other),
+            crate::builtins::common::test_support::builtin_arguments(vec![Value::Num(73.0)]),
+        ))
+        .unwrap();
+        ON_FOREIGN_RELEASE.with(|slot| {
+            assert!(
+                slot.borrow().is_some(),
+                "a different context cannot perform owner-lane physical retirement"
+            )
+        });
+        assert!(owner
+            .state()
+            .graphics_values
+            .borrow()
+            .values()
+            .all(|root| !root.live.load(Ordering::Acquire)));
+        owner.prune_revoked_graphics_values();
         ON_FOREIGN_RELEASE.with(|slot| assert!(slot.borrow().is_none()));
     }
 
