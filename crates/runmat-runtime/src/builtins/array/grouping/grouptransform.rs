@@ -10,7 +10,7 @@ use crate::context::RuntimeContext;
 use crate::execution::{RootedValue, RootedValues, RootedValuesBuilder};
 use crate::{BuiltinResult, RuntimeError};
 use runmat_macros::runtime_builtin;
-use runmat_value::{CellArray, Value};
+use runmat_value::{CellArray, IntValue, Value};
 
 use super::variables::{build_index, columns_from_value, GroupColumn};
 
@@ -270,10 +270,7 @@ async fn transform_rows(
         let result =
             match value_row_count(result.value())? {
                 count if count == rows.len() => result,
-                1 => RootedValue::in_optional_context(
-                    select_rows_in_context(runtime, result.value(), &vec![0; rows.len()])?,
-                    runtime,
-                )?,
+                1 => repeat_result_row(runtime, result.value(), rows.len()).await?,
                 _ => return Err(invalid(
                     "grouptransform: the result must have one row or one row per group observation",
                 )),
@@ -301,6 +298,39 @@ async fn transform_rows(
         select_rows_in_context(runtime, packed.value(), &order)?,
         runtime,
     )
+}
+
+async fn repeat_result_row(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+    rows: usize,
+) -> BuiltinResult<RootedValue> {
+    match value {
+        // Scalars have no row storage for the column gather to index. Let the
+        // array replication owner materialize the column with its exact class.
+        Value::Num(_)
+        | Value::Int(_)
+        | Value::Bool(_)
+        | Value::Complex(_, _)
+        | Value::String(_)
+        | Value::Struct(_) => {
+            let rows = u64::try_from(rows).map_err(invalid)?;
+            builtin(
+                runtime,
+                "repmat",
+                vec![
+                    value.clone(),
+                    Value::Int(IntValue::U64(rows)),
+                    Value::Num(1.0),
+                ],
+            )
+            .await
+        }
+        _ => RootedValue::in_optional_context(
+            select_rows_in_context(runtime, value, &vec![0; rows])?,
+            runtime,
+        ),
+    }
 }
 
 async fn builtin(
