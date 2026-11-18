@@ -73,7 +73,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationSection {
             heading: "Current limits",
-            paragraphs: &["Pattern extraction currently requires the same number of matches in each element and accepts nonmissing text. Extraction requires an unbounded workspace; it does not currently accept distributed or tall inputs."],
+            paragraphs: &["Pattern extraction currently requires the same number of matches in each element and accepts nonmissing text. Pattern extraction and cell results require an unbounded workspace. Distributed and tall inputs are not supported."],
         },
     ],
     examples: &[BuiltinExample {

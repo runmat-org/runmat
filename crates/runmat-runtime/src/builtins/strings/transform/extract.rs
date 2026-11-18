@@ -1,6 +1,11 @@
 use super::compat::{parse_boundary_float, parse_boundary_integer};
 use crate::builtins::strings::common::text_match::{self, checkpoint, Matcher, TextArray};
-use crate::context::host_allocation::{require_unbounded_workspace, HostAllocationReceipt};
+use crate::builtins::strings::common::{
+    try_transform_scalar_borrowed, try_transform_string_array_borrowed_indexed,
+};
+use crate::context::host_allocation::{
+    require_unbounded_workspace, HostAllocationError, HostAllocationReceipt,
+};
 use crate::context::RuntimeContext;
 use crate::{BuiltinResult, RuntimeError};
 use runmat_value::{CellArray, CharArray, NumericScalar, StringArray, StringElement, Value};
@@ -23,32 +28,33 @@ pub(super) async fn extract_builtin(
         return Err(invalid("expected at most one output"));
     }
     let text = TextArray::new(NAME, &subject)?;
-    let cell_output = matches!(&subject, Value::CharArray(_) | Value::Cell(_));
-    // Variable-width array assembly makes owned text and storage. Keep it
-    // behind the allocation boundary until it has an exact retained plan.
-    require_unbounded_workspace(
-        runtime,
-        NAME,
-        "text array assembly requires an unbounded workspace",
-    )?;
     let owner = HostAllocationReceipt::capture_owner(runtime)
         .map_err(|error| text_match::allocation(NAME, runtime, error))?;
     let result = match &selector {
         Value::Num(_) | Value::Int(_) | Value::Tensor(_) => {
-            by_position(&subject, &text, &selector, cell_output, runtime).await
+            by_position(&subject, &text, &selector, runtime).await
         }
-        _ => by_pattern(&text, &selector, cell_output, runtime).await,
+        _ => {
+            let cell_output = matches!(&subject, Value::CharArray(_) | Value::Cell(_));
+            require_unbounded_workspace(
+                runtime,
+                NAME,
+                "match array assembly requires an unbounded workspace",
+            )?;
+            let result = by_pattern(&text, &selector, cell_output, runtime).await?;
+            require_unbounded_workspace(
+                runtime,
+                NAME,
+                "host allocation policy changed during pattern extraction",
+            )?;
+            Ok(result)
+        }
     }?;
     if let (Some(owner), Some(runtime)) = (&owner, runtime) {
         owner
             .check(runtime)
             .map_err(|error| text_match::allocation(NAME, Some(runtime), error))?;
     }
-    require_unbounded_workspace(
-        runtime,
-        NAME,
-        "host allocation policy changed during extraction",
-    )?;
     Ok(result)
 }
 
@@ -56,7 +62,6 @@ async fn by_position(
     subject: &Value,
     text: &TextArray<'_>,
     selector: &Value,
-    cell_output: bool,
     runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<Value> {
     let (position_shape, position_count) = match selector {
@@ -75,45 +80,102 @@ async fn by_position(
             "positions must be scalar or match the text array size",
         ));
     };
-    let mut output = reserved(count)?;
-    let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
     let scalar_position = if scalar {
         Some(position(selector, 0)?)
     } else {
         None
     };
+    let position_at = |index| match scalar_position {
+        Some(position) => Ok(position),
+        None => position(selector, index),
+    };
+    let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
+    match subject {
+        Value::String(value) => {
+            let index = position_at(0)?;
+            return try_transform_scalar_borrowed(
+                runtime,
+                value.clone(),
+                |text| select_character(text, index),
+                allocation,
+            )
+            .map(Value::String);
+        }
+        Value::StringArray(array) => {
+            if !scalar {
+                // Missing values do not call the substring selector; validate
+                // their numeric controls independently.
+                for (index, element) in array.data().iter().enumerate() {
+                    if index.is_multiple_of(256) {
+                        checkpoint(&mut budget, runtime, 256).await?;
+                    }
+                    if element.is_missing() {
+                        position_at(index)?;
+                    }
+                }
+            }
+            return try_transform_string_array_borrowed_indexed(
+                runtime,
+                array.clone(),
+                |index, text| select_character(text, position_at(index)?),
+                allocation,
+                |detail| invalid(&detail),
+            )
+            .map(Value::StringArray);
+        }
+        _ => {}
+    }
+    require_unbounded_workspace(
+        runtime,
+        NAME,
+        "cell result assembly requires an unbounded workspace",
+    )?;
+    let mut output = reserved(count)?;
     let scalar_text = if char_vector {
         text.at(0, runtime)?
     } else {
         None
     };
     for index in 0..count {
-        let position = match scalar_position {
-            Some(position) => position,
-            None => position(selector, index)?,
-        };
+        require_unbounded_workspace(
+            runtime,
+            NAME,
+            "host allocation policy changed during cell extraction",
+        )?;
+        let position = position_at(index)?;
         let value = if char_vector {
             None
         } else {
             text.at(index, runtime)?
         };
-        let value = value.as_ref().or(scalar_text.as_ref());
-        let content = if let Some(value) = value {
-            let source = value.as_str();
-            let (offset, character) = source
-                .char_indices()
-                .nth(position - 1)
-                .ok_or_else(|| invalid("a position exceeds the text length"))?;
-            Some(&source[offset..offset + character.len_utf8()])
-        } else {
-            None
-        };
-        output.push(content.map_or(StringElement::Missing, |text| {
-            StringElement::text(text.to_owned())
-        }));
+        let value = value
+            .as_ref()
+            .or(scalar_text.as_ref())
+            .ok_or_else(|| invalid("cell results must contain character vectors"))?;
+        let selected = select_character(value.as_str(), position)?;
+        output.push(Value::CharArray(CharArray::new_row(selected)));
         checkpoint(&mut budget, runtime, position as u64).await?;
     }
-    finish(output, shape.to_vec(), cell_output)
+    require_unbounded_workspace(
+        runtime,
+        NAME,
+        "host allocation policy changed during cell extraction",
+    )?;
+    CellArray::from_column_major(output, shape.to_vec())
+        .map(Value::Cell)
+        .map_err(|error| invalid(&error))
+}
+
+fn select_character(source: &str, position: usize) -> BuiltinResult<&str> {
+    let (offset, character) = source
+        .char_indices()
+        .nth(position - 1)
+        .ok_or_else(|| invalid("a position exceeds the text length"))?;
+    Ok(&source[offset..offset + character.len_utf8()])
+}
+
+fn allocation(runtime: &RuntimeContext, error: HostAllocationError) -> RuntimeError {
+    text_match::allocation(NAME, Some(runtime), error)
 }
 
 pub(super) fn position(value: &Value, index: usize) -> BuiltinResult<usize> {
@@ -145,6 +207,11 @@ async fn by_pattern(
     let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
     let mut width = None;
     for index in 0..text.len {
+        require_unbounded_workspace(
+            runtime,
+            NAME,
+            "host allocation policy changed during pattern extraction",
+        )?;
         let subject = text
             .at(index, runtime)?
             .ok_or_else(|| invalid("pattern extraction from missing text is not supported"))?;
@@ -152,6 +219,11 @@ async fn by_pattern(
         let mut matches = Vec::new();
         matcher
             .visit(NAME, source, &mut budget, runtime, |span| {
+                require_unbounded_workspace(
+                    runtime,
+                    NAME,
+                    "host allocation policy changed during pattern extraction",
+                )?;
                 matches
                     .try_reserve(1)
                     .map_err(|_| invalid("match storage exceeds available capacity"))?;
@@ -185,6 +257,11 @@ async fn by_pattern(
         .len
         .checked_mul(width)
         .ok_or_else(|| invalid("match array size exceeds platform limits"))?;
+    require_unbounded_workspace(
+        runtime,
+        NAME,
+        "host allocation policy changed during pattern extraction",
+    )?;
     let mut output = reserved(size)?;
     for _ in 0..width {
         for group in &mut groups {

@@ -8,7 +8,8 @@ pub(crate) use text_layout::has_unsupported_character_pages;
 
 pub(crate) use borrowed_output::{
     transform_scalar_borrowed, transform_string_array_borrowed,
-    transform_string_array_borrowed_indexed,
+    transform_string_array_borrowed_indexed, try_transform_scalar_borrowed,
+    try_transform_string_array_borrowed_indexed,
 };
 pub(crate) use case_output::{
     transform_character_case, transform_scalar_case, transform_string_array_case, TextCase,

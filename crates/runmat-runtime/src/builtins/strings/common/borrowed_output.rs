@@ -35,16 +35,36 @@ pub(crate) fn transform_string_array_borrowed_indexed(
     admission_error: impl Fn(&RuntimeContext, HostAllocationError) -> RuntimeError,
     invalid: impl Fn(String) -> RuntimeError,
 ) -> BuiltinResult<StringArray> {
+    try_transform_string_array_borrowed_indexed(
+        runtime,
+        input,
+        |index, text| Ok(select(index, text)),
+        admission_error,
+        invalid,
+    )
+}
+
+/// Select a substring of each nonmissing element. A fallible selection can
+/// reject a control during sizing, before retained allocation is reserved.
+pub(crate) fn try_transform_string_array_borrowed_indexed(
+    runtime: Option<&RuntimeContext>,
+    input: StringArray,
+    select: impl for<'a> Fn(usize, &'a str) -> BuiltinResult<&'a str>,
+    admission_error: impl Fn(&RuntimeContext, HostAllocationError) -> RuntimeError,
+    invalid: impl Fn(String) -> RuntimeError,
+) -> BuiltinResult<StringArray> {
     let ordinary = || -> BuiltinResult<StringArray> {
         let values = input
             .data()
             .iter()
             .enumerate()
             .map(|(index, text)| match text.as_str() {
-                Some(text) => StringElement::text(select(index, text).to_owned()),
-                None => StringElement::Missing,
+                Some(text) => {
+                    select(index, text).map(|selected| StringElement::text(selected.to_owned()))
+                }
+                None => Ok(StringElement::Missing),
             })
-            .collect();
+            .collect::<BuiltinResult<_>>()?;
         StringArray::from_elements_unbounded(values, input.shape().to_vec()).map_err(&invalid)
     };
     let Some(runtime) = runtime else {
@@ -71,7 +91,7 @@ pub(crate) fn transform_string_array_borrowed_indexed(
         let Some(source) = text.as_str() else {
             continue;
         };
-        let selected = select(index, source);
+        let selected = select(index, source)?;
         if selected == source && text.has_retained_claim() {
             continue;
         }
@@ -113,18 +133,21 @@ pub(crate) fn transform_string_array_borrowed_indexed(
         .with_output_construction(runtime, |permit| {
             ExactArrayStorage::try_initialize(input.data().len(), permit, |index| {
                 if index % CHECKPOINT_CHUNK == 0 {
-                    receipt.checkpoint(runtime)?;
+                    receipt
+                        .checkpoint(runtime)
+                        .map_err(|cause| admission_error(runtime, cause))?;
                 }
                 let text = &input.data()[index];
                 let Some(source) = text.as_str() else {
                     return Ok(StringElement::Missing);
                 };
-                let selected = select(index, source);
+                let selected = select(index, source)?;
                 if selected == source && text.has_retained_claim() {
                     return Ok(text.clone());
                 }
-                let mut bytes = exact_capacity_vec::<u8>(selected.len())
-                    .map_err(HostAllocationError::Numeric)?;
+                let mut bytes = exact_capacity_vec::<u8>(selected.len()).map_err(|cause| {
+                    admission_error(runtime, HostAllocationError::Numeric(cause))
+                })?;
                 bytes.extend_from_slice(selected.as_bytes());
                 // SAFETY: selected is a borrowed UTF-8 substring and its bytes
                 // move unchanged into this exact-capacity backing.
@@ -132,7 +155,9 @@ pub(crate) fn transform_string_array_borrowed_indexed(
                 fresh
                     .try_admit_exact(permit)
                     .map(StringElement::Text)
-                    .map_err(|failure| HostAllocationError::Numeric(failure.source()))
+                    .map_err(|failure| {
+                        admission_error(runtime, HostAllocationError::Numeric(failure.source()))
+                    })
             })
         })
         .map_err(|cause| admission_error(runtime, cause))?
@@ -140,7 +165,7 @@ pub(crate) fn transform_string_array_borrowed_indexed(
             ExactArrayInitializationError::Allocation(cause) => {
                 admission_error(runtime, HostAllocationError::Numeric(cause))
             }
-            ExactArrayInitializationError::Element(cause) => admission_error(runtime, cause),
+            ExactArrayInitializationError::Element(error) => error,
         })?;
     receipt
         .checkpoint(runtime)
@@ -158,6 +183,15 @@ pub(crate) fn transform_scalar_borrowed(
     select: impl for<'a> Fn(&'a str) -> &'a str,
     admission_error: impl Fn(&RuntimeContext, HostAllocationError) -> RuntimeError,
 ) -> BuiltinResult<StringElement> {
+    try_transform_scalar_borrowed(runtime, input, |text| Ok(select(text)), admission_error)
+}
+
+pub(crate) fn try_transform_scalar_borrowed(
+    runtime: Option<&RuntimeContext>,
+    input: StringElement,
+    select: impl for<'a> Fn(&'a str) -> BuiltinResult<&'a str>,
+    admission_error: impl Fn(&RuntimeContext, HostAllocationError) -> RuntimeError,
+) -> BuiltinResult<StringElement> {
     if let Some(runtime) = runtime {
         if runtime.is_cancelled() {
             return Err(admission_error(runtime, HostAllocationError::Cancelled));
@@ -166,11 +200,11 @@ pub(crate) fn transform_scalar_borrowed(
     let Some(source) = input.as_str() else {
         return Ok(StringElement::Missing);
     };
-    let selected = select(source);
+    let selected = select(source)?;
     if selected == source && input.has_retained_claim() {
         return Ok(input);
     }
-    let ordinary = || Ok(StringElement::text(select(source).to_owned()));
+    let ordinary = || Ok(StringElement::text(selected.to_owned()));
     let Some(runtime) = runtime else {
         return ordinary();
     };
@@ -308,6 +342,27 @@ mod tests {
         assert!(rank_zero.shape().is_empty());
         assert_eq!(rank_zero.data()[0].as_str(), Some("one"));
         drop(rank_zero);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+        let input =
+            StringArray::new(vec!["first".to_owned(), "second".to_owned()], vec![2, 1]).unwrap();
+        let error = try_transform_string_array_borrowed_indexed(
+            Some(&context(&ledger)),
+            input,
+            |index, text| {
+                if index == 0 {
+                    Ok(&text[..1])
+                } else {
+                    Err(crate::build_runtime_error("position exceeds text length")
+                        .with_identifier("RunMat:extract:InvalidArgument")
+                        .build())
+                }
+            },
+            map_error,
+            invalid,
+        )
+        .expect_err("invalid selection");
+        assert_eq!(error.identifier(), Some("RunMat:extract:InvalidArgument"));
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
 }
