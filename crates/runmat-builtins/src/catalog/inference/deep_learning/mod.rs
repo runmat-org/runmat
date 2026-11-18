@@ -8,6 +8,7 @@ mod output;
 mod shape;
 
 pub(in crate::catalog) use caller::NetworkInferenceCaller;
+use network::known_layers;
 pub(in crate::catalog) use output::infer_network_output;
 
 use runmat_types::{standard, ValueFact, ValueKindFact};
@@ -29,7 +30,7 @@ pub(in crate::catalog) fn network_possible(value: &ValueFact) -> bool {
 }
 
 pub(in crate::catalog) fn known_state_rows(network: Option<&ValueFact>) -> Option<usize> {
-    let layers = network::known_layers(network)?;
+    let layers = known_layers(network)?;
     layers
         .iter()
         .all(|(kind, _)| kind.recurrent_gate_count().is_none())
