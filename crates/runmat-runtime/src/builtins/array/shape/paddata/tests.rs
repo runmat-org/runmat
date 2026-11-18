@@ -562,6 +562,308 @@ fn table_padding_fixture() -> Value {
     )
     .unwrap()
 }
+fn named_table_padding_fixture(names: &[&str], cell_names: bool) -> Value {
+    let column = Value::Tensor(
+        Tensor::new_integer(
+            IntegerStorage::U64(
+                (0..names.len())
+                    .map(|index| u64::MAX - index as u64)
+                    .collect(),
+            ),
+            vec![names.len(), 1],
+        )
+        .unwrap(),
+    );
+    let args = [
+        column,
+        Value::from("VariableNames"),
+        Value::StringArray(
+            runmat_value::StringArray::new(vec!["Count".to_string()], vec![1, 1]).unwrap(),
+        ),
+        Value::from("RowNames"),
+        Value::StringArray(
+            runmat_value::StringArray::new(
+                names
+                    .iter()
+                    .map(|name| name.to_string())
+                    .collect::<Vec<_>>(),
+                vec![names.len(), 1],
+            )
+            .unwrap(),
+        ),
+    ];
+    let args = crate::call::BuiltinArguments::from_borrowed(&args, None).unwrap();
+    let table = block_on(crate::builtins::table::builtins::table_builtin(None, args)).unwrap();
+    if !cell_names {
+        return table;
+    }
+    let Value::Object(object) = table else {
+        unreachable!()
+    };
+    let Some(Value::Struct(props)) = object.property("Properties") else {
+        unreachable!()
+    };
+    let mut props = runmat_value::UnboundedStructValueBuilder::from_structure(props.clone());
+    props.insert(
+        "RowNames",
+        Value::Cell(
+            runmat_value::CellArray::new(
+                names
+                    .iter()
+                    .map(|name| Value::CharArray(runmat_value::CharArray::new_row(name)))
+                    .collect(),
+                names.len(),
+                1,
+            )
+            .unwrap(),
+        ),
+    );
+    let props = Value::Struct(props.finish());
+    let mut builder = runmat_value::UnboundedObjectBuilder::with_property_capacity(
+        object.class_name().clone(),
+        object.property_count(),
+    );
+    for (name, value) in object.properties().iter() {
+        builder.insert(
+            name.to_owned(),
+            if name == "Properties" || name == "__table_properties" {
+                props.clone()
+            } else {
+                value.clone()
+            },
+        );
+    }
+    Value::Object(builder.finish())
+}
+#[test]
+fn trailing_named_table_padding_uses_default_names_independently_of_data_pattern() {
+    for managed in [false, true] {
+        for cell_names in [false, true] {
+            for pattern in ["constant", "edge", "circular", "flip", "reflect"] {
+                let source =
+                    named_table_padding_fixture(&["Thomas", "Gordon", "Percy"], cell_names);
+                let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+                let runtime =
+                    RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                        .with_service_ports(
+                            RuntimeServicePorts::default()
+                                .with_parallel(Rc::new(Finite(ledger.clone()))),
+                        );
+                let options = [
+                    Value::from("Dimension"),
+                    Value::Num(1.),
+                    Value::from("Pattern"),
+                    Value::from(pattern),
+                    Value::from("Side"),
+                    Value::from("trailing"),
+                ];
+                let result = block_on(evaluate(
+                    if managed { Some(&runtime) } else { None },
+                    &source,
+                    &Value::Num(6.),
+                    controls::Options::parse(crate::call::FunctionArgumentView::from_slice(
+                        &options,
+                    ))
+                    .unwrap(),
+                ))
+                .unwrap();
+                let Value::Object(output) = result.value() else {
+                    panic!("table")
+                };
+                let Some(Value::Struct(props)) = output.property("Properties") else {
+                    panic!("properties")
+                };
+                let Some(Value::StringArray(names)) = props.fields.get("RowNames") else {
+                    panic!("canonical row names")
+                };
+                assert_eq!(
+                    names.data(),
+                    &["Thomas", "Gordon", "Percy", "Row4", "Row5", "Row6"]
+                );
+                assert_eq!(names.shape(), &[6, 1]);
+                assert_eq!(
+                    output.property("Properties"),
+                    output.property("__table_properties")
+                );
+                let variables = crate::builtins::table::table_variables_ref(output)
+                    .unwrap()
+                    .unwrap();
+                let Some(Value::Tensor(count)) = variables.fields.get("Count") else {
+                    panic!("native column")
+                };
+                for index in 0..3 {
+                    assert_eq!(
+                        count.numeric_value_at(index).unwrap().into_int_value(),
+                        Some(IntValue::U64(u64::MAX - index as u64))
+                    );
+                }
+                if managed {
+                    assert!(names.data().iter().all(|name| name.has_retained_claim()));
+                    assert!(names.shape.is_admitted());
+                }
+                drop(result);
+                drop(source);
+                assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+            }
+        }
+    }
+    let source = named_table_padding_fixture(&["Thomas", "Gordon", "Percy"], false);
+    let fill = Value::Cell(
+        runmat_value::CellArray::new(vec![Value::Int(IntValue::U64(99))], 1, 1).unwrap(),
+    );
+    let result =
+        run_container(&source, &Value::Num(6.), &[Value::from("FillValue"), fill]).unwrap();
+    let Value::Object(output) = result.value() else {
+        panic!("table")
+    };
+    let Some(Value::Struct(props)) = output.property("Properties") else {
+        panic!("properties")
+    };
+    let Some(Value::StringArray(names)) = props.fields.get("RowNames") else {
+        panic!("row names")
+    };
+    assert_eq!(
+        names.data(),
+        &["Thomas", "Gordon", "Percy", "Row4", "Row5", "Row6"]
+    );
+    let variables = crate::builtins::table::table_variables_ref(output)
+        .unwrap()
+        .unwrap();
+    let Some(Value::Tensor(count)) = variables.fields.get("Count") else {
+        panic!("native column")
+    };
+    for index in 3..6 {
+        assert_eq!(
+            count.numeric_value_at(index).unwrap().into_int_value(),
+            Some(IntValue::U64(99))
+        );
+    }
+    for side in ["trailing", "leading", "both"] {
+        let unchanged = run_container(
+            &source,
+            &Value::Num(2.),
+            &[Value::from("Side"), Value::from(side)],
+        )
+        .unwrap();
+        assert_eq!(unchanged.value(), &source);
+    }
+    for side in ["leading", "both"] {
+        assert!(run_container(
+            &source,
+            &Value::Num(6.),
+            &[Value::from("Side"), Value::from(side)]
+        )
+        .is_err());
+    }
+    assert!(run_container(
+        &named_table_padding_fixture(&["Row4", "Gordon", "Percy"], false),
+        &Value::Num(6.),
+        &[]
+    )
+    .unwrap_err()
+    .message()
+    .contains("collision"));
+}
+#[test]
+fn managed_named_row_extension_refunds_rejected_prefixes() {
+    use crate::execution::{CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService};
+    use std::num::NonZeroU64;
+    fn cancelled() -> crate::context::RuntimeServiceFuture<Result<(), ExecutionServiceError>> {
+        Box::pin(async { Err(ExecutionServiceError::Cancelled) })
+    }
+    for cancel in [false, true] {
+        let ledger = ManagedHostEffectLedger::new(if cancel { 1024 * 1024 } else { 1 });
+        let execution = if cancel {
+            RuntimeExecutionService::new().with_cpu_task_turn(
+                CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
+                cancelled,
+            )
+        } else {
+            RuntimeExecutionService::new()
+        };
+        let runtime = RuntimeContext::new(Rc::new(execution)).with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+        let source = Value::StringArray(
+            runmat_value::StringArray::new(
+                vec!["Thomas".into(), "Gordon".into(), "Percy".into()],
+                vec![3, 1],
+            )
+            .unwrap(),
+        );
+        let error = block_on(crate::builtins::table::append_trailing_default_row_names(
+            Some(&runtime),
+            &source,
+            3,
+            6,
+        ))
+        .unwrap_err();
+        if cancel {
+            assert!(crate::runtime_error::error_has_control_cancellation_origin(
+                &error
+            ));
+        }
+        // Text admission promotes the original shared bytes. Their claim
+        // remains live while this source alias exists, even on cancellation.
+        drop(source);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+}
+#[test]
+fn trailing_named_empty_width_padding_updates_the_shared_row_axis() {
+    for managed in [false, true] {
+        let Value::Object(source) =
+            named_table_padding_fixture(&["Thomas", "Gordon", "Percy"], false)
+        else {
+            unreachable!()
+        };
+        let source = crate::builtins::table::table_from_columns_like(
+            None,
+            &source,
+            vec![],
+            vec![],
+            Some(vec!["Thomas".into(), "Gordon".into(), "Percy".into()]),
+            None,
+        )
+        .unwrap();
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+        let result = block_on(evaluate(
+            if managed { Some(&runtime) } else { None },
+            &source,
+            &Value::Num(6.),
+            controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&[])).unwrap(),
+        ))
+        .unwrap();
+        let Value::Object(output) = result.value() else {
+            panic!("table")
+        };
+        assert_eq!(crate::builtins::table::table_width(output).unwrap(), 0);
+        assert_eq!(crate::builtins::table::table_height(output).unwrap(), 6);
+        crate::builtins::table::validate_tabular_geometry(output).unwrap();
+        let Some(Value::Struct(props)) = output.property("Properties") else {
+            panic!("properties")
+        };
+        let Some(Value::StringArray(names)) = props.fields.get("RowNames") else {
+            panic!("row names")
+        };
+        assert_eq!(
+            names.data(),
+            &["Thomas", "Gordon", "Percy", "Row4", "Row5", "Row6"]
+        );
+        assert_eq!(
+            output.property("Properties"),
+            output.property("__table_properties")
+        );
+        drop(result);
+        drop(source);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+}
 fn timetable_padding_fixture(times: &[f64], shape: &[usize]) -> Value {
     let table = crate::builtins::table::table_from_columns(
         vec!["Data".into()],
@@ -959,6 +1261,7 @@ fn observation_replacement_validates_explicit_axes_without_extrapolating() {
         output.property("__table_properties")
     );
     assert_eq!(crate::builtins::table::table_height(two).unwrap(), 2);
+    drop(result);
     assert!(crate::builtins::table::table_replace_observations_owned(
         None,
         two,
@@ -1027,6 +1330,7 @@ fn observation_replacement_validates_explicit_axes_without_extrapolating() {
         output.property("Properties"),
         output.property("__table_properties")
     );
+    drop(result);
     assert!(run_container(&Value::Object(timetable.clone()), &Value::Num(3.), &[]).is_ok());
     let bad_times = temporal_fixture(
         "duration",
@@ -1074,6 +1378,17 @@ fn observation_replacement_validates_explicit_axes_without_extrapolating() {
         .with_service_ports(
             RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
         );
+    // Managed replacement promotes the source's immutable metadata owners
+    // in place. Quote them before admission so the surviving source alias's
+    // exact retained reservation is distinguishable from output backing.
+    let metadata = timetable.unclaimed_metadata_quote().unwrap();
+    let retained_metadata =
+        crate::context::host_allocation::HostAllocationPlan::retained_exact_output_bytes(
+            u64::try_from(metadata.requested_bytes).unwrap(),
+            metadata.retained_claims,
+        )
+        .unwrap();
+    assert!(retained_metadata > 0);
     let single = crate::builtins::table::table_replace_observations_owned(
         Some(&runtime),
         &timetable,
@@ -1088,6 +1403,17 @@ fn observation_replacement_validates_explicit_axes_without_extrapolating() {
     };
     assert_eq!(crate::builtins::table::table_height(output).unwrap(), 1);
     drop(single);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, retained_metadata);
+    assert_eq!(
+        timetable
+            .unclaimed_metadata_quote()
+            .unwrap()
+            .requested_bytes,
+        0
+    );
+    // The earlier ordinary results have already been dropped. This source
+    // is now the last alias retaining the promoted class and property keys.
+    drop(timetable);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 #[test]

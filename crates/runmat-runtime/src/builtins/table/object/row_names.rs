@@ -1,0 +1,210 @@
+//! Extend a trailing row axis through canonical string and text owners.
+use super::*;
+use crate::context::{
+    host_allocation::{
+        host_allocation_runtime_error, HostAllocationError, HostAllocationPlan,
+        HostAllocationPolicy, HostAllocationReceipt,
+    },
+    RuntimeContext,
+};
+use crate::execution::RootedValue;
+use runmat_value::{ExactArrayStorage, SharedShape, StringElement};
+
+fn labels(value: &Value) -> BuiltinResult<usize> {
+    let (shape, count) = match value {
+        Value::String(_) => return Ok(1),
+        Value::StringArray(value) => {
+            value.validate_layout().map_err(invalid_variable)?;
+            (value.shape(), value.data().len())
+        }
+        Value::Cell(value) => {
+            value.validate_layout().map_err(invalid_variable)?;
+            (&*value.shape, value.data().len())
+        }
+        _ => return Err(invalid_variable("paddata: row names must be a text vector")),
+    };
+    if shape.iter().take(2).filter(|&&n| n > 1).count() > 1 || shape.iter().skip(2).any(|&n| n != 1)
+    {
+        return Err(invalid_variable("paddata: row names must be a text vector"));
+    }
+    Ok(count)
+}
+fn label(value: &Value, index: usize) -> BuiltinResult<Value> {
+    match value {
+        Value::String(_) if index == 0 => Ok(value.clone()),
+        Value::StringArray(value) => value
+            .data()
+            .get(index)
+            .cloned()
+            .map(Value::String)
+            .ok_or_else(|| invalid_variable("paddata: missing row-name slot")),
+        Value::Cell(value) => value
+            .get_column_major(index)
+            .cloned()
+            .ok_or_else(|| invalid_variable("paddata: missing row-name cell")),
+        _ => Err(invalid_variable("paddata: missing row-name slot")),
+    }
+}
+
+/// R2026a's table append example uses Row4/Row5/Row6 at those output rows.
+/// Only trailing extension with no generated-name collision is qualified here.
+/// The returned axis is the sole replacement passed to the table transaction.
+pub(crate) async fn append_trailing_default_row_names(
+    runtime: Option<&RuntimeContext>,
+    source: &Value,
+    rows: usize,
+    target: usize,
+) -> BuiltinResult<RootedValue> {
+    let allocation = |cause| {
+        let mut error = host_allocation_runtime_error(
+            runtime,
+            "RunMat:paddata:AllocationFailed",
+            "row-name extension admission failed",
+            cause,
+        );
+        error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+        error
+    };
+    let owner = HostAllocationReceipt::capture_owner(runtime).map_err(allocation)?;
+    let authority = || match &owner {
+        Some(owner) => owner
+            .check(runtime.expect("owner has runtime"))
+            .map_err(allocation),
+        None => HostAllocationReceipt::policy(runtime)
+            .and_then(|policy| {
+                if policy == HostAllocationPolicy::Unbounded {
+                    Ok(())
+                } else {
+                    Err(HostAllocationError::StaleAuthority)
+                }
+            })
+            .map_err(allocation),
+    };
+    authority()?;
+    let source = RootedValue::in_optional_context(source.clone(), runtime)?;
+    if labels(source.value())? != rows || rows == 0 || target <= rows {
+        return Err(invalid_variable("paddata: trailing named-row extension requires a complete nonempty source axis and a larger target"));
+    }
+    let raw = ExactArrayStorage::<StringElement>::requested_bytes(target)
+        .map_err(|cause| allocation(cause.into()))?
+        .checked_add(
+            SharedShape::requested_bytes_for_rank(2).map_err(|cause| allocation(cause.into()))?,
+        )
+        .ok_or_else(|| allocation(HostAllocationError::Overflow))?;
+    let retained = HostAllocationPlan::retained_exact_output_bytes(
+        u64::try_from(raw).map_err(|_| allocation(HostAllocationError::Overflow))?,
+        2,
+    )
+    .map_err(allocation)?;
+    let receipt = HostAllocationReceipt::admit(
+        runtime,
+        HostAllocationPlan::new(0, retained).map_err(allocation)?,
+    )
+    .map_err(allocation)?;
+    let permit = receipt
+        .as_ref()
+        .map(|receipt| receipt.output_permit(runtime.expect("receipt has runtime")))
+        .transpose()
+        .map_err(allocation)?;
+    let mut exact = permit
+        .as_ref()
+        .map(|permit| ExactArrayStorage::try_begin(target, permit))
+        .transpose()
+        .map_err(|cause| allocation(cause.into()))?;
+    let mut ordinary = if exact.is_none() {
+        Some(Vec::with_capacity(target))
+    } else {
+        None
+    };
+    let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
+    for index in 0..target {
+        authority()?;
+        let text = if index < rows {
+            let value = label(source.value(), index)?;
+            if !matches!(
+                value,
+                Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
+            ) {
+                return Err(invalid_variable(
+                    "paddata: row names must contain scalar text",
+                ));
+            }
+            let text = crate::call::argument_text::convert(&value, runtime)?;
+            if text.is_empty() {
+                return Err(invalid_variable("paddata: row names must not be empty"));
+            }
+            if let Some(suffix) = text
+                .as_str()
+                .strip_prefix("Row")
+                .filter(|suffix| !suffix.starts_with('0'))
+            {
+                if suffix
+                    .parse::<usize>()
+                    .ok()
+                    .is_some_and(|row| row > rows && row <= target)
+                {
+                    return Err(invalid_variable("paddata: row-name collision handling remains unqualified; no replacement name was guessed"));
+                }
+            }
+            text
+        } else {
+            let number = u64::try_from(
+                index
+                    .checked_add(1)
+                    .ok_or_else(|| allocation(HostAllocationError::Overflow))?,
+            )
+            .map_err(|_| allocation(HostAllocationError::Overflow))?;
+            let digits = crate::call::argument_text::convert(
+                &Value::Int(runmat_value::IntValue::U64(number)),
+                runtime,
+            )?;
+            crate::call::argument_text::copy_parts(&["Row", digits.as_str()], runtime)?
+        };
+        let work = u64::try_from(text.len())
+            .unwrap_or(u64::MAX)
+            .saturating_add(1);
+        let text = StringElement::Text(text);
+        if let Some(exact) = &mut exact {
+            exact
+                .try_push(text)
+                .map_err(|_| invalid_variable("row-name output exceeded its admitted length"))?;
+        } else {
+            ordinary
+                .as_mut()
+                .expect("ordinary row-name output")
+                .push(text);
+        }
+        if let Some(budget) = &mut budget {
+            budget
+                .checkpoint(work)
+                .await
+                .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+        }
+        if let Some(receipt) = &receipt {
+            receipt
+                .checkpoint(runtime.expect("receipt has runtime"))
+                .map_err(allocation)?;
+        }
+        authority()?;
+    }
+    let shape = [target, 1];
+    let names = if let Some(exact) = exact {
+        let values = exact
+            .try_finish()
+            .map_err(|_| invalid_variable("row-name output is incomplete"))?;
+        let shape = SharedShape::new_admitted_from_slice(
+            &shape,
+            permit.as_ref().expect("exact row-name permit"),
+        )
+        .map_err(|cause| allocation(cause.into()))?;
+        StringArray::from_admitted(values, shape).map_err(invalid_variable)?
+    } else {
+        StringArray::from_elements_unbounded(
+            ordinary.expect("ordinary row-name output"),
+            shape.to_vec(),
+        )
+        .map_err(invalid_variable)?
+    };
+    authority()?;
+    RootedValue::in_optional_context(Value::StringArray(names), runtime)
+}

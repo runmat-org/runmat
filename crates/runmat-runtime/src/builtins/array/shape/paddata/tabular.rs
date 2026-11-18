@@ -75,10 +75,33 @@ pub(super) async fn evaluate(
             ))
         }
     };
-    match props.fields.get("RowNames") {
-        Some(Value::StringArray(names)) if names.data().is_empty() => {},
-        _ => return Err(invalid("padding named table rows requires qualified default-name numbering and collision handling")),
-    }
+    let row_names = match props.fields.get("RowNames") {
+        Some(Value::StringArray(names)) if names.data().is_empty() => None,
+        Some(Value::Cell(names)) if names.data().is_empty() => None,
+        Some(names) => {
+            if object.is_class(runmat_types::standard::TIMETABLE) {
+                return Err(invalid(
+                    "nonempty timetable RowNames metadata is not a qualified R2026a row axis",
+                ));
+            }
+            if options.side != controls::Side::Trailing {
+                return Err(invalid(
+                    "leading and both-side named-row padding remain unverified",
+                ));
+            }
+            Some(
+                crate::builtins::table::append_trailing_default_row_names(
+                    runtime,
+                    names,
+                    rows,
+                    target_rows,
+                )
+                .await?,
+            )
+        }
+        None => return Err(invalid("table row-name metadata is missing")),
+    };
+    authority()?;
     let row_times = if object.is_class(runmat_types::standard::TIMETABLE) {
         if options.side != controls::Side::Trailing {
             return Err(invalid(
@@ -148,7 +171,7 @@ pub(super) async fn evaluate(
         object,
         columns,
         target_rows,
-        None,
+        row_names,
         row_times,
     )?;
     authority()?;
