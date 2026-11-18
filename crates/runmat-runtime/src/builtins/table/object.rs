@@ -15,6 +15,7 @@ pub(crate) use geometry::validate_persisted_tabular_geometry;
 pub(crate) use geometry::validate_tabular_geometry;
 pub(super) use geometry::{empty_height, height as geometry_height, remove_obsolete_height};
 pub(crate) use observations::table_replace_observations_owned;
+pub(crate) use observations::table_select_observations_owned;
 
 pub use analytics::sortrows_table;
 pub(crate) use analytics::sortrows_table_view;

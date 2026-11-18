@@ -88,6 +88,46 @@ pub(crate) fn select_rows_in_context(
     if let Some(fields) = temporal_row_fields(value) {
         return select_temporal_rows(runtime, value, rows, fields);
     }
+    // Dense legacy gathers below allocate ordinary index/shape/value vectors.
+    // Finite calls use the canonical admitted row plan and typed read owner.
+    if matches!(
+        value,
+        Value::Tensor(_)
+            | Value::ComplexTensor(_)
+            | Value::StringArray(_)
+            | Value::CharArray(_)
+            | Value::LogicalArray(_)
+            | Value::Cell(_)
+    ) {
+        let managed =
+            crate::context::host_allocation::HostAllocationReceipt::capture_owner(runtime)
+                .map_err(|cause| {
+                    crate::context::host_allocation::host_allocation_runtime_error(
+                        runtime,
+                        "RunMat:table:HostAllocation",
+                        "row selection authority failed",
+                        cause,
+                    )
+                })?;
+        if managed.is_some() {
+            let shape = stored_dimensions_borrowed(value);
+            let plan = plan::build_row_selection_plan(runtime, shape.as_slice(), rows)?;
+            let selected = indexing::read_with_plan_in_context(runtime, value.clone(), &plan)?;
+            managed
+                .as_ref()
+                .expect("selected managed owner")
+                .check(runtime.expect("managed context"))
+                .map_err(|cause| {
+                    crate::context::host_allocation::host_allocation_runtime_error(
+                        runtime,
+                        "RunMat:table:HostAllocation",
+                        "row selection authority changed",
+                        cause,
+                    )
+                })?;
+            return Ok(selected);
+        }
+    }
     match value {
         Value::SparseTensor(_)
         | Value::StructArray(_)

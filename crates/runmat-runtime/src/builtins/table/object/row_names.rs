@@ -21,11 +21,11 @@ fn labels(value: &Value) -> BuiltinResult<usize> {
             value.validate_layout().map_err(invalid_variable)?;
             (value.shape.as_slice(), value.data().len())
         }
-        _ => return Err(invalid_variable("paddata: row names must be a text vector")),
+        _ => return Err(invalid_variable("table: row names must be a text vector")),
     };
     if shape.iter().take(2).filter(|&&n| n > 1).count() > 1 || shape.iter().skip(2).any(|&n| n != 1)
     {
-        return Err(invalid_variable("paddata: row names must be a text vector"));
+        return Err(invalid_variable("table: row names must be a text vector"));
     }
     Ok(count)
 }
@@ -37,13 +37,72 @@ fn label(value: &Value, index: usize) -> BuiltinResult<Value> {
             .get(index)
             .cloned()
             .map(Value::String)
-            .ok_or_else(|| invalid_variable("paddata: missing row-name slot")),
+            .ok_or_else(|| invalid_variable("table: missing row-name slot")),
         Value::Cell(value) => value
             .get_column_major(index)
             .cloned()
-            .ok_or_else(|| invalid_variable("paddata: missing row-name cell")),
-        _ => Err(invalid_variable("paddata: missing row-name slot")),
+            .ok_or_else(|| invalid_variable("table: missing row-name cell")),
+        _ => Err(invalid_variable("table: missing row-name slot")),
     }
+}
+
+/// Select a row axis by ordinal, independently of legacy row/column storage.
+/// New slots, shape and retained UTF-8 owners use the existing admitted owners.
+pub(super) fn select_owned(
+    runtime: Option<&RuntimeContext>,
+    source: &Value,
+    height: usize,
+    rows: &[usize],
+) -> BuiltinResult<RootedValue> {
+    use crate::indexing::plan::admission;
+    let owner = admission::Owner::new(runtime)?;
+    let managed = HostAllocationReceipt::policy(runtime).map_err(|cause| {
+        host_allocation_runtime_error(
+            runtime,
+            "RunMat:table:HostAllocation",
+            "row-name selection authority failed",
+            cause,
+        )
+    })? == HostAllocationPolicy::Managed;
+    let source = RootedValue::in_optional_context(source.clone(), runtime)?;
+    if labels(source.value())? != height {
+        return Err(invalid_variable(
+            "table: row names must match the source height",
+        ));
+    }
+    let values = admission::array(runtime, rows.len(), |index| {
+        let row = rows[index];
+        if row >= height {
+            return Err(invalid_index(
+                "table: row-name selection exceeds source height",
+            ));
+        }
+        let value = label(source.value(), row)?;
+        if !matches!(
+            value,
+            Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
+        ) {
+            return Err(invalid_variable(
+                "table: row names must contain scalar text",
+            ));
+        }
+        let text = crate::call::argument_text::convert(&value, runtime)?;
+        if text.is_empty() {
+            return Err(invalid_variable("table: row names must not be empty"));
+        }
+        Ok(StringElement::Text(text))
+    })?;
+    let shape = admission::shape(runtime, 2, |axis| {
+        Ok(if axis == 0 { rows.len() } else { 1 })
+    })?;
+    let names = if managed {
+        StringArray::from_admitted(values, shape)
+    } else {
+        StringArray::from_shared_storage(values, shape)
+    }
+    .map_err(invalid_variable)?;
+    owner.check()?;
+    RootedValue::in_optional_context(Value::StringArray(names), runtime)
 }
 
 /// R2026a's table append example uses Row4/Row5/Row6 at those output rows.

@@ -1116,21 +1116,27 @@ fn managed_empty_width_padding_updates_only_canonical_geometry_and_time_axis() {
         } else {
             table_padding_fixture()
         };
-        let Value::Object(source) = source else {
+        let Value::Object(base) = source else {
             unreachable!()
         };
         let rows = if timetable { vec![0, 1, 2] } else { vec![0] };
         let source = crate::builtins::table::table_from_columns_like(
             None,
-            &source,
+            &base,
             vec![],
             vec![],
             None,
             Some(&rows),
         )
         .unwrap();
+        // Ordinary temporal selection retains the original class/key owners.
+        // Retire this base now rather than keep a shadowed owner through the
+        // managed phase and its final reclamation assertion.
+        drop(base);
         let source = if timetable {
-            let Value::Object(object) = &source else {
+            // Consume the intermediate table. Borrowing it here would leave
+            // a shadowed Value retaining its original RowTimes until loop end.
+            let Value::Object(object) = source else {
                 unreachable!()
             };
             let mut legacy = runmat_value::UnboundedObjectBuilder::with_property_capacity(
@@ -1148,6 +1154,33 @@ fn managed_empty_width_padding_updates_only_canonical_geometry_and_time_axis() {
         } else {
             source
         };
+        // Keep one explicit time-axis alias to witness its exact metadata
+        // promotion independently of the padded output's allocation owners.
+        let axis_alias = if timetable {
+            let Value::Object(object) = &source else {
+                unreachable!()
+            };
+            let Some(Value::Struct(props)) = object.property("Properties") else {
+                unreachable!()
+            };
+            let Some(Value::Object(axis)) = props.fields.get("RowTimes") else {
+                unreachable!()
+            };
+            Some(axis.clone())
+        } else {
+            None
+        };
+        let axis_metadata = axis_alias
+            .as_ref()
+            .map(|axis| {
+                let quote = axis.unclaimed_metadata_quote().unwrap();
+                crate::context::host_allocation::HostAllocationPlan::retained_exact_output_bytes(
+                    u64::try_from(quote.requested_bytes).unwrap(),
+                    quote.retained_claims,
+                )
+                .unwrap()
+            })
+            .unwrap_or(0);
         let ledger = ManagedHostEffectLedger::new(1024 * 1024);
         let runtime =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
@@ -1206,6 +1239,12 @@ fn managed_empty_width_padding_updates_only_canonical_geometry_and_time_axis() {
         assert!(ledger.snapshot().live_reserved_bytes > 0);
         drop(result);
         drop(source);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, axis_metadata);
+        if let Some(axis) = &axis_alias {
+            assert!(axis_metadata > 0);
+            assert_eq!(axis.unclaimed_metadata_quote().unwrap().requested_bytes, 0);
+        }
+        drop(axis_alias);
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
 }
