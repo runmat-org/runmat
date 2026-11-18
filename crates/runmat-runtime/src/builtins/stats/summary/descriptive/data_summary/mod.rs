@@ -267,6 +267,8 @@ async fn reduction(
             call(runtime, "sum", &[missing.value().clone(), axis.clone()]).await
         }
         Statistic::Min | Statistic::Max => {
+            // These reducers' control parser accepts the numeric spelling.
+            // NaN is the missing value for the real numeric extrema here.
             call(
                 runtime,
                 if statistic == Statistic::Min {
@@ -274,7 +276,7 @@ async fn reduction(
                 } else {
                     "max"
                 },
-                &[value.clone(), empty, axis.clone(), omit],
+                &[value.clone(), empty, axis.clone(), Value::string("omitnan")],
             )
             .await
         }
