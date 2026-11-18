@@ -1,6 +1,7 @@
 //! Figure layout and metadata, with their serialized text, legend and axes forms.
 
 use super::*;
+use crate::plots::figure::FigureKind;
 use crate::styling::FigureThemeMode;
 
 /// Layout metadata describing subplot arrangement.
@@ -18,6 +19,8 @@ pub struct FigureLayout {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FigureMetadata {
+    #[serde(default, skip_serializing_if = "FigureKind::is_plot")]
+    pub kind: FigureKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
@@ -81,6 +84,7 @@ impl FigureMetadata {
             .collect();
 
         Self {
+            kind: figure.kind(),
             name: figure.name.clone(),
             number_title: figure.number_title,
             visible: figure.visible,

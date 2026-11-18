@@ -141,7 +141,7 @@ fn central_mutation_helpers_replace_exact_scene_lease_after_admission() {
 #[test]
 fn interaction_mutation_and_figure_retirement_cannot_reuse_scene_identity() {
     let _guard = lock_plot_test_registry();
-    let handle = new_figure_handle();
+    let handle = import_figure(Figure::new_with_kind(FigureKind::Ui));
     let original = {
         let registry = registry();
         registry.figures[&handle].scene_lease.clone()
@@ -156,6 +156,7 @@ fn interaction_mutation_and_figure_retirement_cannot_reuse_scene_identity() {
     clear_figure(Some(handle)).expect("clear figure");
     let cleared = {
         let registry = registry();
+        assert_eq!(registry.figures[&handle].figure.kind(), FigureKind::Ui);
         registry.figures[&handle].scene_lease.clone()
     };
     assert!(!selected.shares_lease(&cleared));
@@ -164,6 +165,7 @@ fn interaction_mutation_and_figure_retirement_cannot_reuse_scene_identity() {
     select_figure(handle);
     let reused_number = {
         let registry = registry();
+        assert_eq!(registry.figures[&handle].figure.kind(), FigureKind::Plot);
         registry.figures[&handle].scene_lease.clone()
     };
     assert!(!cleared.shares_lease(&reused_number));

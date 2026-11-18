@@ -58,6 +58,7 @@ impl FigureScene {
     pub fn capture(figure: &Figure) -> Self {
         if let Some(scene) = figure.geometry_source() {
             let mut captured = Self::from_geometry_scene(scene);
+            captured.metadata.kind = figure.kind();
             captured.metadata.theme_mode = figure.theme_mode;
             return captured;
         }
@@ -97,6 +98,7 @@ impl FigureScene {
         let mut budget = SceneExportBudget::new(policy);
         if let Some(scene) = figure.geometry_source() {
             let mut scene = Self::from_geometry_scene(scene);
+            scene.metadata.kind = figure.kind();
             scene.metadata.theme_mode = figure.theme_mode;
             for plot in &scene.plots {
                 budget.reserve_plot(plot)?;
@@ -206,7 +208,7 @@ impl FigureScene {
     fn into_plain_figure(self) -> Result<Figure, String> {
         self.validate_schema_version()?;
 
-        let mut figure = Figure::new();
+        let mut figure = Figure::new_with_kind(self.metadata.kind);
         let default_map = self
             .metadata
             .default_colormap

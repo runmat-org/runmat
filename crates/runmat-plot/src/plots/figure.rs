@@ -49,9 +49,26 @@ pub use persistence_projection::{
 type ViewBounds2D = (f64, f64, f64, f64);
 type PerAxesViewBoundsRef<'a> = &'a [Option<ViewBounds2D>];
 
+/// How the host presents this figure. Both kinds share the same graphics
+/// model. A captured kind describes presentation, not live host authority.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FigureKind {
+    #[default]
+    Plot,
+    Ui,
+}
+
+impl FigureKind {
+    pub(crate) fn is_plot(&self) -> bool {
+        *self == Self::Plot
+    }
+}
+
 /// A figure that can contain multiple overlaid plots
 #[derive(Debug, Clone)]
 pub struct Figure {
+    kind: FigureKind,
     /// All plots in this figure
     plots: Vec<PlotElement>,
 
@@ -540,10 +557,16 @@ impl Figure {
 
     /// Create a new empty figure
     pub fn new() -> Self {
+        Self::new_with_kind(FigureKind::Plot)
+    }
+
+    /// Create an empty figure with a specified host presentation.
+    pub fn new_with_kind(kind: FigureKind) -> Self {
         Self {
+            kind,
             plots: Vec::new(),
             name: None,
-            number_title: true,
+            number_title: kind == FigureKind::Plot,
             visible: true,
             position: [0.0, 0.0, 560.0, 420.0],
             title: None,
@@ -579,6 +602,10 @@ impl Figure {
             sg_title_style: TextStyle::default(),
             geometry_source: None,
         }
+    }
+
+    pub fn kind(&self) -> FigureKind {
+        self.kind
     }
 
     fn ensure_axes_metadata_capacity(&mut self, min_len: usize) {

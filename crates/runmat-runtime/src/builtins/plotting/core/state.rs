@@ -1,6 +1,6 @@
 use glam::Vec4;
 use once_cell::sync::OnceCell;
-use runmat_plot::plots::figure::AxisLimitAxis;
+use runmat_plot::plots::figure::{AxisLimitAxis, FigureKind};
 use runmat_plot::plots::{
     surface::ColorMap, surface::ShadingMode, AxesKind, Figure, LegendStyle, LineStyle, PlotElement,
     TextStyle,
@@ -529,11 +529,22 @@ struct FigureState {
 
 impl FigureState {
     fn new(handle: FigureHandle) -> Self {
+        Self::with_figure(handle, Self::blank(FigureKind::Plot))
+    }
+
+    fn blank(kind: FigureKind) -> Figure {
+        match kind {
+            FigureKind::Plot => default_figure("", "", ""),
+            FigureKind::Ui => Figure::new_with_kind(kind),
+        }
+    }
+
+    fn with_figure(handle: FigureHandle, figure: Figure) -> Self {
         let receiver = issue_graphics_receiver(GraphicsReceiverKind::Figure {
             figure: handle.as_u32(),
         })
         .ok();
-        let state = Self::new_unowned(handle, receiver);
+        let state = Self::new_unowned(handle, receiver, figure);
         #[cfg(target_arch = "wasm32")]
         let state = {
             let mut state = state;
@@ -543,8 +554,11 @@ impl FigureState {
         state
     }
 
-    fn new_unowned(handle: FigureHandle, figure_receiver: Option<GraphicsReceiverRef>) -> Self {
-        let figure = default_figure("", "", "");
+    fn new_unowned(
+        handle: FigureHandle,
+        figure_receiver: Option<GraphicsReceiverRef>,
+        figure: Figure,
+    ) -> Self {
         Self {
             figure: figure.into(),
             #[cfg(target_arch = "wasm32")]
@@ -4520,14 +4534,9 @@ pub fn import_figure(figure: Figure) -> FigureHandle {
     let handle = reg.next_handle;
     reg.next_handle = reg.next_handle.next();
     reg.current = handle;
-    let figure_clone = figure.clone();
-    reg.figures.insert(
-        handle,
-        FigureState {
-            figure: figure.into(),
-            ..FigureState::new(handle)
-        },
-    );
+    let state = FigureState::with_figure(handle, figure);
+    let figure_clone = state.figure.clone();
+    reg.figures.insert(handle, state);
     drop(reg);
     notify_with_figure(handle, &figure_clone, FigureEventKind::Created);
     handle
@@ -4543,7 +4552,11 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
             .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
         // Clearing replaces the contents and their scene lease. The figure
         // object stays live while child receivers and old scene pins retire.
-        let mut successor = FigureState::new_unowned(handle, state.figure_receiver.take());
+        let mut successor = FigureState::new_unowned(
+            handle,
+            state.figure_receiver.take(),
+            FigureState::blank(state.figure.kind()),
+        );
         successor.figure_app_data = std::mem::take(&mut state.figure_app_data);
         #[cfg(target_arch = "wasm32")]
         {

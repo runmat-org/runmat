@@ -4,9 +4,16 @@ use super::*;
 
 #[test]
 fn figure_scene_roundtrip_reconstructs_supported_plots() {
-    let mut figure = Figure::new().with_title("Replay").with_subplot_grid(1, 2);
+    use crate::plots::figure::FigureKind;
+    let legacy_scene = serde_json::to_value(FigureScene::capture(&Figure::new())).unwrap();
+    assert!(legacy_scene["metadata"].get("kind").is_none());
+    let legacy: FigureScene = serde_json::from_value(legacy_scene).unwrap();
+    assert_eq!(legacy.into_figure().unwrap().kind(), FigureKind::Plot);
+
+    let mut figure = Figure::new_with_kind(FigureKind::Ui)
+        .with_title("Replay")
+        .with_subplot_grid(1, 2);
     figure.set_name("Roundtrip");
-    figure.set_number_title(false);
     figure.set_visible(false);
     figure.set_position([100.0, 100.0, 1000.0, 700.0]);
     figure.theme_mode = crate::styling::FigureThemeMode::Dark;
@@ -20,6 +27,7 @@ fn figure_scene_roundtrip_reconstructs_supported_plots() {
     let scene = FigureScene::capture(&figure);
     let scene: FigureScene = serde_json::from_slice(&serde_json::to_vec(&scene).unwrap()).unwrap();
     let rebuilt = scene.into_figure().expect("scene restore should succeed");
+    assert_eq!(rebuilt.kind(), FigureKind::Ui);
     assert_eq!(rebuilt.axes_grid(), (1, 2));
     assert_eq!(rebuilt.plots().count(), 2);
     assert_eq!(rebuilt.title.as_deref(), Some("Replay"));

@@ -542,6 +542,8 @@ export interface AxesGridCell {
 }
 
 export interface FigureMetadata {
+  /** Presentation only. Older scenes and ordinary plot figures omit this field. */
+  kind?: "plot" | "ui";
   title?: string;
   sgTitle?: string;
   sgTitleStyle?: FigureTextStyle;
