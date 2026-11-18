@@ -41,6 +41,27 @@ fn init_options(enable_gpu: bool) -> JsValue {
     options.into()
 }
 
+#[wasm_bindgen_test(async)]
+async fn grouped_arrays_and_graph_paths_execute_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+g = digraph([1 2 1], [2 3 3], [3 -2 5]);
+[ids, d] = nearest(g, 3, Inf, 'Direction', 'incoming');
+assert(isequal(ids, [2;1]));
+assert(isequal(d, [-2;1]));
+group = [1;2;1;2];
+[sums, keys] = grouptransform([3;10;7;14], group, @sum);
+assert(isequal(sums, [10;24;10;24]));
+assert(isequal(keys, group));
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runtime.dispose();
+}
+
 fn create_canvas(width: u32, height: u32) -> HtmlCanvasElement {
     let document = web_sys::window()
         .expect("browser window")
