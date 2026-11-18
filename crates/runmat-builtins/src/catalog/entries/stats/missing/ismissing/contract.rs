@@ -12,7 +12,7 @@ const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Logical mask; structure inputs produce corresponding logical-field structures.",
+    description: "Logical mask of standard missing values; structures produce false masks without field inspection.",
 }];
 pub const ISMISSING_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {

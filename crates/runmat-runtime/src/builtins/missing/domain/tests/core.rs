@@ -1,6 +1,469 @@
-use super::super::entrypoints::{anymissing_builtin, ismissing_builtin, missing_builtin};
+use super::super::entrypoints::{anymissing_builtin, missing_builtin};
 use super::*;
 use runmat_value::ComplexTensor;
+
+async fn ismissing_builtin(value: Value) -> BuiltinResult<Value> {
+    super::super::entrypoints::ismissing_builtin(None, value).await
+}
+
+fn categorical_missing_fixture(codes: Vec<f32>, shape: Vec<usize>) -> Value {
+    let mut object = runmat_value::UnboundedObjectBuilder::with_property_capacity(
+        runmat_types::standard::CATEGORICAL,
+        2,
+    );
+    object.insert(
+        "Codes".into(),
+        Value::Tensor(Tensor::from_f32(codes, shape).unwrap()),
+    );
+    object.insert(
+        "Categories".into(),
+        Value::StringArray(
+            StringArray::new(vec!["red".into(), "blue".into()], vec![1, 2]).unwrap(),
+        ),
+    );
+    Value::Object(object.finish())
+}
+
+fn standard_class_missing_fixtures() -> Vec<(Value, Vec<usize>, Vec<u8>)> {
+    let mut legacy = runmat_value::UnboundedObjectBuilder::with_property_capacity(
+        runmat_types::standard::CALENDAR_DURATION,
+        2,
+    );
+    legacy.insert(
+        runmat_builtins::CALENDAR_MONTHS_PROPERTY.into(),
+        Value::Num(0.),
+    );
+    legacy.insert(
+        runmat_builtins::CALENDAR_DAYS_PROPERTY.into(),
+        Value::Num(f64::NAN),
+    );
+    vec![
+        (
+            Value::SparseTensor(
+                runmat_value::SparseTensor::new_f32(
+                    3,
+                    3,
+                    vec![0, 2, 2, 3],
+                    vec![0, 2, 1],
+                    vec![f32::NAN, f32::INFINITY, f32::NAN],
+                )
+                .unwrap(),
+            ),
+            vec![3, 3],
+            vec![1, 0, 0, 0, 0, 0, 0, 1, 0],
+        ),
+        (
+            Value::SparseTensor(
+                runmat_value::SparseTensor::new_complex(
+                    2,
+                    1,
+                    vec![0, 2],
+                    vec![0, 1],
+                    vec![(0., f64::NAN), (f64::INFINITY, 0.)],
+                )
+                .unwrap(),
+            ),
+            vec![2, 1],
+            vec![1, 0],
+        ),
+        (
+            Value::SparseTensor(
+                runmat_value::SparseTensor::new_integer(
+                    2,
+                    1,
+                    vec![0, 1],
+                    vec![1],
+                    IntegerStorage::U64(vec![u64::MAX]),
+                )
+                .unwrap(),
+            ),
+            vec![2, 1],
+            vec![0, 0],
+        ),
+        (
+            Value::SparseTensor(
+                runmat_value::SparseTensor::new_logical(2, 1, vec![0, 1], vec![1]).unwrap(),
+            ),
+            vec![2, 1],
+            vec![0, 0],
+        ),
+        (
+            Value::SparseTensor(runmat_value::SparseTensor::zeros(0, 2)),
+            vec![0, 2],
+            vec![],
+        ),
+        (
+            tensor(vec![1., f64::NAN, f64::INFINITY, 0.], vec![2, 2]),
+            vec![2, 2],
+            vec![0, 1, 0, 0],
+        ),
+        (
+            Value::Tensor(
+                Tensor::new_integer(IntegerStorage::U64(vec![u64::MAX, 0]), vec![1, 2]).unwrap(),
+            ),
+            vec![1, 2],
+            vec![0, 0],
+        ),
+        (
+            Value::ComplexTensor(
+                ComplexTensor::new(vec![(1., 0.), (0., f64::NAN)], vec![2, 1]).unwrap(),
+            ),
+            vec![2, 1],
+            vec![0, 1],
+        ),
+        (
+            Value::LogicalArray(LogicalArray::new(vec![1, 0], vec![1, 2]).unwrap()),
+            vec![1, 2],
+            vec![0, 0],
+        ),
+        (
+            Value::StringArray(
+                StringArray::from_elements_unbounded(
+                    vec![runmat_value::StringElement::Missing, "<missing>".into()],
+                    vec![1, 2],
+                )
+                .unwrap(),
+            ),
+            vec![1, 2],
+            vec![1, 0],
+        ),
+        (Value::Object(legacy.finish()), vec![1, 1], vec![1]),
+        (
+            categorical_missing_fixture(vec![2., f32::NAN, 1., f32::NAN], vec![2, 1, 2]),
+            vec![2, 1, 2],
+            vec![0, 1, 0, 1],
+        ),
+        (
+            categorical_missing_fixture(vec![], vec![0, 2]),
+            vec![0, 2],
+            vec![],
+        ),
+        (
+            crate::builtins::datetime::calendar_duration_object_from_tensors(
+                None,
+                Tensor::from_f32(vec![0., f32::NAN, 1., 0.], vec![2, 2]).unwrap(),
+                Tensor::new(vec![f64::NAN, 0., 2., f64::INFINITY], vec![2, 2]).unwrap(),
+            )
+            .unwrap(),
+            vec![2, 2],
+            vec![1, 1, 0, 0],
+        ),
+        (
+            Value::CharArray(
+                CharArray::from_unicode_scalars_with_shape(
+                    vec!['a', ' ', '\0', ' '],
+                    vec![2, 1, 2],
+                )
+                .unwrap(),
+            ),
+            vec![2, 1, 2],
+            vec![0; 4],
+        ),
+        (
+            Value::CharArray(
+                CharArray::from_unicode_scalars_with_shape(vec![], vec![0, 3]).unwrap(),
+            ),
+            vec![0, 3],
+            vec![],
+        ),
+        (
+            crate::builtins::datetime::calendar_duration_object_from_tensors(
+                None,
+                Tensor::new(vec![], vec![0, 2]).unwrap(),
+                Tensor::new(vec![], vec![0, 2]).unwrap(),
+            )
+            .unwrap(),
+            vec![0, 2],
+            vec![],
+        ),
+    ]
+}
+
+fn public_container_fixtures() -> Vec<(Value, Vec<usize>, Vec<u8>)> {
+    let mut structure = runmat_value::UnboundedStructValueBuilder::new();
+    structure.insert("payload", Value::Num(f64::NAN));
+    let structure = structure.finish();
+    let char_cells = |row_major: &[&str], shape: Vec<usize>| {
+        let elements = row_major
+            .iter()
+            .map(|text| Value::CharArray(CharArray::new_row(text)))
+            .collect();
+        Value::Cell(CellArray::new_with_shape(elements, shape).unwrap())
+    };
+    vec![
+        (Value::Struct(structure.clone()), vec![1, 1], vec![0]),
+        (
+            Value::StructArray(
+                StructArray::new(vec![structure.clone(), structure], vec![1, 1, 2]).unwrap(),
+            ),
+            vec![1, 1, 2],
+            vec![0, 0],
+        ),
+        (
+            char_cells(&["one", "", "two", "", "three", " "], vec![2, 3]),
+            vec![2, 3],
+            vec![0, 1, 1, 0, 0, 0],
+        ),
+        (
+            char_cells(
+                &[
+                    "one", "", "two", "", "three", " ", "four", "", "", "five", " ", "six",
+                ],
+                vec![2, 3, 2],
+            ),
+            vec![2, 3, 2],
+            vec![0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0],
+        ),
+        (
+            Value::Cell(
+                CellArray::new_with_shape(
+                    vec![
+                        Value::CharArray(CharArray::new_row("")),
+                        Value::CharArray(CharArray::new_row(" ")),
+                        Value::CharArray(CharArray::new_row("red")),
+                    ],
+                    vec![1, 1, 3],
+                )
+                .unwrap(),
+            ),
+            vec![1, 1, 3],
+            vec![1, 0, 0],
+        ),
+        (
+            Value::Cell(
+                CellArray::new(
+                    vec![
+                        Value::Num(f64::NAN),
+                        Value::String(runmat_value::StringElement::Missing),
+                    ],
+                    2,
+                    1,
+                )
+                .unwrap(),
+            ),
+            vec![2, 1],
+            vec![0, 0],
+        ),
+        (
+            Value::Cell(CellArray::new_with_shape(vec![], vec![0, 2, 3]).unwrap()),
+            vec![0, 2, 3],
+            vec![],
+        ),
+    ]
+}
+
+#[test]
+fn public_containers_do_not_reuse_recursive_cleanup_masks() {
+    for (value, shape, expected) in public_container_fixtures() {
+        let result = block_on(ismissing_builtin(value.clone())).unwrap();
+        let Value::LogicalArray(mask) = result else {
+            panic!("public mask")
+        };
+        assert_eq!(mask.shape.as_slice(), shape);
+        assert_eq!(mask.data.as_slice(), expected);
+        if matches!(value, Value::Struct(_)) {
+            let Value::Struct(recursive) = ismissing_value(&value).unwrap() else {
+                panic!("recursive structure")
+            };
+            assert_eq!(recursive.fields.get("payload"), Some(&Value::Bool(true)));
+        }
+    }
+    let nonchar = Value::Cell(CellArray::new(vec![Value::Num(f64::NAN)], 1, 1).unwrap());
+    assert!(
+        cleanup_has_missing(&nonchar).unwrap(),
+        "cleanup recursion remains selected"
+    );
+    let chars = Value::Cell(
+        CellArray::new(
+            vec![
+                Value::CharArray(CharArray::new_row("")),
+                Value::CharArray(CharArray::new_row(" ")),
+                Value::CharArray(CharArray::new_row("red")),
+            ],
+            1,
+            3,
+        )
+        .unwrap(),
+    );
+    assert!(any_missing(&chars).unwrap(), "observe the empty char cell");
+    let fill = FillOptions::parse(crate::call::FunctionArgumentView::from_slice(&[
+        Value::from("constant"),
+        Value::CharArray(CharArray::new_row("filled")),
+    ]))
+    .unwrap();
+    let (_, filled) = fill_missing_value(None, chars.clone(), &fill).unwrap();
+    assert_eq!(filled.data.as_slice(), [1, 1, 0]);
+    let remove = RemoveOptions::parse(crate::call::FunctionArgumentView::from_slice(&[])).unwrap();
+    let (remaining, removed) = remove_missing_value(None, chars, remove).unwrap();
+    assert_eq!(removed.data.as_slice(), [1, 1, 0]);
+    assert!(matches!(remaining, Value::Cell(cell)
+        if cell.data() == [Value::CharArray(CharArray::new_row("red"))]));
+    let mixed = Value::Cell(
+        CellArray::new(
+            vec![Value::CharArray(CharArray::new_row("")), Value::Num(1.)],
+            1,
+            2,
+        )
+        .unwrap(),
+    );
+    assert!(
+        block_on(ismissing_builtin(mixed)).is_err(),
+        "mixed-cell oracle remains explicit"
+    );
+}
+
+#[test]
+fn standard_class_missing_masks_preserve_shape_and_shared_classification() {
+    for (input, shape, expected) in standard_class_missing_fixtures() {
+        let result = block_on(ismissing_builtin(input.clone())).unwrap();
+        let Value::LogicalArray(mask) = result else {
+            panic!("logical mask")
+        };
+        assert_eq!(mask.shape.as_slice(), shape);
+        assert_eq!(mask.data.as_slice(), expected);
+        // anymissing observes the same class-specific missing data.
+        assert_eq!(any_missing(&input).unwrap(), expected.contains(&1));
+        if let Value::Object(original) = &input {
+            if !expected.contains(&1) {
+                continue;
+            }
+            // Fill/remove have no typed transform for these objects. A missing
+            // observation must not turn the whole array into a scalar or empty.
+            for args in [
+                vec![Value::from("constant"), Value::Num(42.0)],
+                vec![Value::from("previous")],
+            ] {
+                let filled = block_on(super::super::entrypoints::fillmissing_builtin(
+                    None,
+                    input.clone(),
+                    test_support::builtin_arguments(args),
+                ))
+                .expect("preserve existing typed cleanup behavior");
+                assert!(matches!(filled, Value::Object(output)
+                    if output.shares_generation_with(original)));
+            }
+            let retained = block_on(rmmissing_builtin(None, input.clone(), Vec::new())).unwrap();
+            assert!(matches!(retained, Value::Object(output)
+                if output.shares_generation_with(original)));
+        }
+    }
+    let malformed = crate::builtins::datetime::calendar_duration_object_from_tensors(
+        None,
+        Tensor::new(vec![0., 1.], vec![1, 2]).unwrap(),
+        Tensor::new(vec![0., 1.], vec![2, 1]).unwrap(),
+    )
+    .unwrap();
+    assert!(ismissing_value(&malformed).is_err());
+}
+
+#[test]
+fn managed_standard_class_masks_retain_only_exact_output_and_refund_rejection() {
+    use crate::context::{
+        host_allocation::HostAllocationPlan, host_effect::ManagedHostEffectLedger,
+        ParallelCapability, RuntimeContext, RuntimeParallelResources, RuntimeParallelService,
+        RuntimeServicePorts,
+    };
+    use std::rc::Rc;
+    struct Finite(ManagedHostEffectLedger);
+    impl RuntimeParallelService for Finite {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let snapshot = self.0.snapshot();
+            RuntimeParallelResources {
+                memory_available_bytes: Some(snapshot.free_bytes()),
+                epoch: snapshot.epoch,
+                ..Default::default()
+            }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+    let ledger = ManagedHostEffectLedger::new(1_048_576);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    for (input, shape, expected) in standard_class_missing_fixtures()
+        .into_iter()
+        .chain(public_container_fixtures())
+    {
+        let result = block_on(super::super::entrypoints::ismissing_builtin(
+            Some(runtime.clone()),
+            input,
+        ))
+        .unwrap();
+        let Value::LogicalArray(mask) = &result else {
+            panic!("logical mask")
+        };
+        assert_eq!(mask.shape.as_slice(), shape);
+        assert_eq!(mask.data.as_slice(), expected);
+        let bytes = HostAllocationPlan::retained_logical_tensor_bytes(&shape).unwrap();
+        assert_eq!(ledger.snapshot().live_reserved_bytes, bytes);
+        let alias = result.clone();
+        drop(result);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, bytes);
+        drop(alias);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+    // A malformed code fails after initializing a prefix, retiring all backing.
+    assert!(block_on(super::super::entrypoints::ismissing_builtin(
+        Some(runtime.clone()),
+        categorical_missing_fixture(vec![1., 9.], vec![1, 2]),
+    ))
+    .is_err());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let mut malformed =
+        runmat_value::SparseTensor::new(2, 1, vec![0, 1], vec![0], vec![f64::NAN]).unwrap();
+    malformed.row_indices = vec![2].into();
+    assert!(block_on(super::super::entrypoints::ismissing_builtin(
+        Some(runtime.clone()),
+        Value::SparseTensor(malformed),
+    ))
+    .is_err());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    // A mixed-cell rejection must retire its partially initialized mask.
+    assert!(block_on(super::super::entrypoints::ismissing_builtin(
+        Some(runtime.clone()),
+        Value::Cell(
+            CellArray::new(
+                vec![Value::CharArray(CharArray::new_row("")), Value::Num(1.)],
+                1,
+                2
+            )
+            .unwrap()
+        ),
+    ))
+    .is_err());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    test_support::with_test_provider(|provider| {
+        let _runmat = crate::compatibility::push_runmat_extensions_enabled(true);
+        let source =
+            Tensor::new_integer(IntegerStorage::U64(vec![u64::MAX, 0]), vec![1, 2]).unwrap();
+        let handle = gpu_helpers::upload_tensor(provider, &source).unwrap();
+        let result = block_on(super::super::entrypoints::ismissing_builtin(
+            Some(runtime.clone()),
+            Value::GpuTensor(handle.clone()),
+        ))
+        .unwrap();
+        assert!(
+            matches!(&result, Value::LogicalArray(mask) if mask.shape.as_slice() == [1, 2] && mask.data.as_slice() == [0, 0])
+        );
+        let bytes = HostAllocationPlan::retained_logical_tensor_bytes(&[1, 2]).unwrap();
+        assert_eq!(ledger.snapshot().live_reserved_bytes, bytes);
+        drop(result);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        handle.release().unwrap();
+    });
+    assert!(block_on(super::super::entrypoints::ismissing_builtin(
+        Some(runtime),
+        Value::output_list(vec![Value::Num(f64::NAN)]),
+    ))
+    .is_err());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
 
 #[test]
 fn typed_missing_and_literal_marker_remain_distinct_through_missing_operations() {

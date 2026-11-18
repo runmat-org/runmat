@@ -90,7 +90,7 @@ impl Invocation {
             Self::Missing => block_on(missing_builtin(
                 crate::builtins::common::test_support::builtin_arguments(vec![resident]),
             )),
-            Self::IsMissing => block_on(ismissing_builtin(resident)),
+            Self::IsMissing => block_on(ismissing_builtin(None, resident)),
             Self::AnyMissing => block_on(anymissing_builtin(resident)),
             Self::StandardizeInput => block_on(standardize_missing_builtin(
                 None,

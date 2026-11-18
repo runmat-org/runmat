@@ -54,8 +54,16 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Containers and calendar values",
             paragraphs: &[
-                "Character-array rows are missing when blank; literal `<missing>` characters are ordinary text. Cells are tested element by element. Structures retain their fields with recursively classified values. Tables return one logical column per table variable, ordered as the table variables are stored.",
-                "Datetime and duration objects are missing where their stored numeric calendar or duration representation is NaN. Fixed-width integer and logical arrays have no standard missing element; they produce false masks without floating conversion.",
+                "Standalone character arrays have no standard missing value and return a false mask with their full shape, including blank characters. Categorical arrays detect undefined observations through their stored dictionary codes. Calendar durations detect NaN in either stored month or day components. Datetime and duration arrays detect NaN in their stored serial or day components. Fixed-width integer and logical arrays return false masks without floating conversion.",
+                "Cells containing character arrays detect empty character contents. Cells containing only noncharacter values and structure arrays produce same-shaped false masks without recursively inspecting their contents. Mixed character/noncharacter cells remain unsupported pending an exact compatibility observation. Tables apply these public rules to their variables and return one logical column per table variable; multi-column variables still require qualification.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Supported calls and allocation",
+            paragraphs: &[
+                "Only the one-input call is implemented. Custom missing indicators and tabular OutputFormat options remain unsupported. R2026a indicators replace the standard set, with class-dependent matching and whitespace rules; tabular output must preserve the table or timetable metadata and exclude row times from detection.",
+                "Dense and sparse numeric, complex, logical, string, character, categorical, temporal, cell and structure masks use exact admitted output storage in finite host contexts. Sparse traversal preserves implicit zeros as nonmissing and retains the existing dense logical result. MATLAB sparse-versus-full output parity still needs qualification. Admitted resident integers return a host mask from validated metadata without downloading payloads. Tables, timetables, output lists and other resident inputs still require unrestricted host workspace.",
+                "The public cell and structure rules do not change legacy fillmissing and rmmissing. Those functions retain their recursive cleanup behavior; missing categorical and calendarDuration values do not trigger a replacement or removal. The recursive anymissing predicate can observe missing categorical and calendarDuration values without changing the input.",
             ],
         },
         BuiltinDocumentationSection {

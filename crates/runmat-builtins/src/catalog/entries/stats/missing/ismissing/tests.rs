@@ -42,7 +42,7 @@ fn numeric_and_string_array_masks_retain_known_shape() {
 }
 
 #[test]
-fn character_rows_and_unknown_aggregate_stay_sound() {
+fn character_and_structure_shapes_and_unknown_values_stay_sound() {
     let chars = ValueFact::proven(
         ValueKindFact::Character,
         ShapeFact::from(vec![Some(5), Some(12)]),
@@ -50,7 +50,18 @@ fn character_rows_and_unknown_aggregate_stay_sound() {
     );
     assert_eq!(
         call(chars, 1).outputs[0].shape,
-        ShapeFact::from(vec![Some(5), Some(1)])
+        ShapeFact::from(vec![Some(5), Some(12)])
+    );
+    let structure = ValueFact::proven(
+        ValueKindFact::Struct(StructFact::scalar(std::collections::BTreeMap::new(), true)),
+        ShapeFact::from(vec![Some(1), Some(2), Some(3)]),
+        StorageFact::Dense,
+    );
+    let output = call(structure, 1);
+    assert_eq!(output.outputs[0].kind, ValueKindFact::Logical);
+    assert_eq!(
+        output.outputs[0].shape,
+        ShapeFact::from(vec![Some(1), Some(2), Some(3)])
     );
     let unknown = ValueFact::unknown(DynamicReason::RuntimeValue);
     assert_eq!(call(unknown, 1).outputs[0].kind, ValueKindFact::Unknown);

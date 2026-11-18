@@ -1,4 +1,4 @@
-use super::detection::{any_missing, logical_mask_for_rows};
+use super::detection::{cleanup_has_missing, cleanup_row_mask};
 use super::numeric::{is_missing_text, scalar_text, scalar_usize};
 use super::*;
 
@@ -80,7 +80,7 @@ pub(super) fn remove_missing_value(
         Value::LogicalArray(array) => remove_missing_logical_array(array, options),
         Value::Cell(cell) => remove_missing_cell(cell, options),
         other => {
-            if any_missing(&other)? {
+            if cleanup_has_missing(&other)? {
                 Ok((
                     empty_like(other)?,
                     LogicalArray::new(vec![1], vec![1, 1]).map_err(internal_error)?,
@@ -114,7 +114,7 @@ pub(super) fn remove_missing_table(
                 .fields
                 .get(name)
                 .ok_or_else(|| internal_error(format!("table missing variable {name}")))?;
-            let has_missing = any_missing(value)?;
+            let has_missing = cleanup_has_missing(value)?;
             removed.push(u8::from(has_missing));
             if !has_missing {
                 keep_names.push(name.clone());
@@ -130,7 +130,7 @@ pub(super) fn remove_missing_table(
         let mut row_has_missing = vec![0u8; height];
         for name in &names {
             if let Some(value) = variables.fields.get(name) {
-                let mask = logical_mask_for_rows(value, height)?;
+                let mask = cleanup_row_mask(value, height)?;
                 for row in 0..height {
                     if mask[row] != 0 {
                         row_has_missing[row] = 1;
@@ -324,7 +324,7 @@ pub(super) fn remove_missing_cell(
     let is_missing = |row: usize, col: usize| -> bool {
         cell.get(row, col)
             .ok()
-            .and_then(|value| any_missing(&value).ok())
+            .and_then(|value| cleanup_has_missing(&value).ok())
             .unwrap_or(false)
     };
 
@@ -337,7 +337,7 @@ pub(super) fn remove_missing_cell(
             Err(shared) => shared.iter().cloned().collect::<Vec<_>>(),
         };
         for value in data {
-            if any_missing(&value).unwrap_or(false) {
+            if cleanup_has_missing(&value).unwrap_or(false) {
                 removed.push(1);
             } else {
                 removed.push(0);

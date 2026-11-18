@@ -37,9 +37,27 @@ pub(super) async fn missing_builtin(args: crate::call::BuiltinArguments) -> Buil
 #[runtime_builtin(
     name = "ismissing",
     binding_variant = "default",
-    builtin_path = "crate::builtins::missing"
+    builtin_path = "crate::builtins::missing",
+    context = true
 )]
-pub(super) async fn ismissing_builtin(value: Value) -> BuiltinResult<Value> {
+pub(super) async fn ismissing_builtin(
+    runtime: Option<RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<Value> {
+    if let Some(mask) = super::detection::public_container_mask(runtime.as_ref(), &value)? {
+        return Ok(mask);
+    }
+    if let Some(mask) = super::detection::standard_class_mask(runtime.as_ref(), &value)? {
+        return Ok(mask);
+    }
+    let legacy_workspace = match &value {
+        Value::OutputList(_) | Value::GpuTensor(_) => true,
+        Value::Object(object) => is_tabular_object(object),
+        _ => false,
+    };
+    if !legacy_workspace {
+        return ismissing_value(&value);
+    }
     if let Value::GpuTensor(handle) = &value {
         if runmat_accelerate_api::handle_is_explicit(handle) {
             crate::compatibility::ensure_builtin_extension_enabled(
@@ -48,16 +66,27 @@ pub(super) async fn ismissing_builtin(value: Value) -> BuiltinResult<Value> {
             )?;
         }
         if runmat_accelerate_api::handle_integer_type(handle).is_some() {
-            return ismissing_resident_integer(handle);
+            return ismissing_resident_integer(runtime.as_ref(), handle);
         }
     }
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime.as_ref(),
+        "ismissing",
+        "this input class still requires unrestricted mask workspace",
+    )?;
     let value = gather_if_needed_async(&value)
         .await
         .map_err(|err| gather_error("ismissing", "input", err))?;
+    if let Value::Object(object) = &value {
+        if is_tabular_object(object) {
+            return super::detection::ismissing_table_public(object);
+        }
+    }
     ismissing_value(&value)
 }
 
 pub(super) fn ismissing_resident_integer(
+    runtime: Option<&RuntimeContext>,
     handle: &runmat_accelerate_api::GpuTensorHandle,
 ) -> BuiltinResult<Value> {
     let integer = runmat_accelerate_api::handle_integer_type(handle)
@@ -73,9 +102,13 @@ pub(super) fn ismissing_resident_integer(
             "ismissing: resident integer metadata is contradictory",
         ));
     }
-    Ok(Value::LogicalArray(LogicalArray::zeros(
-        handle.shape().to_vec(),
-    )))
+    let mask = super::detection::exact_mask(runtime, handle.shape(), |_| Ok(false))?;
+    if runmat_accelerate_api::numeric_readback_for_handle(handle).is_err() {
+        return Err(internal_error(
+            "ismissing: resident integer owner expired during mask construction",
+        ));
+    }
+    Ok(mask)
 }
 
 #[runtime_builtin(

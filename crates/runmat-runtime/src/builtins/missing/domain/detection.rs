@@ -1,6 +1,4 @@
-use super::numeric::{
-    char_rows, integer_size_to_usize, is_missing_text, scalar_text, scalar_usize,
-};
+use super::numeric::{integer_size_to_usize, is_missing_text, scalar_text, scalar_usize};
 use super::*;
 
 pub(super) fn parse_size_args(args: &[Value]) -> BuiltinResult<Vec<usize>> {
@@ -98,7 +96,44 @@ pub(super) fn element_count(shape: &[usize]) -> BuiltinResult<usize> {
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RecursiveMissingPurpose {
+    Observe,
+    LegacyCleanup,
+}
+
 pub(super) fn ismissing_value(value: &Value) -> BuiltinResult<Value> {
+    recursive_missing_mask(value, RecursiveMissingPurpose::Observe)
+}
+
+fn recursive_missing_mask(value: &Value, purpose: RecursiveMissingPurpose) -> BuiltinResult<Value> {
+    if purpose == RecursiveMissingPurpose::LegacyCleanup {
+        use runmat_types::standard;
+        match value {
+            Value::CharArray(array) => {
+                let flags = super::numeric::char_rows(array)?
+                    .iter()
+                    .map(|text| u8::from(text.trim().is_empty()))
+                    .collect();
+                return LogicalArray::new(flags, vec![array.rows, 1])
+                    .map(Value::LogicalArray)
+                    .map_err(internal_error);
+            }
+            Value::Object(object)
+                if object.is_class(standard::CATEGORICAL)
+                    || object.is_class(standard::CALENDAR_DURATION) =>
+            {
+                // The legacy transforms have no typed replacement or selection
+                // path for these classes. Do not feed them a whole-value match
+                // from the new per-observation detector.
+                return Ok(Value::Bool(false));
+            }
+            _ => {}
+        }
+    }
+    if let Some(mask) = standard_class_mask(None, value)? {
+        return Ok(mask);
+    }
     match value {
         Value::Num(n) => Ok(Value::Bool(n.is_nan())),
         Value::Complex(re, im) => Ok(Value::Bool(re.is_nan() || im.is_nan())),
@@ -106,65 +141,16 @@ pub(super) fn ismissing_value(value: &Value) -> BuiltinResult<Value> {
             Ok(Value::Bool(false))
         }
         Value::String(s) => Ok(Value::Bool(is_missing_text(s))),
-        Value::CharArray(array) => Ok(Value::LogicalArray(
-            LogicalArray::new(
-                char_rows(array)?
-                    .into_iter()
-                    .map(|text| u8::from(text.trim().is_empty()))
-                    .collect(),
-                vec![array.rows, 1],
-            )
-            .map_err(internal_error)?,
-        )),
-        Value::StringArray(array) => logical_from_iter(
-            array.data().iter().map(|text| is_missing_text(text)),
-            array.shape.as_slice().to_vec(),
-        ),
-        Value::Tensor(tensor) if tensor.integer_storage().is_some() => logical_from_iter(
-            vec![false; tensor_utils::tensor_element_len(tensor)],
-            tensor.shape().to_vec(),
-        ),
-        Value::Tensor(tensor) => {
-            let values = tensor_utils::tensor_values_f64_cow(tensor);
-            logical_from_iter(
-                values.iter().map(|value| value.is_nan()),
-                tensor.shape().to_vec(),
-            )
-        }
-        Value::ComplexTensor(tensor) => logical_from_iter(
-            tensor
-                .materialize_f64()
-                .iter()
-                .map(|(re, im)| re.is_nan() || im.is_nan()),
-            tensor.shape().to_vec(),
-        ),
-        Value::SparseTensor(tensor) => {
-            let mut data = vec![0u8; tensor.rows * tensor.cols];
-            if tensor.integer_storage().is_none() {
-                for col in 0..tensor.cols {
-                    for idx in tensor.col_ptrs[col]..tensor.col_ptrs[col + 1] {
-                        if tensor
-                            .numeric_value_at(idx)
-                            .expect("sparse storage index is valid")
-                            .materialize_f64()
-                            .is_nan()
-                        {
-                            data[tensor.row_indices[idx] + col * tensor.rows] = 1;
-                        }
-                    }
-                }
-            }
-            Ok(Value::LogicalArray(
-                LogicalArray::new(data, vec![tensor.rows, tensor.cols]).map_err(internal_error)?,
-            ))
-        }
-        Value::LogicalArray(array) => Ok(Value::LogicalArray(LogicalArray::zeros(
-            array.shape.to_vec(),
-        ))),
         Value::Cell(cell) => {
             let mut data = Vec::with_capacity(cell.data().len());
             for item in cell.data() {
-                data.push(u8::from(any_missing(item)?));
+                let missing = match item {
+                    Value::CharArray(array) if purpose == RecursiveMissingPurpose::Observe => {
+                        is_empty_character_array(array)?
+                    }
+                    _ => any_missing_with(item, purpose)?,
+                };
+                data.push(u8::from(missing));
             }
             Ok(Value::LogicalArray(
                 LogicalArray::new(data, vec![cell.rows, cell.cols]).map_err(internal_error)?,
@@ -173,34 +159,25 @@ pub(super) fn ismissing_value(value: &Value) -> BuiltinResult<Value> {
         Value::Struct(st) => {
             let mut out = runmat_value::UnboundedStructValueBuilder::new();
             for (name, field) in &st.fields {
-                out.insert(name, ismissing_value(field)?);
+                out.insert(name, recursive_missing_mask(field, purpose)?);
             }
             Ok(Value::Struct(out.finish()))
         }
         Value::StructArray(array) => {
             crate::aggregate::structure::operations::map_identity_preserving(array, |field| {
-                ismissing_value(&field)
+                recursive_missing_mask(&field, purpose)
             })
             .map(Value::StructArray)
         }
-        Value::Object(object) if is_tabular_object(object) => ismissing_table(object),
-        Value::Object(object) if object.is_class(runmat_types::standard::DATETIME) => {
-            let serials = crate::builtins::datetime::serials_from_datetime_value(value)?;
-            let values = tensor_utils::tensor_values_f64_cow(&serials);
-            logical_from_iter(
-                values.iter().map(|serial| serial.is_nan()),
-                serials.shape().to_vec(),
-            )
-        }
-        Value::Object(object) if object.is_class(runmat_types::standard::DURATION) => {
-            let days = crate::builtins::duration::duration_tensor_from_duration_value(value)?;
-            let values = tensor_utils::tensor_values_f64_cow(&days);
-            logical_from_iter(values.iter().map(|day| day.is_nan()), days.shape().to_vec())
+        Value::Object(object) if is_tabular_object(object) => {
+            ismissing_table_with(object, |value, rows| {
+                row_mask_from_value(recursive_missing_mask(value, purpose)?, rows)
+            })
         }
         Value::OutputList(values) => {
             let mut data = Vec::with_capacity(values.len());
             for item in values {
-                data.push(u8::from(any_missing(item)?));
+                data.push(u8::from(any_missing_with(item, purpose)?));
             }
             Ok(Value::LogicalArray(
                 LogicalArray::new(data, vec![1, values.len()]).map_err(internal_error)?,
@@ -210,7 +187,291 @@ pub(super) fn ismissing_value(value: &Value) -> BuiltinResult<Value> {
     }
 }
 
-pub(super) fn ismissing_table(object: &ObjectInstance) -> BuiltinResult<Value> {
+fn is_empty_character_array(array: &CharArray) -> BuiltinResult<bool> {
+    array.validate_layout().map_err(internal_error)?;
+    Ok(array.data().is_empty())
+}
+
+/// Public ismissing uses container rules without recursive field inspection.
+pub(super) fn public_container_mask(
+    runtime: Option<&crate::context::RuntimeContext>,
+    value: &Value,
+) -> BuiltinResult<Option<Value>> {
+    match value {
+        Value::Struct(_) => exact_mask(runtime, &[1, 1], |_| Ok(false)).map(Some),
+        Value::StructArray(array) => exact_mask(runtime, array.shape(), |_| Ok(false)).map(Some),
+        Value::Cell(cell) => {
+            cell.validate_layout().map_err(internal_error)?;
+            let mut characters = false;
+            let mut noncharacters = false;
+            exact_mask(runtime, cell.shape(), |index| {
+                let entry = cell
+                    .get_column_major(index)
+                    .ok_or_else(|| internal_error("ismissing: invalid cell layout"))?;
+                let empty = match entry {
+                    Value::CharArray(array) => {
+                        characters = true;
+                        is_empty_character_array(array)?
+                    }
+                    _ => {
+                        noncharacters = true;
+                        false
+                    }
+                };
+                if characters && noncharacters {
+                    return Err(unsupported_type(
+                        "ismissing: mixed character/noncharacter cells require a release-pinned missing-value oracle",
+                    ));
+                }
+                Ok(empty)
+            })
+            .map(Some)
+        }
+        _ => Ok(None),
+    }
+}
+
+/// Standard class masks share the exact categorical decoder and temporal
+/// component storage. No labels, floating mirrors or scalar tensors are made.
+pub(super) fn standard_class_mask(
+    runtime: Option<&crate::context::RuntimeContext>,
+    value: &Value,
+) -> BuiltinResult<Option<Value>> {
+    use runmat_types::standard;
+    match value {
+        Value::SparseTensor(tensor) => sparse_mask(runtime, tensor).map(Some),
+        Value::Tensor(tensor) => exact_mask(runtime, tensor.shape(), |index| {
+            tensor
+                .numeric_value_at(index)
+                .map(|value| value.materialize_f64().is_nan())
+                .ok_or_else(|| internal_error("ismissing: invalid numeric layout"))
+        })
+        .map(Some),
+        Value::ComplexTensor(tensor) => exact_mask(runtime, tensor.shape(), |index| {
+            tensor
+                .numeric_value_at(index)
+                .map(|(re, im)| re.materialize_f64().is_nan() || im.materialize_f64().is_nan())
+                .ok_or_else(|| internal_error("ismissing: invalid complex layout"))
+        })
+        .map(Some),
+        Value::LogicalArray(array) => {
+            if element_count(&array.shape)? != array.len() {
+                return Err(internal_error("ismissing: invalid logical layout"));
+            }
+            exact_mask(runtime, &array.shape, |_| Ok(false)).map(Some)
+        }
+        Value::StringArray(array) => {
+            array.validate_layout().map_err(internal_error)?;
+            exact_mask(runtime, &array.shape, |index| {
+                Ok(array.data()[index].is_missing())
+            })
+            .map(Some)
+        }
+        Value::CharArray(array) => {
+            array.validate_layout().map_err(internal_error)?;
+            exact_mask(runtime, array.shape(), |_| Ok(false)).map(Some)
+        }
+        Value::Object(object) if object.is_class(standard::CATEGORICAL) => {
+            let view = crate::builtins::table::categorical_label_view(object)?;
+            exact_mask(runtime, view.shape(), |index| {
+                view.observation_label_at(index)
+                    .map(|label| label.is_none())
+            })
+            .map(Some)
+        }
+        Value::Object(object)
+            if object.is_class(standard::CALENDAR_DURATION)
+                || object.is_class(standard::DATETIME)
+                || object.is_class(standard::DURATION) =>
+        {
+            let calendar = object.is_class(standard::CALENDAR_DURATION);
+            let first_name = if calendar {
+                runmat_builtins::CALENDAR_MONTHS_PROPERTY
+            } else if object.is_class(standard::DATETIME) {
+                runmat_builtins::DATETIME_SERIAL_PROPERTY
+            } else {
+                runmat_builtins::DURATION_DAYS_PROPERTY
+            };
+            let first = temporal_component(object, first_name)?;
+            let second = calendar
+                .then(|| temporal_component(object, runmat_builtins::CALENDAR_DAYS_PROPERTY))
+                .transpose()?;
+            let shape = component_shape(first);
+            if second.is_some_and(|second| component_shape(second) != shape) {
+                return Err(internal_error(
+                    "ismissing: temporal component shapes differ",
+                ));
+            }
+            exact_mask(runtime, shape, |index| {
+                Ok(component_nan(first, index)?
+                    || second
+                        .map(|value| component_nan(value, index))
+                        .transpose()?
+                        .unwrap_or(false))
+            })
+            .map(Some)
+        }
+        _ => Ok(None),
+    }
+}
+
+fn sparse_mask(
+    runtime: Option<&crate::context::RuntimeContext>,
+    tensor: &runmat_value::SparseTensor,
+) -> BuiltinResult<Value> {
+    use crate::context::host_allocation::{host_allocation_runtime_error, HostAllocationReceipt};
+    let failed = |cause| {
+        host_allocation_runtime_error(
+            runtime,
+            "RunMat:ismissing:AllocationFailed",
+            "ismissing: sparse mask authority",
+            cause,
+        )
+    };
+    let owner = HostAllocationReceipt::capture_owner(runtime).map_err(failed)?;
+    let check = || match &owner {
+        Some(owner) => owner
+            .check(runtime.expect("owner has runtime"))
+            .map_err(failed),
+        None => Ok(()),
+    };
+    check()?;
+    // Borrow the existing CSC owners; validation retains no second index store.
+    let mut topology = runmat_value::SparseCscValidation::new(
+        tensor.rows,
+        tensor.cols,
+        tensor.col_ptrs.clone(),
+        tensor.row_indices.clone(),
+        tensor.nnz(),
+    )
+    .map_err(internal_error)?;
+    loop {
+        let done = topology
+            .advance(std::num::NonZeroUsize::new(1024).unwrap())
+            .map_err(internal_error)?;
+        check()?;
+        if done {
+            break;
+        }
+    }
+    let mut column = usize::MAX;
+    let mut stored = 0;
+    let mask = exact_mask(runtime, &[tensor.rows, tensor.cols], |index| {
+        // A zero-height output never invokes the initializer.
+        let col = index / tensor.rows;
+        let row = index % tensor.rows;
+        if col != column {
+            column = col;
+            stored = tensor.col_ptrs[col];
+        }
+        if stored == tensor.col_ptrs[col + 1] || tensor.row_indices[stored] != row {
+            return Ok(false); // implicit zero is nonmissing
+        }
+        let position = stored;
+        stored += 1;
+        if tensor.is_complex() {
+            tensor
+                .complex_value_at(position)
+                .map(|runmat_value::ComplexElement(re, im)| re.is_nan() || im.is_nan())
+                .ok_or_else(|| internal_error("ismissing: invalid complex sparse storage"))
+        } else {
+            tensor
+                .numeric_value_at(position)
+                .map(|value| value.materialize_f64().is_nan())
+                .ok_or_else(|| internal_error("ismissing: invalid sparse storage"))
+        }
+    })?;
+    check()?;
+    Ok(mask)
+}
+
+fn temporal_component<'a>(object: &'a ObjectInstance, field: &str) -> BuiltinResult<&'a Value> {
+    match object.property(field) {
+        Some(value @ Value::Num(_)) => Ok(value),
+        Some(value @ Value::Tensor(tensor)) if tensor.integer_storage().is_none() => Ok(value),
+        _ => Err(internal_error(format!(
+            "ismissing: invalid temporal {field} storage"
+        ))),
+    }
+}
+fn component_shape(value: &Value) -> &[usize] {
+    match value {
+        Value::Tensor(tensor) => tensor.shape(),
+        _ => &[1, 1],
+    }
+}
+fn component_nan(value: &Value, index: usize) -> BuiltinResult<bool> {
+    match value {
+        Value::Num(value) => Ok(value.is_nan()),
+        Value::Tensor(tensor) => tensor
+            .numeric_value_at(index)
+            .map(|value| value.materialize_f64().is_nan())
+            .ok_or_else(|| internal_error("ismissing: invalid temporal component layout")),
+        _ => unreachable!("checked temporal component"),
+    }
+}
+
+pub(super) fn exact_mask(
+    runtime: Option<&crate::context::RuntimeContext>,
+    shape: &[usize],
+    mut missing: impl FnMut(usize) -> BuiltinResult<bool>,
+) -> BuiltinResult<Value> {
+    use crate::context::host_allocation::{
+        host_allocation_runtime_error, HostAllocationPlan, HostAllocationReceipt,
+    };
+    let failed = |cause| {
+        host_allocation_runtime_error(
+            runtime,
+            "RunMat:ismissing:AllocationFailed",
+            "ismissing: logical mask allocation",
+            cause,
+        )
+    };
+    let bytes = HostAllocationPlan::retained_logical_tensor_bytes(shape).map_err(failed)?;
+    let receipt =
+        HostAllocationReceipt::admit(runtime, HostAllocationPlan::new(0, bytes).map_err(failed)?)
+            .map_err(failed)?;
+    let array = if let Some(receipt) = receipt {
+        let runtime = runtime.expect("managed receipt has explicit context");
+        receipt
+            .with_output_construction(runtime, |permit| {
+                let mut output = runmat_value::ExactHostLogicalTensorAllocation::new(shape, permit)
+                    .map_err(|cause| failed(cause.into()))?;
+                for (index, flag) in output.as_mut_slice().iter_mut().enumerate() {
+                    if index % 1024 == 0 {
+                        receipt.checkpoint(runtime).map_err(failed)?;
+                    }
+                    *flag = u8::from(missing(index)?);
+                }
+                receipt.checkpoint(runtime).map_err(failed)?;
+                output.into_array().map_err(|cause| failed(cause.into()))
+            })
+            .map_err(failed)??
+    } else {
+        let count = element_count(shape)?;
+        let mut flags = Vec::with_capacity(count);
+        for index in 0..count {
+            flags.push(u8::from(missing(index)?));
+        }
+        LogicalArray::new(flags, shape.to_vec()).map_err(internal_error)?
+    };
+    Ok(Value::LogicalArray(array))
+}
+
+pub(super) fn ismissing_table_public(object: &ObjectInstance) -> BuiltinResult<Value> {
+    ismissing_table_with(object, |value, rows| {
+        let mask = match public_container_mask(None, value)? {
+            Some(mask) => mask,
+            None => ismissing_value(value)?,
+        };
+        row_mask_from_value(mask, rows)
+    })
+}
+
+fn ismissing_table_with(
+    object: &ObjectInstance,
+    mut row_mask: impl FnMut(&Value, usize) -> BuiltinResult<Vec<u8>>,
+) -> BuiltinResult<Value> {
     let height = table_height(object)?;
     let width = table_width(object)?;
     let names = table_variable_names_from_object(object)?;
@@ -220,7 +481,7 @@ pub(super) fn ismissing_table(object: &ObjectInstance) -> BuiltinResult<Value> {
         let Some(value) = variables.fields.get(name) else {
             continue;
         };
-        let mask = logical_mask_for_rows(value, height)?;
+        let mask = row_mask(value, height)?;
         for row in 0..height {
             if mask.get(row).copied().unwrap_or(0) != 0 {
                 data[row + col * height] = 1;
@@ -232,23 +493,21 @@ pub(super) fn ismissing_table(object: &ObjectInstance) -> BuiltinResult<Value> {
     ))
 }
 
-pub(super) fn logical_from_iter<I>(iter: I, shape: Vec<usize>) -> BuiltinResult<Value>
-where
-    I: IntoIterator<Item = bool>,
-{
-    Ok(Value::LogicalArray(
-        LogicalArray::new(iter.into_iter().map(u8::from).collect(), shape)
-            .map_err(internal_error)?,
-    ))
+pub(super) fn any_missing(value: &Value) -> BuiltinResult<bool> {
+    any_missing_with(value, RecursiveMissingPurpose::Observe)
 }
 
-pub(super) fn any_missing(value: &Value) -> BuiltinResult<bool> {
-    match ismissing_value(value)? {
+pub(super) fn cleanup_has_missing(value: &Value) -> BuiltinResult<bool> {
+    any_missing_with(value, RecursiveMissingPurpose::LegacyCleanup)
+}
+
+fn any_missing_with(value: &Value, purpose: RecursiveMissingPurpose) -> BuiltinResult<bool> {
+    match recursive_missing_mask(value, purpose)? {
         Value::Bool(flag) => Ok(flag),
         Value::LogicalArray(array) => Ok(array.data.iter().any(|flag| *flag != 0)),
         Value::Struct(st) => {
             for field in st.fields.values() {
-                if any_missing(field)? {
+                if any_missing_with(field, purpose)? {
                     return Ok(true);
                 }
             }
@@ -258,7 +517,7 @@ pub(super) fn any_missing(value: &Value) -> BuiltinResult<bool> {
             for field in array.field_names() {
                 if let Some(values) = array.field_values(field) {
                     for value in values {
-                        if any_missing(value)? {
+                        if any_missing_with(value, purpose)? {
                             return Ok(true);
                         }
                     }
@@ -270,8 +529,14 @@ pub(super) fn any_missing(value: &Value) -> BuiltinResult<bool> {
     }
 }
 
-pub(super) fn logical_mask_for_rows(value: &Value, expected_rows: usize) -> BuiltinResult<Vec<u8>> {
-    let mask_value = ismissing_value(value)?;
+pub(super) fn cleanup_row_mask(value: &Value, expected_rows: usize) -> BuiltinResult<Vec<u8>> {
+    row_mask_from_value(
+        recursive_missing_mask(value, RecursiveMissingPurpose::LegacyCleanup)?,
+        expected_rows,
+    )
+}
+
+fn row_mask_from_value(mask_value: Value, expected_rows: usize) -> BuiltinResult<Vec<u8>> {
     match mask_value {
         Value::Bool(flag) => Ok(vec![u8::from(flag); expected_rows]),
         Value::LogicalArray(mask) => logical_array_mask_for_rows(&mask, expected_rows),

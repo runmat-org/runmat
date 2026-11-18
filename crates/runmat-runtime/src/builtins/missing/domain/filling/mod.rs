@@ -1,4 +1,4 @@
-use super::detection::{any_missing, logical_array_mask_for_rows};
+use super::detection::{cleanup_has_missing, logical_array_mask_for_rows};
 use super::numeric::{is_missing_text, numeric_scalar, scalar_text, scalar_usize};
 use super::*;
 use runmat_accelerate_api::{
@@ -158,7 +158,7 @@ impl FillOptions {
                 "fillmissing: sparse arrays are not supported yet",
             )),
             other => {
-                if !matches!(&self.method, FillMethod::Constant(_)) && any_missing(other)? {
+                if !matches!(&self.method, FillMethod::Constant(_)) && cleanup_has_missing(other)? {
                     return Err(unsupported_type(
                         "fillmissing: scalar fill requires the constant method",
                     ));
@@ -205,7 +205,7 @@ pub(super) fn fill_missing_value(
             "fillmissing: sparse arrays are not supported yet",
         )),
         other => {
-            let missing = any_missing(&other)?;
+            let missing = cleanup_has_missing(&other)?;
             let mask =
                 LogicalArray::new(vec![u8::from(missing)], vec![1, 1]).map_err(internal_error)?;
             if missing {
@@ -394,7 +394,7 @@ pub(super) fn fill_missing_cell(
     })?;
     let mut mask = Vec::with_capacity(data.len());
     for item in data.iter() {
-        mask.push(u8::from(any_missing(item)?));
+        mask.push(u8::from(cleanup_has_missing(item)?));
     }
     match &options.method {
         FillMethod::Constant(fill) => {
@@ -411,7 +411,7 @@ pub(super) fn fill_missing_cell(
         }
     }
     for (flag, item) in mask.iter_mut().zip(data.iter()) {
-        if any_missing(item)? {
+        if cleanup_has_missing(item)? {
             *flag = 0;
         }
     }

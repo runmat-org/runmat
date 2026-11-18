@@ -31,7 +31,7 @@ fn has_logical(vars: &[Value], expected: &[u8]) -> bool {
 #[test]
 fn missing_constructs_and_detects_typed_string_elements() {
     let _runmat = runmat_runtime::compatibility::push_runmat_extensions_enabled(true);
-    let vars = execute_source("s = missing(1, 2); tf = ismissing(s); anytf = anymissing(s); literals = [\"<missing>\" \"<MISSING>\"]; literal_mask = ismissing(literals);")
+    let vars = execute_source("s = missing(1, 2); tf = ismissing(s); anytf = anymissing(s); literals = [\"<missing>\" \"<MISSING>\"]; literal_mask = ismissing(literals); categories = categorical([\"red\" \"\"]); category_mask = ismissing(categories); chars = ['a' ' '; ' ' 'b']; char_mask = ismissing(chars);")
         .expect("missing string script");
     assert!(vars.iter().any(|value| matches!(
         value,
@@ -40,6 +40,10 @@ fn missing_constructs_and_detects_typed_string_elements() {
     )));
     assert!(has_logical(&vars, &[1, 1]));
     assert!(has_logical(&vars, &[0, 0]));
+    assert!(has_logical(&vars, &[0, 1]));
+    assert!(vars.iter().any(|value| matches!(value,
+        Value::LogicalArray(mask) if mask.shape.as_slice() == [2, 2] && mask.data.as_slice() == [0, 0, 0, 0]
+    )));
     assert!(vars.iter().any(|value| matches!(value, Value::Bool(true))));
 }
 
@@ -78,10 +82,13 @@ fn movmad_executes_from_scripts() {
 fn table_missing_interop_executes_from_scripts() {
     let _runmat = runmat_runtime::compatibility::push_runmat_extensions_enabled(true);
     let vars = execute_source(
-        "T = table([1; NaN; 3], strings(3, 1, 'missing'), 'VariableNames', {'A','S'}); M = ismissing(T); R = rmmissing(T);",
+        "T = table([1; NaN; 3], strings(3, 1, 'missing'), 'VariableNames', {'A','S'}); M = ismissing(T); R = rmmissing(T); C = {'one'; ''; ' '}; CT = table(C, 'VariableNames', {'C'}); CM = ismissing(CT); N = {NaN; NaN}; NM = ismissing(N); S = struct('payload', NaN); SM = ismissing(S);",
     )
     .expect("table missing interop");
     assert!(has_logical(&vars, &[0, 1, 0, 1, 1, 1]));
+    assert!(has_logical(&vars, &[0, 1, 0]));
+    assert!(has_logical(&vars, &[0, 0]));
+    assert!(has_logical(&vars, &[0]));
     assert!(vars
         .iter()
         .any(|value| matches!(value, Value::Object(obj) if obj.class_name().is(runmat_types::StaticClassIdentity::new("table")))));

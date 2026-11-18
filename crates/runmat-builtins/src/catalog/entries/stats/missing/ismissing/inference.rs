@@ -17,12 +17,11 @@ fn mask_fact(input: &ValueFact) -> ValueFact {
             };
             ValueFact::proven(ValueKindFact::Logical, input.shape.clone(), storage)
         }
-        ValueKindFact::Character => {
-            let shape = input.shape.known_dims().map_or(ShapeFact::Unknown, |dims| {
-                ShapeFact::from(vec![dims.first().copied().flatten(), Some(1)])
-            });
-            ValueFact::proven(ValueKindFact::Logical, shape, StorageFact::Dense)
-        }
+        ValueKindFact::Character | ValueKindFact::Struct(_) => ValueFact::proven(
+            ValueKindFact::Logical,
+            input.shape.clone(),
+            StorageFact::Dense,
+        ),
         ValueKindFact::Object(object)
             if object.runtime_class.as_ref().is_some_and(|class| {
                 class.is(standard::TABLE) || class.is(standard::TIMETABLE)
@@ -36,7 +35,10 @@ fn mask_fact(input: &ValueFact) -> ValueFact {
         }
         ValueKindFact::Object(object)
             if object.runtime_class.as_ref().is_some_and(|class| {
-                class.is(standard::DATETIME) || class.is(standard::DURATION)
+                class.is(standard::DATETIME)
+                    || class.is(standard::DURATION)
+                    || class.is(standard::CALENDAR_DURATION)
+                    || class.is(standard::CATEGORICAL)
             }) =>
         {
             ValueFact::proven(
@@ -45,9 +47,7 @@ fn mask_fact(input: &ValueFact) -> ValueFact {
                 StorageFact::Dense,
             )
         }
-        // Structures map recursively to structures of masks; arbitrary object
-        // or unknown values may return scalar false instead. Neither is a
-        // logical-array guarantee.
+        // Arbitrary object or unknown values may return scalar false instead.
         _ => {
             let mut output = ValueFact::unknown(DynamicReason::RuntimeValue);
             output.residency = runmat_types::ResidencyFact::Host;
