@@ -290,9 +290,10 @@ The selected service accepts `batch(script,'Workspace',S)` with a scalar struct.
 Its fields replace the default client inputs; they are not merged with caller
 variables. A single local `Profile` option can accompany it in either order.
 Repeated options remain explicitly unsupported. The original argument is rooted
-and its container, shared activation and binding traversal completes before the
-file chooser awaits. Immutable leaf encoding then uses the final selected source
-mapping. The prepared owner supplies both graph fields and dense compiler input
+and its container, activation, binding and data-leaf snapshot completes before
+the file chooser awaits. Immutable exception metadata alone retains its existing
+deferred encoding against final selected source ordinals. The prepared owner
+supplies both graph fields and dense compiler input
 names from one canonical projection. Top-level Job/Task exclusion applies to the
 supplied fields too. No temporary Base or copied Value map is created.
 

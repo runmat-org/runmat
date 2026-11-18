@@ -68,8 +68,10 @@ pub fn prepare_batch_script_inputs<'a>(
     issuer: &'a GraphSourceIssuer,
     limits: ValueLimits,
 ) -> Result<PreparedBatchScriptWorkspace<'a>, ValueCodecError> {
-    let (prepared, roots) =
+    let (mut prepared, roots) =
         snapshot::prepare_batch_script_workspace(view, runtime, issuer, limits)?;
+    let _scope = runtime.enter();
+    prepared.freeze_data_leaves()?;
     Ok(PreparedBatchScriptWorkspace {
         prepared,
         roots,
@@ -83,7 +85,9 @@ pub fn prepare_explicit_batch_script_inputs<'a>(
     issuer: &'a GraphSourceIssuer,
     limits: ValueLimits,
 ) -> Result<PreparedBatchScriptWorkspace<'a>, ValueCodecError> {
-    let (prepared, roots) = snapshot::prepare_struct_workspace(value, runtime, issuer, limits)?;
+    let (mut prepared, roots) = snapshot::prepare_struct_workspace(value, runtime, issuer, limits)?;
+    let _scope = runtime.enter();
+    prepared.freeze_data_leaves()?;
     Ok(PreparedBatchScriptWorkspace {
         prepared,
         roots,

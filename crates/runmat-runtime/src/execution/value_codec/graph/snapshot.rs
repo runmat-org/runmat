@@ -66,8 +66,9 @@ pub(super) fn prepare<'a>(
 
 /// Snapshot the issuing context's immutable named read generation through the
 /// same graph traversal. Values stay borrowed from their existing root/claim
-/// owners; only wire names and graph metadata are allocated. Complete `finish`
-/// before yielding to external source selection or submission.
+/// owners; only wire names and graph metadata are allocated. Ordinary borrowed
+/// preparations finish synchronously. The typed batch input owner additionally
+/// freezes data leaves before retaining this traversal across source selection.
 pub(super) fn prepare_named_workspace<'a>(
     view: &'a crate::workspace::CapturedWorkspaceReadView,
     runtime: &crate::context::RuntimeContext,
@@ -355,6 +356,40 @@ pub enum GraphFrameSourceRequirement {
 }
 
 impl PreparedPayloadGraph<'_> {
+    pub(super) fn freeze_data_leaves(&mut self) -> Result<(), ValueCodecError> {
+        // Container/activation reads already completed in prepare_inputs.
+        // Copy numerical/text/handle payloads now, before a chooser can yield.
+        // Exception metadata is immutable but needs the final selected source
+        // ordinals, so only that source-bound encoding remains deferred.
+        let workspace = self
+            .encoder
+            .workspace
+            .as_ref()
+            .ok_or_else(|| invalid("batch input has no original allocation owner"))?;
+        workspace
+            .check()
+            .map_err(|error| ValueCodecError::allocation("$workspace", error))?;
+        for (index, input) in std::mem::take(&mut self.encoder.pending_leaves) {
+            workspace
+                .check()
+                .map_err(|error| ValueCodecError::allocation("$workspace", error))?;
+            if matches!(input.value(), Value::MException(_)) {
+                self.encoder.pending_leaves.push((index, input));
+            } else {
+                let value =
+                    crate::execution::value_codec::encode::encode_inline_value_with_authority(
+                        input.value(),
+                        self.encoder.issuer,
+                        Some(workspace),
+                    )?;
+                self.encoder.nodes[index.0 as usize] = Some(GraphNode::Leaf { value });
+            }
+        }
+        workspace
+            .check()
+            .map_err(|error| ValueCodecError::allocation("$workspace", error))?;
+        Ok(())
+    }
     pub(super) fn named_fields(
         &self,
         root: GraphNodeRef,
