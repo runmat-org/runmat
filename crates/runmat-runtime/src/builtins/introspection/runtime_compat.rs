@@ -1,11 +1,13 @@
 //! MATLAB runtime/version compatibility helpers.
 
 use runmat_builtins::{
-    BuiltinErrorDescriptor, ISDEPLOYED_INVALID_INPUT, VERSION_INVALID_INPUT,
+    BuiltinErrorDescriptor, ISDEPLOYED_INVALID_INPUT, IS_MATLAB_RELEASE_OLDER_THAN_DESCRIPTOR,
+    IS_MATLAB_RELEASE_OLDER_THAN_TOO_MANY_OUTPUTS, VERSION_INVALID_INPUT,
     VER_LESS_THAN_INVALID_INPUT,
 };
 use runmat_macros::runtime_builtin;
-use runmat_value::Value;
+use runmat_value::{NumericScalar, Value};
+use std::cmp::Ordering;
 
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
@@ -108,6 +110,11 @@ fn is_matlab_release_older_than_builtin(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     const NAME: &str = "isMATLABReleaseOlderThan";
+    crate::output_count::validate_fixed_outputs(
+        &IS_MATLAB_RELEASE_OLDER_THAN_DESCRIPTOR,
+        &IS_MATLAB_RELEASE_OLDER_THAN_TOO_MANY_OUTPUTS,
+        NAME,
+    )?;
     if !(1..=3).contains(&args.len()) {
         return Err(release_error(
             NAME,
@@ -127,59 +134,66 @@ fn is_matlab_release_older_than_builtin(
         .ok_or_else(|| release_error(NAME, "release must have the full form RYYYYa or RYYYYb"))?;
     let current = parse_release(crate::compatibility::MATLAB_COMPATIBILITY_RELEASE)
         .ok_or_else(|| release_error(NAME, "invalid compatibility release pin"))?;
-    let stage_text = args.get(1).map(text).transpose()?;
-    let stage = if stage_text
-        .as_ref()
-        .is_some_and(|text| text.equals("prerelease"))
-    {
-        0
-    } else if stage_text
-        .as_ref()
-        .map_or(true, |text| text.equals("release"))
-    {
-        1
-    } else {
-        return Err(release_error(NAME, "stage must be release or prerelease"));
-    };
-    let update = match args.get(2) {
-        None => 0.0,
-        Some(Value::Num(value)) => *value,
-        Some(Value::Int(value)) => value.to_f64(),
-        Some(Value::Tensor(value)) if value.len() == 1 => {
-            match value.numeric_value_at(0).expect("one numeric element") {
-                runmat_value::NumericScalar::F64(value) => value,
-                runmat_value::NumericScalar::F32(value) => f64::from(value),
-                value => value
-                    .into_int_value()
-                    .expect("native integer element")
-                    .to_f64(),
+    let stage = args
+        .get(1)
+        .map(|value| {
+            let stage = text(value)?;
+            if stage.equals("prerelease") {
+                Ok(0)
+            } else if stage.equals("release") {
+                Ok(1)
+            } else {
+                Err(release_error(NAME, "stage must be release or prerelease"))
             }
-        }
-        _ => {
-            return Err(release_error(
-                NAME,
-                "update must be a nonnegative integer numeric scalar",
-            ))
-        }
-    };
-    if !update.is_finite() || update < 0.0 || update.fract() != 0.0 {
-        return Err(release_error(
-            NAME,
-            "update must be a nonnegative integer numeric scalar",
-        ));
-    }
-    let current_stage = match crate::compatibility::MATLAB_COMPATIBILITY_STAGE {
+        })
+        .transpose()?;
+    let update_order = args
+        .get(2)
+        .map(|value| {
+            compare_update(crate::compatibility::MATLAB_COMPATIBILITY_UPDATE, value).ok_or_else(
+                || release_error(NAME, "update must be a nonnegative integer numeric scalar"),
+            )
+        })
+        .transpose()?
+        .unwrap_or(Ordering::Equal);
+    let current_stage: u8 = match crate::compatibility::MATLAB_COMPATIBILITY_STAGE {
         "prerelease" => 0,
         "release" => 1,
         _ => return Err(release_error(NAME, "invalid compatibility stage pin")),
     };
+    // The supplied form selects the comparison depth. A release-only call
+    // never compares stages; a release-and-stage call never compares updates.
+    let stage_order = stage.map_or(Ordering::Equal, |stage| current_stage.cmp(&stage));
     Ok(Value::Bool(
-        current < requested
-            || (current == requested
-                && (current_stage < stage
-                    || (current_stage == stage
-                        && (crate::compatibility::MATLAB_COMPATIBILITY_UPDATE as f64) < update))),
+        current
+            .cmp(&requested)
+            .then(stage_order)
+            .then(update_order)
+            .is_lt(),
     ))
+}
+
+fn compare_update(current: u32, requested: &Value) -> Option<Ordering> {
+    let requested = match requested {
+        Value::Num(value) => NumericScalar::F64(*value),
+        Value::Int(value) => return Some(u64::from(current).cmp(&value.try_to_u64()?)),
+        Value::Tensor(value) if value.len() == 1 => value.numeric_value_at(0)?,
+        Value::SparseTensor(value)
+            if value.rows == 1 && value.cols == 1 && !value.is_complex() && !value.is_logical() =>
+        {
+            value.numeric_value_at(0).unwrap_or(NumericScalar::F64(0.0))
+        }
+        _ => return None,
+    };
+    let float = match requested {
+        NumericScalar::F64(value) => value,
+        NumericScalar::F32(value) => f64::from(value),
+        integer => return Some(u64::from(current).cmp(&integer.into_int_value()?.try_to_u64()?)),
+    };
+    if !float.is_finite() || float < 0.0 || float.fract() != 0.0 {
+        return None;
+    }
+    f64::from(current).partial_cmp(&float)
 }
 
 fn parse_release(value: &str) -> Option<(u16, u8)> {
@@ -519,11 +533,31 @@ mod tests {
                 vec![Value::from("R2026a"), Value::from("prerelease")],
                 false,
             ),
+            (vec![Value::from("R2026a"), Value::from("release")], false),
+            (
+                vec![
+                    Value::from("R2026a"),
+                    Value::from("release"),
+                    Value::Int(runmat_value::IntValue::U64(0)),
+                ],
+                false,
+            ),
             (
                 vec![
                     Value::from("R2026a"),
                     Value::from("release"),
                     Value::Num(1.0),
+                ],
+                true,
+            ),
+            (
+                vec![
+                    Value::from("R2026a"),
+                    Value::from("release"),
+                    Value::SparseTensor(
+                        runmat_value::SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![1.0])
+                            .unwrap(),
+                    ),
                 ],
                 true,
             ),
@@ -542,6 +576,14 @@ mod tests {
                 Value::Bool(expected)
             );
         }
+        let _outputs = crate::output_count::push_output_count(Some(2)).unwrap();
+        let error =
+            is_matlab_release_older_than_builtin(builtin_arguments(vec![Value::from("R2026a")]))
+                .unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:isMATLABReleaseOlderThan:TooManyOutputs")
+        );
     }
 
     #[test]

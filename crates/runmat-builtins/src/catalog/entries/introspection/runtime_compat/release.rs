@@ -1,55 +1,76 @@
 use crate::*;
 use runmat_types::*;
 
-const RELEASE_INPUTS: &[BuiltinParamDescriptor] = &[
-    BuiltinParamDescriptor {
-        name: "release",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Full release name RYYYYa or RYYYYb.",
-    },
-    BuiltinParamDescriptor {
-        name: "stage",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Optional,
-        default: Some("release"),
-        description: "release or prerelease.",
-    },
-    BuiltinParamDescriptor {
-        name: "update",
-        ty: BuiltinParamType::NumericScalar,
-        arity: BuiltinParamArity::Optional,
-        default: Some("0"),
-        description: "Nonnegative integer numeric scalar.",
-    },
-];
+const RELEASE_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "release",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Full release name RYYYYa or RYYYYb.",
+};
+const STAGE_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "stage",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "release or prerelease.",
+};
+const UPDATE_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "update",
+    ty: BuiltinParamType::NumericScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Nonnegative integer numeric scalar.",
+};
 
 pub const MATLAB_RELEASE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor { label: "info = matlabRelease", inputs: &[], outputs: &[BuiltinParamDescriptor { name: "info", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "matlabRelease value object with read-only Release, Stage, Update and Date properties." }] }],
     output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[BuiltinErrorDescriptor { code: "RM.MATLAB_RELEASE.INVALID_INPUT", identifier: Some("RunMat:matlabRelease:InvalidArgument"), when: "Any input is supplied.", message: "matlabRelease: expected no inputs" }],
 };
+const RELEASE_COMPARISON_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "tf",
+    ty: BuiltinParamType::LogicalArray,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Logical scalar comparison with the compatibility baseline.",
+}];
+pub const IS_MATLAB_RELEASE_OLDER_THAN_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor =
+    BuiltinErrorDescriptor {
+        code: "RM.IS_MATLAB_RELEASE_OLDER_THAN.TOO_MANY_OUTPUTS",
+        identifier: Some("RunMat:isMATLABReleaseOlderThan:TooManyOutputs"),
+        when: "The caller requests more than one output.",
+        message: "isMATLABReleaseOlderThan: too many output arguments",
+    };
 pub const IS_MATLAB_RELEASE_OLDER_THAN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "tf = isMATLABReleaseOlderThan(release,stage,update)",
-        inputs: RELEASE_INPUTS,
-        outputs: &[BuiltinParamDescriptor {
-            name: "tf",
-            ty: BuiltinParamType::LogicalArray,
-            arity: BuiltinParamArity::Required,
-            default: None,
-            description: "Logical scalar comparison with the compatibility baseline.",
-        }],
-    }],
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "tf = isMATLABReleaseOlderThan(release)",
+            inputs: &[RELEASE_INPUT],
+            outputs: RELEASE_COMPARISON_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "tf = isMATLABReleaseOlderThan(release,stage)",
+            inputs: &[RELEASE_INPUT, STAGE_INPUT],
+            outputs: RELEASE_COMPARISON_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "tf = isMATLABReleaseOlderThan(release,stage,update)",
+            inputs: &[RELEASE_INPUT, STAGE_INPUT, UPDATE_INPUT],
+            outputs: RELEASE_COMPARISON_OUTPUT,
+        },
+    ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
-    errors: &[BuiltinErrorDescriptor {
-        code: "RM.IS_MATLAB_RELEASE_OLDER_THAN.INVALID_INPUT",
-        identifier: Some("RunMat:isMATLABReleaseOlderThan:InvalidArgument"),
-        when: "Release, stage, update or argument count is invalid.",
-        message: "isMATLABReleaseOlderThan: invalid release comparison arguments",
-    }],
+    errors: &[
+        IS_MATLAB_RELEASE_OLDER_THAN_TOO_MANY_OUTPUTS,
+        BuiltinErrorDescriptor {
+            code: "RM.IS_MATLAB_RELEASE_OLDER_THAN.INVALID_INPUT",
+            identifier: Some("RunMat:isMATLABReleaseOlderThan:InvalidArgument"),
+            when: "Release, stage, update or argument count is invalid.",
+            message: "isMATLABReleaseOlderThan: invalid release comparison arguments",
+        },
+    ],
 };
 
 fn release_infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
@@ -168,11 +189,11 @@ pub const IS_MATLAB_RELEASE_OLDER_THAN_CATALOG_ENTRY: BuiltinCatalogEntry = Buil
     documentation: BuiltinDocumentation {
         title: Some("isMATLABReleaseOlderThan"), slug: Some("isMATLABReleaseOlderThan"),
         summary: "Compare the compatibility release with a specified release.",
-        description: "`isMATLABReleaseOlderThan(release)` compares the active compatibility baseline with the full release name RYYYYa or RYYYYb. Optional stage is release (default) or prerelease; optional update is a nonnegative integer numeric scalar (default zero). Releases compare by year and half, then stage (prerelease before release), then update number.",
+        description: "Use `isMATLABReleaseOlderThan(release)` to compare the RunMat compatibility baseline with a release name such as `R2026a`. The second argument compares the stage too, with `prerelease` before `release`. Supply a third argument to compare the update number within the same release and stage.",
         keywords: &["isMATLABReleaseOlderThan", "release", "compatibility"], related: &["matlabRelease", "verLessThan"],
-        sections: &[BuiltinDocumentationSection { heading: "Managed execution", paragraphs: &["The comparison borrows UTF-8 strings or UTF-16 character vectors and reads numeric scalar controls directly. Valid calls allocate no decoded text or numeric payload workspace, including under managed finite-memory invocation."] }],
+        sections: &[BuiltinDocumentationSection { heading: "Input types", paragraphs: &["Enter the full release name and stage as a string scalar or character vector. The update is a nonnegative whole number. Integer update values are compared in their native range."] }],
         examples: &[BuiltinExample { id: "compare-release", title: "Check the compatibility baseline", program: "older = isMATLABReleaseOlderThan('R2026b');", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(islogical(older)); assert(isscalar(older));" } }],
-        links: &[BuiltinDocumentationLink { label: "MathWorks comparison reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/ismatlabreleaseolderthan.html") }],
+        links: &[BuiltinDocumentationLink { label: "MathWorks R2026a comparison reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/releases/R2026a/matlab/ref/ismatlabreleaseolderthan.html") }],
         ..DOCUMENTATION
     },
     contract: BuiltinContractDeclaration { maturity: BuiltinContractMaturity::Complete, inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(comparison_infer)), ..super::VERSION_CATALOG_ENTRY.contract },
