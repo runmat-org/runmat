@@ -115,10 +115,11 @@ pub(in super::super) const QUESTDLG_CATALOG_ENTRY: BuiltinCatalogEntry = Builtin
                 "For example, `answer = questdlg('Replace the result?', 'Results', 'Replace', 'Keep', 'Keep')` shows Replace and Keep, with Keep selected by Enter. If the default label matches no button, Enter leaves the dialog open.",
             ] },
             BuiltinDocumentationSection { heading: "Format the question", paragraphs: &[
-                "Pass a string array or a cell array of character vectors to supply multiple lines. Replace the final default label with a struct containing both `Default` and `Interpreter`. Set `Interpreter` to `'tex'` for TeX in the question or `'none'` for plain text. Titles and labels always use plain text.",
+                "Pass a string array or a cell array of character vectors to supply multiple lines. Replace the final default label with a struct containing both `Default` and `Interpreter`. Set `Interpreter` to `'none'` for plain text or `'tex'` to format the question. Titles and button labels stay plain.",
+                "In RunMat Desktop, TeX supports common symbols such as `\u{005c}alpha`, superscripts such as `x^2`, subscripts such as `x_{i}`, and font and color changes. The presenter reports unsupported or malformed markup before opening the dialog.",
             ] },
             BuiltinDocumentationSection { heading: "Host support", paragraphs: &[
-                "This call requires a session host that implements question dialogs. A headless session reports that the dialog is unavailable. The Desktop and browser presenters are not yet connected to this service, and finite-managed executions cannot open the dialog.",
+                "The selected session host presents the dialog. RunMat Desktop supplies a presenter for its browser and native sessions. A headless session or an SDK session without a presenter reports that the dialog is unavailable. An execution with a finite workspace memory limit cannot open the dialog.",
             ] },
         ],
         example_exemption: Some("Desktop example playback does not yet supply a question-dialog response. Selected-host Runtime tests exercise label selection, dismissal, and unavailable hosts."),
