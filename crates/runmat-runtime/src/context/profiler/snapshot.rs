@@ -78,11 +78,15 @@ pub struct ProfilerSnapshot {
     history: HostControlVec<ProfilerSnapshotHistoryObservation>,
     lines: HostControlVec<ProfilerLineObservation>,
     invocations: HostControlVec<ProfilerInvocationObservation>,
+    indirect_recursion: bool,
     pub status: ProfilerCollectorStatus,
     pub history_mode: ProfilerHistoryMode,
     pub clock_domain: super::super::RuntimeObservationClockDomain,
 }
 impl ProfilerSnapshot {
+    pub fn has_indirect_recursion(&self) -> bool {
+        self.indirect_recursion
+    }
     pub fn functions(&self) -> &[ProfilerFunctionTotals] {
         &self.functions
     }
@@ -226,6 +230,7 @@ impl RuntimeContext {
             history: HostControlVec::with_capacity(status.history, owner.as_ref())?,
             lines: HostControlVec::with_capacity(status.line_records, owner.as_ref())?,
             invocations: HostControlVec::with_capacity(status.invocations, owner.as_ref())?,
+            indirect_recursion: false,
             status,
             history_mode,
             clock_domain: domain,
@@ -331,12 +336,15 @@ impl RuntimeContext {
             push(&mut mapping, Some(index))?;
             let mut ancestor = invocation.parent;
             let mut recursive = false;
+            let mut intervening_definition = false;
             while let Some(parent) = ancestor {
                 checkpoint(self, owner.as_ref(), &mut cooperation).await?;
                 if mapping[parent.ordinal] == Some(index) {
                     recursive = true;
+                    snapshot.indirect_recursion |= intervening_definition;
                     break;
                 }
+                intervening_definition = true;
                 ancestor = invocations[parent.ordinal].parent;
             }
             let function = &mut snapshot.functions[index];

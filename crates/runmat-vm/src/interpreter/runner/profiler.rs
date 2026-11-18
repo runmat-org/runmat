@@ -62,11 +62,8 @@ pub(super) fn enter(
         &definition,
         runmat_runtime::context::ProfilerFunctionMetadataRecipe {
             display_name: &body.display_name,
-            qualified_binding_name: matches!(
-                body.source_role,
-                FunctionSourceRole::Primary | FunctionSourceRole::Method
-            )
-            .then_some(body.display_name.as_str()),
+            qualified_binding_name: matches!(body.source_role, FunctionSourceRole::Primary)
+                .then_some(body.display_name.as_str()),
             local_name: matches!(
                 body.source_role,
                 FunctionSourceRole::Local | FunctionSourceRole::Nested

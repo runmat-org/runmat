@@ -245,16 +245,42 @@ checks cached recipe equality on every reuse. A conflicting recipe is refused;
 existing metadata is never overwritten. Artifact serialization and definition
 fingerprints still skip the process-local definition owner.
 
-Primary/method binding labels and local/nested labels come directly from the
+Primary binding labels and local/nested labels come directly from the
 selected body. This does not establish MATLAB's qualified local-function name,
 Type spelling, package/class/anonymous formatting or CompleteName. In particular,
 the R2026a example uses myFunction>square for a local function; a bare local
 label alone supplies no authoritative enclosing primary declaration. Those
 formatting fields remain unavailable rather than deriving names from filenames.
+Method names remain display-label/role facts until a qualified class-name recipe
+is sourced from the canonical ClassMethodOwner; no bare method label is marked
+as a qualified binding name.
 The compiled fixture checks actual local labels/role; the finite ledger witness
 checks cache reuse, conflict refusal and payload retirement after the real
 definition owner drops. Clear need not release metadata while that owner lives.
 Both fixtures are source-only and have not been run here.
+
+## Project the known scalar-row fields
+
+`project_known_function_fields` produces a bounded partial row through the same
+ordered structure and character owners used by status. The typed result carries
+field availability, collection fault and call-coverage information. It is not a
+complete FunctionTable or profile info result, and no builtin registers it.
+
+The row contains exact-double NumCalls for actually observed entries. TotalTime
+uses completed inclusive intervals and the documented nonrecursive-call sum for
+direct recursion. It is omitted when an exit is unobserved or the existing
+aggregation detects an indirect recursion path; the latter remains unqualified
+against the reference's mutual-recursion limitation. FileName is copied only
+from an available retained fullpath. Missing paths/times are omitted, rather than
+represented by empty strings or zero. The available fields preserve their
+relative reference order and all finite map/key/character backing is admitted.
+
+The existing direct-recursion fixture checks the measured outer-call time and
+omits time for an indirect path. A focused source-owner witness checks a real
+retained fullpath, field order and abandoned-call omission. The finite ledger
+fixture checks partial-row allocation and exact release back to its snapshot's
+retained baseline. Full info publication still fails on its separate metadata,
+line/count, clock and coverage prerequisites. These source tests have not run.
 Snapshot row indices are zero-based Rust data. A MATLAB history producer must
 check conversion to one-based exact double indices. The reference establishes
 two history rows for sequence mode and four for timestamp mode; empty geometry

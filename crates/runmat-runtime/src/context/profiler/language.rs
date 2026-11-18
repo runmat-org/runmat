@@ -81,14 +81,17 @@ impl ProfilerLanguageProjection {
         }
     }
 }
-fn invalid(message: impl std::fmt::Display) -> crate::RuntimeError {
+pub(super) fn invalid(message: impl std::fmt::Display) -> crate::RuntimeError {
     crate::build_runtime_error(format!("profile: {message}"))
         .with_builtin("profile")
         .with_identifier("RunMat:Profiler:UnsupportedForm")
         .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
         .build()
 }
-fn allocation(runtime: &RuntimeContext, cause: HostAllocationError) -> crate::RuntimeError {
+pub(super) fn allocation(
+    runtime: &RuntimeContext,
+    cause: HostAllocationError,
+) -> crate::RuntimeError {
     super::super::host_allocation::host_allocation_runtime_error(
         Some(runtime),
         "RunMat:Profiler:ProjectionAllocation",
@@ -99,7 +102,10 @@ fn allocation(runtime: &RuntimeContext, cause: HostAllocationError) -> crate::Ru
 fn invalid_string(message: String) -> crate::RuntimeError {
     invalid(message)
 }
-fn character(runtime: &RuntimeContext, text: &'static str) -> Result<Value, crate::RuntimeError> {
+pub(super) fn character(
+    runtime: &RuntimeContext,
+    text: &str,
+) -> Result<Value, crate::RuntimeError> {
     use crate::context::host_allocation::{HostAllocationPolicy, HostAllocationReceipt};
     if HostAllocationReceipt::policy(Some(runtime)).map_err(|cause| allocation(runtime, cause))?
         == HostAllocationPolicy::Unbounded

@@ -1333,6 +1333,21 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
     assert_eq!(script_snapshot.functions().len(), 1);
     assert_eq!(script_snapshot.invocations()[0].function, Some(0));
     assert!(script_snapshot.functions()[0].source_facts().is_none());
+    let snapshot_bytes = ledger.snapshot().live_reserved_bytes;
+    let known = script_snapshot
+        .project_known_function_fields(&context, 0)
+        .unwrap();
+    assert!(!known.availability.file_name && known.availability.total_time);
+    let Value::Struct(fields) = known.fields().value() else {
+        panic!("known fields");
+    };
+    assert_eq!(
+        fields.fields.keys().collect::<Vec<_>>(),
+        ["NumCalls", "TotalTime"]
+    );
+    assert!(ledger.snapshot().live_reserved_bytes > snapshot_bytes);
+    drop(known);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, snapshot_bytes);
     assert!(script_snapshot.invocations()[0]
         .script_definition()
         .unwrap()

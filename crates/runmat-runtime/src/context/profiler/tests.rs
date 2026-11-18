@@ -286,6 +286,7 @@ fn language_dispatch_projects_status_and_refuses_missing_report_metadata_after_s
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn frozen_recursive_totals_preserve_observed_intervals_without_double_counting_nonrecursive_time() {
+    use runmat_value::Value;
     let runtime = runtime();
     start(&runtime, 3, 6, ProfilerHistoryMode::Timestamp);
     let definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
@@ -336,6 +337,119 @@ fn frozen_recursive_totals_preserve_observed_intervals_without_double_counting_n
         .history()
         .iter()
         .all(|event| event.function == Some(0)));
+    let known = snapshot.project_known_function_fields(&runtime, 0).unwrap();
+    let Value::Struct(fields) = known.fields().value() else {
+        panic!("known fields");
+    };
+    assert_eq!(fields.fields["NumCalls"], Value::Num(2.));
+    assert_eq!(
+        fields.fields["TotalTime"],
+        Value::Num(outer_elapsed.as_secs_f64())
+    );
+    assert!(!snapshot.has_indirect_recursion());
+    runtime.clear_profiler_collector().unwrap();
+    start(&runtime, 3, 0, ProfilerHistoryMode::None);
+    let other = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+    let (a_context, a) = runtime
+        .clone()
+        .enter_semantic_profiler_frame(
+            runmat_value::FunctionDefinitionOwner::issue(&definition, 1),
+            None,
+        )
+        .unwrap();
+    let (b_context, b) = a_context
+        .clone()
+        .enter_semantic_profiler_frame(
+            runmat_value::FunctionDefinitionOwner::issue(&other, 2),
+            None,
+        )
+        .unwrap();
+    let (recursive_context, recursive) = b_context
+        .clone()
+        .enter_semantic_profiler_frame(
+            runmat_value::FunctionDefinitionOwner::issue(&definition, 1),
+            None,
+        )
+        .unwrap();
+    recursive.complete(&recursive_context, Ok(())).unwrap();
+    b.complete(&b_context, Ok(())).unwrap();
+    a.complete(&a_context, Ok(())).unwrap();
+    runtime.pause_profiler_collector().unwrap();
+    let indirect = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
+    assert!(indirect.has_indirect_recursion());
+    let known = indirect.project_known_function_fields(&runtime, 0).unwrap();
+    assert!(!known.availability.total_time);
+    let Value::Struct(fields) = known.fields().value() else {
+        panic!("known fields");
+    };
+    assert_eq!(fields.fields["NumCalls"], Value::Num(2.));
+    assert!(
+        fields.fields.get("TotalTime").is_none(),
+        "indirect recursion formatting remains unqualified"
+    );
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
+    use runmat_value::Value;
+    let runtime = runtime();
+    let source = crate::source_context::lease_source_context_in_context(
+        &runtime,
+        "file.m",
+        Some("/fixture/file.m".into()),
+        "value=1;",
+    )
+    .unwrap();
+    let reference = source.source_ref();
+    let runtime = runtime
+        .with_existing_program_source(runmat_types::ProgramSourceId(0), source)
+        .unwrap();
+    start(&runtime, 2, 0, ProfilerHistoryMode::None);
+    let definition = runtime
+        .prepare_profiler_script_definition(Some(reference))
+        .unwrap();
+    let (context, frame) = runtime
+        .clone()
+        .enter_selected_profiler_script(definition.clone())
+        .unwrap();
+    frame.complete(&context, Ok(())).unwrap();
+    runtime.pause_profiler_collector().unwrap();
+    let snapshot = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
+    let projected = snapshot.project_known_function_fields(&runtime, 0).unwrap();
+    assert!(projected.availability.file_name && projected.availability.total_time);
+    assert!(!projected.complete_call_coverage);
+    let Value::Struct(fields) = projected.fields().value() else {
+        panic!("known fields");
+    };
+    assert_eq!(
+        fields.fields.keys().collect::<Vec<_>>(),
+        ["FileName", "NumCalls", "TotalTime"]
+    );
+    let Value::CharArray(path) = &fields.fields["FileName"] else {
+        panic!("character file name");
+    };
+    assert_eq!(
+        path.try_row_string().unwrap().as_deref(),
+        Some("/fixture/file.m")
+    );
+    runtime.resume_profiler_collector().unwrap();
+    let (_, abandoned) = runtime
+        .clone()
+        .enter_selected_profiler_script(definition)
+        .unwrap();
+    drop(abandoned);
+    let incomplete = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
+    let projected = incomplete
+        .project_known_function_fields(&runtime, 0)
+        .unwrap();
+    assert_eq!(projected.collection_fault, Some(ProfilerFault::Abandoned));
+    assert!(!projected.availability.total_time);
+    let Value::Struct(fields) = projected.fields().value() else {
+        panic!("known fields");
+    };
+    assert_eq!(fields.fields["NumCalls"], Value::Num(2.));
+    assert!(fields.fields.get("TotalTime").is_none());
 }
 
 #[test]
