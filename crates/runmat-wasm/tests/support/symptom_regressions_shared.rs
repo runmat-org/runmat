@@ -9,7 +9,6 @@ use wasm_bindgen::JsValue;
 pub(crate) struct ExecPayload {
     pub(crate) error: Option<ExecError>,
     pub(crate) stdout: Vec<ExecStream>,
-    pub(crate) figures_touched: Vec<u32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -214,6 +213,13 @@ pub(crate) fn test_fs_provider() -> JsValue {
 }
 
 pub(crate) async fn execute_script_with_runtime(runtime: &RunMatWasm, script: &str) -> ExecPayload {
+    execute_script_payload(runtime, script).await
+}
+
+pub(crate) async fn execute_script_payload<T: serde::de::DeserializeOwned>(
+    runtime: &RunMatWasm,
+    script: &str,
+) -> T {
     let request = text_execute_request("symptom_regression.m", script);
     serde_wasm_bindgen::from_value(
         runtime

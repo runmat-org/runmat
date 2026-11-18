@@ -99,8 +99,14 @@ assert(strcmp(theme(second).BaseColorStyle, 'dark'));
 #[wasm_bindgen_test(async)]
 async fn app_axes_keep_their_class_parent_and_plot_policy_in_a_browser_session() {
     use runmat_plot::plots::figure::{AxesNextPlot, AxesPresentation, FigureKind};
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct FigureExecution {
+        error: Option<shared::ExecError>,
+        figures_touched: Vec<u32>,
+    }
     let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
-    let created = shared::execute_script_with_runtime(
+    let created: FigureExecution = shared::execute_script_payload(
         &runtime,
         r#"
 fig = uifigure('Name', 'Browser app', 'Visible', 'off');
