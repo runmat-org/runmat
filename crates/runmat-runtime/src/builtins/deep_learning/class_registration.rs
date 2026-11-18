@@ -47,6 +47,19 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
         };
         add("Name", MemberAccess::Public);
         add("Description", MemberAccess::Public);
+        if kind == runmat_builtins::DeepLearningLayerKind::Gru {
+            for name in [
+                "InputSize",
+                "HasStateInputs",
+                "HasStateOutputs",
+                "OutputMode",
+                "ResetGateMode",
+                "StateActivationFunction",
+                "GateActivationFunction",
+            ] {
+                add(name, MemberAccess::Private);
+            }
+        }
         for property in P::ALL
             .iter()
             .copied()

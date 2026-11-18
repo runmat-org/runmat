@@ -232,10 +232,10 @@ fn apply(
                 .take()
                 .map(StepCache::Recurrent)
                 .unwrap_or(StepCache::None);
-            let state = vec![
-                (StateRole::HiddenState, output.hidden_state),
-                (StateRole::CellState, output.cell_state),
-            ];
+            let mut state = vec![(StateRole::HiddenState, output.hidden_state)];
+            if let Some(cell) = output.cell_state {
+                state.push((StateRole::CellState, cell));
+            }
             Ok((HostValue::Real(output.tensor), output.axes, cache, state))
         }
         (HostStep::Input | HostStep::ClassificationOutput | HostStep::RegressionOutput, _) => Err(

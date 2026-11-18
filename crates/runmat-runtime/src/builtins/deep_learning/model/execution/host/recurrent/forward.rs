@@ -13,7 +13,7 @@ pub(in crate::builtins::deep_learning) struct RecurrentOutput {
     pub tensor: Tensor,
     pub axes: AxisPlan,
     pub hidden_state: Tensor,
-    pub cell_state: Tensor,
+    pub cell_state: Option<Tensor>,
     pub cache: Option<RecurrentBackwardCache>,
 }
 
@@ -21,6 +21,7 @@ pub(in crate::builtins::deep_learning) struct RecurrentBackwardCache {
     pub(super) source_axes: AxisPlan,
     pub(super) output_axes: AxisPlan,
     pub(super) trace: RecurrentTrace,
+    pub(super) options: RecurrentOptions,
 }
 
 pub(super) enum RecurrentTrace {
@@ -70,11 +71,11 @@ pub(in crate::builtins::deep_learning) fn forward(
     ) {
         let h0 = required_slice(initial_hidden.map(Tensor::as_f32_slice))?;
         let c0 = required_slice(initial_cell.map(Tensor::as_f32_slice))?;
-        let (y, h, c, trace) = forward_values(x, w, r, b, h0, c0, &g, capture_trace);
+        let (y, h, c, trace) = execute_values(x, w, r, b, h0, c0, &g, capture_trace);
         (
             NumericStorage::F32(y),
             NumericStorage::F32(h),
-            NumericStorage::F32(c),
+            c.map(NumericStorage::F32),
             trace.map(RecurrentTrace::F32),
         )
     } else if let (Some(x), Some(w), Some(r), Some(b)) = (
@@ -85,11 +86,11 @@ pub(in crate::builtins::deep_learning) fn forward(
     ) {
         let h0 = required_slice(initial_hidden.map(Tensor::as_f64_slice))?;
         let c0 = required_slice(initial_cell.map(Tensor::as_f64_slice))?;
-        let (y, h, c, trace) = forward_values(x, w, r, b, h0, c0, &g, capture_trace);
+        let (y, h, c, trace) = execute_values(x, w, r, b, h0, c0, &g, capture_trace);
         (
             NumericStorage::F64(y),
             NumericStorage::F64(h),
-            NumericStorage::F64(c),
+            c.map(NumericStorage::F64),
             trace.map(RecurrentTrace::F64),
         )
     } else {
@@ -100,6 +101,7 @@ pub(in crate::builtins::deep_learning) fn forward(
         source_axes: axes.clone(),
         output_axes: g.output_axes.clone(),
         trace,
+        options,
     });
     Ok(RecurrentOutput {
         tensor: Tensor::from_numeric_storage(output, g.output_shape.clone())
@@ -107,10 +109,33 @@ pub(in crate::builtins::deep_learning) fn forward(
         axes: g.output_axes,
         hidden_state: Tensor::from_numeric_storage(hidden, state_shape.clone())
             .map_err(RecurrentError::Storage)?,
-        cell_state: Tensor::from_numeric_storage(cell, state_shape)
+        cell_state: cell
+            .map(|storage| Tensor::from_numeric_storage(storage, state_shape))
+            .transpose()
             .map_err(RecurrentError::Storage)?,
         cache,
     })
+}
+
+type ForwardValues<T> = (Vec<T>, Vec<T>, Option<Vec<T>>, Option<Vec<T>>);
+
+fn execute_values<T: Real>(
+    x: &[T],
+    w: &[T],
+    r: &[T],
+    b: &[T],
+    h0: Option<&[T]>,
+    c0: Option<&[T]>,
+    g: &Geometry,
+    capture_trace: bool,
+) -> ForwardValues<T> {
+    if let Some(mode) = g.options.gru_reset {
+        let (y, h, trace) = super::gru::forward_values(x, w, r, b, h0, g, mode, capture_trace);
+        (y, h, None, trace)
+    } else {
+        let (y, h, c, trace) = forward_values(x, w, r, b, h0, c0, g, capture_trace);
+        (y, h, Some(c), trace)
+    }
 }
 
 pub(super) fn forward_values<T: Real>(

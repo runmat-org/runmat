@@ -12,9 +12,10 @@ pub use axes::*;
 pub use identity::DeepLearningLayerKind;
 pub use options::{
     DeepLearningConvolutionPaddingMode, DeepLearningConvolutionPaddingValueMode,
-    DeepLearningDenseOperationDimension, DeepLearningLayerOption, DeepLearningNormalizationAxes,
-    DeepLearningRecurrentGateActivation, DeepLearningRecurrentOutputMode,
-    DeepLearningRecurrentStateActivation, LayerOptionDefault, LayerOptionExecution,
+    DeepLearningDenseOperationDimension, DeepLearningGruResetGateMode, DeepLearningLayerOption,
+    DeepLearningNormalizationAxes, DeepLearningRecurrentGateActivation,
+    DeepLearningRecurrentOutputMode, DeepLearningRecurrentStateActivation, LayerOptionDefault,
+    LayerOptionExecution,
 };
 pub use properties::DeepLearningLayerStructuralProperty;
 
@@ -38,6 +39,7 @@ mod tests {
             "convolution1dLayer",
             "lstmLayer",
             "bilstmLayer",
+            "gruLayer",
             "layerNormalizationLayer",
             "globalAveragePooling1dLayer",
             "reluLayer",

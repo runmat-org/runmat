@@ -175,6 +175,15 @@ layer_entry!(
     &contract::BILSTM_INTEGER_CAPABILITIES
 );
 layer_entry!(
+    GRU_CATALOG_ENTRY,
+    "gruLayer",
+    GRU,
+    GRU_DESCRIPTOR,
+    gru,
+    &[],
+    &contract::GRU_INTEGER_CAPABILITIES
+);
+layer_entry!(
     CONVOLUTION_CATALOG_ENTRY,
     "convolution1dLayer",
     CONVOLUTION,
@@ -199,5 +208,6 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &GLOBAL_POOL_CATALOG_ENTRY,
     &LSTM_CATALOG_ENTRY,
     &BILSTM_CATALOG_ENTRY,
+    &GRU_CATALOG_ENTRY,
     &CONVOLUTION_CATALOG_ENTRY,
 ];

@@ -36,6 +36,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "Host `double` inputs return `double`; host `single` inputs return `single`. In RunMat mode, typed integer predictors produce `double` results. Consumed integer learnables are converted for the floating-point calculation; with floating predictors, results retain the predictor's `single` or `double` class. Wide integer values can round at this numerical boundary. Host logical input produces `double`. The `dlarray` wrapper carries the executed output's semantic axis labels. Unsupported options, branches, custom layers, and invalid geometry are rejected before execution.",
                 "Inside `dlfeval`, admitted host `dlarray` inputs and learnables can participate in the differentiation tape. `[Y, state]` projects the updated canonical Layer/Parameter/Value table; the value network passed to `forward` remains unchanged.",
                 "Use `inputLayer` to declare a custom input format or to pass unformatted data to compatible layers. A `dropoutLayer` samples from the session random stream during host `forward`. Differentiation reuses that forward mask. Use `predict` to evaluate the same network without dropout.",
+                "A sequential `gruLayer` runs on the host with any of its three reset modes. Its `State` table contains one HiddenState row for the layer. Explicit recurrent state input and output ports require graph execution and are not supported here.",
             ],
         },
         BuiltinDocumentationSection {

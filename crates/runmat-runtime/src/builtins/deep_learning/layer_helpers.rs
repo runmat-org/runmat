@@ -34,6 +34,9 @@ pub(in crate::builtins) fn layer_object(
             .extend(port_properties(kind, function)?.map(|(name, value)| (name.into(), value)));
         super::class_registration::ensure_layer_class_registered(kind);
         character_row(&name)
+    } else if kind == DeepLearningLayerKind::Gru {
+        super::class_registration::ensure_layer_class_registered(kind);
+        character_row(&name)
     } else {
         Value::string(name)
     };
@@ -79,6 +82,29 @@ pub(super) fn character_row(text: &str) -> Value {
     } else {
         runmat_value::CharArray::new_row(text)
     })
+}
+
+pub(super) fn recurrent_port_properties(
+    input: bool,
+    output: bool,
+    function: &'static str,
+) -> BuiltinResult<[(&'static str, Value); 4]> {
+    let names = |primary, state| {
+        let mut ports = vec![character_row(primary)];
+        if state {
+            ports.push(character_row("hidden"));
+        }
+        let count = ports.len();
+        runmat_value::CellArray::new(ports, 1, count)
+            .map(Value::Cell)
+            .map_err(|error| deep_learning_error(function, error))
+    };
+    Ok([
+        ("NumInputs", Value::Num((1 + usize::from(input)) as f64)),
+        ("InputNames", names("in", input)?),
+        ("NumOutputs", Value::Num((1 + usize::from(output)) as f64)),
+        ("OutputNames", names("out", output)?),
+    ])
 }
 
 pub(super) fn parse_layer_options(

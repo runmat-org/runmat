@@ -1,9 +1,9 @@
 use crate::{
     BILSTM_LAYER_CLASS, CLASSIFICATION_OUTPUT_LAYER_CLASS, CONVOLUTION_1D_LAYER_CLASS,
     DROPOUT_LAYER_CLASS, ELU_LAYER_CLASS, FEATURE_INPUT_LAYER_CLASS, FULLY_CONNECTED_LAYER_CLASS,
-    GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS, INPUT_LAYER_CLASS, LAYER_NORMALIZATION_LAYER_CLASS,
-    LSTM_LAYER_CLASS, REGRESSION_OUTPUT_LAYER_CLASS, RELU_LAYER_CLASS, SEQUENCE_INPUT_LAYER_CLASS,
-    SOFTMAX_LAYER_CLASS,
+    GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS, GRU_LAYER_CLASS, INPUT_LAYER_CLASS,
+    LAYER_NORMALIZATION_LAYER_CLASS, LSTM_LAYER_CLASS, REGRESSION_OUTPUT_LAYER_CLASS,
+    RELU_LAYER_CLASS, SEQUENCE_INPUT_LAYER_CLASS, SOFTMAX_LAYER_CLASS,
 };
 use runmat_types::{ClassIdentity, StaticClassIdentity};
 
@@ -18,6 +18,7 @@ pub enum DeepLearningLayerKind {
     Convolution1D,
     Lstm,
     Bilstm,
+    Gru,
     LayerNormalization,
     GlobalAveragePooling1D,
     Relu,
@@ -41,11 +42,12 @@ impl DeepLearningLayerKind {
         match self {
             Self::Lstm => Some(4),
             Self::Bilstm => Some(8),
+            Self::Gru => Some(3),
             _ => None,
         }
     }
 
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Input,
         Self::FeatureInput,
         Self::SequenceInput,
@@ -53,6 +55,7 @@ impl DeepLearningLayerKind {
         Self::Convolution1D,
         Self::Lstm,
         Self::Bilstm,
+        Self::Gru,
         Self::LayerNormalization,
         Self::GlobalAveragePooling1D,
         Self::Relu,
@@ -72,6 +75,7 @@ impl DeepLearningLayerKind {
             Self::Convolution1D => CONVOLUTION_1D_LAYER_CLASS,
             Self::Lstm => LSTM_LAYER_CLASS,
             Self::Bilstm => BILSTM_LAYER_CLASS,
+            Self::Gru => GRU_LAYER_CLASS,
             Self::LayerNormalization => LAYER_NORMALIZATION_LAYER_CLASS,
             Self::GlobalAveragePooling1D => GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS,
             Self::Relu => RELU_LAYER_CLASS,
@@ -96,6 +100,7 @@ impl DeepLearningLayerKind {
             "convolution1dLayer" => Some(Self::Convolution1D),
             "lstmLayer" => Some(Self::Lstm),
             "bilstmLayer" => Some(Self::Bilstm),
+            "gruLayer" => Some(Self::Gru),
             "layerNormalizationLayer" => Some(Self::LayerNormalization),
             "globalAveragePooling1dLayer" => Some(Self::GlobalAveragePooling1D),
             "reluLayer" => Some(Self::Relu),
@@ -115,7 +120,8 @@ impl DeepLearningLayerKind {
             | Self::SequenceInput
             | Self::FullyConnected
             | Self::Lstm
-            | Self::Bilstm => 1,
+            | Self::Bilstm
+            | Self::Gru => 1,
             Self::Convolution1D => 2,
             _ => 0,
         }

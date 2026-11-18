@@ -82,5 +82,7 @@ mod lstm;
 pub(super) use lstm::LSTM;
 mod bilstm;
 pub(super) use bilstm::BILSTM;
+mod gru;
+pub(super) use gru::GRU;
 mod convolution;
 pub(super) use convolution::CONVOLUTION;

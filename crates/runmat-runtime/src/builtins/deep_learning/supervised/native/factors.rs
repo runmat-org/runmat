@@ -172,6 +172,7 @@ fn decode(
 }
 
 fn recurrent_geometry(
+    layer: &ObjectInstance,
     kind: DeepLearningLayerKind,
     role: ParameterRole,
     shape: &ParameterShape,
@@ -204,7 +205,12 @@ fn recurrent_geometry(
             return Err(fail(function, "recurrent factor requires row geometry"));
         }
     };
-    let gate_rows = RecurrentGateRows::for_layer(rows, kind)
+    let bias_sets = if role == ParameterRole::Bias && kind == DeepLearningLayerKind::Gru {
+        crate::builtins::deep_learning::layers::gru_reset_mode(layer, function)?.bias_sets()
+    } else {
+        1
+    };
+    let gate_rows = RecurrentGateRows::for_layer(rows, kind, bias_sets)
         .ok_or_else(|| fail(function, "recurrent gate geometry is invalid"))?;
     Ok((Some(gate_rows), gate_count))
 }
@@ -219,7 +225,7 @@ impl FactorPlan {
             let kind = DeepLearningLayerKind::from_identity(layer.class_name())
                 .ok_or_else(|| fail(function, "unknown layer in parameter factor plan"))?;
             let (gate_rows, gate_count) =
-                recurrent_geometry(kind, row.key.role, &row.expected_shape, function)?;
+                recurrent_geometry(layer, kind, row.key.role, &row.expected_shape, function)?;
             let (learning, l2) = options(row.key.role);
             let default_l2 = if row.key.role == ParameterRole::Bias {
                 0.0
@@ -282,6 +288,14 @@ mod tests {
             .unwrap()
         };
         vec![input, recurrent]
+    }
+
+    #[test]
+    fn gru_recurrent_bias_rows_repeat_the_three_gate_factors() {
+        let rows = RecurrentGateRows::for_layer(12, DeepLearningLayerKind::Gru, 2).unwrap();
+        assert_eq!(rows.factor_count(), 3);
+        let indices: Vec<_> = (0..12).map(|index| rows.factor_index(index)).collect();
+        assert_eq!(indices, [0, 0, 1, 1, 2, 2, 0, 0, 1, 1, 2, 2]);
     }
 
     #[test]

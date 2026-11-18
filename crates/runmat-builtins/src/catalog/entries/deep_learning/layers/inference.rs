@@ -391,7 +391,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
         LayerKind::Dropout => {
             properties.insert("Probability".into(), number());
         }
-        LayerKind::Lstm | LayerKind::Bilstm => {
+        LayerKind::Lstm | LayerKind::Bilstm | LayerKind::Gru => {
             properties.insert("NumHiddenUnits".into(), number());
         }
         LayerKind::Convolution1D => {
@@ -401,7 +401,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
         _ => {}
     }
     properties.extend(supplied_options);
-    if matches!(kind, LayerKind::Input | LayerKind::Dropout) {
+    if matches!(kind, LayerKind::Input | LayerKind::Dropout | LayerKind::Gru) {
         properties.insert("Name".into(), character_row());
         properties.insert("NumInputs".into(), number());
         properties.insert("NumOutputs".into(), number());
@@ -445,4 +445,5 @@ layer_inference!(layer_norm, LayerNormalization);
 layer_inference!(global_pool, GlobalAveragePooling1D);
 layer_inference!(lstm, Lstm);
 layer_inference!(bilstm, Bilstm);
+layer_inference!(gru, Gru);
 layer_inference!(convolution, Convolution1D);

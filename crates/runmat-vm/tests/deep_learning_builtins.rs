@@ -43,10 +43,10 @@ fn input_and_dropout_layers_restore_in_a_fresh_mat_session() {
     let quoted = path.to_string_lossy().replace('\'', "''");
     let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
     let save = compile_source(&format!(
-        "x = inputLayer([2 NaN], 'CB', 'Name', 'input'); d = dropoutLayer(0.25, 'Name', 'mask'); save('{quoted}', 'x', 'd');"
+        "x = inputLayer([2 NaN], 'CB', 'Name', 'input'); d = dropoutLayer(0.25, 'Name', 'mask'); g = gruLayer(2, 'ResetGateMode', 'before-multiplication', 'HasStateOutputs', true); save('{quoted}', 'x', 'd', 'g');"
     )).unwrap();
     let load = compile_source(&format!(
-        "S = load('{quoted}'); x = S.x; d = S.d; assert(iscell(x.InputNames) && isempty(x.InputNames)); assert(iscell(d.InputNames)); assert(strcmp(d.InputNames{{1}}, 'in')); assert(strcmp(d.Name, 'mask') && d.Probability == 0.25); net = dlnetwork({{x; d}}); assert(isequal(predict(net, [1 2 3; 4 5 6]), [1 2 3; 4 5 6]));"
+        "S = load('{quoted}'); x = S.x; d = S.d; g = S.g; assert(iscell(x.InputNames) && isempty(x.InputNames)); assert(iscell(d.InputNames)); assert(strcmp(d.InputNames{{1}}, 'in')); assert(strcmp(d.Name, 'mask') && d.Probability == 0.25); assert(strcmp(g.ResetGateMode, 'before-multiplication') && strcmp(g.OutputNames{{2}}, 'hidden')); net = dlnetwork({{x; d}}); assert(isequal(predict(net, [1 2 3; 4 5 6]), [1 2 3; 4 5 6]));"
     )).unwrap();
     interpret_in_context(&save, runtime()).expect("save canonical layers");
     let restored = interpret_in_context(&load, runtime());
@@ -163,11 +163,15 @@ fn compiled_layer_constructors_preserve_sizes_options_and_defaults() {
         pool = globalAveragePooling1dLayer('Name', 'pool');
         lstm = lstmLayer(uint8(8), 'Name', 'memory');
         bilstm = bilstmLayer(6, 'OutputMode', 'last', 'Name', 'bidirectional');
+        gru = gruLayer(3, 'HasStateInputs', true, 'HasStateOutputs', true);
         conv = convolution1dLayer(uint8(3), uint16(16), 'Padding', 'causal');
         assert(norm.Epsilon == 1e-5 && strcmp(norm.Name, 'norm'));
         assert(strcmp(pool.Name, 'pool'));
         assert(lstm.NumHiddenUnits == 8 && strcmp(lstm.OutputMode, 'sequence'));
         assert(bilstm.NumHiddenUnits == 6 && strcmp(bilstm.OutputMode, 'last'));
+        assert(gru.NumHiddenUnits == 3 && strcmp(gru.ResetGateMode, 'after-multiplication'));
+        assert(gru.NumInputs == 2 && gru.NumOutputs == 2 && isempty(gru.HiddenState));
+        assert(strcmp(gru.InputNames{2}, 'hidden') && strcmp(gru.OutputNames{2}, 'hidden'));
         assert(conv.FilterSize == 3 && conv.NumFilters == 16);
         assert(conv.Stride == 1 && strcmp(conv.Padding, 'causal'));
         "#,

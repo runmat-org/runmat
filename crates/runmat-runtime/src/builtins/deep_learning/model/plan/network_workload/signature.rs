@@ -193,6 +193,7 @@ impl Encoder {
             DeepLearningLayerKind::RegressionOutput => 12,
             DeepLearningLayerKind::Input => 13,
             DeepLearningLayerKind::Dropout => 14,
+            DeepLearningLayerKind::Gru => 15,
         });
     }
 
@@ -231,6 +232,13 @@ impl Encoder {
                 self.tag(3);
                 self.number(options.hidden_size);
                 self.tag(u8::from(options.bidirectional));
+                if let Some(mode) = options.gru_reset {
+                    self.tag(match mode {
+                        runmat_builtins::DeepLearningGruResetGateMode::AfterMultiplication => 0,
+                        runmat_builtins::DeepLearningGruResetGateMode::BeforeMultiplication => 1,
+                        runmat_builtins::DeepLearningGruResetGateMode::RecurrentBiasAfterMultiplication => 2,
+                    });
+                }
                 self.tag(match options.output_mode {
                     DeepLearningRecurrentOutputMode::Sequence => 0,
                     DeepLearningRecurrentOutputMode::Last => 1,

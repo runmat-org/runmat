@@ -28,6 +28,8 @@ pub const GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.GlobalAveragePooling1DLayer");
 pub const LSTM_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.LSTMLayer");
+pub const GRU_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.cnn.layer.GRULayer");
 pub const BILSTM_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.BiLSTMLayer");
 pub const CONVOLUTION_1D_LAYER_CLASS: StaticClassIdentity =

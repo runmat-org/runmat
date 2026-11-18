@@ -179,6 +179,12 @@ structural_integer_capability!(
     "numHiddenUnits"
 );
 structural_integer_capability!(
+    GRU_INTEGER_INPUTS,
+    GRU_INTEGER_CAPABILITIES,
+    "gruLayer(integer_numHiddenUnits, ...)",
+    "numHiddenUnits"
+);
+structural_integer_capability!(
     CONV_INTEGER_INPUTS,
     CONV_INTEGER_CAPABILITIES,
     "convolution1dLayer(integer_filterSize, integer_numFilters, ...)",
@@ -295,6 +301,12 @@ layer_descriptor!(
     BILSTM_SIGNATURES,
     BILSTM_DESCRIPTOR,
     "layer = bilstmLayer(numHiddenUnits, Name, Value)",
+    ONE_SIZE
+);
+layer_descriptor!(
+    GRU_SIGNATURES,
+    GRU_DESCRIPTOR,
+    "layer = gruLayer(numHiddenUnits, Name, Value)",
     ONE_SIZE
 );
 layer_descriptor!(

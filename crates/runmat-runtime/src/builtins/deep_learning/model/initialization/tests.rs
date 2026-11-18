@@ -101,7 +101,7 @@ fn initializes_all_admitted_parameter_roles_from_canonical_geometry() {
     assert_eq!(shape(&conv[1], "Weights"), [4, 3, 2]);
     assert_eq!(shape(&conv[1], "Bias"), [1, 2]);
 
-    for (kind, rows, channels) in [(K::Lstm, 8, 2), (K::Bilstm, 16, 4)] {
+    for (kind, rows, channels) in [(K::Lstm, 8, 2), (K::Bilstm, 16, 4), (K::Gru, 6, 2)] {
         let mut recurrent = vec![
             layer(
                 K::SequenceInput,
@@ -118,7 +118,11 @@ fn initializes_all_admitted_parameter_roles_from_canonical_geometry() {
             unreachable!()
         };
         let bias = bias.host_buffer().materialize_f64();
-        assert_eq!(&bias[2..4], &[1.0, 1.0]);
+        if kind == K::Gru {
+            assert_eq!(bias, vec![0.0; rows]);
+        } else {
+            assert_eq!(&bias[2..4], &[1.0, 1.0]);
+        }
         if kind == K::Bilstm {
             assert_eq!(&bias[10..12], &[1.0, 1.0]);
         }
@@ -127,7 +131,7 @@ fn initializes_all_admitted_parameter_roles_from_canonical_geometry() {
             panic!("State table")
         };
         let values = super::super::table_rows::values(&table, "State", "test").unwrap();
-        assert_eq!(values.data().len(), 2);
+        assert_eq!(values.data().len(), if kind == K::Gru { 1 } else { 2 });
         for value in values.data() {
             let Value::Tensor(state) = value else {
                 panic!("State tensor")

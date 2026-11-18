@@ -45,8 +45,8 @@ fn width_option(
 ) -> BuiltinResult<Option<usize>> {
     match layer.properties().get(property) {
         None => Ok(channels),
-        Some(Value::String(runmat_value::StringElement::Text(value)))
-            if value.eq_ignore_ascii_case("auto") =>
+        Some(value)
+            if scalar_text(value, function).is_ok_and(|text| text.eq_ignore_ascii_case("auto")) =>
         {
             Ok(channels)
         }
@@ -125,6 +125,7 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
         ));
     }
     let mut channels = None;
+    let mut spatial_elements = Some(1usize);
     let mut input_geometry = None;
     let mut out = Vec::new();
     for (index, layer) in layers.iter().enumerate() {
@@ -135,6 +136,16 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
             Some(DeepLearningLayerKind::Input) => {
                 use runmat_builtins::DeepLearningAxisLabel as A;
                 let spec = super::super::input_spec::InputSpec::from_layer(layer, function)?;
+                spatial_elements = spec.layout.as_ref().and_then(|layout| {
+                    layout
+                        .axes()
+                        .iter()
+                        .zip(&spec.extents)
+                        .filter(|(axis, _)| **axis == A::Spatial)
+                        .try_fold(1usize, |count, (_, extent)| {
+                            count.checked_mul(*extent as usize)
+                        })
+                });
                 channels = spec.layout.as_ref().and_then(|layout| {
                     layout
                         .index(A::Channel)
@@ -161,6 +172,9 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
                     )
                 })?;
                 let dimensions = numeric_vector(input_size, function, "InputSize")?;
+                spatial_elements = dimensions[..dimensions.len().saturating_sub(1)]
+                    .iter()
+                    .try_fold(1usize, |count, &extent| count.checked_mul(extent));
                 input_geometry = match DeepLearningLayerKind::from_identity(layer.class_name()) {
                     Some(DeepLearningLayerKind::FeatureInput) => Some(InputGeometry::Feature),
                     _ if dimensions.len() == 1 => Some(InputGeometry::VectorSequence),
@@ -221,22 +235,48 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
                     function,
                 )?;
                 channels = Some(filters);
+                // Convolution output geometry is dynamic here. Its actual
+                // spatial extent is checked by the shared execution plan.
+                spatial_elements = None;
             }
-            Some(DeepLearningLayerKind::Lstm | DeepLearningLayerKind::Bilstm) => {
-                channels = width_option(layer, "InputSize", channels, function)?;
+            Some(
+                kind @ (DeepLearningLayerKind::Lstm
+                | DeepLearningLayerKind::Bilstm
+                | DeepLearningLayerKind::Gru),
+            ) => {
+                let preceding_width = if kind == DeepLearningLayerKind::Gru {
+                    channels
+                        .zip(spatial_elements)
+                        .and_then(|(channels, spatial)| channels.checked_mul(spatial))
+                } else {
+                    channels
+                };
+                channels = width_option(layer, "InputSize", preceding_width, function)?;
                 let units = positive_property_usize(layer, "NumHiddenUnits", function)?;
-                let bidirectional = matches!(
-                    DeepLearningLayerKind::from_identity(layer.class_name()),
-                    Some(DeepLearningLayerKind::Bilstm)
-                );
+                let bidirectional = kind == DeepLearningLayerKind::Bilstm;
                 let gates = units
-                    .checked_mul(if bidirectional { 8 } else { 4 })
+                    .checked_mul(
+                        kind.recurrent_gate_count()
+                            .expect("admitted recurrent kind"),
+                    )
                     .ok_or_else(|| {
                         deep_learning_error(
                             function,
                             format!("{function}: recurrent parameter shape overflows"),
                         )
                     })?;
+                let bias_rows = if kind == DeepLearningLayerKind::Gru {
+                    let mode =
+                        crate::builtins::deep_learning::layers::gru_reset_mode(layer, function)?;
+                    gates.checked_mul(mode.bias_sets()).ok_or_else(|| {
+                        deep_learning_error(
+                            function,
+                            format!("{function}: GRU bias shape overflows"),
+                        )
+                    })?
+                } else {
+                    gates
+                };
                 for (role, shape) in [
                     (
                         ParameterRole::InputWeights,
@@ -254,12 +294,13 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
                     ),
                     (
                         ParameterRole::Bias,
-                        ParameterShape::Dimensions(vec![Some(gates), Some(1)]),
+                        ParameterShape::Dimensions(vec![Some(bias_rows), Some(1)]),
                     ),
                 ] {
                     push_parameter(&mut out, layer, index, &names[index], role, shape, function)?;
                 }
                 channels = units.checked_mul(if bidirectional { 2 } else { 1 });
+                spatial_elements = Some(1);
             }
             Some(DeepLearningLayerKind::LayerNormalization) => {
                 channels = width_option(layer, "NumChannels", channels, function)?;
@@ -280,6 +321,7 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
                 }
             }
             Some(DeepLearningLayerKind::GlobalAveragePooling1D) => {
+                spatial_elements = Some(1);
                 input_geometry = match input_geometry {
                     Some(InputGeometry::SpatialSequence) => Some(InputGeometry::VectorSequence),
                     _ => Some(InputGeometry::Feature),

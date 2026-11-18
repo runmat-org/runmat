@@ -39,6 +39,29 @@ fn configured_input_with_dropout_preserves_axes_and_reuses_the_rng_mask_in_rever
 }
 
 #[test]
+fn compiled_gru_uses_one_owned_state_and_differentiates_last_output() {
+    execute_source(
+        r#"
+        gru = gruLayer(1, 'OutputMode', 'last', 'StateActivationFunction', 'relu', ...
+            'InputWeights', single([0;0;1]), 'RecurrentWeights', single([0;0;0]), ...
+            'Bias', single([0;0;0]), 'HiddenState', single(0.5), 'Name', 'memory');
+        net = dlnetwork({sequenceInputLayer(1); gru});
+        x = dlarray(single(reshape([1 1 2 2], 1, 2, 2)), 'CBT');
+        [y, state] = forward(net, x);
+        assert(strcmp(y.Format, 'CB') && isequal(y.Data, single([1.375 1.375])));
+        assert(isequal(size(state.Value), [1 1]) && strcmp(state.Parameter(1), 'HiddenState'));
+        assert(isequal(state.Value{1}.Data, single([1.375 1.375])));
+        grad = dlfeval(@gruGradient, net, x);
+        assert(isequal(grad.Data, single(reshape([0.25 0.25 0.5 0.5], 1, 2, 2))));
+        function dx = gruGradient(net, x)
+            dx = dlgradient(sum(forward(net, x), 'all'), x);
+        end
+        "#,
+    )
+    .expect("explicit hidden initialization, last output, State view, and BPTT");
+}
+
+#[test]
 fn configured_input_with_dropout_passes_training_mask_to_the_supervised_loss() {
     execute_source(
         r#"

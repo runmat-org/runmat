@@ -21,7 +21,7 @@ pub(in crate::builtins::deep_learning) enum StepGradients {
         recurrent_weights: runmat_value::Tensor,
         bias: runmat_value::Tensor,
         initial_hidden: runmat_value::Tensor,
-        initial_cell: runmat_value::Tensor,
+        initial_cell: Option<runmat_value::Tensor>,
     },
 }
 

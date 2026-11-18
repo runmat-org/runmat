@@ -140,7 +140,7 @@ pub(super) fn decode(
                 padding_value,
             })
         }
-        K::Lstm | K::Bilstm => {
+        K::Lstm | K::Bilstm | K::Gru => {
             for option in [O::HasStateInputs, O::HasStateOutputs] {
                 if value(layer, kind, option)
                     .map(|v| logical_scalar(v, function, option.canonical_name()))
@@ -189,6 +189,11 @@ pub(super) fn decode(
             Controls::Recurrent(recurrent::RecurrentOptions {
                 hidden_size,
                 bidirectional: kind == K::Bilstm,
+                gru_reset: (kind == K::Gru)
+                    .then(|| {
+                        crate::builtins::deep_learning::layers::gru_reset_mode(layer, function)
+                    })
+                    .transpose()?,
                 output_mode,
                 state_activation,
                 gate_activation,

@@ -85,26 +85,32 @@ pub(super) fn gate_row(direction: usize, gate: Gate, unit: usize, hidden_size: u
 pub(in crate::builtins::deep_learning) struct RecurrentGateRows {
     rows: usize,
     hidden_size: usize,
+    factor_count: usize,
 }
 
 impl RecurrentGateRows {
     pub(in crate::builtins::deep_learning) fn for_layer(
         rows: usize,
         kind: runmat_builtins::DeepLearningLayerKind,
+        bias_sets: usize,
     ) -> Option<Self> {
-        let blocks = kind.recurrent_gate_count()?;
+        let factor_count = kind.recurrent_gate_count()?;
+        let blocks = factor_count.checked_mul(bias_sets)?;
         let hidden_size = rows.checked_div(blocks)?;
-        (hidden_size > 0 && hidden_size.checked_mul(blocks) == Some(rows))
-            .then_some(Self { rows, hidden_size })
+        (hidden_size > 0 && hidden_size.checked_mul(blocks) == Some(rows)).then_some(Self {
+            rows,
+            hidden_size,
+            factor_count,
+        })
     }
 
     /// `index` is a column-major element index in any recurrent parameter.
     pub(in crate::builtins::deep_learning) fn factor_index(self, index: usize) -> usize {
-        (index % self.rows) / self.hidden_size
+        ((index % self.rows) / self.hidden_size) % self.factor_count
     }
 
     pub(in crate::builtins::deep_learning) fn factor_count(self) -> usize {
-        self.rows / self.hidden_size
+        self.factor_count
     }
 }
 

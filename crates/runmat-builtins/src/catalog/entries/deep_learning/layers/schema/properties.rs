@@ -69,11 +69,11 @@ impl DeepLearningLayerStructuralProperty {
             Self::InputFormat => matches!(kind, K::Input),
             Self::OutputSize => matches!(kind, K::FullyConnected),
             Self::FilterSize | Self::NumFilters => matches!(kind, K::Convolution1D),
-            Self::NumHiddenUnits => matches!(kind, K::Lstm | K::Bilstm),
+            Self::NumHiddenUnits => matches!(kind, K::Lstm | K::Bilstm | K::Gru),
             Self::Alpha => matches!(kind, K::Elu),
             Self::Probability => matches!(kind, K::Dropout),
             Self::NumInputs | Self::InputNames | Self::NumOutputs | Self::OutputNames => {
-                matches!(kind, K::Input | K::Dropout)
+                matches!(kind, K::Input | K::Dropout | K::Gru)
             }
         }
     }

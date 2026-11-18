@@ -39,7 +39,8 @@ impl DeepLearningLayerOption {
             (
                 DeepLearningLayerKind::FullyConnected
                 | DeepLearningLayerKind::Lstm
-                | DeepLearningLayerKind::Bilstm,
+                | DeepLearningLayerKind::Bilstm
+                | DeepLearningLayerKind::Gru,
                 O::InputSize,
             ) => Some(D::Text("auto")),
             (DeepLearningLayerKind::Convolution1D, O::Stride | O::DilationFactor) => {
@@ -49,21 +50,33 @@ impl DeepLearningLayerOption {
             (DeepLearningLayerKind::Convolution1D, O::Padding) => Some(D::Number(0.0)),
             (DeepLearningLayerKind::Convolution1D, O::PaddingValue) => Some(D::Number(0.0)),
             (DeepLearningLayerKind::Convolution1D, O::NumChannels) => Some(D::Text("auto")),
-            (DeepLearningLayerKind::Lstm | DeepLearningLayerKind::Bilstm, O::OutputMode) => {
-                Some(D::Text("sequence"))
-            }
             (
-                DeepLearningLayerKind::Lstm | DeepLearningLayerKind::Bilstm,
+                DeepLearningLayerKind::Lstm
+                | DeepLearningLayerKind::Bilstm
+                | DeepLearningLayerKind::Gru,
+                O::OutputMode,
+            ) => Some(D::Text("sequence")),
+            (
+                DeepLearningLayerKind::Lstm
+                | DeepLearningLayerKind::Bilstm
+                | DeepLearningLayerKind::Gru,
                 O::HasStateInputs | O::HasStateOutputs,
             ) => Some(D::Bool(false)),
             (
-                DeepLearningLayerKind::Lstm | DeepLearningLayerKind::Bilstm,
+                DeepLearningLayerKind::Lstm
+                | DeepLearningLayerKind::Bilstm
+                | DeepLearningLayerKind::Gru,
                 O::StateActivationFunction,
             ) => Some(D::Text("tanh")),
             (
-                DeepLearningLayerKind::Lstm | DeepLearningLayerKind::Bilstm,
+                DeepLearningLayerKind::Lstm
+                | DeepLearningLayerKind::Bilstm
+                | DeepLearningLayerKind::Gru,
                 O::GateActivationFunction,
             ) => Some(D::Text("sigmoid")),
+            (DeepLearningLayerKind::Gru, O::ResetGateMode) => Some(D::Text(
+                super::DeepLearningGruResetGateMode::AfterMultiplication.canonical_name(),
+            )),
             (DeepLearningLayerKind::LayerNormalization, O::Epsilon) => Some(D::Number(1.0e-5)),
             (DeepLearningLayerKind::LayerNormalization, O::NumChannels) => Some(D::Text("auto")),
             (DeepLearningLayerKind::LayerNormalization, O::OperationDimension) => {
@@ -97,6 +110,7 @@ impl DeepLearningLayerOption {
             O::OutputMode => Some(super::DeepLearningRecurrentOutputMode::NAMES),
             O::StateActivationFunction => Some(super::DeepLearningRecurrentStateActivation::NAMES),
             O::GateActivationFunction => Some(super::DeepLearningRecurrentGateActivation::NAMES),
+            O::ResetGateMode => Some(super::DeepLearningGruResetGateMode::NAMES),
             O::OperationDimension if matches!(kind, DeepLearningLayerKind::LayerNormalization) => {
                 None
             }

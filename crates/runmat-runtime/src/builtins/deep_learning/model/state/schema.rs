@@ -50,34 +50,40 @@ pub(super) fn keys(layers: &[Value], function: &'static str) -> BuiltinResult<Ve
                 format!("{function}: network Layers must contain layer objects"),
             ));
         };
-        let multiplier = match DeepLearningLayerKind::from_identity(layer.class_name()) {
-            Some(DeepLearningLayerKind::Lstm) => 1,
-            Some(DeepLearningLayerKind::Bilstm) => 2,
-            Some(
-                DeepLearningLayerKind::Input
-                | DeepLearningLayerKind::FeatureInput
-                | DeepLearningLayerKind::SequenceInput
-                | DeepLearningLayerKind::FullyConnected
-                | DeepLearningLayerKind::Convolution1D
-                | DeepLearningLayerKind::LayerNormalization
-                | DeepLearningLayerKind::GlobalAveragePooling1D
-                | DeepLearningLayerKind::Relu
-                | DeepLearningLayerKind::Elu
-                | DeepLearningLayerKind::Dropout
-                | DeepLearningLayerKind::Softmax
-                | DeepLearningLayerKind::ClassificationOutput
-                | DeepLearningLayerKind::RegressionOutput,
-            ) => continue,
-            None => {
-                return Err(deep_learning_error(
-                    function,
-                    format!(
-                        "{function}: unsupported layer class '{}'",
-                        layer.class_name()
-                    ),
-                ));
-            }
-        };
+        let (multiplier, roles): (usize, &[StateRole]) =
+            match DeepLearningLayerKind::from_identity(layer.class_name()) {
+                Some(DeepLearningLayerKind::Lstm) => {
+                    (1, &[StateRole::HiddenState, StateRole::CellState])
+                }
+                Some(DeepLearningLayerKind::Bilstm) => {
+                    (2, &[StateRole::HiddenState, StateRole::CellState])
+                }
+                Some(DeepLearningLayerKind::Gru) => (1, &[StateRole::HiddenState]),
+                Some(
+                    DeepLearningLayerKind::Input
+                    | DeepLearningLayerKind::FeatureInput
+                    | DeepLearningLayerKind::SequenceInput
+                    | DeepLearningLayerKind::FullyConnected
+                    | DeepLearningLayerKind::Convolution1D
+                    | DeepLearningLayerKind::LayerNormalization
+                    | DeepLearningLayerKind::GlobalAveragePooling1D
+                    | DeepLearningLayerKind::Relu
+                    | DeepLearningLayerKind::Elu
+                    | DeepLearningLayerKind::Dropout
+                    | DeepLearningLayerKind::Softmax
+                    | DeepLearningLayerKind::ClassificationOutput
+                    | DeepLearningLayerKind::RegressionOutput,
+                ) => continue,
+                None => {
+                    return Err(deep_learning_error(
+                        function,
+                        format!(
+                            "{function}: unsupported layer class '{}'",
+                            layer.class_name()
+                        ),
+                    ));
+                }
+            };
         let has_state_inputs = layer
             .properties()
             .get("HasStateInputs")
@@ -85,7 +91,7 @@ pub(super) fn keys(layers: &[Value], function: &'static str) -> BuiltinResult<Ve
             .transpose()?
             .unwrap_or(false);
         if has_state_inputs {
-            for role in [StateRole::HiddenState, StateRole::CellState] {
+            for &role in roles {
                 if let Some(value) = layer.properties().get(role.name()) {
                     let shape = super::super::parameters::numeric_payload_shape(
                         value,
@@ -112,7 +118,7 @@ pub(super) fn keys(layers: &[Value], function: &'static str) -> BuiltinResult<Ve
                 format!("{function}: recurrent state shape overflows"),
             )
         })?;
-        for role in [StateRole::HiddenState, StateRole::CellState] {
+        for &role in roles {
             keys.push(StateKey {
                 layer_index,
                 layer_name: name.clone(),

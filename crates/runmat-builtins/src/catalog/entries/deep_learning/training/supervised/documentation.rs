@@ -84,9 +84,10 @@ const COMMON_SECTIONS: &[BuiltinDocumentationSection] = &[
         paragraphs: &[
             "For an in-memory numeric dataset, start with `featureInputLayer` or an `inputLayer` that identifies the batch dimension. Use `NaN` for that extent when minibatch sizes vary. The sequential subset includes fully connected, ReLU, ELU, softmax, dropout, and classification or regression output layers. Dropout draws a new mask for each training batch and reuses it for its backward pass.",
             "`trainingOptions` supplies sgdm or adam controls including MaxEpochs, MiniBatchSize, InitialLearnRate, Momentum, Adam decay factors, Epsilon, and deterministic Shuffle handling.",
+            "To train a sequential GRU, provide real in-memory data with a batch axis. The layer can use its stored initial HiddenState and return the full sequence or the last time step. A three-element bias factor vector applies to both bias sets when the layer uses separate recurrent biases.",
             "Training runs on the host for `ExecutionEnvironment='auto'` or `'cpu'`. It selectively gathers consumed provider-resident predictor, target, and learned-parameter data after host-decidable controls are checked. Explicit `'gpu'`, `'multi-gpu'`, and `'parallel'` execution is not implemented; this is not a claim that GPU training kernels or browser hardware acceleration run here.",
             "The host loop checks cancellation at epoch and mini-batch boundaries. A cancelled call returns an error without publishing a partially trained network.",
-            "Datastores, image and sequence training, recurrent/convolutional/normalization/custom layers, branching graph execution, validation datasets, callbacks, checkpoints, training plots, and autodiff tracing are outside this implementation. Some extra trainingOptions properties are retained as metadata but do not alter this training loop.",
+            "Datastore inputs, explicit recurrent state ports, branching graphs, custom layers, validation datasets, callbacks, checkpoints, and training plots are outside this training loop. Some extra trainingOptions properties are retained as metadata but do not alter training.",
         ],
     },
     BuiltinDocumentationSection {
