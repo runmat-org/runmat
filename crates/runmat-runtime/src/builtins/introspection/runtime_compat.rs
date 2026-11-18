@@ -36,6 +36,10 @@ async fn matlab_release_builtin(
     if !args.is_empty() {
         return Err(release_error("matlabRelease", "expected no inputs"));
     }
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime.as_ref(), "matlabRelease",
+        "finite host-memory execution is unsupported; release property text, datetime NaT and class projection do not yet have a complete resource bound",
+    )?;
     RELEASE_CLASS_REGISTERED.ensure(|| {
         let properties = ["Release", "Stage", "Update", "Date"]
             .into_iter()
@@ -327,6 +331,66 @@ mod tests {
     use super::*;
     use crate::builtins::common::test_support::builtin_arguments;
     use futures::executor::block_on;
+
+    struct Finite(crate::context::host_effect::ManagedHostEffectLedger);
+    impl crate::context::RuntimeParallelService for Finite {
+        fn supports(&self, _: crate::context::ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> crate::context::RuntimeParallelResources {
+            let snapshot = self.0.snapshot();
+            crate::context::RuntimeParallelResources {
+                memory_available_bytes: Some(snapshot.free_bytes()),
+                epoch: snapshot.epoch,
+                ..Default::default()
+            }
+        }
+        fn managed_host_effect_ledger(
+            &self,
+        ) -> Option<crate::context::host_effect::ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+
+    #[test]
+    fn release_object_refuses_unowned_finite_properties_and_preserves_cancel_origin() {
+        use crate::context::{
+            host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+        };
+        use std::rc::Rc;
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+        let error = block_on(matlab_release_builtin(
+            Some(runtime),
+            builtin_arguments(vec![]),
+        ))
+        .unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:Placement:InsufficientResourceEvidence")
+        );
+        assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+        assert_eq!(ledger.snapshot().peak_reserved_bytes, 0);
+        let cancellation = runmat_execution::cancellation::CancellationSource::new();
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_cancellation_token(cancellation.token());
+        runtime.set_error_namespace("ReleaseScope");
+        cancellation.cancel(runmat_execution::CancellationReason::User);
+        let error = block_on(matlab_release_builtin(
+            Some(runtime),
+            builtin_arguments(vec![]),
+        ))
+        .unwrap_err();
+        assert_eq!(error.identifier(), Some("ReleaseScope:Cancelled"));
+        assert!(crate::runtime_error::error_has_control_cancellation_origin(
+            &error
+        ));
+    }
 
     #[test]
     fn release_object_has_read_only_typed_properties_and_unknown_date() {

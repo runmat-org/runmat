@@ -89,7 +89,7 @@ pub const TSTAT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         related: &["tpdf", "tcdf", "tinv"],
         sections: &[
             BuiltinDocumentationSection { heading: "Moments", paragraphs: &["The mean is zero for nu > 1 and NaN otherwise. The variance is nu/(nu-2) for nu > 2 and NaN otherwise. Positive infinity returns mean zero and variance one. Nonpositive and NaN parameters return NaN for both moments.", "Inputs must be real single or double scalars or arrays. Integer, logical, complex and text inputs produce an error."] },
-            BuiltinDocumentationSection { heading: "Execution", paragraphs: &["GPU inputs use checked host evaluation and restore output through the input owner, preserving floating class and explicit gpuArray residency. Providers unable to preserve that residency report an error."] },
+            BuiltinDocumentationSection { heading: "Execution", paragraphs: &["GPU inputs use checked host evaluation and restore output through the input owner, preserving floating class and explicit gpuArray residency. Providers unable to preserve that residency report an error.", "Managed finite-memory invocation currently reports InsufficientResourceEvidence before output planning or provider transfer. Host work checks cancellation in bounded scan chunks. Exact managed output allocation remains unfinished.", "The positive-infinity variance uses the normal-distribution limit; literal tstat(Inf) behavior still requires a MATLAB R2026a reference result."] },
         ],
         examples: &[BuiltinExample { id: "moments", title: "Compute moments for several degrees of freedom", program: "[m,v] = tstat([1 2 3 5 Inf]);", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isnan(m(1))); assert(isequal(m(2:end), [0 0 0 0])); assert(all(isnan(v(1:2)))); assert(max(abs(v(3:end)-[3 5/3 1])) < 1e-12);" } }],
         example_exemption: None, faqs: &[],
@@ -98,7 +98,7 @@ pub const TSTAT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         introduced: None, status: Some(BuiltinDocumentationStatus::Stable),
     },
     contract: BuiltinContractDeclaration {
-        maturity: BuiltinContractMaturity::Complete,
+        maturity: BuiltinContractMaturity::Incomplete,
         inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
         ..super::TPDF_CATALOG_ENTRY.contract
     },

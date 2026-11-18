@@ -4,13 +4,37 @@ use super::*;
 #[runtime_builtin(
     name = "tstat",
     binding_variant = "default",
+    context = true,
     builtin_path = "crate::builtins::stats::summary::distributions::tstat"
 )]
-pub(crate) async fn tstat_builtin(nu: Value) -> BuiltinResult<Value> {
+pub(crate) async fn tstat_context(
+    runtime: Option<crate::context::RuntimeContext>,
+    nu: Value,
+) -> BuiltinResult<Value> {
+    evaluate(runtime.as_ref(), nu).await
+}
+
+fn admit_workspace(runtime: Option<&crate::context::RuntimeContext>) -> BuiltinResult<()> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime, "tstat",
+        "finite host-memory execution is unsupported; moment output and provider restoration storage do not yet have a complete resource bound",
+    )
+}
+
+async fn evaluate(
+    runtime: Option<&crate::context::RuntimeContext>,
+    nu: Value,
+) -> BuiltinResult<Value> {
     let count = crate::output_count::current_output_count().unwrap_or(1);
     if count > 2 {
         return Err(normal_error("tstat", "tstat: expected at most two outputs"));
     }
+    // Refuse managed execution before shape clones, output planning or transfer.
+    // This is not a capacity grant; repeat the policy check after suspension.
+    admit_workspace(runtime)?;
+    let mut cooperation = super::super::inferential::Cooperation::new(runtime);
+    cooperation.completed(0).await?;
+    admit_workspace(runtime)?;
     // Reject unsupported classes before gathering a resident payload.
     if !matches!(&nu, Value::Num(_) | Value::Tensor(_) | Value::GpuTensor(_))
         || is_typed_integer_value(&nu)
@@ -33,16 +57,32 @@ pub(crate) async fn tstat_builtin(nu: Value) -> BuiltinResult<Value> {
         crate::call::FunctionArgumentView::from_slice(&[]),
     )?;
     let nu = normal_value_to_tensor("tstat", "nu", nu).await?;
+    admit_workspace(runtime)?;
     let shape = nu.shape.clone();
     let mut means = Vec::with_capacity(nu.len());
     let mut variances = Vec::with_capacity(if count == 2 { nu.len() } else { 0 });
-    for value in nu.materialize_f64() {
-        let (mean, variance) = moments(value);
-        means.push(mean);
-        if count == 2 {
-            variances.push(variance);
+    for start in (0..nu.len()).step_by(1024) {
+        let end = (start + 1024).min(nu.len());
+        for index in start..end {
+            let value = match nu
+                .numeric_value_at(index)
+                .expect("validated floating tensor")
+            {
+                NumericScalar::F64(value) => value,
+                NumericScalar::F32(value) => f64::from(value),
+                _ => unreachable!("admitted real floating input"),
+            };
+            let (mean, variance) = moments(value);
+            means.push(mean);
+            if count == 2 {
+                variances.push(variance);
+            }
         }
+        cooperation.completed(end - start).await?;
+        admit_workspace(runtime)?;
     }
+    cooperation.completed(0).await?;
+    admit_workspace(runtime)?;
     let mean = mean_plan.finish("tstat", shape.clone(), means)?;
     if count == 2 {
         let variance = variance_plan.finish("tstat", shape, variances)?;
@@ -50,6 +90,11 @@ pub(crate) async fn tstat_builtin(nu: Value) -> BuiltinResult<Value> {
     } else {
         Ok(mean)
     }
+}
+
+#[cfg(test)]
+async fn tstat_builtin(nu: Value) -> BuiltinResult<Value> {
+    evaluate(None, nu).await
 }
 
 fn moments(nu: f64) -> (f64, f64) {
@@ -70,6 +115,58 @@ mod tests {
     use super::*;
     use futures::executor::block_on;
     use runmat_value::IntValue;
+
+    struct Finite(crate::context::host_effect::ManagedHostEffectLedger);
+    impl crate::context::RuntimeParallelService for Finite {
+        fn supports(&self, _: crate::context::ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> crate::context::RuntimeParallelResources {
+            let snapshot = self.0.snapshot();
+            crate::context::RuntimeParallelResources {
+                memory_available_bytes: Some(snapshot.free_bytes()),
+                epoch: snapshot.epoch,
+                ..Default::default()
+            }
+        }
+        fn managed_host_effect_ledger(
+            &self,
+        ) -> Option<crate::context::host_effect::ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+
+    #[test]
+    fn finite_invocations_refuse_before_workspace_and_preserve_typed_cancellation() {
+        use crate::context::{
+            host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+        };
+        use std::rc::Rc;
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+        let error = block_on(evaluate(Some(&runtime), Value::Num(3.0))).unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:Placement:InsufficientResourceEvidence")
+        );
+        assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+        assert_eq!(ledger.snapshot().peak_reserved_bytes, 0);
+        let cancellation = runmat_execution::cancellation::CancellationSource::new();
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_cancellation_token(cancellation.token());
+        runtime.set_error_namespace("MomentsScope");
+        cancellation.cancel(runmat_execution::CancellationReason::User);
+        let error = block_on(evaluate(Some(&runtime), Value::Num(3.0))).unwrap_err();
+        assert_eq!(error.identifier(), Some("MomentsScope:Cancelled"));
+        assert!(crate::runtime_error::error_has_control_cancellation_origin(
+            &error
+        ));
+    }
 
     #[test]
     fn moments_cover_undefined_fractional_and_normal_limit() {
