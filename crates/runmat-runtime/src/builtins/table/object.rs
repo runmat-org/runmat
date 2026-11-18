@@ -1,6 +1,7 @@
 use super::*;
 
 mod analytics;
+mod clip;
 mod indexing;
 mod properties;
 mod rows;
@@ -20,11 +21,13 @@ pub use structure::{
 #[cfg(test)]
 pub(super) use analytics::cell_key_string;
 pub(super) use analytics::{groupsummary_impl, grpstats_impl, pivot_impl};
+pub(crate) use clip::clip_tabular;
 pub(super) use indexing::*;
 pub(super) use properties::*;
 use rows::{assign_rows, concatenate_numeric_columns, selected_row_times};
 pub(crate) use rows::{select_rows, select_rows_in_context, selected_row_names, value_row_count};
 pub(super) use selectors::one_based_to_zero;
+pub(crate) use selectors::parse_data_variable_selector;
 pub(crate) use selectors::parse_variable_selector_for_object;
 pub(crate) use structure::table_from_columns_like;
 pub(crate) use structure::table_variables_ref;

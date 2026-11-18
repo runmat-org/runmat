@@ -2,6 +2,122 @@ use super::*;
 use crate::builtins::common::tensor as tensor_utils;
 use runmat_value::NumericScalar;
 
+/// DataVariables accepts predicates, patterns and abbreviated logical vectors;
+/// these are transform controls, rather than ordinary table indices.
+pub(crate) async fn parse_data_variable_selector(
+    runtime: Option<&crate::context::RuntimeContext>,
+    selector: &Value,
+    object: &ObjectInstance,
+    names: &[String],
+) -> BuiltinResult<Vec<String>> {
+    let check = || {
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "DataVariables",
+            "variable-name selection and pattern compilation require an unrestricted workspace",
+        )
+    };
+    check()?;
+    let _source =
+        crate::execution::RootedValue::in_optional_context(Value::Object(object.clone()), runtime)?;
+    if let Value::LogicalArray(array) = selector {
+        if array.shape.iter().filter(|&&extent| extent > 1).count() > 1
+            || array.data.len() > names.len()
+        {
+            return Err(invalid_variable(
+                "DataVariables: expected a logical vector no longer than the variable count",
+            ));
+        }
+        return Ok(array
+            .data
+            .iter()
+            .zip(names)
+            .filter_map(|(selected, name)| (*selected != 0).then(|| name.clone()))
+            .collect());
+    }
+    if let Value::Bool(selected) = selector {
+        if *selected && names.is_empty() {
+            return Err(invalid_variable(
+                "DataVariables: logical true exceeds the variable count",
+            ));
+        }
+        return Ok(if *selected {
+            names.first().cloned().into_iter().collect()
+        } else {
+            Vec::new()
+        });
+    }
+    if let Value::Tensor(array) = selector {
+        if array.shape().iter().filter(|&&extent| extent > 1).count() > 1 {
+            return Err(invalid_variable(
+                "DataVariables: numeric indices must be a vector",
+            ));
+        }
+    }
+    if matches!(selector, Value::Object(value) if value.is_class(runmat_types::standard::PATTERN)) {
+        let source =
+            crate::builtins::strings::core::compat::pattern_regex(selector, "DataVariables")?;
+        let regex = regex::Regex::new(&format!("^(?:{source})$")).map_err(|error| {
+            invalid_variable(format!("DataVariables: invalid pattern: {error}"))
+        })?;
+        let mut selected = Vec::new();
+        let mut cooperation = runtime.map(crate::context::RuntimeContext::cpu_cooperation);
+        for name in names {
+            check()?;
+            if regex.is_match(name) {
+                selected.push(name.clone());
+            }
+            if let Some(cooperation) = &mut cooperation {
+                cooperation
+                    .checkpoint(1)
+                    .await
+                    .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+            }
+            check()?;
+        }
+        return Ok(selected);
+    }
+    if selector.is_function_handle() {
+        use crate::execution::{RootedValue, RootedValues};
+        let target = RootedValue::in_optional_context(selector.clone(), runtime)?;
+        let callable =
+            crate::call::descriptor::RepeatableCallable::select_deferred_rooted(runtime, target)?;
+        let variables = table_variables_ref(object)?
+            .ok_or_else(|| invalid_variable("DataVariables: missing variable storage"))?;
+        let mut selected = Vec::new();
+        for name in names {
+            check()?;
+            let column = variables
+                .fields
+                .get(name)
+                .ok_or_else(|| invalid_variable("DataVariables: missing named variable"))?;
+            let arguments = match runtime {
+                Some(runtime) => RootedValues::in_context(vec![column.clone()], runtime)?,
+                None => RootedValues::new(vec![column.clone()])
+                    .map_err(|error| error.into_runtime_error())?,
+            };
+            let result = callable
+                .invoke_retained(runtime, arguments.into(), 1)
+                .await?;
+            check()?;
+            let chosen = match result.value().as_slice() {
+                [Value::Bool(chosen)] => *chosen,
+                [Value::LogicalArray(chosen)] if chosen.data.len() == 1 => chosen.data[0] != 0,
+                _ => {
+                    return Err(invalid_variable(
+                        "DataVariables: predicate must return one logical scalar",
+                    ))
+                }
+            };
+            if chosen {
+                selected.push(name.clone());
+            }
+        }
+        return Ok(selected);
+    }
+    parse_variable_selector_for_object(Some(selector), object, names)
+}
+
 pub(in crate::builtins::table) fn parse_row_selector(
     selector: Option<&Value>,
     height: usize,
@@ -265,9 +381,18 @@ pub(in crate::builtins::table) fn parse_vartype_selector(
 pub(in crate::builtins::table) fn vartype_matches(value: &Value, kind: &str) -> bool {
     match kind {
         "all" => true,
-        "numeric" | "float" | "floating" => matches!(
+        "numeric" => matches!(
             value,
-            Value::Tensor(_) | Value::ComplexTensor(_) | Value::Num(_) | Value::Complex(_, _)
+            Value::Tensor(_)
+                | Value::ComplexTensor(_)
+                | Value::Num(_)
+                | Value::Int(_)
+                | Value::Complex(_, _)
+                | Value::SparseTensor(_)
+        ),
+        "float" | "floating" => matches!(
+            crate::builtins::introspection::class_identity::class_name_for_value(value).as_str(),
+            "double" | "single"
         ),
         "logical" => matches!(value, Value::LogicalArray(_) | Value::Bool(_)),
         "string" | "text" => matches!(
@@ -283,7 +408,8 @@ pub(in crate::builtins::table) fn vartype_matches(value: &Value, kind: &str) -> 
         }
         "categorical" => matches!(value, Value::Object(obj) if obj.is_class(CATEGORICAL_CLASS)),
         "table" => matches!(value, Value::Object(obj) if is_tabular_class(obj)),
-        _ => false,
+        _ => crate::builtins::introspection::class_identity::class_name_for_value(value)
+            .eq_ignore_ascii_case(kind),
     }
 }
 
