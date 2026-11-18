@@ -1,7 +1,7 @@
 //! Publish an existing report through the invocation's selected filesystem.
-mod report;
 mod sarif;
 mod sonar;
+use super::issue_rows as report;
 
 use std::{
     io,

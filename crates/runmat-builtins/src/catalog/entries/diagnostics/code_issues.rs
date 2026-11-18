@@ -3,6 +3,7 @@ use crate::*;
 use runmat_types::{CallInference, CallRequest, EffectKind, ObjectFact, ValueFact, ValueKindFact};
 
 mod export;
+mod fix;
 
 const OUTPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "issues",
@@ -90,6 +91,10 @@ pub const CODE_ISSUES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "Use `LLMNC` to limit characters per line, `FCNIL` and `FCNOL` to limit declared function inputs and outputs, `FCNLL` to limit source lines in a function, and `MNCSN` to limit nested control statements. An outermost control statement has nesting level one. Set `enabled` to true and supply a `limit` for each check. Line length takes a positive limit; the other checks also accept zero. Set `severity` and `messageText` to customize the report. A nested configuration inherits unspecified settings from the closest parent unless `baseConfiguration` is `factory`. Unsupported rule definitions produce a configuration error.",
                 "To report specific names, add a check ID and set `enabled` to true. For a call such as `abs(x)`, set `rule` to `{\"template\":\"functionCall\",\"functionNames\":\"abs\"}`. For variable declarations, use `variableName` with `variableNames`. Either name list can be a string or an array of strings. The call check uses resolved source calls; strings, comments, array indexing, and dynamically selected functions do not trigger it.",
             ] },
+            BuiltinDocumentationSection { heading: "Apply automatic fixes", paragraphs: &[
+                "Use `[updated, results] = fix(report, 'NOPTS')` to apply the available fixes for a check. Pass a third argument to limit the fixes to files in `report.Files`, or pass selected rows from `report.Issues` instead of a check ID.",
+                "`updated` is a new report. `results` has one row per selected issue, including failures for findings without automatic fixes. If a file changed after analysis, run `codeIssues` again before trying to fix it. The selected filesystem must support conditional workspace publication.",
+            ] },
             BuiltinDocumentationSection { heading: "Supported inputs", paragraphs: &[
                 "The analyzer reads `.m` files. Live Scripts and MATLAB apps are not supported yet. Use `export(report, 'issues.sarif')` to write a report. Applying fixes through the report object is not available yet.",
             ] },
@@ -130,4 +135,5 @@ pub const CODE_ISSUES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: false,
     ..super::checkcode::CHECKCODE_CATALOG_ENTRY
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&CODE_ISSUES_CATALOG_ENTRY, &export::ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&CODE_ISSUES_CATALOG_ENTRY, &export::ENTRY, &fix::ENTRY];

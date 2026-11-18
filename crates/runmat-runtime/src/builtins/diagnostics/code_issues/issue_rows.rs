@@ -1,7 +1,7 @@
 //! Borrow and validate selected columns from the report's canonical tables.
 use runmat_value::{ObjectInstance, StringElement, StructValue, Value};
 
-use super::{error, BuiltinResult};
+use super::{invalid as error, BuiltinResult};
 use crate::builtins::table::{table_height, table_variables_ref, TABLE_CLASS};
 
 pub(super) fn property<'a>(report: &'a ObjectInstance, name: &str) -> BuiltinResult<&'a Value> {
@@ -40,7 +40,7 @@ fn element(value: &StringElement) -> BuiltinResult<&str> {
         .ok_or_else(|| error("report contains missing text"))
 }
 
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(super) enum Severity {
     Information,
     Warning,
@@ -58,6 +58,7 @@ impl Severity {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Region {
     pub start_line: u64,
     pub end_line: u64,
@@ -92,18 +93,21 @@ impl Region {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct Row<'a> {
     pub check: &'a str,
     pub severity: Severity,
     pub message: &'a str,
     pub path: &'a str,
     pub region: Option<Region>,
+    pub automatic: bool,
 }
 
 pub(super) struct Rows<'a> {
     height: usize,
     check: &'a [StringElement],
     severity: &'a [StringElement],
+    fixability: &'a [StringElement],
     message: &'a [StringElement],
     path: &'a [StringElement],
     extent: [&'a [f64]; 4],
@@ -127,6 +131,7 @@ impl<'a> Rows<'a> {
             height,
             check: text_column(fields, "CheckID", height)?,
             severity: text_column(fields, "Severity", height)?,
+            fixability: text_column(fields, "Fixability", height)?,
             message: text_column(fields, "Description", height)?,
             path: text_column(fields, "FullFilename", height)?,
             extent: [start_line?, end_line?, start_column?, end_column?],
@@ -141,6 +146,11 @@ impl<'a> Rows<'a> {
                 message: element(&self.message[index])?,
                 path: element(&self.path[index])?,
                 region: Region::parse(self.extent.map(|column| column[index]))?,
+                automatic: match element(&self.fixability[index])? {
+                    "auto" => true,
+                    "manual" => false,
+                    _ => return Err(error("invalid issue fixability")),
+                },
             })
         })
     }

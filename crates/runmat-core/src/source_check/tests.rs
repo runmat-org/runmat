@@ -130,6 +130,19 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(sum(noprt) == 1 && outputs.Issues.LineStart(noprt) == 4);
         assert(strcmp(outputs.Issues.Fixability(noprt), 'auto'));
         assert(sum(strcmp(outputs.SuppressedIssues.CheckID, 'NOPTS')) == 1);
+        [byFile, result] = fix(outputs, 'NOPTS', 'outputs.m');
+        assert(isa(byFile, 'codeIssues') && istable(result) && width(result) == 9);
+        assert(height(result) == 1 && result.Success(1) && ismissing(result.ErrorID(1)));
+        assert(~any(strcmp(byFile.Issues.CheckID, 'NOPTS')));
+        [old, staleResult] = fix(outputs, 'NOPTS');
+        assert(height(staleResult) == 1 && ~staleResult.Success(1));
+        assert(strcmp(staleResult.ErrorID(1), 'RunMat:CodeAnalyzer:StaleSource'));
+        pending = byFile.Issues(strcmp(byFile.Issues.CheckID, 'NOPRT'), :);
+        [finalReport, tableResult] = byFile.fix(pending);
+        assert(height(tableResult) == 1 && tableResult.Success(1));
+        assert(~any(strcmp(finalReport.Issues.CheckID, 'NOPRT')));
+        assert(any(strcmp(finalReport.SuppressedIssues.CheckID, 'NOPTS')));
+        assert(fix(-2.75) == -2);
         export(issues, 'report.json');
         issues.export('report', SourceRoot='/analyzer');
         export(issues, 'external', FileFormat='sonarqube');
@@ -174,6 +187,15 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
     }));
     let path = std::path::Path::new("/analyzer/support/outputs.m");
     let bytes = futures::executor::block_on(files.read(path)).unwrap();
+    assert_eq!(
+        bytes,
+        "x = ('é'); y = 2;\nz = 3 %#ok<NOPTS>\nfunction result = local(x)\nresult = x;\nend\n"
+            .as_bytes()
+    );
+    let original =
+        "x = ('é'), y = 2;\nz = 3 %#ok<NOPTS>\nfunction result = local(x)\nresult = x\nend\n";
+    files.write_project_path(path, original.as_bytes()).unwrap();
+    let bytes = original.as_bytes();
     let policy = policy::AnalyzerPolicy::default();
     let checked = futures::executor::block_on(host::check_source_for_policy(
         SourceCheckRequest {

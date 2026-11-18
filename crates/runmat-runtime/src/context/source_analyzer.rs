@@ -76,7 +76,7 @@ pub struct AnalyzerDiagnostic {
     pub suppression: Option<AnalyzerSuppression>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct AnalyzerReplacement {
     pub range: std::ops::Range<usize>,
     pub text: String,

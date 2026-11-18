@@ -141,12 +141,24 @@ impl RuntimeContext {
         filenames: &[String],
         mode: AnalyzerPathMode,
     ) -> BuiltinResult<Vec<AnalyzedSource>> {
-        self.analyze_source_input(
+        self.analyze_m_files_with_configuration(
             builtin,
-            Input::Files(filenames, mode),
+            filenames,
+            mode,
             AnalyzerConfiguration::Factory,
         )
         .await
+    }
+
+    pub(crate) async fn analyze_m_files_with_configuration(
+        &self,
+        builtin: &'static str,
+        filenames: &[String],
+        mode: AnalyzerPathMode,
+        configuration: AnalyzerConfiguration,
+    ) -> BuiltinResult<Vec<AnalyzedSource>> {
+        self.analyze_source_input(builtin, Input::Files(filenames, mode), configuration)
+            .await
     }
 
     /// Analyze `.m` files and folders in the selected filesystem. An empty

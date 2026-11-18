@@ -1,5 +1,7 @@
 //! Read-only report object over the selected source analyzer.
 pub mod export;
+pub mod fix;
+mod issue_rows;
 
 use crate::builtins::common::{fs::path_to_string, validation::value_text_scalar_string};
 use crate::call::BuiltinArguments;
@@ -159,20 +161,24 @@ fn register() {
                 name: CLASS.into(),
                 parent: None,
                 properties,
-                methods: [(
-                    "export".into(),
-                    RuntimeMethod {
-                        name: "export".into(),
-                        role: runmat_types::ClassMethodRole::Ordinary,
-                        is_static: false,
-                        is_abstract: false,
-                        is_sealed: false,
-                        access: MemberAccess::Public,
-                        function_name: "export".into(),
-                        implicit_class_argument: None,
-                    },
-                )]
-                .into(),
+                methods: [("export", "export"), ("fix", "__runmat_code_issues_fix")]
+                    .into_iter()
+                    .map(|(name, function)| {
+                        (
+                            name.into(),
+                            RuntimeMethod {
+                                name: name.into(),
+                                role: runmat_types::ClassMethodRole::Ordinary,
+                                is_static: false,
+                                is_abstract: false,
+                                is_sealed: false,
+                                access: MemberAccess::Public,
+                                function_name: function.into(),
+                                implicit_class_argument: None,
+                            },
+                        )
+                    })
+                    .collect(),
                 events: Default::default(),
             },
         );
