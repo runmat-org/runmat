@@ -7,7 +7,7 @@ use runmat_value::NumericStorage;
 
 // A producer-equivalent TensorFlow 2 signature wrapper. These helpers emit
 // the field numbers and wire types defined by TensorFlow's public protos.
-fn varint(mut value: u64, out: &mut Vec<u8>) {
+pub(super) fn varint(mut value: u64, out: &mut Vec<u8>) {
     while value >= 128 {
         out.push((value as u8 & 127) | 128);
         value >>= 7;
@@ -15,12 +15,12 @@ fn varint(mut value: u64, out: &mut Vec<u8>) {
     out.push(value as u8);
 }
 
-fn integer(out: &mut Vec<u8>, field: u64, value: u64) {
+pub(super) fn integer(out: &mut Vec<u8>, field: u64, value: u64) {
     varint(field << 3, out);
     varint(value, out);
 }
 
-fn bytes(out: &mut Vec<u8>, field: u64, value: impl AsRef<[u8]>) {
+pub(super) fn bytes(out: &mut Vec<u8>, field: u64, value: impl AsRef<[u8]>) {
     let value = value.as_ref();
     varint(field << 3 | 2, out);
     varint(value.len() as u64, out);
@@ -34,7 +34,7 @@ fn map(out: &mut Vec<u8>, field: u64, key: &str, value: impl AsRef<[u8]>) {
     bytes(out, field, entry);
 }
 
-fn shape(out: &mut Vec<u8>, field: u64, dims: &[i64]) {
+pub(super) fn shape(out: &mut Vec<u8>, field: u64, dims: &[i64]) {
     let mut labels = Vec::new();
     for &dim in dims {
         let mut entry = Vec::new();

@@ -67,6 +67,34 @@ impl Constant {
                 ))
             })
             .collect::<Result<Vec<_>>>()?;
+        if let Some(raw) = raw {
+            return Self::from_raw(dtype, dims, raw, bytes_left);
+        }
+        Self::decode_words(dtype, dims, bytes, None, field, bytes_left)
+    }
+
+    pub(super) fn from_raw(
+        dtype: Float,
+        dims: Vec<usize>,
+        raw: &[u8],
+        bytes_left: &mut usize,
+    ) -> Result<Self> {
+        Self::decode_words(dtype, dims, &[], Some(raw), 0, bytes_left)
+    }
+
+    fn decode_words(
+        dtype: Float,
+        dims: Vec<usize>,
+        bytes: &[u8],
+        raw: Option<&[u8]>,
+        field: u64,
+        bytes_left: &mut usize,
+    ) -> Result<Self> {
+        if dims.contains(&0) {
+            return Err(Unsupported(
+                "TensorFlow constant needs known positive extents",
+            ));
+        }
         let count = dims
             .iter()
             .try_fold(1usize, |count, extent| count.checked_mul(*extent))

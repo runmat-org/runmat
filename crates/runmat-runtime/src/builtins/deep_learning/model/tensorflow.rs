@@ -1,4 +1,6 @@
 //! Bounded TensorFlow 2 SavedModel serving-graph admission.
+#[cfg(test)]
+mod checkpoint;
 mod constants;
 mod lower;
 mod proto;
@@ -17,7 +19,7 @@ use crate::context::{
 };
 use crate::{execution::RootedValue, BuiltinResult, RuntimeError};
 
-use super::protobuf::ReadError;
+use super::{file_input::ModelFolderInput, protobuf::ReadError};
 use lower::Output;
 
 const NAME: &str = "importTensorFlowNetwork";
@@ -35,6 +37,16 @@ fn model_error(error: ReadError) -> RuntimeError {
         ReadError::Invalid(message) => invalid(message),
         ReadError::Unsupported(message) => unsupported(message),
     }
+}
+
+fn source_error(source: std::io::Error) -> RuntimeError {
+    crate::build_runtime_error(format!(
+        "{NAME}: reading selected SavedModel folder: {source}"
+    ))
+    .with_builtin(NAME)
+    .with_identifier("RunMat:deepLearning:InvalidInput")
+    .with_source(source)
+    .build()
 }
 
 struct Request<'a> {
@@ -175,20 +187,17 @@ pub(super) async fn from_folder(
         ));
     }
     let request = request(args)?;
-    let source = Path::new(&request.folder).join("saved_model.pb");
-    let read =
-        super::file_input::read_model_file(&source, proto::MAX_FILE, "TensorFlow SavedModel");
-    let bytes = match runtime {
+    let read = async {
+        let source =
+            ModelFolderInput::capture(Path::new(&request.folder), "TensorFlow SavedModel")?;
+        let bytes = source.read("saved_model.pb", proto::MAX_FILE).await?;
+        Ok::<_, std::io::Error>((source, bytes))
+    };
+    let (source, bytes) = match runtime {
         Some(runtime) => runtime.scope(read).await,
         None => read.await,
     }
-    .map_err(|source| {
-        crate::build_runtime_error(format!("{NAME}: cannot read saved_model.pb: {source}"))
-            .with_builtin(NAME)
-            .with_identifier("RunMat:deepLearning:InvalidInput")
-            .with_source(source)
-            .build()
-    })?;
+    .map_err(source_error)?;
     cancellation(runtime)?;
     let _entry = runtime.map(RuntimeContext::enter);
     let model = proto::Model::decode(&bytes).map_err(model_error)?;
@@ -196,6 +205,7 @@ pub(super) async fn from_folder(
     let (input, output) = (plan.input.key, plan.output.key);
     cancellation(runtime)?;
     let network = plan.publish(request.output, runtime, NAME)?;
+    source.check().map_err(source_error)?;
     cancellation(runtime)?;
     if request.verbose {
         use crate::console::{record_console_line, ConsoleStream};

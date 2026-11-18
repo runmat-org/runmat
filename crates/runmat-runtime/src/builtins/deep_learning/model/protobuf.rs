@@ -41,10 +41,14 @@ impl<'a> Wire<'a> {
     }
 
     pub(in crate::builtins::deep_learning) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.remaining() == 0
     }
 
-    fn take(&mut self, count: usize) -> Result<&'a [u8]> {
+    pub(in crate::builtins::deep_learning) fn remaining(&self) -> usize {
+        self.0.len()
+    }
+
+    pub(in crate::builtins::deep_learning) fn take(&mut self, count: usize) -> Result<&'a [u8]> {
         let (head, tail) = self
             .0
             .split_at_checked(count)
