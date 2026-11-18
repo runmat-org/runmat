@@ -62,27 +62,7 @@ fn categorical_object_from_plan(
             codes.push(f64::NAN);
         }
     }
-    let mut object =
-        runmat_value::UnboundedObjectBuilder::with_property_capacity(CATEGORICAL_CLASS, 4);
-    object.insert(
-        "Codes".to_string(),
-        Value::Tensor(
-            Tensor::new(codes, value_shape_or_column(source)?).map_err(invalid_variable)?,
-        ),
-    );
-    object.insert(
-        "Categories".to_string(),
-        Value::StringArray(
-            StringArray::new(
-                category_plan.categories.clone(),
-                vec![1, category_plan.categories.len()],
-            )
-            .map_err(invalid_variable)?,
-        ),
-    );
-    object.insert("Ordinal".to_string(), Value::Bool(ordinal));
-    object.insert("Protected".to_string(), Value::Bool(ordinal || protected));
-    Ok(Value::Object(object.finish()))
+    categorical_object_from_codes(source, codes, category_plan.categories, ordinal, protected)
 }
 
 pub(in crate::builtins::table) fn ordinal_from_args(
@@ -237,6 +217,7 @@ fn categorical_object_from_codes(
     ordinal: bool,
     protected: bool,
 ) -> BuiltinResult<Value> {
+    let category_count = categories.len();
     let mut object =
         runmat_value::UnboundedObjectBuilder::with_property_capacity(CATEGORICAL_CLASS, 4);
     object.insert(
@@ -248,8 +229,7 @@ fn categorical_object_from_codes(
     object.insert(
         "Categories".to_string(),
         Value::StringArray(
-            StringArray::new(categories.clone(), vec![1, categories.len()])
-                .map_err(invalid_variable)?,
+            StringArray::new(categories, vec![1, category_count]).map_err(invalid_variable)?,
         ),
     );
     object.insert("Ordinal".to_string(), Value::Bool(ordinal));
