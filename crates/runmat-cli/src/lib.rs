@@ -29,6 +29,18 @@ pub async fn run_cli(cli: Cli, sources: CliOverrideSources) -> anyhow::Result<()
     result
 }
 
+/// Ordinary executable entry with its explicit OS-main native window owner.
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub async fn run_cli_with_graphics_owner(
+    cli: Cli,
+    sources: CliOverrideSources,
+    owner: app::native_graphics::NativeGraphicsRequestPort,
+) -> anyhow::Result<()> {
+    let result = app::bootstrap::run_cli_with_graphics_owner(cli, sources, owner).await;
+    telemetry::shutdown();
+    result
+}
+
 #[cfg(test)]
 pub(crate) mod test_support {
     use once_cell::sync::Lazy;

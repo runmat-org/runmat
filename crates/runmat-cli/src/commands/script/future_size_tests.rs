@@ -13,7 +13,7 @@ fn script_route_and_request_futures_keep_bounded_inline_state() {
     // child at its construction owner. Keep bounded headroom for this distinct
     // owner instead of requiring another allocation to fit the route budget.
     // These are inline-state regression limits, not a public stack guarantee:
-    // actual GUI execution must still pass on the unchanged default stack.
+    // actual GUI execution must still pass on the CLI's explicit session stack.
     const MAX_REQUEST_INLINE_STATE: usize = 64 * 1024;
     let cli = Cli::try_parse_from(["runmat", "qualification.m"]).unwrap();
     let config = RunMatRuntimeConfig::default();

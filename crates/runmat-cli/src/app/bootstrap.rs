@@ -1,9 +1,11 @@
 use anyhow::{Context, Result};
 use env_logger::Env;
-use log::{debug, error, info, warn};
+use log::{debug, info, warn};
 use runmat_accelerate::AccelerateInitOptions;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+use runmat_config::runtime::PlotMode;
 use runmat_config::runtime::{
-    self as config, ConfigLoadOptions, ConfigLoader, ConfigSource, FeaArtifactStoreMode, PlotMode,
+    self as config, ConfigLoadOptions, ConfigLoader, ConfigSource, FeaArtifactStoreMode,
     ResolvedRuntimeConfig, RunMatRuntimeConfig,
 };
 
@@ -24,6 +26,31 @@ pub fn install_local_fea_admission(
 }
 
 pub async fn run_cli(cli: Cli, sources: CliOverrideSources) -> Result<()> {
+    run_cli_inner(
+        cli,
+        sources,
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        None,
+    )
+    .await
+}
+
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub async fn run_cli_with_graphics_owner(
+    cli: Cli,
+    sources: CliOverrideSources,
+    owner: super::native_graphics::NativeGraphicsRequestPort,
+) -> Result<()> {
+    run_cli_inner(cli, sources, Some(owner)).await
+}
+
+async fn run_cli_inner(
+    cli: Cli,
+    sources: CliOverrideSources,
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))] graphics_owner: Option<
+        super::native_graphics::NativeGraphicsRequestPort,
+    >,
+) -> Result<()> {
     crate::presentation::initialize(cli.color, crate::presentation::cli_output_mode(&cli));
     if cli.generate_config {
         let sample_config = ConfigLoader::generate_sample_config();
@@ -100,58 +127,19 @@ pub async fn run_cli(cli: Cli, sources: CliOverrideSources) -> Result<()> {
                     | Commands::NativeInterface { .. }
             )
         );
-        let wants_gui = match config.plotting.mode {
-            PlotMode::Gui => !compilation_only && !config.plotting.force_headless,
-            PlotMode::Auto => {
-                !compilation_only && !config.plotting.force_headless && is_gui_available()
-            }
-            PlotMode::Headless => false,
-        };
-
         #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-        if wants_gui && super::native_graphics::applies(&cli) {
-            return super::native_graphics::run(cli, config);
+        if super::native_graphics::applies(&cli)
+            && select_native_graphics(&config, display_available(), gui_disabled_by_environment())?
+        {
+            let owner = graphics_owner.as_ref().context(
+                "interactive CLI execution requires its OS-main graphics owner; use headless mode when embedding",
+            )?;
+            return super::native_graphics::run(cli, config, owner);
         }
 
-        initialize_execution_lane(&config, compilation_only)?;
-
-        let _gui_initialized = if wants_gui {
-            info!("Initializing GUI plotting system");
-
-            runmat_plot::register_main_thread();
-
-            match runmat_plot::gui::initialize_native_window() {
-                Ok(()) => {
-                    info!("Native window system initialized successfully");
-                }
-                Err(e) => {
-                    info!("Native window initialization failed: {e}, using thread manager");
-                }
-            }
-
-            match runmat_plot::initialize_gui_manager() {
-                Ok(()) => {
-                    info!("GUI thread manager initialized successfully");
-
-                    match runmat_plot::health_check_global() {
-                        Ok(result) => {
-                            info!("GUI system health check: {result}");
-                            true
-                        }
-                        Err(e) => {
-                            error!("GUI system health check failed: {e}");
-                            true
-                        }
-                    }
-                }
-                Err(e) => {
-                    error!("Failed to initialize GUI thread manager: {e}");
-                    false
-                }
-            }
-        } else {
-            false
-        };
+        // No native host was selected. Keep Runtime on that same static route;
+        // Auto here would reopen the legacy worker-thread window fallback.
+        initialize_execution_lane(&config, compilation_only, false)?;
 
         let _meshing_execution_provider =
             runmat_runtime::meshing::replace_meshing_execution_provider(Some(
@@ -170,12 +158,13 @@ pub async fn run_cli(cli: Cli, sources: CliOverrideSources) -> Result<()> {
 pub(super) fn initialize_execution_lane(
     config: &RunMatRuntimeConfig,
     compilation_only: bool,
+    native_graphics: bool,
 ) -> Result<()> {
     configure_gc_from_config(config)?;
     if !compilation_only {
         let accel_options: AccelerateInitOptions = (&config.accelerate).into();
         runmat_accelerate::initialize_acceleration_provider_with(&accel_options);
-        configure_plotting_from_config(config);
+        configure_plotting_from_config(config, native_graphics);
         configure_analysis_from_config(config)?;
         report_plot_context_status(config);
     }
@@ -379,20 +368,16 @@ fn gc_config_from_preset(preset: config::GcPreset) -> runmat_gc::GcConfig {
     }
 }
 
-fn configure_plotting_from_config(config: &RunMatRuntimeConfig) {
+fn configure_plotting_from_config(config: &RunMatRuntimeConfig, native_graphics: bool) {
     use runmat_runtime::builtins::plotting::{
         set_runtime_plotting_mode, set_scatter_target_points, set_scene_export_budget_bytes,
         set_surface_vertex_budget, RuntimePlottingMode,
     };
 
-    let runtime_mode = if config.plotting.force_headless {
-        RuntimePlottingMode::Static
+    let runtime_mode = if native_graphics {
+        RuntimePlottingMode::Interactive
     } else {
-        match config.plotting.mode {
-            PlotMode::Auto => RuntimePlottingMode::Auto,
-            PlotMode::Gui => RuntimePlottingMode::Interactive,
-            PlotMode::Headless => RuntimePlottingMode::Static,
-        }
+        RuntimePlottingMode::Static
     };
     set_runtime_plotting_mode(runtime_mode);
 
@@ -455,18 +440,68 @@ fn report_plot_context_status(config: &RunMatRuntimeConfig) {
     }
 }
 
-fn is_gui_available() -> bool {
-    if std::env::var("CI").is_ok()
-        || std::env::var("GITHUB_ACTIONS").is_ok()
-        || std::env::var("HEADLESS").is_ok()
-        || std::env::var("NO_GUI").is_ok()
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+fn gui_disabled_by_environment() -> bool {
+    ["CI", "GITHUB_ACTIONS", "HEADLESS", "NO_GUI"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+        || (std::env::var_os("SSH_CLIENT").is_some() && !display_advertised())
+}
+
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+fn display_advertised() -> bool {
+    ["DISPLAY", "WAYLAND_DISPLAY"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+}
+
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+fn display_available() -> bool {
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
-        return false;
+        display_advertised()
     }
-
-    if std::env::var("SSH_CLIENT").is_ok() && std::env::var("DISPLAY").is_err() {
-        return false;
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    {
+        true
     }
+}
 
-    atty::is(atty::Stream::Stdout)
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+fn select_native_graphics(
+    config: &RunMatRuntimeConfig,
+    display: bool,
+    disabled: bool,
+) -> Result<bool> {
+    if config.plotting.force_headless {
+        return Ok(false);
+    }
+    match config.plotting.mode {
+        PlotMode::Headless => Ok(false),
+        PlotMode::Auto => Ok(display && !disabled),
+        PlotMode::Gui if display => Ok(true),
+        PlotMode::Gui => anyhow::bail!("GUI plotting requires DISPLAY or WAYLAND_DISPLAY; select headless mode without a display"),
+    }
+}
+
+#[cfg(all(test, feature = "gui", not(target_arch = "wasm32")))]
+mod graphics_policy_tests {
+    use super::*;
+
+    #[test]
+    fn auto_uses_display_and_environment_without_a_stdout_tty_requirement() {
+        let mut config = RunMatRuntimeConfig::default();
+        config.plotting.mode = PlotMode::Auto;
+        assert!(select_native_graphics(&config, true, false).unwrap());
+        assert!(!select_native_graphics(&config, false, false).unwrap());
+        assert!(!select_native_graphics(&config, true, true).unwrap());
+        config.plotting.mode = PlotMode::Gui;
+        assert!(select_native_graphics(&config, true, true).unwrap());
+        assert!(select_native_graphics(&config, false, false).is_err());
+        config.plotting.force_headless = true;
+        assert!(!select_native_graphics(&config, true, false).unwrap());
+        config.plotting.force_headless = false;
+        config.plotting.mode = PlotMode::Headless;
+        assert!(!select_native_graphics(&config, true, false).unwrap());
+    }
 }

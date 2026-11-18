@@ -283,6 +283,19 @@ Common options:
 | `--plot-headless` | Force headless plotting. |
 | `--plot-backend BACKEND` | Select plotting backend (auto | wgpu | static | web). |
 
+Local scripts and the REPL use one native window host on the OS main thread.
+Command and interpreter lanes each use a 64 MiB stack. In `auto` mode,
+redirecting stdout preserves native plotting when a display is available.
+On Linux and other Unix platforms except macOS, a nonempty `DISPLAY` or
+`WAYLAND_DISPLAY` selects that display. `CI`, `GITHUB_ACTIONS`, `HEADLESS`,
+and `NO_GUI` disable automatic native plotting when present.
+An SSH session without either display variable also uses static rendering.
+`--plot-mode gui` explicitly selects native plotting and reports a missing
+Unix display as an error. `--plot-headless` and `--plot-mode headless` create
+no native event loop and use static rendering. Static export still requires
+a supported graphics provider. Remote execution and hidden worker modes do
+not acquire the CLI's native window host.
+
 Configuration is resolved from built-in defaults, project files, environment variables, and CLI flags. CLI flags have the highest precedence. See [Configuration Reference](/docs/runtime/getting-started/config).
 
 `--jit-threshold N` and `--jit-opt-level LEVEL` are parsed and retained as configuration, but do not select compilation triggers or native compiler optimization. Native tiering tracks function and loop activity, profiles of runtime representations, and compilation budgets. Placement separately chooses among eligible implementations. See [JIT Compilation Pipeline](/docs/runtime/jit/pipeline). Enabling JIT permits native execution but does not force a particular tier or provider route.

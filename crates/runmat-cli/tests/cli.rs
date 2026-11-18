@@ -578,6 +578,112 @@ fn test_repl_processes_piped_input() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+// Run explicitly on a qualified desktop display, never as a headless unit test.
+// Captured stdout is intentional: Auto must still use the OS-main host.
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[test]
+#[ignore = "requires a real native desktop display and graphics provider"]
+fn native_graphics_auto_survives_redirected_stdout() {
+    let directory = TempDir::new().unwrap();
+    let configuration = write_test_config(directory.path());
+    let script = directory.path().join("graphics-owner.m");
+    fs::write(
+        &script,
+        "plot([0 1], [0 1]); drawnow; close all; disp('CLI_GRAPHICS_OWNER_OK');\n",
+    )
+    .unwrap();
+    let output = Command::new(get_binary_path())
+        .arg("--plot-mode")
+        .arg("auto")
+        .arg(&script)
+        .current_dir(directory.path())
+        .env("RUNMAT_CONFIG", configuration)
+        .env(
+            "RUNMAT_EXECUTION_STATE_DIR",
+            directory.path().join("execution-state"),
+        )
+        .env_remove("CI")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("HEADLESS")
+        .env_remove("NO_GUI")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("CLI_GRAPHICS_OWNER_OK"));
+    assert!(
+        !directory.path().join("plot.png").exists(),
+        "Auto selected static export despite a display"
+    );
+}
+
+#[test]
+fn explicit_headless_does_not_open_an_advertised_display() {
+    let directory = TempDir::new().unwrap();
+    let configuration = write_test_config(directory.path());
+    let script = directory.path().join("no-window.m");
+    fs::write(&script, "disp('CLI_HEADLESS_OK');\n").unwrap();
+    let output = Command::new(get_binary_path())
+        .arg("--plot-headless")
+        .arg(&script)
+        .current_dir(directory.path())
+        .env("RUNMAT_CONFIG", configuration)
+        .env(
+            "RUNMAT_EXECUTION_STATE_DIR",
+            directory.path().join("execution-state"),
+        )
+        .env("DISPLAY", ":65535")
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("CI")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("HEADLESS")
+        .env_remove("NO_GUI")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("CLI_HEADLESS_OK"));
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn auto_without_display_does_not_construct_an_event_loop() {
+    let directory = TempDir::new().unwrap();
+    let configuration = write_test_config(directory.path());
+    let script = directory.path().join("no-display.m");
+    fs::write(&script, "disp('CLI_NO_DISPLAY_OK');\n").unwrap();
+    let output = Command::new(get_binary_path())
+        .arg("--plot-mode")
+        .arg("auto")
+        .arg(&script)
+        .current_dir(directory.path())
+        .env("RUNMAT_CONFIG", configuration)
+        .env(
+            "RUNMAT_EXECUTION_STATE_DIR",
+            directory.path().join("execution-state"),
+        )
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("CI")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("HEADLESS")
+        .env_remove("NO_GUI")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("CLI_NO_DISPLAY_OK"));
+}
+
 #[test]
 fn stdin_without_command_executes_one_fail_fast_script() -> Result<(), Box<dyn std::error::Error>> {
     let output = run_script_with_piped_input(

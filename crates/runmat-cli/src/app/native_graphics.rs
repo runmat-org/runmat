@@ -4,6 +4,8 @@ use anyhow::{Context, Result};
 use runmat_config::runtime::RunMatRuntimeConfig;
 use runmat_core::SessionGraphicsHost;
 use runmat_plot::gui::host_loop::{NativeGraphicsHost, WindowOpenPort};
+use std::num::NonZeroUsize;
+use std::sync::mpsc;
 
 use crate::cli::{Cli, Commands};
 
@@ -24,35 +26,162 @@ impl Drop for LaneExit {
     }
 }
 
-pub(super) fn run(cli: Cli, config: RunMatRuntimeConfig) -> Result<()> {
-    runmat_plot::register_main_thread();
+/// Per-launch sender carrying window configuration and reply ports only.
+pub struct NativeGraphicsRequestPort(mpsc::SyncSender<HostRequest>);
+
+/// Receive on the process's OS main thread before joining its command lane.
+/// Launches without graphics wait only for sender retirement, creating no loop.
+pub struct NativeGraphicsMainThread {
+    receiver: mpsc::Receiver<HostRequest>,
+    _thread_bound: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+struct HostRequest {
+    maximum_pending_opens: NonZeroUsize,
+    maximum_windows: NonZeroUsize,
+    ready: mpsc::SyncSender<Result<WindowOpenPort, String>>,
+    stopped: tokio::sync::oneshot::Sender<()>,
+    finished: mpsc::SyncSender<Result<(), String>>,
+}
+
+pub fn main_thread_channel() -> (NativeGraphicsRequestPort, NativeGraphicsMainThread) {
+    let (sender, receiver) = mpsc::sync_channel(1);
+    (
+        NativeGraphicsRequestPort(sender),
+        NativeGraphicsMainThread {
+            receiver,
+            _thread_bound: std::marker::PhantomData,
+        },
+    )
+}
+
+impl NativeGraphicsMainThread {
+    pub fn serve(self) {
+        let Ok(request) = self.receiver.recv() else {
+            return;
+        };
+        runmat_plot::register_main_thread();
+        let host =
+            match NativeGraphicsHost::new(request.maximum_pending_opens, request.maximum_windows) {
+                Ok(host) => host,
+                Err(error) => {
+                    let _ = request.ready.send(Err(error.to_string()));
+                    return;
+                }
+            };
+        if request.ready.send(Ok(host.open_port())).is_err() {
+            return;
+        }
+        let result = host.run().map_err(|error| error.to_string());
+        let _ = request.stopped.send(());
+        let _ = request.finished.send(result);
+    }
+}
+
+pub(super) fn run(
+    cli: Cli,
+    config: RunMatRuntimeConfig,
+    owner: &NativeGraphicsRequestPort,
+) -> Result<()> {
     let gui = config.plotting.gui.clone().unwrap_or_default();
-    let host = NativeGraphicsHost::new(gui.maximum_pending_opens, gui.maximum_windows)
-        .context("failed to create native graphics host on the OS main thread")?;
-    let opener = host.open_port();
-    let graphics = SessionGraphicsHost::Native {
-        opener: opener.clone(),
-        gui,
-    };
+    let (ready, receiver) = mpsc::sync_channel(1);
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let execution = std::thread::Builder::new().name("runmat-session".into()).spawn(move || {
-        let _exit = LaneExit(opener);
-        let reactor = tokio::runtime::Builder::new_current_thread().enable_all().build()
+    let (finished, completion) = mpsc::sync_channel(1);
+    owner
+        .0
+        .send(HostRequest {
+            maximum_pending_opens: gui.maximum_pending_opens,
+            maximum_windows: gui.maximum_windows,
+            ready,
+            stopped: stop,
+            finished,
+        })
+        .map_err(|_| anyhow::anyhow!("OS-main graphics owner is unavailable"))?;
+    let opener = receiver
+        .recv()
+        .context("OS-main graphics owner stopped during startup")?
+        .map_err(anyhow::Error::msg)
+        .context("failed to create native graphics host on the OS main thread")?;
+    // Covers thread-spawn failure and unwinding, as well as normal completion.
+    let exit = LaneExit(opener.clone());
+    let graphics = SessionGraphicsHost::Native { opener, gui };
+    let execute = move || {
+        let _exit = exit;
+        let reactor = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .thread_stack_size(super::EXECUTION_STACK_BYTES)
+            .build()
             .context("failed to create native session reactor")?;
         // Construction, all polls, cancellation/drop, and GC stay on this lane.
         reactor.block_on(async move {
-            super::bootstrap::initialize_execution_lane(&config, false)?;
+            super::bootstrap::initialize_execution_lane(&config, false, true)?;
+            let _meshing_execution_provider =
+                runmat_runtime::meshing::replace_meshing_execution_provider(Some(
+                    crate::commands::mesh::meshing_execution_provider(),
+                ))
+                .map_err(|error| anyhow::anyhow!("failed to install native meshing execution: {error}"))?;
             tokio::select! {
                 result = super::dispatch::dispatch_with_graphics(&cli, &config, &graphics) => result,
                 _ = stopped => anyhow::bail!("native graphics host stopped before session completion"),
             }
         })
-    }).context("failed to start native session lane")?;
-    let host_result = host.run();
-    let _ = stop.send(());
+    };
+    let execution = std::thread::Builder::new()
+        .name("runmat-session".into())
+        .stack_size(super::EXECUTION_STACK_BYTES)
+        .spawn(execute)
+        .context("failed to start native session lane")?;
     let execution_result = execution
         .join()
         .map_err(|_| anyhow::anyhow!("native session lane panicked"))?;
-    host_result.context("native graphics host failed")?;
+    completion
+        .recv()
+        .context("OS-main graphics owner stopped without completion")?
+        .map_err(anyhow::Error::msg)
+        .context("native graphics host failed")?;
     execution_result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[test]
+    fn retiring_an_unused_launch_never_constructs_an_event_loop() {
+        let (port, owner) = main_thread_channel();
+        drop(port);
+        // Runs on the test worker, where constructing a Winit loop would panic.
+        owner.serve();
+    }
+
+    #[test]
+    fn missing_main_thread_owner_refuses_without_a_legacy_fallback() {
+        let (port, owner) = main_thread_channel();
+        drop(owner);
+        let cli = Cli::try_parse_from(["runmat"]).unwrap();
+        let error = run(cli, RunMatRuntimeConfig::default(), &port).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("OS-main graphics owner is unavailable"));
+    }
+
+    #[test]
+    fn only_local_interpreter_frontdoors_request_native_windows() {
+        for args in [
+            vec!["runmat"],
+            vec!["runmat", "main.m"],
+            vec!["runmat", "run", "main.m"],
+            vec!["runmat", "repl"],
+        ] {
+            assert!(applies(&Cli::try_parse_from(args).unwrap()));
+        }
+        for args in [
+            vec!["runmat", "info"],
+            vec!["runmat", "--emit-bytecode", "out.rmb", "main.m"],
+            vec!["runmat", "run", "main.m", "--cluster", "selected"],
+        ] {
+            assert!(!applies(&Cli::try_parse_from(args).unwrap()));
+        }
+    }
 }

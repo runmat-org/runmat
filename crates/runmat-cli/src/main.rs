@@ -5,27 +5,38 @@ use std::process::ExitCode;
 /// Deep async study pipelines (geometry, meshing, analysis publication) nest large futures. The
 /// main thread's default stack is too small for them in unoptimized builds, so the command runs
 /// on a thread with an explicit stack, and runtime workers get the same budget.
-const COMMAND_STACK_BYTES: usize = 64 * 1024 * 1024;
+const COMMAND_STACK_BYTES: usize = runmat::app::EXECUTION_STACK_BYTES;
 
 fn main() -> ExitCode {
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    let (graphics_port, graphics_owner) = runmat::app::native_graphics::main_thread_channel();
     let command = std::thread::Builder::new()
         .name("runmat-main".into())
         .stack_size(COMMAND_STACK_BYTES)
-        .spawn(|| {
+        .spawn(move || {
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .thread_stack_size(COMMAND_STACK_BYTES)
                 .build()
                 .expect("start the tokio runtime")
-                .block_on(run())
+                .block_on(run(
+                    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+                    graphics_port,
+                ))
         })
         .expect("start the command thread");
+    // Headless and hidden-worker launches retire the port without making a loop.
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    graphics_owner.serve();
     command
         .join()
         .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
-async fn run() -> ExitCode {
+async fn run(
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    graphics_port: runmat::app::native_graphics::NativeGraphicsRequestPort,
+) -> ExitCode {
     let args = std::env::args_os().collect::<Vec<_>>();
     match runmat_process_host::HiddenModeRegistry::standard().detect(args.clone()) {
         Ok(Some(runmat_process_host::HiddenMode::TestWorker)) => {
@@ -189,7 +200,11 @@ async fn run() -> ExitCode {
     };
     runmat::presentation::initialize(cli.color, runmat::presentation::cli_output_mode(&cli));
     let sources = runmat::CliOverrideSources::from_matches(&matches);
-    let exit_code = match runmat::run_cli(cli, sources).await {
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    let result = runmat::run_cli_with_graphics_owner(cli, sources, graphics_port).await;
+    #[cfg(not(all(feature = "gui", not(target_arch = "wasm32"))))]
+    let result = runmat::run_cli(cli, sources).await;
+    let exit_code = match result {
         Ok(()) => 0,
         Err(err) => {
             if let Some(status) = err.downcast_ref::<runmat::commands::test::TestCommandError>() {
