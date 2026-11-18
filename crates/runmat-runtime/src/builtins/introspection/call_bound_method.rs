@@ -71,14 +71,7 @@ async fn call_bound_method_retained(
     }
     let requested_outputs = crate::current_requested_outputs();
     let method_identity = runmat_types::MethodName::from(method);
-    if let Some((bound, binding)) =
-        crate::class_registry::lookup_bound_method(&class_name, &method_identity).and_then(
-            |bound| {
-                let binding = bound.bound_function.clone()?;
-                Some((bound, binding))
-            },
-        )
-    {
+    if let Some(bound) = crate::class_registry::lookup_bound_method(&class_name, &method_identity) {
         let caller = crate::class_access_context();
         let accessible = match bound.declaration.access {
             runmat_types::MemberAccess::Public => true,
@@ -102,6 +95,19 @@ async fn call_bound_method_retained(
             ));
         }
         let args = prepend_receiver(base, &rest, runtime).await?;
+        let Some(binding) = bound.bound_function else {
+            // The declaration may share another class's implementation (for
+            // example timetable.subsref selects table.subsref). Its recorded
+            // callable is authority; the declaring class is not a name recipe.
+            return crate::dispatch_retained_callable_with_policy_in_context(
+                runtime,
+                bound.callable,
+                bound.fallback,
+                args,
+                requested_outputs,
+            )
+            .await;
+        };
         let result = crate::call::descriptor::execute_retained_bound_in_context(
             runtime,
             binding,

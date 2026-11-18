@@ -68,6 +68,10 @@ fn table_methods_preserve_typed_variable_and_return_updated_value() {
                 object.class_name().display_name()
             };
             assert_eq!(method.function_name, format!("{expected_class}.{name}"));
+            let bound =
+                crate::class_registry::lookup_bound_method(object.class_name(), &name.into())
+                    .expect("exact registered tabular callable");
+            assert_eq!(bound.callable.display_name().unwrap(), method.function_name);
         }
         for (name, expected) in [
             ("uplus", vec![u64::MAX - 1, u64::MAX]),
