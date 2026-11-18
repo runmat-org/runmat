@@ -209,6 +209,46 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
         }
     }
 
+    use runmat_runtime::context::{AnalyzerSeverity, RuntimeContext, RuntimeSourceAnalyzer};
+    let new_runtime = || {
+        RuntimeContext::new(std::rc::Rc::new(
+            runmat_runtime::execution::RuntimeExecutionService::new(),
+        ))
+    };
+    let runtime = new_runtime();
+    let port = CoreSourceAnalyzer(runtime.local_identity());
+    let first = std::path::PathBuf::from("/project/src/invalid_annotated.m");
+    let second = std::path::PathBuf::from("/project/src/annotated.m");
+    let reports = futures::executor::block_on(port.analyze(
+        runtime.clone(),
+        vec![first.clone(), second.clone()],
+        Vec::new(),
+    ))
+    .unwrap();
+    assert_eq!(
+        reports.iter().map(|r| &r.path).collect::<Vec<_>>(),
+        [&first, &second]
+    );
+    assert!(reports[0]
+        .diagnostics
+        .iter()
+        .any(|d| { d.severity == AnalyzerSeverity::Error && d.suppressed_at_line.is_none() }));
+    assert!(reports[1].diagnostics.iter().any(|d| {
+        d.code == "RM-RES0001"
+            && d.suppressed_at_line == Some(1)
+            && d.source.as_ref() == Some(&second)
+    }));
+    let refused = futures::executor::block_on(port.analyze(new_runtime(), vec![first], Vec::new()))
+        .unwrap_err();
+    assert_eq!(
+        refused.identifier(),
+        Some("RunMat:CodeAnalyzer:SelectedSessionMismatch")
+    );
+    runtime.cancellation().cancel();
+    let cancelled =
+        futures::executor::block_on(port.analyze(runtime, vec![second], Vec::new())).unwrap_err();
+    assert_eq!(cancelled.identifier(), Some("RunMat:Cancelled"));
+
     // The selected version does not exist: an unavailable immutable input
     // must reject instead of silently falling back to the live workspace bytes.
     let pinned: SourceCheckRequest = serde_json::from_value(serde_json::json!({

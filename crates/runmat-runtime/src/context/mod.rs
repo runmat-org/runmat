@@ -87,6 +87,7 @@ pub(crate) use runtime::BackgroundCallbackAuthority;
 mod native_region_host_route;
 mod scope;
 mod services;
+mod source_analyzer;
 mod source_evaluation;
 mod state;
 mod worker_attachments;
@@ -109,6 +110,11 @@ mod cancellation_tests;
 
 pub mod legacy;
 pub mod preparation;
+
+pub use source_analyzer::{
+    AnalyzedSource, AnalyzerBody, AnalyzerComplexity, AnalyzerDiagnostic, AnalyzerLocation,
+    AnalyzerSeverity, RuntimeSourceAnalyzer,
+};
 
 pub use arity::RuntimeInvocationArity;
 pub use callable_artifacts::{

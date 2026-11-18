@@ -2,11 +2,13 @@ use super::*;
 use runmat_config::runtime::{HostConfigDocument, HostRuntimeSettings, ResolvedRuntimeConfig};
 use runmat_hir::{HirDiagnostic, HirDiagnosticSeverity, Span};
 use runmat_package::{DiscoveredSourceSymbols, FrozenProject};
+use runmat_runtime::context::{AnalyzerBody, AnalyzerComplexity};
 use runmat_static_analysis::project::{
     analyze_project_source, analyze_project_source_with_annotations,
-    check_report::{project_diagnostic, CheckStage},
+    check_report::{project_diagnostic, source_position, CheckStage},
     ProjectSource,
 };
+use runmat_static_analysis::source_annotations::AnalyzedBody;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -359,7 +361,25 @@ async fn check_document(
             })
             .collect();
         AnalyzerFacts {
-            complexity: annotations.complexity,
+            complexity: annotations
+                .complexity
+                .into_iter()
+                .map(|entry| {
+                    let (line, column) =
+                        source_position(&project.sources[0].text, entry.span.start);
+                    AnalyzerComplexity {
+                        body: match entry.body {
+                            AnalyzedBody::Script => AnalyzerBody::Script,
+                            AnalyzedBody::Function(name) => AnalyzerBody::Function(name),
+                            AnalyzedBody::Anonymous => AnalyzerBody::Anonymous,
+                        },
+                        line,
+                        column,
+                        mccabe: entry.counts.mccabe,
+                        modified: entry.counts.modified,
+                    }
+                })
+                .collect(),
             suppressed,
         }
     });

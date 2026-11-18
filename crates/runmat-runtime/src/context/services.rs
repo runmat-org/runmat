@@ -1819,6 +1819,7 @@ impl RuntimeServicePorts {
                 timing,
                 local_tasks: None,
                 source_evaluation: None,
+                source_analyzer: None,
                 selected_source_evaluation: None,
                 selected_local: None,
                 selected_network: None,
@@ -2153,6 +2154,15 @@ impl RuntimeServicePorts {
 
     pub fn source_evaluation(&self) -> Option<&Rc<dyn super::RuntimeSourceEvaluationService>> {
         self.shared.source_evaluation.as_ref()
+    }
+
+    pub fn with_source_analyzer(mut self, service: Rc<dyn super::RuntimeSourceAnalyzer>) -> Self {
+        Rc::make_mut(&mut self.shared).source_analyzer = Some(service);
+        self
+    }
+
+    pub fn source_analyzer(&self) -> Option<&Rc<dyn super::RuntimeSourceAnalyzer>> {
+        self.shared.source_analyzer.as_ref()
     }
 
     pub fn require_source_evaluation(

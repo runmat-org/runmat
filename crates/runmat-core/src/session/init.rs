@@ -167,6 +167,9 @@ impl RunMatSession {
             .with_workspace(base_workspace_service.clone())
             .with_base_workspace(base_workspace_service)
             .with_source_evaluation(source_evaluator.clone())
+            .with_source_analyzer(std::rc::Rc::new(crate::source_check::CoreSourceAnalyzer(
+                runtime_context.local_identity(),
+            )))
             .with_callable_artifacts(super::source_evaluation::callable_artifact_service(
                 &source_evaluator,
             ))

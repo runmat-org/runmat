@@ -1,0 +1,67 @@
+//! Read-only source analysis from the execution host. This port does not
+//! make static analysis a dependency of the runtime or evaluate source code.
+use super::{RuntimeContext, RuntimeServiceFuture};
+use crate::RuntimeError;
+use std::path::PathBuf;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnalyzerSeverity {
+    Error,
+    Warning,
+    Information,
+    Help,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AnalyzerLocation {
+    pub start_line: usize,
+    pub start_column: usize,
+    pub end_line: usize,
+    pub end_column: usize,
+}
+
+#[derive(Debug)]
+pub struct AnalyzerDiagnostic {
+    pub code: String,
+    pub message: String,
+    pub severity: AnalyzerSeverity,
+    pub source: Option<PathBuf>,
+    pub location: Option<AnalyzerLocation>,
+    pub fixable: bool,
+    pub suppressed_at_line: Option<usize>,
+}
+
+#[derive(Debug)]
+pub enum AnalyzerBody {
+    Script,
+    Function(String),
+    Anonymous,
+}
+
+#[derive(Debug)]
+pub struct AnalyzerComplexity {
+    pub body: AnalyzerBody,
+    pub line: usize,
+    pub column: usize,
+    pub mccabe: usize,
+    pub modified: usize,
+}
+
+#[derive(Debug)]
+pub struct AnalyzedSource {
+    /// Absolute path in the original provider's namespace.
+    pub path: PathBuf,
+    pub diagnostics: Vec<AnalyzerDiagnostic>,
+    pub complexity: Vec<AnalyzerComplexity>,
+}
+
+pub trait RuntimeSourceAnalyzer {
+    /// Paths come from the invocation's admitted filesystem and search
+    /// resolution. Return one report per requested file, in request order.
+    fn analyze(
+        &self,
+        runtime: RuntimeContext,
+        paths: Vec<PathBuf>,
+        search_paths: Vec<PathBuf>,
+    ) -> RuntimeServiceFuture<Result<Vec<AnalyzedSource>, RuntimeError>>;
+}

@@ -1,16 +1,18 @@
 //! Ordinary script/function/project checks, using the same project frontend as
 //! `runmat check`. No execution, JIT, collector or foreign runtime is started.
 mod host;
+mod runtime_port;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
 
 pub use host::{check_source, check_source_for_analyzer, check_source_with_runtime_settings};
 use runmat_config::runtime::{ConfigurationPolicy, LanguageCompatMode};
+use runmat_runtime::context::AnalyzerComplexity;
 use runmat_static_analysis::{
     frontend::{AnalysisDomains, ResolutionEvidence},
     project::check_report::CheckDiagnostic,
-    source_annotations::ComplexityEntry,
 };
+pub(crate) use runtime_port::CoreSourceAnalyzer;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -102,7 +104,7 @@ pub struct CheckedDocument {
 
 #[derive(Debug)]
 pub struct AnalyzerFacts {
-    pub complexity: Vec<ComplexityEntry>,
+    pub complexity: Vec<AnalyzerComplexity>,
     pub suppressed: Vec<SuppressedDiagnostic>,
 }
 

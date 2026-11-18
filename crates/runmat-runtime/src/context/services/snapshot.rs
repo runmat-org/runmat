@@ -29,6 +29,7 @@ pub(super) struct ServicePortSnapshot {
     pub(super) timing: RuntimeTimingPort,
     pub(super) local_tasks: Option<Rc<dyn crate::context::RuntimeLocalTaskService>>,
     pub(super) source_evaluation: Option<Rc<dyn crate::context::RuntimeSourceEvaluationService>>,
+    pub(super) source_analyzer: Option<Rc<dyn crate::context::RuntimeSourceAnalyzer>>,
     pub(super) selected_source_evaluation:
         Option<runmat_execution::host::VerifiedNativeServiceIssuer>,
     pub(super) selected_local: Option<Rc<RuntimeSelectedLocalServices>>,

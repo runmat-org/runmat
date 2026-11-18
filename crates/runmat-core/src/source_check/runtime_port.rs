@@ -1,0 +1,163 @@
+//! The session's read-only adapter to the ordinary Core project checker.
+use super::{check_source_for_analyzer, CheckTarget, CheckedDocument, SourceCheckRequest};
+use futures::future::{select, Either};
+use runmat_config::runtime::LanguageCompatMode;
+use runmat_filesystem::CapturedReadScope;
+use runmat_runtime::{
+    context::{
+        AnalyzedSource, AnalyzerDiagnostic, AnalyzerLocation, AnalyzerSeverity, RuntimeContext,
+        RuntimeContextLocalId, RuntimeLanguageMode, RuntimeServiceFuture, RuntimeSourceAnalyzer,
+    },
+    RuntimeError,
+};
+use std::{path::PathBuf, pin::pin};
+
+pub(crate) struct CoreSourceAnalyzer(pub RuntimeContextLocalId);
+
+fn failure(identifier: &'static str, message: impl std::fmt::Display) -> RuntimeError {
+    runmat_runtime::build_runtime_error(message.to_string())
+        .with_identifier(identifier)
+        .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
+        .build()
+}
+
+impl RuntimeSourceAnalyzer for CoreSourceAnalyzer {
+    fn analyze(
+        &self,
+        runtime: RuntimeContext,
+        paths: Vec<PathBuf>,
+        search_paths: Vec<PathBuf>,
+    ) -> RuntimeServiceFuture<Result<Vec<AnalyzedSource>, RuntimeError>> {
+        let original = self.0;
+        Box::pin(async move {
+            if runtime.local_identity() != original {
+                return Err(failure(
+                    "RunMat:CodeAnalyzer:SelectedSessionMismatch",
+                    "source analysis belongs to another Runtime session",
+                ));
+            }
+            let token = runtime.cancellation();
+            let cancelled = || failure("RunMat:Cancelled", "source analysis was cancelled");
+            if token.is_cancelled() {
+                return Err(cancelled());
+            }
+            let language = match runtime.language_mode() {
+                RuntimeLanguageMode::Matlab => LanguageCompatMode::Matlab,
+                RuntimeLanguageMode::RunMat => LanguageCompatMode::RunMat,
+                RuntimeLanguageMode::Strict => LanguageCompatMode::Strict,
+            };
+            let operation = runtime.scope(analyze_sources(paths, search_paths, language));
+            match select(pin!(operation), pin!(token.cancelled())).await {
+                Either::Left((result, _)) if !token.is_cancelled() => result,
+                _ => Err(cancelled()),
+            }
+        })
+    }
+}
+
+async fn analyze_sources(
+    paths: Vec<PathBuf>,
+    search_paths: Vec<PathBuf>,
+    language: LanguageCompatMode,
+) -> Result<Vec<AnalyzedSource>, RuntimeError> {
+    let files = paths.len();
+    let source_error = |message: String| failure("RunMat:CodeAnalyzer:CheckFailed", message);
+    let combined = paths
+        .iter()
+        .chain(&search_paths)
+        .map(PathBuf::as_path)
+        .collect::<Vec<_>>();
+    let (scope, mut selected) = CapturedReadScope::capture(&combined, None)
+        .map_err(|error| source_error(error.to_string()))?;
+    let search_paths = selected.split_off(files);
+    scope
+        .run(async move {
+            let mut documents = Vec::with_capacity(files);
+            for path in selected {
+                let request = SourceCheckRequest {
+                    target: CheckTarget::Script { path },
+                    user_settings_json: None,
+                    policy: Default::default(),
+                    deny_warnings: false,
+                    search_paths: search_paths.clone(),
+                    input_manifest: None,
+                };
+                let report = check_source_for_analyzer(request, |settings| {
+                    let mut resolved = settings.resolve().map_err(|error| error.to_string())?;
+                    resolved.config.language.compat = language;
+                    Ok(resolved)
+                })
+                .await
+                .map_err(source_error)?;
+                let [document]: [CheckedDocument; 1] =
+                    report.documents.try_into().map_err(|_| {
+                        source_error(
+                            "selected source did not produce one diagnostic document".into(),
+                        )
+                    })?;
+                documents.push(project(document)?);
+            }
+            Ok(documents)
+        })
+        .await
+        .map_err(|error| source_error(error.to_string()))?
+}
+
+fn project(document: CheckedDocument) -> Result<AnalyzedSource, RuntimeError> {
+    let facts = document.analyzer.ok_or_else(|| {
+        failure(
+            "RunMat:CodeAnalyzer:CheckFailed",
+            "source analyzer facts are missing",
+        )
+    })?;
+    let mut suppressions = facts.suppressed.into_iter().peekable();
+    let mut diagnostics = Vec::with_capacity(document.diagnostics.len());
+    for (index, diagnostic) in document.diagnostics.into_iter().enumerate() {
+        let suppressed_at_line = if suppressions
+            .peek()
+            .is_some_and(|value| value.index == index)
+        {
+            suppressions.next().map(|value| value.directive_line)
+        } else {
+            None
+        };
+        let point = diagnostic.primary;
+        let location = match (point.line, point.column, point.end_line, point.end_column) {
+            (Some(start_line), Some(start_column), Some(end_line), Some(end_column)) => {
+                Some(AnalyzerLocation {
+                    start_line,
+                    start_column,
+                    end_line,
+                    end_column,
+                })
+            }
+            _ => None,
+        };
+        let severity = match diagnostic.severity {
+            "error" => AnalyzerSeverity::Error,
+            "warning" => AnalyzerSeverity::Warning,
+            "information" => AnalyzerSeverity::Information,
+            "help" => AnalyzerSeverity::Help,
+            _ => {
+                return Err(failure(
+                    "RunMat:CodeAnalyzer:CheckFailed",
+                    "unknown diagnostic severity",
+                ))
+            }
+        };
+        diagnostics.push(AnalyzerDiagnostic {
+            code: diagnostic.code,
+            message: diagnostic.message,
+            severity,
+            source: point.path,
+            location,
+            fixable: !diagnostic.suggestions.is_empty(),
+            suppressed_at_line,
+        });
+    }
+    Ok(AnalyzedSource {
+        path: document.path,
+        diagnostics,
+        complexity: facts.complexity,
+    })
+}
