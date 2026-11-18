@@ -340,8 +340,8 @@ fn native_settings_source_reacquisition_fences_recipe_path_and_cancelled_selecti
                             let sequence =
                                 crate::user_functions::test_support::rooted_single_value_sequence(
                                     target,
-                                )?;
-                            Ok(ControlFlow::Break(sequence))
+                                );
+                            ControlFlow::Break(sequence)
                         },
                     )
                 },
