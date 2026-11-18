@@ -11,6 +11,7 @@ pub enum RuntimeObservationClockMode {
 }
 
 struct Domain {
+    #[cfg(not(target_arch = "wasm32"))]
     origin: runmat_time::Instant,
 }
 

@@ -87,9 +87,18 @@ fn absolute_file(path: &Path, namespace: FsPathNamespace) -> BuiltinResult<Url> 
 fn artifact(path: &Path, root: Option<&Path>, namespace: FsPathNamespace) -> BuiltinResult<Json> {
     if let Some(relative) = root.and_then(|root| path.strip_prefix(root).ok()) {
         let relative = from_segments(relative)?;
-        return Ok(
-            json!({"uri": relative.path().trim_start_matches('/'), "uriBaseId": SOURCE_ROOT}),
-        );
+        let path = relative.path().trim_start_matches('/');
+        // A colon in the first segment can otherwise be parsed as a scheme.
+        let uri = if path
+            .split('/')
+            .next()
+            .is_some_and(|segment| segment.contains(':'))
+        {
+            format!("./{path}")
+        } else {
+            path.to_owned()
+        };
+        return Ok(json!({"uri": uri, "uriBaseId": SOURCE_ROOT}));
     }
     Ok(json!({"uri": absolute_file(path, namespace)?.as_str()}))
 }
