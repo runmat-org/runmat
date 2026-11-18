@@ -1,9 +1,9 @@
 use crate::{
     BILSTM_LAYER_CLASS, CLASSIFICATION_OUTPUT_LAYER_CLASS, CONVOLUTION_1D_LAYER_CLASS,
-    ELU_LAYER_CLASS, FEATURE_INPUT_LAYER_CLASS, FULLY_CONNECTED_LAYER_CLASS,
-    GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS, LAYER_NORMALIZATION_LAYER_CLASS, LSTM_LAYER_CLASS,
-    REGRESSION_OUTPUT_LAYER_CLASS, RELU_LAYER_CLASS, SEQUENCE_INPUT_LAYER_CLASS,
-    SOFTMAX_LAYER_CLASS,
+    DROPOUT_LAYER_CLASS, ELU_LAYER_CLASS, FEATURE_INPUT_LAYER_CLASS, FULLY_CONNECTED_LAYER_CLASS,
+    GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS, GRU_LAYER_CLASS, INPUT_LAYER_CLASS,
+    LAYER_NORMALIZATION_LAYER_CLASS, LSTM_LAYER_CLASS, REGRESSION_OUTPUT_LAYER_CLASS,
+    RELU_LAYER_CLASS, SEQUENCE_INPUT_LAYER_CLASS, SOFTMAX_LAYER_CLASS,
 };
 use runmat_types::{ClassIdentity, StaticClassIdentity};
 
@@ -11,16 +11,19 @@ use runmat_types::{ClassIdentity, StaticClassIdentity};
 /// This does not assert that every configured form is executable yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DeepLearningLayerKind {
+    Input,
     FeatureInput,
     SequenceInput,
     FullyConnected,
     Convolution1D,
     Lstm,
     Bilstm,
+    Gru,
     LayerNormalization,
     GlobalAveragePooling1D,
     Relu,
     Elu,
+    Dropout,
     Softmax,
     ClassificationOutput,
     RegressionOutput,
@@ -28,7 +31,7 @@ pub enum DeepLearningLayerKind {
 
 impl DeepLearningLayerKind {
     pub const fn is_input(self) -> bool {
-        matches!(self, Self::FeatureInput | Self::SequenceInput)
+        matches!(self, Self::Input | Self::FeatureInput | Self::SequenceInput)
     }
 
     pub const fn is_output(self) -> bool {
@@ -39,21 +42,25 @@ impl DeepLearningLayerKind {
         match self {
             Self::Lstm => Some(4),
             Self::Bilstm => Some(8),
+            Self::Gru => Some(3),
             _ => None,
         }
     }
 
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 16] = [
+        Self::Input,
         Self::FeatureInput,
         Self::SequenceInput,
         Self::FullyConnected,
         Self::Convolution1D,
         Self::Lstm,
         Self::Bilstm,
+        Self::Gru,
         Self::LayerNormalization,
         Self::GlobalAveragePooling1D,
         Self::Relu,
         Self::Elu,
+        Self::Dropout,
         Self::Softmax,
         Self::ClassificationOutput,
         Self::RegressionOutput,
@@ -61,16 +68,19 @@ impl DeepLearningLayerKind {
 
     pub const fn class(self) -> StaticClassIdentity {
         match self {
+            Self::Input => INPUT_LAYER_CLASS,
             Self::FeatureInput => FEATURE_INPUT_LAYER_CLASS,
             Self::SequenceInput => SEQUENCE_INPUT_LAYER_CLASS,
             Self::FullyConnected => FULLY_CONNECTED_LAYER_CLASS,
             Self::Convolution1D => CONVOLUTION_1D_LAYER_CLASS,
             Self::Lstm => LSTM_LAYER_CLASS,
             Self::Bilstm => BILSTM_LAYER_CLASS,
+            Self::Gru => GRU_LAYER_CLASS,
             Self::LayerNormalization => LAYER_NORMALIZATION_LAYER_CLASS,
             Self::GlobalAveragePooling1D => GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS,
             Self::Relu => RELU_LAYER_CLASS,
             Self::Elu => ELU_LAYER_CLASS,
+            Self::Dropout => DROPOUT_LAYER_CLASS,
             Self::Softmax => SOFTMAX_LAYER_CLASS,
             Self::ClassificationOutput => CLASSIFICATION_OUTPUT_LAYER_CLASS,
             Self::RegressionOutput => REGRESSION_OUTPUT_LAYER_CLASS,
@@ -83,16 +93,19 @@ impl DeepLearningLayerKind {
 
     pub fn from_constructor(name: &str) -> Option<Self> {
         match name {
+            "inputLayer" => Some(Self::Input),
             "featureInputLayer" => Some(Self::FeatureInput),
             "sequenceInputLayer" => Some(Self::SequenceInput),
             "fullyConnectedLayer" => Some(Self::FullyConnected),
             "convolution1dLayer" => Some(Self::Convolution1D),
             "lstmLayer" => Some(Self::Lstm),
             "bilstmLayer" => Some(Self::Bilstm),
+            "gruLayer" => Some(Self::Gru),
             "layerNormalizationLayer" => Some(Self::LayerNormalization),
             "globalAveragePooling1dLayer" => Some(Self::GlobalAveragePooling1D),
             "reluLayer" => Some(Self::Relu),
             "eluLayer" => Some(Self::Elu),
+            "dropoutLayer" => Some(Self::Dropout),
             "softmaxLayer" => Some(Self::Softmax),
             "classificationLayer" => Some(Self::ClassificationOutput),
             "regressionLayer" => Some(Self::RegressionOutput),
@@ -102,11 +115,13 @@ impl DeepLearningLayerKind {
 
     pub const fn required_sizes(self) -> usize {
         match self {
-            Self::FeatureInput
+            Self::Input
+            | Self::FeatureInput
             | Self::SequenceInput
             | Self::FullyConnected
             | Self::Lstm
-            | Self::Bilstm => 1,
+            | Self::Bilstm
+            | Self::Gru => 1,
             Self::Convolution1D => 2,
             _ => 0,
         }

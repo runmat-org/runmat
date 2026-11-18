@@ -27,3 +27,14 @@ async fn parpool_builtin(arguments: crate::call::BuiltinArguments) -> crate::Bui
 async fn gcp_builtin(arguments: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
     crate::parallel::pool::current(&active_context("gcp")?, arguments.view())
 }
+
+#[runtime_builtin(
+    name = "parcluster",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn parcluster_builtin(
+    arguments: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    crate::parallel::cluster::local(&active_context("parcluster")?, arguments.view())
+}

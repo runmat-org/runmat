@@ -17,25 +17,94 @@ pub(in crate::builtins) fn layer_object(
         .collect::<Vec<_>>();
     let mut name = String::new();
     let mut description = String::new();
-    if DeepLearningLayerKind::from_identity(&class_name.owned()).is_none() {
-        return Err(deep_learning_error(
-            function,
-            format!("{function}: unknown layer class"),
-        ));
-    }
+    let kind = DeepLearningLayerKind::from_identity(&class_name.owned())
+        .ok_or_else(|| deep_learning_error(function, format!("{function}: unknown layer class")))?;
     if let Some(value) = extra.remove(&DeepLearningLayerOption::Name) {
-        name = scalar_text(&value, function)?;
+        name = layer_name(&value, function)?;
     }
     if let Some(value) = extra.remove(&DeepLearningLayerOption::Description) {
         description = scalar_text(&value, function)?;
     }
     owned_properties.push(("Type".to_string(), Value::string(type_name.to_string())));
-    owned_properties.push(("Name".to_string(), Value::string(name)));
+    let name = if matches!(
+        kind,
+        DeepLearningLayerKind::Input | DeepLearningLayerKind::Dropout
+    ) {
+        owned_properties
+            .extend(port_properties(kind, function)?.map(|(name, value)| (name.into(), value)));
+        super::class_registration::ensure_layer_class_registered(kind);
+        character_row(&name)
+    } else if kind == DeepLearningLayerKind::Gru {
+        super::class_registration::ensure_layer_class_registered(kind);
+        character_row(&name)
+    } else {
+        Value::string(name)
+    };
+    owned_properties.push(("Name".to_string(), name));
     owned_properties.push(("Description".to_string(), Value::string(description)));
     for (key, value) in extra {
         owned_properties.push((key.canonical_name().to_string(), value));
     }
     object_with_identity(class_name, owned_properties)
+}
+
+pub(super) fn port_properties(
+    kind: DeepLearningLayerKind,
+    function: &'static str,
+) -> BuiltinResult<[(&'static str, Value); 4]> {
+    let inputs = usize::from(!kind.is_input());
+    let ports = |port: Option<&str>| -> BuiltinResult<Value> {
+        let names = port.into_iter().map(character_row).collect::<Vec<_>>();
+        let count = names.len();
+        runmat_value::CellArray::new(names, count, count)
+            .map(Value::Cell)
+            .map_err(|error| deep_learning_error(function, error))
+    };
+    Ok([
+        ("NumInputs", Value::Num(inputs as f64)),
+        ("NumOutputs", Value::Num(1.0)),
+        ("InputNames", ports((inputs != 0).then_some("in"))?),
+        ("OutputNames", ports(Some("out"))?),
+    ])
+}
+
+pub(super) fn layer_name(value: &Value, function: &'static str) -> BuiltinResult<String> {
+    if matches!(value, Value::CharArray(chars) if chars.shape() == [0, 0]) {
+        Ok(String::new())
+    } else {
+        scalar_text(value, function)
+    }
+}
+
+pub(super) fn character_row(text: &str) -> Value {
+    Value::CharArray(if text.is_empty() {
+        runmat_value::CharArray::from_code_units(Vec::new(), 0, 0).expect("empty character array")
+    } else {
+        runmat_value::CharArray::new_row(text)
+    })
+}
+
+pub(super) fn recurrent_port_properties(
+    input: bool,
+    output: bool,
+    function: &'static str,
+) -> BuiltinResult<[(&'static str, Value); 4]> {
+    let names = |primary, state| {
+        let mut ports = vec![character_row(primary)];
+        if state {
+            ports.push(character_row("hidden"));
+        }
+        let count = ports.len();
+        runmat_value::CellArray::new(ports, 1, count)
+            .map(Value::Cell)
+            .map_err(|error| deep_learning_error(function, error))
+    };
+    Ok([
+        ("NumInputs", Value::Num((1 + usize::from(input)) as f64)),
+        ("InputNames", names("in", input)?),
+        ("NumOutputs", Value::Num((1 + usize::from(output)) as f64)),
+        ("OutputNames", names("out", output)?),
+    ])
 }
 
 pub(super) fn parse_layer_options(
@@ -110,12 +179,8 @@ pub(in crate::builtins) fn layer_names(
                 let name = object
                     .properties()
                     .get("Name")
-                    .and_then(|value| match value {
-                        Value::String(runmat_value::StringElement::Text(s)) if !s.is_empty() => {
-                            Some(s.to_string())
-                        }
-                        _ => None,
-                    })
+                    .and_then(|value| layer_name(value, function).ok())
+                    .filter(|name| !name.is_empty())
                     .unwrap_or_else(|| format!("layer_{}", idx + 1));
                 names.push(name);
             }

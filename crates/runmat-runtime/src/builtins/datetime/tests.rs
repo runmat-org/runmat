@@ -15,6 +15,41 @@ mod second_dateshift;
 #[path = "tests/cooperation.rs"]
 mod cooperation;
 
+#[test]
+fn unary_calendar_duration_negates_both_components_without_changing_geometry() {
+    use crate::unary_arithmetic::{evaluate, UnaryArithmeticOperation};
+    use futures::executor::block_on;
+    for shape in [vec![2, 1], vec![0, 2]] {
+        let empty = shape[0] == 0;
+        let months = if empty { vec![] } else { vec![1.0, -2.0] };
+        let days = if empty { vec![] } else { vec![3.0, -4.0] };
+        let input = calendar_duration_object_from_tensors(
+            None,
+            Tensor::new(months.clone(), shape.clone()).unwrap(),
+            Tensor::new(days.clone(), shape.clone()).unwrap(),
+        )
+        .unwrap();
+        for (operation, sign) in [
+            (UnaryArithmeticOperation::Plus, 1.0),
+            (UnaryArithmeticOperation::Minus, -1.0),
+        ] {
+            let output = block_on(evaluate(operation, input.clone())).unwrap();
+            assert!(is_calendar_duration_object(&output));
+            let (out_months, out_days) = calendar_duration_tensors_from_value(&output).unwrap();
+            assert_eq!(out_months.shape, shape);
+            assert_eq!(out_days.shape, shape);
+            assert_eq!(
+                out_months.materialize_f64(),
+                months.iter().map(|value| sign * value).collect::<Vec<_>>()
+            );
+            assert_eq!(
+                out_days.materialize_f64(),
+                days.iter().map(|value| sign * value).collect::<Vec<_>>()
+            );
+        }
+    }
+}
+
 async fn datetime_subsref(
     obj: Value,
     kind: String,

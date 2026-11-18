@@ -1,10 +1,13 @@
 //! Public one-step recurrent training oracles, independent of optimizer internals.
 
 use futures::executor::block_on;
+use runmat_builtins::DeepLearningLayerKind as K;
 use runmat_value::{CellArray, NumericDType, ObjectInstance, Tensor, Value};
 
 use crate::builtins::deep_learning::{
-    layers::{bilstm_layer_builtin, lstm_layer_builtin, sequence_input_layer_builtin},
+    layers::{
+        bilstm_layer_builtin, gru_layer_builtin, lstm_layer_builtin, sequence_input_layer_builtin,
+    },
     model::{
         dlnetwork_builtin,
         parameters::{self, ParameterRole},
@@ -38,26 +41,31 @@ fn parameter(network: &ObjectInstance, role: ParameterRole) -> &Tensor {
     value
 }
 
-fn candidate_output(gate_bias: f64) -> f64 {
+fn candidate_output(kind: K, gate_bias: f64) -> f64 {
     // With all other parameters and initial State zero, input/output gates
     // are 1/2 and one recurrent step produces this scalar hidden output.
-    0.5 * (0.5 * gate_bias.tanh()).tanh()
+    if kind == K::Gru {
+        0.5 * gate_bias.tanh()
+    } else {
+        0.5 * (0.5 * gate_bias.tanh()).tanh()
+    }
 }
 
-fn candidate_gradient(channels: usize, step: f64) -> f64 {
-    let loss = |bias: f64| (candidate_output(bias) - 1.0).powi(2) / channels as f64;
+fn candidate_gradient(kind: K, channels: usize, step: f64) -> f64 {
+    let loss = |bias: f64| (candidate_output(kind, bias) - 1.0).powi(2) / channels as f64;
     (loss(step) - loss(-step)) / (2.0 * step)
 }
 
-fn one_public_step(single: bool, bidirectional: bool, trainnet: bool) {
+fn one_public_step(single: bool, kind: K, trainnet: bool) {
     let units = 2;
-    let directions = if bidirectional { 2 } else { 1 };
-    let rows = 4 * units * directions;
+    let directions = if kind == K::Bilstm { 2 } else { 1 };
+    let gate_count = kind.recurrent_gate_count().unwrap();
+    let rows = gate_count * units;
     let channels = units * directions;
     let rate = 0.1;
-    let mut gate_factors = vec![0.0; 4 * directions];
+    let mut gate_factors = vec![0.0; gate_count];
     gate_factors[2] = 2.0;
-    if bidirectional {
+    if kind == K::Bilstm {
         gate_factors[6] = 3.0;
     }
     let recurrent_options = vec![
@@ -81,19 +89,15 @@ fn one_public_step(single: bool, bidirectional: bool, trainnet: bool) {
         crate::builtins::common::test_support::builtin_arguments(vec![]),
     ))
     .unwrap();
-    let recurrent = if bidirectional {
-        block_on(bilstm_layer_builtin(
-            Value::Num(units as f64),
-            crate::builtins::common::test_support::builtin_arguments(recurrent_options),
-        ))
-        .unwrap()
-    } else {
-        block_on(lstm_layer_builtin(
-            Value::Num(units as f64),
-            crate::builtins::common::test_support::builtin_arguments(recurrent_options),
-        ))
-        .unwrap()
+    let args = crate::builtins::common::test_support::builtin_arguments(recurrent_options);
+    let units_value = Value::Num(units as f64);
+    let recurrent = match kind {
+        K::Lstm => block_on(lstm_layer_builtin(units_value, args)),
+        K::Bilstm => block_on(bilstm_layer_builtin(units_value, args)),
+        K::Gru => block_on(gru_layer_builtin(units_value, args)),
+        _ => unreachable!("test recurrent constructor"),
     };
+    let recurrent = recurrent.unwrap();
     let network = block_on(dlnetwork_builtin(vec![Value::Cell(
         CellArray::new(vec![input_layer, recurrent], 2, 1).unwrap(),
     )]))
@@ -183,9 +187,10 @@ fn one_public_step(single: bool, bidirectional: bool, trainnet: bool) {
     assert_eq!(bias.numeric_dtype(), expected_dtype);
     assert_eq!(bias.shape(), &[rows, 1]);
     let actual = bias.materialize_f64();
-    let finite_difference = candidate_gradient(channels, if single { 0.002 } else { 1.0e-5 });
+    let finite_difference = candidate_gradient(kind, channels, if single { 0.002 } else { 1.0e-5 });
     let tolerance = if single { 2.0e-5 } else { 2.0e-9 };
-    assert!((finite_difference + 0.5 / channels as f64).abs() < tolerance);
+    let gain = if kind == K::Gru { 1.0 } else { 0.5 };
+    assert!((finite_difference + gain / channels as f64).abs() < tolerance);
     for (index, value) in actual.iter().enumerate() {
         let gate = index / units;
         let expected = -rate * gate_factors[gate] * finite_difference;
@@ -198,40 +203,45 @@ fn one_public_step(single: bool, bidirectional: bool, trainnet: bool) {
 
 #[test]
 fn public_lstm_single_trainnet_applies_candidate_gate_factor() {
-    one_public_step(true, false, true);
+    one_public_step(true, K::Lstm, true);
 }
 
 #[test]
 fn public_lstm_double_train_network_applies_candidate_gate_factor() {
-    one_public_step(false, false, false);
+    one_public_step(false, K::Lstm, false);
 }
 
 #[test]
 fn public_bilstm_single_train_network_applies_directional_gate_factors() {
-    one_public_step(true, true, false);
+    one_public_step(true, K::Bilstm, false);
 }
 
 #[test]
 fn public_bilstm_double_trainnet_applies_directional_gate_factors() {
-    one_public_step(false, true, true);
+    one_public_step(false, K::Bilstm, true);
 }
 
 #[test]
 fn public_lstm_single_train_network_applies_candidate_gate_factor() {
-    one_public_step(true, false, false);
+    one_public_step(true, K::Lstm, false);
 }
 
 #[test]
 fn public_lstm_double_trainnet_applies_candidate_gate_factor() {
-    one_public_step(false, false, true);
+    one_public_step(false, K::Lstm, true);
+}
+
+#[test]
+fn public_gru_trainnet_applies_candidate_gate_factor() {
+    one_public_step(true, K::Gru, true);
 }
 
 #[test]
 fn public_bilstm_single_trainnet_applies_directional_gate_factors() {
-    one_public_step(true, true, true);
+    one_public_step(true, K::Bilstm, true);
 }
 
 #[test]
 fn public_bilstm_double_train_network_applies_directional_gate_factors() {
-    one_public_step(false, true, false);
+    one_public_step(false, K::Bilstm, false);
 }

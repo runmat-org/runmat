@@ -8,3 +8,4 @@ pub(crate) mod power;
 mod provider_support;
 pub(crate) mod rdivide;
 pub(crate) mod times;
+pub(crate) mod unary;

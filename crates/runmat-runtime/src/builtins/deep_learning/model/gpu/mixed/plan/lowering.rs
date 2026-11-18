@@ -116,8 +116,25 @@ pub(super) fn applicable(host: &HostNetworkPlan<'_>, purpose: RoutePurpose) -> b
     let steps = host.steps();
     let transformations = steps
         .iter()
-        .filter(|step| !matches!(step.controls, Controls::Input { .. } | Controls::Output))
+        .filter(|step| {
+            !matches!(
+                step.controls,
+                Controls::Input { .. }
+                    | Controls::ConfiguredInput
+                    | Controls::Output
+                    | Controls::Dropout {
+                        training: false,
+                        ..
+                    }
+            )
+        })
         .count();
+    let has_new_layer = steps.iter().any(|step| {
+        matches!(
+            step.controls,
+            Controls::ConfiguredInput | Controls::Dropout { .. }
+        )
+    });
     let combines_pool_or_norm = steps.iter().any(|step| {
         matches!(
             step.controls,
@@ -125,7 +142,9 @@ pub(super) fn applicable(host: &HostNetworkPlan<'_>, purpose: RoutePurpose) -> b
         )
     });
     let selected = match purpose {
-        RoutePurpose::ExistingMixedForward => transformations >= 2 && combines_pool_or_norm,
+        RoutePurpose::ExistingMixedForward => {
+            has_new_layer || transformations >= 2 && combines_pool_or_norm
+        }
         RoutePurpose::ResidentTape => true,
         RoutePurpose::HostPlacement => true,
     };
@@ -213,7 +232,12 @@ fn lower_for_purpose(
             return Ok(Some(Err(GpuCapabilityReason::AxisLayout)));
         }
         match step.controls {
-            Controls::Input { .. } | Controls::Output => {}
+            Controls::Input { .. }
+            | Controls::ConfiguredInput
+            | Controls::Output
+            | Controls::Dropout {
+                training: false, ..
+            } => {}
             Controls::Dense => {
                 physical = match transpose_to_bc(
                     &physical,
@@ -363,7 +387,7 @@ fn lower_for_purpose(
                     .with_shape(physical.shape().to_vec())
                     .with_layout(GpuTensorLayout::Contiguous);
             }
-            Controls::Recurrent(_) => {
+            Controls::Recurrent(_) | Controls::Dropout { training: true, .. } => {
                 let Value::Object(layer) = &layers.data()[step.index] else {
                     unreachable!("host plan admitted layer objects")
                 };

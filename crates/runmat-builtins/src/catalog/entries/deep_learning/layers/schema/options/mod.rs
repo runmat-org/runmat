@@ -15,8 +15,8 @@ pub use convolution::{
 pub use dense::DeepLearningDenseOperationDimension;
 pub use normalization::DeepLearningNormalizationAxes;
 pub use recurrent::{
-    DeepLearningRecurrentGateActivation, DeepLearningRecurrentOutputMode,
-    DeepLearningRecurrentStateActivation,
+    DeepLearningGruResetGateMode, DeepLearningRecurrentGateActivation,
+    DeepLearningRecurrentOutputMode, DeepLearningRecurrentStateActivation,
 };
 
 use super::DeepLearningLayerKind;
@@ -55,6 +55,7 @@ pub enum DeepLearningLayerOption {
     HasStateOutputs,
     StateActivationFunction,
     GateActivationFunction,
+    ResetGateMode,
     CellState,
     HiddenState,
     InputWeightsInitializer,
@@ -148,6 +149,7 @@ impl DeepLearningLayerOption {
             "hasstateoutputs" => O::HasStateOutputs,
             "stateactivationfunction" => O::StateActivationFunction,
             "gateactivationfunction" => O::GateActivationFunction,
+            "resetgatemode" => O::ResetGateMode,
             "cellstate" => O::CellState,
             "hiddenstate" => O::HiddenState,
             "inputweightsinitializer" => O::InputWeightsInitializer,
@@ -209,6 +211,7 @@ impl DeepLearningLayerOption {
             O::HasStateOutputs => "HasStateOutputs",
             O::StateActivationFunction => "StateActivationFunction",
             O::GateActivationFunction => "GateActivationFunction",
+            O::ResetGateMode => "ResetGateMode",
             O::CellState => "CellState",
             O::HiddenState => "HiddenState",
             O::InputWeightsInitializer => "InputWeightsInitializer",
@@ -252,9 +255,15 @@ impl DeepLearningLayerKind {
             K::FullyConnected => dense::supports(option),
             K::Convolution1D => convolution::supports(option),
             K::Lstm | K::Bilstm => recurrent::supports(option),
+            K::Gru => {
+                matches!(option, O::ResetGateMode)
+                    || (!matches!(option, O::CellState) && recurrent::supports(option))
+            }
             K::LayerNormalization => normalization::supports(option),
             K::ClassificationOutput | K::RegressionOutput => output::supports(self, option),
-            K::GlobalAveragePooling1D | K::Relu | K::Elu | K::Softmax => false,
+            K::Input | K::Dropout | K::GlobalAveragePooling1D | K::Relu | K::Elu | K::Softmax => {
+                false
+            }
         }
     }
 }

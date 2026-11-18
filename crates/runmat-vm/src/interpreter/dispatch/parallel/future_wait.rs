@@ -28,6 +28,12 @@ async fn dispatch(state: ParallelDispatchState<'_>) -> ParallelDispatchResult {
         } => {
             let mut arguments = crate::call::builtins::collect_call_args(stack, *arg_count)?;
             let futures = arguments.remove(0);
+            if matches!(futures, Value::Job(_)) && !arguments.is_empty() {
+                return Err(crate::interpreter::errors::mex(
+                    "RunMat:fetchOutputs:InvalidJobOptions",
+                    "fetchOutputs(job) does not accept future-array name-value options",
+                ));
+            }
             let uniform_output = tasks::fetch_outputs_options(&arguments)?;
             super::calls::publish_rooted_fixed_outputs(
                 stack,

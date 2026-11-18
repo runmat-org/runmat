@@ -23,6 +23,7 @@ pub enum ParallelExecutorIntrinsic {
     ScheduleFevalOnAll,
     FetchOutputs,
     FetchNext,
+    SubmitBatch,
 }
 
 impl ParallelExecutorIntrinsic {
@@ -33,6 +34,7 @@ impl ParallelExecutorIntrinsic {
             Self::EnsurePool | Self::CurrentPool => false,
             Self::ScheduleFeval
             | Self::ScheduleFevalOnAll
+            | Self::SubmitBatch
             | Self::FetchOutputs
             | Self::FetchNext => true,
         }

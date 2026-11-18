@@ -37,6 +37,7 @@ pub const FORWARD_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         effects: &[
             EffectKind::EnvironmentRead,
             EffectKind::EnvironmentWrite,
+            EffectKind::Randomness,
             EffectKind::MaySuspend,
             EffectKind::MayThrow,
         ],

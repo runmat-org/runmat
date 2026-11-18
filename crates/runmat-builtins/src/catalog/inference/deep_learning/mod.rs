@@ -32,11 +32,6 @@ pub(in crate::catalog) fn known_state_rows(network: Option<&ValueFact>) -> Optio
     let layers = network::known_layers(network)?;
     layers
         .iter()
-        .all(|(kind, _)| {
-            !matches!(
-                kind,
-                crate::DeepLearningLayerKind::Lstm | crate::DeepLearningLayerKind::Bilstm
-            )
-        })
+        .all(|(kind, _)| kind.recurrent_gate_count().is_none())
         .then_some(0)
 }

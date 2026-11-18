@@ -1,5 +1,6 @@
 use runmat_builtins::DeepLearningAxisLabel;
 pub(in crate::builtins::deep_learning) use runmat_builtins::{
+    DeepLearningGruResetGateMode as GruResetMode,
     DeepLearningRecurrentGateActivation as GateActivation,
     DeepLearningRecurrentOutputMode as OutputMode,
     DeepLearningRecurrentStateActivation as Activation,
@@ -12,6 +13,7 @@ use crate::builtins::deep_learning::model::plan::axes::{AxisGeometryError, AxisP
 pub(in crate::builtins::deep_learning) struct RecurrentOptions {
     pub hidden_size: usize,
     pub bidirectional: bool,
+    pub gru_reset: Option<GruResetMode>,
     pub output_mode: OutputMode,
     pub state_activation: Activation,
     pub gate_activation: GateActivation,
@@ -180,19 +182,35 @@ impl Geometry {
                 "recurrent channel, batch, and time dimensions must be nonempty",
             ));
         }
+        if options.gru_reset.is_some() && options.bidirectional {
+            return Err(RecurrentError::Invalid(
+                "GRU admits one recurrence direction",
+            ));
+        }
         let directions: usize = if options.bidirectional { 2 } else { 1 };
+        let gate_count = if options.gru_reset.is_some() { 3 } else { 4 };
         let rows = options
             .hidden_size
-            .checked_mul(4)
+            .checked_mul(gate_count)
             .and_then(|n| n.checked_mul(directions))
+            .ok_or(RecurrentError::ShapeOverflow)?;
+        let bias_rows = rows
+            .checked_mul(options.gru_reset.map_or(1, GruResetMode::bias_sets))
             .ok_or(RecurrentError::ShapeOverflow)?;
         if parameters.input_weights != [rows, input_channels]
             || parameters.recurrent_weights != [rows, options.hidden_size]
-            || parameters.bias != [rows, 1]
+            || parameters.bias != [bias_rows, 1]
         {
             return Err(RecurrentError::Invalid("InputWeights, RecurrentWeights, or Bias shape does not match recurrent gate geometry"));
         }
-        if parameters.initial_hidden.is_some() != parameters.initial_cell.is_some() {
+        if options.gru_reset.is_some() && parameters.initial_cell.is_some() {
+            return Err(RecurrentError::Invalid(
+                "GRU has HiddenState without CellState",
+            ));
+        }
+        if options.gru_reset.is_none()
+            && parameters.initial_hidden.is_some() != parameters.initial_cell.is_some()
+        {
             return Err(RecurrentError::Invalid(
                 "initial HiddenState and CellState must be supplied together",
             ));
@@ -201,7 +219,6 @@ impl Geometry {
             .checked_mul(options.hidden_size)
             .ok_or(RecurrentError::ShapeOverflow)?;
         let state_batch = if let Some(hidden) = parameters.initial_hidden {
-            let cell = parameters.initial_cell.expect("paired state checked above");
             let valid = |shape: &[usize]| match shape {
                 [channels] => (*channels == state_channels).then_some(1),
                 [channels, batch]
@@ -214,13 +231,15 @@ impl Geometry {
             let hidden_batch = valid(hidden).ok_or(RecurrentError::Invalid(
                 "HiddenState must be channels-by-batch or broadcast channels-by-one",
             ))?;
-            let cell_batch = valid(cell).ok_or(RecurrentError::Invalid(
-                "CellState must match HiddenState geometry",
-            ))?;
-            if hidden_batch != cell_batch {
-                return Err(RecurrentError::Invalid(
-                    "HiddenState and CellState batch dimensions differ",
-                ));
+            if let Some(cell) = parameters.initial_cell {
+                let cell_batch = valid(cell).ok_or(RecurrentError::Invalid(
+                    "CellState must match HiddenState geometry",
+                ))?;
+                if hidden_batch != cell_batch {
+                    return Err(RecurrentError::Invalid(
+                        "HiddenState and CellState batch dimensions differ",
+                    ));
+                }
             }
             hidden_batch
         } else {

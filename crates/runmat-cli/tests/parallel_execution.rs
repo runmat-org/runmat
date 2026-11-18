@@ -30,6 +30,117 @@ fn run_script(script: &Path, config: &Path) -> Output {
 }
 
 #[test]
+fn batch_local_supervisor_preserves_callable_outputs_and_failures() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let script = workspace.path().join("batch_results.m");
+    fs::write(
+        &script,
+        r#"
+assert(isempty(gcp('nocreate')));
+c = parcluster('Processes');
+assert(isempty(gcp('nocreate')));
+j = batch(c,@plus,1,{2,3});
+wait(j);
+assert(strcmp(j.State,'finished'));
+data = fetchOutputs(j);
+assert(iscell(data)); assert(isequal(size(data),[1 1])); assert(data{1} == 5);
+assert(isequal(data,fetchOutputs(j)));
+
+j = batch(@size,2,{[10 20 30]});
+wait(j); data = fetchOutputs(j);
+assert(isequal(size(data),[1 2])); assert(data{1} == 1); assert(data{2} == 3);
+j = batch(@disp,0,{'BATCH_ZERO_OUTPUT'});
+wait(j); data = fetchOutputs(j); assert(iscell(data)); assert(isequal(size(data),[1 0]));
+j = batch(@deal,1,{{7,9}});
+wait(j); data = fetchOutputs(j); assert(iscell(data{1})); assert(data{1}{2} == 9);
+
+captured = 4;
+j = batch(@() captured + 1,1,{});
+captured = 100;
+wait(j); data = fetchOutputs(j); assert(data{1} == 5);
+j = batch(@job_identity,1,{});
+wait(j); data = fetchOutputs(j); assert(data{1});
+
+j = batch(@error,0,{'Cluster:Expected','expected worker failure'});
+wait(j); assert(strcmp(j.State,'finished'));
+caught = false;
+try
+  fetchOutputs(j);
+catch err
+  caught = strcmp(err.identifier,'Cluster:Expected');
+end
+assert(caught);
+j = batch(@pause,0,{10});
+caught = false;
+try
+  fetchOutputs(j);
+catch err
+  caught = strcmp(err.identifier,'RunMat:fetchOutputs:JobNotFinished');
+end
+assert(caught);
+cancel(j); wait(j); assert(strcmp(j.State,'finished'));
+assert(isempty(gcp('nocreate')));
+fprintf('BATCH_LIFECYCLE_OK\n');
+
+function present = job_identity()
+  present = ~isempty(getCurrentJob());
+end
+"#,
+    )
+    .expect("write batch script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "batch script failed. stdout: {stdout} stderr: {stderr}"
+    );
+    assert!(
+        stdout.contains("BATCH_LIFECYCLE_OK"),
+        "stdout: {stdout} stderr: {stderr}"
+    );
+}
+
+#[test]
+fn batch_rejects_unsupported_forms_before_submitting_work() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    for (index, (source, identifier)) in [
+        ("batch('someScript');", "RunMat:batch:UnsupportedSignature"),
+        (
+            "batch(@plus,1,{2,3},'Pool',2);",
+            "RunMat:batch:UnsupportedSignature",
+        ),
+        ("batch(@plus,1,[2 3]);", "RunMat:batch:InvalidArguments"),
+        (
+            "parcluster('remote');",
+            "RunMat:parcluster:UnsupportedProfile",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let script = workspace.path().join(format!("invalid_batch_{index}.m"));
+        fs::write(&script, source).expect("write invalid batch script");
+        let output = run_script(&script, &config);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{source} unexpectedly succeeded");
+        assert!(stderr.contains(identifier), "{source}: {stderr}");
+    }
+}
+
+#[test]
 fn parfor_executes_in_process_workers_and_assembles_results() {
     let workspace = TempDir::new().expect("temporary workspace");
     let config = workspace.path().join("runmat.toml");

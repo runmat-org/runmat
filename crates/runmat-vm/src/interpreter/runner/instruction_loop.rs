@@ -1073,6 +1073,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             | Instr::CreateSemanticFutureExpandMultiOutput(_, _, _)
             | Instr::CreateExternalFuture(_, _, _)
             | Instr::ScheduleFeval { .. }
+            | Instr::SubmitBatch { .. }
             | Instr::Spawn
             | Instr::SpawnOn
             | Instr::Await

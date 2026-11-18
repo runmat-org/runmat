@@ -1,12 +1,13 @@
 use runmat_builtins::{
     DeepLearningLayerKind, DeepLearningLayerOption, LayerOptionDefault,
-    CLASSIFICATION_OUTPUT_LAYER_CLASS, CONVOLUTION_1D_LAYER_CLASS, ELU_LAYER_CLASS,
-    FEATURE_INPUT_LAYER_CLASS, FULLY_CONNECTED_LAYER_CLASS, GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS,
-    LAYER_NORMALIZATION_LAYER_CLASS, REGRESSION_OUTPUT_LAYER_CLASS, RELU_LAYER_CLASS,
-    SEQUENCE_INPUT_LAYER_CLASS, SOFTMAX_LAYER_CLASS,
+    CLASSIFICATION_OUTPUT_LAYER_CLASS, CONVOLUTION_1D_LAYER_CLASS, DROPOUT_LAYER_CLASS,
+    ELU_LAYER_CLASS, FEATURE_INPUT_LAYER_CLASS, FULLY_CONNECTED_LAYER_CLASS,
+    GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS, INPUT_LAYER_CLASS, LAYER_NORMALIZATION_LAYER_CLASS,
+    REGRESSION_OUTPUT_LAYER_CLASS, RELU_LAYER_CLASS, SEQUENCE_INPUT_LAYER_CLASS,
+    SOFTMAX_LAYER_CLASS,
 };
 use runmat_macros::runtime_builtin;
-use runmat_value::Value;
+use runmat_value::{ObjectInstance, Value};
 
 use crate::{gather_if_needed_async, BuiltinResult};
 
@@ -214,6 +215,140 @@ pub(super) async fn sequence_input_layer_builtin(
         admitted_layer_options(rest, "sequenceInputLayer").await?,
         "sequenceInputLayer",
     )
+}
+
+#[runtime_builtin(
+    name = "inputLayer",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::deep_learning::layers"
+)]
+pub(super) async fn input_layer_builtin(
+    input_size: Value,
+    mut rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    const FUNCTION: &str = "inputLayer";
+    super::errors::admit_single_output(FUNCTION, &runmat_builtins::LAYER_INVALID_INPUT)?;
+    let format = if rest.len().is_multiple_of(2) {
+        String::new()
+    } else {
+        let value = rest.pop_front().expect("positional input format");
+        super::model::input_spec::text(&value, FUNCTION)?
+    };
+    let extents = super::model::input_spec::parse_size(&input_size, FUNCTION)?;
+    super::model::input_spec::parse_format(&format, &extents, FUNCTION)?;
+    let rank = extents.len();
+    let input_size = tensor_value(extents, vec![1, rank], FUNCTION)?;
+    layer_object(
+        INPUT_LAYER_CLASS,
+        "Input",
+        vec![
+            ("InputSize", input_size),
+            ("InputFormat", super::layer_helpers::character_row(&format)),
+        ],
+        admitted_layer_options(rest, FUNCTION).await?,
+        FUNCTION,
+    )
+}
+
+#[runtime_builtin(
+    name = "dropoutLayer",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::deep_learning::layers"
+)]
+pub(super) async fn dropout_layer_builtin(
+    mut rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    const FUNCTION: &str = "dropoutLayer";
+    super::errors::admit_single_output(FUNCTION, &runmat_builtins::LAYER_INVALID_INPUT)?;
+    let probability = if rest.len().is_multiple_of(2) {
+        runmat_builtins::DROPOUT_DEFAULT_PROBABILITY
+    } else {
+        let value = rest.pop_front().expect("positional dropout probability");
+        preflight_layer_options(rest.view(), FUNCTION)?;
+        let value = gather_if_needed_async(&value).await?;
+        dropout_probability(&value, FUNCTION)?
+    };
+    layer_object(
+        DROPOUT_LAYER_CLASS,
+        "Dropout",
+        vec![("Probability", Value::Num(probability))],
+        admitted_layer_options(rest, FUNCTION).await?,
+        FUNCTION,
+    )
+}
+
+pub(super) fn dropout_probability(value: &Value, function: &'static str) -> BuiltinResult<f64> {
+    let probability = numeric_scalar(value, function, "Probability")?;
+    if !runmat_builtins::valid_dropout_probability(probability) {
+        return Err(deep_learning_error(
+            function,
+            format!("{function}: Probability must be in [0, 1)"),
+        ));
+    }
+    Ok(probability)
+}
+
+pub(crate) fn serialized_layer_kind(
+    class: &runmat_types::ClassIdentity,
+) -> Option<DeepLearningLayerKind> {
+    DeepLearningLayerKind::from_identity(class).filter(|kind| {
+        matches!(
+            kind,
+            DeepLearningLayerKind::Input
+                | DeepLearningLayerKind::Dropout
+                | DeepLearningLayerKind::Gru
+        )
+    })
+}
+
+pub(crate) fn ensure_serialized_layer_class_registered(kind: DeepLearningLayerKind) {
+    super::class_registration::ensure_layer_class_registered(kind);
+}
+
+pub(crate) fn reconcile_serialized_layer(
+    object: &mut ObjectInstance,
+    kind: DeepLearningLayerKind,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<()> {
+    use super::arguments::DeepLearningObjectEdit as _;
+    const FUNCTION: &str = "load";
+    let _entry = runtime.map(crate::context::RuntimeContext::enter);
+    let ports = match kind {
+        DeepLearningLayerKind::Input => {
+            super::model::input_spec::InputSpec::from_layer(object, FUNCTION)?;
+            super::layer_helpers::port_properties(kind, FUNCTION)?
+        }
+        DeepLearningLayerKind::Dropout => {
+            let probability = object.property("Probability").ok_or_else(|| {
+                deep_learning_error(FUNCTION, "load: dropoutLayer is missing Probability")
+            })?;
+            dropout_probability(probability, FUNCTION)?;
+            super::layer_helpers::port_properties(kind, FUNCTION)?
+        }
+        DeepLearningLayerKind::Gru => {
+            gru_reset_mode(object, FUNCTION)?;
+            super::model::parameters::view_layers(&[Value::Object(object.clone())], FUNCTION)?;
+            let flag = |name| {
+                object
+                    .property(name)
+                    .map(|value| super::logical_scalar(value, FUNCTION, name))
+                    .transpose()
+                    .map(|flag| flag.unwrap_or(false))
+            };
+            super::layer_helpers::recurrent_port_properties(
+                flag("HasStateInputs")?,
+                flag("HasStateOutputs")?,
+                FUNCTION,
+            )?
+        }
+        _ => unreachable!("serialized layer class admission"),
+    };
+    // The MAT decoder can decode a character-only cell as a string array.
+    // Restore the cell-valued ports from the canonical class and controls.
+    for (name, value) in ports {
+        object.replace_dl_property(name, value)?;
+    }
+    Ok(())
 }
 
 #[runtime_builtin(
@@ -427,6 +562,159 @@ pub(super) async fn recurrent_layer(
         admitted_layer_options(rest, function).await?,
         function,
     )
+}
+
+#[runtime_builtin(
+    name = "gruLayer",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::deep_learning::layers"
+)]
+pub(super) async fn gru_layer_builtin(
+    num_hidden_units: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    const FUNCTION: &str = "gruLayer";
+    type O = DeepLearningLayerOption;
+    let kind = DeepLearningLayerKind::Gru;
+    super::errors::admit_single_output(FUNCTION, &runmat_builtins::LAYER_INVALID_INPUT)?;
+    let units = metadata_size(&num_hidden_units, FUNCTION, "numHiddenUnits")?;
+    let mut options = admitted_layer_options(rest, FUNCTION).await?;
+    for option in [
+        O::OutputMode,
+        O::StateActivationFunction,
+        O::GateActivationFunction,
+        O::ResetGateMode,
+        O::InputSize,
+        O::HasStateInputs,
+        O::HasStateOutputs,
+    ] {
+        options
+            .entry(option)
+            .or_insert_with(|| declared_constructor_default(kind, option));
+    }
+    for (option, default) in [
+        (O::InputWeightsInitializer, "glorot"),
+        (O::RecurrentWeightsInitializer, "orthogonal"),
+        (O::BiasInitializer, "zeros"),
+    ] {
+        options
+            .entry(option)
+            .or_insert_with(|| Value::string(default));
+    }
+    for option in [
+        O::InputWeights,
+        O::RecurrentWeights,
+        O::Bias,
+        O::HiddenState,
+    ] {
+        if let std::collections::btree_map::Entry::Vacant(entry) = options.entry(option) {
+            entry.insert(tensor_value(Vec::new(), vec![0, 0], FUNCTION)?);
+        }
+    }
+    for (option, default) in [
+        (O::InputWeightsLearnRateFactor, 1.0),
+        (O::RecurrentWeightsLearnRateFactor, 1.0),
+        (O::BiasLearnRateFactor, 1.0),
+        (O::InputWeightsL2Factor, 1.0),
+        (O::RecurrentWeightsL2Factor, 1.0),
+        (O::BiasL2Factor, 0.0),
+    ] {
+        options.entry(option).or_insert(Value::Num(default));
+    }
+    for option in [
+        O::OutputMode,
+        O::StateActivationFunction,
+        O::GateActivationFunction,
+        O::ResetGateMode,
+        O::InputSize,
+        O::InputWeightsInitializer,
+        O::RecurrentWeightsInitializer,
+        O::BiasInitializer,
+    ] {
+        let control = options.get_mut(&option).expect("initialized GRU option");
+        if let Ok(text) = scalar_text(control, FUNCTION) {
+            let choices = match option {
+                O::BiasInitializer => Some(&["zeros", "narrow-normal", "ones"][..]),
+                O::InputWeightsInitializer | O::RecurrentWeightsInitializer => Some(
+                    &[
+                        "glorot",
+                        "he",
+                        "orthogonal",
+                        "narrow-normal",
+                        "zeros",
+                        "ones",
+                    ][..],
+                ),
+                _ => option.text_values_for(kind),
+            };
+            let choice = choices
+                .and_then(|choices| choices.iter().find(|name| name.eq_ignore_ascii_case(&text)))
+                .ok_or_else(|| {
+                    deep_learning_error(
+                        FUNCTION,
+                        format!(
+                            "{FUNCTION}: invalid {} option value",
+                            option.canonical_name()
+                        ),
+                    )
+                })?;
+            *control = super::layer_helpers::character_row(choice);
+        } else if option == O::InputSize {
+            let size = metadata_size(control, FUNCTION, option.canonical_name())?;
+            *control = Value::Num(size as f64);
+        }
+    }
+    let mut properties = vec![("NumHiddenUnits", Value::Num(units as f64))];
+    let state_port =
+        |option| super::logical_scalar(&options[&option], FUNCTION, option.canonical_name());
+    let has_input = state_port(O::HasStateInputs)?;
+    let has_output = state_port(O::HasStateOutputs)?;
+    options.insert(O::HasStateInputs, Value::Bool(has_input));
+    options.insert(O::HasStateOutputs, Value::Bool(has_output));
+    let state_shape = super::model::parameters::numeric_payload_shape(
+        &options[&O::HiddenState],
+        "HiddenState",
+        FUNCTION,
+    )?;
+    if !state_shape.contains(&0) {
+        if has_input {
+            return Err(deep_learning_error(
+                FUNCTION,
+                "gruLayer: HiddenState must be empty when HasStateInputs is true",
+            ));
+        }
+        if !matches!(state_shape, [n] | [n, 1] if *n == units)
+            || !matches!(
+                super::model::parameters::floating_precision(&options[&O::HiddenState]),
+                Some(runmat_value::NumericDType::F32 | runmat_value::NumericDType::F64)
+            )
+        {
+            return Err(deep_learning_error(
+                FUNCTION,
+                "gruLayer: HiddenState must be a single or double NumHiddenUnits-by-1 vector",
+            ));
+        }
+    }
+    properties.extend(super::layer_helpers::recurrent_port_properties(
+        has_input, has_output, FUNCTION,
+    )?);
+    let layer = layer_object(kind.class(), "GRU", properties, options, FUNCTION)?;
+    super::model::parameters::view_layers(std::slice::from_ref(&layer), FUNCTION)?;
+    Ok(layer)
+}
+
+pub(in crate::builtins::deep_learning) fn gru_reset_mode(
+    layer: &ObjectInstance,
+    function: &'static str,
+) -> BuiltinResult<runmat_builtins::DeepLearningGruResetGateMode> {
+    use runmat_builtins::DeepLearningGruResetGateMode as Mode;
+    let Some(value) = layer.property("ResetGateMode") else {
+        return Ok(Mode::AfterMultiplication);
+    };
+    let name = scalar_text(value, function)?;
+    Mode::from_name(&name).ok_or_else(|| {
+        deep_learning_error(function, format!("{function}: invalid GRU ResetGateMode"))
+    })
 }
 
 #[runtime_builtin(

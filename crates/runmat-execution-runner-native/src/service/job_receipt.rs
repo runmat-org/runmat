@@ -7,7 +7,7 @@ use runmat_runtime::{
     context::RuntimeContext,
     execution::{ExecutionServiceError, GraphResultReceipt, RootedValueSequence},
 };
-use runmat_value::ValueSequence;
+use runmat_value::{Value, ValueSequence};
 
 use super::job_output::DurableCallerOutput;
 
@@ -207,9 +207,12 @@ impl JobResultAuthority {
         match self {
             Self::Direct => {
                 let value = crate::durable::decode_outputs(response, requested)?;
-                ValueSequence::single(value)
-                    .map_err(|error| ExecutionServiceError::Failed(error.to_string()))
-                    .and_then(RootedValueSequence::new)
+                (match value {
+                    Value::OutputList(values) => ValueSequence::from_output_storage(values),
+                    value => ValueSequence::single(value),
+                })
+                .map_err(|error| ExecutionServiceError::Failed(error.to_string()))
+                .and_then(RootedValueSequence::new)
             }
             Self::SelectedGraph(receipt) => match response {
                 ProgramExecutionResponse::GraphSuccess { graph } => {

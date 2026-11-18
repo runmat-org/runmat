@@ -4,6 +4,8 @@ use runmat_value::Value;
 
 use crate::execution::RootedValue;
 use crate::BuiltinResult;
+pub(crate) mod temporal;
+mod tabular;
 
 #[derive(Clone, Copy, Debug)]
 pub enum UnaryArithmeticOperation {
@@ -23,7 +25,11 @@ pub async fn evaluate_in_context(
     operation: UnaryArithmeticOperation,
     value: Value,
 ) -> BuiltinResult<RootedValue> {
-    if matches!(&value, Value::ComplexTensor(tensor) if tensor.integer_storage().is_some()) {
+    if matches!(&value, Value::ComplexTensor(tensor) if tensor.integer_storage().is_some())
+        || matches!(&value, Value::GpuTensor(handle)
+            if runmat_accelerate_api::handle_integer_type(handle).is_some()
+                && handle.physical().storage() != runmat_accelerate_api::GpuTensorStorage::Real)
+    {
         return Err(crate::runtime_error::semantic_error(
             "ComplexIntegerArithmetic",
             "complex integer arithmetic is not supported",
@@ -50,8 +56,8 @@ pub async fn evaluate_in_context(
             ));
         }
     }
-    // Resolve registered object/handle methods before numeric fallback. Absence
-    // permits fallback; a method's own error must propagate without replay.
+    // Resolve registered object/handle methods before numeric fallback. A
+    // method's own error propagates without replay or substitution by times.
     if let Some(result) = crate::dispatcher::try_call_registered_instance_method(
         method.display_name(),
         std::slice::from_ref(&value),
@@ -67,8 +73,46 @@ pub async fn evaluate_in_context(
         );
     }
 
+    if matches!(&value, Value::Object(object) if crate::builtins::table::is_tabular_object(object))
+    {
+        return tabular::evaluate(context, operation, value).await;
+    }
+    if !matches!(
+        &value,
+        Value::Num(_)
+            | Value::Int(_)
+            | Value::Complex(_, _)
+            | Value::Tensor(_)
+            | Value::ComplexTensor(_)
+            | Value::SparseTensor(_)
+            | Value::GpuTensor(_)
+            | Value::Bool(_)
+            | Value::LogicalArray(_)
+            | Value::CharArray(_)
+            | Value::Symbolic(_)
+            | Value::SymbolicArray(_)
+    ) {
+        return Err(crate::build_runtime_error(format!(
+            "{}: input has no supported unary arithmetic implementation",
+            method.display_name()
+        ))
+        .with_builtin(method.display_name())
+        .with_identifier(format!("RunMat:{}:UnsupportedInput", method.display_name()))
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build());
+    }
+
     match operation {
         UnaryArithmeticOperation::Plus => {
+            // MATLAB arithmetic promotes logical values and UTF-16 character
+            // code units to double; numeric and symbolic values retain class.
+            if matches!(
+                &value,
+                Value::Bool(_) | Value::LogicalArray(_) | Value::CharArray(_)
+            ) || matches!(&value, Value::GpuTensor(handle) if runmat_accelerate_api::handle_is_logical(handle))
+            {
+                return multiply_by_scalar(context, value, 1.0).await;
+            }
             if crate::builtins::math::host_route::real_floating_host(&value) {
                 if let Some(context) = context {
                     if let Some(route) =
@@ -78,7 +122,7 @@ pub async fn evaluate_in_context(
                     }
                 }
             }
-            RootedValue::new(value).map_err(|error| error.into_runtime_error())
+            RootedValue::in_optional_context(value, context)
         }
         UnaryArithmeticOperation::Minus => {
             if crate::builtins::math::host_route::real_floating_host(&value) {
@@ -97,23 +141,26 @@ pub async fn evaluate_in_context(
                             &value,
                         )?;
                         route.confirm_intrinsic_host(context, operator);
-                        return RootedValue::new(result)
-                            .map_err(|error| error.into_runtime_error());
+                        return RootedValue::in_optional_context(result, Some(context));
                     }
                 }
             }
-            match context {
-                Some(context) => {
-                    crate::call_builtin_async_in_context(
-                        context,
-                        "times",
-                        &[value, Value::Num(-1.0)],
-                    )
-                    .await
-                }
-                None => crate::call_builtin_async("times", &[value, Value::Num(-1.0)]).await,
-            }
+            multiply_by_scalar(context, value, -1.0).await
         }
+    }
+}
+
+async fn multiply_by_scalar(
+    context: Option<&crate::context::RuntimeContext>,
+    value: Value,
+    scalar: f64,
+) -> BuiltinResult<RootedValue> {
+    match context {
+        Some(context) => {
+            crate::call_builtin_async_in_context(context, "times", &[value, Value::Num(scalar)])
+                .await
+        }
+        None => crate::call_builtin_async("times", &[value, Value::Num(scalar)]).await,
     }
 }
 

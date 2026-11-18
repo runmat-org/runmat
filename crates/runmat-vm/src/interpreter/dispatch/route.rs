@@ -31,6 +31,7 @@ pub(super) fn family(instruction: &Instr) -> InstructionDispatchFamily {
         | Instr::CreateSemanticFutureExpandMultiOutput(..)
         | Instr::CreateExternalFuture(..)
         | Instr::ScheduleFeval { .. }
+        | Instr::SubmitBatch { .. }
         | Instr::Spawn
         | Instr::SpawnOn
         | Instr::Await

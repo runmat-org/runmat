@@ -1,0 +1,215 @@
+//! MATLAB batch-job adapter over the session's durable execution service.
+use crate::context::RuntimeContext;
+use crate::{BuiltinResult, RuntimeError};
+use runmat_execution::ExecutionHandleState;
+use runmat_value::{CellArray, UnboundedObjectBuilder, Value};
+
+const CLUSTER_CLASS: runmat_types::StaticClassIdentity =
+    runmat_types::StaticClassIdentity::new("parallel.cluster.Local");
+const SCOPE: &str = "__runmat_execution_scope";
+
+fn error(identifier: &str, message: impl Into<String>) -> RuntimeError {
+    crate::runtime_error::semantic_error(identifier, message)
+}
+
+pub fn local(
+    context: &RuntimeContext,
+    arguments: crate::call::FunctionArgumentView<'_>,
+) -> BuiltinResult<Value> {
+    if arguments.len() > 1 {
+        return Err(error(
+            "RunMat:parcluster:InvalidInput",
+            "parcluster accepts at most one local profile name",
+        ));
+    }
+    if let Some(value) = arguments.first() {
+        let name = String::try_from(value).map_err(|_| {
+            error(
+                "RunMat:parcluster:InvalidProfile",
+                "cluster profile must be scalar text",
+            )
+        })?;
+        if !matches!(name.to_ascii_lowercase().as_str(), "local" | "processes") {
+            return Err(error("RunMat:parcluster:UnsupportedProfile",
+                "parcluster currently supports only the local Processes supervisor; remote and saved MATLAB profiles are not supported"));
+        }
+    }
+    require_local_jobs(context)?;
+    let mut cluster = UnboundedObjectBuilder::new(CLUSTER_CLASS.to_string());
+    cluster.insert("Profile".into(), Value::string("Processes"));
+    cluster.insert(
+        SCOPE.into(),
+        Value::string(context.execution().scope_id().to_string()),
+    );
+    Ok(Value::Object(cluster.finish()))
+}
+
+pub fn is_cluster(value: &Value) -> bool {
+    matches!(value, Value::Object(object) if object.class_name().is(CLUSTER_CLASS))
+}
+
+pub fn validate(context: &RuntimeContext, value: &Value) -> BuiltinResult<()> {
+    require_local_jobs(context)?;
+    match value {
+        Value::Object(object) if object.class_name().is(CLUSTER_CLASS)
+            && object.properties().get(SCOPE) == Some(&Value::string(context.execution().scope_id().to_string()))
+            && object.properties().get("Profile") == Some(&Value::string("Processes")) => Ok(()),
+        _ => Err(error("RunMat:batch:InvalidCluster", "batch cluster must belong to the current execution session and retain its Processes profile")),
+    }
+}
+
+pub fn require_local_jobs(context: &RuntimeContext) -> BuiltinResult<()> {
+    if context.execution().supports_local_jobs() {
+        Ok(())
+    } else {
+        Err(error(
+            "RunMat:parallel:DurableJobsUnavailable",
+            "this execution host does not provide the local durable-job supervisor",
+        ))
+    }
+}
+
+pub async fn wait(context: &RuntimeContext, job: Value) -> BuiltinResult<Value> {
+    let Value::Job(handle) = &job else {
+        return Err(error(
+            "RunMat:wait:InvalidJob",
+            "wait currently accepts one scalar batch job without options",
+        ));
+    };
+    loop {
+        let state = context
+            .execution()
+            .inspect_job(handle)
+            .map_err(|error| error.into_runtime_error())?
+            .state;
+        if matches!(
+            state,
+            ExecutionHandleState::Finished
+                | ExecutionHandleState::Failed
+                | ExecutionHandleState::Cancelled
+        ) {
+            return Ok(Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])));
+        }
+        if let Err(failure) = wait_progress(context, &job).await {
+            let state = context
+                .execution()
+                .inspect_job(handle)
+                .map_err(|error| error.into_runtime_error())?
+                .state;
+            if !matches!(
+                state,
+                ExecutionHandleState::Finished
+                    | ExecutionHandleState::Failed
+                    | ExecutionHandleState::Cancelled
+            ) {
+                return Err(failure);
+            }
+        }
+    }
+}
+
+async fn wait_progress(context: &RuntimeContext, job: &Value) -> BuiltinResult<()> {
+    let waiting = context
+        .execution()
+        .wait_pending(job, context)
+        .map_err(|error| error.into_runtime_error())?
+        .ok_or_else(|| {
+            error(
+                "RunMat:wait:ProgressUnavailable",
+                "the execution host cannot wait for durable-job progress",
+            )
+        })?;
+    waiting.await.map_err(|error| error.into_runtime_error())
+}
+
+async fn completed(
+    context: &RuntimeContext,
+    job: Value,
+) -> BuiltinResult<crate::execution::RootedValueSequence> {
+    loop {
+        match context
+            .execution()
+            .begin_await_in_context(job.clone(), context)
+            .map_err(|error| error.into_runtime_error())?
+        {
+            crate::execution::AwaitAction::Completed(outputs) => return Ok(outputs),
+            crate::execution::AwaitAction::Pending(value) => {
+                wait_progress(context, &value).await?;
+            }
+            _ => {
+                return Err(error(
+                    "RunMat:wait:InvalidJob",
+                    "the execution service did not recognize this durable job",
+                ))
+            }
+        }
+    }
+}
+
+pub async fn fetch(context: &RuntimeContext, job: Value) -> BuiltinResult<Value> {
+    let Value::Job(handle) = &job else {
+        return Err(error(
+            "RunMat:fetchOutputs:InvalidJob",
+            "fetchOutputs expects a scalar batch job",
+        ));
+    };
+    let state = context
+        .execution()
+        .inspect_job(handle)
+        .map_err(|error| error.into_runtime_error())?
+        .state;
+    if matches!(
+        state,
+        ExecutionHandleState::Deferred
+            | ExecutionHandleState::Queued
+            | ExecutionHandleState::Running
+    ) {
+        return Err(error(
+            "RunMat:fetchOutputs:JobNotFinished",
+            "wait for the batch job to finish before fetching its outputs",
+        ));
+    }
+    // Completion may still be draining console output. Preserve that service
+    // owner and the original failure while awaiting publication.
+    let outputs = completed(context, job).await?;
+    outputs.with_owned_sequence(|sequence| {
+        let count = sequence.len();
+        let cell = CellArray::from_shared_storage(
+            sequence.into_output_storage(),
+            runmat_value::SharedShape::new_unmanaged(vec![1, count]),
+        )
+        .map_err(|message| error("RunMat:fetchOutputs:InvalidResult", message))?;
+        Ok(Value::Cell(cell))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::rc::Rc;
+
+    #[test]
+    fn local_cluster_requires_a_real_durable_service_and_never_creates_a_pool() {
+        let context =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let arguments = crate::call::BuiltinArguments::from_borrowed(&[], Some(&context)).unwrap();
+        let failure = local(&context, arguments.view()).unwrap_err();
+        assert!(failure.to_string().contains("durable-job supervisor"));
+        assert!(context.execution().current_pool().unwrap().is_none());
+    }
+
+    #[test]
+    fn unknown_profiles_are_not_reinterpreted_as_local() {
+        let context =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let arguments = crate::call::BuiltinArguments::from_borrowed(
+            &[Value::string("remote")],
+            Some(&context),
+        )
+        .unwrap();
+        let failure = local(&context, arguments.view()).unwrap_err();
+        assert!(failure
+            .to_string()
+            .contains("remote and saved MATLAB profiles"));
+    }
+}

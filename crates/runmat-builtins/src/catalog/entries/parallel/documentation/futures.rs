@@ -28,6 +28,7 @@ const FETCH_SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
         "Fetching waits through the session's async execution service. A single future returns the scheduled callable's requested outputs and structured errors; fetching several worker results assembles each output by vertical concatenation by default.",
         "Future arrays retain one-based source indices. `fetchNext` marks one completed result as read; a timeout can return `[]` in every requested output slot. `fetchOutputs(..., \"UniformOutput\", false)` returns cell arrays instead of concatenating multiple results.",
+        "For a scalar durable batch job, call `wait(job)` before `data = fetchOutputs(job)`. The job form returns one 1-by-N cell array, including a 1-by-0 cell for a zero-output job. It rejects unfinished jobs, propagates worker errors and cancellation, and does not accept future-array name-value options. Only the local function-job adapter is currently implemented; script jobs, remote jobs and job arrays remain unsupported.",
     ] },
     BuiltinDocumentationSection { heading: "Execution placement", paragraphs: &[
         "Fetch operations cross the worker-to-client result boundary. Numeric placement after transfer follows the scheduled callable and result-assembly contract rather than a provider rule owned by the fetch builtin.",

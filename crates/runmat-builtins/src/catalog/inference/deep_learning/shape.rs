@@ -106,17 +106,22 @@ pub(super) fn output_shape(
                     return ShapeFact::Unknown;
                 }
             }
-            DeepLearningLayerKind::Lstm | DeepLearningLayerKind::Bilstm => {
+            DeepLearningLayerKind::Lstm
+            | DeepLearningLayerKind::Bilstm
+            | DeepLearningLayerKind::Gru => {
                 // OutputMode can remove time, and its literal value is not
                 // represented in ObjectFact. Neither rank nor width is proven.
                 return ShapeFact::Unknown;
             }
-            DeepLearningLayerKind::FeatureInput | DeepLearningLayerKind::SequenceInput => {
+            DeepLearningLayerKind::Input
+            | DeepLearningLayerKind::FeatureInput
+            | DeepLearningLayerKind::SequenceInput => {
                 return ShapeFact::Unknown;
             }
             DeepLearningLayerKind::LayerNormalization
             | DeepLearningLayerKind::Relu
             | DeepLearningLayerKind::Elu
+            | DeepLearningLayerKind::Dropout
             | DeepLearningLayerKind::Softmax
             | DeepLearningLayerKind::ClassificationOutput
             | DeepLearningLayerKind::RegressionOutput => {}

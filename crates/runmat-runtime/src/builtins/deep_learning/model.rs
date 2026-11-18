@@ -21,6 +21,7 @@ pub(in crate::builtins::deep_learning) mod execution;
 pub(in crate::builtins::deep_learning) mod gpu;
 mod host;
 mod initialization;
+pub(super) mod input_spec;
 mod output;
 pub(in crate::builtins::deep_learning) mod parameters;
 pub(in crate::builtins::deep_learning) mod plan;

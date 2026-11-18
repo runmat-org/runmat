@@ -133,6 +133,45 @@ impl RootedValueLease {
         )
     }
 
+    /// Retain every callable target, capture and argument before an async job
+    /// submission can yield. Wire materialization may then transfer ownership
+    /// without relying on a popped interpreter stack or an ambient workspace.
+    pub fn for_deferred_invocation_in_context(
+        invocation: &super::DeferredInvocation,
+        runtime: &crate::context::RuntimeContext,
+    ) -> Result<Self, crate::RuntimeError> {
+        struct Invocation<'a>(&'a super::DeferredInvocation);
+        impl Trace for Invocation<'_> {
+            fn trace(&self, tracer: &mut dyn Tracer) {
+                self.0
+                    .visit_retained_values(&mut |value| {
+                        value.trace(tracer);
+                        Some(())
+                    })
+                    .expect("deferred invocation visitation is infallible");
+            }
+        }
+        Self::for_handle_source_in_context(&Invocation(invocation), runtime).map_err(|source| {
+            match source {
+                RootedValueAdmissionError::Host(source) => {
+                    crate::context::host_allocation::host_allocation_runtime_error(
+                        Some(runtime),
+                        "RunMat:batch:RootLease",
+                        "batch callable root admission failed",
+                        source,
+                    )
+                }
+                RootedValueAdmissionError::Gc(source) => {
+                    crate::runtime_error::semantic_error_with_source(
+                        "RunMat:batch:RootLease",
+                        "batch callable root admission failed",
+                        source,
+                    )
+                }
+            }
+        })
+    }
+
     fn for_handle_source_in_context(
         source: &impl Trace,
         runtime: &crate::context::RuntimeContext,

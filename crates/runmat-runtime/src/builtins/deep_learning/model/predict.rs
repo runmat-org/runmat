@@ -65,6 +65,9 @@ pub(in crate::builtins) async fn predict_deep_learning_object_in_runtime(
             && matches!(value.properties().get("Format"), Some(Value::String(runmat_value::StringElement::Text(format))) if !format.is_empty()));
     let unformatted_dlarray = matches!(&xnew, Value::Object(value)
         if value.class_name().is(DLARRAY_CLASS) && !formatted);
+    let configured_axes = matches!(network.property("Layers"),
+        Some(Value::Cell(layers)) if matches!(layers.data().first(),
+            Some(Value::Object(layer)) if layer.class_name().is(runmat_builtins::INPUT_LAYER_CLASS)));
     let input = prepare_input(xnew, observations)?;
     let outcome = execute_network(NetworkExecutionRequest {
         runtime,
@@ -72,7 +75,7 @@ pub(in crate::builtins) async fn predict_deep_learning_object_in_runtime(
         input: &input,
         caller: NetworkCaller::Predict,
         requested_outputs,
-        output_layout: if formatted {
+        output_layout: if formatted || configured_axes {
             NetworkOutputLayout::Preserve
         } else if unformatted_dlarray {
             NetworkOutputLayout::MatchInputRank

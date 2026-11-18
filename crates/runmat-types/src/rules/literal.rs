@@ -42,7 +42,7 @@ pub fn infer_binary_literal(
 
 pub fn infer_unary_literal(operator: crate::OperatorKind, operand: &LiteralValue) -> LiteralValue {
     match (operator, operand) {
-        (crate::OperatorKind::UnaryPlus, _) => operand.clone(),
+        (crate::OperatorKind::UnaryPlus, _) => unary_plus_literal(operand),
         (crate::OperatorKind::UnaryMinus, LiteralValue::Number(value)) if value.is_finite() => {
             LiteralValue::Number(-value)
         }
@@ -57,6 +57,51 @@ pub fn infer_unary_literal(operator: crate::OperatorKind, operand: &LiteralValue
                 })
         }
         _ => LiteralValue::Unknown,
+    }
+}
+
+fn unary_plus_literal(operand: &LiteralValue) -> LiteralValue {
+    match operand {
+        LiteralValue::Bool(value) => LiteralValue::Number(f64::from(u8::from(*value))),
+        LiteralValue::Number(_)
+        | LiteralValue::Real { .. }
+        | LiteralValue::Integer { .. }
+        | LiteralValue::Complex { .. }
+        | LiteralValue::Symbolic(_)
+        | LiteralValue::Empty => operand.clone(),
+        LiteralValue::Vector(values) => {
+            let values: Vec<_> = values.iter().map(unary_plus_literal).collect();
+            if values
+                .iter()
+                .any(|value| matches!(value, LiteralValue::Unknown))
+            {
+                LiteralValue::Unknown
+            } else {
+                LiteralValue::Vector(values)
+            }
+        }
+        LiteralValue::Matrix(rows) => {
+            let rows: Vec<Vec<_>> = rows
+                .iter()
+                .map(|row| row.iter().map(unary_plus_literal).collect())
+                .collect();
+            if rows
+                .iter()
+                .flatten()
+                .any(|value| matches!(value, LiteralValue::Unknown))
+            {
+                LiteralValue::Unknown
+            } else {
+                LiteralValue::Matrix(rows)
+            }
+        }
+        // Unary plus converts character code units to double. The literal
+        // schema has no numeric row-text form; preserve the separately inferred
+        // numeric shape/class and leave its exact element values unknown.
+        LiteralValue::Character(_)
+        | LiteralValue::String(_)
+        | LiteralValue::Keyword(_)
+        | LiteralValue::Unknown => LiteralValue::Unknown,
     }
 }
 
@@ -164,6 +209,42 @@ pub fn infer_struct_literal(fields: BTreeMap<String, ValueFact>) -> FactInferenc
 mod tests {
     use super::*;
     use crate::{LiteralContext, OperatorKind};
+
+    #[test]
+    fn unary_plus_literals_agree_with_numeric_logical_and_character_facts() {
+        for (input, expected) in [
+            (LiteralValue::Bool(true), LiteralValue::Number(1.0)),
+            (LiteralValue::Bool(false), LiteralValue::Number(0.0)),
+            (
+                LiteralValue::Vector(vec![LiteralValue::Bool(true), LiteralValue::Bool(false)]),
+                LiteralValue::Vector(vec![LiteralValue::Number(1.0), LiteralValue::Number(0.0)]),
+            ),
+        ] {
+            let output = infer_unary_literal(OperatorKind::UnaryPlus, &input);
+            assert_eq!(output, expected);
+            assert_eq!(
+                infer_literal(&output).fact.numeric().unwrap().class,
+                NumericClass::Double
+            );
+        }
+        for input in [
+            LiteralValue::Character("AZ".into()),
+            LiteralValue::String("AZ".into()),
+        ] {
+            assert_eq!(
+                infer_unary_literal(OperatorKind::UnaryPlus, &input),
+                LiteralValue::Unknown
+            );
+        }
+        let integer = LiteralValue::Integer {
+            text: "9007199254740993".into(),
+            class: NumericClass::Int64,
+        };
+        assert_eq!(
+            infer_unary_literal(OperatorKind::UnaryPlus, &integer),
+            integer
+        );
+    }
 
     #[test]
     fn scalar_literal_arithmetic_preserves_represented_precision_and_unknown_boundaries() {

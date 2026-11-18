@@ -777,6 +777,10 @@ pub enum Instr {
         source_slot: usize,
         destination_slot: usize,
     },
+    /// Submit a durable function job through the active execution service.
+    SubmitBatch {
+        arg_count: usize,
+    },
 }
 
 #[cfg(feature = "native-accel")]
@@ -973,6 +977,7 @@ impl Instr {
             Instr::CallFevalMultiUsingOutputSlot(argc, _) => effect(argc + 1, 0),
             Instr::CreateSemanticFuture(_, arg_count, _) => effect(*arg_count, 1),
             Instr::ScheduleFeval { arg_count, .. } => effect(*arg_count, 1),
+            Instr::SubmitBatch { arg_count } => effect(*arg_count, 1),
             Instr::FetchNext {
                 has_timeout,
                 requested_outputs,

@@ -46,6 +46,7 @@ pub(super) fn consumed(requirement: &LayerOptionRequirement) -> bool {
         | OutputMode
         | StateActivationFunction
         | GateActivationFunction
+        | ResetGateMode
         | Epsilon => true,
         OperationDimension => matches!(requirement.kind, K::LayerNormalization),
         // Output metadata is not a numerical forward transform.

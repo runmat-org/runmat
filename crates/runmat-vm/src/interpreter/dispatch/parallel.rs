@@ -64,6 +64,7 @@ pub(super) fn dispatch<'a>(
         | Instr::CreateSemanticFutureExpandMultiOutput(..)
         | Instr::CreateExternalFuture(..)
         | Instr::ScheduleFeval { .. }
+        | Instr::SubmitBatch { .. }
         | Instr::Spawn
         | Instr::SpawnOn => future_creation::suspend(state),
         Instr::Await | Instr::FetchOutputs { .. } | Instr::FetchNext { .. } => {

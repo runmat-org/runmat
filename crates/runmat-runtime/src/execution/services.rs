@@ -350,6 +350,22 @@ pub trait RuntimeExecutionServices {
         }
         self.spawn(future)
     }
+    /// Whether this service admits durable local-process jobs. This does not
+    /// describe remote cluster profiles or the interactive pool.
+    fn supports_local_jobs(&self) -> bool {
+        false
+    }
+    fn local_job_options(&self) -> Result<DurableJobOptions, ExecutionServiceError> {
+        Err(ExecutionServiceError::Failed(
+            "local durable-job resource policy is unavailable".into(),
+        ))
+    }
+    fn inspect_job(
+        &self,
+        _job: &runmat_value::SharedJobHandle,
+    ) -> Result<ExecutionHandleSnapshot, ExecutionServiceError> {
+        Err(ExecutionServiceError::UnknownHandle)
+    }
     fn submit_job(
         &self,
         _call: DeferredCall,
@@ -358,6 +374,25 @@ pub trait RuntimeExecutionServices {
         Err(ExecutionServiceError::Failed(
             "durable jobs are unavailable in this execution backend".into(),
         ))
+    }
+    /// Submit under the selected session without blocking its executor on
+    /// transport progress. Local services keep their existing submission path.
+    /// Implementations must retain callable roots until capture is complete.
+    fn submit_job_in_context<'a>(
+        &'a self,
+        call: DeferredCall,
+        options: DurableJobOptions,
+        runtime: &'a crate::context::RuntimeContext,
+    ) -> Result<
+        super::AdmittedExecutionSupervisor<'a, JobHandle, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        let roots =
+            super::RootedValueLease::for_deferred_invocation_in_context(&call.invocation, runtime)?;
+        super::admit_execution_supervisor_with(runtime, move || async move {
+            let _roots = roots;
+            self.submit_job(call, options)
+        })
     }
     fn await_job(
         &self,

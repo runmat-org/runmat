@@ -16,6 +16,10 @@ mod startup;
 mod response;
 
 enum Command {
+    InspectState {
+        handle: SharedJobHandle,
+        response: mpsc::Sender<Result<crate::supervisor::LocalJobState, ExecutionServiceError>>,
+    },
     Submit {
         program: Box<runmat_execution_artifact::ProgramExecutionRequest>,
         options: runmat_runtime::execution::DurableJobOptions,
@@ -74,6 +78,12 @@ pub(crate) struct SubmittedJob {
 pub(crate) const AWAIT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 impl DurableJobBridge {
+    pub(crate) fn state(
+        &self,
+        handle: SharedJobHandle,
+    ) -> Result<crate::supervisor::LocalJobState, ExecutionServiceError> {
+        self.request(|response| Command::InspectState { handle, response })
+    }
     pub(crate) fn start() -> Result<Self, ExecutionServiceError> {
         let (commands, receiver) = mpsc::channel();
         thread::Builder::new()
@@ -241,6 +251,19 @@ fn bridge_main(commands: mpsc::Receiver<Command>) {
     };
     while let Ok(command) = commands.recv() {
         match command {
+            Command::InspectState { handle, response } => {
+                let result = runtime
+                    .block_on(client.show(handle.id))
+                    .map_err(service_error)
+                    .and_then(|record| {
+                        if &record.handle != handle.as_ref() {
+                            Err(ExecutionServiceError::UnknownHandle)
+                        } else {
+                            Ok(record.state)
+                        }
+                    });
+                let _ = response.send(result);
+            }
             Command::Submit {
                 program,
                 options,

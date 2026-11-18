@@ -4,6 +4,57 @@ mod test_helpers;
 use test_helpers::execute_source;
 
 #[test]
+fn input_and_dropout_layer_metadata_and_validation() {
+    execute_source(
+        r#"
+        input = inputLayer([2 NaN], "CB", Name="in");
+        drop = dropoutLayer("Name", "");
+        assert(strcmp(class(input), 'nnet.cnn.layer.InputLayer'));
+        assert(strcmp(class(drop), 'nnet.cnn.layer.DropoutLayer'));
+        assert(strcmp(input.InputFormat, 'CB') && strcmp(class(input.InputFormat), 'char'));
+        assert(input.InputSize(1) == 2 && isnan(input.InputSize(2)));
+        assert(input.NumInputs == 0 && isempty(input.InputNames) && strcmp(input.OutputNames{1}, 'out'));
+        assert(drop.Probability == 0.5 && isempty(drop.Name) && strcmp(class(drop.Name), 'char'));
+        assert(drop.NumInputs == 1 && drop.NumOutputs == 1 && strcmp(drop.InputNames{1}, 'in'));
+        drop.Probability = 0.25;
+        assert(drop.Probability == 0.25);
+        "#,
+    ).expect("canonical typed properties and both name-value forms");
+    for source in [
+        "dropoutLayer(1);",
+        "dropoutLayer(-0.01);",
+        "dropoutLayer(NaN);",
+        "dropoutLayer([0.1 0.2]);",
+        "inputLayer([2; 3]);",
+        "inputLayer([2 3], 'CC');",
+        "inputLayer([2 3], 'C');",
+        "inputLayer([2 3 1], 'CBU');",
+        "input = inputLayer([2 3]); input.InputSize = [3 2];",
+    ] {
+        assert!(execute_source(source).is_err(), "{source} must reject");
+    }
+}
+
+#[test]
+fn input_and_dropout_layers_restore_in_a_fresh_mat_session() {
+    use runmat_runtime::{context::RuntimeContext, execution::RuntimeExecutionService};
+    use test_helpers::{compile_source, interpret_in_context};
+    let path = std::env::temp_dir().join(format!("runmat_dl_layer_mat_{}.mat", std::process::id()));
+    let quoted = path.to_string_lossy().replace('\'', "''");
+    let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
+    let save = compile_source(&format!(
+        "x = inputLayer([2 NaN], 'CB', 'Name', 'input'); d = dropoutLayer(0.25, 'Name', 'mask'); g = gruLayer(2, 'ResetGateMode', 'before-multiplication', 'HasStateOutputs', true); save('{quoted}', 'x', 'd', 'g');"
+    )).unwrap();
+    let load = compile_source(&format!(
+        "S = load('{quoted}'); x = S.x; d = S.d; g = S.g; assert(iscell(x.InputNames) && isempty(x.InputNames)); assert(iscell(d.InputNames)); assert(strcmp(d.InputNames{{1}}, 'in')); assert(strcmp(d.Name, 'mask') && d.Probability == 0.25); assert(strcmp(g.ResetGateMode, 'before-multiplication') && strcmp(g.OutputNames{{2}}, 'hidden')); net = dlnetwork({{x; d}}); assert(isequal(predict(net, [1 2 3; 4 5 6]), [1 2 3; 4 5 6]));"
+    )).unwrap();
+    interpret_in_context(&save, runtime()).expect("save canonical layers");
+    let restored = interpret_in_context(&load, runtime());
+    let _ = std::fs::remove_file(path);
+    restored.expect("restore fresh-session canonical layers and execute them");
+}
+
+#[test]
 fn compiled_network_learnables_writeback_updates_execution_without_a_second_authority() {
     execute_source(
         r#"
@@ -112,11 +163,15 @@ fn compiled_layer_constructors_preserve_sizes_options_and_defaults() {
         pool = globalAveragePooling1dLayer('Name', 'pool');
         lstm = lstmLayer(uint8(8), 'Name', 'memory');
         bilstm = bilstmLayer(6, 'OutputMode', 'last', 'Name', 'bidirectional');
+        gru = gruLayer(3, 'HasStateInputs', true, 'HasStateOutputs', true);
         conv = convolution1dLayer(uint8(3), uint16(16), 'Padding', 'causal');
         assert(norm.Epsilon == 1e-5 && strcmp(norm.Name, 'norm'));
         assert(strcmp(pool.Name, 'pool'));
         assert(lstm.NumHiddenUnits == 8 && strcmp(lstm.OutputMode, 'sequence'));
         assert(bilstm.NumHiddenUnits == 6 && strcmp(bilstm.OutputMode, 'last'));
+        assert(gru.NumHiddenUnits == 3 && strcmp(gru.ResetGateMode, 'after-multiplication'));
+        assert(gru.NumInputs == 2 && gru.NumOutputs == 2 && isempty(gru.HiddenState));
+        assert(strcmp(gru.InputNames{2}, 'hidden') && strcmp(gru.OutputNames{2}, 'hidden'));
         assert(conv.FilterSize == 3 && conv.NumFilters == 16);
         assert(conv.Stride == 1 && strcmp(conv.Padding, 'causal'));
         "#,

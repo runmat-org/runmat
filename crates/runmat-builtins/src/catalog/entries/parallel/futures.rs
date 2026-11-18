@@ -6,6 +6,7 @@ use super::*;
 
 mod inference;
 mod fetch_inference;
+mod jobs;
 
 const FUTURE_INPUTS: [BuiltinParamDescriptor; 4] = [
     BuiltinParamDescriptor {
@@ -167,7 +168,24 @@ const PARFEVAL_ON_ALL_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
         outputs: &FUTURE_OUTPUT,
     },
 ];
-const FETCH_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+const FETCH_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
+    BuiltinSignatureDescriptor {
+        label: "data = fetchOutputs(job)",
+        inputs: &[BuiltinParamDescriptor {
+            name: "job",
+            ty: BuiltinParamType::Any,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description: "Finished scalar durable function job.",
+        }],
+        outputs: &[BuiltinParamDescriptor {
+            name: "data",
+            ty: BuiltinParamType::Any,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description: "1-by-N cell array of job outputs.",
+        }],
+    },
     BuiltinSignatureDescriptor {
         label: "[outputs...] = fetchOutputs(future)",
         inputs: &FETCH_INPUTS,
@@ -305,7 +323,7 @@ parallel_entry!(
     )),
     FETCH_OUTPUTS_DOCUMENTATION,
     FETCH_OUTPUTS_DESCRIPTOR,
-    BuiltinContractMaturity::Complete,
+    BuiltinContractMaturity::Incomplete,
     BuiltinAsyncBehavior::RequiresAsyncRuntime,
     BuiltinPurity::Impure,
     &FETCH_EFFECTS,
@@ -331,6 +349,9 @@ parallel_entry!(
 );
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &jobs::BATCH_CATALOG_ENTRY,
+    &jobs::PARCLUSTER_CATALOG_ENTRY,
+    &jobs::WAIT_CATALOG_ENTRY,
     &FETCH_NEXT_CATALOG_ENTRY,
     &FETCH_OUTPUTS_CATALOG_ENTRY,
     &PARFEVAL_CATALOG_ENTRY,

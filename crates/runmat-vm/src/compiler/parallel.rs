@@ -29,6 +29,12 @@ impl Compiler {
             ParallelExecutorIntrinsic::ScheduleFevalOnAll => {
                 self.compile_scheduled_call(call, "parfevalOnAll", true)?;
             }
+            ParallelExecutorIntrinsic::SubmitBatch => {
+                self.compile_parallel_arguments(&call.args)?;
+                self.emit(Instr::SubmitBatch {
+                    arg_count: call.args.len(),
+                });
+            }
             ParallelExecutorIntrinsic::FetchOutputs => {
                 if call.args.is_empty() || !(call.args.len() - 1).is_multiple_of(2) {
                     return Err(self

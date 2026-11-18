@@ -21,6 +21,9 @@ pub(in crate::builtins::deep_learning) enum HostStep<'a> {
         alpha: f64,
     },
     Softmax,
+    Dropout {
+        probability: f64,
+    },
     Convolution1d {
         weights: &'a Tensor,
         bias: &'a Tensor,
@@ -83,6 +86,7 @@ pub(super) enum PinnedStep {
         alpha: f64,
     },
     Softmax,
+    Dropout,
     Convolution1d {
         weights: Tensor,
         bias: Tensor,
@@ -117,6 +121,7 @@ impl PinnedStep {
             HostStep::Relu => Self::Relu,
             HostStep::Elu { alpha } => Self::Elu { alpha: *alpha },
             HostStep::Softmax => Self::Softmax,
+            HostStep::Dropout { .. } => Self::Dropout,
             HostStep::Convolution1d {
                 weights,
                 bias,
@@ -158,6 +163,7 @@ impl PinnedStep {
 pub(super) enum StepCache {
     None,
     Softmax(Tensor),
+    Dropout(super::super::dropout::DropoutMask),
     Normalization(normalization::NormalizationStats),
     Recurrent(recurrent::RecurrentBackwardCache),
 }
@@ -173,6 +179,8 @@ pub(in crate::builtins::deep_learning) enum HostError {
     Normalization(normalization::NormalizationError),
     Pooling(pooling::PoolError),
     Recurrent(recurrent::RecurrentError),
+    Random(crate::RuntimeError),
+    Storage(String),
 }
 
 impl std::fmt::Display for HostError {
@@ -189,6 +197,8 @@ impl std::fmt::Display for HostError {
             Self::Normalization(error) => error.fmt(f),
             Self::Pooling(error) => error.fmt(f),
             Self::Recurrent(error) => error.fmt(f),
+            Self::Random(error) => error.fmt(f),
+            Self::Storage(error) => f.write_str(error),
         }
     }
 }

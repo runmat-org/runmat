@@ -1,6 +1,6 @@
 use super::schema::{
-    DeepLearningDenseOperationDimension, DeepLearningLayerKind as LayerKind,
-    DeepLearningLayerOption, DeepLearningNormalizationAxes,
+    valid_dropout_probability, DeepLearningDenseOperationDimension,
+    DeepLearningLayerKind as LayerKind, DeepLearningLayerOption, DeepLearningNormalizationAxes,
 };
 use crate::{
     catalog::inference::{argument_error, finish_fixed},
@@ -21,6 +21,15 @@ fn number() -> ValueFact {
 
 fn text() -> ValueFact {
     ValueFact::scalar(ValueKindFact::String)
+}
+
+fn character_row() -> ValueFact {
+    // The empty character vector may have shape 0x0.
+    ValueFact::proven(
+        ValueKindFact::Character,
+        ShapeFact::from(vec![None, None]),
+        StorageFact::Dense,
+    )
 }
 
 fn numeric_possible(value: &ValueFact, scalar: bool) -> bool {
@@ -70,6 +79,17 @@ fn invalid_nonnegative_factor_literal(literal: &LiteralValue) -> bool {
     }
 }
 
+fn invalid_input_extent_literal(literal: &LiteralValue) -> bool {
+    match literal {
+        LiteralValue::Vector(values) => {
+            values.is_empty() || values.iter().any(invalid_input_extent_literal)
+        }
+        LiteralValue::Matrix(_) => true,
+        _ if LiteralContext::numeric_from_literal(literal).is_some_and(f64::is_nan) => false,
+        _ => invalid_dimension_literal(literal),
+    }
+}
+
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) -> CallInference {
     let mut diagnostics = Vec::new();
     let required = kind.required_sizes();
@@ -81,23 +101,67 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
         ));
     }
     for index in 0..required.min(request.arguments.len()) {
-        let scalar = !matches!(kind, LayerKind::FeatureInput | LayerKind::SequenceInput);
+        let scalar = !kind.is_input();
         if !numeric_possible(&request.arguments[index], scalar)
             || request.arguments[index].shape.element_count() == Some(0)
             || request
                 .literals
                 .literal_args
                 .get(index)
-                .is_some_and(invalid_dimension_literal)
+                .is_some_and(|literal| {
+                    if kind == LayerKind::Input {
+                        invalid_input_extent_literal(literal)
+                    } else {
+                        invalid_dimension_literal(literal)
+                    }
+                })
         {
             diagnostics.push(argument_error(
                 "RM-DL-LAYER-SIZE",
-                "layer size must contain positive integers",
+                if kind == LayerKind::Input {
+                    "input size must contain positive integers or NaN"
+                } else {
+                    "layer size must contain positive integers"
+                },
                 index,
             ));
         }
     }
     let mut options_start = Some(required);
+    if kind == LayerKind::Input
+        && !request.arguments.is_empty()
+        && request.arguments.len().is_multiple_of(2)
+    {
+        options_start = Some(2);
+        let format = &request.arguments[1];
+        if !matches!(
+            format.kind,
+            ValueKindFact::Unknown | ValueKindFact::String | ValueKindFact::Character
+        ) || request.literals.literal_string_at(1).is_some_and(|format| {
+            super::schema::DeepLearningAxisLayout::parse(&format, format.chars().count()).is_err()
+        }) {
+            diagnostics.push(argument_error(
+                "RM-DL-INPUT-FORMAT",
+                "input format must use valid S, C, B, T, or U axis labels",
+                1,
+            ));
+        }
+    }
+    if kind == LayerKind::Dropout && !request.arguments.len().is_multiple_of(2) {
+        options_start = Some(1);
+        if !numeric_possible(&request.arguments[0], true)
+            || request
+                .literals
+                .numeric_at(0)
+                .is_some_and(|value| !valid_dropout_probability(value))
+        {
+            diagnostics.push(argument_error(
+                "RM-DL-DROPOUT-PROBABILITY",
+                "probability must be a finite real scalar in [0, 1)",
+                0,
+            ));
+        }
+    }
     if matches!(kind, LayerKind::Elu)
         && request
             .arguments
@@ -305,7 +369,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
         LayerKind::FullyConnected => {
             properties.insert("OutputSize".into(), number());
         }
-        LayerKind::FeatureInput | LayerKind::SequenceInput => {
+        LayerKind::Input | LayerKind::FeatureInput | LayerKind::SequenceInput => {
             properties.insert(
                 "InputSize".into(),
                 ValueFact::proven(
@@ -317,11 +381,17 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
                     StorageFact::Dense,
                 ),
             );
+            if kind == LayerKind::Input {
+                properties.insert("InputFormat".into(), character_row());
+            }
         }
         LayerKind::Elu => {
             properties.insert("Alpha".into(), number());
         }
-        LayerKind::Lstm | LayerKind::Bilstm => {
+        LayerKind::Dropout => {
+            properties.insert("Probability".into(), number());
+        }
+        LayerKind::Lstm | LayerKind::Bilstm | LayerKind::Gru => {
             properties.insert("NumHiddenUnits".into(), number());
         }
         LayerKind::Convolution1D => {
@@ -331,6 +401,11 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
         _ => {}
     }
     properties.extend(supplied_options);
+    if matches!(kind, LayerKind::Input | LayerKind::Dropout | LayerKind::Gru) {
+        properties.insert("Name".into(), character_row());
+        properties.insert("NumInputs".into(), number());
+        properties.insert("NumOutputs".into(), number());
+    }
     let result = ValueFact::proven(
         ValueKindFact::Object(ObjectFact {
             class: None,
@@ -359,6 +434,8 @@ macro_rules! layer_inference {
 layer_inference!(fully_connected, FullyConnected);
 layer_inference!(feature_input, FeatureInput);
 layer_inference!(sequence_input, SequenceInput);
+layer_inference!(input, Input);
+layer_inference!(dropout, Dropout);
 layer_inference!(relu, Relu);
 layer_inference!(elu, Elu);
 layer_inference!(softmax, Softmax);
@@ -368,4 +445,5 @@ layer_inference!(layer_norm, LayerNormalization);
 layer_inference!(global_pool, GlobalAveragePooling1D);
 layer_inference!(lstm, Lstm);
 layer_inference!(bilstm, Bilstm);
+layer_inference!(gru, Gru);
 layer_inference!(convolution, Convolution1D);

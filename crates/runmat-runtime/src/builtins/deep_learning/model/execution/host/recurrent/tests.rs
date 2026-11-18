@@ -5,7 +5,7 @@ use crate::builtins::deep_learning::model::plan::axes::AxisPlan;
 
 use super::forward::{RecurrentOutput, RecurrentTrace};
 use super::gates::{gate_derivative, state, state_derivative};
-use super::geometry::{Activation, GateActivation, OutputMode};
+use super::geometry::{Activation, GateActivation, GruResetMode, OutputMode};
 use super::*;
 
 fn tensor(data: Vec<f64>, shape: &[usize]) -> Tensor {
@@ -22,11 +22,159 @@ fn axis(format: &str, shape: &[usize]) -> AxisPlan {
 
 fn options(bidirectional: bool, output_mode: OutputMode) -> RecurrentOptions {
     RecurrentOptions {
+        gru_reset: None,
         hidden_size: 1,
         bidirectional,
         output_mode,
         state_activation: Activation::Tanh,
         gate_activation: GateActivation::Sigmoid,
+    }
+}
+
+#[test]
+fn gru_reset_modes_apply_the_gate_at_distinct_points() {
+    let x = tensor(vec![0.0], &[1, 1]);
+    let w = tensor(vec![0.0; 6], &[6, 1]);
+    let mut recurrent = vec![0.0; 12];
+    recurrent[5] = 1.0;
+    recurrent[4 + 6] = 1.0;
+    let r = tensor(recurrent, &[6, 2]);
+    let h0 = tensor(vec![1.0, 2.0], &[2, 1]);
+    for (mode, expected) in [
+        (GruResetMode::AfterMultiplication, [0.8, 1.35]),
+        (GruResetMode::BeforeMultiplication, [1.2, 1.15]),
+        (GruResetMode::RecurrentBiasAfterMultiplication, [0.95, 2.05]),
+    ] {
+        let mut bias = vec![-1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+        if mode.bias_sets() == 2 {
+            bias.extend([0.0, 0.0, 0.0, 0.0, 1.0, 2.0]);
+        }
+        let b = tensor(bias, &[6 * mode.bias_sets(), 1]);
+        let axes = axis("CT", &[1, 1]);
+        let options = RecurrentOptions {
+            hidden_size: 2,
+            gru_reset: Some(mode),
+            state_activation: Activation::Relu,
+            gate_activation: GateActivation::HardSigmoid,
+            ..options(false, OutputMode::Last)
+        };
+        let actual = run(&x, &w, &r, &b, Some(&h0), None, &axes, options, false);
+        assert!(actual.cell_state.is_none());
+        assert_eq!(actual.axes.layout().labels(), "CU");
+        for (actual, expected) in actual.tensor.as_f64_slice().unwrap().iter().zip(expected) {
+            close(*actual, expected, 1e-12);
+        }
+        assert_eq!(
+            actual.hidden_state.as_f64_slice(),
+            actual.tensor.as_f64_slice()
+        );
+    }
+}
+
+#[test]
+fn gru_bptt_matches_finite_differences_for_all_reset_and_output_modes() {
+    let axes = axis("TCB", &[3, 2, 2]);
+    let make = |rows, columns, shift| {
+        tensor(
+            (0..rows * columns)
+                .map(|i| (i as f64 * 1.29 + shift).sin() * 0.27)
+                .collect(),
+            &[rows, columns],
+        )
+    };
+    let objective_term = |left: &Tensor, right: &Tensor| {
+        left.as_f64_slice()
+            .unwrap()
+            .iter()
+            .zip(right.as_f64_slice().unwrap())
+            .map(|(a, b)| a * b)
+            .sum::<f64>()
+    };
+    for mode in GruResetMode::ALL {
+        for output_mode in [OutputMode::Sequence, OutputMode::Last] {
+            let options = RecurrentOptions {
+                gru_reset: Some(mode),
+                hidden_size: 2,
+                state_activation: Activation::Softsign,
+                ..options(false, output_mode)
+            };
+            let source = [
+                tensor(
+                    (0..12).map(|i| (i as f64 * 0.71).cos()).collect(),
+                    &[3, 2, 2],
+                ),
+                make(6, 2, 0.1),
+                make(6, 2, 0.4),
+                make(6 * mode.bias_sets(), 1, 0.7),
+                make(2, 1, 0.3),
+            ];
+            let forward = |source: &[Tensor; 5], capture| {
+                run(
+                    &source[0],
+                    &source[1],
+                    &source[2],
+                    &source[3],
+                    Some(&source[4]),
+                    None,
+                    &axes,
+                    options,
+                    capture,
+                )
+            };
+            let result = forward(&source, true);
+            let dy = tensor(
+                (0..result.tensor.len())
+                    .map(|i| (i as f64 + 0.3).sin())
+                    .collect(),
+                result.tensor.shape(),
+            );
+            let dh = make(2, 2, 0.8);
+            let analytical = backward(
+                &source[0],
+                &source[1],
+                &source[2],
+                &source[3],
+                Some(&source[4]),
+                None,
+                &axes,
+                options,
+                result.cache.as_ref().unwrap(),
+                &dy,
+                Some(&dh),
+                None,
+            )
+            .unwrap();
+            assert!(analytical.initial_cell.is_none());
+            let expected = [
+                analytical.input,
+                analytical.input_weights,
+                analytical.recurrent_weights,
+                analytical.bias,
+                analytical.initial_hidden,
+            ];
+            let evaluate = |source: &[Tensor; 5]| {
+                let y = forward(source, false);
+                objective_term(&y.tensor, &dy) + objective_term(&y.hidden_state, &dh)
+            };
+            let eps = 1e-6;
+            for operand in 0..source.len() {
+                for index in 0..source[operand].len() {
+                    let perturbed = |amount| {
+                        let mut operands = source.clone();
+                        let mut values = source[operand].as_f64_slice().unwrap().to_vec();
+                        values[index] += amount;
+                        operands[operand] = tensor(values, source[operand].shape());
+                        evaluate(&operands)
+                    };
+                    let numerical = (perturbed(eps) - perturbed(-eps)) / (2.0 * eps);
+                    close(
+                        expected[operand].as_f64_slice().unwrap()[index],
+                        numerical,
+                        1e-8,
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -72,7 +220,11 @@ fn two_step_hand_computed_gate_order_and_state() {
     let y = result.tensor.as_f64_slice().unwrap();
     close(y[0], 0.5 * 0.1_f64.tanh(), 1e-12);
     close(y[1], 0.5 * 0.15_f64.tanh(), 1e-12);
-    close(result.cell_state.as_f64_slice().unwrap()[0], 0.15, 1e-12);
+    close(
+        result.cell_state.as_ref().unwrap().as_f64_slice().unwrap()[0],
+        0.15,
+        1e-12,
+    );
     assert_eq!(result.axes.layout().labels(), "CBT");
 }
 
@@ -289,7 +441,7 @@ fn backward_matches_independent_finite_differences_for_input_weights_and_state()
         1e-8,
     );
     close(
-        grads.initial_cell.as_f64_slice().unwrap()[0],
+        grads.initial_cell.as_ref().unwrap().as_f64_slice().unwrap()[0],
         derivative(&c0, 0, &|candidate| loss(&x, &w, &r, &b, &h0, &candidate)),
         1e-8,
     );
@@ -409,11 +561,11 @@ fn broadcast_initial_state_accumulates_gradients_across_batches() {
     )
     .unwrap();
     let dh = grads.initial_hidden.as_f64_slice().unwrap()[0];
-    let dc = grads.initial_cell.as_f64_slice().unwrap()[0];
+    let dc = grads.initial_cell.as_ref().unwrap().as_f64_slice().unwrap()[0];
     assert!(dh.abs() > 0.0);
     assert!(dc.abs() > 0.0);
     assert_eq!(grads.initial_hidden.shape(), &[1, 1]);
-    assert_eq!(grads.initial_cell.shape(), &[1, 1]);
+    assert_eq!(grads.initial_cell.as_ref().unwrap().shape(), &[1, 1]);
 }
 
 #[test]
@@ -496,7 +648,7 @@ fn terminal_state_adjoint_works_without_output_adjoint() {
         let x = tensor(data, x.shape());
         let output = run(&x, &w, &r, &b, None, None, &axes, opts, false);
         0.7 * output.hidden_state.as_f64_slice().unwrap()[0]
-            - 0.2 * output.cell_state.as_f64_slice().unwrap()[0]
+            - 0.2 * output.cell_state.as_ref().unwrap().as_f64_slice().unwrap()[0]
     };
     close(
         grads.input.as_f64_slice().unwrap()[0],
@@ -818,7 +970,9 @@ fn bidirectional_last_two_batches_has_parameter_and_state_adjoints() {
                 .map(|(a, b)| a * b)
                 .sum::<f64>()
         };
-        dot(&output.tensor, &dy) + dot(&output.hidden_state, &dh) + dot(&output.cell_state, &dc)
+        dot(&output.tensor, &dy)
+            + dot(&output.hidden_state, &dh)
+            + dot(output.cell_state.as_ref().unwrap(), &dc)
     };
     let eps = 1e-6;
     let diff = |base: &Tensor, index: usize, eval: &dyn Fn(&Tensor) -> f64| {
@@ -846,7 +1000,7 @@ fn bidirectional_last_two_batches_has_parameter_and_state_adjoints() {
             diff(&h0, 2, &|value| loss(&x, &w, &r, value, &c0)),
         ),
         (
-            grads.initial_cell.as_f64_slice().unwrap()[3],
+            grads.initial_cell.as_ref().unwrap().as_f64_slice().unwrap()[3],
             diff(&c0, 3, &|value| loss(&x, &w, &r, &h0, value)),
         ),
     ];

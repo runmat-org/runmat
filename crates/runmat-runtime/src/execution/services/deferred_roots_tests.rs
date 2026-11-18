@@ -47,6 +47,37 @@ fn handle_value(handle: GcHandle) -> Value {
     })
 }
 
+#[test]
+fn asynchronous_job_admission_keeps_invocation_arguments_rooted_until_capture() {
+    runmat_gc::gc_test_context(|| {
+        let runtime = crate::context::RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        let original = runmat_gc::gc_allocate_rooted(Value::string("retained argument")).unwrap();
+        let handle = original.handle();
+        let invocation = DeferredInvocation::callable(CallableDescriptor::resolved(
+            runmat_types::CallableIdentity::BoundFunction(runmat_types::FunctionId(7)),
+            vec![handle_value(handle)],
+            1,
+            runmat_types::CallableFallbackPolicy::None,
+            CallableCallKind::Direct,
+        ));
+        let roots = crate::execution::RootedValueLease::for_deferred_invocation_in_context(
+            &invocation,
+            &runtime,
+        )
+        .unwrap();
+        original.unroot().unwrap();
+        runmat_gc::gc_collect_major().unwrap();
+        assert_eq!(
+            runmat_gc::gc_clone_value(&handle).unwrap(),
+            Value::string("retained argument")
+        );
+        drop(invocation);
+        drop(roots);
+        runmat_gc::gc_collect_major().unwrap();
+        assert!(runmat_gc::gc_clone_value(&handle).is_err());
+    });
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn deferred_callable_targets_keep_activation_ancestors_anonymous_captures_and_args_alive() {

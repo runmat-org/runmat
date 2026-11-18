@@ -317,7 +317,9 @@ pub(in crate::builtins::deep_learning) async fn execute_network(
 
     let prepared = plan.prepare().await?;
     let host_input = prepared.prepare_input(request.input).await?;
-    let result = prepared.execute(host_input, active_tape)?;
+    let result = prepared
+        .execute(host_input, active_tape, request.runtime)
+        .await?;
     let value = layout::present_host(result.value, &result.axes, &output_axes, function)?;
     let data = match value {
         HostValue::Real(tensor) => Value::Tensor(tensor),

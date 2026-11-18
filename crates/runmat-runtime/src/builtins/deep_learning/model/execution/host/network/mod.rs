@@ -11,7 +11,7 @@ mod types;
 pub(in crate::builtins::deep_learning) use backward::{backward, HostBackwardResult};
 pub(in crate::builtins::deep_learning) use forward::execute;
 pub(in crate::builtins::deep_learning) use types::{
-    HostExecutionResult, HostStep, HostTrace, HostValue,
+    HostError, HostExecutionResult, HostStep, HostTrace, HostValue,
 };
 
 #[cfg(test)]

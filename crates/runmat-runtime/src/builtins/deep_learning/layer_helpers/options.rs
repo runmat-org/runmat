@@ -44,6 +44,7 @@ pub(in crate::builtins::deep_learning) fn requires_host_control(
         | O::Normalization
         | O::StateActivationFunction
         | O::GateActivationFunction
+        | O::ResetGateMode
         | O::WeightsInitializer
         | O::BiasInitializer
         | O::InputWeightsInitializer
@@ -79,7 +80,10 @@ pub(in crate::builtins::deep_learning) fn validate(
     use DeepLearningLayerOption as O;
     let label = option.canonical_name();
     match option {
-        O::Name | O::Description => {
+        O::Name => {
+            super::layer_name(value, function)?;
+        }
+        O::Description => {
             scalar_text(value, function)?;
         }
         O::OutputMode => {
@@ -117,6 +121,14 @@ pub(in crate::builtins::deep_learning) fn validate(
             if DeepLearningRecurrentGateActivation::from_name(&text).is_none() {
                 return Err(invalid_value(function, label));
             }
+        }
+        O::ResetGateMode => {
+            text_choice(
+                value,
+                function,
+                label,
+                runmat_builtins::DeepLearningGruResetGateMode::NAMES,
+            )?;
         }
         O::Padding => validate_padding(value, function)?,
         O::Stride | O::DilationFactor | O::MinLength => {

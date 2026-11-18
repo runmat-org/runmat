@@ -29,6 +29,40 @@ fn integer_tensor(storage: runmat_value::IntegerStorage, shape: Vec<usize>) -> V
     Value::Tensor(Tensor::new_integer(storage, shape).expect("integer tensor"))
 }
 
+#[test]
+fn unary_duration_preserves_shape_format_and_temporal_special_values() {
+    use crate::unary_arithmetic::{evaluate, UnaryArithmeticOperation};
+    use futures::executor::block_on;
+    for shape in [vec![2, 1, 2], vec![0, 3]] {
+        let data = if shape[0] == 0 {
+            vec![]
+        } else {
+            vec![0.0, -2.0, f64::INFINITY, f64::NAN]
+        };
+        let input = duration_object_from_days_tensor(
+            None,
+            Tensor::new(data.clone(), shape.clone()).unwrap(),
+            "hh:mm",
+        )
+        .unwrap();
+        let plus = block_on(evaluate(UnaryArithmeticOperation::Plus, input.clone())).unwrap();
+        assert_eq!(duration_format_from_value(&plus).unwrap(), "hh:mm");
+        let minus = block_on(evaluate(UnaryArithmeticOperation::Minus, input)).unwrap();
+        assert_eq!(duration_format_from_value(&minus).unwrap(), "hh:mm");
+        for (output, sign) in [(&*plus, 1.0), (&*minus, -1.0)] {
+            let days = duration_tensor_from_duration_value(output).unwrap();
+            assert_eq!(days.shape, shape);
+            for (actual, source) in days.materialize_f64().into_iter().zip(&data) {
+                if source.is_nan() {
+                    assert!(actual.is_nan());
+                } else {
+                    assert_eq!(actual, sign * source);
+                }
+            }
+        }
+    }
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn duration_low_rank_components_and_indexing_preserve_admitted_geometry() {

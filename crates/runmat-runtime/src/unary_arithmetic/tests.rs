@@ -6,6 +6,7 @@ use runmat_value::{ComplexTensor, IntValue, LogicalArray, Tensor};
 fn unary_numeric_values_preserve_canonical_class_shape_and_exact_integers() {
     let values = [
         Value::Bool(true),
+        Value::CharArray(runmat_value::CharArray::new_row("AZ")),
         Value::Num(1.0),
         Value::Complex(2.0, -3.0),
         Value::Int(IntValue::I64(9_007_199_254_740_993)),
@@ -16,7 +17,19 @@ fn unary_numeric_values_preserve_canonical_class_shape_and_exact_integers() {
     ];
     for value in values {
         let plus = block_on(evaluate(UnaryArithmeticOperation::Plus, value.clone())).unwrap();
-        assert_eq!(plus, value);
+        let expected_plus = if matches!(
+            &value,
+            Value::Bool(_) | Value::LogicalArray(_) | Value::CharArray(_)
+        ) {
+            block_on(crate::call_builtin_async(
+                "times",
+                &[value.clone(), Value::Num(1.0)],
+            ))
+            .unwrap()
+        } else {
+            RootedValue::new(value.clone()).unwrap()
+        };
+        assert_eq!(plus, expected_plus);
         let expected = block_on(crate::call_builtin_async(
             "times",
             &[value.clone(), Value::Num(-1.0)],
@@ -58,7 +71,7 @@ fn unary_rejects_typed_complex_integers_consistently() {
 }
 
 #[test]
-fn unary_object_overloads_preserve_errors_and_missing_method_fallback() {
+fn unary_object_overloads_preserve_errors_and_reject_missing_method() {
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
@@ -110,10 +123,8 @@ fn unary_object_overloads_preserve_errors_and_missing_method_fallback() {
         .collect(),
     });
     let object = Value::Object(runmat_value::ObjectInstance::new("UnaryFixture"));
-    assert_eq!(
-        block_on(evaluate(UnaryArithmeticOperation::Plus, object.clone())).unwrap(),
-        object
-    );
+    let missing = block_on(evaluate(UnaryArithmeticOperation::Plus, object.clone())).unwrap_err();
+    assert_eq!(missing.identifier(), Some("RunMat:uplus:UnsupportedInput"));
     let error = block_on(evaluate(UnaryArithmeticOperation::Minus, object)).unwrap_err();
     assert_eq!(error.identifier(), Some("RunMat:UnaryFixtureError"));
     assert_eq!(calls.load(Ordering::SeqCst), 1);

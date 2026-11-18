@@ -44,6 +44,35 @@ const OPTIONAL_ALPHA: [BuiltinParamDescriptor; 2] = [
     OPTIONS,
 ];
 
+const DROPOUT_INPUTS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "probability",
+        ty: BuiltinParamType::NumericScalar,
+        arity: BuiltinParamArity::Optional,
+        default: Some("0.5"),
+        description: "Finite real dropout probability in the interval [0, 1).",
+    },
+    OPTIONS,
+];
+const GENERAL_INPUTS: [BuiltinParamDescriptor; 3] = [
+    BuiltinParamDescriptor {
+        name: "inputSize",
+        ty: BuiltinParamType::SizeArg,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Row vector of positive integer extents or NaN for variable extents.",
+    },
+    BuiltinParamDescriptor {
+        name: "inputFormat",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description:
+            "Dimension labels S, C, B, T, and U; omit or use empty text for unformatted input.",
+    },
+    OPTIONS,
+];
+
 pub const LAYER_INVALID_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DEEP_LEARNING.INVALID_INPUT",
     identifier: Some("RunMat:deepLearning:InvalidInput"),
@@ -132,6 +161,12 @@ structural_integer_capability!(
     "inputSize"
 );
 structural_integer_capability!(
+    INPUT_INTEGER_INPUTS,
+    INPUT_INTEGER_CAPABILITIES,
+    "inputLayer(integer_inputSize, ...)",
+    "inputSize"
+);
+structural_integer_capability!(
     LSTM_INTEGER_INPUTS,
     LSTM_INTEGER_CAPABILITIES,
     "lstmLayer(integer_numHiddenUnits, ...)",
@@ -141,6 +176,12 @@ structural_integer_capability!(
     BILSTM_INTEGER_INPUTS,
     BILSTM_INTEGER_CAPABILITIES,
     "bilstmLayer(integer_numHiddenUnits, ...)",
+    "numHiddenUnits"
+);
+structural_integer_capability!(
+    GRU_INTEGER_INPUTS,
+    GRU_INTEGER_CAPABILITIES,
+    "gruLayer(integer_numHiddenUnits, ...)",
     "numHiddenUnits"
 );
 structural_integer_capability!(
@@ -197,6 +238,18 @@ layer_descriptor!(
     ONE_SIZE
 );
 layer_descriptor!(
+    INPUT_SIGNATURES,
+    INPUT_DESCRIPTOR,
+    "layer = inputLayer(inputSize, inputFormat, Name, Value)",
+    GENERAL_INPUTS
+);
+layer_descriptor!(
+    DROPOUT_SIGNATURES,
+    DROPOUT_DESCRIPTOR,
+    "layer = dropoutLayer(probability, Name, Value)",
+    DROPOUT_INPUTS
+);
+layer_descriptor!(
     RELU_SIGNATURES,
     RELU_DESCRIPTOR,
     "layer = reluLayer(Name, Value)",
@@ -248,6 +301,12 @@ layer_descriptor!(
     BILSTM_SIGNATURES,
     BILSTM_DESCRIPTOR,
     "layer = bilstmLayer(numHiddenUnits, Name, Value)",
+    ONE_SIZE
+);
+layer_descriptor!(
+    GRU_SIGNATURES,
+    GRU_DESCRIPTOR,
+    "layer = gruLayer(numHiddenUnits, Name, Value)",
     ONE_SIZE
 );
 layer_descriptor!(

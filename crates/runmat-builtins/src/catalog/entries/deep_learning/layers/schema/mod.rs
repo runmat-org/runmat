@@ -12,11 +12,18 @@ pub use axes::*;
 pub use identity::DeepLearningLayerKind;
 pub use options::{
     DeepLearningConvolutionPaddingMode, DeepLearningConvolutionPaddingValueMode,
-    DeepLearningDenseOperationDimension, DeepLearningLayerOption, DeepLearningNormalizationAxes,
-    DeepLearningRecurrentGateActivation, DeepLearningRecurrentOutputMode,
-    DeepLearningRecurrentStateActivation, LayerOptionDefault, LayerOptionExecution,
+    DeepLearningDenseOperationDimension, DeepLearningGruResetGateMode, DeepLearningLayerOption,
+    DeepLearningNormalizationAxes, DeepLearningRecurrentGateActivation,
+    DeepLearningRecurrentOutputMode, DeepLearningRecurrentStateActivation, LayerOptionDefault,
+    LayerOptionExecution,
 };
 pub use properties::DeepLearningLayerStructuralProperty;
+
+pub const DROPOUT_DEFAULT_PROBABILITY: f64 = 0.5;
+
+pub fn valid_dropout_probability(value: f64) -> bool {
+    (0.0..1.0).contains(&value)
+}
 
 #[cfg(test)]
 mod tests {
@@ -25,16 +32,19 @@ mod tests {
     #[test]
     fn every_exposed_constructor_round_trips_through_one_class_identity() {
         let names = [
+            "inputLayer",
             "featureInputLayer",
             "sequenceInputLayer",
             "fullyConnectedLayer",
             "convolution1dLayer",
             "lstmLayer",
             "bilstmLayer",
+            "gruLayer",
             "layerNormalizationLayer",
             "globalAveragePooling1dLayer",
             "reluLayer",
             "eluLayer",
+            "dropoutLayer",
             "softmaxLayer",
             "classificationLayer",
             "regressionLayer",

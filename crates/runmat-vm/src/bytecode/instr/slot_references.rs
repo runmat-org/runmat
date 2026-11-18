@@ -323,6 +323,7 @@ impl Instr {
             | Instr::CallFevalMulti(..)
             | Instr::CreateSemanticFuture(..)
             | Instr::ScheduleFeval { .. }
+            | Instr::SubmitBatch { .. }
             | Instr::Spawn
             | Instr::SpawnOn
             | Instr::Await

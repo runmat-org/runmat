@@ -106,11 +106,13 @@ pub(in crate::builtins::deep_learning::autodiff) fn reverse(
                     execution.states.get(&(layer, StateRole::HiddenState)),
                     initial_hidden,
                 )?;
-                append(
-                    &mut result,
-                    execution.states.get(&(layer, StateRole::CellState)),
-                    initial_cell,
-                )?;
+                if let Some(cell) = initial_cell {
+                    append(
+                        &mut result,
+                        execution.states.get(&(layer, StateRole::CellState)),
+                        cell,
+                    )?;
+                }
             }
         }
     }
