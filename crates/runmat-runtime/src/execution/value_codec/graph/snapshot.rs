@@ -74,6 +74,25 @@ pub(super) fn prepare_named_workspace<'a>(
     issuer: &'a super::GraphSourceIssuer,
     limits: ValueLimits,
 ) -> Result<(PreparedPayloadGraph<'a>, GraphInvocationRoots), ValueCodecError> {
+    prepare_named_workspace_selected(view, runtime, issuer, limits, false)
+}
+
+pub(super) fn prepare_batch_script_workspace<'a>(
+    view: &'a crate::workspace::CapturedWorkspaceReadView,
+    runtime: &crate::context::RuntimeContext,
+    issuer: &'a super::GraphSourceIssuer,
+    limits: ValueLimits,
+) -> Result<(PreparedPayloadGraph<'a>, GraphInvocationRoots), ValueCodecError> {
+    prepare_named_workspace_selected(view, runtime, issuer, limits, true)
+}
+
+fn prepare_named_workspace_selected<'a>(
+    view: &'a crate::workspace::CapturedWorkspaceReadView,
+    runtime: &crate::context::RuntimeContext,
+    issuer: &'a super::GraphSourceIssuer,
+    limits: ValueLimits,
+    exclude_job_and_task: bool,
+) -> Result<(PreparedPayloadGraph<'a>, GraphInvocationRoots), ValueCodecError> {
     use crate::context::host_allocation::{
         HostAllocationError, HostAllocationPolicy, HostAllocationReceipt,
     };
@@ -100,7 +119,9 @@ pub(super) fn prepare_named_workspace<'a>(
     let mut count = 0usize;
     let mut text_bytes = 0u64;
     let mut previous = None;
-    for (name, _) in view.iter() {
+    let included =
+        |value: &Value| !exclude_job_and_task || !matches!(value, Value::Job(_) | Value::Task(_));
+    for (name, _) in view.iter().filter(|(_, value)| included(value)) {
         count = count
             .checked_add(1)
             .ok_or_else(|| invalid("workspace field count overflows"))?;
@@ -125,6 +146,7 @@ pub(super) fn prepare_named_workspace<'a>(
     }
     let inputs = view
         .iter()
+        .filter(|(_, value)| included(value))
         .map(|(_, value)| Input::Borrowed(value))
         .collect();
     let workspace = crate::execution::value_codec::ValidationWorkspaceOwner::capture(runtime);
@@ -133,6 +155,7 @@ pub(super) fn prepare_named_workspace<'a>(
     let root = prepared.encoder.reserve()?;
     let fields = view
         .iter()
+        .filter(|(_, value)| included(value))
         .zip(std::mem::take(&mut prepared.roots))
         .map(|((name, _), value)| runmat_execution::value::GraphField {
             name: name.to_owned(),

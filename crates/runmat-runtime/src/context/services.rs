@@ -68,6 +68,17 @@ pub trait RuntimeWorkspaceService {
         Ok(None)
     }
 
+    /// Immutable current values without retaining the completion issuer. A
+    /// composite frame must validate its own freshness before delegating this
+    /// weaker view; it must never substitute Base for an isolated caller.
+    fn capture_named_workspace_read_view_with_context(
+        self: Rc<Self>,
+        context: &RuntimeContext,
+    ) -> Result<Option<crate::workspace::CapturedWorkspaceReadView>, RuntimeError> {
+        self.capture_dynamic_workspace_target_with_context(context)
+            .map(|capture| capture.map(|capture| capture.into_read_view()))
+    }
+
     /// Exact lexical/dynamic caller workspace for `evalin('caller', ...)`.
     /// Absence is authoritative and must never be replaced by current/base.
     fn caller_workspace_with_context(

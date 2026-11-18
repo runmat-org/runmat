@@ -177,6 +177,17 @@ pub fn prepare_named_workspace_graph<'a>(
     snapshot::prepare_named_workspace(view, runtime, issuer, limits)
 }
 
+/// MATLAB batch inputs omit top-level typed Job and Task variables. Result
+/// snapshots and the general named codec retain their original strict behavior.
+pub fn prepare_batch_script_workspace_graph<'a>(
+    view: &'a crate::workspace::CapturedWorkspaceReadView,
+    runtime: &crate::context::RuntimeContext,
+    issuer: &'a GraphSourceIssuer,
+    limits: ValueLimits,
+) -> Result<(PreparedPayloadGraph<'a>, GraphInvocationRoots), ValueCodecError> {
+    snapshot::prepare_batch_script_workspace(view, runtime, issuer, limits)
+}
+
 /// Prepare one typed deferred call, preserving its selected callable target
 /// and root roles without reconstructing a name-based Value handle.
 pub fn prepare_deferred_invocation_graph<'a>(

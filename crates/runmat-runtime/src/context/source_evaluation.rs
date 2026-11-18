@@ -475,6 +475,24 @@ impl std::fmt::Debug for SessionSourceEvaluation {
 /// Implemented by the host executor, using its existing compiler and workspace
 /// owner. This is deliberately local: browser callback state need not be Send.
 pub trait RuntimeSourceEvaluationService {
+    /// Freeze the exact selected script and immutable current caller values.
+    /// Existing hosts refuse until they own both source and workspace capture.
+    fn capture_batch_script<'a>(
+        &'a self,
+        _runtime: &'a RuntimeContext,
+        _script: &'a Value,
+    ) -> Result<
+        crate::execution::RuntimeContinuationFuture<
+            'a,
+            Box<dyn crate::execution::SelectedScriptSubmission>,
+        >,
+        RuntimeError,
+    > {
+        Err(crate::runtime_error::semantic_error(
+            "RunMat:batch:ScriptCaptureUnavailable",
+            "selected source service cannot capture a batch Script",
+        ))
+    }
     fn visit_retained_values(&self, _visitor: &mut dyn FnMut(&Value) -> Option<()>) -> Option<()> {
         None
     }

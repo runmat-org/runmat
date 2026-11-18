@@ -568,6 +568,33 @@ impl SessionSourceEvaluator {
 }
 
 impl RuntimeSourceEvaluationService for SessionSourceEvaluator {
+    fn capture_batch_script<'a>(
+        &'a self,
+        runtime: &'a RuntimeContext,
+        script: &'a runmat_value::Value,
+    ) -> Result<
+        runmat_runtime::execution::RuntimeContinuationFuture<
+            'a,
+            Box<dyn runmat_runtime::execution::SelectedScriptSubmission>,
+        >,
+        RuntimeError,
+    > {
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "batch",
+            "Script capture requires unrestricted workspace",
+        )?;
+        let evaluator = self
+            .self_weak
+            .upgrade()
+            .ok_or_else(|| build_runtime_error("Script source session has ended").build())?;
+        evaluator.capture_batch_for_service(
+            runtime,
+            script,
+            self.current_generation(),
+            self.dynamic_admission_port(),
+        )
+    }
     fn bind_background_authority(
         &self,
     ) -> Result<Rc<dyn RuntimeSourceEvaluationService>, RuntimeError> {
@@ -643,6 +670,44 @@ impl RuntimeSourceEvaluationService for SessionSourceEvaluator {
 }
 
 impl RuntimeSourceEvaluationService for BoundSessionSourceEvaluator {
+    fn capture_batch_script<'a>(
+        &'a self,
+        runtime: &'a RuntimeContext,
+        script: &'a runmat_value::Value,
+    ) -> Result<
+        runmat_runtime::execution::RuntimeContinuationFuture<
+            'a,
+            Box<dyn runmat_runtime::execution::SelectedScriptSubmission>,
+        >,
+        RuntimeError,
+    > {
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "batch",
+            "Script capture requires unrestricted workspace",
+        )?;
+        let evaluator = self
+            .evaluator
+            .upgrade()
+            .ok_or_else(|| build_runtime_error("Script source session has ended").build())?;
+        let admission = match &self.admission_scope {
+            AdmissionScope::Selected(admission) => admission.clone().ok_or_else(|| {
+                build_runtime_error("selected executable has no Script source authority")
+                    .with_identifier("RunMat:batch:ScriptCaptureUnavailable")
+                    .build()
+            })?,
+            AdmissionScope::Session {
+                project_sources,
+                foreign_preparation,
+                foreign_issuance_source,
+            } => evaluator.dynamic_admission_port_for(
+                project_sources.clone(),
+                foreign_preparation.clone(),
+                foreign_issuance_source.clone(),
+            ),
+        };
+        evaluator.capture_batch_for_service(runtime, script, self.generation.clone(), admission)
+    }
     fn bind_background_authority(
         &self,
     ) -> Result<Rc<dyn RuntimeSourceEvaluationService>, RuntimeError> {

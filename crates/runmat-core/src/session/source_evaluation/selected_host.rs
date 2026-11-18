@@ -25,43 +25,14 @@ impl RunMatSession {
     ) -> Result<runmat_vm::SelectedScriptWorkspaceCapture, RuntimeError> {
         let runtime = self.selected_script_host_context()?;
         self.configure_dynamic_function_services();
-        let view = runtime
-            .service_ports()
-            .require_workspace("selected Script caller snapshot")
-            .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?
-            .clone()
-            .capture_dynamic_workspace_target_with_context(&runtime)?
-            .ok_or_else(|| {
-                build_runtime_error("selected Script host has no base workspace").build()
-            })?
-            .into_read_view();
-        let generation = self.source_evaluator.current_generation();
-        let registry = generation.registry()?;
-        let epoch = generation.epoch();
-        let selected =
-            runmat_runtime::builtins::io::repl_fs::run::resolve_selected_run_source_in_context(
-                &runtime, script,
-            )
-            .await?;
-        if !Rc::ptr_eq(&generation, &self.source_evaluator.current_generation())
-            || !generation.matches_epoch(&epoch)
-        {
-            return Err(build_runtime_error(
-                "selected Script caller generation changed during source selection",
-            )
-            .with_identifier("RunMat:batch:ScriptCaptureUnavailable")
-            .build());
-        }
         self.source_evaluator
-            .dynamic_admission_port()
-            .freeze_selected_script_workspace(
+            .capture_script_for_runtime(
                 &runtime,
-                &selected,
-                selected.revision(),
-                &view,
-                &registry,
-                runmat_execution::value::ValueLimits::default(),
+                script,
+                self.source_evaluator.current_generation(),
+                self.source_evaluator.dynamic_admission_port(),
             )
+            .await
     }
 
     /// Merge original-caller named data through a fresh completion target.
@@ -84,5 +55,104 @@ impl RunMatSession {
         values.apply_to_target_in_context(&runtime, &target)?;
         self.workspace_preview_tokens.clear();
         Ok(())
+    }
+}
+
+impl SessionSourceEvaluator {
+    pub(super) fn capture_batch_for_service<'a>(
+        self: Rc<Self>,
+        runtime: &'a RuntimeContext,
+        script: &'a Value,
+        generation: Rc<FunctionRegistryGeneration>,
+        admission: runmat_vm::DynamicEvalAdmissionPort,
+    ) -> Result<
+        runmat_runtime::execution::RuntimeContinuationFuture<
+            'a,
+            Box<dyn runmat_runtime::execution::SelectedScriptSubmission>,
+        >,
+        RuntimeError,
+    > {
+        self.ensure_runtime_owner(runtime)?;
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "batch",
+            "Script source and graph capture require unrestricted workspace",
+        )?;
+        runmat_runtime::execution::admit_native_hostcall_with_contextual_error(
+            runtime,
+            move || async move {
+                let capture = self
+                    .capture_script_for_runtime(runtime, script, generation, admission)
+                    .await?;
+                runmat_runtime::context::host_allocation::require_unbounded_workspace(
+                    Some(runtime),
+                    "batch",
+                    "Script capture transfer requires unrestricted workspace",
+                )?;
+                Ok(Box::new(capture)
+                    as Box<
+                        dyn runmat_runtime::execution::SelectedScriptSubmission,
+                    >)
+            },
+        )
+    }
+
+    pub(super) async fn capture_script_for_runtime(
+        &self,
+        runtime: &RuntimeContext,
+        script: &Value,
+        generation: Rc<FunctionRegistryGeneration>,
+        admission: runmat_vm::DynamicEvalAdmissionPort,
+    ) -> Result<runmat_vm::SelectedScriptWorkspaceCapture, RuntimeError> {
+        self.ensure_runtime_owner(runtime)?;
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "batch",
+            "Script source and graph capture require unrestricted workspace",
+        )?;
+        if !Rc::ptr_eq(&generation, &self.current_generation()) {
+            return Err(build_runtime_error(
+                "selected Script caller generation is no longer current",
+            )
+            .with_identifier("RunMat:batch:ScriptCaptureUnavailable")
+            .build());
+        }
+        let registry = generation.registry()?;
+        let epoch = generation.epoch();
+        let workspace = runtime
+            .service_ports()
+            .require_workspace("selected Script caller snapshot")
+            .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?
+            .clone();
+        let view = workspace
+            .clone()
+            .capture_named_workspace_read_view_with_context(runtime)?
+            .ok_or_else(|| {
+                build_runtime_error("current caller has no retained named workspace capture")
+                    .with_identifier("RunMat:batch:ScriptCaptureUnavailable")
+                    .build()
+            })?;
+        let selected =
+            runmat_runtime::builtins::io::repl_fs::run::resolve_selected_run_source_in_context(
+                &runtime, script,
+            )
+            .await?;
+        workspace.ensure_effect_authority_with_context(runtime)?;
+        if !Rc::ptr_eq(&generation, &self.current_generation()) || !generation.matches_epoch(&epoch)
+        {
+            return Err(build_runtime_error(
+                "selected Script caller generation changed during source selection",
+            )
+            .with_identifier("RunMat:batch:ScriptCaptureUnavailable")
+            .build());
+        }
+        admission.freeze_selected_script_workspace(
+            &runtime,
+            &selected,
+            selected.revision(),
+            &view,
+            &registry,
+            runmat_execution::value::ValueLimits::default(),
+        )
     }
 }

@@ -226,7 +226,7 @@ impl CoreDynamicEvalAdmission {
         let issuer =
             runmat_runtime::execution::value_codec::GraphSourceIssuer::capture_session(runtime);
         let (prepared_graph, roots) =
-            runmat_runtime::execution::value_codec::prepare_named_workspace_graph(
+            runmat_runtime::execution::value_codec::prepare_batch_script_workspace_graph(
                 view, runtime, &issuer, limits,
             )
             .map_err(|error| script_snapshot_error(runtime, error))?;
