@@ -2,8 +2,8 @@
 
 use runmat_builtins::{
     BuiltinErrorDescriptor, ISDEPLOYED_INVALID_INPUT, IS_MATLAB_RELEASE_OLDER_THAN_DESCRIPTOR,
-    IS_MATLAB_RELEASE_OLDER_THAN_TOO_MANY_OUTPUTS, VERSION_INVALID_INPUT,
-    VER_LESS_THAN_INVALID_INPUT,
+    IS_MATLAB_RELEASE_OLDER_THAN_TOO_MANY_OUTPUTS, MATLAB_RELEASE_DESCRIPTOR,
+    MATLAB_RELEASE_TOO_MANY_OUTPUTS, VERSION_INVALID_INPUT, VER_LESS_THAN_INVALID_INPUT,
 };
 use runmat_macros::runtime_builtin;
 use runmat_value::{NumericScalar, Value};
@@ -35,6 +35,12 @@ async fn matlab_release_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValue> {
+    crate::output_count::validate_bounded_outputs_in(
+        &MATLAB_RELEASE_DESCRIPTOR,
+        &MATLAB_RELEASE_TOO_MANY_OUTPUTS,
+        "matlabRelease",
+        runtime.as_ref(),
+    )?;
     if !args.is_empty() {
         return Err(release_error("matlabRelease", "expected no inputs"));
     }
@@ -42,6 +48,7 @@ async fn matlab_release_builtin(
         runtime.as_ref(), "matlabRelease",
         "finite host-memory execution is unsupported; release property text, datetime NaT and class projection do not yet have a complete resource bound",
     )?;
+    let _scope = runtime.as_ref().map(crate::context::RuntimeContext::enter);
     RELEASE_CLASS_REGISTERED.ensure(|| {
         let properties = ["Release", "Stage", "Update", "Date"]
             .into_iter()
@@ -479,10 +486,29 @@ mod tests {
 
     #[test]
     fn release_object_has_read_only_typed_properties_and_unknown_date() {
-        let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
-            crate::execution::RuntimeExecutionService::new(),
-        ));
-        let _activation = runtime.enter();
+        let new_context = || {
+            crate::context::RuntimeContext::new(std::rc::Rc::new(
+                crate::execution::RuntimeExecutionService::new(),
+            ))
+        };
+        let ambient = new_context();
+        let runtime = new_context();
+        let _ambient = ambient.enter();
+        let class_name = RELEASE_CLASS.into();
+        {
+            let _selected = runtime.enter();
+            let _outputs = crate::output_count::push_output_count(Some(2)).unwrap();
+            let error = block_on(matlab_release_builtin(
+                Some(runtime.clone()),
+                builtin_arguments(vec![]),
+            ))
+            .unwrap_err();
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:matlabRelease:TooManyOutputs")
+            );
+            assert!(crate::class_registry::get_class(&class_name).is_none());
+        }
         let output = block_on(matlab_release_builtin(
             Some(runtime.clone()),
             builtin_arguments(vec![]),
@@ -505,7 +531,9 @@ mod tests {
         let serials = crate::builtins::datetime::serials_from_datetime_value(date).unwrap();
         assert_eq!(serials.len(), 1);
         assert!(serials.materialize_f64()[0].is_nan());
-        let class = crate::class_registry::get_class(&"matlabRelease".into()).unwrap();
+        assert!(crate::class_registry::get_class(&class_name).is_none());
+        let _selected = runtime.enter();
+        let class = crate::class_registry::get_class(&class_name).unwrap();
         for name in ["Release", "Stage", "Update", "Date"] {
             assert_eq!(
                 class.properties[name].get_access,

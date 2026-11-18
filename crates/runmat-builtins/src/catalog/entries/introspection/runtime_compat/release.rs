@@ -23,10 +23,17 @@ const UPDATE_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "Nonnegative integer numeric scalar.",
 };
 
+pub const MATLAB_RELEASE_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.MATLAB_RELEASE.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:matlabRelease:TooManyOutputs"),
+    when: "The caller requests more than one output.",
+    message: "matlabRelease: too many output arguments",
+};
+
 pub const MATLAB_RELEASE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor { label: "info = matlabRelease", inputs: &[], outputs: &[BuiltinParamDescriptor { name: "info", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "matlabRelease value object with read-only Release, Stage, Update and Date properties." }] }],
     output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public,
-    errors: &[BuiltinErrorDescriptor { code: "RM.MATLAB_RELEASE.INVALID_INPUT", identifier: Some("RunMat:matlabRelease:InvalidArgument"), when: "Any input is supplied.", message: "matlabRelease: expected no inputs" }],
+    errors: &[MATLAB_RELEASE_TOO_MANY_OUTPUTS, BuiltinErrorDescriptor { code: "RM.MATLAB_RELEASE.INVALID_INPUT", identifier: Some("RunMat:matlabRelease:InvalidArgument"), when: "Any input is supplied.", message: "matlabRelease: expected no inputs" }],
 };
 const RELEASE_COMPARISON_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "tf",
