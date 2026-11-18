@@ -4,8 +4,10 @@ use runmat_value::{NumericScalar, StringElement};
 
 mod labels;
 mod clip;
+mod dictionary;
 pub(crate) use self::labels::categorical_label_view;
 pub(crate) use clip::clip_categorical;
+pub(crate) use dictionary::append_categorical_category;
 
 pub(crate) fn categorical_from_args(
     args: crate::call::FunctionArgumentView<'_>,

@@ -614,43 +614,118 @@ fn categorical_padding_preserves_dictionary_undefined_values_and_metadata() {
             };
             assert!(values.materialize_f64()[3].is_nan());
         }
-        assert!(run_container(
+        let new_category = run_container(
             &source,
             &Value::Num(4.),
-            &[Value::from("FillValue"), Value::from("new")]
-        )
-        .is_err());
+            &[Value::from("FillValue"), Value::from("new")],
+        );
+        if ordinal {
+            assert!(new_category.is_err());
+        } else {
+            let result = new_category.unwrap();
+            let Value::Object(output) = result.value() else {
+                panic!("categorical")
+            };
+            let Some(Value::Tensor(values)) = output.property("Codes") else {
+                panic!("codes")
+            };
+            assert_eq!(values.materialize_f64()[3], 3.);
+            let Some(Value::StringArray(names)) = output.property("Categories") else {
+                panic!("dictionary")
+            };
+            assert_eq!(names.data(), &["low".into(), "high".into(), "new".into()]);
+        }
     }
 }
 #[test]
 fn managed_categorical_padding_releases_new_code_and_object_backing() {
-    let source = categorical_fixture(&[1., 2.], &["low", "high"], true);
-    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
-    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
-        .with_service_ports(
+    for new_category in [false, true] {
+        let source = categorical_fixture(&[1., 2.], &["low", "high"], !new_category);
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+        let options = if new_category {
+            vec![Value::from("FillValue"), Value::from("new")]
+        } else {
+            vec![]
+        };
+        let result = block_on(evaluate(
+            Some(&runtime),
+            &source,
+            &Value::Num(4.),
+            controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&options))
+                .unwrap(),
+        ))
+        .unwrap();
+        let Value::Object(output) = result.value() else {
+            panic!("categorical")
+        };
+        let Some(Value::Tensor(values)) = output.property("Codes") else {
+            panic!("codes")
+        };
+        assert_eq!(values.shape(), &[1, 4]);
+        assert!(values.materialize_f64()[2..]
+            .iter()
+            .all(|value| if new_category {
+                *value == 3.
+            } else {
+                value.is_nan()
+            }));
+        if new_category {
+            let Some(Value::StringArray(names)) = output.property("Categories") else {
+                panic!("dictionary")
+            };
+            assert!(names.data().iter().all(|value| value.has_retained_claim()));
+            assert_eq!(names.data(), &["low".into(), "high".into(), "new".into()]);
+        }
+        assert!(ledger.snapshot().live_reserved_bytes > 0);
+        drop(result);
+        drop(source);
+        drop(options);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+}
+#[test]
+fn managed_categorical_dictionary_extension_refunds_rejected_prefixes() {
+    use crate::execution::{CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService};
+    use std::num::NonZeroU64;
+    fn cancelled() -> crate::context::RuntimeServiceFuture<Result<(), ExecutionServiceError>> {
+        Box::pin(async { Err(ExecutionServiceError::Cancelled) })
+    }
+    for cancel in [false, true] {
+        let ledger = ManagedHostEffectLedger::new(if cancel { 1024 * 1024 } else { 1 });
+        let execution = if cancel {
+            RuntimeExecutionService::new().with_cpu_task_turn(
+                CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
+                cancelled,
+            )
+        } else {
+            RuntimeExecutionService::new()
+        };
+        let runtime = RuntimeContext::new(Rc::new(execution)).with_service_ports(
             RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
         );
-    let result = block_on(evaluate(
-        Some(&runtime),
-        &source,
-        &Value::Num(4.),
-        controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&[])).unwrap(),
-    ))
-    .unwrap();
-    let Value::Object(output) = result.value() else {
-        panic!("categorical")
-    };
-    let Some(Value::Tensor(values)) = output.property("Codes") else {
-        panic!("codes")
-    };
-    assert_eq!(values.shape(), &[1, 4]);
-    assert!(values.materialize_f64()[2..]
-        .iter()
-        .all(|value| value.is_nan()));
-    assert!(ledger.snapshot().live_reserved_bytes > 0);
-    drop(result);
-    drop(source);
-    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        let source =
+            runmat_value::StringArray::new(vec!["one".into(), "two".into()], vec![1, 2]).unwrap();
+        let label = Value::CharArray(runmat_value::CharArray::new_row("three"));
+        let error = block_on(crate::builtins::table::append_categorical_category(
+            Some(&runtime),
+            &source,
+            &label,
+        ))
+        .unwrap_err();
+        if cancel {
+            assert!(crate::runtime_error::error_has_control_cancellation_origin(
+                &error
+            ));
+        }
+        drop(source);
+        drop(label);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
 }
 #[test]
 fn temporal_padding_preserves_components_metadata_and_class_specific_defaults() {

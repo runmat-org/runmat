@@ -127,6 +127,7 @@ pub(super) async fn evaluate(
         Some(_) => Some(""), // Scalar text is matched without allocating UTF-8 conversion.
     };
     let mut fill_code = f64::NAN;
+    let mut append = None;
     if let Some(label) = custom_label {
         let mut found = false;
         for (index, category) in dictionary.data().iter().enumerate() {
@@ -151,9 +152,24 @@ pub(super) async fn evaluate(
             authority()?;
         }
         if !found {
-            return Err(invalid(
-                "custom categorical FillValue that adds categories remains unqualified",
-            ));
+            if matches!(object.property("Protected"), Some(Value::Bool(true)))
+                || matches!(object.property("Ordinal"), Some(Value::Bool(true)))
+            {
+                return Err(invalid(
+                    "cannot add a category because the input categories are protected",
+                ));
+            }
+            if matches!(custom, Some(Value::Object(_))) {
+                return Err(invalid(
+                    "categorical FillValue with a different category set remains unqualified",
+                ));
+            }
+            append = custom;
+            fill_code = dictionary
+                .data()
+                .len()
+                .checked_add(1)
+                .ok_or_else(|| invalid("category count overflow"))? as f64;
         }
     }
     let fill = Value::Num(fill_code);
@@ -169,11 +185,27 @@ pub(super) async fn evaluate(
     .await?;
     let result = RootedValue::in_optional_context(result, runtime)?;
     authority()?;
+    if matches!(result.value(), Value::Tensor(result) if result.shape() == tensor.shape() && result.len() == tensor.len())
+    {
+        return RootedValue::in_optional_context(source.value().clone(), runtime);
+    }
+    let dictionary = if let Some(label) = append {
+        let dictionary =
+            crate::builtins::table::append_categorical_category(runtime, dictionary, label).await?;
+        Some(RootedValue::in_optional_context(
+            Value::StringArray(dictionary),
+            runtime,
+        )?)
+    } else {
+        None
+    };
+    authority()?;
     let mut destination = object.clone();
     crate::execution::object::replacement::replace_properties(
         runtime,
         &mut destination,
-        std::iter::once(("Codes", result.value())),
+        std::iter::once(("Codes", result.value()))
+            .chain(dictionary.iter().map(|value| ("Categories", value.value()))),
         |_, cause| allocation(runtime, cause),
         invalid,
     )?;

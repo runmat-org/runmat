@@ -1,0 +1,117 @@
+//! Extend category dictionaries through canonical string collection and text owners.
+use super::*;
+use crate::context::host_allocation::{
+    host_allocation_runtime_error, HostAllocationError, HostAllocationPlan, HostAllocationPolicy,
+    HostAllocationReceipt,
+};
+use crate::context::RuntimeContext;
+use runmat_value::{ExactArrayStorage, SharedShape};
+
+/// The caller validates uniqueness/protection and retains the source and label.
+/// Existing UTF-8 owners are promoted or retained rather than copied.
+pub(crate) async fn append_categorical_category(
+    runtime: Option<&RuntimeContext>,
+    source: &StringArray,
+    label: &Value,
+) -> BuiltinResult<StringArray> {
+    let error = |cause: HostAllocationError| {
+        let mut error = host_allocation_runtime_error(
+            runtime,
+            "RunMat:categorical:AllocationFailed",
+            "categorical dictionary extension admission failed",
+            cause,
+        );
+        error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+        error
+    };
+    let owner = HostAllocationReceipt::capture_owner(runtime).map_err(error)?;
+    let authority = || match &owner {
+        Some(owner) => owner
+            .check(runtime.expect("owner has runtime"))
+            .map_err(error),
+        None => HostAllocationReceipt::policy(runtime)
+            .and_then(|policy| {
+                if policy == HostAllocationPolicy::Unbounded {
+                    Ok(())
+                } else {
+                    Err(HostAllocationError::StaleAuthority)
+                }
+            })
+            .map_err(error),
+    };
+    authority()?;
+    let count = source
+        .data()
+        .len()
+        .checked_add(1)
+        .ok_or_else(|| error(HostAllocationError::Overflow))?;
+    let raw = ExactArrayStorage::<StringElement>::requested_bytes(count)
+        .map_err(|cause| error(cause.into()))?
+        .checked_add(SharedShape::requested_bytes_for_rank(2).map_err(|cause| error(cause.into()))?)
+        .ok_or_else(|| error(HostAllocationError::Overflow))?;
+    let retained = HostAllocationPlan::retained_exact_output_bytes(
+        u64::try_from(raw).map_err(|_| error(HostAllocationError::Overflow))?,
+        2,
+    )
+    .map_err(error)?;
+    let receipt = HostAllocationReceipt::admit(
+        runtime,
+        HostAllocationPlan::new(0, retained).map_err(error)?,
+    )
+    .map_err(error)?;
+    authority()?;
+    let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
+    let shape = [1, count];
+    let result = if let Some(receipt) = &receipt {
+        let context = runtime.expect("receipt has runtime");
+        let permit = receipt.output_permit(context).map_err(error)?;
+        let mut values =
+            ExactArrayStorage::try_begin(count, &permit).map_err(|cause| error(cause.into()))?;
+        for index in 0..count {
+            let value = if index == source.data().len() {
+                crate::call::argument_text::convert(label, runtime)?
+            } else {
+                crate::call::argument_text::convert(
+                    &Value::String(source.data()[index].clone()),
+                    runtime,
+                )?
+            };
+            values.try_push(StringElement::Text(value)).map_err(|_| {
+                invalid_argument("categorical dictionary exceeded its admitted length")
+            })?;
+            if let Some(budget) = &mut budget {
+                budget
+                    .checkpoint(1)
+                    .await
+                    .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+            }
+            receipt.checkpoint(context).map_err(error)?;
+            authority()?;
+        }
+        let values = values
+            .try_finish()
+            .map_err(|_| invalid_argument("categorical dictionary is incomplete"))?;
+        let shape = SharedShape::new_admitted_from_slice(&shape, &permit)
+            .map_err(|cause| error(cause.into()))?;
+        receipt.checkpoint(context).map_err(error)?;
+        StringArray::from_admitted(values, shape).map_err(invalid_variable)?
+    } else {
+        let mut values = Vec::with_capacity(count);
+        for value in source.data() {
+            values.push(value.clone());
+            if let Some(budget) = &mut budget {
+                budget
+                    .checkpoint(1)
+                    .await
+                    .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+            }
+            authority()?;
+        }
+        values.push(StringElement::Text(crate::call::argument_text::convert(
+            label, runtime,
+        )?));
+        StringArray::new(values, shape.to_vec()).map_err(invalid_variable)?
+    };
+    authority()?;
+    Ok(result)
+}
