@@ -52,6 +52,7 @@ fn error(message: impl Into<String>) -> RuntimeError {
 }
 pub(crate) fn service_error(source: PreferenceServiceError) -> RuntimeError {
     let mut error = match source {
+        PreferenceServiceError::Validation(source) => source,
         PreferenceServiceError::Execution(source) => source.into_runtime_error(),
         source => crate::build_runtime_error(format!("settings: {source}"))
             .with_builtin("settings")

@@ -146,6 +146,7 @@ impl RuntimePreferenceService for BrowserPreferenceService {
                     DocumentMutation::CustomSettings {
                         mutation: encoded,
                         expected: None,
+                        validation: None,
                     },
                     runtime.command_profiling(),
                 )
@@ -172,12 +173,41 @@ impl RuntimePreferenceService for BrowserPreferenceService {
                     DocumentMutation::CustomSettings {
                         mutation,
                         expected: Some(expected),
+                        validation: None,
                     },
                     runtime.command_profiling(),
                 )
                 .await?;
             let transaction::BrowserCheckedSource::Completed { settings, .. } = result else {
                 unreachable!("prepared custom settings mutation")
+            };
+            Ok(settings.expect("custom settings mutation prepares its receipt"))
+        })
+    }
+    fn commit_prepared_custom_settings(
+        &self,
+        runtime: RuntimeContext,
+        expected: super::SettingsReceiverIdentity,
+        prepared: super::PreparedSettingsMutation,
+    ) -> RuntimeServiceFuture<Result<super::SettingsMutationReceipt, PreferenceServiceError>> {
+        let preflight = super::settings::preflight(&runtime);
+        let service = self.clone();
+        Box::pin(async move {
+            preflight?;
+            let mut budget = runtime.cpu_cooperation();
+            let result = service
+                .mutate(
+                    &mut budget,
+                    DocumentMutation::CustomSettings {
+                        mutation: prepared.mutation,
+                        expected: Some(expected),
+                        validation: prepared.proof,
+                    },
+                    runtime.command_profiling(),
+                )
+                .await?;
+            let transaction::BrowserCheckedSource::Completed { settings, .. } = result else {
+                unreachable!("prepared settings mutation")
             };
             Ok(settings.expect("custom settings mutation prepares its receipt"))
         })

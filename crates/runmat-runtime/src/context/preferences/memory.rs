@@ -85,6 +85,7 @@ impl RuntimePreferenceService for IsolatedMemoryPreferenceService {
                 super::document::DocumentMutation::CustomSettings {
                     mutation: encoded,
                     expected: None,
+                    validation: None,
                 },
             )
             .map_err(|error| PreferenceServiceError::InvalidTransaction(error.to_string()))?;
@@ -115,12 +116,45 @@ impl RuntimePreferenceService for IsolatedMemoryPreferenceService {
                 super::document::DocumentMutation::CustomSettings {
                     mutation,
                     expected: Some(expected),
+                    validation: None,
                 },
             )
             .map_err(|error| PreferenceServiceError::InvalidTransaction(error.to_string()))?;
             checkpoint(&mut budget, 0).await?;
             *document = candidate;
             Ok(prepared
+                .settings
+                .expect("custom settings mutation prepares its receipt"))
+        })
+    }
+    fn commit_prepared_custom_settings(
+        &self,
+        runtime: RuntimeContext,
+        expected: super::SettingsReceiverIdentity,
+        prepared: super::PreparedSettingsMutation,
+    ) -> RuntimeServiceFuture<Result<super::SettingsMutationReceipt, PreferenceServiceError>> {
+        let preflight = super::settings::preflight(&runtime);
+        let document = self.document.clone();
+        Box::pin(async move {
+            preflight?;
+            let mut budget = runtime.cpu_cooperation();
+            checkpoint(&mut budget, 0).await?;
+            let mut document = budget
+                .await_cancellable(document.lock())
+                .await
+                .map_err(storage)?;
+            let (candidate, result) = super::document::apply_mutation(
+                document.clone(),
+                super::document::DocumentMutation::CustomSettings {
+                    mutation: prepared.mutation,
+                    expected: Some(expected),
+                    validation: prepared.proof,
+                },
+            )
+            .map_err(|error| PreferenceServiceError::InvalidTransaction(error.to_string()))?;
+            checkpoint(&mut budget, 0).await?;
+            *document = candidate;
+            Ok(result
                 .settings
                 .expect("custom settings mutation prepares its receipt"))
         })

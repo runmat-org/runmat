@@ -109,6 +109,7 @@ fn settings_active_value_retries_when_temporary_changes_during_host_read() {
                 name: "value".into(),
                 hidden: false,
                 read_only: false,
+                validation_function: None,
                 personal_value: Some(Value::Num(1.)),
             },
         )
@@ -175,6 +176,7 @@ async fn fixture() -> (
                 name: "value".into(),
                 hidden: false,
                 read_only: false,
+                validation_function: None,
                 personal_value: Some(Value::Num(3.)),
             },
         )
@@ -279,6 +281,7 @@ fn settings_temporary_validation_respects_readonly_and_cancelled_invocations() {
                     name: "fixed".into(),
                     hidden: false,
                     read_only: true,
+                    validation_function: None,
                     personal_value: Some(Value::Num(8.)),
                 },
             )
@@ -403,6 +406,7 @@ fn settings_receivers_are_live_and_cannot_rebind_after_removal_or_host_switch() 
                     name: "value".into(),
                     hidden: false,
                     read_only: false,
+                    validation_function: None,
                     personal_value: Some(Value::Num(7.)),
                 },
             )

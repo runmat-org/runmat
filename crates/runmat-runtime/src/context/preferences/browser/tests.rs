@@ -47,11 +47,37 @@ async fn indexeddb_custom_settings_reopen_without_replacing_flat_preferences() {
                 name: "wide".into(),
                 hidden: false,
                 read_only: false,
+                validation_function: None,
                 personal_value: Some(Value::Int(IntValue::U64(u64::MAX))),
             },
         )
         .await
         .unwrap();
+    let invocation = runtime().with_service_ports(
+        crate::context::RuntimeServicePorts::default().with_preferences(Rc::new(service.clone())),
+    );
+    let root = crate::context::SettingsReceiver::root(&invocation)
+        .await
+        .unwrap();
+    let validator = crate::context::settings::validation::SettingsValidator::prepare(
+        &invocation,
+        Value::function_handle("assert".into()),
+    )
+    .unwrap();
+    root.mutate_with_selected_validator(
+        &invocation,
+        AddSetting {
+            parent: vec![],
+            name: "checked".into(),
+            hidden: false,
+            read_only: false,
+            personal_value: Some(Value::Bool(true)),
+            validation_function: Some(validator.name().into()),
+        },
+        Some(validator),
+    )
+    .await
+    .unwrap();
     let reopened = BrowserPreferenceService::new(
         service
             .namespace
@@ -61,6 +87,12 @@ async fn indexeddb_custom_settings_reopen_without_replacing_flat_preferences() {
     )
     .unwrap();
     let before = reopened.custom_settings(runtime()).await.unwrap();
+    assert_eq!(
+        before.root.settings["checked"]
+            .validation_function
+            .as_deref(),
+        Some("assert")
+    );
     assert_eq!(
         before.root.groups["tool"].settings["wide"].personal_value,
         Some(Value::Int(IntValue::U64(u64::MAX)))

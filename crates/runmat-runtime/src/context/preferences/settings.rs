@@ -14,6 +14,9 @@ pub struct CustomSetting<V = Value> {
     pub hidden: bool,
     pub read_only: bool,
     pub personal_value: Option<V>,
+    /// Inert named-path recipe. Executable authority remains session-owned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation_function: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -64,8 +67,25 @@ pub struct SettingsMutationReceipt {
     pub created: Option<SettingsReceiverIdentity>,
     pub removed: Vec<SettingsReceiverIdentity>,
 }
+
+/// Encoded candidate and successful validation receipt from the language owner.
+/// Hosts commit this candidate without re-encoding a callback-visible Value.
+/// This transport is deliberately not serializable or publicly constructible.
+pub struct PreparedSettingsMutation {
+    pub(in crate::context) mutation: CustomSettingsMutation<ValuePayload>,
+    pub(in crate::context) proof: Option<SettingsValidationProof>,
+}
+pub(in crate::context) struct SettingsValidationProof {
+    pub(in crate::context) function: String,
+    pub(in crate::context) value: ValuePayload,
+}
+impl PreparedSettingsMutation {
+    pub fn mutation(&self) -> &CustomSettingsMutation<ValuePayload> {
+        &self.mutation
+    }
+}
 impl SettingsReceiverIdentity {
-    pub(super) fn matches_operation<V>(
+    pub(in crate::context) fn matches_operation<V>(
         &self,
         mutation: &CustomSettingsMutation<V>,
     ) -> Result<(), String> {
@@ -157,6 +177,7 @@ pub enum CustomSettingsMutation<V = Value> {
         hidden: bool,
         read_only: bool,
         personal_value: Option<V>,
+        validation_function: Option<String>,
     },
     RemoveSetting {
         parent: Vec<String>,
@@ -199,7 +220,7 @@ pub(in crate::context) fn roots(
     };
     super::input_roots::PreferenceInputRoots::for_values(values)
 }
-pub(super) async fn encode(
+pub(in crate::context) async fn encode(
     mutation: &CustomSettingsMutation,
     budget: &mut crate::execution::CpuCooperationBudget,
     runtime: &RuntimeContext,
@@ -225,6 +246,7 @@ pub(super) async fn encode(
             hidden,
             read_only,
             personal_value,
+            validation_function,
         } => AddSetting {
             parent: parent.clone(),
             name: name.clone(),
@@ -236,6 +258,7 @@ pub(super) async fn encode(
                 }
                 None => None,
             },
+            validation_function: validation_function.clone(),
         },
         RemoveSetting { parent, name } => RemoveSetting {
             parent: parent.clone(),
@@ -281,7 +304,7 @@ impl StoredSettings {
         })
     }
 }
-fn valid_name(name: &str) -> Result<(), String> {
+pub(in crate::context) fn valid_name(name: &str) -> Result<(), String> {
     if name.is_empty()
         || [
             "addGroup",
@@ -337,6 +360,11 @@ impl StoredSettings {
             for (name, setting) in &group.settings {
                 identity(setting.identity)?;
                 valid_name(name)?;
+                if let Some(function) = &setting.validation_function {
+                    if !crate::is_well_formed_qualified_name(function) {
+                        return Err("settings validation function name is invalid".into());
+                    }
+                }
                 if setting.read_only && setting.personal_value.is_none() {
                     return Err("a read-only custom setting requires a personal value".into());
                 }
@@ -347,6 +375,56 @@ impl StoredSettings {
             }
         }
         Ok(())
+    }
+    pub(super) fn check_validation(
+        &self,
+        mutation: &CustomSettingsMutation<ValuePayload>,
+        proof: Option<&SettingsValidationProof>,
+    ) -> Result<(), String> {
+        use CustomSettingsMutation::*;
+        let (function, value) = match mutation {
+            AddSetting {
+                validation_function,
+                personal_value,
+                ..
+            } => (validation_function.as_ref(), personal_value.as_ref()),
+            SetPersonalValue { parent, name, .. } | ClearPersonalValue { parent, name } => {
+                let mut group = &self.root;
+                for part in parent {
+                    group = group
+                        .groups
+                        .get(part)
+                        .ok_or_else(|| "settings parent was removed".to_string())?;
+                }
+                let setting = group
+                    .settings
+                    .get(name)
+                    .ok_or_else(|| "setting was removed".to_string())?;
+                if matches!(mutation, ClearPersonalValue { .. })
+                    && setting.validation_function.is_some()
+                {
+                    return Err("clearing a validated setting's personal value requires qualified fallback semantics".into());
+                }
+                let value = match mutation {
+                    SetPersonalValue { value, .. } => Some(value),
+                    _ => None,
+                };
+                (setting.validation_function.as_ref(), value)
+            }
+            _ => (None, None),
+        };
+        match (function, value, proof) {
+            (Some(function), Some(value), Some(proof))
+                if &proof.function == function && &proof.value == value =>
+            {
+                Ok(())
+            }
+            (Some(_), Some(_), _) => {
+                Err("settings candidate lacks its exact successful validation receipt".into())
+            }
+            (_, _, None) => Ok(()),
+            _ => Err("settings validation receipt differs from its candidate".into()),
+        }
     }
     pub(super) fn mutate(
         &mut self,
@@ -412,6 +490,7 @@ impl StoredSettings {
                 hidden,
                 read_only,
                 personal_value,
+                validation_function,
             } => {
                 if group.groups.contains_key(&name) || group.settings.contains_key(&name) {
                     return Err("settings name already exists".into());
@@ -436,6 +515,7 @@ impl StoredSettings {
                         hidden,
                         read_only,
                         personal_value,
+                        validation_function,
                     },
                 );
             }
@@ -556,6 +636,7 @@ impl StoredSettings {
                             hidden: setting.hidden,
                             read_only: setting.read_only,
                             personal_value,
+                            validation_function: setting.validation_function.clone(),
                         },
                     );
                     budget

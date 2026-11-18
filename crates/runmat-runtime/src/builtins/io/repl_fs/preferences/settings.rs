@@ -97,7 +97,8 @@ async fn add(
     let mut hidden = false;
     let mut read_only = false;
     let mut personal_value = None;
-    let mut seen = [false; 3];
+    let mut validator = None;
+    let mut seen = [false; 4];
     for index in (2..args.len()).step_by(2) {
         let keyword = &args[index];
         let value = &args[index + 1];
@@ -110,9 +111,11 @@ async fn add(
             1
         } else if setting && eq("PersonalValue")? {
             2
+        } else if setting && eq("ValidationFcn")? {
+            3
         } else if eq("ValidationFcn")? {
             return Err(error(
-                "settings: named validation callbacks are not yet supported",
+                "settings: group validator inheritance is not yet qualified",
             ));
         } else {
             return Err(error("settings: unknown option"));
@@ -124,7 +127,15 @@ async fn add(
         match slot {
             0 => hidden = logical(value)?,
             1 => read_only = logical(value)?,
-            _ => personal_value = Some(value.clone()),
+            2 => personal_value = Some(value.clone()),
+            _ => {
+                validator = Some(
+                    crate::context::settings::validation::SettingsValidator::prepare(
+                        &runtime,
+                        value.clone(),
+                    )?,
+                )
+            }
         }
     }
     let parent = language::group_path(&receiver)?;
@@ -135,6 +146,9 @@ async fn add(
             hidden,
             read_only,
             personal_value,
+            validation_function: validator
+                .as_ref()
+                .map(|validator| validator.name().to_owned()),
         }
     } else {
         CustomSettingsMutation::AddGroup {
@@ -144,7 +158,7 @@ async fn add(
         }
     };
     let receipt = receiver
-        .mutate_with_receipt(&runtime, mutation)
+        .mutate_with_selected_validator(&runtime, mutation, validator)
         .await
         .map_err(language::service_error)?;
     let child = receiver

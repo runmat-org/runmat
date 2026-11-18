@@ -7,6 +7,7 @@ use super::{
 use crate::execution::RootedValue;
 use std::rc::{Rc, Weak};
 pub(crate) mod language;
+pub(crate) mod validation;
 
 #[cfg(test)]
 mod tests;
@@ -24,6 +25,7 @@ pub(crate) struct SettingsSessionState {
     revision: u64,
     temporary: Vec<TemporaryValue>,
     issued: Vec<language::IssuedSettingsReceiver>,
+    validators: Vec<validation::ValidationEntry>,
 }
 impl SettingsSessionState {
     fn advance(&mut self) -> Result<(), PreferenceServiceError> {
@@ -158,6 +160,7 @@ impl SettingsReceiver {
                             (
                                 std::mem::take(&mut settings.temporary),
                                 std::mem::take(&mut settings.issued),
+                                std::mem::take(&mut settings.validators),
                             )
                         };
                         drop(retired);
@@ -231,7 +234,20 @@ impl SettingsReceiver {
                         index += 1;
                     }
                 }
-                retired
+                let mut validators = Vec::new();
+                let mut index = 0;
+                while index < settings.validators.len() {
+                    let entry = &settings.validators[index];
+                    if entry.host.strong_count() == 0
+                        || (same_host(&entry.host, &self.host)
+                            && resolve(&snapshot, &entry.identity).is_err())
+                    {
+                        validators.push(settings.validators.swap_remove(index));
+                    } else {
+                        index += 1;
+                    }
+                }
+                (retired, validators)
             };
             drop(retired);
             resolve(&snapshot, &self.identity)?;
@@ -318,16 +334,47 @@ impl SettingsReceiver {
         'a,
         Result<super::SettingsMutationReceipt, PreferenceServiceError>,
     > {
+        let selected = self.selected_validator(runtime);
+        self.mutate_with_selected_validator(runtime, mutation, selected)
+    }
+    pub(crate) fn mutate_with_selected_validator<'a>(
+        &'a self,
+        runtime: &'a RuntimeContext,
+        mutation: CustomSettingsMutation,
+        selected: Option<Rc<validation::SettingsValidator>>,
+    ) -> futures::future::LocalBoxFuture<
+        'a,
+        Result<super::SettingsMutationReceipt, PreferenceServiceError>,
+    > {
         let roots = self
             .check(runtime)
             .and_then(|_| super::preferences::settings::roots(runtime, &mutation));
         Box::pin(async move {
             let _roots = roots?;
             self.check(runtime)?;
-            let receipt = self
-                .host
-                .mutate_custom_settings_checked(runtime.clone(), self.identity.clone(), mutation)
+            let prepared = self
+                .prepare_validated_mutation(runtime, &mutation, selected.as_ref())
                 .await?;
+            let receipt = match prepared {
+                Some(prepared) => {
+                    self.host
+                        .commit_prepared_custom_settings(
+                            runtime.clone(),
+                            self.identity.clone(),
+                            prepared,
+                        )
+                        .await?
+                }
+                None => {
+                    self.host
+                        .mutate_custom_settings_checked(
+                            runtime.clone(),
+                            self.identity.clone(),
+                            mutation,
+                        )
+                        .await?
+                }
+            };
             // Retire precisely the removed identities, never a path that a
             // concurrent writer may already have recreated. Drop roots outside
             // the session borrow. This follows definitive commit observation.
@@ -355,7 +402,28 @@ impl SettingsReceiver {
                         settings.retired = true;
                     }
                 }
-                retired
+                let mut validators = Vec::new();
+                let mut index = 0;
+                while index < settings.validators.len() {
+                    let entry = &settings.validators[index];
+                    if same_host(&entry.host, &self.host)
+                        && receipt.removed.contains(&entry.identity)
+                    {
+                        validators.push(settings.validators.swap_remove(index));
+                    } else {
+                        index += 1;
+                    }
+                }
+                if !settings.retired {
+                    if let (Some(identity), Some(validator)) = (&receipt.created, selected) {
+                        settings.validators.push(validation::ValidationEntry {
+                            host: Rc::downgrade(&self.host),
+                            identity: identity.clone(),
+                            validator,
+                        });
+                    }
+                }
+                (retired, validators)
             };
             drop(retired);
             Ok(receipt)
@@ -436,25 +504,54 @@ impl SettingsReceiver {
             })
             .transpose()
     }
-    pub async fn set_temporary(
-        &self,
-        runtime: &RuntimeContext,
+    pub fn set_temporary<'a>(
+        &'a self,
+        runtime: &'a RuntimeContext,
         value: RootedValue,
-    ) -> Result<(), PreferenceServiceError> {
-        self.check(runtime)?;
-        let mut budget = runtime.cpu_cooperation();
-        // Restrict this checkpoint to the existing validated value subset,
-        // but retain the original rooted Value; never persist this encoding.
-        super::preferences::encode_selected_preference(value.value(), &mut budget, runtime).await?;
-        let snapshot = self.snapshot(runtime).await?;
-        let Node::Setting(setting) = resolve(&snapshot, &self.identity)? else {
-            return Err(invalid("temporary values require a setting"));
-        };
-        if setting.read_only {
-            return Err(invalid("setting is read-only"));
-        }
-        let retired =
-            {
+    ) -> futures::future::LocalBoxFuture<'a, Result<(), PreferenceServiceError>> {
+        let selected = self.selected_validator(runtime);
+        Box::pin(async move {
+            self.check(runtime)?;
+            let mut budget = runtime.cpu_cooperation();
+            // Restrict this checkpoint to the existing validated value subset,
+            // but retain the original rooted Value; never persist this encoding.
+            let payload =
+                super::preferences::encode_selected_preference(value.value(), &mut budget, runtime)
+                    .await?;
+            let snapshot = self.snapshot(runtime).await?;
+            let Node::Setting(setting) = resolve(&snapshot, &self.identity)? else {
+                return Err(invalid("temporary values require a setting"));
+            };
+            if setting.read_only {
+                return Err(invalid("setting is read-only"));
+            }
+            if let Some(function) = &setting.validation_function {
+                let validator = selected
+                    .filter(|selected| selected.name() == function)
+                    .ok_or_else(|| {
+                        invalid("settings validator authority is unavailable in this session")
+                    })?;
+                validator.validate_payload(self, runtime, &payload).await?;
+                let after = super::preferences::encode_selected_preference(
+                    value.value(),
+                    &mut budget,
+                    runtime,
+                )
+                .await?;
+                if after != payload {
+                    return Err(invalid("settings candidate changed during validation"));
+                }
+                let current = self.snapshot(runtime).await?;
+                let Node::Setting(current) = resolve(&current, &self.identity)? else {
+                    return Err(invalid("validation requires a setting"));
+                };
+                if current.validation_function.as_ref() != Some(function) || current.read_only {
+                    return Err(invalid(
+                        "settings validation contract changed during callback",
+                    ));
+                }
+            }
+            let retired = {
                 let mut settings = runtime.state().settings.borrow_mut();
                 settings.advance()?;
                 if let Some(entry) = settings.temporary.iter_mut().find(|entry| {
@@ -470,8 +567,9 @@ impl SettingsReceiver {
                     None
                 }
             };
-        drop(retired);
-        Ok(())
+            drop(retired);
+            Ok(())
+        })
     }
     pub async fn clear_temporary(
         &self,
@@ -483,6 +581,9 @@ impl SettingsReceiver {
         };
         if setting.read_only {
             return Err(invalid("setting is read-only"));
+        }
+        if setting.validation_function.is_some() {
+            return Err(invalid("clearing a validated setting's temporary value requires qualified fallback semantics"));
         }
         let retired = {
             let mut settings = runtime.state().settings.borrow_mut();

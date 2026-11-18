@@ -8,6 +8,7 @@ pub(in crate::context::preferences) enum DocumentMutation {
     CustomSettings {
         mutation: crate::context::preferences::CustomSettingsMutation<ValuePayload>,
         expected: Option<crate::context::preferences::SettingsReceiverIdentity>,
+        validation: Option<super::super::settings::SettingsValidationProof>,
     },
     Set {
         group: String,
@@ -47,7 +48,11 @@ pub(in crate::context::preferences) fn apply(
     let mut return_user_path = false;
     let mut settings_receipt = None;
     match mutation {
-        DocumentMutation::CustomSettings { mutation, expected } => {
+        DocumentMutation::CustomSettings {
+            mutation,
+            expected,
+            validation,
+        } => {
             if let Some(expected) = &expected {
                 match &document.custom_settings {
                     Some(settings) => settings
@@ -76,6 +81,9 @@ pub(in crate::context::preferences) fn apply(
                 .custom_settings
                 .as_mut()
                 .expect("existing or initialized settings");
+            settings
+                .check_validation(&mutation, validation.as_ref())
+                .map_err(DocumentMutationError::Settings)?;
             settings_receipt = Some(
                 settings
                     .mutate(mutation)

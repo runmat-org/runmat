@@ -30,7 +30,7 @@ pub type PreferenceGroups = BTreeMap<String, PreferenceValues>;
 pub(super) mod settings;
 pub use settings::{
     CustomSetting, CustomSettingsGroup, CustomSettingsMutation, CustomSettingsSnapshot,
-    SettingsMutationReceipt, SettingsReceiverIdentity,
+    PreparedSettingsMutation, SettingsMutationReceipt, SettingsReceiverIdentity,
 };
 
 pub(super) async fn encode_selected_preference(
@@ -43,7 +43,7 @@ pub(super) async fn encode_selected_preference(
         .map_err(PreferenceServiceError::ValueEncoding)
 }
 
-async fn decode_selected_preference(
+pub(super) async fn decode_selected_preference(
     payload: &runmat_execution::value::ValuePayload,
     budget: &mut crate::execution::CpuCooperationBudget,
     runtime: &RuntimeContext,
@@ -67,6 +67,8 @@ async fn decode_selected_preference(
 
 #[derive(Debug, thiserror::Error)]
 pub enum PreferenceServiceError {
+    #[error("settings value validation failed: {0}")]
+    Validation(#[source] RuntimeError),
     #[error("this preference host does not support hierarchical settings")]
     SettingsUnavailable,
     #[error("preference '{name}' does not exist in group '{group}'")]
@@ -140,6 +142,16 @@ pub trait RuntimePreferenceService {
         _runtime: RuntimeContext,
         _expected: SettingsReceiverIdentity,
         _mutation: CustomSettingsMutation,
+    ) -> RuntimeServiceFuture<Result<SettingsMutationReceipt, PreferenceServiceError>> {
+        Box::pin(async { Err(PreferenceServiceError::SettingsUnavailable) })
+    }
+    /// Commit the exact encoded candidate validated outside the transaction.
+    /// Receiver incarnation and validation recipe are rechecked at write.
+    fn commit_prepared_custom_settings(
+        &self,
+        _runtime: RuntimeContext,
+        _expected: SettingsReceiverIdentity,
+        _prepared: PreparedSettingsMutation,
     ) -> RuntimeServiceFuture<Result<SettingsMutationReceipt, PreferenceServiceError>> {
         Box::pin(async { Err(PreferenceServiceError::SettingsUnavailable) })
     }

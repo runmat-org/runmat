@@ -77,5 +77,8 @@ mod tests {
         assert!(removed.diagnostics.is_empty());
         let invalid = infer(&request(3, 1), &super::super::ADD_SETTING_CATALOG_ENTRY);
         assert!(!invalid.diagnostics.is_empty());
+        let creation = infer(&request(2, 1), &super::super::ADD_SETTING_CATALOG_ENTRY);
+        assert!(creation.effects.0.contains(&EffectKind::HostCallback));
+        assert!(creation.effects.0.contains(&EffectKind::Unknown));
     }
 }

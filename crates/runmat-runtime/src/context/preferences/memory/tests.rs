@@ -15,6 +15,55 @@ fn runtime() -> RuntimeContext {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
+fn settings_validation_receipt_must_match_exact_encoded_candidate_at_commit() {
+    use crate::context::preferences::settings::SettingsValidationProof;
+    use crate::context::{CustomSettingsMutation::*, SettingsReceiverIdentity as Identity};
+    let service = IsolatedMemoryPreferenceService::new();
+    let created = block_on(service.mutate_custom_settings_checked(
+        runtime(),
+        Identity::Root,
+        AddSetting {
+            parent: vec![],
+            name: "validated".into(),
+            hidden: false,
+            read_only: false,
+            personal_value: None,
+            validation_function: Some("settingsValidatorFixture".into()),
+        },
+    ))
+    .unwrap()
+    .created
+    .unwrap();
+    let before = block_on(service.document_bytes()).unwrap();
+    let one = encode_durable_value(&Value::Int(IntValue::U64(1))).unwrap();
+    let two = encode_durable_value(&Value::Int(IntValue::U64(2))).unwrap();
+    for (function, value) in [
+        ("settingsValidatorFixture", two),
+        ("differentValidator", one.clone()),
+    ] {
+        let prepared = crate::context::PreparedSettingsMutation {
+            mutation: SetPersonalValue {
+                parent: vec![],
+                name: "validated".into(),
+                value: one.clone(),
+            },
+            proof: Some(SettingsValidationProof {
+                function: function.into(),
+                value,
+            }),
+        };
+        assert!(block_on(service.commit_prepared_custom_settings(
+            runtime(),
+            created.clone(),
+            prepared
+        ))
+        .is_err());
+        assert_eq!(block_on(service.document_bytes()).unwrap(), before);
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
 fn checked_settings_receivers_reject_recreated_nodes_at_commit() {
     use crate::context::{CustomSettingsMutation::*, SettingsReceiverIdentity as Identity};
     let service = IsolatedMemoryPreferenceService::new();
@@ -39,6 +88,7 @@ fn checked_settings_receivers_reject_recreated_nodes_at_commit() {
         name: "value".into(),
         hidden: false,
         read_only: false,
+        validation_function: None,
         personal_value: Some(Value::Num(1.)),
     };
     let added =
@@ -161,6 +211,7 @@ fn custom_settings_share_the_real_document_without_aliasing_flat_preferences() {
             name: "wide".into(),
             hidden: true,
             read_only: false,
+            validation_function: None,
             personal_value: Some(Value::Int(IntValue::U64(u64::MAX))),
         },
         AddSetting {
@@ -168,6 +219,7 @@ fn custom_settings_share_the_real_document_without_aliasing_flat_preferences() {
             name: "fixed".into(),
             hidden: false,
             read_only: true,
+            validation_function: None,
             personal_value: Some(Value::Num(3.)),
         },
     ] {
@@ -204,6 +256,7 @@ fn custom_settings_share_the_real_document_without_aliasing_flat_preferences() {
             name: "bad".into(),
             hidden: false,
             read_only: true,
+            validation_function: None,
             personal_value: None,
         },
     ] {
@@ -267,6 +320,7 @@ fn custom_settings_share_the_real_document_without_aliasing_flat_preferences() {
             name: "callable".into(),
             hidden: false,
             read_only: false,
+            validation_function: None,
             personal_value: Some(Value::FunctionHandle("session_function".into()))
         }
     ))

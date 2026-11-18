@@ -60,6 +60,7 @@ fn native_settings_document_reset_revokes_old_receiver_incarnations() {
             name: "mustNotExist".into(),
             hidden: false,
             read_only: false,
+            validation_function: None,
             personal_value: None
         }
     ))
@@ -102,8 +103,31 @@ fn native_custom_settings_reopen_from_the_application_document() {
             name: "wide".into(),
             hidden: false,
             read_only: false,
+            validation_function: None,
             personal_value: Some(Value::Int(IntValue::U64(u64::MAX))),
         },
+    ))
+    .unwrap();
+    let invocation = runtime().with_service_ports(
+        crate::context::RuntimeServicePorts::default().with_preferences(Rc::new(service.clone())),
+    );
+    let root = block_on(crate::context::SettingsReceiver::root(&invocation)).unwrap();
+    let validator = crate::context::settings::validation::SettingsValidator::prepare(
+        &invocation,
+        Value::function_handle("assert".into()),
+    )
+    .unwrap();
+    block_on(root.mutate_with_selected_validator(
+        &invocation,
+        AddSetting {
+            parent: vec![],
+            name: "checked".into(),
+            hidden: false,
+            read_only: false,
+            personal_value: Some(Value::Bool(true)),
+            validation_function: Some(validator.name().into()),
+        },
+        Some(validator),
     ))
     .unwrap();
     let bytes = std::fs::read(&path).unwrap();
@@ -119,6 +143,15 @@ fn native_custom_settings_reopen_from_the_application_document() {
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     drop(service);
     let reopened = NativePreferenceService::new(path, driver.handle().clone()).unwrap();
+    assert_eq!(
+        block_on(reopened.custom_settings(runtime()))
+            .unwrap()
+            .root
+            .settings["checked"]
+            .validation_function
+            .as_deref(),
+        Some("assert")
+    );
     assert_eq!(
         block_on(reopened.custom_settings(runtime()))
             .unwrap()

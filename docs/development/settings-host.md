@@ -3,7 +3,8 @@
 The application preference host owns a typed custom-settings tree alongside
 flat `getpref` groups. The language `settings` root, group operations and setting
 value properties now use live session-issued handles over that tree. Product
-factory inventory, installation writes and validation callbacks remain open.
+factory inventory, installation writes, group validation and cross-session
+validator reacquisition remain open.
 
 ## Follow the reference value lifetimes
 
@@ -27,7 +28,7 @@ removes descendants too. These method details still need pinned qualification.
 
 `RuntimePreferenceService::custom_settings` returns a typed host snapshot.
 `mutate_custom_settings` adds or removes groups and settings, sets or clears
-personal values, and preserves Hidden/ReadOnly metadata. Paths contain exact
+unvalidated personal values, and preserves Hidden/ReadOnly metadata. Paths contain exact
 name segments rather than dotted strings. Empty names and the six supported
 SettingsGroup operation names are rejected. Group and setting names cannot
 collide, and a read-only custom setting requires a personal value.
@@ -161,6 +162,59 @@ personal precedence, serialization rejection, forged targets, host switches,
 class replacement, cancellation, session retirement and the finite fence. These
 fixtures are unrun in this source-only lane.
 
+## Validate proposed values before opening the write transaction
+
+`addSetting(...,ValidationFcn=@validateValue)` accepts an actual selected
+primary-file or canonical builtin function handle. Source role, file metadata
+and counted definition authority come from the existing source issuer; a
+matching display name or numeric function ID cannot supply them. Anonymous,
+nested, local, unknown-role, unbound and portable-only source handles reject.
+Primary lexical carriers must have no captures or lexical environment.
+
+The existing RepeatableCallable owner freezes the selected target. Mutation
+and temporary-assignment owners capture it before their first poll. A validator
+receives one rooted candidate and requests zero outputs. The codec prepares an
+exact candidate, and the callback receives a reconstruction of that candidate
+with its class and bits preserved. A supplied initial PersonalValue is validated
+before creation. Later personal and temporary assignments use the same selected
+validator. Creation without a proposed personal value invokes no callback.
+This route currently decodes a prepared candidate and retains an exact receipt
+copy alongside its mutation; those costs require an unrestricted workspace.
+
+The callback runs without a settings state borrow, preference file lock or
+IndexedDB transaction. Its original diagnostic is preserved. A failure,
+cancellation or reentrant remove/recreate prevents publication of the proposed
+value and never retries callback effects. Previously committed callback effects
+are not rolled back.
+
+For personal writes, PreparedSettingsMutation carries the exact encoded
+candidate and a successful validation receipt into the existing host. The
+receipt is private, inert for execution, and not serializable. The original
+transaction checks receiver incarnation, node identity, validator name and
+exact payload equality before staging the edit. A raw checked or unchecked
+administration write cannot bypass a configured value validator. Temporary
+writes compare their retained value with the exact candidate after validation,
+then recheck live identity and metadata before replacing the overlay.
+
+The custom-setting document stores only an optional validation function name.
+It stores no callback Value, executable ID, session pointer or definition lease.
+Existing identity-bearing v1 settings without this optional field still decode,
+and old outer V2 flat fields remain unchanged. The session retains the selected
+RepeatableCallable under the original host and receiver identity. Removals,
+observed external deletion and session-resource retirement release those owners
+outside state borrows. Fresh sessions can read persisted validated settings;
+their edits currently fail because the inert name cannot reacquire source
+authority. No cross-session callback reload is claimed.
+
+The existing settings suite now covers exact U64 callback arguments, zero
+outputs, once-only success/failure, original diagnostics, cancellation during
+validation, reentrant remove/recreate, pre-poll selection versus later name
+publication, unavailable source roles, and pending callback lease retirement.
+The existing native and browser reopen fixtures use the real `assert` validator
+before their original persistence transactions. A focused memory transaction
+witness rejects mismatched validator names and encoded candidate receipts.
+All of these additions remain unrun in this source-only lane.
+
 ## Finish the remaining host and reference contracts
 
 The API remains open for these owners and qualifications:
@@ -172,9 +226,13 @@ The API remains open for these owners and qualifications:
 - Route receiver mutations through the identity-checked host method, never the
   path-oriented administration primitive. Qualify the public error behavior of
   stale objects after deletion/recreation against the pinned MATLAB runtime.
-- Resolve and invoke supported ValidationFcn callbacks through the existing
-  callable owner before commit, then revalidate the target identity. Qualify
-  nested-group validation inheritance and unsupported anonymous/nested handles.
+- Reacquire persisted validator recipes through actual current path/source
+  bindings before enabling edits in a fresh session. Qualify custom nested-group
+  inheritance and clearing-value fallback validation before enabling those forms.
+  Group ValidationFcn and clearing a validated setting's personal or temporary
+  layer currently reject explicitly. No callback runs for these unsupported forms.
+  Registration-time checks of formal callback input/output declarations also
+  need qualification; invocation supplies one value and requests zero outputs.
 
 Finite-managed host transport remains unsupported. The hierarchy and codec
 require an unrestricted workspace; no admitted-memory completion is claimed.
@@ -184,5 +242,6 @@ remain open. The current official method pages now identify R2026b; archived
 R2026a SettingsGroup/addGroup/addSetting/hasFactoryValue requests, including the
 UK addSetting archive, failed to load during this checkpoint. These current
 pages are supporting implementation evidence, not a substitute for a pinned
-oracle. No factory inventory, installation authority or callback success is
-invented while those owners are absent.
+oracle. The current regional addGroup/addSetting references identify their
+introduction as R2019b; the root and Setting class references identify R2018a.
+Catalog introduction fields remain unset until each method is pinned.

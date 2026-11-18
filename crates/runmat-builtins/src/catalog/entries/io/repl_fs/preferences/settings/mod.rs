@@ -34,7 +34,7 @@ pub const ADD_GROUP_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     true,
     true,
 );
-pub const ADD_SETTING_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
+pub const ADD_SETTING_CATALOG_ENTRY: BuiltinCatalogEntry = entry_with_callbacks(
     "addSetting",
     "Create a custom setting with optional personal value and return its live receiver.",
     &BuiltinDescriptor {
@@ -47,6 +47,7 @@ pub const ADD_SETTING_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
         completion_policy: BuiltinCompletionPolicy::Public,
         errors: ERRORS,
     },
+    true,
     true,
     true,
 );
@@ -235,7 +236,7 @@ const NAME: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "NameValue", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic,
-    default: None, description: "Hidden logical; addSetting also accepts ReadOnly logical and PersonalValue. ValidationFcn is currently unavailable.",
+    default: None, description: "Hidden logical; addSetting also accepts ReadOnly logical, PersonalValue and a named ValidationFcn. Group validation inheritance is currently unavailable.",
 };
 const OBJECT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "object", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required,
@@ -282,7 +283,12 @@ const fn documentation(
             BuiltinDocumentationSection { heading: "Choose a value layer", paragraphs: &[
                 "For custom settings, TemporaryValue overrides PersonalValue. Temporary values belong to the issuing session, remain outside personal persistence, and are shared by its invocation clones. Personal edits do not clear temporary overrides. clearTemporaryValue and clearPersonalValue require an existing writable layer. hasTemporaryValue and hasPersonalValue return scalar logicals.",
                 "Custom settings cannot define FactoryValue. This host does not provide product factory inventory or installation storage: custom hasFactoryValue and hasInstallationValue return false, absent value properties raise an error, and installation edits fail explicitly. ActiveValue and FactoryValue are read-only.",
-                "Eligible host values retain their exact numeric class and shape. Handles, including handles nested in containers, cannot be setting values. Values currently use the existing durable preference codec's supported subset; unsupported representations reject before commit. ValidationFcn callbacks are currently unavailable.",
+                "Eligible host values retain their exact numeric class and shape. Handles, including handles nested in containers, cannot be setting values. Values currently use the existing durable preference codec's supported subset; unsupported representations reject before commit.",
+            ] },
+            BuiltinDocumentationSection { heading: "Validate proposed setting values", paragraphs: &[
+                "addSetting accepts ValidationFcn as a named function handle with an actual selected primary-path or builtin definition. The validator receives one proposed value, requests no outputs, and throws an error to reject it. A supplied PersonalValue is validated before creation; subsequent PersonalValue and TemporaryValue assignments validate before storing. Anonymous, nested, local and unknown-source callbacks are rejected.",
+                "Callbacks run outside file and IndexedDB transactions. A failed validator, cancelled invocation or replaced receiver leaves the proposed value uncommitted and does not retry callback effects. Successful validation commits the exact prepared value. Callback effects themselves are not rolled back.",
+                "The selected callable belongs to the issuing session. Only its inert name is persisted; a fresh session can read the setting but cannot yet edit validated layers. Group ValidationFcn inheritance and clearing a validated setting's temporary or personal layer remain unavailable pending their exact fallback contracts.",
             ] },
             BuiltinDocumentationSection { heading: "Use the original host and session", paragraphs: &[
                 "Construction requires an installed hierarchy-capable application preference service and an unrestricted workspace. Finite-managed workspaces reject this route before hierarchy transport or object publication. Native and browser application hosts use their existing atomic settings transaction; isolated-memory embeddings do not claim durable persistence.",
@@ -307,6 +313,16 @@ const fn entry(
     mutates: bool,
     supported: bool,
 ) -> BuiltinCatalogEntry {
+    entry_with_callbacks(name, description, descriptor, mutates, supported, false)
+}
+const fn entry_with_callbacks(
+    name: &'static str,
+    description: &'static str,
+    descriptor: &'static BuiltinDescriptor,
+    mutates: bool,
+    supported: bool,
+    callbacks: bool,
+) -> BuiltinCatalogEntry {
     BuiltinCatalogEntry {
         audience: BuiltinCatalogAudience::Public,
         provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
@@ -329,7 +345,16 @@ const fn entry(
             semantic_kind: BuiltinSemanticKind::General,
             workspace_effect: None,
             environment_effect: None,
-            effects: if mutates {
+            effects: if callbacks {
+                &[
+                    EffectKind::EnvironmentRead,
+                    EffectKind::EnvironmentWrite,
+                    EffectKind::HostCallback,
+                    EffectKind::Unknown,
+                    EffectKind::MaySuspend,
+                    EffectKind::MayThrow,
+                ]
+            } else if mutates {
                 &[
                     EffectKind::EnvironmentRead,
                     EffectKind::EnvironmentWrite,

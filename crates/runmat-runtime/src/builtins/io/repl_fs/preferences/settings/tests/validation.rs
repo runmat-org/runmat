@@ -1,0 +1,390 @@
+use super::*;
+use crate::context::RuntimePreferenceService;
+use std::{cell::Cell, sync::Arc};
+
+// Publish a genuine counted source-definition fixture through the existing
+// source-facts issuer. The validator has a primary-file role, not inferred text.
+fn primary_validator(
+    runtime: &RuntimeContext,
+) -> (Value, Arc<runmat_value::FunctionDefinitionOwner>) {
+    let owner = Arc::new(runmat_value::FunctionDefinitionOwner::default());
+    let _scope = runtime.enter();
+    let callback = crate::user_functions::bound_function_handle_from_source_info(
+        crate::user_functions::SourceFunctionInfo {
+            source_id: runmat_types::SourceId(811),
+            name: "settingsValidatorFixture".into(),
+            function: 811,
+            role: runmat_types::FunctionSourceRole::Primary,
+            binding_origin: None,
+            source_file: Some("settingsValidatorFixture.m".into()),
+            definition_owners: Some(Arc::new(vec![(811, owner.clone())])),
+        },
+    );
+    (callback, owner)
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
+fn setting_validator_uses_exact_source_once_and_preserves_candidate_and_diagnostic() {
+    block_on(async {
+        let (runtime, host) = runtime();
+        let _scope = runtime.enter();
+        let (callback, owner) = primary_validator(&runtime);
+        let calls = Rc::new(Cell::new(0));
+        let reject = Rc::new(Cell::new(false));
+        let cancel = Rc::new(std::cell::RefCell::new(
+            None::<runmat_execution::cancellation::CancellationSource>,
+        ));
+        let callback_cancel = cancel.clone();
+        let observed = calls.clone();
+        let rejecting = reject.clone();
+        let expected = owner.clone();
+        let _invoker = crate::user_functions::install_local_bound_function_invoker(Rc::new(
+            move |runtime, binding, arguments, outputs, lexical| {
+                assert_eq!(binding.function, 811);
+                assert!(binding
+                    .authority
+                    .local_lease(811)
+                    .is_some_and(|lease| lease.matches(&expected)));
+                assert_eq!(outputs, 0);
+                assert!(lexical.is_none());
+                assert_eq!(arguments.len(), 1);
+                assert!(matches!(
+                    arguments.first(),
+                    Some(Value::Int(IntValue::U64(_)))
+                ));
+                observed.set(observed.get() + 1);
+                let reject = rejecting.get();
+                let cancel = callback_cancel.borrow_mut().take();
+                crate::execution::admit_executable_sequence_with(&runtime, move || async move {
+                    let _arguments = arguments;
+                    if let Some(cancel) = cancel {
+                        cancel.cancel(runmat_execution::CancellationReason::User);
+                    }
+                    if reject {
+                        return Err(crate::build_runtime_error(
+                            "fixture validation rejected candidate",
+                        )
+                        .with_identifier("MATLAB:settingsFixture:Rejected")
+                        .build());
+                    }
+                    crate::execution::RootedValueSequence::new(runmat_value::ValueSequence::empty())
+                        .map_err(|error| error.into_runtime_error())
+                })
+            },
+        ))
+        .unwrap();
+        let root = settings_builtin(Some(runtime.clone()), args(&runtime, &[]))
+            .await
+            .unwrap();
+        let setting = add_setting_builtin(
+            Some(runtime.clone()),
+            args(
+                &runtime,
+                &[
+                    root.value().clone(),
+                    Value::string("checked"),
+                    Value::string("ValidationFcn"),
+                    callback,
+                    Value::string("PersonalValue"),
+                    Value::Int(IntValue::U64(u64::MAX)),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(calls.get(), 1);
+        assert_eq!(
+            read(&runtime, &setting, "PersonalValue").await.value(),
+            &Value::Int(IntValue::U64(u64::MAX))
+        );
+        let before = host.document_bytes().await.unwrap();
+        reject.set(true);
+        let error = crate::object::resolve::store_member_in_context(
+            &runtime,
+            setting.value().clone(),
+            "PersonalValue".into(),
+            Value::Int(IntValue::U64(0)),
+            None,
+            |_, _| {},
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.identifier(), Some("MATLAB:settingsFixture:Rejected"));
+        assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+        assert_eq!(calls.get(), 2);
+        assert_eq!(host.document_bytes().await.unwrap(), before);
+        reject.set(false);
+        store(
+            &runtime,
+            &setting,
+            "TemporaryValue",
+            Value::Int(IntValue::U64(u64::MAX - 1)),
+        )
+        .await;
+        assert_eq!(calls.get(), 3);
+        assert_eq!(host.document_bytes().await.unwrap(), before);
+        assert_eq!(
+            read(&runtime, &setting, "ActiveValue").await.value(),
+            &Value::Int(IntValue::U64(u64::MAX - 1))
+        );
+        // An ordinary checked call cannot bypass the validation receipt.
+        let snapshot = host.custom_settings(runtime.clone()).await.unwrap();
+        let identity = crate::context::SettingsReceiverIdentity::Setting {
+            incarnation: snapshot.incarnation.unwrap(),
+            parent: vec![],
+            name: "checked".into(),
+            identity: snapshot.root.settings["checked"].identity,
+        };
+        assert!(host
+            .mutate_custom_settings_checked(
+                runtime.clone(),
+                identity,
+                CustomSettingsMutation::SetPersonalValue {
+                    parent: vec![],
+                    name: "checked".into(),
+                    value: Value::Int(IntValue::U64(1)),
+                }
+            )
+            .await
+            .is_err());
+        assert_eq!(host.document_bytes().await.unwrap(), before);
+        let cancellation = runmat_execution::cancellation::CancellationSource::new();
+        let invocation = runtime
+            .clone()
+            .with_cancellation_token(cancellation.token());
+        *cancel.borrow_mut() = Some(cancellation);
+        assert!(crate::object::resolve::store_member_in_context(
+            &invocation,
+            setting.value().clone(),
+            "PersonalValue".into(),
+            Value::Int(IntValue::U64(5)),
+            None,
+            |_, _| {}
+        )
+        .await
+        .is_err());
+        assert_eq!(
+            calls.get(),
+            4,
+            "cancellation during validation does not replay it"
+        );
+        assert_eq!(host.document_bytes().await.unwrap(), before);
+        let fresh = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+            .with_service_ports(runtime.service_ports().clone());
+        let reopened_root = settings_builtin(Some(fresh.clone()), args(&fresh, &[]))
+            .await
+            .unwrap();
+        let reopened = read(&fresh, &reopened_root, "checked").await;
+        assert!(crate::object::resolve::store_member_in_context(
+            &fresh,
+            reopened.value().clone(),
+            "PersonalValue".into(),
+            Value::Int(IntValue::U64(4)),
+            None,
+            |_, _| {}
+        )
+        .await
+        .is_err());
+        assert_eq!(
+            calls.get(),
+            4,
+            "a persisted recipe is not an executable binding"
+        );
+        assert_eq!(host.document_bytes().await.unwrap(), before);
+    });
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
+fn setting_validator_reentrant_replacement_refuses_commit_without_replaying_effects() {
+    block_on(async {
+        let (runtime, host) = runtime();
+        let _scope = runtime.enter();
+        let (callback, _) = primary_validator(&runtime);
+        let calls = Rc::new(Cell::new(0));
+        let observed = calls.clone();
+        let callback_host = host.clone();
+        let _invoker = crate::user_functions::install_local_bound_function_invoker(Rc::new(
+            move |runtime, binding, arguments, outputs, _| {
+                assert_eq!(binding.function, 811);
+                assert_eq!(outputs, 0);
+                observed.set(observed.get() + 1);
+                let host = callback_host.clone();
+                let selected = runtime.clone();
+                crate::execution::admit_executable_sequence_with(&runtime, move || async move {
+                    let _arguments = arguments;
+                    // This is a genuine reentrant transaction. No preference file
+                    // lock or IndexedDB transaction may surround the callback.
+                    host.mutate_custom_settings(
+                        selected.clone(),
+                        CustomSettingsMutation::RemoveSetting {
+                            parent: vec![],
+                            name: "replace".into(),
+                        },
+                    )
+                    .await
+                    .map_err(language::service_error)?;
+                    host.mutate_custom_settings(
+                        selected,
+                        CustomSettingsMutation::AddSetting {
+                            parent: vec![],
+                            name: "replace".into(),
+                            hidden: false,
+                            read_only: false,
+                            personal_value: Some(Value::Int(IntValue::U64(73))),
+                            validation_function: None,
+                        },
+                    )
+                    .await
+                    .map_err(language::service_error)?;
+                    crate::execution::RootedValueSequence::new(runmat_value::ValueSequence::empty())
+                        .map_err(|error| error.into_runtime_error())
+                })
+            },
+        ))
+        .unwrap();
+        let root = settings_builtin(Some(runtime.clone()), args(&runtime, &[]))
+            .await
+            .unwrap();
+        let setting = add_setting_builtin(
+            Some(runtime.clone()),
+            args(
+                &runtime,
+                &[
+                    root.value().clone(),
+                    Value::string("replace"),
+                    Value::string("ValidationFcn"),
+                    callback,
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            calls.get(),
+            0,
+            "creation without a candidate does not invoke validation"
+        );
+        let failure = crate::object::resolve::store_member_in_context(
+            &runtime,
+            setting.value().clone(),
+            "PersonalValue".into(),
+            Value::Int(IntValue::U64(99)),
+            None,
+            |_, _| {},
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(failure.gpu_gather_retry, crate::GpuGatherRetry::Never);
+        assert_eq!(calls.get(), 1);
+        let replacement = read(&runtime, &root, "replace").await;
+        assert_eq!(
+            read(&runtime, &replacement, "PersonalValue").await.value(),
+            &Value::Int(IntValue::U64(73))
+        );
+    });
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
+fn setting_validator_freezes_before_poll_and_releases_pending_authority_on_drop() {
+    block_on(async {
+        let (runtime, host) = runtime();
+        let _scope = runtime.enter();
+        let (callback, owner) = primary_validator(&runtime);
+        let Value::BoundFunctionHandle(handle) = &callback else {
+            panic!("exact source fixture")
+        };
+        for role in [
+            runmat_types::FunctionSourceRole::Nested,
+            runmat_types::FunctionSourceRole::Anonymous,
+            runmat_types::FunctionSourceRole::Local,
+            runmat_types::FunctionSourceRole::Unknown,
+        ] {
+            let mut data = handle.clone().into_data();
+            data.source_role = role;
+            assert!(
+                crate::context::settings::validation::SettingsValidator::prepare(
+                    &runtime,
+                    Value::BoundFunctionHandle(runmat_value::BoundFunctionHandle::from_data(data))
+                )
+                .is_err()
+            );
+        }
+        assert!(
+            crate::context::settings::validation::SettingsValidator::prepare(
+                &runtime,
+                Value::function_handle("unresolvedSettingsValidator".into())
+            )
+            .is_err()
+        );
+        let calls = Rc::new(Cell::new(0));
+        let observed = calls.clone();
+        let _invoker = crate::user_functions::install_local_bound_function_invoker(Rc::new(
+            move |runtime, binding, arguments, outputs, _| {
+                assert_eq!(
+                    binding.function, 811,
+                    "later name publication cannot retarget the frozen validator"
+                );
+                assert_eq!(outputs, 0);
+                observed.set(observed.get() + 1);
+                crate::execution::admit_executable_sequence_with(&runtime, move || async move {
+                    let _arguments = arguments;
+                    futures::future::pending::<()>().await;
+                    unreachable!()
+                })
+            },
+        ))
+        .unwrap();
+        let root = settings_builtin(Some(runtime.clone()), args(&runtime, &[]))
+            .await
+            .unwrap();
+        let setting = add_setting_builtin(
+            Some(runtime.clone()),
+            args(
+                &runtime,
+                &[
+                    root.value().clone(),
+                    Value::string("pending"),
+                    Value::string("ValidationFcn"),
+                    callback,
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        let receiver =
+            language::required(&runtime, setting.value(), SettingsReceiverKind::Setting).unwrap();
+        let before = host.document_bytes().await.unwrap();
+        let mut pending = receiver.set_temporary(
+            &runtime,
+            RootedValue::in_context(Value::Int(IntValue::U64(7)), &runtime).unwrap(),
+        );
+        let _shadow =
+            crate::user_functions::install_semantic_function_resolver(Some(Arc::new(|name| {
+                (name == "settingsValidatorFixture").then_some(812)
+            })))
+            .unwrap();
+        assert!(
+            owner.has_handles(),
+            "future and registry retain the actual selected definition"
+        );
+        assert!(futures::poll!(&mut pending).is_pending());
+        assert_eq!(calls.get(), 1);
+        let cleanup = std::mem::take(&mut *runtime.state().resource_cleanup.0.borrow_mut());
+        for release in cleanup {
+            release();
+        }
+        assert!(
+            owner.has_handles(),
+            "the pending callback still owns its definition after session-resource retirement"
+        );
+        drop(pending);
+        assert!(
+            !owner.has_handles(),
+            "dropping callback work releases its counted definition lease"
+        );
+        assert_eq!(host.document_bytes().await.unwrap(), before);
+    });
+}
