@@ -1310,6 +1310,16 @@ fn managed_container_capacity_and_turn_cancellation_refund_unpublished_backing()
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn managed_cell_and_structure_padding_keep_handles_live_across_collection_turns() {
+    // Root-registry generations are global and retain their originating claim
+    // while any entry is active. Exact final refund requires a private heap;
+    // another suite thread may legitimately retain that same generation.
+    // Keep the full liveness and refund assertions in the isolated process.
+    if runmat_gc::test_support::run_isolated_gc_test(concat!(
+        module_path!(),
+        "::managed_cell_and_structure_padding_keep_handles_live_across_collection_turns"
+    )) {
+        return;
+    }
     use crate::execution::{CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService};
     use std::num::NonZeroU64;
     fn collect() -> crate::context::RuntimeServiceFuture<Result<(), ExecutionServiceError>> {

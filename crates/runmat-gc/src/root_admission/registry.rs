@@ -3,7 +3,7 @@ use super::RootAdmissionError;
 use crate::{GcError, GcHandle, ROOT_ADMISSION};
 
 pub(crate) struct RootRegistry {
-    map: RootMap<GcHandle, usize>,
+    map: Option<RootMap<GcHandle, usize>>,
     revision: u64,
     exhausted: bool,
 }
@@ -16,38 +16,38 @@ pub(crate) struct RetiredRootRegistry {
 
 impl RootRegistry {
     pub(crate) fn new() -> Self {
-        let layout = table_layout::<GcHandle, usize>(1).expect("root table layout");
-        let map =
-            empty_map(1, RegistryAllocator::unbounded(layout)).expect("root table allocation");
         Self {
-            map,
+            map: None,
             revision: 0,
             exhausted: false,
         }
     }
     pub(crate) fn len(&self) -> usize {
-        self.map.len()
+        self.map.as_ref().map_or(0, |map| map.len())
     }
     pub(crate) fn capacity(&self) -> usize {
-        self.map.capacity()
+        self.map.as_ref().map_or(0, |map| map.capacity())
     }
     pub(crate) fn keys(&self) -> impl Iterator<Item = &GcHandle> {
-        self.map.keys()
+        self.map.iter().flat_map(|map| map.keys())
     }
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&GcHandle, &usize)> {
-        self.map.iter()
+        self.map.iter().flat_map(|map| map.iter())
     }
     #[cfg(test)]
     pub(crate) fn contains_key(&self, handle: &GcHandle) -> bool {
-        self.map.contains_key(handle)
+        self.map
+            .as_ref()
+            .is_some_and(|map| map.contains_key(handle))
     }
     #[cfg(test)]
     pub(crate) fn get(&self, handle: &GcHandle) -> Option<&usize> {
-        self.map.get(handle)
+        self.map.as_ref().and_then(|map| map.get(handle))
     }
-    pub(crate) fn clear(&mut self) {
-        self.map.clear();
+    pub(crate) fn clear(&mut self) -> Option<RetiredRootRegistry> {
+        let retired = self.map.take();
         self.advance_revision();
+        retired.map(|map| RetiredRootRegistry { _map: map })
     }
     pub(super) fn plan_revision(&self) -> Result<u64, RootAdmissionError> {
         (!self.exhausted)
@@ -68,7 +68,8 @@ impl RootRegistry {
     }
     pub(super) fn validate_increment(&self, handle: GcHandle) -> Result<(), RootAdmissionError> {
         self.map
-            .get(&handle)
+            .as_ref()
+            .and_then(|map| map.get(&handle))
             .copied()
             .unwrap_or(0)
             .checked_add(1)
@@ -81,11 +82,16 @@ impl RootRegistry {
         replacement: Option<RootMap<GcHandle, usize>>,
     ) -> Option<RootMap<GcHandle, usize>> {
         let retired = if let Some(map) = replacement {
-            Some(std::mem::replace(&mut self.map, map))
+            self.map.replace(map)
         } else {
             for handle in handles {
-                increment_map(&mut self.map, *handle)
-                    .expect("prepared root increments were validated before publication");
+                increment_map(
+                    self.map
+                        .as_mut()
+                        .expect("nonempty prepared roots have a map"),
+                    *handle,
+                )
+                .expect("prepared root increments were validated before publication");
             }
             None
         };
@@ -98,9 +104,13 @@ impl RootRegistry {
     ) -> crate::Result<Option<RetiredRootRegistry>> {
         self.validate_increment(handle).map_err(root_error)?;
         let mut retired = None;
-        if self.map.len() == self.map.capacity() && !self.map.contains_key(&handle) {
-            let target = self
+        if self.len() == self.capacity()
+            && !self
                 .map
+                .as_ref()
+                .is_some_and(|map| map.contains_key(&handle))
+        {
+            let target = self
                 .len()
                 .checked_add(1)
                 .ok_or_else(|| root_error(RootAdmissionError::CountOverflow))?;
@@ -108,24 +118,41 @@ impl RootRegistry {
                 .map_err(|_| root_error(RootAdmissionError::LayoutOverflow))?;
             let mut replacement = empty_map(target, RegistryAllocator::unbounded(layout))
                 .map_err(|_| root_error(RootAdmissionError::AllocationFailed))?;
-            for (old, count) in self.map.iter() {
+            for (old, count) in self.iter() {
                 replacement.insert(*old, *count);
             }
-            retired = Some(std::mem::replace(&mut self.map, replacement));
+            retired = self.map.replace(replacement);
         }
-        increment_map(&mut self.map, handle).map_err(root_error)?;
+        increment_map(
+            self.map
+                .as_mut()
+                .expect("unbounded root admission prepared a map"),
+            handle,
+        )
+        .map_err(root_error)?;
         self.advance_revision();
         Ok(retired.map(|map| RetiredRootRegistry { _map: map }))
     }
-    pub(crate) fn remove(&mut self, handle: GcHandle) {
-        match self.map.get_mut(&handle) {
+    pub(crate) fn remove(&mut self, handle: GcHandle) -> Option<RetiredRootRegistry> {
+        match self.map.as_mut().and_then(|map| map.get_mut(&handle)) {
             Some(count) if *count > 1 => *count -= 1,
             Some(_) => {
-                self.map.remove(&handle);
+                self.map
+                    .as_mut()
+                    .expect("located root has a map")
+                    .remove(&handle);
             }
             None => {}
         }
         self.advance_revision();
+        // No replacement allocation is needed on release. Keep a nonempty
+        // generation intact, and retire an empty generation with its actual
+        // allocator claim after the caller releases the GC locks.
+        if self.map.as_ref().is_some_and(|map| map.is_empty()) {
+            self.map.take().map(|map| RetiredRootRegistry { _map: map })
+        } else {
+            None
+        }
     }
     fn advance_revision(&mut self) {
         match self.revision.checked_add(1) {
@@ -137,13 +164,18 @@ impl RootRegistry {
 
 impl crate::GarbageCollector {
     pub(super) fn remove_root_batch(&self, handles: &[GcHandle]) {
-        {
+        let retired = {
             let _admission = ROOT_ADMISSION.write();
             let mut registry = self.root_ptrs.lock();
+            let mut retired = None;
             for handle in handles {
-                registry.remove(*handle);
+                if let Some(map) = registry.remove(*handle) {
+                    retired = Some(map);
+                }
             }
-        }
+            retired
+        };
+        drop(retired);
         for handle in handles {
             crate::root_retirement::notify(crate::RootRetirement::Explicit(*handle));
         }
