@@ -86,13 +86,16 @@ pub fn local(
         }
     }
     require_local_jobs(context)?;
+    Ok(local_for_scope(context.execution().scope_id()))
+}
+
+/// Project a scheduler-owned local association without granting submission
+/// privileges. `job_target` still checks the invoking service and scope.
+pub(super) fn local_for_scope(scope: runmat_execution::ExecutionScopeId) -> Value {
     let mut cluster = UnboundedObjectBuilder::new(CLUSTER_CLASS.to_string());
     cluster.insert("Profile".into(), Value::string("Processes"));
-    cluster.insert(
-        SCOPE.into(),
-        Value::string(context.execution().scope_id().to_string()),
-    );
-    Ok(Value::Object(cluster.finish()))
+    cluster.insert(SCOPE.into(), Value::string(scope.to_string()));
+    Value::Object(cluster.finish())
 }
 
 pub fn is_cluster(value: &Value) -> bool {

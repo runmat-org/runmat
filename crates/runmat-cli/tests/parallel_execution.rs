@@ -90,6 +90,13 @@ fprintf('BATCH_LIFECYCLE_OK\n');
 
 function present = job_identity()
   present = ~isempty(getCurrentJob());
+  caught = false;
+  try
+    getCurrentCluster();
+  catch err
+    caught = strcmp(err.identifier,'RunMat:getCurrentCluster:ClusterAuthorityUnavailable');
+  end
+  assert(caught);
 end
 "#,
     )
@@ -220,17 +227,21 @@ provider = "inprocess"
 values = zeros(1, 8);
 task_seen = zeros(1, 8);
 worker_seen = zeros(1, 8);
+cluster_seen = zeros(1, 8);
 total = 0;
 pool = parpool(2);
 parfor (index = 1:8, 2)
   values(index) = index * 2;
   task = getCurrentTask();
   worker = getCurrentWorker();
+  cluster = getCurrentCluster();
   task_seen(index) = task.ID == task.ID;
   worker_seen(index) = worker.ID == worker.ID;
+  cluster_seen(index) = ~isempty(cluster) && strcmp(cluster.Profile,'Processes');
   total = total + index;
 end
 driver_job_empty = isempty(getCurrentJob());
+assert(isempty(getCurrentCluster()));
 offset = 1;
 shifted = zeros(1, 9);
 parfor index = 1:8
@@ -254,7 +265,7 @@ initial_workers = pool.NumWorkers;
 resized = parpool(1);
 fprintf("PARFOR_VALUES %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f\n", values);
 fprintf("PARFOR_TOTAL %.0f\n", total);
-fprintf("PARFOR_CONTEXT %.0f %.0f %.0f\n", sum(task_seen), sum(worker_seen), driver_job_empty);
+fprintf("PARFOR_CONTEXT %.0f %.0f %.0f %.0f\n", sum(task_seen), sum(worker_seen), driver_job_empty, sum(cluster_seen));
 fprintf("PARFOR_POOL %.0f\n", initial_workers);
 fprintf("PARFOR_RESIZED_POOL %.0f\n", resized.NumWorkers);
 fprintf("PARFOR_SHIFTED %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f\n", shifted);
@@ -281,7 +292,7 @@ fprintf("SERIAL_RANDOM %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n", seria
         "unexpected parallel reduction output: {stdout}"
     );
     assert!(
-        stdout.contains("PARFOR_CONTEXT 8 8 1"),
+        stdout.contains("PARFOR_CONTEXT 8 8 1 8"),
         "unexpected worker execution context. stdout: {stdout} stderr: {stderr}"
     );
     assert!(

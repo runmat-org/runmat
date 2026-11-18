@@ -174,3 +174,60 @@ macro_rules! current_documentation {
 current_documentation!(GET_CURRENT_TASK_DOCUMENTATION, "getCurrentTask", "Return the task assigned to the current invocation.", "`getCurrentTask` returns a read-only task identity inside scheduled work and `[]` when no task is active.", &["parallel", "current", "task", "assignment", "attempt"], &["getCurrentJob", "getCurrentWorker", "parfeval", "parpool"], TASK_EXAMPLES);
 current_documentation!(GET_CURRENT_WORKER_DOCUMENTATION, "getCurrentWorker", "Return the worker assigned to the current invocation.", "`getCurrentWorker` returns a read-only worker identity inside scheduled work and `[]` when no worker is active.", &["parallel", "current", "worker", "pool", "backend"], &["getCurrentJob", "getCurrentTask", "parpool"], WORKER_EXAMPLES);
 current_documentation!(GET_CURRENT_JOB_DOCUMENTATION, "getCurrentJob", "Return the durable job assigned to the current invocation.", "`getCurrentJob` returns a read-only durable-job identity when one is active and `[]` otherwise.", &["parallel", "current", "job", "assignment", "durable"], &["getCurrentTask", "getCurrentWorker", "parpool"], JOB_EXAMPLES);
+
+pub(in super::super) const GET_CURRENT_CLUSTER_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("getCurrentCluster"),
+    slug: Some("getCurrentCluster"),
+    summary: "Return the cluster associated with the current worker invocation.",
+    description: "Use `c = getCurrentCluster()` inside scheduled local work to inspect its cluster association. An ordinary client call returns a 0-by-0 double matrix.",
+    keywords: &["parallel", "cluster", "current", "worker", "scope"],
+    related: &["getCurrentTask", "getCurrentWorker", "getCurrentJob", "parcluster", "batch"],
+    sections: &[
+        BuiltinDocumentationSection {
+            heading: "Inspect the worker's cluster",
+            paragraphs: &[
+                "The function takes no inputs and returns one cluster object on a supported worker. Native local-process and serial scheduled invocations return the existing parallel.cluster.Local adapter with Profile set to Processes. The adapter retains the exact scheduler execution scope installed for that invocation. Leaving the invocation restores the previous association; the client does not inherit the worker's cluster.",
+                "Reading the association does not contact a scheduler, select a remote endpoint, load credentials or create a pool. A cluster object does not grant submission privileges. Passing it to batch still requires the invoking execution service to support durable jobs and to own the cluster's scope. Portable workers currently have no nested-job submission service, so batch from those workers raises the existing capability error.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Current compatibility limits",
+            paragraphs: &[
+                "The complete MATLAB interface returns a parallel.Cluster object on workers and allows supported job submission through it. This checkpoint provides the local association and client-empty behavior. Other cluster properties such as Host, JobStorageLocation and credential-related properties, nested submission, and the full parallel.Cluster method interface remain unfinished. Unreported properties raise ordinary member errors rather than invented metadata.",
+                "Remote and browser-worker assignments currently contain pool, task and worker identities, but no authenticated parent-cluster selection. A detached batch driver can likewise carry only a job identity, without a task assignment or parent-cluster selection. In those contexts getCurrentCluster raises RunMat:getCurrentCluster:ClusterAuthorityUnavailable. It does not treat that job driver as an ordinary client or turn a backend name or identifier into a remote cluster token. These paths remain incomplete until the execution host carries the selected cluster authority through its existing typed invocation transport.",
+            ],
+        },
+    ],
+    examples: &[
+        BuiltinExample {
+            id: "driver-is-empty",
+            title: "Check whether the client is a cluster worker",
+            program: "cluster = getCurrentCluster();",
+            display_output: None,
+            compatibility: BuiltinExampleCompatibility::Matlab,
+            harness: BuiltinExampleHarness::Native,
+            fixture: crate::BuiltinExampleFixture::None,
+            requirements: crate::BuiltinExampleRequirements::NONE,
+            verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(size(cluster),[0 0])); assert(isa(cluster,'double'));" },
+        },
+        BuiltinExample {
+            id: "local-worker-cluster",
+            title: "Inspect a cluster association inside local work",
+            program: "pool = parpool(2);\nseen = false(1,4);\nparfor (index = 1:4,2)\n  cluster = getCurrentCluster();\n  seen(index) = ~isempty(cluster);\nend",
+            display_output: None,
+            compatibility: BuiltinExampleCompatibility::Matlab,
+            harness: BuiltinExampleHarness::Native,
+            fixture: crate::BuiltinExampleFixture::None,
+            requirements: crate::BuiltinExampleRequirements::NONE,
+            verification: BuiltinExampleVerification::Assertions { source: "assert(all(seen)); delete(pool); assert(isempty(getCurrentCluster()));" },
+        },
+    ],
+    faqs: &[],
+    links: &[BuiltinDocumentationLink {
+        label: "MATLAB R2026a getCurrentCluster",
+        target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/parallel-computing/getcurrentcluster.html"),
+    }],
+    introduced: Some("0.7.3"),
+    status: Some(BuiltinDocumentationStatus::Partial),
+    ..GET_CURRENT_TASK_DOCUMENTATION
+};

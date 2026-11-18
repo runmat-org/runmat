@@ -31,6 +31,28 @@ pub fn job(context: &RuntimeContext) -> Value {
         .unwrap_or_else(empty_double)
 }
 
+pub fn cluster(context: &RuntimeContext) -> crate::BuiltinResult<Value> {
+    let Some(assignment) = context.execution_assignment() else {
+        if context.execution_job().is_some() {
+            return Err(cluster_authority_unavailable());
+        }
+        return Ok(empty_double());
+    };
+    match assignment.backend {
+        PoolBackend::Serial | PoolBackend::LocalProcesses => {
+            Ok(super::cluster::local_for_scope(assignment.scope_id))
+        }
+        PoolBackend::BrowserWorkers | PoolBackend::Remote => Err(cluster_authority_unavailable()),
+    }
+}
+
+fn cluster_authority_unavailable() -> crate::RuntimeError {
+    crate::runtime_error::semantic_error(
+        "RunMat:getCurrentCluster:ClusterAuthorityUnavailable",
+        "this worker invocation does not carry an authenticated parent cluster selection; getCurrentCluster cannot infer it from a job, pool or backend name",
+    )
+}
+
 fn task_object(assignment: ProgramExecutionAssignment) -> Value {
     let mut object = UnboundedObjectBuilder::new(TASK_CLASS.to_string());
     insert_text(&mut object, "ID", assignment.task_id);
@@ -82,7 +104,7 @@ mod tests {
     use runmat_execution::identity::{AttemptId, WorkerId};
     use runmat_execution::{ExecutionScopeId, JobId, PoolId, ProgramExecutionAssignment, TaskId};
 
-    use super::{job, task, worker};
+    use super::{cluster, job, task, worker};
     use crate::context::RuntimeContext;
     use crate::execution::RuntimeExecutionService;
 
@@ -105,11 +127,21 @@ mod tests {
     #[test]
     fn driver_introspection_is_empty() {
         let runtime = runtime();
-        for value in [task(&runtime), worker(&runtime), job(&runtime)] {
+        for value in [
+            task(&runtime),
+            worker(&runtime),
+            job(&runtime),
+            cluster(&runtime).unwrap(),
+        ] {
             assert!(
                 matches!(value, runmat_value::Value::Tensor(tensor) if tensor.shape() == [0, 0] && tensor.is_empty())
             );
         }
+        let _job = runtime.enter_execution_job(Some(JobId::derive(&[b"job-only-driver"])));
+        assert!(
+            cluster(&runtime).is_err(),
+            "a job ID without a cluster association is not ordinary client execution"
+        );
     }
 
     #[test]
@@ -143,6 +175,28 @@ mod tests {
             panic!("job assignment should produce an object");
         };
         assert_eq!(job.class_name().display_name(), "parallel.Job");
+
+        let cluster_value = cluster(&runtime).unwrap();
+        let runmat_value::Value::Object(cluster) = &cluster_value else {
+            panic!("local worker assignment should produce the local cluster adapter");
+        };
+        assert_eq!(
+            cluster.class_name().display_name(),
+            "parallel.cluster.Local"
+        );
+        assert_eq!(
+            cluster.properties().get("Profile"),
+            Some(&runmat_value::Value::string("Processes"))
+        );
+        assert_eq!(
+            cluster.properties().get("__runmat_execution_scope"),
+            Some(&runmat_value::Value::string(
+                assignment.scope_id.to_string()
+            ))
+        );
+        // Introspection cannot turn the worker's serial execution service into
+        // a durable-job submitter or borrow the parent's privileges.
+        assert!(crate::parallel::cluster::job_target(&runtime, &cluster_value).is_err());
     }
 
     #[test]
@@ -153,10 +207,12 @@ mod tests {
         let _outer_assignment_guard =
             runtime.enter_execution_assignment(Some(outer_assignment.clone()));
         let _outer_job_guard = runtime.enter_execution_job(Some(outer_job));
+        let outer_cluster = cluster(&runtime).unwrap();
 
         {
             let inner_assignment = ProgramExecutionAssignment {
                 task_id: TaskId::derive(&[b"inner-task"]),
+                backend: runmat_execution::PoolBackend::Remote,
                 ..assignment()
             };
             let _inner_assignment_guard =
@@ -164,9 +220,14 @@ mod tests {
             let _inner_job_guard =
                 runtime.enter_execution_job(Some(JobId::derive(&[b"inner-job"])));
             assert_eq!(runtime.execution_assignment(), Some(inner_assignment));
+            assert!(
+                cluster(&runtime).is_err(),
+                "a remote pool ID is not a selected cluster authority"
+            );
         }
 
         assert_eq!(runtime.execution_assignment(), Some(outer_assignment));
         assert_eq!(runtime.execution_job(), Some(outer_job));
+        assert_eq!(cluster(&runtime).unwrap(), outer_cluster);
     }
 }

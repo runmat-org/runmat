@@ -65,3 +65,22 @@ fn require_no_arguments(
         ))
     }
 }
+
+#[runtime_builtin(
+    name = "getCurrentCluster",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::current"
+)]
+async fn get_current_cluster_builtin(
+    arguments: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    require_no_arguments("getCurrentCluster", arguments.view())?;
+    let context = active_context("getCurrentCluster")?;
+    if crate::output_count::current_output_count_in(Some(&context)).is_some_and(|count| count > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:getCurrentCluster:TooManyOutputs",
+            "getCurrentCluster returns one cluster object or empty double matrix",
+        ));
+    }
+    crate::parallel::current::cluster(&context)
+}

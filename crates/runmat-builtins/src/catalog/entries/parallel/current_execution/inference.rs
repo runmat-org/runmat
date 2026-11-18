@@ -29,8 +29,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
 mod tests {
     use super::*;
     use crate::catalog::entries::parallel::current_execution::{
-        GET_CURRENT_JOB_CATALOG_ENTRY, GET_CURRENT_TASK_CATALOG_ENTRY,
-        GET_CURRENT_WORKER_CATALOG_ENTRY,
+        GET_CURRENT_CLUSTER_CATALOG_ENTRY, GET_CURRENT_JOB_CATALOG_ENTRY,
+        GET_CURRENT_TASK_CATALOG_ENTRY, GET_CURRENT_WORKER_CATALOG_ENTRY,
     };
     use runmat_types::{
         CapabilityRequirement, EffectKind, LiteralContext, OutputSelection, RequestedOutputCount,
@@ -48,6 +48,7 @@ mod tests {
     #[test]
     fn assignment_dependent_results_do_not_claim_an_object_or_empty_matrix() {
         for entry in [
+            &GET_CURRENT_CLUSTER_CATALOG_ENTRY,
             &GET_CURRENT_JOB_CATALOG_ENTRY,
             &GET_CURRENT_TASK_CATALOG_ENTRY,
             &GET_CURRENT_WORKER_CATALOG_ENTRY,
@@ -67,6 +68,7 @@ mod tests {
     #[test]
     fn source_arity_and_destination_count_are_checked_for_each_identity() {
         for entry in [
+            &GET_CURRENT_CLUSTER_CATALOG_ENTRY,
             &GET_CURRENT_JOB_CATALOG_ENTRY,
             &GET_CURRENT_TASK_CATALOG_ENTRY,
             &GET_CURRENT_WORKER_CATALOG_ENTRY,
