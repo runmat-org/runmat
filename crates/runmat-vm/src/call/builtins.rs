@@ -430,16 +430,12 @@ async fn execute_dynamic_workspace_builtin(
             if requested_outputs > 0 {
                 return Err(runmat_runtime::builtins::io::repl_fs::run::too_many_outputs_error());
             }
-            let source =
-                runmat_runtime::builtins::io::repl_fs::run::resolve_run_source(&args[0]).await?;
-            let source_lease = runmat_runtime::source_context::lease_source_context_in_context(
-                runtime,
-                source.display_name.as_str(),
-                Some(std::sync::Arc::from(source.path.to_string_lossy().as_ref())),
-                source.text.as_str(),
-            )
-            .map_err(runmat_runtime::source_context::NestedSourceIdentityError::Exhausted)
-            .map_err(dynamic_source_identity_error)?;
+            let selected =
+                runmat_runtime::builtins::io::repl_fs::run::resolve_selected_run_source_in_context(
+                    runtime, &args[0],
+                )
+                .await?;
+            let (source, source_lease) = selected.into_parts();
             eval_workspace_source(
                 WorkspaceEvalRequest {
                     builtin: builtin.name(),

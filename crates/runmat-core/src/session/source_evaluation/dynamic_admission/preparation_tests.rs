@@ -113,3 +113,162 @@ fn prepared_dynamic_publication_keeps_existing_provisional_rollback() {
         assert!(workspace.snapshot().unwrap().get("created").is_none());
     });
 }
+
+struct UncalledForeign;
+
+impl runmat_runtime::context::RuntimeForeignService for UncalledForeign {
+    fn invoke(
+        &self,
+        _: RuntimeContext,
+        _: runmat_runtime::context::ForeignCall,
+    ) -> runmat_runtime::context::RuntimeServiceFuture<runmat_runtime::context::ForeignCallCompletion>
+    {
+        panic!("script freezing must not invoke the foreign service")
+    }
+}
+
+#[test]
+fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
+    runmat_gc::gc_test_context(|| {
+        use runmat_execution::value::{GraphNode, InlineValue, ValueLimits, ValuePayload};
+        use runmat_runtime::builtins::io::repl_fs::run::resolve_selected_run_source_in_context;
+        use runmat_runtime::context::{RuntimeServicePorts, RuntimeWorkspaceService};
+        use runmat_runtime::workspace::{BaseWorkspaceService, WorkspaceDelta};
+
+        let _files = runmat_filesystem::provider_override_lock();
+        let directory = tempfile::TempDir::new().unwrap();
+        let path = directory.path().join("snapshot.m");
+        let original = "created = input + 1;\n";
+        std::fs::write(&path, original).unwrap();
+        let foreign: Rc<dyn runmat_runtime::context::RuntimeForeignService> =
+            Rc::new(UncalledForeign);
+        let workspace = BaseWorkspaceOwner::new();
+        let base = Rc::new(BaseWorkspaceService::new(workspace.clone()));
+        let cancellation = runmat_execution::cancellation::CancellationSource::new();
+        let runtime = RuntimeContext::with_cancellation(
+            Rc::new(runmat_runtime::execution::RuntimeExecutionService::new()),
+            cancellation.token(),
+        )
+        .with_service_ports(
+            RuntimeServicePorts::default()
+                .with_workspace(base.clone())
+                .with_base_workspace(base.clone())
+                .with_foreign(foreign.clone()),
+        );
+        let evaluator = SessionSourceEvaluator::new(workspace.clone(), runtime.local_identity());
+        let admission = CoreDynamicEvalAdmission::new(Rc::downgrade(&evaluator), None, None, None);
+        let generation = evaluator.current_generation();
+        let registry = generation.registry().unwrap();
+        let selected = futures::executor::block_on(resolve_selected_run_source_in_context(
+            &runtime,
+            &runmat_value::Value::from(path.to_string_lossy().as_ref()),
+        ))
+        .unwrap();
+        assert_eq!(selected.source().text, original);
+        assert_eq!(
+            selected.lease().source_ref().resolve_in(&runtime),
+            Some(selected.lease().source_id())
+        );
+        let mut seed = WorkspaceDelta::new();
+        seed.assign("input", runmat_value::Value::Num(7.)).unwrap();
+        workspace.apply(seed).unwrap();
+        let view = base
+            .clone()
+            .capture_dynamic_workspace_target_with_context(&runtime)
+            .unwrap()
+            .unwrap()
+            .into_read_view();
+        let mut later = WorkspaceDelta::new();
+        later
+            .assign("input", runmat_value::Value::Num(99.))
+            .unwrap();
+        workspace.apply(later).unwrap();
+        // Selection already read the file. Freezing must use its issued text,
+        // even if the file is subsequently replaced.
+        std::fs::write(&path, "created = 999;\n").unwrap();
+        let revision = workspace.revision().unwrap();
+        let foreign_references = Rc::strong_count(&foreign);
+        let frozen = admission
+            .freeze_selected_script(
+                &runtime,
+                &selected,
+                selected.revision(),
+                &view,
+                &registry,
+                ValueLimits::default(),
+            )
+            .unwrap();
+        let fields = frozen
+            .graph()
+            .named_workspace_fields(ValueLimits::default())
+            .unwrap();
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].name, "input");
+        assert!(matches!(&frozen.graph().nodes[fields[0].value.0 as usize],
+            GraphNode::Leaf { value: ValuePayload::Inline(value) }
+                if matches!(value.as_ref(), InlineValue::F64Bits(bits) if *bits == 7f64.to_bits())));
+        let unit = runmat_vm::admit_executable_unit(frozen.primary_unit()).unwrap();
+        assert_eq!(unit.admitted_source_map().entries[0].text, original);
+        assert_eq!(
+            unit.admitted_source_map().entries[0].content_revision,
+            *selected.revision()
+        );
+        assert_eq!(
+            unit.envelope().manifest.identity.entrypoint_kind,
+            runmat_execution::ExecutableEntrypointKind::Script
+        );
+        assert!(runmat_vm::selected_graph_execution_required_schema(
+            frozen.roots(),
+            frozen.graph(),
+            |_| panic!("script execution remains gated"),
+            || panic!("script execution remains gated"),
+        )
+        .is_err());
+        assert!(Rc::ptr_eq(&generation, &evaluator.current_generation()));
+        assert!(Rc::ptr_eq(&registry, &generation.registry().unwrap()));
+        assert!(Rc::ptr_eq(
+            runtime.service_ports().foreign().unwrap(),
+            &foreign
+        ));
+        assert_eq!(Rc::strong_count(&foreign), foreign_references);
+        assert!(runtime.selected_graph_program().is_none());
+        assert_eq!(workspace.revision().unwrap(), revision);
+        assert!(workspace.snapshot().unwrap().get("created").is_none());
+        let wrong_revision = runmat_execution::Digest::sha256(b"created = 999;\n");
+        assert!(admission
+            .freeze_selected_script(
+                &runtime,
+                &selected,
+                &wrong_revision,
+                &view,
+                &registry,
+                ValueLimits::default(),
+            )
+            .is_err());
+        assert!(Rc::ptr_eq(&generation, &evaluator.current_generation()));
+        assert!(Rc::ptr_eq(
+            runtime.service_ports().foreign().unwrap(),
+            &foreign
+        ));
+        drop(frozen);
+        assert_eq!(Rc::strong_count(&foreign), foreign_references);
+        cancellation.cancel(runmat_execution::CancellationReason::User);
+        let cancelled = admission
+            .freeze_selected_script(
+                &runtime,
+                &selected,
+                selected.revision(),
+                &view,
+                &registry,
+                ValueLimits::default(),
+            )
+            .err()
+            .expect("cancelled freeze must refuse");
+        assert!(runmat_runtime::runtime_error::error_has_control_cancellation_origin(&cancelled));
+        assert!(Rc::ptr_eq(&generation, &evaluator.current_generation()));
+        assert!(Rc::ptr_eq(
+            runtime.service_ports().foreign().unwrap(),
+            &foreign
+        ));
+    });
+}

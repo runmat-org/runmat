@@ -92,10 +92,9 @@ form accepts one Profile option without an explicit cluster. Other options,
 duplicate Profile arguments and combining Profile with an explicit cluster
 are refused before submission. Omitting Profile preserves existing selection.
 
-Script and expression jobs remain pending. Their workspace snapshots and named
-workspace results require a typed portable artifact; a reopened worker cannot
-use the original caller's live frame. Current callable graphs do not encode
-that contract.
+Script and expression jobs remain pending. A reopened worker cannot use the
+original caller's live frame. Script jobs need independent worker workspace
+binding and named result consumption in addition to the portable snapshot.
 
 The Graph V15 protocol prerequisite assigns separate named-workspace input and
 result roles to an admitted primary Script product. It reuses the existing
@@ -104,8 +103,14 @@ not an advertised execution capability: current producers, schedulers and
 worker dispatch refuse script-workspace execution until the actual capture,
 language-name admission, independent worker workspace and result-consumption
 owners are connected. V10–V14 callable and region contracts keep their existing
-wire meanings. Protocol names are lossless bounded text; the worker must apply
-the pinned source language's identifier and keyword rules before binding them.
+wire meanings. Core has a data-only selected-file freeze prerequisite: the
+shared `run` chooser issues the original immutable file text, content digest
+and session source lease. Core compiles that text and snapshots a retained
+named read view without publishing caller definitions or installing a foreign
+host. This synchronous callback requires unbounded control storage and creates
+no callable result receipt or submit-ready job. Protocol names are lossless
+bounded text; the worker must apply the pinned source language's identifier
+and keyword rules before binding them.
 
 `parfeval` schedules one function invocation and returns a future:
 

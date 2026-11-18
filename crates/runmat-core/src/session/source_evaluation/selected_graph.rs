@@ -24,7 +24,7 @@ pub(crate) use function_bindings::bind_function_resolvers;
 mod snapshot;
 #[path = "selected_graph/product.rs"]
 mod product;
-pub(in crate::session) use snapshot::SelectedGraphSnapshot;
+pub(in crate::session) use snapshot::{FrozenScriptWorkspace, SelectedGraphSnapshot};
 
 /// Immutable selected code and its already-issued source authority. This
 /// contains no RuntimeContext or execution service, and serializes V3 only if

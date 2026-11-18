@@ -33,7 +33,84 @@ pub(in crate::session) struct SelectedGraphSnapshot {
     evaluator: Weak<SessionSourceEvaluator>,
 }
 
+/// Completed code/value freezing before a result role is made public. Script
+/// snapshots retain this data without issuing a positional result receipt.
+struct FrozenSelectedCode {
+    graph: PayloadGraph,
+    required_schema: runmat_execution::value::GraphRequiredSchema,
+    primary_unit: Arc<[u8]>,
+    retained_units: Vec<Arc<[u8]>>,
+    selected_foreign_policies: Vec<Option<runmat_execution::ForeignPolicyRef>>,
+    class_dependencies: Vec<GraphClassDependency>,
+    class_method_dependencies: Vec<GraphClassMethodDependency>,
+    static_dependencies: Vec<GraphStaticDependency>,
+    selected_bundle_archives: Vec<Option<Arc<[u8]>>>,
+    result_context: SelectedGraphResult,
+}
+
+impl FrozenSelectedCode {
+    fn into_callable_capture(self) -> runmat_runtime::execution::DeferredSelectedCodeCapture {
+        runmat_runtime::execution::DeferredSelectedCodeCapture {
+            graph: self.graph,
+            required_schema: self.required_schema,
+            primary_unit: self.primary_unit,
+            retained_units: self.retained_units,
+            selected_foreign_policies: self.selected_foreign_policies,
+            class_dependencies: self.class_dependencies,
+            class_method_dependencies: self.class_method_dependencies,
+            static_dependencies: self.static_dependencies,
+            selected_bundle_archives: self.selected_bundle_archives,
+            receipt: Rc::new(self.result_context),
+        }
+    }
+}
+
+/// A source-selected script and completed named snapshot. This prerequisite
+/// exposes no submission conversion or callable result authority.
+pub(in crate::session) struct FrozenScriptWorkspace {
+    code: FrozenSelectedCode,
+    roots: runmat_execution::value::GraphInvocationRoots,
+}
+
+impl FrozenScriptWorkspace {
+    pub(in crate::session) fn graph(&self) -> &PayloadGraph {
+        &self.code.graph
+    }
+
+    pub(in crate::session) fn primary_unit(&self) -> &[u8] {
+        &self.code.primary_unit
+    }
+
+    pub(in crate::session) fn roots(&self) -> &runmat_execution::value::GraphInvocationRoots {
+        &self.roots
+    }
+}
+
 impl SelectedGraphSnapshot {
+    pub(in crate::session) fn freeze_prepared_named_workspace(
+        primary: Rc<SelectedGraphPrimary>,
+        evaluator: &Rc<SessionSourceEvaluator>,
+        prepared: runmat_runtime::execution::value_codec::PreparedPayloadGraph<'_>,
+        roots: runmat_execution::value::GraphInvocationRoots,
+        limits: ValueLimits,
+    ) -> Result<FrozenScriptWorkspace, ValueCodecError> {
+        if !matches!(
+            roots,
+            runmat_execution::value::GraphInvocationRoots::ScriptWorkspace { .. }
+        ) {
+            return Err(invalid("script snapshot requires its named workspace root"));
+        }
+        let snapshot = Self {
+            primary,
+            evaluator: Rc::downgrade(evaluator),
+        };
+        let code = snapshot.capture_prepared_data(prepared, Some(&roots), limits)?;
+        code.graph
+            .named_workspace_fields(limits)
+            .map_err(|error| invalid(error.to_string()))?;
+        Ok(FrozenScriptWorkspace { code, roots })
+    }
+
     pub(in crate::session) fn program(
         primary: Rc<SelectedGraphPrimary>,
         evaluator: &Rc<SessionSourceEvaluator>,
