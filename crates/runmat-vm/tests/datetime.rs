@@ -6,9 +6,15 @@ use test_helpers::execute_source;
 
 #[test]
 fn datetime_construction_and_component_access_work_in_scripts() {
-    let vars =
-        execute_source("d = datetime(2024, 3, 14); y = year(d); m = month(d); daynum = day(d);")
-            .unwrap();
+    let vars = execute_source(
+        "d = datetime(2024, 3, 14); y = year(d); m = month(d); daynum = day(d); \
+         todayText = date; explicitDate = date(); \
+         assert(ischar(todayText) && isequal(size(todayText), [1 11])); \
+         assert(ischar(explicitDate) && isequal(size(explicitDate), [1 11])); \
+         assert(todayText(3) == '-' && todayText(7) == '-'); \
+         assert(explicitDate(3) == '-' && explicitDate(7) == '-');",
+    )
+    .unwrap();
 
     assert!(vars
         .iter()
