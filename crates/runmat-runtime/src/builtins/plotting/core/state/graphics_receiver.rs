@@ -82,14 +82,16 @@ pub(super) fn axes_graphics_receiver_in_registry(
     if !state.figure.axes_is_live(index) {
         return Ok(None);
     }
-    if let Some(receiver) = state.axes_receivers.get(&index) {
-        return Ok(Some(receiver.clone()));
+    if let Some(entry) = state.axes_receivers.get(&index) {
+        return Ok(Some(entry.receiver.clone()));
     }
     let receiver = issue_graphics_receiver(GraphicsReceiverKind::Axes {
         figure: handle.as_u32(),
         index,
     })?;
-    state.axes_receivers.insert(index, receiver.clone());
+    state
+        .axes_receivers
+        .insert(index, AxesReceiverEntry::new(receiver.clone()));
     Ok(Some(receiver))
 }
 
@@ -121,11 +123,13 @@ pub fn axes_graphics_receiver_for_scene(
     {
         return Ok(None);
     }
-    if let Some(receiver) = state.axes_receivers.get(&index) {
-        return Ok(Some(receiver.clone()));
+    if let Some(entry) = state.axes_receivers.get(&index) {
+        return Ok(Some(entry.receiver.clone()));
     }
     let receiver = issue_graphics_receiver(GraphicsReceiverKind::Axes { figure, index })?;
-    state.axes_receivers.insert(index, receiver.clone());
+    state
+        .axes_receivers
+        .insert(index, AxesReceiverEntry::new(receiver.clone()));
     Ok(Some(receiver))
 }
 
@@ -204,7 +208,7 @@ pub(super) fn graphics_receiver_class_in_registry(
                     && state
                         .axes_receivers
                         .get(&index)
-                        .is_some_and(|owned| owned.shares_lease(receiver))
+                        .is_some_and(|owned| owned.receiver.shares_lease(receiver))
             })
             .map(|_| runmat_types::standard::AXES),
         GraphicsReceiverKind::PlotChild { id } => registry
@@ -301,6 +305,7 @@ mod tests {
             original.kind(),
             original.generation(),
         )));
+        app_data::store(None, &original, "data".into(), Value::Num(11.0)).unwrap();
 
         let other_id = register_line_handle(figure, 0, 1) as u64;
         let (original_state, other_state) = {
@@ -347,6 +352,10 @@ mod tests {
             graphics_receiver_valid(&original),
             "metadata replacement does not forge a new receiver"
         );
+        assert_eq!(
+            app_data::load_named(None, &original, "data").unwrap(),
+            Some(Value::Num(11.0))
+        );
         assert!(
             selection.ensure_current().is_err(),
             "backing identity fences metadata changes even without a scene revision"
@@ -372,6 +381,10 @@ mod tests {
             .expect("replacement child");
         assert!(!original.shares_lease(&replacement));
         assert!(!graphics_receiver_valid(&original));
+        assert_eq!(
+            app_data::load_named(None, &replacement, "data").unwrap(),
+            None
+        );
         assert!(graphics_receiver_valid(&replacement));
     }
 
@@ -530,13 +543,49 @@ mod tests {
         let selected = axes_graphics_receiver(handle, 0)
             .expect("issue axes")
             .expect("default axes");
+        let figure = figure_graphics_receiver(handle).unwrap().unwrap();
+        let scene = capture_figure_persistence_snapshot(&[handle], 1, usize::MAX)
+            .unwrap()
+            .entries[0]
+            .scene_lease
+            .clone();
         assert!(graphics_receiver_valid(&selected));
         let forged = GraphicsReceiverRef::issued(selected.kind(), selected.generation());
         assert!(!graphics_receiver_valid(&forged));
+        app_data::store(None, &figure, "data".into(), Value::Bool(true)).unwrap();
+        app_data::store(None, &selected, "data".into(), Value::Num(5.0)).unwrap();
+        app_data::store(None, &selected, "data".into(), Value::Num(7.0)).unwrap();
+        assert!(app_data::load_named(None, &forged, "data").is_err());
+        assert_eq!(
+            app_data::load_named(None, &selected, "data").unwrap(),
+            Some(Value::Num(7.0))
+        );
+        assert_eq!(
+            app_data::load_all(None, &figure)
+                .unwrap()
+                .fields
+                .get("data"),
+            Some(&Value::Bool(true))
+        );
+        assert!(axes_graphics_receiver_for_scene(&figure, &scene, 0)
+            .unwrap()
+            .is_some());
         clear_axes_target(handle, 0, true).expect("reset live axes");
         assert!(graphics_receiver_valid(&selected));
         clear_figure(Some(handle)).expect("clear");
         assert!(!graphics_receiver_valid(&selected));
+        assert!(app_data::load_named(None, &selected, "data").is_err());
+        assert_eq!(
+            app_data::load_named(None, &figure, "data").unwrap(),
+            Some(Value::Bool(true))
+        );
+        close_figure(Some(handle)).expect("retire owning figure");
+        select_figure(handle);
+        let replacement = figure_graphics_receiver(handle).unwrap().unwrap();
+        assert_eq!(
+            app_data::load_named(None, &replacement, "data").unwrap(),
+            None
+        );
     }
 
     #[test]

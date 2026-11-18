@@ -193,7 +193,7 @@ impl GraphicsPropertySelection {
                     && state
                         .axes_receivers
                         .get(&index)
-                        .is_some_and(|owned| owned.shares_lease(&self.receiver))
+                        .is_some_and(|owned| owned.receiver.shares_lease(&self.receiver))
             }
             (GraphicsReceiverKind::PlotChild { id }, PropertyBinding::Child(selected)) => registry
                 .plot_children

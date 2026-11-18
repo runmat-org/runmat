@@ -114,7 +114,7 @@ fn select_axes(
         !reg.figures
             .get(&handle)
             .and_then(|state| state.axes_receivers.get(&axes_index))
-            .is_some_and(|receiver| receiver.shares_lease(source))
+            .is_some_and(|entry| entry.receiver.shares_lease(source))
     }) {
         return Err(FigureError::StalePlotSnapshot);
     }

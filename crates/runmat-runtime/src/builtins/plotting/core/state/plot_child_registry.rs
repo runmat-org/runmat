@@ -1,6 +1,6 @@
 //! One owning registry for compatibility child state and exact object leases.
 
-use super::PlotChildHandleState;
+use super::{AppData, PlotChildHandleState};
 use runmat_value::GraphicsReceiverRef;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,6 +11,7 @@ use std::sync::Arc;
 pub(super) struct PlotChildEntry {
     pub(super) state: Arc<PlotChildHandleState>,
     pub(super) receiver: Option<GraphicsReceiverRef>,
+    pub(super) app_data: AppData,
 }
 
 impl PlotChildEntry {
@@ -18,6 +19,7 @@ impl PlotChildEntry {
         Self {
             state: Arc::new(state),
             receiver: None,
+            app_data: AppData::default(),
         }
     }
 }
@@ -66,6 +68,7 @@ impl PlotChildRegistry {
         self.retired.push(PlotChildEntry {
             state: previous,
             receiver: None,
+            app_data: AppData::default(),
         });
         true
     }

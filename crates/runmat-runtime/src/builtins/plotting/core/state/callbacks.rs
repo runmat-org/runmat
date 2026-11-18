@@ -31,6 +31,12 @@ pub(crate) struct GraphicsValueRoot {
     pub(crate) behavior_authority: Option<std::rc::Rc<crate::context::BackgroundCallbackAuthority>>,
 }
 
+impl Drop for GraphicsValueRoot {
+    fn drop(&mut self) {
+        self.live.store(false, Ordering::Release);
+    }
+}
+
 #[path = "callbacks/behavior.rs"]
 mod behavior;
 pub(super) use behavior::{retain_behavior, retain_behavior_in_context};
@@ -173,9 +179,22 @@ fn retain_root_in_context(
 }
 
 impl GraphicsValueToken {
+    pub(super) fn is_live(&self) -> bool {
+        self.0.live.load(Ordering::Acquire)
+    }
+
+    pub(super) fn is_visible_to(&self, runtime: Option<&crate::context::RuntimeContext>) -> bool {
+        match (self.0.owner, runtime) {
+            (GraphicsValueOwner::Session(_), Some(runtime)) => self.belongs_to(runtime),
+            (GraphicsValueOwner::DirectCall, None) => {
+                self.is_live() && std::thread::current().id() == self.0.origin_thread
+            }
+            _ => false,
+        }
+    }
+
     fn belongs_to(&self, runtime: &crate::context::RuntimeContext) -> bool {
-        self.0.owner == GraphicsValueOwner::Session(runtime.local_identity())
-            && self.0.live.load(Ordering::Acquire)
+        self.0.owner == GraphicsValueOwner::Session(runtime.local_identity()) && self.is_live()
     }
 
     pub(super) fn resolve_in_context(

@@ -162,6 +162,9 @@ pub(crate) use axes_target::{
 pub(crate) use plot_transaction::PreparedPlotTarget;
 #[path = "state/graphics_receiver.rs"]
 mod graphics_receiver;
+#[path = "state/app_data.rs"]
+mod app_data;
+use app_data::{AppData, AxesReceiverEntry};
 #[path = "state/plot_child_registry.rs"]
 mod plot_child_registry;
 use plot_child_registry::{PlotChildEntry, PlotChildRegistry};
@@ -497,7 +500,8 @@ struct FigureState {
     /// before this lease can be exposed to a host consumer.
     scene_lease: GraphicsSceneLease,
     figure_receiver: Option<GraphicsReceiverRef>,
-    axes_receivers: HashMap<usize, GraphicsReceiverRef>,
+    figure_app_data: AppData,
+    axes_receivers: HashMap<usize, AxesReceiverEntry>,
     active_axes: usize,
     tag: String,
     hold_per_axes: HashMap<usize, bool>,
@@ -546,6 +550,7 @@ impl FigureState {
             invocation_owner: None,
             scene_lease: GraphicsSceneLease::candidate(handle.as_u32()),
             figure_receiver,
+            figure_app_data: AppData::default(),
             axes_receivers: HashMap::new(),
             active_axes: 0,
             tag: String::new(),
@@ -681,6 +686,7 @@ struct PlotRegistry {
     root_show_hidden_handles: bool,
     next_plot_child_handle: u64,
     plot_children: PlotChildRegistry,
+    retired_axes_receivers: Vec<AxesReceiverEntry>,
     link_axes_groups: Vec<LinkAxesGroup>,
 }
 
@@ -1307,6 +1313,7 @@ impl Default for PlotRegistry {
             root_show_hidden_handles: false,
             next_plot_child_handle: 1u64 << 40,
             plot_children: PlotChildRegistry::default(),
+            retired_axes_receivers: Vec::new(),
             link_axes_groups: Vec::new(),
         }
     }
@@ -1439,10 +1446,11 @@ struct PlotRegistryGuard<'a> {
     _test_lock: Option<std::sync::MutexGuard<'static, ()>>,
     // Rust drops fields in declaration order. The registry and optional test
     // lock retire before the exact scene identities and removed child owners
-    // held here. Callable roots may finalize or reenter plotting on drop.
+    // held here. Graphics values may finalize or reenter plotting on drop.
     _scene_transaction_lease: Option<GraphicsSceneLease>,
     _extra_scene_transaction_leases: Vec<GraphicsSceneLease>,
     _retired_plot_children: Vec<PlotChildEntry>,
+    _retired_axes_receivers: Vec<AxesReceiverEntry>,
 }
 
 impl<'a> PlotRegistryGuard<'a> {
@@ -1457,6 +1465,7 @@ impl<'a> PlotRegistryGuard<'a> {
             _scene_transaction_lease: None,
             _extra_scene_transaction_leases: Vec::new(),
             _retired_plot_children: Vec::new(),
+            _retired_axes_receivers: Vec::new(),
         }
     }
 
@@ -1467,6 +1476,7 @@ impl<'a> PlotRegistryGuard<'a> {
             _scene_transaction_lease: None,
             _extra_scene_transaction_leases: Vec::new(),
             _retired_plot_children: Vec::new(),
+            _retired_axes_receivers: Vec::new(),
         }
     }
 }
@@ -1477,6 +1487,7 @@ impl Drop for PlotRegistryGuard<'_> {
         self._extra_scene_transaction_leases =
             std::mem::take(&mut self.inner.extra_scene_transaction_leases);
         self._retired_plot_children = std::mem::take(&mut self.inner.plot_children.retired);
+        self._retired_axes_receivers = std::mem::take(&mut self.inner.retired_axes_receivers);
     }
 }
 
@@ -4529,15 +4540,14 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
             .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
         // Clearing replaces the contents and their scene lease. The figure
         // object stays live while child receivers and old scene pins retire.
-        let successor = FigureState::new_unowned(handle, state.figure_receiver.take());
+        let mut successor = FigureState::new_unowned(handle, state.figure_receiver.take());
+        successor.figure_app_data = std::mem::take(&mut state.figure_app_data);
         #[cfg(target_arch = "wasm32")]
-        let successor = {
-            let mut successor = successor;
+        {
             // Clearing a figure preserves its existing lifecycle owner. It
             // must not claim another session's figure for the active worker.
             successor.invocation_owner = state.invocation_owner.take();
-            successor
-        };
+        }
         std::mem::replace(state, successor)
     };
     purge_link_axes_for_figure(&mut reg, handle);

@@ -45,7 +45,7 @@ pub(crate) fn callback_payload_valid_at_scene(
                 && state
                     .axes_receivers
                     .get(&index)
-                    .is_some_and(|owned| owned.shares_lease(axes)) =>
+                    .is_some_and(|owned| owned.receiver.shares_lease(axes)) =>
         {
             Some(index)
         }

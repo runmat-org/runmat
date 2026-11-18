@@ -104,9 +104,9 @@ pub(super) fn retire_registered_axes(
         PlotChildHandleState::ColorBar(bar)
             if bar.figure == handle && targets.contains(&bar.axes_index))
     });
+    retire_axes_receivers(reg, handle, targets);
     let state = get_state_mut(reg, handle);
     for &index in targets {
-        state.axes_receivers.remove(&index);
         state.hold_per_axes.remove(&index);
         state.line_style_cycles.remove(&index);
         state.line_color_cycles.remove(&index);
@@ -138,16 +138,24 @@ pub(super) fn configure_grid(
         .collect();
     if !reclaimed.is_empty() {
         clear_registered_axes(reg, handle, &reclaimed);
-        let state = get_state_mut(reg, handle);
-        for &index in &reclaimed {
-            state.axes_receivers.remove(&index);
-        }
+        retire_axes_receivers(reg, handle, &reclaimed);
         reg.plot_children.retain(|_, child| !matches!(child,
             PlotChildHandleState::ColorBar(bar) if bar.figure == handle && reclaimed.contains(&bar.axes_index)));
     }
     get_state_mut(reg, handle)
         .figure
         .set_subplot_grid(rows, cols);
+}
+
+fn retire_axes_receivers(reg: &mut PlotRegistry, handle: FigureHandle, targets: &[usize]) {
+    let Some(state) = reg.figures.get_mut(&handle) else {
+        return;
+    };
+    reg.retired_axes_receivers.extend(
+        targets
+            .iter()
+            .filter_map(|index| state.axes_receivers.remove(index)),
+    );
 }
 
 fn remap_indices(child: &mut PlotChildHandleState, mapping: &[Option<usize>]) -> bool {
