@@ -110,7 +110,7 @@ pub(crate) async fn append_categorical_category(
         values.push(StringElement::Text(crate::call::argument_text::convert(
             label, runtime,
         )?));
-        StringArray::new(values, shape.to_vec()).map_err(invalid_variable)?
+        StringArray::from_elements_unbounded(values, shape.to_vec()).map_err(invalid_variable)?
     };
     authority()?;
     Ok(result)
