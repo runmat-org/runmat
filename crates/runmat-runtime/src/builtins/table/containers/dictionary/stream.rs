@@ -93,10 +93,10 @@ impl<'a> Element<'a> {
             }
             Self::Chars(value) => Some(Text::Owned(
                 runmat_value::decode_utf16_code_units(value).map_err(|source| {
-                    with_utf16_source(
-                        invalid_argument("dictionary: character key is not valid UTF-16 text"),
-                        source,
-                    )
+                    let mut error =
+                        invalid_argument("dictionary: character key is not valid UTF-16 text");
+                    error.source = Some(Box::new(source));
+                    error
                 })?,
             )),
             Self::Literal(value) => Some(Text::Utf8(value)),

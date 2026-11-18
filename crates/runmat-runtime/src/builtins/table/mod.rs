@@ -47,11 +47,3 @@ pub use self::prelude::{TABLE_CLASS, TIMETABLE_CLASS};
 pub use self::registry::ensure_table_class_registered;
 #[cfg(test)]
 use self::test_support::*;
-
-fn with_utf16_source(
-    mut error: crate::RuntimeError,
-    source: runmat_value::Utf16DecodeError,
-) -> crate::RuntimeError {
-    error.source = Some(Box::new(source));
-    error
-}
