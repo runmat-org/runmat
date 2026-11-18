@@ -25,6 +25,7 @@ pub(super) fn config(solver: Solver) -> TrainingConfig {
         l2_regularization: 0.0001,
         shuffle: ShuffleMode::Never,
         verbose: false,
+        reset_input_normalization: true,
     }
 }
 

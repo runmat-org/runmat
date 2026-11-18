@@ -49,6 +49,7 @@ impl<'a> TrainingOptionsView<'a> {
                 | O::InitialLearnRate
                 | O::Shuffle
                 | O::ExecutionEnvironment
+                | O::ResetInputNormalization
                 | O::Momentum
                 | O::SquaredGradientDecayFactor
                 | O::GradientDecayFactor
@@ -100,6 +101,7 @@ pub(super) struct TrainingConfig {
     pub(super) l2_regularization: f64,
     pub(super) shuffle: ShuffleMode,
     pub(super) verbose: bool,
+    pub(super) reset_input_normalization: bool,
 }
 
 impl TrainingConfig {
@@ -190,6 +192,13 @@ impl TrainingConfig {
             verbose: options
                 .get(O::Verbose)
                 .map(|value| super::super::logical_scalar(value, function, "Verbose"))
+                .transpose()?
+                .unwrap_or(true),
+            reset_input_normalization: options
+                .get(O::ResetInputNormalization)
+                .map(|value| {
+                    super::super::logical_scalar(value, function, "ResetInputNormalization")
+                })
                 .transpose()?
                 .unwrap_or(true),
         })

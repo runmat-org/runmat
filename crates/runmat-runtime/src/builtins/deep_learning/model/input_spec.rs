@@ -1,6 +1,8 @@
 //! Metadata shared by the constructor, parameter initialization, and the axis plan.
 
-use runmat_builtins::{DeepLearningAxisLabel as A, DeepLearningAxisLayout};
+use runmat_builtins::{
+    DeepLearningAxisLabel as A, DeepLearningAxisLayout, DeepLearningLayerKind as K,
+};
 use runmat_value::{ObjectInstance, Value};
 
 use crate::builtins::deep_learning::{
@@ -47,6 +49,29 @@ impl ImageInputSize {
             .ok_or_else(|| fail(function, "imageInputLayer is missing InputSize"))?;
         Self::parse(value, function).map(|(size, _)| size)
     }
+}
+
+/// Only the image layer's own zerocenter mode uses this statistic.
+pub(in crate::builtins::deep_learning) fn image_zero_center_mean<'a>(
+    layer: &'a ObjectInstance,
+    function: &'static str,
+) -> BuiltinResult<Option<&'a Value>> {
+    if !layer.class_name().is(K::ImageInput.class())
+        || !layer
+            .property("Normalization")
+            .and_then(|value| scalar_text(value, function).ok())
+            .is_some_and(|mode| mode.eq_ignore_ascii_case("zerocenter"))
+    {
+        return Ok(None);
+    }
+    layer
+        .property("Mean")
+        .map(Some)
+        .ok_or_else(|| fail(function, "imageInputLayer is missing Mean"))
+}
+
+pub(in crate::builtins::deep_learning) fn empty_image_statistic(value: &Value) -> bool {
+    matches!(value, Value::Tensor(tensor) if tensor.shape() == [0, 0])
 }
 
 fn fail(function: &'static str, detail: impl std::fmt::Display) -> crate::RuntimeError {

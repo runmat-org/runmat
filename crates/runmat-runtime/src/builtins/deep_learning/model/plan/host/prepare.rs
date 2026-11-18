@@ -186,7 +186,9 @@ impl PreparedHostNetwork<'_> {
             .map(|descriptor| {
                 let index = descriptor.index;
                 match descriptor.controls {
-                    Controls::Input { .. } | Controls::ConfiguredInput => HostStep::Input,
+                    Controls::Input { .. }
+                    | Controls::ConfiguredInput
+                    | Controls::ImageZeroCenter => HostStep::Input,
                     Controls::Dense => HostStep::FullyConnected {
                         weights: self.parameter(index, ParameterRole::Weights),
                         bias: self.parameter(index, ParameterRole::Bias),
@@ -237,6 +239,25 @@ impl PreparedHostNetwork<'_> {
         capture: bool,
         runtime: Option<&crate::context::RuntimeContext>,
     ) -> BuiltinResult<HostExecutionResult> {
+        // Center the already admitted input exactly once, including each
+        // separately executed training minibatch. The fixed, same-domain
+        // translation has identity adjoint; downstream tape inputs must pin the
+        // centered tensor, not the predictors before this step.
+        let input = if let Some(center) = self.plan.image_center {
+            let (shape, dtype) = match &input {
+                HostValue::Real(tensor) => (tensor.shape(), tensor.numeric_dtype()),
+                HostValue::Complex(tensor) => (tensor.shape(), tensor.numeric_dtype()),
+            };
+            if shape != self.plan.input_axes.shape() || dtype != self.plan.precision {
+                return Err(fail(
+                    self.plan.function,
+                    "image payload differs from its admitted geometry or precision",
+                ));
+            }
+            center.apply(input, runtime, self.plan.function).await?
+        } else {
+            input
+        };
         let mut random = if self.plan.has_training_dropout() {
             Some(crate::builtins::common::random::acquire_turn(runtime, self.plan.function).await?)
         } else {

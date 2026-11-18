@@ -251,6 +251,9 @@ fn lower_for_purpose(
             | Controls::Dropout {
                 training: false, ..
             } => {}
+            Controls::ImageZeroCenter => {
+                return Ok(Some(Err(GpuCapabilityReason::ProviderOperation)))
+            }
             Controls::Dropout {
                 probability,
                 training: true,

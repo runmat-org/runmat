@@ -1,5 +1,6 @@
 //! One-shot network initialization. Structural admission precedes all random
 //! draws and user callbacks; generated values are published only as a set.
+use super::input_spec::{empty_image_statistic, image_zero_center_mean};
 use super::layer_collection::LayerSlots;
 use super::parameters::{ParameterRole, ParameterShape};
 use super::*;
@@ -46,6 +47,17 @@ pub(in crate::builtins::deep_learning) async fn initialise_layers_in_runtime<
         }
     };
     let tasks = plan::tasks(layers.layers(), function)?;
+    let mut default_image_means = Vec::new();
+    for (index, value) in layers.layers().iter().enumerate() {
+        if let Value::Object(layer) = value {
+            if image_zero_center_mean(layer, function)?.is_some_and(empty_image_statistic) {
+                default_image_means.try_reserve(1).map_err(|_| {
+                    deep_learning_error(function, "cannot reserve image normalization defaults")
+                })?;
+                default_image_means.push(index);
+            }
+        }
+    }
     let mut replacements = Vec::new();
     replacements.try_reserve_exact(tasks.len()).map_err(|_| {
         deep_learning_error(
@@ -181,7 +193,15 @@ pub(in crate::builtins::deep_learning) async fn initialise_layers_in_runtime<
             .map_err(|error| error.into_runtime_error())?;
         }
     }
-    publish_staged_parameters(runtime, layers, replacements)
+    let roots = publish_staged_parameters(runtime, layers, replacements)?;
+    for index in default_image_means {
+        layers.edit_layer(index, |layer| {
+            layer
+                .replace_dl_property("Mean", Value::Num(0.0))
+                .map(|_| ())
+        })?;
+    }
+    Ok(roots)
 }
 
 fn publish_staged_parameters<L: LayerSlots + ?Sized>(

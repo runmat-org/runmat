@@ -85,7 +85,7 @@ fn image_input_prediction_preserves_single_images_and_sscb_batches() {
 }
 
 #[test]
-fn image_input_default_normalization_is_recorded_and_requires_an_execution_stage() {
+fn image_input_default_mean_is_initialized_without_mutating_the_layer() {
     use crate::builtins::common::test_support::builtin_arguments;
     let layer = block_on(image_input_layer_builtin(
         Value::Tensor(Tensor::new(vec![2., 3.], vec![1, 2]).unwrap()),
@@ -103,22 +103,159 @@ fn image_input_default_normalization_is_recorded_and_requires_an_execution_stage
         panic!("empty mean")
     };
     assert_eq!(mean.shape(), &[0, 0]);
-    let network = block_on(dlnetwork_builtin(vec![Value::Cell(
-        CellArray::new(vec![layer], 1, 1).unwrap(),
-    )]))
+    let layers = Value::Cell(CellArray::new(vec![layer.clone()], 1, 1).unwrap());
+    let deferred = block_on(dlnetwork_builtin(vec![
+        layers.clone(),
+        Value::string("Initialize"),
+        Value::Bool(false),
+    ]))
     .unwrap();
+    let Value::Object(deferred) = deferred.value() else {
+        panic!("deferred network")
+    };
+    let layers_of = |network: &ObjectInstance| {
+        let [Value::Object(layer)] =
+            super::super::layer_collection::stored_layers(network, "test").unwrap()
+        else {
+            panic!("single image input")
+        };
+        layer.property("Mean").cloned().unwrap()
+    };
+    assert_eq!(layers_of(deferred), Value::Tensor(mean.clone()));
+    let network = block_on(dlnetwork_builtin(vec![layers])).unwrap();
     let Value::Object(network) = network.value() else {
         panic!("image input network")
     };
-    let error = block_on(predict_deep_learning_object(
+    assert_eq!(layers_of(network), Value::Num(0.0));
+    assert_eq!(object.property("Mean"), Some(&Value::Tensor(mean.clone())));
+    let values = vec![-0.0, 2., 4., -5., 7., 3.];
+    let output = block_on(predict_deep_learning_object(
         network.clone(),
-        Value::Tensor(Tensor::new(vec![2.; 6], vec![2, 3]).unwrap()),
+        Value::Tensor(Tensor::new(values.clone(), vec![2, 3]).unwrap()),
         vec![],
     ))
-    .unwrap_err();
+    .unwrap();
+    let [Value::Tensor(output)] = output.as_slice() else {
+        panic!("centered images")
+    };
+    assert_eq!(output.shape(), &[2, 3]);
+    assert_eq!(output.as_f64_slice(), Some(values.as_slice()));
+    assert_eq!(
+        output.as_f64_slice().unwrap()[0].to_bits(),
+        (-0.0f64).to_bits()
+    );
+}
+
+#[test]
+fn image_input_uses_fixed_channel_and_full_image_means_per_batch() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    let size = Value::Tensor(Tensor::new(vec![2., 1., 2.], vec![1, 3]).unwrap());
+    for (mean, dimension, expected) in [
+        (
+            Value::Tensor(Tensor::new(vec![10., 20.], vec![1, 1, 2]).unwrap()),
+            "channel",
+            vec![1., 2., 3., 4., 5., 6., 7., 8.],
+        ),
+        (
+            Value::Tensor(Tensor::new(vec![1., 2., 10., 20.], vec![2, 1, 2]).unwrap()),
+            "element",
+            vec![10., 10., 13., 4., 14., 14., 17., 8.],
+        ),
+    ] {
+        let layer = block_on(image_input_layer_builtin(
+            size.clone(),
+            builtin_arguments(vec![
+                Value::string("Mean"),
+                mean.clone(),
+                Value::string("NormalizationDimension"),
+                Value::string(dimension),
+            ]),
+        ))
+        .unwrap();
+        let network = block_on(dlnetwork_builtin(vec![Value::Cell(
+            CellArray::new(vec![layer], 1, 1).unwrap(),
+        )]))
+        .unwrap();
+        let Value::Object(network) = network.value() else {
+            panic!("image network")
+        };
+        let [Value::Object(layer)] =
+            super::super::layer_collection::stored_layers(network, "test").unwrap()
+        else {
+            panic!("single image input")
+        };
+        assert_eq!(layer.property("Mean"), Some(&mean));
+        let shape = vec![2, 1, 2, 2];
+        let input = Value::Tensor(
+            Tensor::from_f32(vec![11., 12., 23., 24., 15., 16., 27., 28.], shape.clone()).unwrap(),
+        );
+        let output =
+            block_on(predict_deep_learning_object(network.clone(), input, vec![])).unwrap();
+        let [Value::Tensor(output)] = output.as_slice() else {
+            panic!("centered images")
+        };
+        assert_eq!(output.shape(), shape.as_slice());
+        assert_eq!(output.as_f32_slice(), Some(expected.as_slice()));
+    }
+}
+
+#[test]
+fn image_input_training_requires_opt_in_to_fixed_statistics() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    use crate::builtins::deep_learning::{
+        supervised::trainnet_builtin,
+        training::{dlarray_builtin, training_options_builtin},
+    };
+    let layer = block_on(image_input_layer_builtin(
+        Value::Tensor(Tensor::new(vec![2., 1., 1.], vec![1, 3]).unwrap()),
+        builtin_arguments(vec![Value::string("Mean"), Value::Num(2.0)]),
+    ))
+    .unwrap();
+    let shape = vec![2, 1, 1, 2];
+    let input = Value::Tensor(Tensor::from_f32(vec![2., 3., 4., 5.], shape.clone()).unwrap());
+    let target = block_on(dlarray_builtin(
+        Value::Tensor(Tensor::from_f32(vec![0., 1., 2., 3.], shape).unwrap()),
+        builtin_arguments(vec![Value::string("SSCB")]),
+    ))
+    .unwrap();
+    let train = |reset| {
+        let args = [
+            Value::string("MaxEpochs"),
+            Value::Num(1.0),
+            Value::string("MiniBatchSize"),
+            Value::Num(1.0),
+            Value::string("ResetInputNormalization"),
+            Value::Bool(reset),
+        ];
+        let options = block_on(training_options_builtin(
+            Value::string("sgdm"),
+            builtin_arguments(args.to_vec()),
+        ))
+        .unwrap();
+        block_on(trainnet_builtin(vec![
+            input.clone(),
+            target.clone(),
+            Value::Cell(CellArray::new(vec![layer.clone()], 1, 1).unwrap()),
+            Value::string("mse"),
+            options,
+        ]))
+    };
+    let error = train(true).err().expect("fit not implemented");
     assert!(error
         .message()
-        .contains("unsupported Normalization execution option"));
+        .contains("fitting image input normalization statistics"));
+    let trained = train(false).unwrap();
+    let Value::Object(trained) = trained.value() else {
+        panic!("trained image network")
+    };
+    let Some(Value::Struct(info)) = trained.property("TrainingInfo") else {
+        panic!("training info")
+    };
+    assert_eq!(info.fields.get("Iteration"), Some(&Value::Num(2.0)));
+    let Some(Value::Tensor(loss)) = info.fields.get("TrainingLoss") else {
+        panic!("loss history")
+    };
+    assert_eq!(loss.materialize_f64(), vec![0.0]);
 }
 
 #[test]

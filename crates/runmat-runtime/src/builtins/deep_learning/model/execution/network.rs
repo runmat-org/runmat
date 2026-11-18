@@ -63,7 +63,14 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
         ));
     }
     gpu::preflight_network_compute_owners(&plan, resident_input_handle(request.input), function)?;
-    if let Some(handle) = resident_input_handle(request.input) {
+    let resident = resident_input_handle(request.input);
+    if plan.has_image_center() && resident.is_some_and(runmat_accelerate_api::handle_is_explicit) {
+        return Err(unsupported_error(
+            function,
+            format!("{function}: image zerocenter does not support explicit gpuArray input"),
+        ));
+    }
+    if let Some(handle) = resident.filter(|_| !plan.has_image_center()) {
         let resident_tape_admission = if active_tape {
             Some(autodiff::admit_resident_tape_parents(
                 request.network,

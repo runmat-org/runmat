@@ -203,6 +203,18 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
     let function = caller.function();
     let layers = model::layers_from_network_ref(source, function)?;
     model::validate_forward_layers(layers, function)?;
+    if config.reset_input_normalization {
+        for layer in layers {
+            if let Value::Object(layer) = layer {
+                if model::input_spec::image_zero_center_mean(layer, function)?.is_some() {
+                    return Err(fail(
+                        function,
+                        "fitting image input normalization statistics is not supported; set ResetInputNormalization=false to use a fixed Mean",
+                    ));
+                }
+            }
+        }
+    }
     let geometry = model::plan::host::admit_training_geometry(source, input, function)?;
     resources::admit(source, layers, function)?;
     admit_host_residency(source, input, layers, function)?;

@@ -14,6 +14,8 @@ use crate::builtins::deep_learning::deep_learning_error;
 use crate::builtins::deep_learning::model::plan::{axes::AxisPlan, options::LayerOperationalPlan};
 use crate::builtins::deep_learning::model::{
     admission::forward_data,
+    execution::host::normalization::center::FixedMean,
+    input_spec::{empty_image_statistic, image_zero_center_mean},
     is_deep_learning_network_object, layers_from_network_ref,
     parameters::{self, ParameterView},
     ports,
@@ -47,6 +49,7 @@ pub(in crate::builtins::deep_learning) struct HostNetworkPlan<'a> {
     pub(super) output_axes: AxisPlan,
     pub(super) precision: NumericDType,
     pub(super) input_payload_kind: InputPayloadKind,
+    pub(super) image_center: Option<FixedMean<'a>>,
     pub(super) function: &'static str,
 }
 
@@ -100,6 +103,10 @@ impl<'a> HostNetworkPlan<'a> {
 
     pub(in crate::builtins::deep_learning) fn admitted_network(&self) -> &'a ObjectInstance {
         self.network
+    }
+
+    pub(in crate::builtins::deep_learning) fn has_image_center(&self) -> bool {
+        self.image_center.is_some()
     }
 
     /// A bounded first resident route. The same admitted geometry is used by
@@ -190,6 +197,8 @@ impl<'a> HostNetworkPlan<'a> {
             function,
         )?;
         validate_hidden_batches(&steps, &batches, function)?;
+        let image_center =
+            admit_image_center(first, &input_axes, input_payload_kind, false, function)?;
         Ok(Self {
             network,
             input,
@@ -201,6 +210,7 @@ impl<'a> HostNetworkPlan<'a> {
             output_axes: axes,
             precision,
             input_payload_kind,
+            image_center,
             function,
         })
     }
@@ -276,7 +286,7 @@ fn admit_uninitialized_geometry(
         .zip(hidden_examples.iter().copied())
         .collect::<Vec<_>>();
     let batches = bind_hidden_shapes(&mut shapes, &hidden_inputs, function)?;
-    let (input_axes, output_axes, precision, _, steps) = admit_layers(
+    let (input_axes, output_axes, precision, input_payload_kind, steps) = admit_layers(
         layers,
         first,
         first_kind,
@@ -286,11 +296,48 @@ fn admit_uninitialized_geometry(
         function,
     )?;
     validate_hidden_batches(&steps, &batches, function)?;
+    admit_image_center(first, &input_axes, input_payload_kind, true, function)?;
     Ok(TrainingGeometry {
         input_axes,
         output_axes,
         precision,
     })
+}
+
+fn admit_image_center<'a>(
+    first: &'a ObjectInstance,
+    input_axes: &AxisPlan,
+    kind: InputPayloadKind,
+    allow_initialization: bool,
+    function: &'static str,
+) -> BuiltinResult<Option<FixedMean<'a>>> {
+    let Some(mean) = image_zero_center_mean(first, function)? else {
+        return Ok(None);
+    };
+    if empty_image_statistic(mean) {
+        return if allow_initialization {
+            Ok(None)
+        } else {
+            Err(fail(
+                function,
+                "image Mean must be initialized before execution",
+            ))
+        };
+    }
+    let dimension = first.property("NormalizationDimension").ok_or_else(|| {
+        fail(
+            function,
+            "imageInputLayer is missing NormalizationDimension",
+        )
+    })?;
+    FixedMean::admit(
+        mean,
+        dimension,
+        input_axes,
+        kind == InputPayloadKind::Complex,
+        function,
+    )
+    .map(Some)
 }
 
 fn bind_hidden_shapes(
@@ -392,6 +439,7 @@ fn admit_layers(
                 controls,
                 Controls::Input { .. }
                     | Controls::ConfiguredInput
+                    | Controls::ImageZeroCenter
                     | Controls::Output
                     | Controls::Dropout { .. }
             )

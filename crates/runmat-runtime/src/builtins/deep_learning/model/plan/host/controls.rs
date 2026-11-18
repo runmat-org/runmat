@@ -19,6 +19,7 @@ use crate::BuiltinResult;
 pub(in crate::builtins::deep_learning) enum Controls {
     Input { min_length: usize },
     ConfiguredInput,
+    ImageZeroCenter,
     Dense,
     Convolution(conv::ConvOptions),
     Recurrent(recurrent::RecurrentOptions),
@@ -82,15 +83,23 @@ pub(super) fn decode(
     Ok(match kind {
         K::Input => Controls::ConfiguredInput,
         K::ImageInput => {
-            // Until the fitted-statistics and arithmetic stages are admitted,
-            // the only image transform is an explicitly unnormalized input.
-            if !value(layer, kind, O::Normalization)
+            let mode = value(layer, kind, O::Normalization)
                 .and_then(|mode| scalar_text(mode, function).ok())
-                .is_some_and(|mode| mode.eq_ignore_ascii_case("none"))
-            {
-                return Err(invalid(function, O::Normalization));
+                .ok_or_else(|| invalid(function, O::Normalization))?;
+            match mode.to_ascii_lowercase().as_str() {
+                "none" => {
+                    if value(layer, kind, O::Mean).is_some_and(|mean| {
+                        !crate::builtins::deep_learning::model::input_spec::empty_image_statistic(
+                            mean,
+                        )
+                    }) {
+                        return Err(invalid(function, O::Mean));
+                    }
+                    Controls::ConfiguredInput
+                }
+                "zerocenter" => Controls::ImageZeroCenter,
+                _ => return Err(invalid(function, O::Normalization)),
             }
-            Controls::ConfiguredInput
         }
         K::FeatureInput | K::SequenceInput => {
             let min_length = if kind == K::SequenceInput {

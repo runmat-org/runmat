@@ -45,6 +45,10 @@ fn defaults() -> BTreeMap<String, ValueFact> {
         ),
         ("Plots".into(), ValueFact::scalar(ValueKindFact::String)),
         (
+            "ResetInputNormalization".into(),
+            ValueFact::scalar(ValueKindFact::Logical),
+        ),
+        (
             "ExecutionEnvironment".into(),
             ValueFact::scalar(ValueKindFact::String),
         ),

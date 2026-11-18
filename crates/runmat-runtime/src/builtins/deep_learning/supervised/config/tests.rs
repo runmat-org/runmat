@@ -27,6 +27,7 @@ fn omitted_solver_properties_use_canonical_defaults_and_preserve_overrides() {
         let config = TrainingConfig::from_value(&options(name, &[]), "trainnet").unwrap();
         assert_eq!(config.learn_rate, rate);
         assert_eq!(config.squared_gradient_decay_factor, decay);
+        assert!(config.reset_input_normalization);
     }
     for name in ["rmsprop", "adam"] {
         let config = TrainingConfig::from_value(
@@ -35,6 +36,7 @@ fn omitted_solver_properties_use_canonical_defaults_and_preserve_overrides() {
                 &[
                     ("InitialLearnRate", Value::Num(0.025)),
                     ("SquaredGradientDecayFactor", Value::Num(0.8)),
+                    ("ResetInputNormalization", Value::Bool(false)),
                 ],
             ),
             "trainnet",
@@ -42,6 +44,7 @@ fn omitted_solver_properties_use_canonical_defaults_and_preserve_overrides() {
         .unwrap();
         assert_eq!(config.learn_rate, 0.025);
         assert_eq!(config.squared_gradient_decay_factor, 0.8);
+        assert!(!config.reset_input_normalization);
     }
 }
 
