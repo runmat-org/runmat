@@ -1,4 +1,4 @@
-//! Stable XML diagnostic identities shared by the three public forms.
+//! Stable diagnostic identities for the structured file built-ins.
 
 use crate::BuiltinErrorDescriptor;
 
@@ -7,6 +7,7 @@ pub enum XmlOperation {
     ReadStruct,
     XmlRead,
     XmlWrite,
+    WriteStruct,
 }
 
 impl XmlOperation {
@@ -15,6 +16,7 @@ impl XmlOperation {
             Self::ReadStruct => "readstruct",
             Self::XmlRead => "xmlread",
             Self::XmlWrite => "xmlwrite",
+            Self::WriteStruct => "writestruct",
         }
     }
 
@@ -49,6 +51,21 @@ impl XmlOperation {
             (Self::XmlWrite, XmlDiagnosticKind::Io) => "RunMat:xmlwrite:IoFailed",
             (Self::XmlWrite, XmlDiagnosticKind::Cancelled) => "RunMat:xmlwrite:Cancelled",
             (Self::XmlWrite, XmlDiagnosticKind::Execution) => "RunMat:xmlwrite:ExecutionFailed",
+            (Self::WriteStruct, XmlDiagnosticKind::InvalidArgument) => {
+                "RunMat:writestruct:InvalidArgument"
+            }
+            (Self::WriteStruct, XmlDiagnosticKind::InvalidOption) => {
+                "RunMat:writestruct:InvalidOption"
+            }
+            (
+                Self::WriteStruct,
+                XmlDiagnosticKind::MalformedXml | XmlDiagnosticKind::Projection,
+            ) => "RunMat:writestruct:ProjectionFailed",
+            (Self::WriteStruct, XmlDiagnosticKind::Io) => "RunMat:writestruct:IoFailed",
+            (Self::WriteStruct, XmlDiagnosticKind::Cancelled) => "RunMat:writestruct:Cancelled",
+            (Self::WriteStruct, XmlDiagnosticKind::Execution) => {
+                "RunMat:writestruct:ExecutionFailed"
+            }
         }
     }
 }

@@ -11,6 +11,9 @@ use crate::builtins::io::repl_fs::compat::{char_value, compat_error, value_to_pa
 use crate::context::RuntimeContext;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
+#[path = "xml/writestruct.rs"]
+pub(crate) mod writestruct;
+
 async fn gather_args(
     name: &str,
     args: &crate::call::BuiltinArguments,

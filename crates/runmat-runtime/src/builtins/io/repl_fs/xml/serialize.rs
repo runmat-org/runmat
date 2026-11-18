@@ -47,7 +47,13 @@ pub(super) async fn serialize_xml_value(
         Value::Object(object) if object.class_name().is(XML_ELEMENT_CLASS) => {
             serialize_xml_element_object(object, cooperation).await
         }
-        Value::Struct(st) => serialize_xml_struct("root", st, cooperation).await,
+        Value::Struct(st) => {
+            let mut output = String::new();
+            StructXmlStyle::default()
+                .write_struct("root", st.fields.iter(), 0, &mut output, cooperation)
+                .await?;
+            Ok(output)
+        }
         _ => Err(compat_error(
             "xmlwrite",
             "xmlwrite: expected XML document, XML element, XML text, or scalar struct",
@@ -115,50 +121,135 @@ async fn serialize_xml_element_object(
     Ok(out)
 }
 
-async fn serialize_xml_struct(
-    root_name: &str,
-    st: &StructValue,
-    cooperation: &mut XmlCooperation,
-) -> BuiltinResult<String> {
-    let root = XmlName::parse(root_name)?;
-    let mut out = format!("<{root}>");
-    for (name, value) in &st.fields {
-        out.push_str(&serialize_xml_struct_field(name, value, cooperation).await?);
-    }
-    out.push_str(&format!("</{root}>"));
-    Ok(out)
+#[derive(Default)]
+pub(super) struct StructXmlStyle<'a> {
+    pub(super) pretty: bool,
+    pub(super) attribute_suffix: Option<&'a str>,
 }
 
-#[async_recursion::async_recursion(?Send)]
-async fn serialize_xml_struct_field(
-    name: &str,
-    value: &Value,
-    cooperation: &mut XmlCooperation,
-) -> BuiltinResult<String> {
-    cooperation.completed(name.len()).await?;
-    let name = XmlName::parse(name)?;
-    match value {
-        Value::Struct(st) => {
-            let mut out = format!("<{name}>");
-            for (child_name, child_value) in &st.fields {
-                out.push_str(
-                    &serialize_xml_struct_field(child_name, child_value, cooperation).await?,
-                );
+impl StructXmlStyle<'_> {
+    fn indent(&self, out: &mut String, depth: usize) {
+        if self.pretty {
+            for _ in 0..depth {
+                out.push_str("    ");
             }
-            out.push_str(&format!("</{name}>"));
-            Ok(out)
         }
-        Value::Cell(cell) => {
-            let mut out = String::new();
-            for value in cell.data() {
-                out.push_str(&serialize_xml_struct_field(name.as_str(), value, cooperation).await?);
+    }
+
+    fn newline(&self, out: &mut String) {
+        if self.pretty {
+            out.push('\n');
+        }
+    }
+
+    fn attribute_name<'a>(&self, name: &'a str) -> Option<&'a str> {
+        self.attribute_suffix
+            .filter(|suffix| !suffix.is_empty())
+            .and_then(|suffix| name.strip_suffix(suffix))
+    }
+
+    fn field_text(&self, value: &Value) -> BuiltinResult<String> {
+        if self.attribute_suffix.is_some() {
+            match value {
+                Value::Num(number) if number.is_nan() => return Ok(String::new()),
+                Value::String(runmat_value::StringElement::Missing) => return Ok(String::new()),
+                Value::StringArray(array)
+                    if array.data().len() == 1
+                        && array.data()[0] == runmat_value::StringElement::Missing =>
+                {
+                    return Ok(String::new());
+                }
+                _ => {}
             }
-            Ok(out)
         }
-        _ => Ok(format!(
-            "<{name}>{}</{name}>",
-            xml_text_escape(&scalar_xml_text(value)?, cooperation).await?
-        )),
+        scalar_xml_text(value)
+    }
+
+    pub(super) async fn write_struct<'a>(
+        &self,
+        name: &str,
+        fields: impl Iterator<Item = (&'a str, &'a Value)> + Clone,
+        depth: usize,
+        out: &mut String,
+        cooperation: &mut XmlCooperation,
+    ) -> BuiltinResult<()> {
+        use std::fmt::Write as _;
+        cooperation.completed(name.len()).await?;
+        let name = XmlName::parse(name)?;
+        self.indent(out, depth);
+        let _ = write!(out, "<{name}");
+        for (key, value) in fields.clone() {
+            if let Some(attribute) = self.attribute_name(key) {
+                cooperation.completed(key.len()).await?;
+                let escaped = xml_attr_escape(&self.field_text(value)?, cooperation).await?;
+                let _ = write!(out, " {}=\"{escaped}\"", XmlName::parse(attribute)?);
+            }
+        }
+        out.push('>');
+        let mut children = false;
+        for (key, value) in fields {
+            if self.attribute_name(key).is_none() {
+                if !children {
+                    self.newline(out);
+                    children = true;
+                }
+                self.write_field(key, value, depth + 1, out, cooperation)
+                    .await?;
+            }
+        }
+        if children {
+            self.indent(out, depth);
+        }
+        let _ = write!(out, "</{name}>");
+        self.newline(out);
+        Ok(())
+    }
+
+    #[async_recursion::async_recursion(?Send)]
+    async fn write_field(
+        &self,
+        name: &str,
+        value: &Value,
+        depth: usize,
+        out: &mut String,
+        cooperation: &mut XmlCooperation,
+    ) -> BuiltinResult<()> {
+        use std::fmt::Write as _;
+        cooperation.completed(name.len()).await?;
+        let name = XmlName::parse(name)?;
+        match value {
+            Value::Struct(st) => {
+                self.write_struct(name.as_str(), st.fields.iter(), depth, out, cooperation)
+                    .await
+            }
+            Value::StructArray(array) if self.attribute_suffix.is_some() => {
+                for element in array.elements() {
+                    self.write_struct(
+                        name.as_str(),
+                        element.fields.iter(),
+                        depth,
+                        out,
+                        cooperation,
+                    )
+                    .await?;
+                }
+                Ok(())
+            }
+            Value::Cell(cell) => {
+                for value in cell.data() {
+                    self.write_field(name.as_str(), value, depth, out, cooperation)
+                        .await?;
+                }
+                Ok(())
+            }
+            _ => {
+                let text = xml_text_escape(&self.field_text(value)?, cooperation).await?;
+                self.indent(out, depth);
+                let _ = write!(out, "<{name}>{text}</{name}>");
+                self.newline(out);
+                Ok(())
+            }
+        }
     }
 }
 

@@ -25,3 +25,27 @@ impl ReadStructOption {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteStructOption {
+    FileType,
+    PrettyPrint,
+    StructNodeName,
+    AttributeSuffix,
+    PreserveInfAndNaN,
+}
+
+impl WriteStructOption {
+    pub fn from_name(name: &str) -> Option<Self> {
+        use WriteStructOption::*;
+        [
+            ("FileType", FileType),
+            ("PrettyPrint", PrettyPrint),
+            ("StructNodeName", StructNodeName),
+            ("AttributeSuffix", AttributeSuffix),
+            ("PreserveInfAndNaN", PreserveInfAndNaN),
+        ]
+        .into_iter()
+        .find_map(|(label, option)| name.eq_ignore_ascii_case(label).then_some(option))
+    }
+}
