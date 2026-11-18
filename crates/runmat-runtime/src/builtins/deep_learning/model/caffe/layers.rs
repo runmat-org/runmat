@@ -178,22 +178,15 @@ pub(super) struct Conv {
 
 impl Conv {
     pub(super) fn caffe_index(self, feature: usize) -> usize {
-        let [kh, kw] = self.spec.kernel;
-        let row = feature % kh;
-        let col = (feature / kh) % kw;
-        let planes = (feature / kh) / kw;
-        let per_group = self.spec.channels_per_group(self.channels);
-        let channel = planes % per_group;
-        let output = planes / per_group;
-        let channel = if self.bgr_input && self.spec.groups.is_none() {
-            2 - channel
+        let order = if self.bgr_input && self.spec.groups.is_none() {
+            InputChannelOrder::RgbToBgr
         } else {
-            channel
+            InputChannelOrder::Natural
         };
         // Caffe's OIHW records vary width fastest. In a grouped layer
         // channels stay local to the output's group; RGB reordering is a
         // shared input binding because a weight shuffle cannot cross groups.
-        ((output * per_group + channel) * kh + row) * kw + col
+        self.spec.oihw_index(self.channels, feature, order)
     }
 }
 

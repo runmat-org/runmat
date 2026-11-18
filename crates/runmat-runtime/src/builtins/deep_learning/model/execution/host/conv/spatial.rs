@@ -232,6 +232,24 @@ impl Spec {
             .map_or(channels, |group| group.channels_per_group.get())
     }
 
+    /// Index an admitted row-major OIHW source from a compact canonical
+    /// (height, width, input-per-group, output-per-group, group) index.
+    pub fn oihw_index(
+        self,
+        channels: usize,
+        destination: usize,
+        order: InputChannelOrder,
+    ) -> usize {
+        let [height, width] = self.kernel;
+        let channels = self.channels_per_group(channels);
+        let row = destination % height;
+        let col = (destination / height) % width;
+        let planes = (destination / height) / width;
+        let channel = order.source_index(planes % channels);
+        let filter = planes / channels;
+        ((filter * channels + channel) * height + row) * width + col
+    }
+
     pub fn bias_shape(self) -> Vec<usize> {
         match self.groups {
             Some(group) => vec![1, 1, self.filters / group.count.get(), group.count.get()],

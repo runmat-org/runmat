@@ -13,12 +13,24 @@ use crate::BuiltinResult;
 
 use super::super::{numeric::Real, spatial::ImageAxes};
 
-pub(in crate::builtins::deep_learning) const CAFFE_WINDOW: &str = "ceil-clipped";
+const CAFFE_WINDOW: &str = "ceil-clipped";
+const EXCLUDE_PADDING: &str = "full-exclude-padding";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::builtins::deep_learning) enum WindowPolicy {
     Full,
+    FullExcludePadding,
     CeilClipped,
+}
+
+impl WindowPolicy {
+    pub fn persisted_name(self) -> Option<&'static str> {
+        match self {
+            Self::Full => None,
+            Self::CeilClipped => Some(CAFFE_WINDOW),
+            Self::FullExcludePadding => Some(EXCLUDE_PADDING),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -125,10 +137,13 @@ impl Spec {
         };
         let policy = match layer.property(P::WindowPolicy.canonical_name()) {
             None => WindowPolicy::Full,
-            Some(value) if scalar_text(value, function)?.as_str() == CAFFE_WINDOW => {
-                WindowPolicy::CeilClipped
-            }
-            Some(_) => return Err(err("invalid internal 2-D pooling window policy")),
+            Some(value) => match scalar_text(value, function)?.as_str() {
+                CAFFE_WINDOW => WindowPolicy::CeilClipped,
+                EXCLUDE_PADDING if reduction == Reduction::Average => {
+                    WindowPolicy::FullExcludePadding
+                }
+                _ => return Err(err("invalid internal 2-D pooling window policy")),
+            },
         };
         Ok(Self {
             kernel: pair("PoolSize")?,
@@ -145,6 +160,11 @@ impl Spec {
     }
 
     pub fn output_spatial(self, input: [usize; 2]) -> Result<[usize; 2], Error> {
+        if self.policy == WindowPolicy::FullExcludePadding && self.reduction != Reduction::Average {
+            return Err(Error::Invalid(
+                "excluding padding is an average pooling policy",
+            ));
+        }
         let area = self.kernel[0]
             .checked_mul(self.kernel[1])
             .ok_or(Error::Invalid("pooling kernel area overflows"))?;
@@ -295,10 +315,15 @@ fn pool<T: Real>(
                 let (rows, virtual_height) = window(y, 0);
                 let mut value = match (spec.reduction, spec.policy) {
                     (Reduction::Average, _) => T::zero(),
-                    (Reduction::Maximum, WindowPolicy::Full) => T::from_f64(f64::NEG_INFINITY),
                     (Reduction::Maximum, WindowPolicy::CeilClipped) => {
                         T::from_f64(-f64::from(f32::MAX))
                     }
+                    (Reduction::Maximum, _) => T::from_f64(f64::NEG_INFINITY),
+                };
+                let average_area = if spec.policy == WindowPolicy::FullExcludePadding {
+                    rows.len() * cols.len()
+                } else {
+                    virtual_height * virtual_width
                 };
                 for row in rows {
                     for col in cols.clone() {
@@ -311,7 +336,7 @@ fn pool<T: Real>(
                     }
                 }
                 if spec.reduction == Reduction::Average {
-                    value = value / T::from_f64((virtual_height * virtual_width) as f64);
+                    value = value / T::from_f64(average_area as f64);
                 }
                 values.push(value);
             }

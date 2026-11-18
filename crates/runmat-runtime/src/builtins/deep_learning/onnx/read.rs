@@ -35,10 +35,12 @@ pub(super) struct Node<'a> {
     pub attributes: BTreeMap<&'a str, Attribute<'a>>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Attribute<'a> {
     Number(f32),
     Integer(i64),
+    Integers(Vec<i64>),
+    String(&'a str),
     Tensor(&'a [u8]),
 }
 
@@ -204,6 +206,7 @@ fn node_proto(bytes: &[u8]) -> Result<Node<'_>> {
 fn attribute(bytes: &[u8]) -> Result<(&str, Attribute<'_>)> {
     let mut wire = Wire::new(bytes);
     let (mut key, mut payload, mut kind) = (None, None, None);
+    let mut integers = None;
     while let Some((tag, value)) = wire.next()? {
         match (tag, value) {
             (1, value) => unique(&mut key, text(value)?)?,
@@ -211,18 +214,41 @@ fn attribute(bytes: &[u8]) -> Result<(&str, Attribute<'_>)> {
                 unique(&mut payload, Attribute::Number(f32::from_le_bytes(bytes)))?
             }
             (3, WireValue::Varint(n)) => unique(&mut payload, Attribute::Integer(n as i64))?,
+            (4, value) => unique(&mut payload, Attribute::String(text(value)?))?,
             (5, WireValue::Bytes(bytes)) => unique(&mut payload, Attribute::Tensor(bytes))?,
+            (8, WireValue::Varint(value)) => {
+                push(
+                    integers.get_or_insert_with(Vec::new),
+                    value as i64,
+                    2 * MAX_RANK,
+                )?;
+            }
+            (8, WireValue::Bytes(bytes)) => {
+                let values = integers.get_or_insert_with(Vec::new);
+                let mut packed = Wire::new(bytes);
+                while !packed.is_empty() {
+                    push(values, packed.varint()? as i64, 2 * MAX_RANK)?;
+                }
+            }
             (20, value) => unique(&mut kind, value.varint()?)?,
             (13, _) => {}
             _ => return Err(Unsupported("unsupported ONNX node attribute encoding")),
         }
     }
+    if integers.is_some() || (kind == Some(7) && payload.is_none()) {
+        unique(
+            &mut payload,
+            Attribute::Integers(integers.unwrap_or_default()),
+        )?;
+    }
     let value = payload.ok_or(Invalid("missing ONNX attribute value"))?;
     if !matches!(
-        (kind, value),
+        (kind, &value),
         (Some(1), Attribute::Number(_))
             | (Some(2), Attribute::Integer(_))
+            | (Some(3), Attribute::String(_))
             | (Some(4), Attribute::Tensor(_))
+            | (Some(7), Attribute::Integers(_))
     ) {
         return Err(Invalid("ONNX attribute type does not match its value"));
     }
@@ -421,5 +447,33 @@ mod tests {
         let tensor = constant_tensor(tensor).unwrap();
         assert!(tensor.dims.is_empty());
         assert_eq!(tensor.data, NumericStorage::F32(vec![1.0]));
+    }
+
+    #[test]
+    fn decodes_spatial_attributes_and_rejects_mixed_payloads() {
+        let encoded = [
+            b"\x0a\x04pads".as_slice(),
+            &[0x42, 2, 1, 2, 0x40, 3, 0x40, 4, 0xa0, 1, 7],
+        ]
+        .concat();
+        let ("pads", Attribute::Integers(pads)) = attribute(&encoded).unwrap() else {
+            panic!("expected packed and unpacked integer extents")
+        };
+        assert_eq!(pads, [1, 2, 3, 4]);
+        let string = b"\x0a\x08auto_pad\x22\x05VALID\xa0\x01\x03";
+        assert!(matches!(
+            attribute(string),
+            Ok(("auto_pad", Attribute::String("VALID")))
+        ));
+        let mixed = [encoded.as_slice(), &[0x18, 1]].concat();
+        assert!(matches!(attribute(&mixed), Err(Invalid(_))));
+        let oversized = [
+            b"\x0a\x04pads".as_slice(),
+            &[0x42, 17],
+            &[0; 17],
+            &[0xa0, 1, 7],
+        ]
+        .concat();
+        assert!(matches!(attribute(&oversized), Err(Invalid(_))));
     }
 }

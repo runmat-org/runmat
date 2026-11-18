@@ -113,11 +113,8 @@ pub(in crate::builtins::deep_learning) fn pooling_2d(
         (O::Name, Value::string(name)),
         (O::Stride, row(&spec.stride, function)?),
     ]);
-    if spec.policy == pool::WindowPolicy::CeilClipped {
-        properties.push((
-            P::WindowPolicy.canonical_name(),
-            character_row(pool::CAFFE_WINDOW),
-        ));
+    if let Some(name) = spec.policy.persisted_name() {
+        properties.push((P::WindowPolicy.canonical_name(), character_row(name)));
     }
     let (kind, label) = match spec.reduction {
         pool::Reduction::Maximum => {

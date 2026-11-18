@@ -278,6 +278,7 @@ impl Encoder {
                 self.tag(match spec.policy {
                     WindowPolicy::Full => 0,
                     WindowPolicy::CeilClipped => 1,
+                    WindowPolicy::FullExcludePadding => 2,
                 });
             }
             Controls::Recurrent(options) => {

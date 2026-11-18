@@ -10,11 +10,25 @@ use runmat_value::{NumericStorage, Tensor, Value};
 
 use super::{read, scalar_text, BuiltinResult, ONNX_DOUBLE, ONNX_FLOAT};
 use crate::{
-    builtins::deep_learning::{deep_learning_error, graph, layer_object, model, unsupported_error},
+    builtins::deep_learning::{
+        deep_learning_error, graph, layer_object,
+        layers::{image_input, spatial as spatial_layers},
+        model::{
+            self,
+            execution::host::{conv, pooling},
+            input_spec::ImageInputSize,
+        },
+        unsupported_error,
+    },
     call::FunctionArgumentView,
     context::RuntimeContext,
     execution::RootedValue,
 };
+
+mod spatial;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "import/spatial_fixture.rs"]
+mod spatial_fixture;
 
 #[derive(Clone, Copy)]
 pub(super) enum ResultKind {
@@ -45,10 +59,18 @@ enum OutputLayer {
     PixelClassification,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Bc,
+    Bcss,
+}
+
 #[derive(Default)]
 struct Options {
     target: Target,
     output: Option<OutputLayer>,
+    input_format: Option<Format>,
+    output_format: Option<Format>,
 }
 
 fn fail(function: &'static str, message: impl std::fmt::Display) -> crate::RuntimeError {
@@ -111,11 +133,21 @@ fn parse_options(
                     Value::CharArray(chars) if chars.shape().contains(&0) => String::new(),
                     value => scalar_text(value, function)?,
                 };
-                if !matches!(format.as_str(), "" | "BC") {
-                    return Err(unsupported(
-                        function,
-                        format!("{key} supports a single BC format"),
-                    ));
+                let format = match format.as_str() {
+                    "" => None,
+                    "BC" => Some(Format::Bc),
+                    "BCSS" => Some(Format::Bcss),
+                    _ => {
+                        return Err(unsupported(
+                            function,
+                            format!("{key} supports a single BC or BCSS format"),
+                        ))
+                    }
+                };
+                if key.eq_ignore_ascii_case("InputDataFormats") {
+                    options.input_format = format;
+                } else {
+                    options.output_format = format;
                 }
             }
             "generatecustomlayers" => {
@@ -203,8 +235,102 @@ fn cancellation(runtime: Option<&RuntimeContext>, function: &'static str) -> Bui
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum Geometry {
+    Feature(usize),
+    Image([usize; 3]), // Height, width, channels.
+}
+
+impl Geometry {
+    fn from_input(dims: &[Option<usize>], function: &'static str) -> BuiltinResult<Self> {
+        match dims {
+            [Some(width)] if (1..=1_000_000).contains(width) => Ok(Self::Feature(*width)),
+            [Some(_)] => Err(fail(
+                function,
+                "ONNX input feature width exceeds the reader limit",
+            )),
+            [Some(channels), Some(height), Some(width)] => {
+                Self::image([*height, *width, *channels], function)
+            }
+            _ => Err(unsupported(
+                function,
+                "expected rank-2 BC or rank-4 BCSS with known nonempty input dimensions",
+            )),
+        }
+    }
+
+    fn image(size: [usize; 3], function: &'static str) -> BuiltinResult<Self> {
+        // Keep the logical extent representable independently of later
+        // invocation-specific batching and exact host allocation admission.
+        if size.iter().any(|n| !(1..=1_000_000).contains(n))
+            || size
+                .into_iter()
+                .try_fold(1usize, usize::checked_mul)
+                .is_none_or(|n| n > isize::MAX as usize / 8)
+        {
+            return Err(fail(
+                function,
+                "ONNX image dimensions exceed the reader limit",
+            ));
+        }
+        Ok(Self::Image(size))
+    }
+
+    fn feature(self, operator: &str, function: &'static str) -> BuiltinResult<usize> {
+        match self {
+            Self::Feature(width) => Ok(width),
+            Self::Image(_) => Err(unsupported(
+                function,
+                format!("{operator} requires a rank-2 BC tensor"),
+            )),
+        }
+    }
+
+    fn format(self) -> Format {
+        match self {
+            Self::Feature(_) => Format::Bc,
+            Self::Image(_) => Format::Bcss,
+        }
+    }
+
+    fn check_format(
+        self,
+        format: Option<Format>,
+        option: &str,
+        function: &'static str,
+    ) -> BuiltinResult<()> {
+        if format.is_some_and(|format| format != self.format()) {
+            return Err(fail(
+                function,
+                format!("{option} differs from the admitted ONNX tensor axes"),
+            ));
+        }
+        Ok(())
+    }
+
+    fn matches_output(self, declared: &[Option<usize>]) -> bool {
+        let expected = match self {
+            Self::Feature(width) => [width, 0, 0],
+            Self::Image([height, width, channels]) => [channels, height, width],
+        };
+        let expected = &expected[..if self.format() == Format::Bc { 1 } else { 3 }];
+        declared.len() == expected.len()
+            && declared
+                .iter()
+                .zip(expected)
+                .all(|(declared, expected)| declared.is_none_or(|declared| declared == *expected))
+    }
+}
+
 enum Layer {
-    Input(usize),
+    Input(Geometry),
+    Convolution {
+        spec: conv::spatial::Spec,
+        channels: usize,
+        weights: Tensor,
+        bias: Option<Tensor>,
+    },
+    Pooling(pooling::spatial::Spec),
     Dense {
         weights: Tensor,
         bias: Tensor,
@@ -276,18 +402,15 @@ fn admit_graph(
             "the ONNX model must have one data input and one output",
         ));
     };
-    let ([input_batch, Some(width)], [output_batch, output_width]) =
+    let ([input_batch, input_shape @ ..], [output_batch, output_shape @ ..]) =
         (input.dims.as_slice(), output.dims.as_slice())
     else {
         return Err(unsupported(
             function,
-            "expected rank-2 BC input and output with a known feature width",
+            "expected ranked ONNX input and output",
         ));
     };
-    let mut width = *width;
-    if width == 0
-        || width > 1_000_000
-        || input_batch == &Some(0)
+    if input_batch == &Some(0)
         || output_batch == &Some(0)
         || (input_batch.is_some() && output_batch.is_some() && input_batch != output_batch)
         || input.dtype != output.dtype
@@ -295,13 +418,19 @@ fn admit_graph(
     {
         return Err(fail(
             function,
-            "incompatible ONNX feature tensor dimensions or element classes",
+            "incompatible ONNX batch dimensions or element classes",
         ));
+    }
+    let mut geometry = Geometry::from_input(input_shape, function)?;
+    geometry.check_format(options.input_format, "InputDataFormats", function)?;
+    if geometry.format() == Format::Bcss && options.target != Target::Dl {
+        return Err(unsupported(function,
+            "BCSS image import requires TargetNetwork='dlnetwork'; legacy pixel output layers are unsupported"));
     }
     let mut used = BTreeSet::new();
     let mut layers = vec![NamedLayer {
         name: normalize_name(input.name, "input", &mut used),
-        layer: Layer::Input(width),
+        layer: Layer::Input(geometry),
     }];
     let mut data = input.name;
     let mut produced = BTreeSet::from([data]);
@@ -361,6 +490,7 @@ fn admit_graph(
                 }
             };
             let constant = initializer(&tensors, node.op, constant_name, input.dtype, function)?;
+            let width = geometry.feature(node.op, function)?;
             charge(&mut remaining_bytes, Some(width), input.dtype, function)?;
             let Some(Layer::Dense { bias, .. }) = layers.last_mut().map(|layer| &mut layer.layer)
             else {
@@ -384,19 +514,32 @@ fn admit_graph(
                 let (weights, bias) = dense(
                     node,
                     &tensors,
-                    width,
+                    geometry.feature(node.op, function)?,
                     input.dtype,
                     &mut remaining_bytes,
                     function,
                 )?;
-                width = weights.shape()[0];
+                geometry = Geometry::Feature(weights.shape()[0]);
                 Layer::Dense { weights, bias }
+            }
+            "Conv" | "MaxPool" | "AveragePool" | "GlobalMaxPool" | "GlobalAveragePool" => {
+                let (layer, output) = spatial::admit(
+                    node,
+                    graph.opset,
+                    &tensors,
+                    geometry,
+                    input.dtype,
+                    &mut remaining_bytes,
+                    function,
+                )?;
+                geometry = output;
+                layer
             }
             "LayerNormalization" => normalization(
                 node,
                 graph.opset,
                 &tensors,
-                width,
+                geometry.feature(node.op, function)?,
                 input.dtype,
                 &mut remaining_bytes,
                 function,
@@ -419,7 +562,11 @@ fn admit_graph(
                             if graph.opset >= 13 { -1 } else { 1 },
                             function,
                         )?;
-                        if !matches!(axis, -1 | 1) {
+                        let channel_softmax = match geometry {
+                            Geometry::Feature(_) => matches!(axis, -1 | 1),
+                            Geometry::Image(_) => graph.opset >= 13 && matches!(axis, -3 | 1),
+                        };
+                        if !channel_softmax {
                             return Err(unsupported(
                                 function,
                                 "ONNX Softmax must operate along channels",
@@ -448,10 +595,11 @@ fn admit_graph(
         let name = normalize_name(node.name, result, &mut used);
         layers.push(NamedLayer { name, layer });
     }
-    if data != output.name || output_width.is_some_and(|extent| extent != width) {
+    geometry.check_format(options.output_format, "OutputDataFormats", function)?;
+    if data != output.name || !geometry.matches_output(output_shape) {
         return Err(fail(
             function,
-            "ONNX graph output does not match the terminal tensor and feature width",
+            "ONNX graph output does not match the terminal tensor and dimensions",
         ));
     }
     if options.target == Target::Dag {
@@ -537,7 +685,7 @@ mod tests {
         };
         let options = Options {
             target: Target::Dl,
-            output: None,
+            ..Options::default()
         };
         let plan = admit_graph(&graph, &options, "test").unwrap();
         assert_eq!(plan.len(), 3, "MatMul and its bias become one dense layer");
@@ -841,11 +989,42 @@ fn publish(
         .into_iter()
         .map(|NamedLayer { name, layer }| {
             let (kind, label, properties) = match layer {
-                Layer::Input(width) => (
+                Layer::Input(Geometry::Feature(width)) => (
                     K::FeatureInput,
                     "Feature Input",
                     vec![("InputSize", Value::Num(width as f64))],
                 ),
+                Layer::Input(Geometry::Image([height, width, channels])) => {
+                    return image_input::from_image_size(
+                        &ImageInputSize {
+                            height,
+                            width,
+                            channels,
+                        },
+                        vec![height as f64, width as f64, channels as f64],
+                        BTreeMap::from([
+                            (O::Name, Value::string(name)),
+                            (O::Normalization, Value::string("none")),
+                        ]),
+                        function,
+                    );
+                }
+                Layer::Convolution {
+                    spec,
+                    channels,
+                    weights,
+                    bias,
+                } => {
+                    return spatial_layers::convolution_2d(
+                        spec,
+                        channels,
+                        &name,
+                        Value::Tensor(weights),
+                        bias.map(Value::Tensor),
+                        function,
+                    );
+                }
+                Layer::Pooling(spec) => return spatial_layers::pooling_2d(spec, &name, function),
                 Layer::Dense { weights, bias } => (
                     K::FullyConnected,
                     "Fully Connected",
