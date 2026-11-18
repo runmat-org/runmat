@@ -232,6 +232,7 @@ pub(crate) mod wasm {
         port: &super::selected_surface::WebSurfacePresentationPort,
         runtime: &crate::context::RuntimeContext,
         scene: &crate::context::RuntimeGraphicsScene,
+        disposition: &mut crate::context::GraphicsFlushDisposition,
     ) -> BuiltinResult<crate::context::GraphicsFlushReceipt> {
         use crate::context::{
             GraphicsCallbackReceipt, GraphicsFlushDisposition, GraphicsFlushReceipt,
@@ -262,6 +263,7 @@ pub(crate) mod wasm {
             };
             let visible = scene.figure().visible;
             entry.last_revision = None;
+            *disposition = GraphicsFlushDisposition::Indeterminate;
             let result = if visible {
                 // render_figure presents once; never clone a newer registry scene
                 // and never invoke the numeric rebinding/cached-revision path.
@@ -281,6 +283,7 @@ pub(crate) mod wasm {
                     "selected surface timed out without a presentation receipt",
                 )));
             }
+            *disposition = GraphicsFlushDisposition::Published;
             if !crate::builtins::plotting::state::figure_scene_is_current(receiver, scene.scene()) {
                 return Err(crate::context::attach_graphics_disposition(
                     web_error("selected Figure scene changed during rendering"),

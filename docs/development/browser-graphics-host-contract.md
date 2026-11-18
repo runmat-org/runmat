@@ -6,21 +6,26 @@ its original Runtime. This Rust-only port is a prerequisite for a browser
 Runtime graphics service; it does not install that service or enable Figure
 property mutation in ordinary Wasm sessions.
 
-The surface map owns one lifetime token per installation. The port keeps a weak
-token and immutable Runtime identity. Destroying or replacing the surface
-invalidates the old attachment even when a numeric ID is reused. The existing
+The surface map owns lifetime and binding-issuance tokens. The port keeps weak
+tokens, the exact Figure receiver and immutable Runtime identity. Capture requires
+an already bound typed Figure. Destroying/replacing the surface or rebinding it
+invalidates the old attachment, including a Figure A-to-B-to-A transition. The existing
 plot domain remains SharedGlobalRegistry. The port does not claim a private
 session registry, cross-worker authority or callback authority.
 
 `admit_scene_update` validates the original Runtime, surface lifetime, current
 Figure target and exact receiver/scene lease without rendering. The later
-`present_selected_scene` independently checks the resulting exact scene and
-renders that retained Figure directly. It never rebinds a numeric target or
+`present_scene_update` independently checks the resulting exact scene and
+returns its lazy owning operation. Its first poll renders that retained Figure
+directly. It never rebinds a numeric target or
 refreshes a newer registry scene. Both methods require unrestricted workspace:
 the current WebRenderer's clone, preparation and GPU work do not have a complete
 finite admission contract. No caller receives a larger resource grant.
 
-The selected presentation path returns a receipt only after the existing
+The operation owns validation, dispatch, abandonment and receipt disposition.
+Abandonment before its first poll drops the queued scene and leaves NotPublished.
+Port retirement prevents queued operations from starting. The selected
+presentation path returns a receipt only after the existing
 WebRenderer reports actual surface presentation. Hidden scenes clear through
 the same real renderer and return NoFigure. Callbacks remain Deferred. This is
 surface submission/presentation evidence, not browser compositor scanout or

@@ -12,6 +12,7 @@ pub struct WebSurfacePresentationPort {
     binding: Weak<()>,
     receiver: runmat_value::GraphicsReceiverRef,
     context: RuntimeContextLocalId,
+    retired: std::cell::Cell<bool>,
 }
 impl WebSurfacePresentationPort {
     pub fn receiver(&self) -> &runmat_value::GraphicsReceiverRef {
@@ -27,7 +28,8 @@ impl WebSurfacePresentationPort {
         current: &Rc<()>,
         binding: &Rc<()>,
     ) -> Result<(), RuntimeError> {
-        if self.context != runtime.local_identity()
+        if self.retired.get()
+            || self.context != runtime.local_identity()
             || !self
                 .lifetime
                 .upgrade()
@@ -62,17 +64,58 @@ impl WebSurfacePresentationPort {
         super::wasm::admit_selected_surface(self, runtime, proposal)
     }
 
-    /// Synchronous real renderer completion, not a lazy Runtime flush operation.
-    /// An adapter must call this only after its operation's first poll, marking
-    /// dispatch before entry; success certifies presentation with callbacks
-    /// deferred. It does not certify browser compositor scanout or callback work.
+    pub fn retire(&self) {
+        self.retired.set(true);
+    }
+
     #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
-    pub fn present_selected_scene(
-        &self,
+    pub fn check_context(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
+        if self.retired.get() || self.context != runtime.local_identity() {
+            return Err(super::web_error(
+                "selected web invocation or attachment has retired",
+            ));
+        }
+        ensure_not_cancelled(runtime)?;
+        crate::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "selected web presentation",
+            "the existing Web renderer requires unrestricted workspace",
+        )
+    }
+
+    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    pub fn check_live(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
+        self.check_context(runtime)?;
+        let (lifetime, binding, receiver) = super::wasm::surface_selection(self.surface)?;
+        let lifetime = lifetime
+            .upgrade()
+            .ok_or_else(|| super::web_error("surface retired"))?;
+        let binding = binding
+            .upgrade()
+            .ok_or_else(|| super::web_error("binding retired"))?;
+        self.validate(runtime, &lifetime, &binding)?;
+        if !self.receiver.shares_lease(&receiver) {
+            return Err(super::web_error("selected Figure receiver changed"));
+        }
+        Ok(())
+    }
+
+    /// Admit one lazy exact-scene operation. This owner alone couples dispatch,
+    /// abandonment and successful visible/hidden presentation disposition.
+    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    pub fn present_scene_update(
+        self: Rc<Self>,
         runtime: &RuntimeContext,
-        scene: &crate::context::RuntimeGraphicsScene,
-    ) -> Result<crate::context::GraphicsFlushReceipt, RuntimeError> {
-        super::wasm::present_selected_surface(self, runtime, scene)
+        scene: crate::context::RuntimeGraphicsScene,
+    ) -> Result<std::pin::Pin<Box<dyn crate::context::RuntimeGraphicsFlushOperation>>, RuntimeError>
+    {
+        self.check_live(runtime)?;
+        Ok(Box::pin(SelectedPresentation {
+            port: self,
+            runtime: runtime.clone(),
+            scene: Some(scene),
+            disposition: crate::context::GraphicsFlushDisposition::NotPublished,
+        }))
     }
 }
 
@@ -96,7 +139,48 @@ pub fn capture_surface_presentation_port(
         binding,
         receiver,
         context: runtime.local_identity(),
+        retired: std::cell::Cell::new(false),
     })
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+struct SelectedPresentation {
+    port: Rc<WebSurfacePresentationPort>,
+    runtime: RuntimeContext,
+    scene: Option<crate::context::RuntimeGraphicsScene>,
+    disposition: crate::context::GraphicsFlushDisposition,
+}
+#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+impl std::future::Future for SelectedPresentation {
+    type Output = Result<crate::context::GraphicsFlushReceipt, RuntimeError>;
+    fn poll(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let this = self.get_mut();
+        let Some(scene) = this.scene.take() else {
+            return std::task::Poll::Ready(Err(super::web_error(
+                "selected presentation has retired",
+            )));
+        };
+        std::task::Poll::Ready(super::wasm::present_selected_surface(
+            &this.port,
+            &this.runtime,
+            &scene,
+            &mut this.disposition,
+        ))
+    }
+}
+#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+impl crate::context::RuntimeGraphicsFlushOperation for SelectedPresentation {
+    fn disposition(&self) -> crate::context::GraphicsFlushDisposition {
+        self.disposition
+    }
+    fn abandon(self: std::pin::Pin<&mut Self>) -> crate::context::GraphicsFlushDisposition {
+        let this = self.get_mut();
+        this.scene.take();
+        this.disposition
+    }
 }
 
 fn ensure_not_cancelled(runtime: &RuntimeContext) -> Result<(), RuntimeError> {
@@ -130,6 +214,7 @@ mod tests {
                 1,
             ),
             context: runtime.local_identity(),
+            retired: std::cell::Cell::new(false),
         };
         assert_eq!(port.surface_id(), 7);
         assert!(port.validate(&runtime, &installed, &binding).is_ok());
@@ -145,6 +230,16 @@ mod tests {
         );
         let replacement = Rc::new(());
         assert!(port.validate(&runtime, &replacement, &binding).is_err());
+        let retired = WebSurfacePresentationPort {
+            surface: 7,
+            lifetime: Rc::downgrade(&installed),
+            binding: Rc::downgrade(&binding),
+            receiver: port.receiver.clone(),
+            context: runtime.local_identity(),
+            retired: std::cell::Cell::new(false),
+        };
+        retired.retire();
+        assert!(retired.validate(&runtime, &installed, &binding).is_err());
         cancellation.cancel(runmat_execution::CancellationReason::User);
         assert!(port.validate(&runtime, &installed, &binding).is_err());
         drop(installed);
