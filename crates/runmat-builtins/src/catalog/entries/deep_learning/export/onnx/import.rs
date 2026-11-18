@@ -114,7 +114,8 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         heading: "Supported models",
         paragraphs: &[
             "Import a local ONNX ModelProto file of at most 64 MiB. This reader supports IR versions 3 through 10 and standard ONNX operator sets 6 through 20. The model must have one rank-two batch-by-channel input and one output, with an ordered chain of supported nodes and a known input feature width.",
-            "Inline FLOAT and DOUBLE weights preserve their numeric class. Supported operators are Gemm with unit alpha and beta and transA=0, rank-two MatMul with constant weights, ReLU, ELU, channel-wise Softmax, and Identity. Gemm accepts a scalar bias or one bias value per output channel. The importer turns these nodes into ordinary RunMat layers that use the canonical network executor.",
+            "Inline FLOAT and DOUBLE weights preserve their numeric class. Supported operators are Gemm with unit alpha and beta and transA=0, rank-two MatMul with constant weights, ReLU, ELU, channel-wise Softmax, and Identity. A constant Add after MatMul becomes the dense layer's bias. Gemm and this Add accept a scalar or one value per output channel.",
+            "Channel-wise LayerNormalization supports FLOAT input with ONNX opset 17 or later, FLOAT statistics, constant scale, and optional constant bias. The importer maps it to the existing layer normalization kernel.",
         ],
     },
     BuiltinDocumentationSection {
