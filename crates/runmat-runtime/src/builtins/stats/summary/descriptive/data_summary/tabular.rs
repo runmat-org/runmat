@@ -207,7 +207,8 @@ pub(super) async fn evaluate(
                 | Value::Tensor(_)
                 | Value::Bool(_)
                 | Value::LogicalArray(_)
-        ) && !options.statistics.is_empty()
+        ) && !categorical::is_categorical(value)
+            && !options.statistics.is_empty()
         {
             return Err(frontier(format!("variable '{name}' requires its {} summary statistics owner; select supported variables or request Statistics='none'", crate::builtins::introspection::class_identity::class_name_view(value))));
         }
@@ -348,7 +349,12 @@ fn display(
             ) {
                 continue;
             }
-            let rendered = crate::builtins::io::disp::format_for_disp(value);
+            // The reference's high detail adds category labels and counts.
+            // The producer still prepares them before any console writes.
+            if !high && field == "counts" && matches!(value, Value::Cell(_)) {
+                continue;
+            }
+            let rendered = statistic_lines(field, value)?;
             line(format!(
                 "        {field}: {}",
                 rendered.join("\n            ")

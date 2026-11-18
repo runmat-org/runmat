@@ -6,6 +6,7 @@ use crate::{BuiltinResult, RuntimeError};
 use runmat_value::{CharArray, Tensor, Value};
 mod tabular;
 mod counting;
+mod categorical;
 
 #[runmat_macros::runtime_builtin(
     name = "summary",
@@ -117,11 +118,14 @@ struct Options {
     axis: Value,
     statistics: Vec<Statistic>,
 }
-fn defaults(value: &Value) -> &'static [Statistic] {
+fn defaults(value: &Value) -> BuiltinResult<&'static [Statistic]> {
+    if categorical::is_categorical(value) {
+        return categorical::defaults(value);
+    }
     match value {
-        Value::String(_) | Value::StringArray(_) => &[Statistic::Missing],
-        Value::Bool(_) | Value::LogicalArray(_) => &[Statistic::Counts],
-        _ => DEFAULT,
+        Value::String(_) | Value::StringArray(_) => Ok(&[Statistic::Missing]),
+        Value::Bool(_) | Value::LogicalArray(_) => Ok(&[Statistic::Counts]),
+        _ => Ok(DEFAULT),
     }
 }
 fn check_publication(runtime: Option<&RuntimeContext>, options: &Options) -> BuiltinResult<()> {
@@ -132,7 +136,7 @@ fn check_publication(runtime: Option<&RuntimeContext>, options: &Options) -> Bui
         )
     }) && crate::output_count::current_output_count_in(runtime) != Some(0)
     {
-        return Err(frontier("numunique, nnz and logical counts are currently display-only; their exact R2026a structure field names and order require an oracle"));
+        return Err(frontier("numunique, nnz and categorical/logical counts are currently display-only; their exact R2026a structure field names, classes and order require an oracle"));
     }
     Ok(())
 }
@@ -210,7 +214,7 @@ fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinRe
     let mut statistics = if position < args.len() {
         Vec::new()
     } else {
-        defaults(&args[0])
+        defaults(&args[0])?
             .iter()
             .copied()
             .filter(|stat| !integer || *stat != Statistic::Std)
@@ -228,7 +232,7 @@ fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinRe
         statistics.clear();
         for name in &names {
             let additions: &[Statistic] = match name.as_str() {
-                "default" => defaults(&args[0]),
+                "default" => defaults(&args[0])?,
                 "none" if names.len() == 1 => &[],
                 "nummissing" => &[Statistic::Missing],
                 "min" => &[Statistic::Min],
@@ -252,6 +256,7 @@ fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinRe
                 "allstats" if matches!(&args[0], Value::Num(_) | Value::Int(_) | Value::Tensor(_)) => NUMERIC_ALL,
                 "allstats" => return Err(frontier("allstats requires every applicable result for this class; this host route implements only real floating numeric allstats display")),
                 "counts" if matches!(&args[0], Value::Bool(_) | Value::LogicalArray(_)) => &[Statistic::Counts],
+                "counts" if categorical::is_categorical(&args[0]) => &[Statistic::Counts],
                 "counts" => return Err(frontier("categorical Counts requires its dictionary and summary schema; this display route currently supports logical Counts")),
                 _ => return Err(invalid(format!("unknown statistic '{name}'"))),
             };
@@ -293,7 +298,11 @@ fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinRe
     {
         return Err(frontier("logical numeric-statistic applicability requires qualification; nummissing, counts, numunique and nnz are supported"));
     }
-    Ok(Options { axis, statistics })
+    let options = Options { axis, statistics };
+    if categorical::is_categorical(&args[0]) {
+        categorical::qualify(&args[0], &options)?;
+    }
+    Ok(options)
 }
 
 /// Original invocation roots remain live while each canonical subcall owns its
@@ -324,6 +333,9 @@ async fn reduction(
         Statistic::Unique => counting::unique(runtime, value, axis).await,
         Statistic::Nonzero => counting::nonzero(runtime, value, axis).await,
         Statistic::Missing => {
+            if categorical::is_categorical(value) {
+                return categorical::missing(runtime, value, axis).await;
+            }
             let missing = call(runtime, "ismissing", &[value.clone()]).await?;
             call(runtime, "sum", &[missing.value().clone(), axis.clone()]).await
         }
@@ -416,7 +428,8 @@ async fn evaluate(
         Value::Tensor(tensor) => tensor.shape(),
         Value::LogicalArray(array) => &array.shape,
         Value::StringArray(array) => array.shape(),
-        _ => return Err(frontier("this host route supports real dense numeric arrays, strings and selected logical statistics; categorical, character/cell text, standalone temporal, enumeration, sparse and custom arrays require their summary owners")),
+        value if categorical::is_categorical(value) => categorical::shape(value)?,
+        _ => return Err(frontier("this host route supports real dense numeric arrays, strings and selected categorical/logical statistics; character/cell text, standalone temporal, enumeration, sparse and custom arrays require their summary owners")),
     };
     let integer = matches!(value, Value::Int(_))
         || matches!(value, Value::Tensor(tensor) if tensor.integer_storage().is_some());
@@ -436,7 +449,7 @@ async fn evaluate(
             format!("{geometry} {class}"),
         )?;
         for (name, value) in fields.iter().skip(2) {
-            let lines = crate::builtins::io::disp::format_for_disp(value.value());
+            let lines = statistic_lines(name, value.value())?;
             crate::console::record_console_line(
                 crate::console::ConsoleStream::Stdout,
                 format!("    {name}: {}", lines.join("\n        ")),
@@ -448,6 +461,14 @@ async fn evaluate(
         runtime,
         fields.iter().map(|(name, value)| (*name, value.value())),
     )
+}
+
+fn statistic_lines(name: &str, value: &Value) -> BuiltinResult<Vec<String>> {
+    if name == "counts" && matches!(value, Value::Cell(_)) {
+        categorical::count_lines(value)
+    } else {
+        Ok(crate::builtins::io::disp::format_for_disp(value))
+    }
 }
 
 async fn summary_fields(
@@ -485,7 +506,14 @@ async fn summary_fields(
         }
         workspace(runtime)?;
         if statistic == Statistic::Counts {
-            fields.extend(counting::logical(runtime, value, &options.axis).await?);
+            if categorical::is_categorical(value) {
+                fields.push((
+                    "counts",
+                    categorical::counts(runtime, value, &options.axis).await?,
+                ));
+            } else {
+                fields.extend(counting::logical(runtime, value, &options.axis).await?);
+            }
         } else {
             fields.push((
                 statistic.field(),

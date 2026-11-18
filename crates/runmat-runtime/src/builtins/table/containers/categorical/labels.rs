@@ -1,10 +1,12 @@
 //! Borrowed categorical observation labels, using the same code decoder as owned labels.
 
 use super::*;
+use std::collections::HashSet;
 
 pub(crate) struct CategoricalLabelView<'a> {
     categories: &'a [runmat_value::StringElement],
     codes: &'a Tensor,
+    ordinal: bool,
 }
 
 pub(crate) fn categorical_label_view(
@@ -14,17 +16,95 @@ pub(crate) fn categorical_label_view(
         return Err(invalid_variable("categorical: expected categorical object"));
     }
     let categories = match object.properties().get("Categories") {
-        Some(Value::StringArray(array)) => &array.data(),
+        Some(Value::StringArray(array)) => {
+            array.validate_layout().map_err(invalid_variable)?;
+            array.data()
+        }
         _ => return Err(invalid_variable("categorical: missing Categories property")),
     };
     let codes = match object.properties().get("Codes") {
         Some(Value::Tensor(tensor)) => tensor,
         _ => return Err(invalid_variable("categorical: missing Codes property")),
     };
-    Ok(CategoricalLabelView { categories, codes })
+    Ok(CategoricalLabelView {
+        categories,
+        codes,
+        ordinal: categorical_is_ordinal(object),
+    })
 }
 
 impl<'a> CategoricalLabelView<'a> {
+    pub(crate) fn shape(&self) -> &'a [usize] {
+        self.codes.shape()
+    }
+    pub(crate) fn is_ordinal(&self) -> bool {
+        self.ordinal
+    }
+
+    /// Borrow the source dictionary in its declared order. This ordinary-host
+    /// validation creates no replacement dictionary or code interpretation.
+    pub(crate) async fn checked_dictionary(
+        &self,
+        runtime: Option<&crate::context::RuntimeContext>,
+    ) -> BuiltinResult<&'a [runmat_value::StringElement]> {
+        projection_workspace(runtime)?;
+        let mut seen = HashSet::with_capacity(self.categories.len());
+        let mut cooperation = runtime.map(crate::context::RuntimeContext::cpu_cooperation);
+        for category in self.categories {
+            let label = category
+                .as_str()
+                .filter(|label| !label.is_empty())
+                .ok_or_else(|| {
+                    invalid_variable(
+                        "categorical: dictionary labels must be nonempty and nonmissing",
+                    )
+                })?;
+            if !seen.insert(label) {
+                return Err(invalid_variable(
+                    "categorical: dictionary labels must be unique",
+                ));
+            }
+            if let Some(cooperation) = &mut cooperation {
+                cooperation
+                    .checkpoint(1)
+                    .await
+                    .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
+            }
+            projection_workspace(runtime)?;
+        }
+        projection_workspace(runtime)?;
+        Ok(self.categories)
+    }
+
+    /// Project observations through the same exact typed decoder. None selects
+    /// undefined observations; Some selects a label from the source dictionary.
+    /// The caller retains the source root and checks its dictionary once before
+    /// a sequence of projections. Each mask keeps the original physical shape.
+    pub(crate) async fn observation_mask(
+        &self,
+        runtime: Option<&crate::context::RuntimeContext>,
+        label: Option<&str>,
+    ) -> BuiltinResult<crate::execution::RootedValue> {
+        projection_workspace(runtime)?;
+        let mut mask = Vec::with_capacity(self.len());
+        let mut cooperation = runtime.map(crate::context::RuntimeContext::cpu_cooperation);
+        for index in 0..self.len() {
+            mask.push(u8::from(self.observation_label_at(index)? == label));
+            if let Some(cooperation) = &mut cooperation {
+                cooperation
+                    .checkpoint(1)
+                    .await
+                    .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
+            }
+            projection_workspace(runtime)?;
+        }
+        projection_workspace(runtime)?;
+        let mask = LogicalArray::new(mask, self.shape().to_vec()).map_err(invalid_variable)?;
+        let mask =
+            crate::execution::RootedValue::in_optional_context(Value::LogicalArray(mask), runtime)?;
+        projection_workspace(runtime)?;
+        Ok(mask)
+    }
     pub(crate) fn len(&self) -> usize {
         self.codes.len()
     }
@@ -55,6 +135,14 @@ impl<'a> CategoricalLabelView<'a> {
     }
 }
 
+fn projection_workspace(runtime: Option<&crate::context::RuntimeContext>) -> BuiltinResult<()> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        "categorical",
+        "observation projection workspace requires an unrestricted host context",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,6 +167,12 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(borrowed, categorical_object_labels(&object).unwrap());
         assert_eq!(borrowed, ["two", "", ""]);
+        assert_eq!(view.shape(), [1, 3]);
+        assert!(!view.is_ordinal());
+        assert!(
+            futures::executor::block_on(view.observation_mask(None, None)).is_err(),
+            "fractional nonmissing codes must not become undefined"
+        );
 
         object
             .try_replace_property_unique(
@@ -95,6 +189,20 @@ mod tests {
                 .unwrap(),
             "two"
         );
+        let view = categorical_label_view(&object).unwrap();
+        let dictionary = futures::executor::block_on(view.checked_dictionary(None)).unwrap();
+        assert_eq!(
+            dictionary
+                .iter()
+                .map(|label| label.as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["one", "two"]
+        );
+        let selected =
+            futures::executor::block_on(view.observation_mask(None, Some("two"))).unwrap();
+        assert!(
+            matches!(selected.value(), Value::LogicalArray(mask) if mask.data.as_slice() == [1] && mask.shape.as_slice() == [1,1])
+        );
     }
 
     #[test]
@@ -109,11 +217,28 @@ mod tests {
                 StringArray::new(vec!["one".into(), "two".into()], vec![2, 1]).unwrap(),
             ),
         );
-        let object = object.finish();
+        let mut object = object.finish();
         let view = categorical_label_view(&object).unwrap();
         assert_eq!(view.observation_label_at(0).unwrap(), None);
         assert_eq!(view.observation_label_at(1).unwrap(), Some("two"));
         assert!(view.observation_label_at(2).is_err());
         assert!(categorical_observation_labels(&object).is_err());
+        assert!(futures::executor::block_on(view.observation_mask(None, None)).is_err());
+        for labels in [
+            vec!["same".into(), "same".into()],
+            vec![runmat_value::StringElement::Missing, "two".into()],
+            vec!["".into(), "two".into()],
+        ] {
+            object
+                .try_replace_property_unique(
+                    "Categories",
+                    Value::StringArray(
+                        StringArray::from_elements_unbounded(labels, vec![1, 2]).unwrap(),
+                    ),
+                )
+                .expect("detached fixture");
+            let view = categorical_label_view(&object).unwrap();
+            assert!(futures::executor::block_on(view.checked_dictionary(None)).is_err());
+        }
     }
 }

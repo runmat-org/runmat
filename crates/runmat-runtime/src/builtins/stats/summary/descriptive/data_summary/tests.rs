@@ -499,12 +499,20 @@ fn invalid_forms_and_unbounded_workspace_frontier_fail_without_partial_results()
         crate::context::RuntimeServicePorts::default()
             .with_parallel(std::rc::Rc::new(Finite(ledger.clone()))),
     );
+    let category = category_array(&["red", ""], &[2, 1], &["red"], false);
+    let Value::Object(object) = &category else {
+        unreachable!()
+    };
+    let view = crate::builtins::table::categorical_label_view(object).unwrap();
+    assert!(block_on(view.checked_dictionary(Some(&runtime))).is_err());
+    assert!(block_on(view.observation_mask(Some(&runtime), None)).is_err());
     for value in [
         input(),
         mixed_table(),
         duration_timetable(&[0., 2., 4.]),
         list(&["one", "two"]),
         Value::Bool(true),
+        category,
     ] {
         let args = crate::builtins::common::test_support::builtin_arguments(vec![value]);
         assert!(block_on(evaluate(Some(&runtime), args)).is_err());
@@ -587,6 +595,285 @@ fn variable<'a>(value: &'a RootedValue, name: &str) -> &'a StructValue {
         panic!("nested variable summary")
     };
     value
+}
+
+fn category_array(labels: &[&str], shape: &[usize], dictionary: &[&str], ordinal: bool) -> Value {
+    let labels = Value::StringArray(
+        StringArray::new(
+            labels.iter().map(|label| (*label).into()).collect(),
+            shape.to_vec(),
+        )
+        .unwrap(),
+    );
+    block_on(call(
+        None,
+        "categorical",
+        &[
+            labels,
+            list(dictionary),
+            Value::from("Ordinal"),
+            Value::Bool(ordinal),
+        ],
+    ))
+    .unwrap()
+    .value()
+    .clone()
+}
+fn category_payload<'a>(value: &'a RootedValue) -> &'a runmat_value::CellArray {
+    let Value::Cell(rows) = value.value() else {
+        panic!("private category presentation rows")
+    };
+    assert_eq!(rows.cols, 2);
+    rows
+}
+
+#[test]
+fn categorical_counts_preserve_dictionary_and_dimensional_groups() {
+    let dictionary = ["green", "red", "blue", "unused", "Size", "with space"];
+    let source = category_array(
+        &["red", "green", "blue", "blue", "red", ""],
+        &[3, 2],
+        &dictionary,
+        false,
+    );
+    for (axis, expected, missing, shape) in [
+        (
+            1.,
+            vec![
+                vec![1., 0.],
+                vec![1., 1.],
+                vec![1., 1.],
+                vec![0., 0.],
+                vec![0., 0.],
+                vec![0., 0.],
+            ],
+            vec![0., 1.],
+            vec![1, 2],
+        ),
+        (
+            2.,
+            vec![
+                vec![0., 1., 0.],
+                vec![1., 1., 0.],
+                vec![1., 0., 1.],
+                vec![0., 0., 0.],
+                vec![0., 0., 0.],
+                vec![0., 0., 0.],
+            ],
+            vec![0., 0., 1.],
+            vec![3, 1],
+        ),
+    ] {
+        let counts = block_on(categorical::counts(None, &source, &Value::Num(axis))).unwrap();
+        let rows = category_payload(&counts);
+        assert_eq!(rows.rows, dictionary.len());
+        for (index, row) in rows.data().chunks_exact(2).enumerate() {
+            assert_eq!(row[0], Value::String(dictionary[index].into()));
+            assert_eq!(numbers(&row[1]), expected[index]);
+            assert_eq!(
+                crate::builtins::common::shape::value_dimensions_borrowed(&row[1])
+                    .unwrap()
+                    .as_slice(),
+                shape
+            );
+        }
+        let result = run(vec![
+            source.clone(),
+            Value::Num(axis),
+            Value::from("Statistics"),
+            Value::from("nummissing"),
+        ])
+        .unwrap();
+        assert_eq!(
+            structure(&result).field_names().collect::<Vec<_>>(),
+            ["Size", "Type", "NumMissing"]
+        );
+        assert_eq!(numbers(&structure(&result).fields["NumMissing"]), missing);
+    }
+    let source = category_array(
+        &["red", "green", "red", "", "blue", "blue", "", "red"],
+        &[2, 2, 2],
+        &dictionary,
+        false,
+    );
+    let counts = block_on(categorical::counts(None, &source, &Value::Num(1.))).unwrap();
+    let rows = category_payload(&counts);
+    assert_eq!(numbers(&rows.data()[1]), [1., 0., 0., 0.]);
+    assert_eq!(numbers(&rows.data()[3]), [1., 1., 0., 1.]);
+    assert_eq!(numbers(&rows.data()[5]), [0., 0., 2., 0.]);
+    assert_eq!(
+        crate::builtins::common::shape::value_dimensions_borrowed(&rows.data()[1])
+            .unwrap()
+            .as_slice(),
+        [1, 2, 2]
+    );
+    let source = category_array(&[], &[0, 2], &dictionary, false);
+    let counts = block_on(categorical::counts(None, &source, &Value::Num(1.))).unwrap();
+    assert!(category_payload(&counts)
+        .data()
+        .chunks_exact(2)
+        .all(|row| numbers(&row[1]) == [0., 0.]));
+    let missing = run(vec![
+        source,
+        Value::from("Statistics"),
+        Value::from("nummissing"),
+    ])
+    .unwrap();
+    assert_eq!(numbers(&structure(&missing).fields["NumMissing"]), [0., 0.]);
+    let all_undefined = category_array(&["", "", ""], &[3, 1], &dictionary, false);
+    let counts = block_on(categorical::counts(None, &all_undefined, &Value::Num(1.))).unwrap();
+    assert!(category_payload(&counts)
+        .data()
+        .chunks_exact(2)
+        .all(|row| numbers(&row[1]) == [0.]));
+    let missing = run(vec![
+        all_undefined,
+        Value::from("Statistics"),
+        Value::from("nummissing"),
+    ])
+    .unwrap();
+    assert_eq!(numbers(&structure(&missing).fields["NumMissing"]), [3.]);
+    let empty_dictionary = category_array(&[], &[0, 1], &[], false);
+    let counts = block_on(categorical::counts(
+        None,
+        &empty_dictionary,
+        &Value::Num(1.),
+    ))
+    .unwrap();
+    assert_eq!(category_payload(&counts).rows, 0);
+    let source = category_array(&["red", ""], &[2, 1], &dictionary, false);
+    let counts = block_on(categorical::counts(None, &source, &Value::Num(4.))).unwrap();
+    assert_eq!(numbers(&category_payload(&counts).data()[3]), [1., 0.]);
+}
+
+#[test]
+fn categorical_display_keeps_schema_and_ordinal_frontiers() {
+    let dictionary = ["green", "red", "blue", "Size", "with space"];
+    let source = category_array(
+        &["red", "green", "blue", "blue", "red", ""],
+        &[3, 2],
+        &dictionary,
+        false,
+    );
+    assert_eq!(
+        run(vec![source.clone()]).unwrap_err().identifier(),
+        Some("RunMat:summary:UnsupportedForm")
+    );
+    for axis in [Value::from("all"), array(&[1., 2.], &[1, 2])] {
+        assert_eq!(
+            run(vec![
+                source.clone(),
+                axis,
+                Value::from("Statistics"),
+                Value::from("nummissing")
+            ])
+            .unwrap_err()
+            .identifier(),
+            Some("RunMat:summary:InvalidArgument")
+        );
+    }
+    let table = crate::builtins::table::table_from_columns(
+        vec!["Kind".into(), "Reading".into()],
+        vec![source.clone(), array(&[10., 20., 30.], &[3, 1])],
+    )
+    .unwrap();
+    for (rest, missing_expected) in [
+        (vec![], true),
+        (
+            vec![Value::from("Statistics"), Value::from("counts")],
+            false,
+        ),
+    ] {
+        crate::console::reset_thread_buffer();
+        let _outputs = crate::output_count::push_output_count(Some(0)).unwrap();
+        let mut args = vec![source.clone()];
+        args.extend(rest);
+        run(args).unwrap();
+        let lines = crate::console::take_thread_buffer()
+            .into_iter()
+            .map(|entry| entry.text.to_string())
+            .collect::<String>();
+        let mut previous = 0;
+        for label in dictionary {
+            let position = lines.find(&format!("\"{label}\"")).unwrap();
+            assert!(position >= previous);
+            previous = position;
+        }
+        assert_eq!(lines.contains("NumMissing"), missing_expected);
+        run(vec![
+            table.clone(),
+            Value::from("DataVariables"),
+            list(&["Kind"]),
+            Value::from("Detail"),
+            Value::from("high"),
+        ])
+        .unwrap();
+        let lines = crate::console::take_thread_buffer()
+            .into_iter()
+            .map(|entry| entry.text.to_string())
+            .collect::<String>();
+        assert!(lines.contains("Kind"));
+        assert!(lines.contains("with space"));
+    }
+    let selected = run(vec![
+        table.clone(),
+        Value::from("Statistics"),
+        Value::from("nummissing"),
+    ])
+    .unwrap();
+    assert_eq!(
+        numbers(&variable(&selected, "Kind").fields["Size"]),
+        [3., 2.]
+    );
+    assert_eq!(
+        numbers(&variable(&selected, "Kind").fields["NumMissing"]),
+        [0., 1.]
+    );
+    for (detail, show_categories) in [("low", false), ("high", true)] {
+        crate::console::reset_thread_buffer();
+        let _outputs = crate::output_count::push_output_count(Some(0)).unwrap();
+        run(vec![
+            table.clone(),
+            Value::from("DataVariables"),
+            list(&["Kind"]),
+            Value::from("Statistics"),
+            Value::from("counts"),
+            Value::from("Detail"),
+            Value::from(detail),
+        ])
+        .unwrap();
+        let lines = crate::console::take_thread_buffer()
+            .into_iter()
+            .map(|entry| entry.text.to_string())
+            .collect::<String>();
+        assert_eq!(lines.contains("\"with space\""), show_categories);
+        assert!(!lines.contains("NumMissing"));
+    }
+    let ordinal = category_array(
+        &["red", "green", "blue", "blue", "red", ""],
+        &[3, 2],
+        &dictionary,
+        true,
+    );
+    assert_eq!(
+        run(vec![ordinal.clone()]).unwrap_err().identifier(),
+        Some("RunMat:summary:UnsupportedForm")
+    );
+    let result = run(vec![
+        ordinal,
+        Value::from("Statistics"),
+        list(&["min", "max"]),
+    ])
+    .unwrap();
+    for (field, expected) in [("Min", ["green", "red"]), ("Max", ["blue", "blue"])] {
+        let Value::Object(value) = &structure(&result).fields[field] else {
+            panic!("real ordinal categorical extrema")
+        };
+        let view = crate::builtins::table::categorical_label_view(value).unwrap();
+        assert!(view.is_ordinal());
+        assert_eq!(view.observation_label_at(0).unwrap(), Some(expected[0]));
+        assert_eq!(view.observation_label_at(1).unwrap(), Some(expected[1]));
+    }
 }
 
 fn duration_timetable(seconds: &[f64]) -> Value {

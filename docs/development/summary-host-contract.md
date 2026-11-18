@@ -58,7 +58,7 @@ reordered selection, a real numeric predicate, display modes and one-row data.
 | --- | --- | --- |
 | Remaining table variable metadata | `table/object/selectors.rs::parse_data_variable_selector`, canonical table geometry, Properties and variable storage | Nonempty typed continuity/custom-property projection, duplicate selections, and the remaining column statistic owners |
 | Remaining timetable row times | Canonical RowTimes column and shared exact-affine duration inspector | Pinned singleton, irregular, datetime/calendar and DST classification; do not invent cadence or reduce datetime serials |
-| Categorical display and structured category/logical counts | Categorical dictionary and logical typed storage | Pinned Categories/Counts or logical count field layout, undefined counts, ordinal defaults and multidimensional shapes; preserve the existing dictionary owner |
+| Remaining categorical statistics and structured category/logical counts | Canonical categorical observation view and logical typed storage | Exact Categories/Counts or logical field names, classes and order; ordinal median/defaults and remaining explicit applicability |
 | R2026a enumeration counts | Canonical enumeration class/member registry and underlying values | `Members`/`Counts` shape, member order, underlying-type defaults and aliases; never reconstruct enum identity from display text |
 | Datetime, duration and calendarDuration | Existing component, missing-value, typed replacement and reduction owners | Exact statistic classes and metadata; preserve timezone and calendar semantics without reducing raw serial components as substitutes |
 | Character, string and cell text | Canonical missing-domain and shape owners | Per-container Size and NumMissing shape/class, especially multirow character arrays and empty/missing text |
@@ -131,6 +131,59 @@ arrays have no standard missing value since R2022b. Summary does not broaden
 these classes through the mismatched owner. Correct that canonical contract and
 its affected consumers before admitting them; do not add a summary-only mask.
 
+## Preserve the categorical dictionary during summaries
+
+The existing categorical label view now borrows its physical shape and ordinal
+flag and validates the original dictionary's nonmissing, nonempty, unique
+labels. Its reusable observation-mask projection delegates every observation to
+the unchanged exact typed decoder. None selects undefined observations; a
+dictionary label selects that category. Fractional, out-of-range and otherwise
+malformed nonmissing codes fail instead of becoming undefined. These ordinary
+host projections recheck unrestricted policy and cooperate during scans.
+Managed contexts refuse them before allocating workspace.
+
+Summary reduces each rooted mask with the existing axis-aware sum. It retains
+every declared category in order, including unused levels, without rebuilding
+codes or deriving identity from formatted labels. Counts use private cell rows
+of label and count-array Values during display preparation. Labels can contain
+spaces or match Size/Type without becoming struct keys. The common summary
+formatter renders actual reduced arrays for every category, preserving numeric
+group shapes rather than the abbreviated shape-only cell display. No private
+Counts payload is returned to the caller.
+For table variables, high detail displays the prepared category rows; low detail
+keeps the ordinary per-variable metadata and selected NumMissing/extrema fields.
+
+Nonordinal defaults display counts and NumMissing. Explicit counts omits the
+undefined count; explicit nummissing can return the known numeric field through
+the same producer. The generic ismissing builtin currently has no categorical
+branch. Summary uses the categorical observation-mask owner instead of its
+scalar-false fallback. Ordinary ismissing remains a separate follow-up; neither
+its behavior nor MAT restoration/codecs change in this packet.
+
+The archived [R2024b countcats reference](https://www.mathworks.com/help/releases/R2024b/matlab/ref/categorical.countcats.html)
+shows summary results with declared category order, undefined counts and
+row/column groups. The archived summary reference restricts categorical dim to
+a scalar and lists nonordinal counts/nummissing versus ordinal additional
+min/median/max defaults. The implementation accepts scalar dimensions,
+including dimensions beyond the source rank, and shares sum's checked output
+geometry for multidimensional groups. It rejects all and dimension vectors.
+Explicit ordinal min/max call the existing categorical extrema owners. Full
+ordinal defaults remain unsupported because no canonical categorical median
+owner exists; numeric midpoint codes cannot supply a categorical median.
+
+The R2026a summary HTML archive still could not be retrieved on 2026-11-18.
+Structured category Counts needs an exact oracle for field names, field order,
+category-label container class/orientation, count matrix layout, and whether
+metadata remains present with Statistics='none'. Request row and column vectors,
+a 3-by-2 matrix, trailing-dimension and empty/all-undefined cases, plus unused
+categories. Verify Detail low/high interactions with explicit counts and none,
+including category metadata in structured output. Also request the ordinal
+even-sample median/tie/missing rules before
+implementing that owner. Older dataset.summary and third-party emulations do
+not establish these release contracts. Current enumeration Counts is recorded
+as R2026a, while default integer Std was added in R2026b; neither change grants
+a categorical structured-output schema.
+
 ## Summarize supported timetable axes
 
 Timetable summaries put the canonical row-time dimension label before selected
@@ -191,9 +244,13 @@ geometry, exact adjacent uint64 identity, NaN/zero/infinity, empty slices, strin
 missingness, numeric allstats display, logical default display, table and
 duration-timetable counting display, and structured-publication fences. The
 existing mode fixture also covers all and multiple axes. Run the existing
-paddata fixture as well to qualify the shared scan's unchanged finite and
-ordinary behavior. No builds or tests ran
-for this source checkpoint. After central composition/catalog/Wasm registration,
+categorical label-view fixture for the projection seam. Its summary extension
+uses real constructors, declared/unused labels, undefined observations,
+row/column/ND/empty groups, finite rejection, table selection/display and existing
+ordinal extrema. Structured Counts and unsupported default/axis cases stay
+asserted. Run the existing paddata fixture as well to qualify the shared scan's
+unchanged finite and ordinary behavior. No builds or tests ran for this source
+checkpoint. After central composition/catalog/Wasm registration,
 run the fixture through the normal Runtime harness and the catalog examples
 through the existing compiled example harness. Keep actual hashes and results
 with the qualification record. Native source composition does not establish
