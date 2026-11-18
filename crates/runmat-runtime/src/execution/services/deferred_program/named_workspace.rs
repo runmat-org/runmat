@@ -38,7 +38,9 @@ impl RootedNamedWorkspace {
             .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))
     }
 
-    fn check_context(&self, runtime: &RuntimeContext) -> Result<(), crate::RuntimeError> {
+    /// Validate the issuing context before a borrowed selection. This grants
+    /// neither a new root owner nor a workspace completion target.
+    pub(crate) fn check_context(&self, runtime: &RuntimeContext) -> Result<(), crate::RuntimeError> {
         if self.context != runtime.local_identity() {
             return Err(
                 ExecutionServiceError::ForeignScope.into_runtime_error_in_context(Some(runtime))

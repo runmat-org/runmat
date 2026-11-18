@@ -268,18 +268,30 @@ keeps its filename path unchanged. An unfinished job raises
 `RunMat:load:JobNotFinished`; failed jobs preserve their original error.
 `S = load(job)` returns the rooted named Struct without caller writes.
 `load(job)` merges through the current caller's guarded whole-workspace
-completion port. Terminal console draining uses the existing output waiter;
+completion port. Exact names in `load(job,'name1','name2',...)` restrict either
+form to those fields. Missing names reject before any caller write, and repeated
+names select one field. Statement selection borrows the original rooted values
+through one completion transaction; it does not create a second value store.
+Terminal console draining uses the existing output waiter;
 the operation does not wait for an unfinished job. The native process fixture
 includes these language calls and a subsequent job that observes prior Job
 variables were excluded, plus failed-job load without partial publication.
 These assertions still require native qualification.
 
 The full MATLAB forms remain incomplete. Isolated caller capture/completion,
-expressions, job variable/wildcard/regular-expression selection, other batch
+expressions, job wildcard/regular-expression selection, other batch
 options, saved profiles, global and task-hook compatibility, attachment staging
 and remote Script execution remain pending. Default worker V15 advertisement
 is unchanged. The host controller's separate explicit wait-and-load method
 does not replace the terminal-only language `load` contract.
+
+The R2026a `Workspace` batch option takes a scalar struct whose fields replace
+the default client inputs. It remains rejected by this checkpoint. The current
+source port accepts an issued retained caller read view; it has no typed
+explicit-Struct input owner. Supporting the option requires retaining and
+canonically encoding that supplied struct through the same Script producer,
+with matching compiler names and Job/Task exclusion. A temporary Base workspace
+would introduce a different workspace authority and is not used.
 
 `parfeval` schedules one function invocation and returns a future:
 

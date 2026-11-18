@@ -149,15 +149,12 @@ pub(super) fn select_variables(
 
     let mut selected = Vec::new();
 
-    for name in &request.variables {
-        let value = by_name.get(name.as_str()).ok_or_else(|| {
-            load_error_with(
-                &LOAD_ERROR_SELECTION,
-                format!("load: variable '{name}' was not found in the file"),
-            )
-        })?;
-        insert_or_replace(&mut selected, name, (*value).clone());
-    }
+    for_selected_names(
+        &request.variables,
+        |name| by_name.get(name).copied(),
+        |name, value| insert_or_replace(&mut selected, name, value.clone()),
+        "file",
+    )?;
 
     if !request.regex_patterns.is_empty() {
         let mut matched = 0usize;
@@ -195,6 +192,26 @@ fn insert_or_replace(selected: &mut Vec<(String, Value)>, name: &str, value: Val
     } else {
         selected.push((name.to_string(), value));
     }
+}
+
+/// Share exact-name lookup/error semantics without allocating another value
+/// collection. Each caller retains its current output or borrowed transaction.
+pub(super) fn for_selected_names<'a>(
+    names: &'a [String],
+    mut lookup: impl FnMut(&str) -> Option<&'a Value>,
+    mut selected: impl FnMut(&'a str, &'a Value),
+    source: &str,
+) -> BuiltinResult<()> {
+    for name in names {
+        let value = lookup(name).ok_or_else(|| {
+            load_error_with(
+                &LOAD_ERROR_SELECTION,
+                format!("load: variable '{name}' was not found in the {source}"),
+            )
+        })?;
+        selected(name, value);
+    }
+    Ok(())
 }
 
 fn option_token(value: &Value) -> BuiltinResult<Option<String>> {
@@ -236,7 +253,7 @@ async fn extract_names(value: &Value) -> BuiltinResult<Vec<String>> {
     }
 }
 
-fn value_to_string_scalar(value: &Value) -> BuiltinResult<Option<String>> {
+pub(super) fn value_to_string_scalar(value: &Value) -> BuiltinResult<Option<String>> {
     match value {
         Value::String(runmat_value::StringElement::Text(s)) => Ok(Some(s.as_str().to_owned())),
         Value::CharArray(ca) if ca.rows == 1 => {

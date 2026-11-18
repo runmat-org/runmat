@@ -125,6 +125,7 @@ pub(super) async fn run() {
     )
     .await;
     execute(selected.session_mut(), "wait(languageJob); named = load(languageJob); assert(named.languageCreated == 9); assert(~exist('languageCreated','var')); load(languageJob); assert(languageCreated == 9);").await;
+    execute(selected.session_mut(), "picked = load(languageJob,'languageCreated','languageCreated'); assert(numel(fieldnames(picked)) == 1); assert(picked.languageCreated == 9); input = 99; languageCreated = -1; load(languageJob,'languageCreated'); assert(input == 99); assert(languageCreated == 9); missing = false; try; load(languageJob,'input','absentVariable'); catch ME; missing = strcmp(ME.identifier,'RunMat:load:Selection'); end; assert(missing); assert(input == 99); clear ME; input = 7;").await;
     std::fs::write(
         &language_source,
         "assert(~exist('languageJob','var')); again = input + 3;\n",
