@@ -199,7 +199,11 @@ impl<'a> ReleaseText<'a> {
             Value::StringArray(value) if value.data().len() == 1 => {
                 value.data()[0].as_str().map(Self::Utf8)
             }
-            Value::CharArray(value) if value.rows == 1 => Some(Self::Utf16(value.data())),
+            Value::CharArray(value)
+                if value.rows == 1 && value.shape().iter().skip(2).all(|extent| *extent == 1) =>
+            {
+                Some(Self::Utf16(value.data()))
+            }
             _ => None,
         }
     }
@@ -587,6 +591,13 @@ mod tests {
             vec![Value::from("R26a")],
             vec![Value::from("r2026a")],
             vec![Value::from("R2026c")],
+            vec![Value::CharArray(
+                runmat_value::CharArray::from_unicode_scalars_with_shape(
+                    "R2026a".chars().collect(),
+                    vec![1, 2, 3],
+                )
+                .unwrap(),
+            )],
             vec![Value::from("R2026a"), Value::from("beta")],
             vec![
                 Value::from("R2026a"),
