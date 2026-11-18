@@ -4,6 +4,7 @@ mod geometry;
 mod containers;
 mod numeric;
 mod structure;
+mod temporal;
 #[cfg(test)]
 mod tests;
 use crate::context::host_allocation::{
@@ -73,6 +74,10 @@ async fn evaluate(
     target: &Value,
     options: controls::Options<'_>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
+    if matches!(value, Value::Object(object) if object.is_class(runmat_types::standard::DATETIME) || object.is_class(runmat_types::standard::DURATION) || object.is_class(runmat_types::standard::CALENDAR_DURATION))
+    {
+        return temporal::evaluate(runtime, value, target, options).await;
+    }
     if matches!(value, Value::Struct(_) | Value::StructArray(_)) {
         return structure::evaluate(runtime, value, target, options).await;
     }

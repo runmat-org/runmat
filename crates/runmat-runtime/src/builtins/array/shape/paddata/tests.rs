@@ -510,6 +510,155 @@ fn structure_fixture(fields: Vec<(&str, Value)>) -> runmat_value::StructValue {
     }
     result.finish()
 }
+fn temporal_fixture(class: &str, fields: &[(&str, &[f64])], shape: &[usize]) -> Value {
+    let mut builder =
+        runmat_value::UnboundedObjectBuilder::with_property_capacity(class, fields.len() + 1);
+    for &(name, values) in fields {
+        builder.insert(
+            name.to_owned(),
+            Value::Tensor(Tensor::new(values.to_vec(), shape.to_vec()).unwrap()),
+        );
+    }
+    builder.insert("Format".into(), Value::from("retained format"));
+    Value::Object(builder.finish())
+}
+#[test]
+fn temporal_padding_preserves_components_metadata_and_class_specific_defaults() {
+    for (class, fields, missing) in [
+        (
+            "datetime",
+            vec![(runmat_builtins::DATETIME_SERIAL_PROPERTY, &[10., 20.][..])],
+            true,
+        ),
+        (
+            "duration",
+            vec![(runmat_builtins::DURATION_DAYS_PROPERTY, &[1., 2.][..])],
+            false,
+        ),
+        (
+            "calendarDuration",
+            vec![
+                (runmat_builtins::CALENDAR_MONTHS_PROPERTY, &[1., 2.][..]),
+                (runmat_builtins::CALENDAR_DAYS_PROPERTY, &[3., 4.][..]),
+            ],
+            false,
+        ),
+    ] {
+        let source = temporal_fixture(class, &fields, &[1, 2]);
+        for pattern in [
+            None,
+            Some("circular"),
+            Some("flip"),
+            Some("reflect"),
+            Some("edge"),
+        ] {
+            let options = pattern
+                .map(|pattern| vec![Value::from("Pattern"), Value::from(pattern)])
+                .unwrap_or_default();
+            let result = run_container(&source, &Value::Num(5.), &options).unwrap();
+            let Value::Object(output) = result.value() else {
+                panic!("temporal object")
+            };
+            assert_eq!(output.class_name().display_name(), class);
+            assert_eq!(
+                output.property("Format"),
+                Some(&Value::from("retained format"))
+            );
+            for &(name, original) in &fields {
+                let Some(Value::Tensor(values)) = output.property(name) else {
+                    panic!("component")
+                };
+                assert_eq!(values.shape(), &[1, 5]);
+                let values = values.materialize_f64();
+                assert_eq!(&values[..2], original);
+                if pattern.is_none() {
+                    assert!(values[2..].iter().all(|value| if missing {
+                        value.is_nan()
+                    } else {
+                        *value == 0.
+                    }));
+                } else {
+                    let indices = match pattern.unwrap() {
+                        "circular" | "reflect" => [0, 1, 0],
+                        "flip" => [1, 0, 0],
+                        _ => [1, 1, 1],
+                    };
+                    assert_eq!(&values[2..], &indices.map(|index| original[index]));
+                }
+            }
+        }
+        let fill_fields = fields
+            .iter()
+            .map(|&(name, _)| (name, &[99.][..]))
+            .collect::<Vec<_>>();
+        let fill = temporal_fixture(class, &fill_fields, &[1, 1]);
+        let result =
+            run_container(&source, &Value::Num(3.), &[Value::from("FillValue"), fill]).unwrap();
+        let Value::Object(output) = result.value() else {
+            panic!("filled temporal")
+        };
+        for &(name, _) in &fields {
+            let Some(Value::Tensor(values)) = output.property(name) else {
+                panic!("component")
+            };
+            assert_eq!(values.materialize_f64()[2], 99.);
+        }
+        assert!(run_container(
+            &source,
+            &Value::Num(3.),
+            &[Value::from("FillValue"), source.clone()]
+        )
+        .is_err());
+    }
+}
+#[test]
+fn managed_temporal_padding_owns_components_and_object_generation() {
+    for (class, fields) in [
+        (
+            "datetime",
+            vec![(runmat_builtins::DATETIME_SERIAL_PROPERTY, &[10., 20.][..])],
+        ),
+        (
+            "duration",
+            vec![(runmat_builtins::DURATION_DAYS_PROPERTY, &[1., 2.][..])],
+        ),
+        (
+            "calendarDuration",
+            vec![
+                (runmat_builtins::CALENDAR_MONTHS_PROPERTY, &[1., 2.][..]),
+                (runmat_builtins::CALENDAR_DAYS_PROPERTY, &[3., 4.][..]),
+            ],
+        ),
+    ] {
+        let source = temporal_fixture(class, &fields, &[1, 2]);
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+        let result = block_on(evaluate(
+            Some(&runtime),
+            &source,
+            &Value::Num(5.),
+            controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&[])).unwrap(),
+        ))
+        .unwrap();
+        let Value::Object(output) = result.value() else {
+            panic!("temporal object")
+        };
+        for &(name, _) in &fields {
+            let Some(Value::Tensor(values)) = output.property(name) else {
+                panic!("component")
+            };
+            assert_eq!(values.shape(), &[1, 5]);
+        }
+        assert!(ledger.snapshot().live_reserved_bytes > 0);
+        drop(result);
+        drop(source);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+}
 #[test]
 fn structure_padding_uses_default_and_matching_custom_fields_without_resizing_contents() {
     let payload = Value::Tensor(
@@ -903,6 +1052,24 @@ fn managed_container_capacity_and_turn_cancellation_refund_unpublished_backing()
                 "Count",
                 Value::Int(IntValue::U64(u64::MAX)),
             )])),
+            temporal_fixture(
+                "datetime",
+                &[(runmat_builtins::DATETIME_SERIAL_PROPERTY, &[10., 20.])],
+                &[1, 2],
+            ),
+            temporal_fixture(
+                "duration",
+                &[(runmat_builtins::DURATION_DAYS_PROPERTY, &[1., 2.])],
+                &[1, 2],
+            ),
+            temporal_fixture(
+                "calendarDuration",
+                &[
+                    (runmat_builtins::CALENDAR_MONTHS_PROPERTY, &[1., 2.]),
+                    (runmat_builtins::CALENDAR_DAYS_PROPERTY, &[3., 4.]),
+                ],
+                &[1, 2],
+            ),
         ] {
             let ledger = ManagedHostEffectLedger::new(if cancel { 1024 * 1024 } else { 1 });
             let execution = if cancel {
