@@ -1,7 +1,8 @@
 //! Shared file admission for the source-analyzer commands.
 use super::{AnalyzedSource, AnalyzerPathMode, RuntimeContext};
 use crate::builtins::common::path_search::{
-    find_file_with_extensions, path_is_file, search_directories, should_treat_as_path,
+    find_file_with_extensions, path_is_directory, path_is_file, search_directories,
+    should_treat_as_path,
 };
 use crate::{build_runtime_error, BuiltinResult, GpuGatherRetry, RuntimeError};
 use runmat_filesystem::{self as vfs, CapturedReadScope};
@@ -109,6 +110,23 @@ fn unsupported_format(builtin: &str, requested: &str) -> RuntimeError {
     )
 }
 
+async fn available_source_roots(builtin: &str) -> BuiltinResult<Vec<PathBuf>> {
+    let search_error = |error: crate::builtins::common::path_search::PathSearchError| {
+        error.into_identified_runtime_error(builtin, "RunMat:CodeAnalyzer:PathResolutionFailed")
+    };
+    let roots = search_directories(builtin).map_err(search_error)?;
+    let mut available = Vec::with_capacity(roots.len());
+    for root in roots {
+        // The session path can retain a removed directory or an installation
+        // root outside the selected filesystem. Treat absence like callable
+        // lookup does, without suppressing permission or transport errors.
+        if path_is_directory(&root).await.map_err(search_error)? {
+            available.push(root);
+        }
+    }
+    Ok(available)
+}
+
 enum Input<'a> {
     Files(&'a [String], AnalyzerPathMode),
     Targets(&'a [String], bool),
@@ -167,12 +185,7 @@ impl RuntimeContext {
                 .map_err(|error| path_failure(builtin, error))?;
             scope
                 .run(async {
-                    let roots = search_directories(builtin).map_err(|error| {
-                        error.into_identified_runtime_error(
-                            builtin,
-                            "RunMat:CodeAnalyzer:PathResolutionFailed",
-                        )
-                    })?;
+                    let roots = available_source_roots(builtin).await?;
                     let selected = match input {
                         Input::Files(filenames, mode) => {
                             let mut paths = Vec::with_capacity(filenames.len());

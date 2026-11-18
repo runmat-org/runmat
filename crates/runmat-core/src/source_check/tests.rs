@@ -4,19 +4,35 @@ use std::sync::Arc;
 
 #[test]
 fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
+    use runmat_runtime::builtins::common::path_state::PATH_LIST_SEPARATOR;
+
     let _serial = runmat_filesystem::provider_override_lock();
     let files = Arc::new(MemoryFsProvider::with_current_dir("/analyzer"));
     files
         .write_project_path(
             "/analyzer/reviewed.m",
-            b"value = missing_analyzer_fixture_function(3); %#ok<RM-RES0001>\n",
+            b"value = missing_analyzer_fixture_function(3); %#ok<RM-RES0001>\nselected = selected_fixture_helper(value);\n",
         )
         .unwrap();
     files
         .write_project_path("/analyzer/broken.m", b"x = ;\n")
         .unwrap();
+    files
+        .write_project_path(
+            "/analyzer/support/selected_fixture_helper.m",
+            b"function y = selected_fixture_helper(x)\ny = x;\nend\n",
+        )
+        .unwrap();
     let _provider = runmat_filesystem::replace_provider(files);
-    let mut session = crate::RunMatSession::with_options(false, false).unwrap();
+    let mut session = crate::RunMatSession::with_frozen_environment(
+        false,
+        false,
+        vec![(
+            "RUNMAT_PATH".into(),
+            format!("/analyzer/retired{PATH_LIST_SEPARATOR}/analyzer/support"),
+        )],
+    )
+    .unwrap();
     let result = crate::execute_text_request_for_testing(
         &mut session,
         r#"
