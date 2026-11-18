@@ -1,4 +1,4 @@
-//! Caffe architecture import metadata and call admission.
+//! Caffe model import metadata and call admission.
 use crate::{
     catalog::inference::{argument_error, finish_fixed},
     *,
@@ -9,7 +9,12 @@ use runmat_types::{
 };
 
 const NAME: &str = "importCaffeLayers";
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&IMPORT_CAFFE_LAYERS_CATALOG_ENTRY];
+mod network;
+pub use network::{IMPORT_CAFFE_NETWORK_CATALOG_ENTRY, IMPORT_CAFFE_NETWORK_DESCRIPTOR};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &IMPORT_CAFFE_LAYERS_CATALOG_ENTRY,
+    &IMPORT_CAFFE_NETWORK_CATALOG_ENTRY,
+];
 const FILE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "protofile",
     ty: BuiltinParamType::StringScalar,
@@ -51,14 +56,14 @@ const INVALID: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DEEP_LEARNING.INVALID_INPUT",
     identifier: Some("RunMat:deepLearning:InvalidInput"),
     when: "The file cannot be read or the arguments, deployment structure, or image dimensions are invalid.",
-    message: "Caffe layer import received invalid input",
+    message: "Caffe import received invalid input",
 };
 const UNSUPPORTED: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DEEP_LEARNING.UNSUPPORTED",
     identifier: Some("RunMat:deepLearning:Unsupported"),
     when:
         "The deployment requires an unsupported layer, graph, image transform, or execution policy.",
-    message: "Caffe layer import does not support this deployment",
+    message: "Caffe import does not support this deployment",
 };
 pub const IMPORT_CAFFE_LAYERS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[

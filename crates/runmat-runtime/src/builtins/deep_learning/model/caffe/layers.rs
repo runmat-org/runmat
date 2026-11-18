@@ -31,21 +31,26 @@ pub(super) struct InputSize {
 }
 
 impl InputSize {
-    pub(super) fn supplied(value: &Value) -> BuiltinResult<Self> {
-        let (geometry, row) = ImageInputSize::parse(value, FUNCTION)?;
+    pub(super) fn supplied(value: &Value, function: &'static str) -> BuiltinResult<Self> {
+        let (geometry, row) = ImageInputSize::parse(value, function)?;
         let dims = [geometry.height, geometry.width, geometry.channels];
         if dims.iter().any(|&extent| u32::try_from(extent).is_err()) {
             return Err(invalid(
+                function,
                 "InputSize dimensions must fit the Caffe uint32 range",
             ));
         }
         dims.into_iter()
             .try_fold(1usize, usize::checked_mul)
-            .ok_or_else(|| invalid("InputSize exceeds addressable storage"))?;
+            .ok_or_else(|| invalid(function, "InputSize exceeds addressable storage"))?;
         Ok(Self { geometry, row })
     }
 
-    fn resolve(shape: Option<ImageShape>, supplied: Option<Self>) -> BuiltinResult<Self> {
+    fn resolve(
+        shape: Option<ImageShape>,
+        supplied: Option<Self>,
+        function: &'static str,
+    ) -> BuiltinResult<Self> {
         let file = shape.map(|ImageShape([_, channels, height, width])| Self {
             geometry: ImageInputSize {
                 height,
@@ -65,15 +70,20 @@ impl InputSize {
             };
             if hwc(file) != hwc(supplied) {
                 return Err(unsupported(
+                    function,
                     "InputSize cannot override the dimensions declared in the .prototxt",
                 ));
             }
         }
-        let size = file
-            .or(supplied)
-            .ok_or_else(|| invalid("the deployment omits the image shape; specify InputSize"))?;
+        let size = file.or(supplied).ok_or_else(|| {
+            invalid(
+                function,
+                "the deployment omits the image shape; specify InputSize",
+            )
+        })?;
         if size.geometry.channels != 1 {
             return Err(unsupported(
+                function,
                 "this profile requires grayscale input; Caffe color conversion is unavailable",
             ));
         }
@@ -110,7 +120,6 @@ impl DenseInput {
     }
 
     /// Locate a MATLAB H/W/C flattened feature in the Caffe C/H/W stream.
-    #[cfg(test)]
     pub(super) fn caffe_index(self, feature: usize) -> usize {
         match self {
             Self::Image { height, width, .. } => {
@@ -140,18 +149,22 @@ enum Step {
 pub(super) fn admit<'a>(
     graph: &'a Deployment<'_>,
     supplied: Option<InputSize>,
+    function: &'static str,
 ) -> BuiltinResult<Plan<'a>> {
     if !graph.is_sequential() {
-        return Err(unsupported(match &graph.name {
-            Some(name) => format!("deployment '{name}' is not a single image-input chain"),
-            None => "deployment is not a single image-input chain".into(),
-        }));
+        return Err(unsupported(
+            function,
+            match &graph.name {
+                Some(name) => format!("deployment '{name}' is not a single image-input chain"),
+                None => "deployment is not a single image-input chain".into(),
+            },
+        ));
     }
     let (image, rest) = graph.nodes.split_first().expect("admitted input chain");
     let Op::Input { shapes } = &image.operation else {
         unreachable!("sequential admission requires an image source");
     };
-    let input = InputSize::resolve(shapes[0], supplied)?;
+    let input = InputSize::resolve(shapes[0], supplied, function)?;
     let mut steps = Vec::with_capacity(rest.len());
     let mut geometry = DenseInput::Image {
         height: input.geometry.height,
@@ -184,10 +197,13 @@ pub(super) fn admit<'a>(
                 Step::Dense(dense)
             }
             _ => {
-                return Err(unsupported(format!(
-                    "layer '{}' cannot be imported in this profile: {operation}",
-                    node.name
-                )))
+                return Err(unsupported(
+                    function,
+                    format!(
+                        "layer '{}' cannot be imported in this profile: {operation}",
+                        node.name
+                    ),
+                ))
             }
         };
         steps.push((node.name.as_ref(), step));
@@ -199,7 +215,6 @@ pub(super) fn admit<'a>(
     })
 }
 
-#[cfg(test)]
 impl Plan<'_> {
     pub(super) fn sources(&self) -> impl Iterator<Item = (&str, &'static str, Option<Dense>)> {
         std::iter::once((self.name, "Input", None)).chain(self.steps.iter().map(|(name, step)| {
@@ -212,13 +227,50 @@ impl Plan<'_> {
             (*name, kind, dense)
         }))
     }
+
+    pub(super) fn image_geometry(&self) -> [usize; 3] {
+        let size = &self.input.geometry;
+        [size.height, size.width, size.channels]
+    }
+
+    pub(super) fn classification_channels(
+        &self,
+        name: &str,
+        function: &'static str,
+    ) -> BuiltinResult<usize> {
+        if !matches!(self.steps.last(), Some((_, Step::Softmax))) {
+            return Err(unsupported(
+                function,
+                "a classification deployment must end with channel Softmax",
+            ));
+        }
+        if self.sources().any(|(layer, _, _)| layer == name) {
+            return Err(invalid(
+                function,
+                format!("source layer '{name}' conflicts with the classification output"),
+            ));
+        }
+        self.steps
+            .iter()
+            .rev()
+            .find_map(|(_, step)| match step {
+                Step::Dense(dense) => Some(dense.outputs),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                unsupported(
+                    function,
+                    "Softmax must consume scores from a trained InnerProduct",
+                )
+            })
+    }
 }
 
 pub(super) fn publish(
     plan: Plan<'_>,
     runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<RootedValue> {
-    let values = materialize(plan, FUNCTION, |_| {
+    let values = materialize(plan, None, FUNCTION, |_| {
         let empty = Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).expect("empty weights"));
         Ok((empty.clone(), empty))
     })?;
@@ -229,13 +281,19 @@ pub(super) fn publish(
 /// The caller selects empty learnables or exact checked checkpoint tensors.
 fn materialize(
     plan: Plan<'_>,
+    mean: Option<Value>,
     function: &'static str,
     mut dense_parameters: impl FnMut(&str) -> BuiltinResult<(Value, Value)>,
 ) -> BuiltinResult<Vec<Value>> {
     let options = |name: &str| BTreeMap::from([(O::Name, Value::string(name))]);
     let mut values = Vec::with_capacity(plan.steps.len() + 1);
     let mut input_options = options(plan.name);
-    input_options.insert(O::Normalization, Value::string("none"));
+    if let Some(mean) = mean {
+        input_options.insert(O::Normalization, Value::string("zerocenter"));
+        input_options.insert(O::Mean, mean);
+    } else {
+        input_options.insert(O::Normalization, Value::string("none"));
+    }
     values.push(image_input::from_image_size(
         &plan.input.geometry,
         plan.input.row,
@@ -255,7 +313,7 @@ fn materialize(
                 // Admit the feature extent without assigning any parameter.
                 input
                     .width()
-                    .ok_or_else(|| invalid("InnerProduct input width overflows"))?;
+                    .ok_or_else(|| invalid(function, "InnerProduct input width overflows"))?;
                 let (weights, bias) = dense_parameters(name)?;
                 let mut options = options(name);
                 options.extend([
@@ -291,7 +349,16 @@ pub(super) fn materialize_weighted(
     function: &'static str,
 ) -> BuiltinResult<Vec<Value>> {
     let bound = super::checkpoint::bind(&plan, source, function)?;
-    materialize(plan, function, |name| {
+    materialize_bound(plan, &bound, None, function)
+}
+
+pub(super) fn materialize_bound(
+    plan: Plan<'_>,
+    bound: &super::checkpoint::Bound<'_>,
+    mean: Option<Value>,
+    function: &'static str,
+) -> BuiltinResult<Vec<Value>> {
+    materialize(plan, mean, function, |name| {
         let (weights, bias) = bound.dense(name, function)?;
         Ok((Value::Tensor(weights), Value::Tensor(bias)))
     })

@@ -243,6 +243,56 @@ impl Classes {
     }
 }
 
+/// Importers bind score channels to either caller-supplied labels or a
+/// documented numbered dictionary. Ordinary classify never invents classes.
+pub(super) fn imported_classes(
+    value: Option<&Value>,
+    count: usize,
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    let input_error =
+        |message: &str| deep_learning_error(function, format!("{function}: {message}"));
+    let read = Classes::read(value).map_err(|source| {
+        crate::build_runtime_error(format!("{function}: invalid Classes: {}", source.message()))
+            .with_builtin(function)
+            .with_identifier("RunMat:deepLearning:InvalidInput")
+            .with_source(source)
+            .build()
+    })?;
+    let classified = if let Some(labels) = read {
+        if labels.names.len() != count {
+            return Err(input_error(
+                "Classes length must equal the number of Softmax score channels",
+            ));
+        }
+        let value = value.expect("explicit labels");
+        if matches!(value, Value::Object(_)) {
+            return Ok(value.clone());
+        }
+        table::categorical_from_args(FunctionArgumentView::from_slice(&[
+            value.clone(),
+            value.clone(),
+        ]))
+    } else {
+        let value = super::tensor_value(
+            (1..=count).map(|n| n as f64).collect(),
+            vec![1, count],
+            function,
+        )?;
+        table::categorical_from_args(FunctionArgumentView::from_slice(&[value]))
+    };
+    classified.map_err(|source| {
+        crate::build_runtime_error(format!(
+            "{function}: cannot construct categorical Classes: {}",
+            source.message()
+        ))
+        .with_builtin(function)
+        .with_identifier("RunMat:deepLearning:InvalidInput")
+        .with_source(source)
+        .build()
+    })
+}
+
 fn observations(input: &Value, kind: K) -> BuiltinResult<usize> {
     let shape = match input {
         Value::Num(_) | Value::Int(_) => &[1, 1][..],

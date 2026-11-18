@@ -78,7 +78,7 @@ fn caffe_checkpoint_binding_preserves_named_image_and_vector_weights_for_predict
     use futures::executor::block_on;
 
     let graph = deployment::deploy(MODEL).unwrap();
-    let plan = layers::admit(&graph, None).unwrap();
+    let plan = layers::admit(&graph, None, NETWORK).unwrap();
     let weights = (1..=12).map(|number| number as f32).collect::<Vec<_>>();
     // Checkpoint order is intentionally reversed relative to prototxt.
     let bytes = [
@@ -169,7 +169,7 @@ fn caffe_checkpoint_binding_rejects_inconsistent_models_before_publication() {
         ),
     ] {
         let source = checkpoint(&bytes).unwrap();
-        let plan = layers::admit(&graph, None).unwrap();
+        let plan = layers::admit(&graph, None, NETWORK).unwrap();
         let error = bind(&plan, &source, NETWORK)
             .err()
             .expect("mismatch must fail");
@@ -183,7 +183,7 @@ fn caffe_checkpoint_binding_keeps_double_words_without_rounding() {
       layer { name:"image" type:"Input" top:"x" input_param { shape { dim:[1,1,1,2] } } }
       layer { name:"ip" type:"InnerProduct" bottom:"x" top:"y" inner_product_param { num_output:1 } }
     "#).unwrap();
-    let plan = layers::admit(&graph, None).unwrap();
+    let plan = layers::admit(&graph, None, NETWORK).unwrap();
     let precise = 1.000_000_000_000_000_2_f64;
     let weight = [precise.to_le_bytes(), (-0.0f64).to_le_bytes()].concat();
     let bias = f64::from_bits(0x7ff8_0000_0000_0015).to_le_bytes();
@@ -204,6 +204,119 @@ fn caffe_checkpoint_binding_keeps_double_words_without_rounding() {
         (-0.0f64).to_bits()
     );
     assert_eq!(b.as_f64_slice().unwrap()[0].to_le_bytes(), bias);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn caffe_network_import_classifies_with_trained_weights_and_documented_classes() {
+    use crate::builtins::{
+        deep_learning::model::SERIES_NETWORK_CLASS, table::categorical_observation_labels,
+    };
+    use crate::dispatcher::{call_builtin_async, call_builtin_async_with_outputs};
+    use futures::executor::block_on;
+    use runmat_builtins::DeepLearningLayerKind as K;
+    use runmat_value::StringArray;
+
+    let directory = tempfile::tempdir().unwrap();
+    let prototxt = directory.path().join("classifier.prototxt");
+    let caffemodel = directory.path().join("classifier.caffemodel");
+    const DEPLOYMENT: &str = r#"
+      layer { name:"images" type:"Input" top:"x" input_param { shape { dim:[1,1,2,3] } } }
+      layer { name:"training" type:"Data" top:"ignored" include { phase:TRAIN } }
+      layer { name:"dense" type:"InnerProduct" bottom:"x" top:"scores" inner_product_param { num_output:2 } }
+      layer { name:"prob" type:"Softmax" bottom:"scores" top:"prob" include { phase:TEST } }
+    "#;
+    std::fs::write(&prototxt, DEPLOYMENT).unwrap();
+    std::fs::write(
+        &caffemodel,
+        single_layer(
+            b"dense",
+            6,
+            2,
+            // Caffe width varies fastest. The two outputs select different
+            // off-diagonal coordinates from a non-square input image.
+            &[0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0., 0.],
+            &[0., 0.],
+        ),
+    )
+    .unwrap();
+    let files = [
+        Value::string(prototxt.to_string_lossy().into_owned()),
+        Value::string(caffemodel.to_string_lossy().into_owned()),
+    ];
+    let x = Value::Tensor(Tensor::new(vec![0., 2., 3., 0., 0., 0.], vec![2, 3]).unwrap());
+    let infer = |net: &Value, label: &str, probability: f32| {
+        let Value::Object(net_obj) = net else {
+            panic!("canonical network")
+        };
+        assert!(net_obj.class_name().is(SERIES_NETWORK_CLASS));
+        assert_eq!(net_obj.property("Initialized"), Some(&Value::Bool(true)));
+        let Some(Value::ObjectArray(layers)) = net_obj.property("Layers") else {
+            panic!("typed layers")
+        };
+        assert_eq!(layers.shape(), [4, 1]);
+        assert!(matches!(&layers.data()[3], Value::Object(layer)
+            if layer.class_name().is(K::ClassificationOutput.class())));
+        let result = block_on(call_builtin_async_with_outputs(
+            "classify",
+            &[net.clone(), x.clone()],
+            2,
+        ))
+        .unwrap();
+        let Value::OutputList(outputs) = result.value() else {
+            panic!("classifier outputs")
+        };
+        let [Value::Object(labels), Value::Tensor(scores)] = outputs.as_slice() else {
+            panic!("categorical label and score matrix")
+        };
+        assert_eq!(
+            categorical_observation_labels(labels).unwrap(),
+            [Some(label.to_owned())]
+        );
+        assert_eq!(scores.shape(), [1, 2]);
+        assert!((scores.as_f32_slice().unwrap()[0] - probability).abs() <= 1e-6);
+    };
+    let default = block_on(call_builtin_async(NETWORK, &files)).unwrap();
+    infer(default.value(), "2", 0.268_941_43);
+
+    std::fs::write(
+        &prototxt,
+        DEPLOYMENT.replace("input_param { shape { dim:[1,1,2,3] } }", ""),
+    )
+    .unwrap();
+    let image_size = Value::Tensor(Tensor::new(vec![2., 3.], vec![1, 2]).unwrap());
+    let mean = Value::Tensor(Tensor::new(vec![0., 0., 3., 0., 0., 0.], vec![2, 3]).unwrap());
+    let names = Value::StringArray(
+        StringArray::new(vec!["zebra".into(), "ant".into()], vec![1, 2]).unwrap(),
+    );
+    let args = [
+        files[0].clone(),
+        files[1].clone(),
+        Value::string("Classes"),
+        names,
+        Value::string("AverageImage"),
+        mean,
+        Value::string("InputSize"),
+        image_size,
+    ];
+    let explicit = block_on(call_builtin_async(NETWORK, &args)).unwrap();
+    infer(explicit.value(), "zebra", 0.880_797_1);
+
+    let mut bad_shape = args.clone();
+    bad_shape[5] = Value::Num(1.);
+    assert!(block_on(call_builtin_async(NETWORK, &bad_shape))
+        .unwrap_err()
+        .message()
+        .contains("complete input image shape"));
+    std::fs::write(
+        &caffemodel,
+        single_layer(b"wrong_name", 6, 2, &[1.; 12], &[0.; 2]),
+    )
+    .unwrap();
+    assert!(block_on(call_builtin_async(NETWORK, &args))
+        .unwrap_err()
+        .message()
+        .contains("missing trained parameters"));
 }
 
 #[test]

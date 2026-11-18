@@ -142,7 +142,7 @@ fn caffe_layer_import_admits_only_real_sequential_layer_mappings() {
         );
         assert!(error.message().contains(expected), "{error}");
     }
-    let conflicting = layers::InputSize::supplied(&size(vec![2., 4., 1.])).unwrap();
+    let conflicting = layers::InputSize::supplied(&size(vec![2., 4., 1.]), FUNCTION).unwrap();
     assert!(from_bytes(IMAGE_CHAIN.as_bytes(), Some(conflicting), None)
         .unwrap_err()
         .message()

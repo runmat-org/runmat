@@ -238,4 +238,4 @@ fn unique<T>(field: &mut Option<T>, value: T) -> Result<()> {
 mod tests;
 
 mod weights;
-pub(super) use weights::bind;
+pub(super) use weights::{bind, Bound};

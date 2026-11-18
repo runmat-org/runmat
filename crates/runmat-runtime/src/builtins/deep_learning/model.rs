@@ -85,6 +85,21 @@ pub(super) async fn import_caffe_layers_builtin(
 }
 
 #[runtime_builtin(
+    name = "importCaffeNetwork",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::deep_learning::model"
+)]
+pub(super) async fn import_caffe_network_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    caffe::from_files(runtime.as_ref(), requested_outputs, args.view()).await
+}
+
+#[runtime_builtin(
     name = "get.Learnables",
     binding_variant = "default",
     builtin_path = "crate::builtins::deep_learning::model"

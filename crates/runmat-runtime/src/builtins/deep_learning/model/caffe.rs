@@ -17,10 +17,10 @@ use crate::{
 
 use super::file_input::read_model_file;
 
-#[cfg(test)]
 mod checkpoint;
 mod deployment;
 mod layers;
+mod network;
 mod ops;
 mod text;
 
@@ -28,19 +28,21 @@ const MAX_LAYERS: usize = 4_096;
 const MAX_IDENTIFIER_BYTES: usize = 1_024;
 const FUNCTION: &str = "importCaffeLayers";
 
-fn invalid(message: impl std::fmt::Display) -> crate::RuntimeError {
-    deep_learning_error(FUNCTION, format!("{FUNCTION}: {message}"))
+pub(super) use network::from_files;
+
+fn invalid(function: &'static str, message: impl std::fmt::Display) -> crate::RuntimeError {
+    deep_learning_error(function, format!("{function}: {message}"))
 }
 
-fn unsupported(message: impl std::fmt::Display) -> crate::RuntimeError {
-    unsupported_error(FUNCTION, format!("{FUNCTION}: {message}"))
+fn unsupported(function: &'static str, message: impl std::fmt::Display) -> crate::RuntimeError {
+    unsupported_error(function, format!("{function}: {message}"))
 }
 
-fn cancellation(runtime: Option<&RuntimeContext>) -> BuiltinResult<()> {
+fn cancellation(runtime: Option<&RuntimeContext>, function: &'static str) -> BuiltinResult<()> {
     if let Some(runtime) = runtime.filter(|runtime| runtime.is_cancelled()) {
         return Err(
-            crate::build_runtime_error(format!("{FUNCTION}: import was cancelled"))
-                .with_builtin(FUNCTION)
+            crate::build_runtime_error(format!("{function}: import was cancelled"))
+                .with_builtin(function)
                 .with_identifier(format!("{}:Cancelled", runtime.error_namespace()))
                 .build(),
         );
@@ -48,20 +50,22 @@ fn cancellation(runtime: Option<&RuntimeContext>) -> BuiltinResult<()> {
     Ok(())
 }
 
-async fn read_deployment(
+async fn read_file(
     filename: &str,
+    maximum: usize,
     runtime: Option<&RuntimeContext>,
+    function: &'static str,
 ) -> BuiltinResult<Vec<u8>> {
     let read_error = |error: io::Error| {
-        crate::build_runtime_error(format!("{FUNCTION}: failed to read '{filename}': {error}"))
-            .with_builtin(FUNCTION)
+        crate::build_runtime_error(format!("{function}: failed to read '{filename}': {error}"))
+            .with_builtin(function)
             .with_identifier("RunMat:deepLearning:InvalidInput")
             .with_source(error)
             .build()
     };
     let path = Path::new(filename);
     if path.file_name() != Some(path.as_os_str()) {
-        return read_model_file(path, text::MAX_BYTES, "Caffe")
+        return read_model_file(path, maximum, "Caffe")
             .await
             .map_err(read_error);
     }
@@ -69,20 +73,21 @@ async fn read_deployment(
     // Treat a dotted basename as a file, not as a qualified MATLAB function.
     // Each attempted read must capture its authority; only absence permits
     // continuing to the next root.
-    let directories = search_directories(FUNCTION).map_err(|error| {
-        error.into_identified_runtime_error(FUNCTION, "RunMat:deepLearning:InvalidInput")
+    let directories = search_directories(function).map_err(|error| {
+        error.into_identified_runtime_error(function, "RunMat:deepLearning:InvalidInput")
     })?;
     for directory in directories {
-        cancellation(runtime)?;
-        match read_model_file(&directory.join(path), text::MAX_BYTES, "Caffe").await {
+        cancellation(runtime, function)?;
+        match read_model_file(&directory.join(path), maximum, "Caffe").await {
             Ok(bytes) => return Ok(bytes),
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(read_error(error)),
         }
     }
-    Err(invalid(format!(
-        "file '{filename}' was not found on the search path"
-    )))
+    Err(invalid(
+        function,
+        format!("file '{filename}' was not found on the search path"),
+    ))
 }
 
 pub(super) async fn from_file(
@@ -90,16 +95,14 @@ pub(super) async fn from_file(
     requested_outputs: Option<usize>,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
-    if requested_outputs.is_some_and(|count| count > 1) {
-        return Err(invalid("at most one output is supported"));
-    }
+    admit_invocation(runtime, requested_outputs, FUNCTION)?;
     let Some(file) = args.get(0) else {
-        return Err(invalid("a local Caffe .prototxt filename is required"));
+        return Err(invalid(
+            FUNCTION,
+            "a local Caffe .prototxt filename is required",
+        ));
     };
-    let filename = scalar_text(file, FUNCTION)?;
-    if filename.is_empty() || filename.as_bytes().contains(&0) {
-        return Err(invalid("invalid deployment filename"));
-    }
+    let filename = filename(file, FUNCTION)?;
     let input_size = match args.len() {
         1 => None,
         3 if scalar_text(args.get(1).expect("option name"), FUNCTION)?
@@ -107,38 +110,67 @@ pub(super) async fn from_file(
         {
             Some(layers::InputSize::supplied(
                 args.get(2).expect("option value"),
+                FUNCTION,
             )?)
         }
         _ => {
             return Err(invalid(
+                FUNCTION,
                 "expected a filename and optionally 'InputSize', [height width channels]",
             ))
         }
     };
-    cancellation(runtime)?;
+    let bytes = read_file(&filename, text::MAX_BYTES, runtime, FUNCTION).await?;
+    cancellation(runtime, FUNCTION)?;
+    from_bytes(&bytes, input_size, runtime)
+}
+
+fn filename(value: &runmat_value::Value, function: &'static str) -> BuiltinResult<String> {
+    let file = scalar_text(value, function)?;
+    if file.is_empty() || file.as_bytes().contains(&0) {
+        return Err(invalid(function, "invalid model filename"));
+    }
+    Ok(file)
+}
+
+fn admit_invocation(
+    runtime: Option<&RuntimeContext>,
+    requested_outputs: Option<usize>,
+    function: &'static str,
+) -> BuiltinResult<()> {
+    if requested_outputs.is_some_and(|count| count > 1) {
+        return Err(invalid(function, "at most one output is supported"));
+    }
+    cancellation(runtime, function)?;
     // The TextFormat tree still uses unretained parser allocations. Decline
     // finite managed contexts before reading rather than bypassing the ledger.
     match HostAllocationReceipt::policy(runtime).map_err(|error| {
         let namespace =
             runtime.map_or_else(|| "RunMat".to_owned(), RuntimeContext::error_namespace);
         crate::build_runtime_error(format!(
-            "{FUNCTION}: host allocation admission failed: {error}"
+            "{function}: host allocation admission failed: {error}"
         ))
-        .with_builtin(FUNCTION)
+        .with_builtin(function)
         .with_identifier(format!("{namespace}:{}", error.runtime_identifier_suffix()))
         .with_source(error)
         .build()
     })? {
-        HostAllocationPolicy::Unbounded => {}
-        HostAllocationPolicy::Managed => {
-            return Err(unsupported(
-                "Caffe import is not admitted under a managed host memory budget",
-            ))
-        }
+        HostAllocationPolicy::Unbounded => Ok(()),
+        HostAllocationPolicy::Managed => Err(unsupported(
+            function,
+            "Caffe import is not admitted under a managed host memory budget",
+        )),
     }
-    let bytes = read_deployment(&filename, runtime).await?;
-    cancellation(runtime)?;
-    from_bytes(&bytes, input_size, runtime)
+}
+
+fn deploy<'a>(
+    bytes: &'a [u8],
+    function: &'static str,
+) -> BuiltinResult<deployment::Deployment<'a>> {
+    deployment::deploy(bytes).map_err(|error| match error.kind {
+        text::ErrorKind::Unsupported => unsupported(function, error),
+        text::ErrorKind::Invalid | text::ErrorKind::Limit => invalid(function, error),
+    })
 }
 
 fn from_bytes(
@@ -146,14 +178,11 @@ fn from_bytes(
     input_size: Option<layers::InputSize>,
     runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<RootedValue> {
-    let graph = deployment::deploy(bytes).map_err(|error| match error.kind {
-        text::ErrorKind::Unsupported => unsupported(error),
-        text::ErrorKind::Invalid | text::ErrorKind::Limit => invalid(error),
-    })?;
-    let plan = layers::admit(&graph, input_size)?;
-    cancellation(runtime)?;
+    let graph = deploy(bytes, FUNCTION)?;
+    let plan = layers::admit(&graph, input_size, FUNCTION)?;
+    cancellation(runtime, FUNCTION)?;
     let result = layers::publish(plan, runtime)?;
-    cancellation(runtime)?;
+    cancellation(runtime, FUNCTION)?;
     Ok(result)
 }
 
