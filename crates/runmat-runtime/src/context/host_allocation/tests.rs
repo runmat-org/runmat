@@ -1466,6 +1466,17 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         .unwrap();
     frame.complete(&observed, Ok(())).unwrap();
     drop(observed);
+    let other_definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+    let (observed, frame) = context
+        .clone()
+        .enter_semantic_profiler_frame(
+            runmat_value::FunctionDefinitionOwner::issue(&other_definition, 11),
+            None,
+        )
+        .unwrap();
+    frame.complete(&observed, Ok(())).unwrap();
+    drop(observed);
+    drop(other_definition);
     context.pause_profiler_collector().unwrap();
     let snapshot = futures::executor::block_on(context.snapshot_stopped_profiler()).unwrap();
     let projection_baseline = ledger.snapshot().live_reserved_bytes;
@@ -1477,6 +1488,7 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         .claim(usize::try_from(ledger.snapshot().free_bytes()).unwrap() - header)
         .unwrap();
     assert!(snapshot.project_known_function_fields(&context, 0).is_err());
+    assert!(snapshot.project_known_function_table(&context).is_err());
     drop(blocker);
     assert_eq!(ledger.snapshot().live_reserved_bytes, projection_baseline);
     let projected = snapshot.project_known_function_fields(&context, 0).unwrap();
@@ -1492,6 +1504,20 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         Some("outer>leaf")
     );
     drop(projected);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, projection_baseline);
+    let table = snapshot.project_known_function_table(&context).unwrap();
+    assert!(!table.common_availability.function_name);
+    assert!(table.row_availability()[0].function_name);
+    assert!(!table.row_availability()[1].function_name);
+    let Value::StructArray(values) = table.table().value() else {
+        panic!("managed FunctionTable")
+    };
+    assert_eq!(values.shape(), &[2, 1]);
+    assert_eq!(
+        values.field_values("NumCalls").unwrap(),
+        &[Value::Num(1.), Value::Num(1.)]
+    );
+    drop(table);
     assert_eq!(ledger.snapshot().live_reserved_bytes, projection_baseline);
     drop(snapshot);
     context.clear_profiler_collector().unwrap();

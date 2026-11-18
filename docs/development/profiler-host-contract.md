@@ -325,6 +325,30 @@ character/structure allocation denial, successful local composition and exact
 release back to its retained snapshot/metadata baseline. These source assertions
 require coordinated native and Wasm qualification.
 
+`project_known_function_table` composes the same known scalar rows into an
+internal nonempty column structure array. Row i corresponds exactly to
+`snapshot.functions()[i]`; the existing generated-structure owner uses a scalar
+Struct for one row and an N-by-1 StructArray for multiple rows. It admits final
+map, keys, shape and value slots through the existing managed output path.
+Intermediate rooted row/control backing is separately admitted and retired
+after publication. Character owners transfer through their existing aliases.
+
+Only fields available in every row become table columns. For example, one
+unnamed row removes the FunctionName column even if other rows have names.
+`common_availability` reports the included optional columns, while the separately
+funded `row_availability()` retains each row's original facts in the same order.
+Callers can use the scalar-row projector to obtain a known name omitted from
+the common table. No missing field is replaced by an empty string, zero time or
+invented classification. Collection faults and call-coverage limits remain
+explicit in the typed result. Empty-table geometry still refuses; the full
+FunctionTable schema and public info/report boundary remain closed.
+
+The existing projection fixture checks scalar/multirow representation, mixed
+availability, distinct row call counts, retained output after snapshot/collector
+retirement, missing-exit omission, foreign context and empty refusal. The managed
+profiler fixture checks exhausted table admission and exact claim retirement
+after a two-row result. These are source assertions pending execution.
+
 The existing direct-recursion fixture checks the measured outer-call time and
 omits time for an indirect path. A focused source-owner witness checks a real
 retained fullpath, field order and abandoned-call omission. The finite ledger

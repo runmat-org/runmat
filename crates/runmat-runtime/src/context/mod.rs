@@ -53,6 +53,7 @@ pub use profiler::{
     ProfilerDefinitionSource, ProfilerDefinitionTarget,
     ProfilerFunctionMetadataRecipe, ProfilerNameOwnerRecipe,
     ProfilerKnownFieldAvailability, ProfilerKnownFunctionProjection,
+    ProfilerKnownFunctionTableProjection,
 };
 pub(crate) mod host_presentation;
 mod local_task_admission;

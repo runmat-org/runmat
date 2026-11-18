@@ -494,6 +494,10 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
         path.try_row_string().unwrap().as_deref(),
         Some("/fixture/file.m")
     );
+    let singleton = snapshot.project_known_function_table(&runtime).unwrap();
+    assert!(matches!(singleton.table().value(), Value::Struct(_)));
+    assert_eq!(singleton.table().value(), projected.fields().value());
+    assert_eq!(singleton.row_availability(), &[projected.availability]);
     runtime.resume_profiler_collector().unwrap();
     let (_, abandoned) = runtime
         .clone()
@@ -511,6 +515,13 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
     };
     assert_eq!(fields.fields["NumCalls"], Value::Num(2.));
     assert!(fields.fields.get("TotalTime").is_none());
+    let unfinished = incomplete.project_known_function_table(&runtime).unwrap();
+    assert!(!unfinished.common_availability.total_time);
+    assert_eq!(unfinished.collection_fault, Some(ProfilerFault::Abandoned));
+    let Value::Struct(unfinished_row) = unfinished.table().value() else {
+        panic!("scalar table")
+    };
+    assert!(unfinished_row.fields.get("TotalTime").is_none());
 
     runtime.clear_profiler_collector().unwrap();
     use runmat_types::FunctionSourceRole as Role;
@@ -575,7 +586,12 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
             None,
         ),
     ];
-    start(&runtime, cases.len(), 0, ProfilerHistoryMode::None);
+    start(
+        &runtime,
+        cases.len() * (cases.len() + 1) / 2,
+        0,
+        ProfilerHistoryMode::None,
+    );
     for (index, (role, display, qualified, local, owner, _)) in cases.iter().enumerate() {
         let definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
         let lease = runmat_value::FunctionDefinitionOwner::issue(&definition, index);
@@ -592,11 +608,13 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
                 },
             )
             .unwrap();
-        let (context, frame) = runtime
-            .clone()
-            .enter_semantic_profiler_frame(lease, None)
-            .unwrap();
-        frame.complete(&context, Ok(())).unwrap();
+        for _ in 0..=index {
+            let (context, frame) = runtime
+                .clone()
+                .enter_semantic_profiler_frame(lease.clone(), None)
+                .unwrap();
+            frame.complete(&context, Ok(())).unwrap();
+        }
     }
     runtime.pause_profiler_collector().unwrap();
     let names = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
@@ -622,6 +640,44 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
             "names never imply a path"
         );
     }
+    assert!(names
+        .project_known_function_table(&self::runtime())
+        .is_err());
+    let table = names.project_known_function_table(&runtime).unwrap();
+    assert!(!table.common_availability.function_name);
+    assert!(!table.common_availability.file_name);
+    assert!(table.common_availability.total_time);
+    assert_eq!(table.row_availability().len(), cases.len());
+    assert!(table.row_availability()[0].function_name);
+    assert!(table.row_availability()[1].function_name);
+    assert!(!table.row_availability()[2].function_name);
+    let Value::StructArray(array) = table.table().value() else {
+        panic!("FunctionTable column array")
+    };
+    assert_eq!(array.shape(), &[cases.len(), 1]);
+    assert!(array.field_values("FunctionName").is_none());
+    assert!(array.field_values("FileName").is_none());
+    let counts = array.field_values("NumCalls").unwrap();
+    for (index, count) in counts.iter().enumerate() {
+        assert_eq!(
+            count,
+            &Value::Num((index + 1) as f64),
+            "table rows retain snapshot identity order"
+        );
+    }
+    drop(names);
+    runtime.clear_profiler_collector().unwrap();
+    let Value::StructArray(retained) = table.table().value() else {
+        panic!("retained table")
+    };
+    assert_eq!(
+        retained.field_values("NumCalls").unwrap()[1],
+        Value::Num(2.)
+    );
+    start(&runtime, 1, 0, ProfilerHistoryMode::None);
+    runtime.pause_profiler_collector().unwrap();
+    let empty = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
+    assert!(empty.project_known_function_table(&runtime).is_err());
 }
 
 #[test]
