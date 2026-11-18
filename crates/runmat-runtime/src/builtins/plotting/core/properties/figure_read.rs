@@ -3,6 +3,7 @@
 use super::super::state::{FigurePropertySnapshot, GraphicsPropertySelection};
 use super::*;
 use crate::builtins::plotting::figure::theme;
+use runmat_plot::plots::figure::FigureKind;
 
 pub(super) fn get_compatibility(
     handle: FigureHandle,
@@ -42,13 +43,22 @@ fn render(
     } = snapshot;
     let sg_title_handle =
         super::super::state::encode_plot_object_handle(handle, 0, PlotObjectKind::SuperTitle);
+    let empty = || Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).expect("empty property"));
+    let number = || {
+        if figure.kind() == FigureKind::Ui {
+            empty()
+        } else {
+            Value::Num(handle.as_u32() as f64)
+        }
+    };
+    let current = || current_axes.map_or_else(empty, Value::Num);
     let result = match property.map(canonical_property_name).as_deref() {
         None => {
             let mut st = runmat_value::UnboundedStructValueBuilder::new();
             st.insert("Handle", Value::Num(handle.as_u32() as f64));
-            st.insert("Number", Value::Num(handle.as_u32() as f64));
+            st.insert("Number", number());
             st.insert("Type", Value::String("figure".into()));
-            st.insert("CurrentAxes", Value::Num(current_axes));
+            st.insert("CurrentAxes", current());
             let mut children = axes;
             if has_sg_title {
                 children.push(sg_title_handle);
@@ -71,9 +81,9 @@ fn render(
             st.insert("SGTitle", Value::Num(sg_title_handle));
             Ok(Value::Struct(st.finish()))
         }
-        Some("number") => Ok(Value::Num(handle.as_u32() as f64)),
+        Some("number") => Ok(number()),
         Some("type") => Ok(Value::String("figure".into())),
-        Some("currentaxes") => Ok(Value::Num(current_axes)),
+        Some("currentaxes") => Ok(current()),
         Some("children") => Ok(handles_value({
             let mut children = axes;
             if has_sg_title {

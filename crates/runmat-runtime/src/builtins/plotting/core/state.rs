@@ -4461,7 +4461,16 @@ pub(crate) fn create_axes_for_figure_for_property(
     let existed = reg.figures.contains_key(&handle);
     let (axes_index, figure_clone) = {
         let state = get_state_mut(&mut reg, handle);
-        let axes_index = axes_count(state);
+        let count = axes_count(state);
+        let axes_index = if state.figure.kind() == FigureKind::Ui {
+            // Preserve existing indices and their leases. The first child
+            // takes the empty app layout slot instead of creating a second.
+            (0..count)
+                .find(|index| !state.figure.axes_is_live(*index))
+                .unwrap_or(count)
+        } else {
+            count
+        };
         state.figure.ensure_axes(axes_index);
         state.figure.set_active_axes_index(axes_index);
         state.active_axes = axes_index;

@@ -67,7 +67,7 @@ pub(super) fn project(
     }
 
     if axes_metadata.is_empty() {
-        axes_metadata.push(Figure::default_axes_metadata());
+        axes_metadata.push(Figure::initial_axes_metadata(source.kind()));
         axes_grid_cells.push(None);
     }
     let active_axes_index = axes_remap
@@ -85,6 +85,7 @@ pub(super) fn project(
         .then(|| source.geometry_source.clone())
         .flatten();
     let mut figure = Figure {
+        kind: source.kind(),
         plots,
         name: source.name.clone(),
         number_title: source.number_title,

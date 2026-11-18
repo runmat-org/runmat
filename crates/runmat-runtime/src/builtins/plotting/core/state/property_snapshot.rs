@@ -7,7 +7,7 @@ pub(crate) struct FigurePropertySnapshot {
     pub(crate) handle: FigureHandle,
     pub(crate) figure: super::shared_figure::FigureOwner,
     pub(crate) axes: Vec<f64>,
-    pub(crate) current_axes: f64,
+    pub(crate) current_axes: Option<f64>,
     pub(crate) has_sg_title: bool,
     pub(crate) tag: String,
     pub(crate) waitbar: Option<WaitbarState>,
@@ -118,7 +118,10 @@ fn figure_snapshot_from_registry(
         handle,
         figure: state.figure.snapshot(),
         axes,
-        current_axes: encode_axes_handle(handle, state.active_axes),
+        current_axes: state
+            .figure
+            .axes_is_live(state.active_axes)
+            .then(|| encode_axes_handle(handle, state.active_axes)),
         has_sg_title: state.figure.sg_title.is_some(),
         tag: state.tag.clone(),
         waitbar: state.waitbar.clone(),

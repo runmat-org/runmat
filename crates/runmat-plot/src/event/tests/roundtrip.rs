@@ -13,6 +13,8 @@ fn figure_scene_roundtrip_reconstructs_supported_plots() {
     let mut figure = Figure::new_with_kind(FigureKind::Ui)
         .with_title("Replay")
         .with_subplot_grid(1, 2);
+    figure.ensure_axes(0);
+    figure.ensure_axes(1);
     figure.set_name("Roundtrip");
     figure.set_visible(false);
     figure.set_position([100.0, 100.0, 1000.0, 700.0]);

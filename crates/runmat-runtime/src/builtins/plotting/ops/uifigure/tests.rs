@@ -1,8 +1,8 @@
 use super::*;
 use crate::builtins::plotting::state::{
-    clone_figure, close_figure, current_figure_handle, figure_graphics_receiver, figure_handles,
-    graphics_receiver_valid, install_figure_observer, lock_plot_test_registry, reset_plot_state,
-    select_figure, FigureEventKind, FigureHandle,
+    clone_figure, close_figure, create_axes_for_figure, current_figure_handle,
+    figure_graphics_receiver, figure_handles, graphics_receiver_valid, install_figure_observer,
+    lock_plot_test_registry, reset_plot_state, select_figure, FigureEventKind, FigureHandle,
 };
 use runmat_plot::plots::figure::FigureKind;
 use runmat_value::Value;
@@ -60,6 +60,15 @@ fn uifigure_publishes_only_valid_initial_state_and_a_live_object() {
         assert_eq!(bare_figure.kind(), FigureKind::Ui);
         assert!(bare_figure.visible);
         assert!(!bare_figure.number_title);
+        for property in ["Children", "CurrentAxes", "Number"] {
+            let values = [bare.value().clone(), Value::from(property)];
+            let args = BuiltinArguments::from_borrowed(&values, None).unwrap();
+            let value = futures::executor::block_on(
+                crate::builtins::plotting::get::get_builtin_async(args),
+            )
+            .unwrap();
+            assert!(matches!(value, Value::Tensor(tensor) if tensor.is_empty()));
+        }
 
         let named = call(&[
             Value::from("Name"),
@@ -94,6 +103,11 @@ fn uifigure_publishes_only_valid_initial_state_and_a_live_object() {
             ]
         );
 
+        assert_eq!(
+            create_axes_for_figure(Some(bare_handle)).unwrap(),
+            (bare_handle, 0)
+        );
+        assert!(clone_figure(bare_handle).unwrap().axes_is_live(0));
         close_figure(Some(named_handle)).unwrap();
         select_figure(FigureHandle::from(named_handle.as_u32()));
         assert!(!graphics_receiver_valid(&lease));

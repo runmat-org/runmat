@@ -598,9 +598,18 @@ impl Figure {
             plot_axes_indices: Vec::new(),
             axes_grid_cells: vec![None],
             active_axes_index: 0,
-            axes_metadata: vec![Self::default_axes_metadata()],
+            axes_metadata: vec![Self::initial_axes_metadata(kind)],
             sg_title_style: TextStyle::default(),
             geometry_source: None,
+        }
+    }
+
+    fn initial_axes_metadata(kind: FigureKind) -> AxesMetadata {
+        // The renderer retains one layout slot even when the Figure has no
+        // axes child. App figures begin with that slot unavailable.
+        AxesMetadata {
+            retired: kind == FigureKind::Ui,
+            ..Self::default_axes_metadata()
         }
     }
 
