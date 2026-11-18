@@ -211,7 +211,7 @@ fn ordinary_hessenberg_reconstructs_with_unitary_transform_and_exact_structure()
         super::hessenberg::reduce_matrix(hermitian, true, c64::new(0., 0.), c64::new(1., 0.))
             .unwrap();
     for j in 0..4 {
-        for i in 0..4 {
+        for i in 0_usize..4 {
             if i.abs_diff(j) > 1 {
                 close(h[(i, j)], c64::new(0., 0.), 1e-10);
             }
