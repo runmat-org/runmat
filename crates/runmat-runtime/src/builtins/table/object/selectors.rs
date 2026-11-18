@@ -391,7 +391,7 @@ pub(in crate::builtins::table) fn vartype_matches(value: &Value, kind: &str) -> 
                 | Value::SparseTensor(_)
         ),
         "float" | "floating" => matches!(
-            crate::builtins::introspection::class_identity::class_name_for_value(value).as_str(),
+            crate::builtins::introspection::class_identity::class_name_view(value),
             "double" | "single"
         ),
         "logical" => matches!(value, Value::LogicalArray(_) | Value::Bool(_)),
@@ -408,7 +408,7 @@ pub(in crate::builtins::table) fn vartype_matches(value: &Value, kind: &str) -> 
         }
         "categorical" => matches!(value, Value::Object(obj) if obj.is_class(CATEGORICAL_CLASS)),
         "table" => matches!(value, Value::Object(obj) if is_tabular_class(obj)),
-        _ => crate::builtins::introspection::class_identity::class_name_for_value(value)
+        _ => crate::builtins::introspection::class_identity::class_name_view(value)
             .eq_ignore_ascii_case(kind),
     }
 }

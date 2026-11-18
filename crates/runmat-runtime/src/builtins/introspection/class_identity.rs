@@ -6,31 +6,38 @@ use runmat_value::Value;
 
 /// Presentation boundary for a runtime value's canonical class identity.
 pub(crate) fn class_name_for_value(value: &Value) -> String {
-    class_identity_for_value(value).display_name().to_owned()
+    class_name_view(value).to_owned()
 }
 
 pub(crate) fn class_identity_for_value(value: &Value) -> ClassIdentity {
+    ClassIdentity::from(class_name_view(value))
+}
+
+/// Borrow the canonical spelling for classification without constructing an
+/// owned identity or a second display buffer. Static names stay static; object
+/// and foreign names stay backed by their original value owners.
+pub(crate) fn class_name_view(value: &Value) -> &str {
     match value {
-        Value::Num(_) | Value::Complex(_, _) => standard::DOUBLE.owned(),
-        Value::ComplexTensor(tensor) => tensor.numeric_dtype().class_identity(),
-        Value::Tensor(tensor) => tensor.numeric_dtype().class_identity(),
-        Value::SparseTensor(sparse) => ClassIdentity::from(sparse.class_name()),
-        Value::Int(iv) => ClassIdentity::from(iv.class_name()),
-        Value::Bool(_) | Value::LogicalArray(_) => standard::LOGICAL.owned(),
-        Value::String(_) | Value::StringArray(_) => standard::STRING.owned(),
-        Value::CharArray(_) => standard::CHAR.owned(),
-        Value::Symbolic(_) | Value::SymbolicArray(_) => standard::SYMBOLIC.owned(),
-        Value::Cell(_) => standard::CELL.owned(),
-        Value::Struct(_) | Value::StructArray(_) => standard::STRUCT.owned(),
+        Value::Num(_) | Value::Complex(_, _) => standard::DOUBLE.display_name(),
+        Value::ComplexTensor(tensor) => tensor.numeric_dtype().class_name(),
+        Value::Tensor(tensor) => tensor.numeric_dtype().class_name(),
+        Value::SparseTensor(sparse) => sparse.class_name(),
+        Value::Int(iv) => iv.class_name(),
+        Value::Bool(_) | Value::LogicalArray(_) => standard::LOGICAL.display_name(),
+        Value::String(_) | Value::StringArray(_) => standard::STRING.display_name(),
+        Value::CharArray(_) => standard::CHAR.display_name(),
+        Value::Symbolic(_) | Value::SymbolicArray(_) => standard::SYMBOLIC.display_name(),
+        Value::Cell(_) => standard::CELL.display_name(),
+        Value::Struct(_) | Value::StructArray(_) => standard::STRUCT.display_name(),
         Value::GpuTensor(handle) => {
             if runmat_accelerate_api::handle_is_explicit(handle) {
-                standard::GPU_ARRAY.owned()
+                standard::GPU_ARRAY.display_name()
             } else if runmat_accelerate_api::handle_is_logical(handle) {
-                standard::LOGICAL.owned()
+                standard::LOGICAL.display_name()
             } else {
                 // The owner-admitted physical element type is authoritative;
                 // an absent preferred precision must not invent double.
-                handle.physical().element_type().class_identity()
+                handle.physical().element_type().class_name()
             }
         }
         Value::ScopedFunctionHandle(_)
@@ -38,20 +45,20 @@ pub(crate) fn class_identity_for_value(value: &Value) -> ClassIdentity {
         | Value::ExternalFunctionHandle(_)
         | Value::MethodFunctionHandle(_)
         | Value::BoundFunctionHandle(_)
-        | Value::Closure(_) => standard::FUNCTION_HANDLE.owned(),
-        Value::HandleObject(handle) => handle.class_name.as_identity().clone(),
-        Value::Listener(_) => standard::EVENT_LISTENER.owned(),
-        Value::ObjectArray(array) => array.class_name().clone(),
-        Value::Object(object) => object.class_name().clone(),
-        Value::ClassRef(_) => standard::META_CLASS.owned(),
-        Value::MException(_) => standard::MEXCEPTION.owned(),
-        Value::OutputList(_) => ClassIdentity::from("output_list"),
-        Value::Future(_) => ClassIdentity::from("parallel.Future"),
-        Value::Task(_) => ClassIdentity::from("parallel.Task"),
-        Value::Pool(_) => ClassIdentity::from("parallel.Pool"),
-        Value::Job(_) => ClassIdentity::from("parallel.Job"),
-        Value::Distributed(_) => ClassIdentity::from("distributed"),
-        Value::Composite(_) => ClassIdentity::from("Composite"),
-        Value::Foreign(reference) => ClassIdentity::from(reference.type_identity.name.clone()),
+        | Value::Closure(_) => standard::FUNCTION_HANDLE.display_name(),
+        Value::HandleObject(handle) => handle.class_name.as_identity().display_name(),
+        Value::Listener(_) => standard::EVENT_LISTENER.display_name(),
+        Value::ObjectArray(array) => array.class_name().display_name(),
+        Value::Object(object) => object.class_name().display_name(),
+        Value::ClassRef(_) => standard::META_CLASS.display_name(),
+        Value::MException(_) => standard::MEXCEPTION.display_name(),
+        Value::OutputList(_) => "output_list",
+        Value::Future(_) => "parallel.Future",
+        Value::Task(_) => "parallel.Task",
+        Value::Pool(_) => "parallel.Pool",
+        Value::Job(_) => "parallel.Job",
+        Value::Distributed(_) => "distributed",
+        Value::Composite(_) => "Composite",
+        Value::Foreign(reference) => &reference.type_identity.name,
     }
 }
