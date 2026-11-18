@@ -254,6 +254,18 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
             crate::object::indexing::ObjectSubscript::dotted_invoke("getlabels", vec![]).into(),
         )
         .unwrap();
+        let crate::object::indexing::ObjectIndexSelector::Member(method) =
+            dotted.steps()[0].selector()
+        else {
+            panic!("dotted member")
+        };
+        let method_bytes =
+            crate::context::host_allocation::HostAllocationPlan::retained_exact_output_bytes(
+                runmat_value::Utf8Text::requested_bytes_for_capacity(method.capacity()).unwrap()
+                    as u64,
+                1,
+            )
+            .unwrap();
         assert!(block_on(nominal_subsref(
             Some(runtime),
             source.clone(),
@@ -265,6 +277,16 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
         } else {
             source_metadata_bytes
         };
+        let retained_bytes = if budget == 1 {
+            0
+        } else {
+            source_bytes + method_bytes
+        };
+        // Even a refused dotted call keeps the decoded member text under its
+        // managed claim while the original path still shares that text.
+        assert_eq!(ledger.snapshot().live_claimed_bytes, retained_bytes);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, retained_bytes);
+        drop(dotted);
         assert_eq!(ledger.snapshot().live_reserved_bytes, source_bytes);
         drop(source);
         assert_eq!(ledger.snapshot().live_claimed_bytes, 0);

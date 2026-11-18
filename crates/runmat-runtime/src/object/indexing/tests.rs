@@ -72,7 +72,10 @@ fn contextual_standard_substruct_preserves_shapes_and_retires_physical_claims() 
         assert!(ledger.snapshot().live_claimed_bytes > 0);
         let decoded =
             parse_standard_substruct_with_context(Some(&runtime), result.value()).unwrap();
-        assert_eq!(decoded, path);
+        // The public cell representation has no tag for the internal
+        // ScalarIndices shortcut. The decoder must retain its exact protocol
+        // value, even when it uses the general IndexValues representation.
+        assert_eq!(decoded.to_standard_substruct_value().unwrap(), expected);
         drop(decoded);
         drop(result);
         assert_eq!(ledger.snapshot().live_claimed_bytes, source_member_bytes);
