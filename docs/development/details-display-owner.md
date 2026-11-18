@@ -84,3 +84,57 @@ console does not support them.
 
 No Runtime details dispatch, object rendering, console output or compiled details
 witness is claimed here. No builds or tests were run in this source-only lane.
+
+## Selected-class admission requires a bridge decision
+
+The follow-up audit reached an ABI boundary before exact Runtime retention could
+be implemented. `SelectedClassProduct::from_bound_units_with_receipts` and
+`SelectedDeclarationProduct::admit_local` consume admitted canonical executable
+units. `invocation_projection` obtains class data through
+`checked_class_instruction` and `prepare_selected_class_projection`. None of
+these inputs retains the original normalized class declaration.
+
+The compiler fixture
+`selected_display_visibility_cannot_be_reconstructed_from_class_instructions`
+projects public and Hidden versions of the same class. Their source views require
+opposite visibility decisions, but their RegisterClass payloads are identical.
+Whole executable source hashes can differ; those hashes identify source and
+cannot supply the missing facts. The fixture establishes why copying from the
+current property HashMap cannot implement correct detailed object display.
+
+The selected foreign interop receipt does not solve this problem. Its authority
+covers archived foreign policy, and pure units generally have no such receipt.
+Do not attach class display facts to that unrelated capability.
+
+Choose one of these explicit producer/consumer extensions before adding Runtime
+retention:
+
+1. Extend the canonical class payload and its artifact/graph codec. Carry Hidden,
+   abstract-property evidence and class visibility where superclass display needs
+   it. Preserve definition order from RegisterClass's property Vec. Legacy
+   absence must remain unknown, not silently mean visible. Update source
+   occurrence binding, serialization/fingerprint validation and ingress tests
+   together. This changes the persisted class representation and requires an
+   explicit compatibility decision.
+2. Add a compiler-issued local class-display receipt transfer API. Freeze facts
+   while the compiler still has its normalized view, then carry them through
+   admitted-unit binding, RuntimeBoundExecutableUnit, selected graph/class-product
+   construction and class-only products. Verify the same canonical unit and
+   selected source issuance at every transfer. A Bytecode-only sidecar cannot
+   reach the actual selected-class consumer. Portable restoration without the
+   receipt must remain explicitly unsupported for detailed object display.
+
+For either option, use the existing managed allocation owner to quote the exact
+metadata backing and text before freezing it. Bind an occurrence to its exact
+selected unit, declaration position/class and source issuance. Attach the receipt
+to the product and receiver declaration seal, with no backedge to an executable,
+context or registry. A later same-named registry publication must not replace an
+older retained constructor's receipt. Retirement/revocation of that exact
+definition/source owner must fail projection; defaulting to a new registry class
+would cross the ownership boundary. Frozen backing retires with its last product
+or receiver alias, without a separate global cache or GC sweep.
+
+This checkpoint deliberately adds neither an incomplete Runtime display receipt
+nor an empty successful details command. The public route remains gated pending
+the selected-unit bridge and shared-renderer implementation. The focused compiler
+witness has not been run in this no-build lane.

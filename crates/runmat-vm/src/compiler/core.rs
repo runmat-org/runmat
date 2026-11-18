@@ -5089,4 +5089,38 @@ mod tests {
             runmat_types::EventAccess::Protected
         );
     }
+
+    #[test]
+    fn selected_display_visibility_cannot_be_reconstructed_from_class_instructions() {
+        let project = |source: &str| {
+            let ast = runmat_parser::parse(source).unwrap();
+            let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty())
+                .unwrap()
+                .assembly;
+            let view = hir.classes[0].declaration.display_declaration();
+            let public = view
+                .declared_properties()
+                .next()
+                .unwrap()
+                .has_public_nonhidden_get();
+            let mir = runmat_mir::lowering::lower_assembly(&hir).unwrap();
+            let instruction = hir_class_registrations(&hir, &mir)
+                .into_iter()
+                .next()
+                .unwrap()
+                .into_instruction();
+            (public, instruction)
+        };
+        let (public, public_instruction) =
+            project("classdef VisibilitySource\n properties\n Value = 1\n end\n end");
+        let (hidden, hidden_instruction) =
+            project("classdef VisibilitySource\n properties(Hidden)\n Value = 1\n end\n end");
+        assert!(public);
+        assert!(!hidden);
+        // The same projected payload needs opposite visibility decisions.
+        // A selected product cannot fill missing Hidden facts with false.
+        // A future explicit wire/receipt bridge must update this witness.
+        // This compares class instructions, not whole source-hashed units.
+        assert_eq!(public_instruction, hidden_instruction);
+    }
 }
