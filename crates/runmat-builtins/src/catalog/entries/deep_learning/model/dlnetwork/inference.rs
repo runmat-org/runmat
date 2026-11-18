@@ -10,7 +10,7 @@ use runmat_types::{
 };
 use std::collections::BTreeMap;
 
-const LAYER_GRAPH: StaticClassIdentity = StaticClassIdentity::new("nnet.cnn.LayerGraph");
+use standard::LAYER_GRAPH;
 fn cell_layers_possible(cell: &CellFact) -> bool {
     let possible = |fact: &ValueFact| match &fact.kind {
         ValueKindFact::Unknown => true,

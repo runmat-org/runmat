@@ -1186,25 +1186,26 @@ fn publish(
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
     let connections = model::topology::sequential_connections(&layers, function)?;
+    if matches!(kind, ResultKind::Layers) {
+        let value = graph::layer_graph_from_layers(runtime, &layers, Some(&connections), function)?;
+        return RootedValue::new(value).map_err(|error| error.into_runtime_error());
+    }
     let cells =
         crate::execution::structure::cell::from_values(runtime, &[layers.len(), 1], &layers)?;
     cells.with_owned(|cells| {
         let Value::Cell(layers): Value = cells else {
             unreachable!("layers must be a cell array")
         };
-        let value = match kind {
-            ResultKind::Layers => graph::layer_graph_from_cell(layers, connections, function)?,
-            ResultKind::Network => model::network_object_from_layer_graph(
-                match target {
-                    Target::Dag => model::DAG_NETWORK_CLASS,
-                    Target::Dl => model::DLNETWORK_CLASS,
-                },
-                layers,
-                Some(connections),
-                BTreeMap::new(),
-                function,
-            )?,
-        };
+        let value = model::network_object_from_layer_graph(
+            match target {
+                Target::Dag => model::DAG_NETWORK_CLASS,
+                Target::Dl => model::DLNETWORK_CLASS,
+            },
+            layers,
+            Some(connections),
+            BTreeMap::new(),
+            function,
+        )?;
         RootedValue::new(value).map_err(|error| error.into_runtime_error())
     })
 }

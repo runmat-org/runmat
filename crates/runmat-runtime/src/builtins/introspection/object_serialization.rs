@@ -410,7 +410,7 @@ pub(crate) fn prepare_mat_object_element(
             ControlFlow::Continue(original) => {
                 if let Value::Object(object) = original.value() {
                     if let Some(payload) =
-                        crate::builtins::deep_learning::model::mat_network_properties(
+                        crate::builtins::deep_learning::model::mat_layer_collection_properties(
                             object, runtime,
                         )?
                     {
@@ -500,6 +500,10 @@ pub(crate) async fn resolve_mat_object_class(
     if crate::builtins::deep_learning::model::is_deep_learning_network_class(&class) {
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::builtins::deep_learning::model::ensure_network_classes_registered();
+    }
+    if class.is(runmat_types::standard::LAYER_GRAPH) {
+        let _entry = runtime.map(crate::context::RuntimeContext::enter);
+        crate::builtins::deep_learning::graph::ensure_layer_graph_class_registered();
     }
     if let Some(kind) = crate::builtins::deep_learning::layers::serialized_layer_kind(&class) {
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
@@ -762,12 +766,13 @@ pub(crate) fn reconcile_mat_object_product(
     )
     .then(|| crate::builtins::deep_learning::layers::serialized_layer_kind(class))
     .flatten();
-    let builtin_network = matches!(
+    let builtin_layer_collection = matches!(
         product,
         crate::context::CurrentClassProductResolution::RegisteredBuiltin(_)
     )
-        && crate::builtins::deep_learning::model::is_deep_learning_network_class(class);
-    if handle && (builtin_layer.is_some() || builtin_network) {
+        && (crate::builtins::deep_learning::model::is_deep_learning_network_class(class)
+            || class.is(runmat_types::standard::LAYER_GRAPH));
+    if handle && (builtin_layer.is_some() || builtin_layer_collection) {
         return Err(serialization_error(
             LOADOBJ_METHOD.display_name(),
             &SERIALIZATION_ERROR_ARGUMENT,
@@ -821,8 +826,8 @@ pub(crate) fn reconcile_mat_object_product(
                         &mut object, kind, runtime,
                     )?;
                 }
-                if builtin_network {
-                    crate::builtins::deep_learning::model::reconcile_serialized_network(
+                if builtin_layer_collection {
+                    crate::builtins::deep_learning::model::reconcile_serialized_layer_collection(
                         &mut object, runtime,
                     )?;
                 }

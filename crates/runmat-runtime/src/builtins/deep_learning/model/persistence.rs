@@ -1,15 +1,15 @@
-//! Project runtime Layer arrays through the existing network MAT property envelope.
+//! Project runtime Layer arrays through the existing MAT property envelope.
 
 use super::*;
 use crate::builtins::deep_learning::{
     arguments::DeepLearningObjectEdit as _, layer_helpers::layer_name,
 };
 
-pub(crate) fn mat_network_properties(
+pub(crate) fn mat_layer_collection_properties(
     object: &ObjectInstance,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<Option<RootedValue>> {
-    if !is_deep_learning_network_object(object)
+    if !(is_deep_learning_network_object(object) || object.class_name().is(LAYER_GRAPH_CLASS))
         || !matches!(object.property("Layers"), Some(Value::ObjectArray(_)))
     {
         return Ok(None);
@@ -17,7 +17,7 @@ pub(crate) fn mat_network_properties(
     let active = crate::context::legacy::active();
     let runtime = runtime.or(active.as_ref());
     let layers = super::layer_collection::stored_layers(object, "save")?;
-    // Persist exactly the existing network schema. A cell retains the
+    // Persist exactly the existing property envelope. A cell retains the
     // individual scalar object tags that a MAT object-array node cannot.
     // This cell exists only in the saved property envelope.
     let cells =
@@ -36,7 +36,54 @@ pub(crate) fn mat_network_properties(
         .map(Some)
 }
 
-pub(crate) fn reconcile_serialized_network(
+pub(crate) fn reconcile_serialized_layer_collection(
+    object: &mut ObjectInstance,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<()> {
+    if object.class_name().is(LAYER_GRAPH_CLASS) {
+        reconcile_serialized_graph(object, runtime)
+    } else {
+        reconcile_serialized_network(object, runtime)
+    }
+}
+
+fn reconcile_serialized_graph(
+    object: &mut ObjectInstance,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<()> {
+    const FUNCTION: &str = "load";
+    let _entry = runtime.map(crate::context::RuntimeContext::enter);
+    let active = crate::context::legacy::active();
+    let runtime = runtime.or(active.as_ref());
+    let layers = match object.property("Layers") {
+        // The MAT decoder represents any all-text cell as strings, including
+        // the empty [0,1] layer-cell envelope. This is only a load carrier.
+        Some(Value::StringArray(value)) if value.shape == [0, 1] => &[][..],
+        _ => super::layer_collection::stored_layers(object, FUNCTION)?,
+    };
+    let names = layer_names(layers, FUNCTION)?;
+    let shape = [names.len(), 1];
+    if let Some(saved) = object.property("LayerNames") {
+        if decode_text(saved, shape, FUNCTION)? != names {
+            return Err(deep_learning_error(
+                FUNCTION,
+                "load: LayerGraph names differ from its Layers",
+            ));
+        }
+    }
+    let stored = object.property("Connections");
+    let restored = restore_connections(stored, FUNCTION)?;
+    let connections =
+        super::super::graph::graph_connections(layers, restored.as_ref().or(stored), FUNCTION)?;
+    let names = string_array(names, shape.to_vec(), FUNCTION)?;
+    let layers = super::layer_collection::layer_vector(runtime, layers, FUNCTION)?;
+    layers.with_owned(|layers| object.replace_dl_property("Layers", layers))?;
+    object.replace_dl_property("LayerNames", names)?;
+    object.replace_dl_property("Connections", connections)?;
+    Ok(())
+}
+
+fn reconcile_serialized_network(
     object: &mut ObjectInstance,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<()> {

@@ -179,6 +179,11 @@ fn layer_graph_retains_fan_out_and_ordered_merge_ports_without_executing_a_chain
     let Value::Object(object) = &copied else {
         panic!("canonical graph copy")
     };
+    let Some(Value::ObjectArray(typed)) = object.property("Layers") else {
+        panic!("typed LayerGraph column")
+    };
+    assert_eq!(typed.shape(), [4, 1]);
+    assert!(typed.class_name().is(runmat_types::standard::LAYER_CLASS));
     assert_eq!(object.property("Connections"), Some(&connections));
     let layer_data = super::super::layer_collection::stored_layers(object, "test").unwrap();
     let ordered = Topology::inspect(layer_data, object.property("Connections"), "test")
@@ -194,6 +199,20 @@ fn layer_graph_retains_fan_out_and_ordered_merge_ports_without_executing_a_chain
             vec![source(0)],
             vec![source(2), source(1)]
         ]
+    );
+    let chain = block_on(layer_graph_builtin(args(vec![Value::ObjectArray(
+        typed.clone(),
+    )])))
+    .unwrap();
+    let Value::Object(chain) = chain else {
+        panic!("graph from typed layer vector")
+    };
+    let Some(Value::Object(chain_connections)) = chain.property("Connections") else {
+        panic!("sequential Connections table")
+    };
+    assert_eq!(
+        table_rows::text(chain_connections, "Connections", "Destination", "test").unwrap(),
+        ["left", "right", "merge/in1"]
     );
     let error = block_on(dlnetwork_builtin(vec![copied])).unwrap_err();
     assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));

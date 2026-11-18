@@ -103,6 +103,47 @@ fn legacy_network_mat_cells_upgrade_without_creating_missing_metadata() {
     }
 }
 
+#[test]
+fn layer_graph_mat_reconciles_empty_and_rejects_invalid_connections() {
+    use crate::builtins::deep_learning::model::topology::connection_rows;
+
+    let mut empty = ObjectInstance::new(LAYER_GRAPH_CLASS.owned());
+    empty
+        .replace_dl_property("Layers", string_array(vec![], vec![0, 1], "test").unwrap())
+        .unwrap();
+    reconcile_serialized_layer_collection(&mut empty, None).unwrap();
+    assert!(
+        matches!(empty.property("Layers"), Some(Value::ObjectArray(layers))
+        if layers.class_name().is(runmat_types::standard::LAYER_CLASS) && layers.shape() == [0, 1])
+    );
+    assert!(
+        matches!(empty.property("Connections"), Some(Value::Object(table))
+        if crate::builtins::table::table_height(table).unwrap() == 0)
+    );
+
+    let model = block_on(fixture(SERIES_NETWORK_CLASS));
+    let model = assert_layer_column(&model);
+    let mut old = ObjectInstance::new(LAYER_GRAPH_CLASS.owned());
+    old.replace_dl_property(
+        "Layers",
+        Value::Cell(CellArray::new(stored_layers(model, "test").unwrap().to_vec(), 2, 1).unwrap()),
+    )
+    .unwrap();
+    old.replace_dl_property(
+        "Connections",
+        connection_rows(
+            vec!["features".into(), "features".into()],
+            vec!["projection".into(), "projection".into()],
+            "test",
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let error = reconcile_serialized_layer_collection(&mut old, None).unwrap_err();
+    assert!(error.message().contains("duplicate data destination"));
+    assert!(matches!(old.property("Layers"), Some(Value::Cell(_))));
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn legacy_network_mat_roundtrip_restores_typed_layers_and_prediction() {
@@ -125,10 +166,10 @@ fn legacy_network_mat_roundtrip_restores_typed_layers_and_prediction() {
             let dag = fixture(DAG_NETWORK_CLASS).await;
             let mut legacy_dag = assert_layer_column(&dag).clone();
             let series_payload =
-                mat_network_properties(assert_layer_column(&series), Some(&writer))
+                mat_layer_collection_properties(assert_layer_column(&series), Some(&writer))
                     .unwrap()
                     .expect("SeriesNetwork property projection");
-            let dag_payload = mat_network_properties(&legacy_dag, Some(&writer))
+            let dag_payload = mat_layer_collection_properties(&legacy_dag, Some(&writer))
                 .unwrap()
                 .expect("DAGNetwork property projection");
             for payload in [&series_payload, &dag_payload] {
@@ -147,7 +188,7 @@ fn legacy_network_mat_roundtrip_restores_typed_layers_and_prediction() {
             legacy_dag
                 .replace_dl_property("Layers", fields.fields.get("Layers").unwrap().clone())
                 .unwrap();
-            assert!(mat_network_properties(&legacy_dag, Some(&writer))
+            assert!(mat_layer_collection_properties(&legacy_dag, Some(&writer))
                 .unwrap()
                 .is_none());
             let handle = matfile_builtin(

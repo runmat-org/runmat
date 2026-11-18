@@ -145,6 +145,38 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
     });
 }
 
+pub(in crate::builtins) fn ensure_layer_graph_class_registered() {
+    let identity = runmat_types::standard::LAYER_GRAPH;
+    crate::class_registry::ClassRegistration::new(identity).ensure(|| {
+        crate::class_registry::register_builtin_class(
+            identity,
+            crate::class_registry::RuntimeClass {
+                events: Default::default(),
+                name: identity.owned(),
+                parent: None,
+                properties: ["Layers", "LayerNames", "Connections"]
+                    .into_iter()
+                    .map(|name| {
+                        (
+                            name.into(),
+                            crate::class_registry::RuntimeProperty {
+                                name: name.into(),
+                                is_static: false,
+                                is_constant: false,
+                                is_dependent: false,
+                                get_access: MemberAccess::Public,
+                                set_access: MemberAccess::Private,
+                                default_value: None,
+                            },
+                        )
+                    })
+                    .collect(),
+                methods: HashMap::new(),
+            },
+        );
+    });
+}
+
 pub(in crate::builtins) fn ensure_network_class_registered(
     identity: runmat_types::StaticClassIdentity,
 ) {

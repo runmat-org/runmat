@@ -26,7 +26,7 @@ pub(in crate::builtins::deep_learning) fn stored_layers<'a>(
     }
 }
 
-pub(super) fn layer_vector(
+pub(in crate::builtins::deep_learning) fn layer_vector(
     runtime: Option<&RuntimeContext>,
     values: &[Value],
     function: &'static str,

@@ -573,7 +573,15 @@ fn training_options_and_layer_graph_materialize_metadata() {
     let Value::Object(graph) = graph else {
         panic!("expected graph object");
     };
-    assert_eq!(graph.class_name().display_name(), "nnet.cnn.LayerGraph");
+    assert!(graph.class_name().is(runmat_types::standard::LAYER_GRAPH));
+    assert!(
+        matches!(graph.property("Layers"), Some(Value::ObjectArray(layers))
+        if layers.shape() == [1, 1])
+    );
+    assert!(
+        matches!(graph.property("Connections"), Some(Value::Object(table))
+        if crate::builtins::table::table_height(table).unwrap() == 0)
+    );
     let Value::StringArray(names) = graph.properties().get("LayerNames").unwrap() else {
         panic!("expected names");
     };
@@ -2035,6 +2043,17 @@ fn export_and_import_onnx_preserve_the_supported_feedforward_graph() {
         ])
     };
     let graph = block_on(import_onnx_layers_builtin(None, Some(1), target())).unwrap();
+    let Value::Object(graph_object) = graph.value() else {
+        panic!("canonical LayerGraph")
+    };
+    assert!(graph_object
+        .class_name()
+        .is(runmat_types::standard::LAYER_GRAPH));
+    assert!(
+        matches!(graph_object.property("Layers"), Some(Value::ObjectArray(layers))
+        if layers.class_name().is(runmat_types::standard::LAYER_CLASS)
+        && layers.shape() == [layers.len(), 1])
+    );
     let assembled = block_on(dlnetwork_builtin(vec![graph.value().clone()])).unwrap();
     let imported = block_on(import_onnx_network_builtin(None, Some(1), target())).unwrap();
     let dag = block_on(import_onnx_network_builtin(

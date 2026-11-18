@@ -11,26 +11,26 @@ pub(super) const LAYER_GRAPH: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("layerGraph"),
     slug: Some("layerGraph"),
-    summary: "Create a host layer-graph metadata object.",
-    description: "`layerGraph()` creates an empty graph. `layerGraph(layers)` accepts one layer object or a cell collection of layer objects and stores its layers and names in a graph object. Connection editing is not yet implemented.",
+    summary: "Create or extract a graph of deep-learning layers.",
+    description: "`layerGraph()` creates an empty graph. `layerGraph(layers)` connects the supplied layer vector in order. `layerGraph(net)` extracts the layers and connections from a supported SeriesNetwork, DAGNetwork, or dlnetwork.",
     keywords: &["layerGraph", "deep learning", "network graph", "layers"],
     related: &["analyzeNetwork", "dlnetwork", "featureInputLayer", "fullyConnectedLayer"],
     sections: &[
         BuiltinDocumentationSection { heading: "Stored graph", paragraphs: &[
-            "The result has `Layers`, `LayerNames`, and `Connections`. Copying a layer graph preserves its connection table and validates named ports and cycles. You can copy a branched graph as metadata. Converting it with `dlnetwork` still requires consecutive data layers. A supplied layer list starts with empty connection metadata. Empty layer names receive deterministic `layer_1`, `layer_2`, and subsequent names.",
-            "The current implementation accepts zero arguments or one layer object, cell collection, or internal output list. A direct numeric array is not a layer collection. Editing helpers such as `addLayers` and `connectLayers` are outside this implementation.",
+            "Read the typed layer column in `Layers` and the `Source` and `Destination` columns in `Connections`. Extracting or copying a supported graph preserves its named connections, including branches and numbered merge inputs. The graph validates named ports and rejects duplicate destinations and cycles. Save and load the graph with MAT files to retain the typed column and connection rows.",
+            "RunMat accepts a cell collection of supported layer objects and exposes their names in `LayerNames`. Its graph does not yet expose `InputNames` or `OutputNames`. Graph editing helpers such as `addLayers` and `connectLayers` and branched conversion with `assembleNetwork` or `dlnetwork` are outside this profile.",
         ] },
         BuiltinDocumentationSection { heading: "Placement", paragraphs: &[
             "Graph construction is host metadata work. Direct resident numeric input is not a layer collection and rejects without provider access. Nested resident values in valid layer objects remain owned by those objects and are not downloaded. There is no graph GPU kernel or fusion route. The graph is a new value-backed object; construction can report invalid input but does not suspend.",
         ] },
     ],
     examples: &[
-        BuiltinExample { id: "empty", title: "Create an empty graph", program: "g = layerGraph(); fprintf('%d\\n', numel(g.Layers));", display_output: Some("0"), compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(numel(g.Layers) == 0); assert(numel(g.LayerNames) == 0);" } },
-        BuiltinExample { id: "layers", title: "Store named layers", program: "layers = {featureInputLayer(4, 'Name', 'in'); fullyConnectedLayer(2, 'Name', 'fc')}; g = layerGraph(layers); fprintf('%d\\n', numel(g.Layers));", display_output: Some("2"), compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(numel(g.Layers) == 2); assert(numel(g.LayerNames) == 2);" } },
+        BuiltinExample { id: "empty", title: "Create an empty graph", program: "g = layerGraph(); fprintf('%d\\n', numel(g.Layers));", display_output: Some("0"), compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(numel(g.Layers) == 0);" } },
+        BuiltinExample { id: "layers", title: "Connect named layers", program: "layers = [featureInputLayer(4, 'Name', 'in'); fullyConnectedLayer(2, 'Name', 'fc')]; g = layerGraph(layers); fprintf('%d\\n', numel(g.Layers));", display_output: Some("2"), compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(numel(g.Layers) == 2); assert(height(g.Connections) == 1);" } },
     ],
     example_exemption: None,
     faqs: &[
-        BuiltinDocumentationFaq { question: "Does layerGraph connect successive layers?", answer: "No. The current graph stores the layer list and names with an empty Connections structure; connection editing is not implemented." },
+        BuiltinDocumentationFaq { question: "Which input does the sequence connect on an Addition layer?", answer: "The incoming edge connects to `in1`. Other inputs remain unconnected." },
         BuiltinDocumentationFaq { question: "Does layerGraph execute on a GPU?", answer: "No. It constructs host metadata and does not submit a provider kernel." },
     ],
     links: &[SOURCE,
@@ -52,12 +52,12 @@ pub(super) const ANALYZE_NETWORK: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("analyzeNetwork"),
     slug: Some("analyzeNetwork"),
     summary: "Report layer count and names without opening the network analyzer UI.",
-    description: "`analyzeNetwork(networkOrLayers)` accepts a layer graph, one layer object, or a cell collection of layers. It returns a host `nnet.cnn.NetworkAnalysis` metadata object with `NumLayers`, `LayerNames`, and `Diagnostics`. Unlike MATLAB's interactive analyzer, this form does not open a UI.",
+    description: "`analyzeNetwork(networkOrLayers)` accepts a layer graph, network, or Layer vector. It returns a host `nnet.cnn.NetworkAnalysis` metadata object with `NumLayers`, `LayerNames`, and `Diagnostics`. It does not open a UI.",
     keywords: &["analyzeNetwork", "deep learning", "network analysis", "layer names"],
     related: &["layerGraph", "dlnetwork"],
     sections: &[
         BuiltinDocumentationSection { heading: "Analysis result", paragraphs: &[
-            "The analysis object reports the number and names of the supplied layers. Missing layer names receive deterministic `layer_1`, `layer_2`, and subsequent names. This is metadata inspection, not shape propagation, training, connection validation, or interactive visualization.",
+            "The analysis object reports the number and names of the supplied layers. It checks stored graph connections without running tensor shape propagation or training. Missing layer names receive deterministic `layer_1`, `layer_2`, and subsequent names in the report.",
             "An internal output list of layer objects is also accepted as a layer collection. Numeric arrays are not layer collections.",
         ] },
         BuiltinDocumentationSection { heading: "Placement and current limits", paragraphs: &[

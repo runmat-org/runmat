@@ -156,7 +156,6 @@ fn last_layer(graph: &Value) -> &ObjectInstance {
     };
     let layers = match graph.property("Layers") {
         Some(Value::ObjectArray(layers)) => layers.data(),
-        Some(Value::Cell(layers)) => layers.data(),
         _ => panic!("imported Layers"),
     };
     let Some(Value::Object(layer)) = layers.last() else {

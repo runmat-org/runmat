@@ -8,7 +8,7 @@ use runmat_types::{
 };
 use std::collections::BTreeMap;
 
-const LAYER_GRAPH: StaticClassIdentity = StaticClassIdentity::new("nnet.cnn.LayerGraph");
+use runmat_types::standard::LAYER_GRAPH;
 const DLNETWORK: StaticClassIdentity = StaticClassIdentity::new("dlnetwork");
 const SERIES_NETWORK: StaticClassIdentity = StaticClassIdentity::new("SeriesNetwork");
 const DAG_NETWORK: StaticClassIdentity = StaticClassIdentity::new("DAGNetwork");

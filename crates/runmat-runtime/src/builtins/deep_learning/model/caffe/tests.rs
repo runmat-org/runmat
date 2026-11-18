@@ -946,6 +946,66 @@ fn caffe_public_dag_import_binds_both_branches_and_classifies_with_ordered_sum()
     .unwrap();
     assert_eq!(restored_prediction.value(), prediction.value());
 
+    let graph = block_on(call_builtin_async("layerGraph", &[result.value().clone()]))
+        .expect("extract a branched LayerGraph from the actual public network");
+    let assert_graph = |value: &Value| {
+        let Value::Object(graph) = value else {
+            panic!("canonical LayerGraph")
+        };
+        assert!(graph.class_name().is(runmat_types::standard::LAYER_GRAPH));
+        let Some(Value::ObjectArray(layers)) = graph.property("Layers") else {
+            panic!("typed graph Layers")
+        };
+        assert!(layers.class_name().is(runmat_types::standard::LAYER_CLASS));
+        assert_eq!(layers.shape(), [6, 1]);
+        let Value::Object(branch) = &layers.data()[2] else {
+            panic!("typed learned branch")
+        };
+        assert!(branch.class_name().is(K::FullyConnected.class()));
+        let Value::Object(original_branch) = &restored_layers.data()[2] else {
+            unreachable!()
+        };
+        assert_eq!(
+            branch.property("Weights"),
+            original_branch.property("Weights")
+        );
+        let Some(Value::Object(graph_connections)) = graph.property("Connections") else {
+            panic!("typed graph Connections")
+        };
+        for name in ["Source", "Destination"] {
+            assert_eq!(
+                table_rows::text(graph_connections, "Connections", name, NETWORK).unwrap(),
+                table_rows::text(connections, "Connections", name, NETWORK).unwrap()
+            );
+        }
+    };
+    assert_graph(graph.value());
+    let (graph_reader, loaded_graph) =
+        fresh_mat_roundtrip(graph.value(), &directory.path().join("layer-graph.mat"));
+    let loaded_graph = loaded_graph.expect("fresh-session LayerGraph MAT load");
+    let Value::Struct(vars) = loaded_graph.value() else {
+        panic!("graph MAT variables")
+    };
+    let stored_graph = vars.fields.get("network").expect("LayerGraph variable");
+    assert_graph(stored_graph);
+    let graph_copy = block_on(call_builtin_async_with_outputs_in_context(
+        &graph_reader,
+        "layerGraph",
+        &[stored_graph.clone()],
+        1,
+    ))
+    .expect("ordinary graph copy after restore");
+    assert_graph(graph_copy.value());
+    let analysis = block_on(call_builtin_async_with_outputs_in_context(
+        &graph_reader,
+        "analyzeNetwork",
+        &[stored_graph.clone()],
+        1,
+    ))
+    .expect("ordinary graph inspection after restore");
+    assert!(matches!(analysis.value(), Value::Object(report)
+        if report.property("NumLayers") == Some(&Value::Num(6.0))));
+
     let layers_error = block_on(call_builtin_async("importCaffeLayers", &files[..1])).unwrap_err();
     assert_eq!(
         layers_error.identifier(),

@@ -8,7 +8,7 @@ pub(in crate::builtins) const MAX_PAD_ELEMENTS: usize = 10_000_000;
 pub(in crate::builtins) const DLARRAY_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::standard::DL_ARRAY;
 pub(in crate::builtins) const LAYER_GRAPH_CLASS: runmat_types::StaticClassIdentity =
-    runmat_types::StaticClassIdentity::new("nnet.cnn.LayerGraph");
+    runmat_types::standard::LAYER_GRAPH;
 pub(in crate::builtins) use runmat_builtins::{
     ELU_LAYER_CLASS, FEATURE_INPUT_LAYER_CLASS, FULLY_CONNECTED_LAYER_CLASS, RELU_LAYER_CLASS,
     SOFTMAX_LAYER_CLASS,

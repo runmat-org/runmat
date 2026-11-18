@@ -34,14 +34,20 @@ fn graph_identity_and_layer_count_are_statically_available() {
     let ValueKindFact::Object(graph) = &empty.outputs[0].kind else {
         panic!("graph object fact expected")
     };
-    assert_eq!(
-        graph.runtime_class,
-        Some(StaticClassIdentity::new("nnet.cnn.LayerGraph").owned())
-    );
+    assert_eq!(graph.runtime_class, Some(standard::LAYER_GRAPH.owned()));
     assert_eq!(
         graph.properties["Layers"].shape,
         ShapeFact::from(vec![Some(0), Some(1)])
     );
+    assert!(matches!(
+        &graph.properties["Layers"].kind,
+        ValueKindFact::Object(layers) if
+        layers.runtime_class == Some(standard::LAYER_CLASS.owned())
+    ));
+    assert!(matches!(
+        &graph.properties["Connections"].kind,
+        ValueKindFact::Object(table) if table.runtime_class == Some(standard::TABLE.owned())
+    ));
     assert_eq!(empty.outputs[0].residency, ResidencyFact::Host);
 
     let one = call(&LAYER_GRAPH_CATALOG_ENTRY, vec![layer()]);
@@ -51,6 +57,17 @@ fn graph_identity_and_layer_count_are_statically_available() {
     assert_eq!(
         graph.properties["LayerNames"].shape,
         ShapeFact::from(vec![Some(1), Some(1)])
+    );
+    let mut vector = layer();
+    vector.shape = ShapeFact::from(vec![Some(1), Some(3)]);
+    let result = call(&LAYER_GRAPH_CATALOG_ENTRY, vec![vector]);
+    assert!(result.diagnostics.is_empty());
+    let ValueKindFact::Object(graph) = &result.outputs[0].kind else {
+        panic!("typed graph fact")
+    };
+    assert_eq!(
+        graph.properties["Layers"].shape,
+        ShapeFact::from(vec![Some(3), Some(1)])
     );
 }
 
@@ -90,7 +107,7 @@ fn analysis_uses_known_graph_layer_shape_without_guessing_unknown_contents() {
     let open_graph = ValueFact::proven(
         ValueKindFact::Object(ObjectFact {
             class: None,
-            runtime_class: Some(StaticClassIdentity::new("nnet.cnn.LayerGraph").owned()),
+            runtime_class: Some(standard::LAYER_GRAPH.owned()),
             properties: BTreeMap::new(),
             properties_complete: false,
             handle_semantics: Some(false),

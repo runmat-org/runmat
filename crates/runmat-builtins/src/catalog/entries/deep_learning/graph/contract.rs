@@ -5,14 +5,14 @@ const LAYERS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "A layer object or cell collection of layer objects.",
+    description: "A Layer vector or a network or graph to extract.",
 }];
 const NETWORK: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "networkOrLayers",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "A layer graph, one layer, or a cell collection of layers.",
+    description: "A layer graph, network, or Layer vector.",
 }];
 const GRAPH: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "graph",

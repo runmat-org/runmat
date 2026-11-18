@@ -337,7 +337,7 @@ fn require_acyclic(
     Ok(())
 }
 
-fn implicit_connections(value: Option<&Value>) -> bool {
+pub(in crate::builtins::deep_learning) fn implicit_connections(value: Option<&Value>) -> bool {
     matches!(value, None)
         || matches!(value, Some(Value::Struct(connections)) if connections.fields.is_empty())
 }
@@ -384,18 +384,26 @@ pub(in crate::builtins::deep_learning) fn connections_value(source: &Value) -> O
     }
 }
 
-/// Publish canonical connection metadata for a sequential source importer.
+/// Publish consecutive data edges. The first numbered input of a
+/// multi-input layer participates in the chain; other slots stay unbound.
 pub(in crate::builtins::deep_learning) fn sequential_connections(
     layers: &[Value],
     function: &'static str,
 ) -> BuiltinResult<Value> {
     let names = layer_names(layers, function)?;
-    let edges = names.len().saturating_sub(1);
-    connection_rows(
-        names.iter().take(edges).cloned().collect(),
-        names.into_iter().skip(1).collect(),
-        function,
-    )
+    let destinations = names
+        .iter()
+        .zip(layers)
+        .skip(1)
+        .map(|(name, layer)| {
+            Ok(match super::ports::data_inputs(layer, function)? {
+                DataInputs::Numbered(_) => format!("{name}/in1"),
+                _ => name.clone(),
+            })
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let sources = names.into_iter().take(destinations.len()).collect();
+    connection_rows(sources, destinations, function)
 }
 
 pub(in crate::builtins::deep_learning) fn connection_rows(

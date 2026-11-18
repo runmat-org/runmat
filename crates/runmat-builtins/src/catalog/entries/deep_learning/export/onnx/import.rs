@@ -10,7 +10,7 @@ use runmat_types::{
 
 const LAYERS: &str = "importONNXLayers";
 const NETWORK: &str = "importONNXNetwork";
-const LAYER_GRAPH: StaticClassIdentity = StaticClassIdentity::new("nnet.cnn.LayerGraph");
+use standard::LAYER_GRAPH;
 const SOURCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
     label: "ONNX importer and graph admission",
     target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/deep_learning/onnx/import.rs"),

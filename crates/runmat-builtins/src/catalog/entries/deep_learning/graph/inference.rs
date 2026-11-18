@@ -3,21 +3,31 @@ use crate::{
     BuiltinCatalogEntry,
 };
 use runmat_types::{
-    standard, CallInference, CallRequest, CellFact, DynamicReason, NumericClass, NumericDomain,
-    NumericFact, ObjectFact, ShapeFact, StaticClassIdentity, StorageFact, StructFact, ValueFact,
-    ValueKindFact,
+    standard, CallInference, CallRequest, CellFact, NumericClass, NumericDomain, NumericFact,
+    ObjectFact, ShapeFact, StaticClassIdentity, StorageFact, ValueFact, ValueKindFact,
 };
 use std::collections::BTreeMap;
 
-const LAYER_GRAPH: StaticClassIdentity = StaticClassIdentity::new("nnet.cnn.LayerGraph");
+use standard::LAYER_GRAPH;
 const NETWORK_ANALYSIS: StaticClassIdentity = StaticClassIdentity::new("nnet.cnn.NetworkAnalysis");
 
 fn layer_count(value: &ValueFact) -> Result<Option<usize>, ()> {
     match &value.kind {
         ValueKindFact::Unknown => Ok(None),
-        // layerGraph(layers) treats any object as one layer; analyzeNetwork
-        // handles its layer-graph class separately before this helper.
-        ValueKindFact::Object(_) => Ok(Some(1)),
+        ValueKindFact::Object(object)
+            if object
+                .runtime_class
+                .as_ref()
+                .is_none_or(standard::is_layer_array_class)
+                && !value.shape.known_dims().is_some_and(|dims| {
+                    !matches!(
+                        dims.as_slice(),
+                        [Some(1), _] | [_, Some(1)] | [None, _] | [_, None]
+                    )
+                }) =>
+        {
+            Ok(value.shape.element_count())
+        }
         ValueKindFact::Cell(cell) if cell_layers_possible(cell) => Ok(value.shape.element_count()),
         ValueKindFact::Cell(_) => Err(()),
         _ => Err(()),
@@ -44,7 +54,7 @@ fn analysis_count(value: &ValueFact) -> Result<Option<usize>, ()> {
     if let Some(object) = network_source(value) {
         return match object.properties.get("Layers") {
             Some(layers) => layer_count(layers),
-            None if object.properties_complete => Ok(Some(0)),
+            None if object.properties_complete => Err(()),
             None => Ok(None),
         };
     }
@@ -66,16 +76,42 @@ fn text_column(count: Option<usize>) -> ValueFact {
     ValueFact::proven(ValueKindFact::String, column(count), StorageFact::Dense)
 }
 
-fn layer_cell(count: Option<usize>) -> ValueFact {
+fn layer_column(source: Option<&ValueFact>, count: Option<usize>) -> ValueFact {
+    let class = match source.map(|value| &value.kind) {
+        _ if count == Some(0) => Some(standard::LAYER_CLASS.owned()),
+        Some(ValueKindFact::Object(object)) => object
+            .runtime_class
+            .as_ref()
+            .filter(|class| standard::is_layer_array_class(class))
+            .cloned(),
+        _ => None,
+    };
     ValueFact::proven(
-        ValueKindFact::Cell(CellFact {
-            element: Box::new(ValueFact::unknown(DynamicReason::RuntimeValue)),
-            elements: Vec::new(),
-            elements_complete: false,
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: class,
+            properties: BTreeMap::new(),
+            properties_complete: false,
+            handle_semantics: Some(false),
         }),
         column(count),
-        StorageFact::Dense,
+        StorageFact::Opaque,
     )
+}
+
+fn connections_table(source: Option<&ObjectFact>) -> ValueFact {
+    if let Some(table) = source.and_then(|object| object.properties.get("Connections")) {
+        if matches!(&table.kind, ValueKindFact::Object(object)
+            if object.runtime_class.as_ref().is_some_and(|class| class.is(standard::TABLE)))
+        {
+            return table.clone();
+        }
+    }
+    let mut table = object(standard::TABLE, BTreeMap::new());
+    if let ValueKindFact::Object(fact) = &mut table.kind {
+        fact.properties_complete = false;
+    }
+    table
 }
 
 fn object(class: StaticClassIdentity, properties: BTreeMap<String, ValueFact>) -> ValueFact {
@@ -105,7 +141,7 @@ pub(super) fn layer_graph(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
         analysis_count(value).unwrap_or_else(|_| {
             diagnostics.push(argument_error(
                 "RM-DL-LAYERGRAPH-LAYERS",
-                "layers must be a layer object or cell collection",
+                "expected a network or Layer vector",
                 0,
             ));
             None
@@ -115,24 +151,16 @@ pub(super) fn layer_graph(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
     let properties = BTreeMap::from([
         (
             "Layers".into(),
-            source
-                .and_then(|object| object.properties.get("Layers"))
-                .cloned()
-                .unwrap_or_else(|| layer_cell(count)),
+            layer_column(
+                match source {
+                    Some(object) => object.properties.get("Layers"),
+                    None => request.arguments.first(),
+                },
+                count,
+            ),
         ),
         ("LayerNames".into(), text_column(count)),
-        (
-            "Connections".into(),
-            source
-                .and_then(|object| object.properties.get("Connections"))
-                .cloned()
-                .unwrap_or_else(|| {
-                    ValueFact::scalar(ValueKindFact::Struct(StructFact::scalar(
-                        BTreeMap::new(),
-                        true,
-                    )))
-                }),
-        ),
+        ("Connections".into(), connections_table(source)),
     ]);
     finish_fixed(entry, request, object(LAYER_GRAPH, properties), diagnostics)
 }
@@ -150,7 +178,7 @@ pub(super) fn analyze_network(request: &CallRequest, entry: &BuiltinCatalogEntry
         analysis_count(value).unwrap_or_else(|_| {
             diagnostics.push(argument_error(
                 "RM-DL-ANALYZENETWORK-LAYERS",
-                "input must be a layer graph, layer object, or cell collection",
+                "expected a layer graph, network, or Layer vector",
                 0,
             ));
             None

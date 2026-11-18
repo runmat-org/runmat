@@ -276,6 +276,7 @@ pub mod standard {
     pub const DURATION: StaticClassIdentity = StaticClassIdentity::new("duration");
     pub const DL_ARRAY: StaticClassIdentity = StaticClassIdentity::new("dlarray");
     pub const DL_NETWORK: StaticClassIdentity = StaticClassIdentity::new("dlnetwork");
+    pub const LAYER_GRAPH: StaticClassIdentity = StaticClassIdentity::new("nnet.cnn.LayerGraph");
     pub const SERIES_NETWORK: StaticClassIdentity = StaticClassIdentity::new("SeriesNetwork");
     pub const DAG_NETWORK: StaticClassIdentity = StaticClassIdentity::new("DAGNetwork");
     pub const LINEAR_MODEL: StaticClassIdentity = StaticClassIdentity::new("LinearModel");

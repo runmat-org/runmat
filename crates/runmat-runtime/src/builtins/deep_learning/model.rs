@@ -63,7 +63,9 @@ pub(in crate::builtins::deep_learning) use initialization::initialise_layers_in_
 pub(in crate::builtins) use parameters::{
     apply as apply_learnables, project as project_learnables, validate_matching_networks,
 };
-pub(crate) use persistence::{mat_network_properties, reconcile_serialized_network};
+pub(crate) use persistence::{
+    mat_layer_collection_properties, reconcile_serialized_layer_collection,
+};
 pub(in crate::builtins) use state::{apply as apply_state, project as project_state};
 
 pub(crate) const fn state_storage_property() -> &'static str {
