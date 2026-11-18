@@ -764,15 +764,7 @@ fn table_padding_uses_observation_axis_and_retains_canonical_metadata() {
     let Value::StringArray(text) = variables.fields.get("Text").unwrap() else {
         panic!("text")
     };
-    assert_eq!(
-        text.data(),
-        &[
-            "filled".into(),
-            "original".into(),
-            "filled".into(),
-            "filled".into()
-        ]
-    );
+    assert_eq!(text.data(), &["filled", "original", "filled", "filled"]);
     for pattern in ["constant", "edge", "circular", "flip", "reflect"] {
         let result = run_container(
             &source,
@@ -1087,7 +1079,7 @@ fn categorical_padding_preserves_dictionary_undefined_values_and_metadata() {
             let Some(Value::StringArray(names)) = output.property("Categories") else {
                 panic!("dictionary")
             };
-            assert_eq!(names.data(), &["low".into(), "high".into(), "new".into()]);
+            assert_eq!(names.data(), &["low", "high", "new"]);
         }
     }
 }
@@ -1133,7 +1125,7 @@ fn managed_categorical_padding_releases_new_code_and_object_backing() {
                 panic!("dictionary")
             };
             assert!(names.data().iter().all(|value| value.has_retained_claim()));
-            assert_eq!(names.data(), &["low".into(), "high".into(), "new".into()]);
+            assert_eq!(names.data(), &["low", "high", "new"]);
         }
         assert!(ledger.snapshot().live_reserved_bytes > 0);
         drop(result);
