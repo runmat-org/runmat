@@ -279,6 +279,27 @@ fn parallel_child_retains_origin_token_across_parent_rebinding_and_scoped_overri
 fn script_worker_fork_isolates_mutable_owners_without_increasing_numerical_or_local_authority() {
     use crate::context::{NonCapturingPortableHost, NumericalThreadLimit};
     use crate::workspace::{BaseWorkspaceOwner, BaseWorkspaceService};
+    struct CallerAnalyzer;
+    impl super::RuntimeSourceAnalyzer for CallerAnalyzer {
+        fn analyze(
+            &self,
+            _runtime: RuntimeContext,
+            _paths: Vec<std::path::PathBuf>,
+            _search_paths: Vec<std::path::PathBuf>,
+            _configuration: super::AnalyzerConfiguration,
+        ) -> super::RuntimeServiceFuture<Result<Vec<super::AnalyzedSource>, crate::RuntimeError>>
+        {
+            panic!("caller analyzer must not run in worker isolation fixture")
+        }
+
+        fn apply_source_edits(
+            &self,
+            _runtime: RuntimeContext,
+            _request: super::AnalyzerSourceEdits,
+        ) -> super::RuntimeServiceFuture<Result<(), crate::RuntimeError>> {
+            panic!("caller edit authority must not run in worker isolation fixture")
+        }
+    }
     let source = CancellationSource::new();
     let workspace = BaseWorkspaceOwner::new();
     let base = Rc::new(BaseWorkspaceService::new(workspace));
@@ -289,6 +310,7 @@ fn script_worker_fork_isolates_mutable_owners_without_increasing_numerical_or_lo
                 RuntimeServicePorts::default()
                     .with_workspace(base.clone())
                     .with_base_workspace(base)
+                    .with_source_analyzer(Rc::new(CallerAnalyzer))
                     .with_host(Rc::new(NonCapturingPortableHost)),
             )
             .with_search_path(std::sync::Arc::new(
@@ -335,6 +357,8 @@ fn script_worker_fork_isolates_mutable_owners_without_increasing_numerical_or_lo
     assert!(child.service_ports().base_workspace().is_none());
     assert!(child.service_ports().host().is_none());
     assert!(child.service_ports().source_evaluation().is_none());
+    assert!(child.service_ports().source_analyzer().is_none());
+    assert!(context.service_ports().source_analyzer().is_some());
     assert!(child.service_ports().program().is_none());
     assert!(matches!(
         child.native_resolution_scope(),

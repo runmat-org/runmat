@@ -293,6 +293,7 @@ impl RuntimeServicePorts {
         ports.collective = None;
         ports.local_tasks = None;
         ports.source_evaluation = None;
+        ports.source_analyzer = None;
         ports.selected_source_evaluation = None;
         ports.selected_local = ports
             .selected_local
