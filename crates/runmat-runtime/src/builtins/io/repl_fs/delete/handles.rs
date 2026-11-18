@@ -5,12 +5,16 @@ pub(super) async fn delete_handles(
     values: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
     #[cfg(feature = "plot-core")]
-    let _retirement =
+    let mut retirement =
         crate::builtins::plotting::state::callbacks::retire_revoked_values_on_exit(context);
+    #[cfg(feature = "plot-core")]
+    let mut on_mutation = || retirement.arm();
+    #[cfg(not(feature = "plot-core"))]
+    let mut on_mutation = || {};
     let mut mutated_last: Option<Value> = None;
     let mut total = 0usize;
     for value in values {
-        total += process_handle_value(context, value, &mut mutated_last).await?;
+        total += process_handle_value(context, value, &mut mutated_last, &mut on_mutation).await?;
     }
     if total == 1 {
         Ok(mutated_last.unwrap_or(Value::Num(0.0)))
@@ -23,6 +27,7 @@ async fn process_handle_value(
     context: Option<&crate::context::RuntimeContext>,
     value: &Value,
     mutated_last: &mut Option<Value>,
+    on_mutation: &mut impl FnMut(),
 ) -> BuiltinResult<usize> {
     match value {
         Value::HandleObject(handle) => {
@@ -31,6 +36,9 @@ async fn process_handle_value(
                 &handle.class_name,
                 &runmat_types::MethodName::from("delete"),
             ) {
+                // A user delete method may mutate graphics before returning
+                // an error. Arm before dispatch, never for cell traversal.
+                on_mutation();
                 if let Some(result) =
                     crate::user_functions::try_call_semantic_function_by_name_in_context(
                         context,
@@ -83,6 +91,7 @@ async fn process_handle_value(
                 *mutated_last = Some(Value::HandleObject(invalid));
                 return Ok(1);
             }
+            on_mutation();
             if !crate::set_handle_valid(handle, false) {
                 return Err(delete_error_with(
                     &DELETE_ERROR_INVALID_HANDLE,
@@ -98,6 +107,7 @@ async fn process_handle_value(
             Ok(1)
         }
         Value::Listener(listener) => {
+            on_mutation();
             crate::invalidate_listener_registration(listener.id);
             let mut invalid = listener.clone();
             invalid.valid = false;
@@ -109,7 +119,13 @@ async fn process_handle_value(
             let mut total = 0usize;
             for handle in cell.data() {
                 let inner = handle;
-                total += Box::pin(process_handle_value(context, inner, mutated_last)).await?;
+                total += Box::pin(process_handle_value(
+                    context,
+                    inner,
+                    mutated_last,
+                    on_mutation,
+                ))
+                .await?;
             }
             Ok(total)
         }

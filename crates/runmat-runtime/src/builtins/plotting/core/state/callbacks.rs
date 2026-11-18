@@ -100,17 +100,32 @@ enum GraphicsValueOwner {
 /// returns, after later-declared registry guards and displaced tokens drop.
 /// Contextless/foreign-thread token Drop still only revokes the opaque slot.
 #[must_use]
-pub(crate) struct GraphicsValueRetirementGuard<'a>(Option<&'a crate::context::RuntimeContext>);
+pub(crate) struct GraphicsValueRetirementGuard<'a> {
+    runtime: Option<&'a crate::context::RuntimeContext>,
+    armed: bool,
+}
 
 pub(crate) fn retire_revoked_values_on_exit(
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> GraphicsValueRetirementGuard<'_> {
-    GraphicsValueRetirementGuard(runtime)
+    GraphicsValueRetirementGuard {
+        runtime,
+        armed: false,
+    }
+}
+
+impl GraphicsValueRetirementGuard<'_> {
+    pub(crate) fn arm(&mut self) {
+        self.armed = true;
+    }
+    pub(crate) fn disarm(&mut self) {
+        self.armed = false;
+    }
 }
 
 impl Drop for GraphicsValueRetirementGuard<'_> {
     fn drop(&mut self) {
-        if let Some(runtime) = self.0 {
+        if let Some(runtime) = self.runtime.filter(|_| self.armed) {
             runtime.prune_revoked_graphics_values();
         }
     }
@@ -406,6 +421,71 @@ mod tests {
                 "ordinary close must release revoked app data before returning"
             )
         });
+    }
+
+    #[test]
+    fn bulk_close_detaches_all_revoked_roots_before_foreign_release() {
+        use crate::builtins::plotting::state::{self, app_data};
+        use crate::builtins::plotting::tests::{ensure_plot_test_env, lock_plot_registry};
+        let _plots = lock_plot_registry();
+        ensure_plot_test_env();
+        state::reset_plot_state();
+        let runtime = crate::context::RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        for id in 74..77 {
+            let handle = state::FigureHandle::from(id);
+            state::select_figure(handle);
+            let receiver = state::figure_graphics_receiver(handle).unwrap().unwrap();
+            app_data::store(
+                Some(&runtime),
+                Some(&receiver),
+                "payload".into(),
+                if id == 74 {
+                    reentrant_value()
+                } else {
+                    Value::Bool(true)
+                },
+            )
+            .unwrap();
+        }
+        let selected = runtime.clone();
+        ON_FOREIGN_RELEASE.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                // The unbounded drain detaches the whole batch under one
+                // borrow before any finalizer runs. Neither read prunes.
+                assert!(selected.state().graphics_values.borrow_mut().is_empty());
+                assert!(state::figure_handles().is_empty());
+            }));
+        });
+        futures::executor::block_on(crate::builtins::close::close_builtin(
+            Some(runtime),
+            crate::builtins::common::test_support::builtin_arguments(vec![Value::String(
+                "all".into(),
+            )]),
+        ))
+        .unwrap();
+        ON_FOREIGN_RELEASE.with(|slot| assert!(slot.borrow().is_none()));
+    }
+
+    #[test]
+    fn empty_close_does_not_drain_unrelated_revoked_roots() {
+        use crate::builtins::plotting::state;
+        use crate::builtins::plotting::tests::{ensure_plot_test_env, lock_plot_registry};
+        let _plots = lock_plot_registry();
+        ensure_plot_test_env();
+        state::reset_plot_state();
+        let runtime = crate::context::RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        let token =
+            retain_value_in_context(Some(&runtime), reentrant_value(), "setappdata").unwrap();
+        ON_FOREIGN_RELEASE.with(|slot| *slot.borrow_mut() = Some(Box::new(|| {})));
+        drop(token);
+        futures::executor::block_on(crate::builtins::close::close_builtin(
+            Some(runtime.clone()),
+            crate::builtins::common::test_support::builtin_arguments(vec![]),
+        ))
+        .unwrap();
+        ON_FOREIGN_RELEASE.with(|slot| assert!(slot.borrow().is_some()));
+        runtime.prune_revoked_graphics_values();
+        ON_FOREIGN_RELEASE.with(|slot| assert!(slot.borrow().is_none()));
     }
 
     #[test]

@@ -42,11 +42,7 @@ pub async fn close_builtin(
         return Ok(status);
     }
 
-    #[cfg(feature = "plot-core")]
-    let _retirement = crate::builtins::plotting::state::callbacks::retire_revoked_values_on_exit(
-        runtime.as_ref(),
-    );
-    close_plotting_targets(args.view())
+    close_plotting_targets(runtime.as_ref(), args.view())
 }
 
 fn is_typed_integer_value(value: &Value) -> bool {
@@ -56,13 +52,15 @@ fn is_typed_integer_value(value: &Value) -> bool {
 
 #[cfg(feature = "plot-core")]
 fn close_plotting_targets(
+    runtime: Option<&crate::context::RuntimeContext>,
     args: crate::call::FunctionArgumentView<'_>,
 ) -> crate::BuiltinResult<f64> {
-    crate::builtins::plotting::close::close_plot_targets(args)
+    crate::builtins::plotting::close::close_plot_targets(runtime, args)
 }
 
 #[cfg(not(feature = "plot-core"))]
 fn close_plotting_targets(
+    _runtime: Option<&crate::context::RuntimeContext>,
     _args: crate::call::FunctionArgumentView<'_>,
 ) -> crate::BuiltinResult<f64> {
     let mut builder =

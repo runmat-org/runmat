@@ -910,10 +910,28 @@ impl RuntimeContext {
 
     #[cfg(feature = "plot-core")]
     pub(crate) fn prune_revoked_graphics_values(&self) {
+        if self.state.graphics_values.borrow().is_empty() {
+            return;
+        }
+        if matches!(
+            super::host_allocation::HostAllocationReceipt::policy(Some(self)),
+            Ok(super::host_allocation::HostAllocationPolicy::Unbounded)
+        ) {
+            let retired = {
+                let mut values = self.state.graphics_values.borrow_mut();
+                crate::builtins::plotting::state::callbacks::take_revoked(&mut values)
+            };
+            drop(retired);
+            return;
+        }
         // Detach one root at a time without a temporary allocation. A foreign
         // finalizer may reenter this owner or plotting, so no value is dropped
         // while the root-map borrow is held. New slots issued by a reentrant
         // finalizer belong to that later mutation, not this retirement pass.
+        // This fallback preserves physical retirement after cancellation or
+        // under finite authority without inventing permission for a Vec. It
+        // remains O(capacity * (revoked roots + 1)); a pre-admitted retired carrier
+        // is required before claiming a linear finite cleanup route.
         let last_slot = self.state.graphics_values.borrow().keys().max().copied();
         let Some(last_slot) = last_slot else {
             return;

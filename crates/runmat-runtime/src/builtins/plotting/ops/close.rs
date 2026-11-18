@@ -11,14 +11,17 @@ use super::op_common::figure_actions::{parse_close_action_view, FigureAction};
 use super::state::{close_figure, close_figure_with_builtin, figure_handles, FigureHandle};
 
 pub(crate) fn close_plot_targets(
+    runtime: Option<&crate::context::RuntimeContext>,
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> crate::BuiltinResult<f64> {
+    let mut retirement = super::state::callbacks::retire_revoked_values_on_exit(runtime);
     match parse_close_action_view(rest)? {
         FigureAction::Current => {
             if figure_handles().is_empty() {
                 return Ok(1.0);
             }
             close_figure_with_builtin("close", None)?;
+            retirement.arm();
             Ok(1.0)
         }
         FigureAction::Handles(handles) => {
@@ -28,11 +31,13 @@ pub(crate) fn close_plot_targets(
                     return Ok(1.0);
                 }
                 close_figure_with_builtin("close", None)?;
+                retirement.arm();
                 return Ok(1.0);
             }
             for id in unique {
                 let handle = FigureHandle::from(id);
                 close_figure_with_builtin("close", Some(handle))?;
+                retirement.arm();
             }
             Ok(1.0)
         }
@@ -42,7 +47,9 @@ pub(crate) fn close_plot_targets(
                 return Ok(1.0);
             }
             for handle in handles {
-                let _ = close_figure(Some(handle));
+                if close_figure(Some(handle)).is_ok() {
+                    retirement.arm();
+                }
             }
             Ok(1.0)
         }
@@ -59,7 +66,7 @@ pub(crate) mod tests {
     use runmat_value::{IntegerStorage, Tensor};
 
     fn close_plot_targets(values: &[Value]) -> crate::BuiltinResult<f64> {
-        super::close_plot_targets(crate::call::FunctionArgumentView::from_slice(values))
+        super::close_plot_targets(None, crate::call::FunctionArgumentView::from_slice(values))
     }
 
     fn setup_plot_tests() -> PlotTestLockGuard {
