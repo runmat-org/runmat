@@ -73,11 +73,6 @@ pub(super) async fn evaluate(
     if target_rows <= rows {
         return RootedValue::in_optional_context(source.value().clone(), runtime);
     }
-    if object.is_class(runmat_types::standard::TIMETABLE) {
-        return Err(invalid(
-            "timetable row-time extrapolation remains unverified; no row times were synthesized",
-        ));
-    }
     let props = match object.property("Properties") {
         Some(Value::Struct(props)) => props,
         _ => {
@@ -95,6 +90,29 @@ pub(super) async fn evaluate(
             "padding a zero-variable table requires canonical nonzero-height geometry support",
         ));
     }
+    let row_times = if object.is_class(runmat_types::standard::TIMETABLE) {
+        if options.side != controls::Side::Trailing {
+            return Err(invalid(
+                "leading and both-side timetable time extension remain unverified",
+            ));
+        }
+        let times = props
+            .fields
+            .get("RowTimes")
+            .ok_or_else(|| invalid("timetable RowTimes are missing"))?;
+        Some(
+            crate::builtins::table::extend_regular_duration_row_times(
+                runtime,
+                times,
+                rows,
+                target_rows,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+    authority()?;
     let (mut destination, mut roots) =
         crate::execution::structure::replacement::record(variables, runtime)?;
     let dimension = Value::Num(1.);
@@ -142,7 +160,7 @@ pub(super) async fn evaluate(
         columns,
         target_rows,
         None,
-        None,
+        row_times,
     )?;
     authority()?;
     drop(roots);

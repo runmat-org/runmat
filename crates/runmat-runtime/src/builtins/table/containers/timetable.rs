@@ -1,4 +1,6 @@
 use super::*;
+mod padding;
+pub(crate) use padding::extend_regular_duration_row_times;
 
 #[derive(Default)]
 pub(in crate::builtins::table) struct Array2TimetableOptions {
@@ -310,16 +312,32 @@ pub(in crate::builtins::table) fn validate_explicit_row_times(
     value: &Value,
     height: usize,
 ) -> BuiltinResult<()> {
-    let tensor = if crate::builtins::datetime::is_datetime_object(value) {
-        crate::builtins::datetime::serials_from_datetime_value(value)?
-    } else if crate::builtins::duration::is_duration_object(value) {
-        crate::builtins::duration::duration_tensor_from_duration_value(value)?
-    } else {
-        return Err(invalid_argument(
-            "array2timetable: RowTimes must be a datetime or duration vector",
-        ));
+    let field = match value {
+        Value::Object(object) if object.is_class(runmat_types::standard::DATETIME) => {
+            object.property(runmat_builtins::DATETIME_SERIAL_PROPERTY)
+        }
+        Value::Object(object) if object.is_class(runmat_types::standard::DURATION) => {
+            object.property(runmat_builtins::DURATION_DAYS_PROPERTY)
+        }
+        _ => {
+            return Err(invalid_argument(
+                "array2timetable: RowTimes must be a datetime or duration vector",
+            ))
+        }
     };
-    if tensor.len() != height || tensor.cols() != 1 {
+    // Borrow legacy scalar storage: managed preflight must not manufacture
+    // an ordinary one-element Tensor just to inspect its geometry.
+    let valid = match field {
+        Some(Value::Num(_)) => height == 1,
+        Some(Value::Tensor(tensor)) => {
+            tensor.len() == height
+                && tensor.shape().first().copied().unwrap_or(1) == height
+                && tensor.shape().get(1).copied().unwrap_or(1) == 1
+                && tensor.shape().iter().skip(2).all(|&extent| extent == 1)
+        }
+        _ => false,
+    };
+    if !valid {
         return Err(invalid_argument(format!(
             "array2timetable: RowTimes must be a {height}-by-1 vector"
         )));

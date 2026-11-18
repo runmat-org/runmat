@@ -100,11 +100,7 @@ pub(crate) fn table_replace_observations_owned(
             .map(RootedValue::value)
             .or_else(|| props.fields.get(ROW_TIMES))
             .ok_or_else(|| invalid_variable("timetable row-time replacement is required"))?;
-        if !matches!(times, Value::Object(value) if value.is_class(runmat_types::standard::DATETIME) || value.is_class(runmat_types::standard::DURATION))
-            || value_row_count(times)? != height
-        {
-            return Err(invalid_variable("R2026a timetable RowTimes must be datetime or duration with the new observation count"));
-        }
+        validate_explicit_row_times(times, height)?;
     } else if row_times.is_some() {
         return Err(invalid_variable(
             "table input cannot receive timetable RowTimes",

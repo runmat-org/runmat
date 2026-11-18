@@ -562,6 +562,132 @@ fn table_padding_fixture() -> Value {
     )
     .unwrap()
 }
+fn timetable_padding_fixture(times: &[f64], shape: &[usize]) -> Value {
+    let table = crate::builtins::table::table_from_columns(
+        vec!["Data".into()],
+        vec![Value::Tensor(
+            Tensor::new(
+                (1..=shape[0]).map(|n| n as f64).collect(),
+                vec![shape[0], 1],
+            )
+            .unwrap(),
+        )],
+    )
+    .unwrap();
+    let Value::Object(table) = table else {
+        unreachable!()
+    };
+    let Some(Value::Struct(props)) = table.property("Properties") else {
+        unreachable!()
+    };
+    let mut properties = runmat_value::UnboundedStructValueBuilder::from_structure(props.clone());
+    properties.insert(
+        "RowTimes",
+        temporal_fixture(
+            "duration",
+            &[(runmat_builtins::DURATION_DAYS_PROPERTY, times)],
+            shape,
+        ),
+    );
+    properties.insert(
+        "DimensionNames",
+        Value::StringArray(
+            runmat_value::StringArray::new(vec!["Time".into(), "Variables".into()], vec![1, 2])
+                .unwrap(),
+        ),
+    );
+    let properties = Value::Struct(properties.finish());
+    let mut builder = runmat_value::UnboundedObjectBuilder::with_property_capacity("timetable", 3);
+    builder.insert(
+        "__table_variables".into(),
+        Value::Struct(
+            crate::builtins::table::table_variables_ref(&table)
+                .unwrap()
+                .unwrap()
+                .clone(),
+        ),
+    );
+    builder.insert("__table_properties".into(), properties.clone());
+    builder.insert("Properties".into(), properties);
+    Value::Object(builder.finish())
+}
+#[test]
+fn regular_duration_timetable_padding_extends_times_independently_of_data_pattern() {
+    for managed in [false, true] {
+        for pattern in ["constant", "edge", "circular", "flip", "reflect"] {
+            let source = timetable_padding_fixture(&[0., 1. / 12., 1. / 6.], &[3, 1]);
+            let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+            let runtime =
+                RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                    .with_service_ports(
+                        RuntimeServicePorts::default()
+                            .with_parallel(Rc::new(Finite(ledger.clone()))),
+                    );
+            let options = [Value::from("Pattern"), Value::from(pattern)];
+            let result = block_on(evaluate(
+                if managed { Some(&runtime) } else { None },
+                &source,
+                &Value::Num(6.),
+                controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&options))
+                    .unwrap(),
+            ))
+            .unwrap();
+            let Value::Object(output) = result.value() else {
+                panic!("timetable")
+            };
+            let Some(Value::Struct(props)) = output.property("Properties") else {
+                panic!("properties")
+            };
+            let Some(Value::Object(times)) = props.fields.get("RowTimes") else {
+                panic!("duration times")
+            };
+            let Some(Value::Tensor(days)) = times.property(runmat_builtins::DURATION_DAYS_PROPERTY)
+            else {
+                panic!("days")
+            };
+            assert_eq!(days.shape(), &[6, 1]);
+            assert_eq!(
+                days.materialize_f64(),
+                (0..6).map(|n| (1. / 12.) * n as f64).collect::<Vec<_>>()
+            );
+            assert_eq!(
+                times.property("Format"),
+                Some(&Value::from("retained format"))
+            );
+            assert_eq!(
+                output.property("Properties"),
+                output.property("__table_properties")
+            );
+            drop(result);
+            drop(source);
+            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        }
+    }
+    for (times, shape) in [
+        (vec![], vec![0, 1]),
+        (vec![0.], vec![1, 1]),
+        (vec![0., 1., 3.], vec![3, 1]),
+        (vec![0., 2., 1.], vec![3, 1]),
+        (vec![0., 1., f64::NAN], vec![3, 1]),
+        (vec![0., 1., 2., 3.], vec![2, 2]),
+    ] {
+        assert!(run_container(
+            &timetable_padding_fixture(&times, &shape),
+            &Value::Num(6.),
+            &[]
+        )
+        .is_err());
+    }
+    let source = timetable_padding_fixture(&[0., 1., 2.], &[3, 1]);
+    for side in ["leading", "both"] {
+        assert!(run_container(
+            &source,
+            &Value::Num(6.),
+            &[Value::from("Side"), Value::from(side)]
+        )
+        .is_err());
+    }
+}
 #[test]
 fn table_padding_uses_observation_axis_and_retains_canonical_metadata() {
     let source = table_padding_fixture();
@@ -808,7 +934,68 @@ fn observation_replacement_validates_explicit_axes_without_extrapolating() {
         output.property("Properties"),
         output.property("__table_properties")
     );
-    assert!(run_container(&Value::Object(timetable), &Value::Num(3.), &[]).is_err());
+    assert!(run_container(&Value::Object(timetable.clone()), &Value::Num(3.), &[]).is_ok());
+    let bad_times = temporal_fixture(
+        "duration",
+        &[(
+            runmat_builtins::DURATION_DAYS_PROPERTY,
+            &[0., 1., 2., 3., 4., 5.],
+        )],
+        &[3, 2],
+    );
+    let bad_times = crate::execution::RootedValue::in_optional_context(bad_times, None).unwrap();
+    assert!(crate::builtins::table::table_replace_observations_owned(
+        None,
+        &timetable,
+        columns(),
+        3,
+        None,
+        Some(bad_times)
+    )
+    .is_err());
+    // Legacy temporal scalar components remain valid without constructing a
+    // temporary Tensor during managed axis validation.
+    let mut scalar = runmat_value::UnboundedObjectBuilder::with_property_capacity("duration", 1);
+    scalar.insert(
+        runmat_builtins::DURATION_DAYS_PROPERTY.into(),
+        Value::Num(0.),
+    );
+    let scalar =
+        crate::execution::RootedValue::in_optional_context(Value::Object(scalar.finish()), None)
+            .unwrap();
+    let Value::Object(original) = &source else {
+        unreachable!()
+    };
+    let single_columns = crate::execution::RootedValue::in_optional_context(
+        Value::Struct(
+            crate::builtins::table::table_variables_ref(original)
+                .unwrap()
+                .unwrap()
+                .clone(),
+        ),
+        None,
+    )
+    .unwrap();
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let single = crate::builtins::table::table_replace_observations_owned(
+        Some(&runtime),
+        &timetable,
+        single_columns,
+        1,
+        None,
+        Some(scalar),
+    )
+    .unwrap();
+    let Value::Object(output) = single.value() else {
+        panic!("scalar timetable")
+    };
+    assert_eq!(crate::builtins::table::table_height(output).unwrap(), 1);
+    drop(single);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 #[test]
 fn categorical_padding_preserves_dictionary_undefined_values_and_metadata() {
@@ -1526,6 +1713,7 @@ fn managed_container_capacity_and_turn_cancellation_refund_unpublished_backing()
             )])),
             categorical_fixture(&[1., 2.], &["low", "high"], false),
             table_padding_fixture(),
+            timetable_padding_fixture(&[0., 1., 2.], &[3, 1]),
             temporal_fixture(
                 "datetime",
                 &[(runmat_builtins::DATETIME_SERIAL_PROPERTY, &[10., 20.])],
