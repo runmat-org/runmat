@@ -6,7 +6,7 @@ use super::proto::{set, shape, Float, Node};
 use ReadError::{Invalid, Unsupported};
 
 type Result<T> = std::result::Result<T, ReadError>;
-const MAX_TENSOR_BYTES: usize = 8 * 1024 * 1024;
+pub(super) const MAX_TENSOR_BYTES: usize = 8 * 1024 * 1024;
 
 pub(super) struct Constant {
     pub dims: Vec<usize>,

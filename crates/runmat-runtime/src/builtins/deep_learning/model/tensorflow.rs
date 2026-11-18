@@ -4,6 +4,7 @@ mod constants;
 mod lower;
 mod proto;
 mod restore;
+mod spatial;
 #[cfg(test)]
 mod tests;
 
@@ -19,8 +20,10 @@ use crate::context::{
 };
 use crate::{execution::RootedValue, BuiltinResult, RuntimeError};
 
+use super::input_spec::ImageInputSize;
 use super::{file_input::ModelFolderInput, protobuf::ReadError};
 use lower::Output;
+use runmat_value::Value;
 
 const NAME: &str = "importTensorFlowNetwork";
 
@@ -52,6 +55,7 @@ fn source_error(source: std::io::Error) -> RuntimeError {
 struct Request<'a> {
     folder: String,
     output: Output<'a>,
+    image_size: Option<ImageInputSize>,
     verbose: bool,
 }
 
@@ -102,11 +106,23 @@ fn request(args: FunctionArgumentView<'_>) -> BuiltinResult<Request<'_>> {
             return Err(invalid("Namespace must be nonempty text"));
         }
     }
-    if let Some(value) = parsed.get("imageinputsize") {
-        // The admitted feature signature already declares its shape. The
-        // documented override is consumed only for missing image geometry.
-        super::input_spec::ImageInputSize::parse(value, NAME)?;
-    }
+    let image_size = parsed
+        .get("imageinputsize")
+        .map(|value| {
+            // The option accepts a vector; the image-layer constructor owns the
+            // stricter canonical row representation.
+            if let Value::Tensor(tensor) = value {
+                if matches!(tensor.shape(), [2 | 3, 1]) {
+                    let row = tensor
+                        .clone()
+                        .reshape(vec![1, tensor.len()])
+                        .map_err(|_| invalid("invalid ImageInputSize vector"))?;
+                    return ImageInputSize::parse(&Value::Tensor(row), NAME).map(|(size, _)| size);
+                }
+            }
+            ImageInputSize::parse(value, NAME).map(|(size, _)| size)
+        })
+        .transpose()?;
     let target = parsed
         .get("targetnetwork")
         .map(|value| scalar_text(value, NAME))
@@ -146,6 +162,7 @@ fn request(args: FunctionArgumentView<'_>) -> BuiltinResult<Request<'_>> {
     Ok(Request {
         folder,
         output,
+        image_size,
         verbose,
     })
 }
@@ -200,7 +217,8 @@ pub(super) async fn from_folder(
     .map_err(source_error)?;
     cancellation(runtime)?;
     let model = proto::Model::decode(&bytes).map_err(model_error)?;
-    let mut plan = lower::admit(&model).map_err(model_error)?;
+    let mut plan = lower::admit(&model, request.image_size.as_ref()).map_err(model_error)?;
+    plan.check_target(&request.output).map_err(model_error)?;
     if plan.needs_checkpoint() {
         let bind = async {
             cancellation(runtime)?;

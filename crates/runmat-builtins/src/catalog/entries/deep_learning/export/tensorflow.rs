@@ -93,23 +93,25 @@ const REFERENCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
 const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some(NAME), slug: Some(NAME),
-    summary: "Import supported TensorFlow 2 SavedModel feature networks.",
-    description: "Use `importTensorFlowNetwork(folder, TargetNetwork='dlnetwork')` to import a supported serving graph. For a legacy DAGNetwork, specify `OutputLayerType='classification'` or `OutputLayerType='regression'`. The importer preserves frozen or checkpoint-backed kernel values.",
+    summary: "Import supported TensorFlow 2 SavedModel feature and image networks.",
+    description: "Use `importTensorFlowNetwork(folder, TargetNetwork='dlnetwork')` to import a supported feature or image serving graph. For a legacy feature DAGNetwork, specify `OutputLayerType='classification'` or `OutputLayerType='regression'`. The importer preserves the original numeric class of frozen or checkpoint-backed kernels.",
     keywords: &["TensorFlow", "SavedModel", "serving signature", "pretrained", "network import"],
     related: &["dlnetwork", "importKerasNetwork", "importONNXNetwork", "predict", "classify"],
     sections: &[
         BuiltinDocumentationSection { heading: "Choose a network target", paragraphs: &[
             "A dlnetwork has no legacy loss layer and ignores Classes and OutputLayerType. A DAGNetwork needs an explicit output type in the supported profile. Classification uses the supplied Classes or labels 1 through N in score order.",
-            "Verbose defaults to true and reports the signature imported. The supported feature graphs do not use ImageInputSize and do not generate files in Namespace.",
+            "Use ImageInputSize=[height,width] for grayscale or [height,width,channels] when image extents are missing. RunMat uses the shape in the model when it is complete. Image predictions use height, width, channel, batch order.",
+            "Verbose defaults to true and reports the signature imported. RunMat does not generate custom layer files in Namespace.",
         ]},
         BuiltinDocumentationSection { heading: "Admitted models", paragraphs: &[
-            "Supply a local folder with a nonempty saved_model.pb of at most 32 MiB. RunMat selects the TensorFlow 2 serve MetaGraph and its serving_default signature. The signature has one real single or double input and output with dynamic batch and known feature width.",
-            "The serving graph supports Identity, untransposed MatMul, an optional feature BiasAdd, ReLU, and feature Softmax. Host prediction adds Bias after the dot product in the same class. The kernel and bias can be frozen constants or read-only variables with an explicit V2 SaverDef binding to a local single-shard TensorBundle.",
-            "RunMat reads the selected variables through the saved assignment and RestoreV2 result metadata. It does not run TensorFlow or any restore, assignment, initializer, or asset operation. Aliased resources, sharded or sliced checkpoints, custom layers and executors, saved loss discovery, image and pixel outputs, multiple inputs or outputs, branched graphs, resident execution, and managed host budgets remain unsupported.",
+            "Supply a local folder with a nonempty saved_model.pb of at most 32 MiB. RunMat selects the TensorFlow 2 serve MetaGraph and its serving_default signature. The signature has one real single or double input and output with dynamic batch.",
+            "Feature graphs support Identity, untransposed MatMul, an optional feature BiasAdd after the dot product, ReLU, and feature Softmax. Image dlnetwork graphs support Identity, ungrouped NHWC Conv2D without bias using VALID or SAME padding, and ReLU. RunMat preserves channel order when converting row-major HWIO filters.",
+            "Parameters can be frozen constants or read-only variables with an explicit V2 SaverDef binding to a local single-shard TensorBundle. RunMat reads the selected variables through the saved assignment and RestoreV2 result metadata without running TensorFlow or any restore, assignment, initializer, or asset operation.",
+            "Spatial BiasAdd, pooling, spatial Softmax, image-to-feature conversion, grouped convolution, explicit padding, NCHW, legacy image and pixel outputs, saved loss discovery, multiple inputs or outputs, branched graphs, custom layers, resident execution and managed host budgets remain unsupported.",
         ]},
     ],
     examples: &[],
-    example_exemption: Some("The native fixture supplies a bounded two-function SavedModel folder and verifies typed network objects, numerical prediction, and classification."),
+    example_exemption: Some("The native fixtures construct bounded SavedModel folders and check typed feature and image networks, host prediction, and feature classification."),
     faqs: &[],
     links: &[SOURCE, REFERENCE], media: &[],
     evidence: BuiltinDocumentationEvidence {

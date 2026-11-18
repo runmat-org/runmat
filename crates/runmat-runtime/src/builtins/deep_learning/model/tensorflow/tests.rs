@@ -45,10 +45,14 @@ pub(super) fn shape(out: &mut Vec<u8>, field: u64, dims: &[i64]) {
 }
 
 fn endpoint(reference: &str, count: i64) -> Vec<u8> {
+    shaped_endpoint(reference, &[-1, count])
+}
+
+fn shaped_endpoint(reference: &str, dims: &[i64]) -> Vec<u8> {
     let mut out = Vec::new();
     bytes(&mut out, 1, reference);
     integer(&mut out, 2, 1); // DT_FLOAT
-    shape(&mut out, 3, &[-1, count]);
+    shape(&mut out, 3, dims);
     out
 }
 
@@ -530,9 +534,9 @@ fn tensor_flow_serving_binding_selects_meta_signature_and_nested_named_ports() {
     let model = Model::decode(&bytes).unwrap();
     assert_eq!(model.input.key, "x");
     assert_eq!(model.input.dtype, Float::Single);
-    assert_eq!(model.input.features, 3);
+    assert_eq!(model.input.shape, super::proto::EndpointShape::Feature(3));
     assert_eq!(model.output.key, "scores");
-    assert_eq!(model.output.features, 2);
+    assert_eq!(model.output.shape, super::proto::EndpointShape::Feature(2));
     assert_eq!(
         Reference::decode(model.input.reference, false).unwrap(),
         Reference::Graph("serving_default_x")
@@ -605,7 +609,7 @@ fn tensor_flow_saved_model_rejects_missing_or_ambiguous_ports_and_constant_exten
     let wrong_port = saved_model_using_port(false, false, "relu:output:0");
     let model = Model::decode(&wrong_port).unwrap();
     assert!(matches!(
-        super::lower::admit(&model),
+        super::lower::admit(&model, None),
         Err(ReadError::Invalid(
             "TensorFlow FunctionDef names the wrong operator result"
         ))
@@ -637,11 +641,13 @@ fn tensor_flow_saver_proves_keys_without_resource_name_matching_or_serving_write
     assert_eq!(bindings["graph_weight_7"].key, KERNEL);
     assert_eq!(bindings["graph_weight_7"].shape, [3, 2]);
     assert_eq!(bindings["graph_offset_4"].key, BIAS);
-    assert!(super::lower::admit(&model).unwrap().needs_checkpoint());
+    assert!(super::lower::admit(&model, None)
+        .unwrap()
+        .needs_checkpoint());
     let bad_port = variable_model("RestoreV2:tensors:2", false);
     let model = Model::decode(&bad_port).unwrap();
     assert!(matches!(
-        super::lower::admit(&model),
+        super::lower::admit(&model, None),
         Err(ReadError::Invalid(
             "TensorFlow assignment has no matching RestoreV2 result"
         ))
@@ -649,7 +655,7 @@ fn tensor_flow_saver_proves_keys_without_resource_name_matching_or_serving_write
     let writer = variable_model("RestoreV2:tensors:0", true);
     let model = Model::decode(&writer).unwrap();
     assert!(matches!(
-        super::lower::admit(&model),
+        super::lower::admit(&model, None),
         Err(ReadError::Unsupported(
             "TensorFlow serving control dependency is not proven read-only"
         ))
@@ -826,4 +832,147 @@ fn tensor_flow_saved_model_folder_initializes_real_dense_for_dl_and_legacy_netwo
     ))
     .unwrap();
     assert_eq!(restored_y.value(), y.value());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
+    use crate::dispatcher::call_builtin_async;
+    use futures::executor::block_on;
+    use runmat_builtins::DeepLearningLayerKind as K;
+    use runmat_value::{Tensor, Value};
+
+    let hwio = [
+        1., -1., -0., 1., 0., 0., 1., 0., 2., 0., -1., 0., 3., 0., 0., 0.,
+    ];
+    let mut conv = node("conv", "Conv2D", &["x", "kernel:output:0"]);
+    attr_dtype(&mut conv, "T");
+    let mut list = Vec::new();
+    bytes(&mut list, 3, [1; 4]);
+    let mut attr = Vec::new();
+    bytes(&mut attr, 1, list);
+    map(&mut conv, 5, "strides", attr);
+    let mut attr = Vec::new();
+    bytes(&mut attr, 2, "SAME");
+    map(&mut conv, 5, "padding", attr);
+    let wrapper = function(
+        "spatial_inference",
+        "output",
+        "relu:activations:0",
+        &[
+            constant("kernel", &[2, 2, 2, 2], &hwio, false),
+            conv,
+            unary("relu", "Relu", "conv:output:0"),
+        ],
+    );
+    let mut graph = Vec::new();
+    let dims = [-1, -1, 3, 2];
+    bytes(&mut graph, 1, placeholder("image", 1, &dims));
+    bytes(
+        &mut graph,
+        1,
+        call("PartitionedCall", "image", "spatial_inference"),
+    );
+    let mut library = Vec::new();
+    bytes(&mut library, 1, wrapper);
+    bytes(&mut graph, 2, library);
+    let mut info = Vec::new();
+    bytes(&mut info, 4, "serve");
+    let mut meta = Vec::new();
+    bytes(&mut meta, 1, info);
+    bytes(&mut meta, 2, graph);
+    let mut signature = Vec::new();
+    map(
+        &mut signature,
+        1,
+        "image",
+        shaped_endpoint("image:0", &dims),
+    );
+    map(
+        &mut signature,
+        2,
+        "output",
+        shaped_endpoint("PartitionedCall:0", &dims),
+    );
+    bytes(&mut signature, 3, "tensorflow/serving/predict");
+    map(&mut meta, 5, "serving_default", signature);
+    let mut model = Vec::new();
+    integer(&mut model, 1, 1);
+    bytes(&mut model, 2, meta);
+
+    let _provider = runmat_filesystem::provider_override_lock();
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("saved_model.pb"), model).unwrap();
+    let folder = Value::string(directory.path().to_string_lossy().into_owned());
+    let image_size = |width| Value::Tensor(Tensor::new(vec![2., width, 2.], vec![3, 1]).unwrap());
+    let import = |target, size| {
+        let mut args = vec![
+            folder.clone(),
+            Value::string("TargetNetwork"),
+            Value::string(target),
+            Value::string("OutputLayerType"),
+            Value::string("classification"),
+            Value::string("Verbose"),
+            Value::Bool(false),
+        ];
+        if let Some(size) = size {
+            args.extend([Value::string("ImageInputSize"), size]);
+        }
+        block_on(call_builtin_async(super::NAME, &args))
+    };
+    let error = import("dlnetwork", None).unwrap_err();
+    assert!(error.message().contains("ImageInputSize to resolve"));
+    let error = import("dlnetwork", Some(image_size(4.))).unwrap_err();
+    assert!(error
+        .message()
+        .contains("declared TensorFlow input geometry"));
+    let error = import("dagnetwork", Some(image_size(3.))).unwrap_err();
+    assert!(error.message().contains("spatial output requires"));
+
+    let net = import("dlnetwork", Some(image_size(3.))).unwrap();
+    let Value::Object(network) = net.value() else {
+        panic!("typed dlnetwork");
+    };
+    assert_eq!(network.property("Initialized"), Some(&Value::Bool(true)));
+    let Some(Value::ObjectArray(layers)) = network.property("Layers") else {
+        panic!("typed layer column");
+    };
+    let [Value::Object(input), Value::Object(conv), Value::Object(relu)] = layers.data() else {
+        panic!("image, convolution and activation");
+    };
+    assert!(input.class_name().is(K::ImageInput.class()));
+    assert!(conv.class_name().is(K::Convolution2D.class()));
+    assert!(relu.class_name().is(K::Relu.class()));
+    let slots = super::super::parameters::view(network, super::NAME).unwrap();
+    let [slot] = slots.as_slice() else {
+        panic!("only a filter learnable");
+    };
+    let Some(Value::Tensor(weights)) = slot.value else {
+        panic!("bound HWIO filter");
+    };
+    assert_eq!(weights.shape(), [2, 2, 2, 2]);
+    let values = weights.as_f32_slice().unwrap();
+    assert_eq!(
+        values,
+        [1., 2., 0., 3., -0., -1., 1., 0., -1., 0., 0., 0., 1., 0., 0., 0.]
+    );
+    assert_eq!(values[4].to_bits(), (-0.0f32).to_bits());
+    let image = Value::Tensor(
+        Tensor::from_f32(
+            vec![1., 2., 3., 4., 5., 6., 10., 20., 30., 40., 50., 60.],
+            vec![2, 3, 2],
+        )
+        .unwrap(),
+    );
+    let output = block_on(call_builtin_async("predict", &[net.value().clone(), image])).unwrap();
+    let Value::Tensor(output) = output.value() else {
+        panic!("typed image prediction");
+    };
+    // SAME has an odd pad on bottom/right. Compare the full, distinctly
+    // ordered channel planes, including the clipped ReLU value at the edge.
+    assert_eq!(output.shape(), [2, 3, 2]);
+    assert_eq!(
+        output.as_f32_slice().unwrap(),
+        [27., 42., 39., 64., 0., 6., 9., 18., 27., 36., 45., 54.]
+    );
 }

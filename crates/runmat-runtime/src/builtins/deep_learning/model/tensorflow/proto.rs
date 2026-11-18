@@ -14,7 +14,7 @@ const MAX_NODES: usize = 8192;
 const MAX_FUNCTIONS: usize = 512;
 const MAX_NODE_INPUTS: usize = 128;
 const MAX_ATTRIBUTES: usize = 128;
-const MAX_AXIS: usize = 1_000_000;
+pub(super) const MAX_AXIS: usize = 1_000_000;
 const MAX_RANK: usize = 8;
 const MAX_NAME: usize = 512;
 
@@ -167,11 +167,29 @@ pub(super) fn boolean(value: WireValue<'_>) -> Result<bool> {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum EndpointShape {
+    Feature(usize),
+    Image([Option<usize>; 3]),
+}
+
+impl EndpointShape {
+    pub(super) fn decode(dims: &[Option<usize>]) -> Result<Self> {
+        match dims {
+            [None, Some(features)] if *features > 0 => Ok(Self::Feature(*features)),
+            [None, h, w, c] if ![*h, *w, *c].contains(&Some(0)) => Ok(Self::Image([*h, *w, *c])),
+            _ => Err(Unsupported(
+                "expected dynamic-batch TensorFlow feature or NHWC image endpoints with positive known extents",
+            )),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Endpoint<'a> {
     pub key: &'a str,
     pub reference: &'a str,
     pub dtype: Float,
-    pub features: usize,
+    pub shape: EndpointShape,
 }
 
 impl<'a> Endpoint<'a> {
@@ -192,19 +210,11 @@ impl<'a> Endpoint<'a> {
             }
         }
         let dims = dims.ok_or(Invalid("TensorFlow serving endpoint has no shape"))?;
-        let [None, Some(features)] = dims.as_slice() else {
-            return Err(Unsupported(
-                "expected TensorFlow dynamic-batch feature endpoints",
-            ));
-        };
-        if *features == 0 {
-            return Err(Invalid("TensorFlow serving feature width must be positive"));
-        }
         Ok(Self {
             key,
             reference: reference.ok_or(Invalid("TensorFlow endpoint has no graph reference"))?,
             dtype: dtype.ok_or(Invalid("TensorFlow endpoint has no element type"))?,
-            features: *features,
+            shape: EndpointShape::decode(&dims)?,
         })
     }
 }
@@ -596,6 +606,28 @@ impl<'a> Node<'a> {
             }
         }
         Ok(types)
+    }
+
+    pub(super) fn integers(&self, key: &str) -> Result<Option<Vec<i64>>> {
+        let Some(list) = self.attribute(key, 1)? else {
+            return Ok(None);
+        };
+        let mut wire = Wire::new(list.bytes()?);
+        let mut items = Vec::new();
+        while let Some((tag, value)) = wire.next()? {
+            if tag != 3 {
+                return Err(Invalid("unexpected item in TensorFlow integer list"));
+            }
+            if let WireValue::Bytes(packed) = value {
+                let mut packed = Wire::new(packed);
+                while !packed.is_empty() {
+                    push(&mut items, packed.varint()? as i64, 8)?;
+                }
+            } else {
+                push(&mut items, value.varint()? as i64, 8)?;
+            }
+        }
+        Ok(Some(items))
     }
 
     pub(super) fn edges(&self) -> Result<(&[&'a str], &[&'a str])> {

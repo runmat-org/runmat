@@ -1,22 +1,29 @@
-//! Lower a bounded read-only feature chain through canonical layer owners.
+//! Lower bounded read-only chains through canonical layer owners.
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
 };
 
 use runmat_builtins::{DeepLearningLayerKind as K, DeepLearningLayerOption as O};
-use runmat_value::{Tensor, Value};
+use runmat_value::{NumericStorage, Tensor, Value};
 
 use super::super::protobuf::ReadError;
 use super::checkpoint;
-use super::constants::Constant;
+use super::constants::{Constant, MAX_TENSOR_BYTES};
 use super::proto::{
-    boolean, control_name, shape, DType, Endpoint, Float, Model, Node, Nodes, Reference,
+    boolean, control_name, shape, DType, Endpoint, EndpointShape, Float, Model, Node, Nodes,
+    Reference,
 };
 use super::restore::{self, Resource};
+use super::spatial::{self, Geometry};
 use crate::builtins::deep_learning::{
-    layer_helpers::layer_object, layers::fully_connected_object_with_bias_mode,
-    model::execution::host::dense::BiasMode,
+    layer_helpers::layer_object,
+    layers::{fully_connected_object_with_bias_mode, image_input, spatial::convolution_2d},
+    model::{
+        execution::host::{conv::spatial::Spec, dense::BiasMode},
+        input_spec::ImageInputSize,
+    },
 };
 use crate::{context::RuntimeContext, execution::RootedValue, BuiltinResult};
 use ReadError::{Invalid, Unsupported};
@@ -34,8 +41,32 @@ enum Parameter<'a> {
     Frozen(Tensor),
     Checkpoint {
         resource: Rc<Resource<'a>>,
-        target: [usize; 2],
+        target: ParameterTarget,
     },
+}
+
+#[derive(Clone, Copy)]
+enum ParameterTarget {
+    Linear([usize; 2]),
+    Hwio([usize; 4]),
+}
+
+impl ParameterTarget {
+    fn shape(&self) -> &[usize] {
+        match self {
+            Self::Linear(shape) => shape,
+            Self::Hwio(shape) => shape,
+        }
+    }
+
+    fn tensor(self, source: Cow<'_, NumericStorage>) -> Result<Tensor> {
+        let data = match self {
+            Self::Linear(_) => source.into_owned(),
+            Self::Hwio(shape) => spatial::hwio(&source, shape)?,
+        };
+        Tensor::from_numeric_storage(data, self.shape().to_vec())
+            .map_err(|_| Invalid("invalid TensorFlow parameter tensor"))
+    }
 }
 
 enum Step<'a> {
@@ -43,8 +74,23 @@ enum Step<'a> {
         weights: Parameter<'a>,
         bias: Option<Parameter<'a>>,
     },
+    Conv {
+        geometry: Spec,
+        channels: usize,
+        weights: Parameter<'a>,
+    },
     Relu,
     Softmax,
+}
+
+impl<'a> Step<'a> {
+    fn parameters(&mut self) -> [Option<&mut Parameter<'a>>; 2] {
+        match self {
+            Self::Dense { weights, bias } => [Some(weights), bias.as_mut()],
+            Self::Conv { weights, .. } => [Some(weights), None],
+            _ => [None, None],
+        }
+    }
 }
 
 pub(super) enum Output<'a> {
@@ -56,12 +102,14 @@ pub(super) enum Output<'a> {
 pub(super) struct Plan<'a> {
     pub input: Endpoint<'a>,
     pub output: Endpoint<'a>,
+    input_geometry: Geometry,
+    output_geometry: Geometry,
     steps: Vec<Step<'a>>,
 }
 
 #[derive(Clone)]
 enum Operand<'a> {
-    Feature(Flow),
+    Flow(Flow),
     Constant(Rc<Constant>),
     Variable(Rc<Resource<'a>>),
     Resource(Rc<Resource<'a>>),
@@ -70,7 +118,7 @@ enum Operand<'a> {
 impl Operand<'_> {
     fn dtype(&self) -> DType {
         match self {
-            Self::Feature(flow) => DType::Real(flow.dtype),
+            Self::Flow(flow) => DType::Real(flow.dtype),
             Self::Constant(constant) => DType::Real(constant.dtype),
             Self::Variable(resource) => DType::Real(resource.dtype),
             Self::Resource(_) => DType::Resource,
@@ -89,7 +137,7 @@ impl Operand<'_> {
 #[derive(Clone, Copy)]
 struct Flow {
     index: usize,
-    features: usize,
+    geometry: Geometry,
     dtype: Float,
 }
 
@@ -116,7 +164,8 @@ impl<'a, 'scope> Scope<'a, 'scope> {
 struct Lowering<'a, 'graph> {
     model: &'graph Model<'a>,
     placeholder: &'a str,
-    input: Endpoint<'a>,
+    image_size: Option<&'graph ImageInputSize>,
+    input_geometry: Option<Geometry>,
     steps: Vec<Step<'a>>,
     calls: Vec<&'a str>,
     node_count: usize,
@@ -128,14 +177,18 @@ struct Lowering<'a, 'graph> {
     variables_used: BTreeSet<&'a str>,
 }
 
-pub(super) fn admit<'a>(model: &Model<'a>) -> Result<Plan<'a>> {
+pub(super) fn admit<'a>(
+    model: &Model<'a>,
+    image_size: Option<&ImageInputSize>,
+) -> Result<Plan<'a>> {
     let Reference::Graph(placeholder) = Reference::decode(model.input.reference, false)? else {
         unreachable!("GraphDef input")
     };
     let mut lowering = Lowering {
         model,
         placeholder,
-        input: model.input,
+        image_size,
+        input_geometry: None,
         steps: Vec::new(),
         calls: Vec::new(),
         node_count: 0,
@@ -147,12 +200,12 @@ pub(super) fn admit<'a>(model: &Model<'a>) -> Result<Plan<'a>> {
         variables_used: BTreeSet::new(),
     };
     let mut scope = Scope::new(&model.graph.nodes, None);
-    let Operand::Feature(tail) = lowering.resolve(&mut scope, model.output.reference, 0)? else {
+    let Operand::Flow(tail) = lowering.resolve(&mut scope, model.output.reference, 0)? else {
         return Err(Unsupported(
-            "TensorFlow serving result must depend on the feature input",
+            "TensorFlow serving result must depend on its input",
         ));
     };
-    if tail.features != model.output.features || tail.dtype != model.output.dtype {
+    if !tail.geometry.matches(model.output.shape) || tail.dtype != model.output.dtype {
         return Err(Invalid(
             "TensorFlow graph result disagrees with signature shape or dtype",
         ));
@@ -161,10 +214,10 @@ pub(super) fn admit<'a>(model: &Model<'a>) -> Result<Plan<'a>> {
         || !lowering
             .steps
             .iter()
-            .any(|step| matches!(step, Step::Dense { .. }))
+            .any(|step| matches!(step, Step::Dense { .. } | Step::Conv { .. }))
     {
         return Err(Unsupported(
-            "expected a TensorFlow feature chain with a MatMul kernel",
+            "expected a TensorFlow chain with a MatMul or Conv2D kernel",
         ));
     }
     if lowering.variables_read != lowering.variables_used {
@@ -175,6 +228,10 @@ pub(super) fn admit<'a>(model: &Model<'a>) -> Result<Plan<'a>> {
     Ok(Plan {
         input: model.input,
         output: model.output,
+        input_geometry: lowering
+            .input_geometry
+            .ok_or(Invalid("TensorFlow graph did not consume its input"))?,
+        output_geometry: tail.geometry,
         steps: lowering.steps,
     })
 }
@@ -260,6 +317,7 @@ impl<'a> Lowering<'a, '_> {
                 "product",
                 &["T", "transpose_a", "transpose_b", "grad_a", "grad_b"][..],
             ),
+            "Conv2D" => ("output", spatial::CONV_ATTRIBUTES),
             "Relu" => ("activations", &["T"][..]),
             "Softmax" => ("softmax", &["T"][..]),
             "BiasAdd" => ("output", &["T", "data_format"][..]),
@@ -302,14 +360,20 @@ impl<'a> Lowering<'a, '_> {
                         .bytes()?,
                 )?;
                 let dtype = dtype(&node, "dtype")?;
-                if dims != [None, Some(self.input.features)] || dtype != self.input.dtype {
+                if dtype != self.model.input.dtype {
                     return Err(Invalid(
                         "TensorFlow Placeholder disagrees with the serving input",
                     ));
                 }
-                Operand::Feature(Flow {
+                let geometry = Geometry::input(
+                    self.model.input.shape,
+                    EndpointShape::decode(&dims)?,
+                    self.image_size,
+                )?;
+                self.input_geometry = Some(geometry);
+                Operand::Flow(Flow {
                     index: 0,
-                    features: self.input.features,
+                    geometry,
                     dtype,
                 })
             }
@@ -363,10 +427,13 @@ impl<'a> Lowering<'a, '_> {
                 value.clone()
             }
             "MatMul" => {
-                let [Operand::Feature(left), right] = values.as_slice() else {
+                let [Operand::Flow(left), right] = values.as_slice() else {
                     return Err(Unsupported(
                         "TensorFlow MatMul requires features and a kernel",
                     ));
+                };
+                let Geometry::Feature(features) = left.geometry else {
+                    return Err(Unsupported("TensorFlow MatMul requires a feature input"));
                 };
                 let dtype = dtype(&node, "T")?;
                 if left.dtype != dtype || right.dtype() != DType::Real(dtype) {
@@ -399,7 +466,7 @@ impl<'a> Lowering<'a, '_> {
                 let Some(&[inputs, outputs]) = right.parameter_shape() else {
                     return Err(Invalid("TensorFlow MatMul kernel must be rank two"));
                 };
-                if inputs != left.features {
+                if inputs != features {
                     return Err(Invalid(
                         "TensorFlow MatMul kernel width disagrees with feature input",
                     ));
@@ -407,21 +474,59 @@ impl<'a> Lowering<'a, '_> {
                 self.require_tail(*left)?;
                 // TensorFlow row-major [inputs, outputs] and canonical
                 // column-major [outputs, inputs] have the same word order.
-                let kernel = self.parameter(right, [outputs, inputs], dtype)?;
+                let kernel =
+                    self.parameter(right, ParameterTarget::Linear([outputs, inputs]), dtype)?;
                 self.append(
                     Step::Dense {
                         weights: kernel,
                         bias: None,
                     },
-                    outputs,
+                    Geometry::Feature(outputs),
+                    dtype,
+                )
+            }
+            "Conv2D" => {
+                let [Operand::Flow(input), filter] = values.as_slice() else {
+                    return Err(Unsupported(
+                        "TensorFlow Conv2D requires an image and a filter",
+                    ));
+                };
+                let Geometry::Image(image @ [_, _, channels]) = input.geometry else {
+                    return Err(Unsupported(
+                        "TensorFlow Conv2D requires an NHWC image input",
+                    ));
+                };
+                let dtype = dtype(&node, "T")?;
+                if dtype != input.dtype || filter.dtype() != DType::Real(dtype) {
+                    return Err(Invalid("TensorFlow Conv2D operand type differs from T"));
+                }
+                let hwio = filter
+                    .parameter_shape()
+                    .and_then(|shape| shape.try_into().ok())
+                    .ok_or(Invalid(
+                        "TensorFlow Conv2D requires a rank-four HWIO filter",
+                    ))?;
+                self.require_tail(*input)?;
+                let (geometry, output) = spatial::convolution(&node, image, hwio)?;
+                let weights = self.parameter(filter, ParameterTarget::Hwio(hwio), dtype)?;
+                self.append(
+                    Step::Conv {
+                        geometry,
+                        channels,
+                        weights,
+                    },
+                    output,
                     dtype,
                 )
             }
             "BiasAdd" => {
-                let [Operand::Feature(flow), offset] = values.as_slice() else {
+                let [Operand::Flow(flow), offset] = values.as_slice() else {
                     return Err(Unsupported(
                         "TensorFlow BiasAdd requires features and a bias vector",
                     ));
+                };
+                let Geometry::Feature(features) = flow.geometry else {
+                    return Err(Unsupported("TensorFlow spatial BiasAdd is unsupported"));
                 };
                 if node
                     .attribute("data_format", 2)?
@@ -436,7 +541,7 @@ impl<'a> Lowering<'a, '_> {
                 if dtype(&node, "T")? != flow.dtype || offset.dtype() != DType::Real(flow.dtype) {
                     return Err(Invalid("TensorFlow BiasAdd operand type differs from T"));
                 }
-                if offset.parameter_shape() != Some(&[flow.features][..]) {
+                if offset.parameter_shape() != Some(&[features][..]) {
                     return Err(Invalid(
                         "TensorFlow BiasAdd requires one bias value per feature",
                     ));
@@ -450,7 +555,8 @@ impl<'a> Lowering<'a, '_> {
                 if bias.is_some() {
                     return Err(Unsupported("TensorFlow MatMul already has a BiasAdd"));
                 }
-                let offset = self.parameter(offset, [flow.features, 1], flow.dtype)?;
+                let offset =
+                    self.parameter(offset, ParameterTarget::Linear([features, 1]), flow.dtype)?;
                 let Some(Step::Dense { bias, .. }) = self.steps.last_mut() else {
                     unreachable!("validated preceding MatMul")
                 };
@@ -458,12 +564,15 @@ impl<'a> Lowering<'a, '_> {
                 // A different producer port now denotes the result. The
                 // MatMul-only port is still cached but cannot be used as
                 // if it already included BiasAdd.
-                self.advance(flow.features, flow.dtype)
+                self.advance(flow.geometry, flow.dtype)
             }
             "Relu" | "Softmax" => {
-                let [Operand::Feature(flow)] = values.as_slice() else {
-                    return Err(Unsupported("expected a TensorFlow feature activation"));
+                let [Operand::Flow(flow)] = values.as_slice() else {
+                    return Err(Unsupported("expected a TensorFlow tensor activation"));
                 };
+                if node.op == "Softmax" && matches!(flow.geometry, Geometry::Image(_)) {
+                    return Err(Unsupported("TensorFlow spatial Softmax is unsupported"));
+                }
                 if dtype(&node, "T")? != flow.dtype {
                     return Err(Invalid(
                         "TensorFlow activation dtype disagrees with its operand",
@@ -476,7 +585,7 @@ impl<'a> Lowering<'a, '_> {
                     } else {
                         Step::Softmax
                     },
-                    flow.features,
+                    flow.geometry,
                     flow.dtype,
                 )
             }
@@ -524,22 +633,36 @@ impl<'a> Lowering<'a, '_> {
     fn parameter(
         &mut self,
         operand: &Operand<'a>,
-        target: [usize; 2],
+        target: ParameterTarget,
         dtype: Float,
     ) -> Result<Parameter<'a>> {
-        let bytes = target[0]
-            .checked_mul(target[1])
+        let bytes = target
+            .shape()
+            .iter()
+            .copied()
+            .try_fold(1usize, usize::checked_mul)
             .and_then(|count| count.checked_mul(dtype.width()))
-            .ok_or(Invalid("TensorFlow parameter size overflows"))?;
+            .filter(|size| *size <= MAX_TENSOR_BYTES)
+            .ok_or(Invalid(
+                "TensorFlow parameter exceeds the tensor byte limit",
+            ))?;
+        // A frozen source was already charged on decode. A checkpoint HWIO
+        // binding holds both the decoded source and the permuted destination.
+        let bytes = if matches!(
+            (operand, target),
+            (Operand::Variable(_), ParameterTarget::Hwio(_))
+        ) {
+            2 * bytes
+        } else {
+            bytes
+        };
         self.constant_bytes = self.constant_bytes.checked_sub(bytes).ok_or(Invalid(
             "TensorFlow imported learnables exceed the byte limit",
         ))?;
         match operand {
-            Operand::Constant(value) => {
-                Tensor::from_numeric_storage(value.data.clone(), target.to_vec())
-                    .map(Parameter::Frozen)
-                    .map_err(|_| Invalid("invalid TensorFlow parameter tensor"))
-            }
+            Operand::Constant(value) => target
+                .tensor(Cow::Borrowed(&value.data))
+                .map(Parameter::Frozen),
             Operand::Variable(resource) => {
                 if !self.variables_used.insert(resource.key) {
                     return Err(Unsupported(
@@ -558,7 +681,7 @@ impl<'a> Lowering<'a, '_> {
     fn require_tail(&self, flow: Flow) -> Result<()> {
         if flow.index != self.flow_index {
             return Err(Unsupported(
-                "branched TensorFlow feature computation is unsupported",
+                "branched TensorFlow computation is unsupported",
             ));
         }
         if self.flow_index == MAX_LAYER_COUNT {
@@ -567,16 +690,16 @@ impl<'a> Lowering<'a, '_> {
         Ok(())
     }
 
-    fn append(&mut self, step: Step<'a>, features: usize, dtype: Float) -> Operand<'a> {
+    fn append(&mut self, step: Step<'a>, geometry: Geometry, dtype: Float) -> Operand<'a> {
         self.steps.push(step);
-        self.advance(features, dtype)
+        self.advance(geometry, dtype)
     }
 
-    fn advance(&mut self, features: usize, dtype: Float) -> Operand<'a> {
+    fn advance(&mut self, geometry: Geometry, dtype: Float) -> Operand<'a> {
         self.flow_index += 1;
-        Operand::Feature(Flow {
+        Operand::Flow(Flow {
             index: self.flow_index,
-            features,
+            geometry,
             dtype,
         })
     }
@@ -649,12 +772,22 @@ fn dtype(node: &Node<'_>, property: &str) -> Result<Float> {
 }
 
 impl Plan<'_> {
+    pub(super) fn check_target(&self, output: &Output<'_>) -> Result<()> {
+        if matches!(self.output_geometry, Geometry::Image(_)) && !matches!(output, Output::None) {
+            return Err(Unsupported(
+                "TensorFlow spatial output requires TargetNetwork='dlnetwork'",
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn needs_checkpoint(&self) -> bool {
         self.steps.iter().any(|step| match step {
             Step::Dense { weights, bias } => {
                 matches!(weights, Parameter::Checkpoint { .. })
                     || matches!(bias, Some(Parameter::Checkpoint { .. }))
             }
+            Step::Conv { weights, .. } => matches!(weights, Parameter::Checkpoint { .. }),
             _ => false,
         })
     }
@@ -668,10 +801,7 @@ impl Plan<'_> {
         let parameters = self
             .steps
             .iter_mut()
-            .filter_map(|step| match step {
-                Step::Dense { weights, bias } => Some(std::iter::once(weights).chain(bias)),
-                _ => None,
-            })
+            .flat_map(Step::parameters)
             .flatten()
             .collect::<Vec<_>>();
         let mut spans = Vec::new();
@@ -700,10 +830,7 @@ impl Plan<'_> {
                     &resource.shape,
                     &mut budget,
                 )?;
-                *parameter = Parameter::Frozen(
-                    Tensor::from_numeric_storage(value.data, target.to_vec())
-                        .map_err(|_| Invalid("invalid TensorFlow checkpoint tensor"))?,
-                );
+                *parameter = Parameter::Frozen(target.tensor(Cow::Owned(value.data))?);
             }
         }
         Ok(())
@@ -718,16 +845,32 @@ impl Plan<'_> {
         use super::super::{construction, imported_classes, topology};
         use runmat_types::standard::{DAG_NETWORK, DL_NETWORK};
 
+        self.check_target(&output).map_err(super::model_error)?;
         let options = |name: String| BTreeMap::from([(O::Name, Value::string(name))]);
         let mut input = options("input".to_string());
         input.insert(O::Normalization, Value::string("none"));
-        let mut layers = vec![layer_object(
-            K::FeatureInput.class(),
-            "Feature Input",
-            vec![("InputSize", Value::Num(self.input.features as f64))],
-            input,
-            name,
-        )?];
+        let mut layers = vec![match self.input_geometry {
+            Geometry::Feature(features) => layer_object(
+                K::FeatureInput.class(),
+                "Feature Input",
+                vec![("InputSize", Value::Num(features as f64))],
+                input,
+                name,
+            )?,
+            Geometry::Image([height, width, channels]) => image_input::from_image_size(
+                &ImageInputSize {
+                    height,
+                    width,
+                    channels,
+                },
+                [height, width, channels]
+                    .into_iter()
+                    .map(|extent| extent as f64)
+                    .collect(),
+                input,
+                name,
+            )?,
+        }];
         for (position, step) in self.steps.into_iter().enumerate() {
             let layer = match step {
                 Step::Dense { weights, bias } => {
@@ -748,6 +891,18 @@ impl Plan<'_> {
                     options.insert(O::Bias, bias);
                     fully_connected_object_with_bias_mode(units, options, bias_mode, name)?
                 }
+                Step::Conv {
+                    geometry,
+                    channels,
+                    weights,
+                } => convolution_2d(
+                    geometry,
+                    channels,
+                    &format!("conv_{}", position + 1),
+                    Value::Tensor(weights.into_tensor().map_err(super::model_error)?),
+                    None,
+                    name,
+                )?,
                 Step::Relu => layer_object(
                     K::Relu.class(),
                     "ReLU",
@@ -769,7 +924,10 @@ impl Plan<'_> {
             Output::None => None,
             Output::Regression => Some((K::RegressionOutput, "Regression Output", vec![])),
             Output::Classification(classes) => {
-                if self.output.features > MAX_CLASSES {
+                let Geometry::Feature(features) = self.output_geometry else {
+                    unreachable!("validated legacy output geometry");
+                };
+                if features > MAX_CLASSES {
                     return Err(super::unsupported(
                         "TensorFlow classifier exceeds the class limit",
                     ));
@@ -777,10 +935,7 @@ impl Plan<'_> {
                 Some((
                     K::ClassificationOutput,
                     "Classification Output",
-                    vec![(
-                        "Classes",
-                        imported_classes(classes, self.output.features, name)?,
-                    )],
+                    vec![("Classes", imported_classes(classes, features, name)?)],
                 ))
             }
         };
