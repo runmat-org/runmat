@@ -3,6 +3,7 @@ mod controls;
 mod geometry;
 mod containers;
 mod numeric;
+mod structure;
 #[cfg(test)]
 mod tests;
 use crate::context::host_allocation::{
@@ -72,6 +73,9 @@ async fn evaluate(
     target: &Value,
     options: controls::Options<'_>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
+    if matches!(value, Value::Struct(_) | Value::StructArray(_)) {
+        return structure::evaluate(runtime, value, target, options).await;
+    }
     if matches!(
         value,
         Value::CharArray(_) | Value::String(_) | Value::StringArray(_) | Value::Cell(_)

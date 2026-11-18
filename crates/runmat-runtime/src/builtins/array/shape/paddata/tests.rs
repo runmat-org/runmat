@@ -503,6 +503,161 @@ fn cell_padding_moves_whole_values_and_retains_multidimensional_pages() {
     );
 }
 
+fn structure_fixture(fields: Vec<(&str, Value)>) -> runmat_value::StructValue {
+    let mut result = runmat_value::UnboundedStructValueBuilder::with_capacity(fields.len());
+    for (name, value) in fields {
+        result.insert(name.to_owned(), value);
+    }
+    result.finish()
+}
+#[test]
+fn structure_padding_uses_default_and_matching_custom_fields_without_resizing_contents() {
+    let payload = Value::Tensor(
+        Tensor::new_integer(
+            IntegerStorage::U64(vec![u64::MAX, u64::MAX - 1]),
+            vec![1, 2],
+        )
+        .unwrap(),
+    );
+    let source = Value::Struct(structure_fixture(vec![
+        ("Count", Value::Int(IntValue::U64(u64::MAX))),
+        ("Payload", payload.clone()),
+    ]));
+    let result = run_container(&source, &Value::Num(3.), &[]).unwrap();
+    let Value::StructArray(output) = result.value() else {
+        panic!("structure array")
+    };
+    assert_eq!(output.shape(), &[3, 1]);
+    assert_eq!(
+        output.field_names().collect::<Vec<_>>(),
+        ["Count", "Payload"]
+    );
+    assert_eq!(output.field_values("Payload").unwrap()[0], payload);
+    for field in ["Count", "Payload"] {
+        for value in &output.field_values(field).unwrap()[1..] {
+            let Value::Tensor(value) = value else {
+                panic!("empty default")
+            };
+            assert_eq!(value.shape(), &[0, 0]);
+            assert_eq!(value.len(), 0);
+        }
+    }
+    let fill = Value::Struct(structure_fixture(vec![
+        ("Payload", Value::from("padded")),
+        ("Count", Value::Int(IntValue::U64(u64::MAX - 2))),
+    ]));
+    let result =
+        run_container(&source, &Value::Num(2.), &[Value::from("FillValue"), fill]).unwrap();
+    let Value::StructArray(output) = result.value() else {
+        panic!("custom structure array")
+    };
+    assert_eq!(
+        output.field_names().collect::<Vec<_>>(),
+        ["Count", "Payload"]
+    );
+    assert_eq!(
+        output.field_values("Count").unwrap(),
+        &[
+            Value::Int(IntValue::U64(u64::MAX)),
+            Value::Int(IntValue::U64(u64::MAX - 2))
+        ]
+    );
+    assert_eq!(
+        output.field_values("Payload").unwrap()[1],
+        Value::from("padded")
+    );
+    let bad = Value::Struct(structure_fixture(vec![
+        ("Count", Value::Num(1.)),
+        ("Other", Value::Num(2.)),
+    ]));
+    assert!(run_container(&source, &Value::Num(3.), &[Value::from("FillValue"), bad]).is_err());
+}
+#[test]
+fn structure_padding_repeats_elements_and_normalizes_scalar_outputs() {
+    let first = structure_fixture(vec![("Count", Value::Int(IntValue::U64(u64::MAX)))]);
+    let second = structure_fixture(vec![("Count", Value::Int(IntValue::U64(u64::MAX - 1)))]);
+    let source = Value::StructArray(
+        runmat_value::StructArray::new(vec![first, second], vec![1, 2]).unwrap(),
+    );
+    for (pattern, expected) in [
+        ("edge", [0, 1, 1, 1, 1]),
+        ("circular", [0, 1, 0, 1, 0]),
+        ("flip", [0, 1, 1, 0, 0]),
+        ("reflect", [0, 1, 0, 1, 0]),
+    ] {
+        let result = run_container(
+            &source,
+            &Value::Num(5.),
+            &[Value::from("Pattern"), Value::from(pattern)],
+        )
+        .unwrap();
+        let Value::StructArray(output) = result.value() else {
+            panic!("repeated structures")
+        };
+        for (index, &selected) in expected.iter().enumerate() {
+            assert_eq!(
+                output.field_values("Count").unwrap()[index],
+                Value::Int(IntValue::U64(u64::MAX - selected))
+            );
+        }
+    }
+    let empty = Value::StructArray(
+        runmat_value::StructArray::empty(vec!["Count".into()], vec![0, 1]).unwrap(),
+    );
+    let result = run_container(&empty, &Value::Num(1.), &[]).unwrap();
+    let Value::Struct(output) = result.value() else {
+        panic!("canonical scalar structure")
+    };
+    let Value::Tensor(empty) = output.fields.get("Count").unwrap() else {
+        panic!("empty field")
+    };
+    assert_eq!(empty.shape(), &[0, 0]);
+    let no_fields = Value::Struct(structure_fixture(vec![]));
+    let result = run_container(&no_fields, &Value::Num(4.), &[]).unwrap();
+    let Value::StructArray(output) = result.value() else {
+        panic!("no-field structures")
+    };
+    assert_eq!(output.shape(), &[4, 1]);
+    assert_eq!(output.field_names().len(), 0);
+    let source = Value::StructArray(
+        runmat_value::StructArray::new(
+            (0..4)
+                .map(|index| {
+                    structure_fixture(vec![("Count", Value::Int(IntValue::U64(u64::MAX - index)))])
+                })
+                .collect(),
+            vec![1, 2, 2],
+        )
+        .unwrap(),
+    );
+    let result = run_container(
+        &source,
+        &Value::Num(3.),
+        &[
+            Value::from("Dimension"),
+            Value::Num(3.),
+            Value::from("Pattern"),
+            Value::from("circular"),
+        ],
+    )
+    .unwrap();
+    let Value::StructArray(output) = result.value() else {
+        panic!("structure pages")
+    };
+    assert_eq!(output.shape(), &[1, 2, 3]);
+    assert_eq!(
+        output.field_values("Count").unwrap(),
+        &[
+            Value::Int(IntValue::U64(u64::MAX)),
+            Value::Int(IntValue::U64(u64::MAX - 1)),
+            Value::Int(IntValue::U64(u64::MAX - 2)),
+            Value::Int(IntValue::U64(u64::MAX - 3)),
+            Value::Int(IntValue::U64(u64::MAX)),
+            Value::Int(IntValue::U64(u64::MAX - 1))
+        ]
+    );
+}
+
 use crate::context::{
     host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeParallelResources,
     RuntimeParallelService, RuntimeServicePorts,
@@ -632,6 +787,42 @@ fn managed_padding_rolls_back_capacity_and_typed_turn_cancellation() {
 }
 
 #[test]
+fn managed_structure_padding_uses_exact_columns_and_releases_all_new_backing() {
+    let input = Value::Struct(structure_fixture(vec![
+        ("Count", Value::Int(IntValue::U64(u64::MAX))),
+        ("Payload", Value::from("original")),
+    ]));
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let result = block_on(evaluate(
+        Some(&runtime),
+        &input,
+        &Value::Num(3.),
+        controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&[])).unwrap(),
+    ))
+    .unwrap();
+    let Value::StructArray(output) = result.value() else {
+        panic!("structure array")
+    };
+    assert!(output.shape_owner().is_admitted());
+    for (_, column) in output.column_owners() {
+        assert!(column.is_exact());
+        assert_eq!(column.len(), 3);
+    }
+    assert_eq!(
+        output.field_values("Count").unwrap()[0],
+        Value::Int(IntValue::U64(u64::MAX))
+    );
+    assert!(ledger.snapshot().live_reserved_bytes > 0);
+    drop(result);
+    drop(input);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
 fn managed_text_and_cell_padding_retain_exact_backing_and_source_text_owners() {
     use runmat_value::{CellArray, CharArray, StringArray};
     for input in [
@@ -708,6 +899,10 @@ fn managed_container_capacity_and_turn_cancellation_refund_unpublished_backing()
             Value::Cell(
                 runmat_value::CellArray::new(vec![Value::Num(1.), Value::Num(2.)], 1, 2).unwrap(),
             ),
+            Value::Struct(structure_fixture(vec![(
+                "Count",
+                Value::Int(IntValue::U64(u64::MAX)),
+            )])),
         ] {
             let ledger = ManagedHostEffectLedger::new(if cancel { 1024 * 1024 } else { 1 });
             let execution = if cancel {
@@ -741,7 +936,7 @@ fn managed_container_capacity_and_turn_cancellation_refund_unpublished_backing()
 }
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
-fn managed_cell_padding_keeps_original_handles_live_across_collection_turns() {
+fn managed_cell_and_structure_padding_keep_handles_live_across_collection_turns() {
     use crate::execution::{CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService};
     use std::num::NonZeroU64;
     fn collect() -> crate::context::RuntimeServiceFuture<Result<(), ExecutionServiceError>> {
@@ -750,57 +945,59 @@ fn managed_cell_padding_keeps_original_handles_live_across_collection_turns() {
             Ok(())
         })
     }
-    runmat_gc::gc_test_context(|| {
-        let root = runmat_gc::gc_allocate_rooted(Value::Num(42.)).unwrap();
-        let handle = root.handle();
-        let input = Value::Cell(
-            runmat_value::CellArray::new(
-                vec![Value::HandleObject(runmat_value::HandleRef {
-                    class_name: "PaddingHandle".into(),
-                    target: handle,
-                    valid: true,
-                })],
-                1,
-                1,
-            )
-            .unwrap(),
-        );
-        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
-        let runtime =
-            RuntimeContext::new(Rc::new(RuntimeExecutionService::new().with_cpu_task_turn(
-                CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
-                collect,
-            )))
-            .with_service_ports(
-                RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
-            );
-        root.unroot().unwrap();
-        let result = block_on(evaluate(
-            Some(&runtime),
-            &input,
-            &Value::Num(4.),
-            controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&[
-                Value::from("Pattern"),
-                Value::from("edge"),
-            ]))
-            .unwrap(),
-        ))
-        .unwrap();
-        drop(input);
-        runmat_gc::gc_collect_major().unwrap();
-        assert!(runmat_gc::gc_with_value(&handle, |_| ()).is_ok());
-        let Value::Cell(value) = result.value() else {
-            panic!("cell")
-        };
-        for value in value.data() {
-            let Value::HandleObject(value) = value else {
-                panic!("same handle")
+    for structure in [false, true] {
+        runmat_gc::gc_test_context(|| {
+            let root = runmat_gc::gc_allocate_rooted(Value::Num(42.)).unwrap();
+            let handle = root.handle();
+            let member = Value::HandleObject(runmat_value::HandleRef {
+                class_name: "PaddingHandle".into(),
+                target: handle,
+                valid: true,
+            });
+            let input = if structure {
+                Value::Struct(structure_fixture(vec![("Handle", member)]))
+            } else {
+                Value::Cell(runmat_value::CellArray::new(vec![member], 1, 1).unwrap())
             };
-            assert_eq!(value.target, handle);
-        }
-        drop(result);
-        runmat_gc::gc_collect_major().unwrap();
-        assert!(runmat_gc::gc_with_value(&handle, |_| ()).is_err());
-        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
-    });
+            let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+            let runtime =
+                RuntimeContext::new(Rc::new(RuntimeExecutionService::new().with_cpu_task_turn(
+                    CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
+                    collect,
+                )))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+            root.unroot().unwrap();
+            let result = block_on(evaluate(
+                Some(&runtime),
+                &input,
+                &Value::Num(4.),
+                controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&[
+                    Value::from("Pattern"),
+                    Value::from("edge"),
+                ]))
+                .unwrap(),
+            ))
+            .unwrap();
+            drop(input);
+            runmat_gc::gc_collect_major().unwrap();
+            assert!(runmat_gc::gc_with_value(&handle, |_| ()).is_ok());
+            let values = match result.value() {
+                Value::Cell(value) => value.data(),
+                Value::StructArray(value) => value.field_values("Handle").unwrap(),
+                _ => panic!("aggregate output"),
+            };
+            for value in values {
+                let Value::HandleObject(value) = value else {
+                    panic!("same handle")
+                };
+                assert_eq!(value.target, handle);
+            }
+            drop(result);
+            runmat_gc::gc_collect_major().unwrap();
+            assert!(runmat_gc::gc_with_value(&handle, |_| ()).is_err());
+            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        });
+    }
 }

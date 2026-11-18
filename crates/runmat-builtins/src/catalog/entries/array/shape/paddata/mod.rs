@@ -33,7 +33,7 @@ pub const PADDATA_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             ty: BuiltinParamType::Any,
             arity: BuiltinParamArity::Required,
             default: None,
-            description: "Padded array retaining the input numeric class.",
+            description: "Padded array retaining the input array class.",
         }],
     }],
     output_mode: BuiltinOutputMode::Fixed,
@@ -71,6 +71,13 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         cell.elements.clear();
         cell.elements_complete = false;
     }
+    if let ValueKindFact::Struct(structure) = &mut output.kind {
+        for field in structure.fields.values_mut() {
+            *field = ValueFact::unknown(DynamicReason::RuntimeValue);
+        }
+        structure.elements.clear();
+        structure.elements_complete = false;
+    }
     let mut diagnostics = Vec::new();
     if request.arguments.len() < 2 || request.arguments.len() % 2 != 0 {
         diagnostics.push(crate::catalog::inference::argument_error(
@@ -91,10 +98,11 @@ pub const PADDATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             BuiltinDocumentationSection { heading:"Choose dimensions and sides", paragraphs:&["A scalar target uses the first nonsingleton dimension. A target vector selects dimensions 1 through numel(m). Dimension selects an explicit dimension vector; this implementation requires one target per selected dimension.","Side accepts trailing, leading or both. Both splits new elements evenly and places an odd extra element on the trailing side."] },
             BuiltinDocumentationSection { heading:"Choose padding values", paragraphs:&["Pattern accepts constant, edge, circular, flip or reflect. Flip repeats endpoints; reflect omits repeated endpoints. FillValue supplies a scalar instead and cannot be combined with Pattern. The default numeric fill is zero. Native integer, single and logical storage are retained. Floating complex input keeps both components; complex fill promotes floating real output to complex."] },
             BuiltinDocumentationSection { heading:"Pad text and cell arrays", paragraphs:&["Character padding operates on raw UTF-16 code units and uses a zero code unit by default. String padding adds missing strings, preserving empty strings and literal text separately. Cell padding adds 0-by-0 double arrays and copies whole cell contents without resizing them. All dimensions and patterns retain the original page layout.","Character FillValue uses the scalar char conversion rules. String FillValue currently accepts a string scalar or character row vector. Cell FillValue currently accepts a scalar cell and uses its contents for new cells. Other string and cell fill conversions remain unqualified."] },
-            BuiltinDocumentationSection { heading:"Check available data owners", paragraphs:&["Numeric, logical, character, string and cell host arrays have exact managed output and shape-workspace admission. String byte backing is retained through the scalar text owner. Cell source and fill handles remain rooted across cooperative copying. Complex fill for integer or logical arrays, complex integer storage, structure, temporal, categorical, tabular, sparse, GPU and distributed routes remain unfinished or unqualified."] },
+            BuiltinDocumentationSection { heading:"Pad structures by element", paragraphs:&["Structure padding preserves field names and copies whole field values. New elements have empty double arrays in every field by default. A custom FillValue must be a scalar structure with the same field names and count; its field order may differ. Patterns repeat complete structure elements rather than resize arrays stored inside fields."] },
+            BuiltinDocumentationSection { heading:"Check available data owners", paragraphs:&["Numeric, logical, character, string, cell and structure host arrays have managed output and shape-workspace admission. String byte backing is retained through the scalar text owner. Cell and structure source and fill handles remain rooted through publication. Complex fill for integer or logical arrays, complex integer storage, temporal, categorical, tabular, sparse, GPU and distributed routes remain unfinished or unqualified."] },
         ],
         examples:&[BuiltinExample { id:"pad-row", title:"Extend a row vector", program:"B = paddata([2 4 6 8],6);", display_output:None, compatibility:BuiltinExampleCompatibility::Matlab, harness:BuiltinExampleHarness::Portable, fixture:BuiltinExampleFixture::None, requirements:BuiltinExampleRequirements::NONE, verification:BuiltinExampleVerification::Assertions { source:"assert(isequal(B,[2 4 6 8 0 0]));" } }],
-        links:&[BuiltinDocumentationLink { label:"MathWorks paddata reference", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/paddata.html") },BuiltinDocumentationLink { label:"MathWorks cell-array expansion defaults", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/matlab_prog/add-cells-to-a-cell-array.html") },BuiltinDocumentationLink { label:"MathWorks string-array expansion defaults", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/matlab_prog/create-string-arrays.html") }],
+        links:&[BuiltinDocumentationLink { label:"MathWorks paddata reference", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/paddata.html") },BuiltinDocumentationLink { label:"MathWorks cell-array expansion defaults", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/matlab_prog/add-cells-to-a-cell-array.html") },BuiltinDocumentationLink { label:"MathWorks string-array expansion defaults", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/matlab_prog/create-string-arrays.html") },BuiltinDocumentationLink { label:"MathWorks structure-array fields and expansion", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/matlab_prog/create-a-structure-array.html") }],
         evidence:BuiltinDocumentationEvidence { implementation:&[BuiltinDocumentationLink { label:"Host padding owner", target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/array/shape/paddata/numeric.rs") },BuiltinDocumentationLink { label:"Text and cell padding owner", target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/array/shape/paddata/containers.rs") }], verification:&[BuiltinEvidenceReference { kind:BuiltinEvidenceKind::UnitTest, label:"Patterns, native classes, container layout, roots and managed output", location:"crates/runmat-runtime/src/builtins/array/shape/paddata/tests.rs" }], notes:&["The current official reference is R2026b; R2026a archive access and pin-specific control edge cases remain unverified. Character default follows the existing zero-code-unit assignment owner; pinned MATLAB confirmation remains open. Explicit scalar-target expansion over a dimension vector, empty targets, empty-source nonconstant patterns and mixed-class fill edges need oracle qualification."] },
         ..crate::REPMAT_CATALOG_ENTRY.documentation
     },
@@ -168,5 +176,35 @@ mod tests {
         assert_eq!(cell.element.kind, ValueKindFact::Unknown);
         assert!(cell.elements.is_empty());
         assert!(!cell.elements_complete);
+    }
+    #[test]
+    fn padding_inference_preserves_structure_names_and_widens_field_values() {
+        let fields = std::collections::BTreeMap::from([(
+            "Count".to_string(),
+            ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+                class: NumericClass::UInt64,
+                domain: NumericDomain::Real,
+            })),
+        )]);
+        let source = ValueFact::scalar(ValueKindFact::Struct(StructFact::scalar(fields, true)));
+        let request = CallRequest {
+            arguments: vec![
+                source,
+                ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+                    class: NumericClass::Double,
+                    domain: NumericDomain::Real,
+                })),
+            ],
+            literals: LiteralContext::default(),
+            outputs: OutputSelection::new(RequestedOutputCount::One),
+        };
+        let result = infer(&request, &PADDATA_CATALOG_ENTRY);
+        let ValueKindFact::Struct(structure) = &result.outputs[0].kind else {
+            panic!("structure fact")
+        };
+        assert!(structure.fields_complete);
+        assert_eq!(structure.fields["Count"].kind, ValueKindFact::Unknown);
+        assert!(structure.elements.is_empty());
+        assert!(!structure.elements_complete);
     }
 }
