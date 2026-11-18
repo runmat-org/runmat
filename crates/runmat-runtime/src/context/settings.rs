@@ -6,6 +6,7 @@ use super::{
 };
 use crate::execution::RootedValue;
 use std::rc::{Rc, Weak};
+pub(crate) mod language;
 
 #[cfg(test)]
 mod tests;
@@ -22,6 +23,7 @@ pub(crate) struct SettingsSessionState {
     retired: bool,
     revision: u64,
     temporary: Vec<TemporaryValue>,
+    issued: Vec<language::IssuedSettingsReceiver>,
 }
 impl SettingsSessionState {
     fn advance(&mut self) -> Result<(), PreferenceServiceError> {
@@ -153,7 +155,10 @@ impl SettingsReceiver {
                         let retired = {
                             let mut settings = session.settings.borrow_mut();
                             settings.retired = true;
-                            std::mem::take(&mut settings.temporary)
+                            (
+                                std::mem::take(&mut settings.temporary),
+                                std::mem::take(&mut settings.issued),
+                            )
                         };
                         drop(retired);
                     }
@@ -342,9 +347,13 @@ impl SettingsReceiver {
                 }
                 if !retired.is_empty() {
                     // Invalidate in-flight overlay snapshots without creating
-                    // a post-commit failure. Saturation is terminal for future
-                    // temporary writes, which use checked advancement.
-                    settings.revision = settings.revision.saturating_add(1);
+                    // a post-commit failure. Exhaustion retires authority so an
+                    // observer cannot accept an unchanged maximum revision.
+                    if let Some(revision) = settings.revision.checked_add(1) {
+                        settings.revision = revision;
+                    } else {
+                        settings.retired = true;
+                    }
                 }
                 retired
             };

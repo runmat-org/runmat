@@ -382,8 +382,8 @@ fn settings_receivers_are_live_and_cannot_rebind_after_removal_or_host_switch() 
         )
         .await
         .unwrap();
-        assert!(setting.active(&runtime).await.is_err());
         assert!(runtime.state().settings.borrow().temporary.is_empty());
+        assert!(setting.active(&runtime).await.is_err());
         root.mutate(
             &runtime,
             CustomSettingsMutation::AddGroup {

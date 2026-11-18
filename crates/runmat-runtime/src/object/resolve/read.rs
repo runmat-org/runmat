@@ -166,6 +166,10 @@ async fn load_scalar_member_with_context(
     dispatch: ProtocolDispatch,
 ) -> Result<RootedValue, RuntimeError> {
     if let Some(runtime) = context {
+        if let Some(result) = crate::context::settings::language::read(runtime, &base, &field).await
+        {
+            return result;
+        }
         if let Some(result) =
             crate::parallel::introspection::load_member_in_context(runtime, &base, &field).await
         {

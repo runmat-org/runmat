@@ -272,14 +272,29 @@ fn custom_settings_share_the_real_document_without_aliasing_flat_preferences() {
     ))
     .is_err());
     assert_eq!(block_on(reopened.document_bytes()).unwrap(), cleared);
-    block_on(reopened.mutate_custom_settings(
+    let removed = block_on(reopened.mutate_custom_settings_checked(
         runtime(),
+        crate::context::SettingsReceiverIdentity::Root,
         RemoveGroup {
             parent: vec![],
             name: "custom".into(),
         },
     ))
     .unwrap();
+    assert!(removed.created.is_none());
+    assert_eq!(
+        removed.removed.len(),
+        4,
+        "both groups and both settings are retired"
+    );
+    assert!(removed
+        .removed
+        .contains(&crate::context::SettingsReceiverIdentity::Setting {
+            incarnation: tree.incarnation.unwrap(),
+            parent: vec!["custom".into(), "literal.child".into()],
+            name: "wide".into(),
+            identity: child.settings["wide"].identity,
+        }));
     assert!(block_on(reopened.custom_settings(runtime()))
         .unwrap()
         .root

@@ -6,6 +6,7 @@ pub(crate) mod ispref;
 mod preparation;
 mod service;
 pub(crate) mod setpref;
+pub(crate) mod settings;
 
 #[cfg(test)]
 pub(super) use getpref::getpref_builtin;

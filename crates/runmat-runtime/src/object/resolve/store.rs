@@ -264,6 +264,18 @@ where
         dispatch,
         _roots,
     } = request;
+    if let Some(runtime) = context {
+        if let Some(result) =
+            crate::context::settings::language::store(runtime, &base, &field, &rhs).await
+        {
+            result?;
+            on_write(&base, &base);
+            return RootedValue::in_optional_context(base, context).map_err(|mut error| {
+                error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+                error
+            });
+        }
+    }
     match base {
         Value::Object(obj) => {
             let base = Value::Object(obj.clone());

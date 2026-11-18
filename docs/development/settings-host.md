@@ -1,10 +1,9 @@
 # Persist custom settings through the preference host
 
-The existing application preference host now owns a typed custom-settings tree
-in addition to flat `getpref` groups. This is a host foundation for `settings`,
-not a public `settings` implementation. It does not construct language
-`SettingsGroup` or `Setting` objects, fabricate factory values, or store
-temporary values in the personal-value document.
+The application preference host owns a typed custom-settings tree alongside
+flat `getpref` groups. The language `settings` root, group operations and setting
+value properties now use live session-issued handles over that tree. Product
+factory inventory, installation writes and validation callbacks remain open.
 
 ## Follow the reference value lifetimes
 
@@ -73,7 +72,7 @@ were added to the existing owning suites. They have not been executed here.
 
 ## Retain the original host and session
 
-`SettingsReceiver` is the opaque Rust owner for a future language receiver. It
+`SettingsReceiver` is the opaque Rust owner for a language receiver. It
 retains the original selected preference service, a weak issuing-session owner,
 and a private receiver identity. Its constructors query the real service; they
 cannot create child authority from public path properties. Every operation
@@ -91,8 +90,9 @@ an old personal value from being combined with a new overlay. A focused fixture
 pauses a real host snapshot and exercises that interleaving.
 
 Setting replacement, group removal and document reset revoke stale identities.
-Temporary entries for removed identities are pruned before the next settings
-observation; externally removed nodes are discovered on that observation. Session
+Checked removals return exact removed identities from the same committing
+transaction, and retire their local temporary roots immediately. Externally
+removed nodes are discovered on the next settings observation. Session
 resource retirement revokes every receiver and drops all temporary owners.
 Replaced/pruned values drop outside the state borrow. Receivers hold the session
 weakly, so retaining a receiver does not extend the session's lifetime.
@@ -112,20 +112,59 @@ require unrestricted allocation. A selected-node query and nonserializing
 validation owner remain performance and allocation follow-ups before claiming
 high-frequency or finite-managed support.
 
-## Complete language value publication
+## Publish live language receivers
 
-The public API remains open. Its next coherent source slice needs the following
-owners before registration and canonical user examples can claim support:
+`settings` publishes `Value::HandleObject` through the existing GC object owner.
+The target holds only the canonical handle-validity flag. The session's private
+issuance table maps the generational GC target to its original SettingsReceiver
+and BuiltinClassIssuance. No document incarnation, node ID, path or host pointer
+is exposed in mutable object properties or durable value payloads. Existing
+handle codec rejection prevents serialization. The registry does not pin its
+targets and receivers retain the session weakly; collected generations are
+pruned on publication and session retirement clears the issuance table.
 
-- Publish the opaque Rust receivers through the canonical Value/class owner.
-  Declare actual SettingsGroup/Setting classes, properties and methods in the
-  existing registry, including global and bound calls. Do not use copied structs,
-  foreign-runtime classification or a public path field as authority. First
-  qualify the actual MATLAB class names, handle/value behavior, alias equality
-  and stale-object behavior; the accessible references do not establish those
-  carrier details. A typed issuance token must remain nonforgeable and expire
-  with the issuing session, without retaining that session through a registry
-  cycle.
+The existing class registry declares `matlab.settings.SettingsGroup` and
+`matlab.settings.Setting`, with the standard handle carrier and actual method
+metadata. The issuer checks selected class authority; source replacement revokes
+existing tokens. The canonical object member read/store owners recognize issued
+targets before generic stored-property access. Group child reads resolve live
+host identities. Setting property reads compute precedence, and temporary and
+personal stores use the original session or checked host mutation respectively.
+Global and receiver-bound method calls share the same builtin implementation.
+An unissued same-named class or GC target grants no settings mutation authority.
+Runtime-owned class registration binds a declared known builtin callable
+directly, so a same-named user function cannot capture these methods. Ordinary
+source-class registration and declarations without a builtin target retain their
+existing resolver behavior. The class-registry dispatch fixture covers both
+paths and ordinary same-name user calls.
+
+Repeated live lookup reuses a valid issued GC target for the same host and node.
+This is a local carrier choice, not a claim that generic `eq`, `isequal`, alias
+identity, inherited handle methods or exact stale-object error identifiers have
+been qualified against pinned MATLAB. Those exact semantics remain open. A
+missing value property currently raises an explicit no-value error; the exact
+pinned missing-value read result also needs an oracle. Display and property-name
+enumeration do not yet expose the live hierarchy or Hidden filtering.
+
+The checked transaction returns its created identity after definitive commit
+observation. `addGroup` and `addSetting` publish that identity directly rather
+than reread a path that another writer could have removed and recreated. Output
+publication can still fail after a real commit; the error forbids gather replay
+and does not imply rollback. Removed-identity receipts also retire only the
+matching local temporary roots, including descendant groups and settings.
+
+The source checkpoint adds canonical catalog leaves for settings, six group
+operations and seven setting-layer methods. Parent composition and centralized
+registration are deliberately unchanged. The owning language fixture exercises
+real bound-method dispatch, property dispatch, U64 precision, temporary versus
+personal precedence, serialization rejection, forged targets, host switches,
+class replacement, cancellation, session retirement and the finite fence. These
+fixtures are unrun in this source-only lane.
+
+## Finish the remaining host and reference contracts
+
+The API remains open for these owners and qualifications:
+
 - Supply factory definitions and installation-write authority from the product
   host. No MATLAB Editor or other product inventory has been invented. Merge
   the custom namespace with that host inventory without name collisions and
@@ -137,9 +176,13 @@ owners before registration and canonical user examples can claim support:
   callable owner before commit, then revalidate the target identity. Qualify
   nested-group validation inheritance and unsupported anonymous/nested handles.
 
-Finite-managed host transport remains unsupported. The hierarchy, codec and
-serialization currently require an unrestricted workspace; no admitted-memory
-completion is claimed. Full name-validation rules, missing-value property reads,
-object display/introspection, persistence of language receivers, cross-session
-receiver transfer and exact R2026a method behavior also remain open. No builtin
-or generated catalog/registration file was added by this host checkpoint.
+Finite-managed host transport remains unsupported. The hierarchy and codec
+require an unrestricted workspace; no admitted-memory completion is claimed.
+Full name-validation and option-abbreviation/duplicate rules, missing-value
+property reads, object display/introspection and exact R2026a method behavior
+remain open. The current official method pages now identify R2026b; archived
+R2026a SettingsGroup/addGroup/addSetting/hasFactoryValue requests, including the
+UK addSetting archive, failed to load during this checkpoint. These current
+pages are supporting implementation evidence, not a substitute for a pinned
+oracle. No factory inventory, installation authority or callback success is
+invented while those owners are absent.
