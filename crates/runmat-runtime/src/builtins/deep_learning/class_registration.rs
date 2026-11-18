@@ -28,25 +28,39 @@ pub(in crate::builtins) fn ensure_dlarray_class_registered() {
 
 pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningLayerKind) {
     use runmat_builtins::DeepLearningLayerStructuralProperty as P;
+    use runmat_types::standard::LAYER_CLASS;
+    fn property(name: &str, set_access: MemberAccess) -> crate::class_registry::RuntimeProperty {
+        crate::class_registry::RuntimeProperty {
+            name: name.into(),
+            is_static: false,
+            is_constant: false,
+            is_dependent: false,
+            get_access: MemberAccess::Public,
+            set_access,
+            default_value: None,
+        }
+    }
+    crate::class_registry::ClassRegistration::new(LAYER_CLASS).ensure(|| {
+        crate::class_registry::register_abstract_builtin_class(
+            LAYER_CLASS,
+            crate::class_registry::RuntimeClass {
+                name: LAYER_CLASS.owned(),
+                parent: None,
+                properties: ["Name", "Description"]
+                    .into_iter()
+                    .map(|name| (name.into(), property(name, MemberAccess::Public)))
+                    .collect(),
+                methods: HashMap::new(),
+                events: Default::default(),
+            },
+        );
+    });
     let identity = kind.class();
     crate::class_registry::ClassRegistration::new(identity).ensure(|| {
         let mut properties = HashMap::new();
         let mut add = |name: &str, set_access| {
-            properties.insert(
-                name.into(),
-                crate::class_registry::RuntimeProperty {
-                    name: name.into(),
-                    is_static: false,
-                    is_constant: false,
-                    is_dependent: false,
-                    get_access: MemberAccess::Public,
-                    set_access,
-                    default_value: None,
-                },
-            );
+            properties.insert(name.into(), property(name, set_access));
         };
-        add("Name", MemberAccess::Public);
-        add("Description", MemberAccess::Public);
         if kind == runmat_builtins::DeepLearningLayerKind::Gru {
             for name in [
                 "InputSize",
@@ -78,7 +92,7 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
             identity,
             crate::class_registry::RuntimeClass {
                 name: identity.owned(),
-                parent: None,
+                parent: Some(LAYER_CLASS.owned()),
                 properties,
                 methods: HashMap::new(),
                 events: Default::default(),

@@ -4,6 +4,8 @@ use std::fmt;
 
 #[path = "class/graphics.rs"]
 mod graphics;
+#[path = "class/layers.rs"]
+mod layers;
 
 /// Canonical, portable identity of a runtime class.
 ///
@@ -239,6 +241,7 @@ const fn assert_valid_static(name: &str) {
 
 pub mod standard {
     pub use super::graphics::*;
+    pub use super::layers::*;
     use super::{ClassIdentity, StaticClassIdentity, StaticClassNamespace};
 
     pub const LANGUAGE_CORRECTION_NAMESPACE: StaticClassNamespace =

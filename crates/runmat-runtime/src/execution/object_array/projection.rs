@@ -12,7 +12,11 @@ pub(crate) fn copy_source(
     )?;
     let mut output = ObjectArrayConstruction::new_retaining_shape(
         runtime,
-        Class::Owner(source.class_name_owner()),
+        if source.is_builtin_layer_family() {
+            Class::BuiltinLayer(runmat_types::standard::LAYER_CLASS)
+        } else {
+            Class::Owner(source.class_name_owner())
+        },
         source.len(),
         source.shape_owner(),
         source.selected_provenance().iter(),
@@ -35,7 +39,7 @@ pub(crate) fn select(
         runtime,
     )?;
     let count = indices.clone().count();
-    let capacity = if count == 0 {
+    let capacity = if count == 0 && !source.is_builtin_layer_family() {
         source
             .len()
             .checked_add(source.selected_provenance().len())
@@ -43,15 +47,30 @@ pub(crate) fn select(
     } else {
         0
     };
+    let class = if source.is_builtin_layer_family() {
+        Class::BuiltinLayer(
+            ObjectArray::common_builtin_layer_class(
+                indices.clone().map(|index| source.data().get(index)),
+            )
+            .ok_or_else(|| {
+                crate::runtime_error::semantic_error(
+                    "IndexOutOfBounds",
+                    "Layer array selection did not contain an admitted element",
+                )
+            })?,
+        )
+    } else {
+        Class::Owner(source.class_name_owner())
+    };
     let mut output = ObjectArrayConstruction::with_capacity(
         runtime,
-        Class::Owner(source.class_name_owner()),
+        class,
         count,
         shape,
         capacity,
         source.has_unselected_provenance(),
     )?;
-    if count == 0 {
+    if count == 0 && !source.is_builtin_layer_family() {
         for facts in source.selected_provenance() {
             output.push_provenance(facts.clone())?;
         }

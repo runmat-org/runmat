@@ -208,6 +208,33 @@ impl ObjectArrayAdmission {
     }
 }
 
+pub(super) fn validate_builtin_layer_class(
+    values: &[Value],
+    class: &ClassIdentity,
+) -> Result<(), String> {
+    let admitted = if values.is_empty() {
+        runmat_types::standard::is_layer_array_class(class)
+    } else {
+        ObjectArray::common_builtin_layer_class(values.iter().map(Some))
+            .is_some_and(|common| class.is(common))
+    };
+    if admitted {
+        Ok(())
+    } else {
+        Err("object array class must be the most specific common builtin layer class".into())
+    }
+}
+
+pub(super) fn validate_builtin_layer(value: &Value, class: &ClassIdentity) -> Result<(), String> {
+    if ObjectArray::builtin_layer_leaf(value)
+        .is_some_and(|leaf| class.is(leaf) || class.is(runmat_types::standard::LAYER_CLASS))
+    {
+        Ok(())
+    } else {
+        Err("object array requires a concrete builtin layer compatible with its class".into())
+    }
+}
+
 pub(super) fn validate_value(
     value: &Value,
     class_name: &ClassIdentity,

@@ -19,11 +19,12 @@ pub use builder::{
     ObjectArrayBuildError, ObjectArrayBuilder, ObjectArrayElementError, ObjectArrayQuote,
 };
 
-/// A homogeneous MATLAB object array.
+/// A MATLAB object array with an explicit nominal class.
 ///
 /// Storage is column-major and the shape is always explicit. Elements may be
-/// value objects or handle objects, but every element must have the same
-/// concrete class. Scalar objects continue to use `Value::Object` and
+/// value objects or handle objects. Ordinary arrays require a single concrete
+/// class. The standard Layer family admits concrete builtin value layers under
+/// its common class. Scalar objects continue to use `Value::Object` and
 /// `Value::HandleObject`; this type represents zero or multiple elements
 /// without falling back to a cell array.
 #[derive(Debug, Clone, PartialEq)]
@@ -48,6 +49,24 @@ impl ObjectArray {
         data: OutputListStorage,
         shape: SharedShape,
     ) -> Result<Self, String> {
+        Self::from_shared_storage(class_name.into(), data, shape, false)
+    }
+
+    /// Publish a builtin Layer-family array, retaining the concrete children.
+    pub fn from_shared_layer_storage_unbounded(
+        class_name: SharedClassIdentity,
+        data: OutputListStorage,
+        shape: SharedShape,
+    ) -> Result<Self, String> {
+        Self::from_shared_storage(class_name, data, shape, true)
+    }
+
+    fn from_shared_storage(
+        class_name: SharedClassIdentity,
+        data: OutputListStorage,
+        shape: SharedShape,
+        builtin_layers: bool,
+    ) -> Result<Self, String> {
         if !data.is_shallow_clone() {
             return Err("object array requires shared slot storage".into());
         }
@@ -56,10 +75,13 @@ impl ObjectArray {
         {
             return Err("object array shape differs from its element count".into());
         }
-        let class_name = class_name.into();
-        let mut kind = None;
-        for child in &data {
-            admission::validate_value(child, class_name.as_identity(), &mut kind)?;
+        if builtin_layers {
+            admission::validate_builtin_layer_class(&data, class_name.as_identity())?;
+        } else {
+            let mut kind = None;
+            for child in &data {
+                admission::validate_value(child, class_name.as_identity(), &mut kind)?;
+            }
         }
         Ok(Self {
             class_name,
@@ -118,6 +140,39 @@ impl ObjectArray {
         self.class_name.as_identity()
     }
 
+    pub fn is_builtin_layer_family(&self) -> bool {
+        self.class_name().is(runmat_types::standard::LAYER_CLASS)
+    }
+
+    /// Admit a concrete builtin layer value; selected/source and handle
+    /// products keep their ordinary class authority.
+    pub fn builtin_layer_leaf(value: &Value) -> Option<runmat_types::StaticClassIdentity> {
+        let Value::Object(layer) = value else {
+            return None;
+        };
+        if layer.selected_class().is_some() {
+            return None;
+        }
+        runmat_types::standard::layer_array_leaf(layer.class_name())
+    }
+
+    /// Most specific common class of the concrete slots in the flat builtin
+    /// Layer hierarchy. An empty selection retains the family root.
+    pub fn common_builtin_layer_class<'a>(
+        values: impl IntoIterator<Item = Option<&'a Value>>,
+    ) -> Option<runmat_types::StaticClassIdentity> {
+        use runmat_types::standard::LAYER_CLASS;
+        let mut class = None;
+        for value in values {
+            let leaf = Self::builtin_layer_leaf(value?)?;
+            class = Some(match class {
+                Some(current) if current != leaf => LAYER_CLASS,
+                _ => leaf,
+            });
+        }
+        Some(class.unwrap_or(LAYER_CLASS))
+    }
+
     pub fn data(&self) -> &[Value] {
         &self.data
     }
@@ -144,14 +199,27 @@ impl ObjectArray {
         if index >= self.data.len() || !self.data.is_unique() {
             return Err(value);
         }
-        let mut kind = None;
-        if let Some(first) = self.data.first() {
-            if admission::validate_value(first, self.class_name.as_identity(), &mut kind).is_err() {
+        if self.is_builtin_layer_family() {
+            // Provider walks and value copies may replace an existing leaf
+            // payload, but changing its concrete class needs array admission.
+            if Self::builtin_layer_leaf(&self.data[index])
+                .is_none_or(|old| Self::builtin_layer_leaf(&value) != Some(old))
+            {
                 return Err(value);
             }
-        }
-        if admission::validate_value(&value, self.class_name.as_identity(), &mut kind).is_err() {
-            return Err(value);
+        } else {
+            let mut kind = None;
+            if let Some(first) = self.data.first() {
+                if admission::validate_value(first, self.class_name.as_identity(), &mut kind)
+                    .is_err()
+                {
+                    return Err(value);
+                }
+            }
+            if admission::validate_value(&value, self.class_name.as_identity(), &mut kind).is_err()
+            {
+                return Err(value);
+            }
         }
         Ok(std::mem::replace(
             &mut self
@@ -188,7 +256,7 @@ impl ObjectArray {
             .map(Rc::as_ptr)
             .collect::<HashSet<_>>();
         for facts in provenance {
-            if facts.class() != self.class_name.as_identity() {
+            if self.is_builtin_layer_family() || facts.class() != self.class_name.as_identity() {
                 return Err("object-array selected product has a different class".into());
             }
             if !self.is_empty() {
@@ -286,7 +354,17 @@ impl ObjectArray {
                     .ok_or_else(|| format!("object array index {} is out of bounds", index + 1))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let selected = Self::new(self.class_name.clone(), data, shape)?;
+        let selected = if self.is_builtin_layer_family() {
+            let class = Self::common_builtin_layer_class(data.iter().map(Some))
+                .ok_or("object array contains a value outside the builtin Layer family")?;
+            Self::from_shared_layer_storage_unbounded(
+                class.owned().into(),
+                OutputListStorage::shared_unbounded(data),
+                shape.into(),
+            )?
+        } else {
+            Self::new(self.class_name.clone(), data, shape)?
+        };
         if selected.is_empty() {
             let selected = selected
                 .with_selected_provenance_unbounded(self.selected_provenance.iter().cloned())?;

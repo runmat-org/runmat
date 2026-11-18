@@ -26,6 +26,7 @@ pub(in crate::builtins) fn layer_object(
         description = scalar_text(&value, function)?;
     }
     owned_properties.push(("Type".to_string(), Value::string(type_name.to_string())));
+    super::class_registration::ensure_layer_class_registered(kind);
     let name = if matches!(
         kind,
         DeepLearningLayerKind::Input
@@ -34,10 +35,8 @@ pub(in crate::builtins) fn layer_object(
     ) {
         owned_properties
             .extend(port_properties(kind, function)?.map(|(name, value)| (name.into(), value)));
-        super::class_registration::ensure_layer_class_registered(kind);
         character_row(&name)
     } else if kind == DeepLearningLayerKind::Gru {
-        super::class_registration::ensure_layer_class_registered(kind);
         character_row(&name)
     } else {
         Value::string(name)

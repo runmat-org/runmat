@@ -76,6 +76,7 @@ pub struct ObjectArrayBuilder {
     index: ExactArrayStorageBuilder<usize>,
     hasher: RandomState,
     storage_kind: Option<admission::StorageKind>,
+    builtin_layers: bool,
     unselected: bool,
 }
 impl ObjectArrayBuilder {
@@ -202,9 +203,15 @@ impl ObjectArrayBuilder {
             index,
             hasher: RandomState::new(),
             storage_kind: None,
+            builtin_layers: false,
             unselected: false,
         })
     }
+    pub fn with_builtin_layers(mut self) -> Self {
+        self.builtin_layers = true;
+        self
+    }
+
     pub fn try_push(&mut self, value: Value) -> Result<(), ObjectArrayElementError> {
         if self.data.initialized().len() == self.data.expected_len() {
             return Err(ObjectArrayElementError {
@@ -214,9 +221,12 @@ impl ObjectArrayBuilder {
             });
         }
         let mut storage_kind = self.storage_kind;
-        if let Err(message) =
+        let admitted = if self.builtin_layers {
+            admission::validate_builtin_layer(&value, self.class_name.as_identity())
+        } else {
             admission::validate_value(&value, self.class_name.as_identity(), &mut storage_kind)
-        {
+        };
+        if let Err(message) = admitted {
             return Err(ObjectArrayElementError {
                 kind: ObjectArrayBuildError::InvalidElement,
                 message,
@@ -236,7 +246,7 @@ impl ObjectArrayBuilder {
         &mut self,
         facts: Rc<SelectedObjectClassFacts>,
     ) -> Result<bool, ObjectArrayBuildError> {
-        if facts.class() != self.class_name.as_identity() {
+        if self.builtin_layers || facts.class() != self.class_name.as_identity() {
             return Err(ObjectArrayBuildError::InvalidProvenance);
         }
         if self.data.expected_len() != 0 {
@@ -275,6 +285,10 @@ impl ObjectArrayBuilder {
             .data
             .try_finish()
             .map_err(|_| ObjectArrayBuildError::Incomplete)?;
+        if self.builtin_layers {
+            admission::validate_builtin_layer_class(&data, self.class_name.as_identity())
+                .map_err(|_| ObjectArrayBuildError::InvalidElement)?;
+        }
         Ok(ObjectArray {
             data,
             shape: self.shape,

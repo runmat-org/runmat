@@ -141,8 +141,11 @@ pub(in super::super) fn complex(
         })
         .map_err(|cause| admission_error(context, cause))?;
     fill_elements(
-        context,
-        &receipt,
+        || {
+            receipt
+                .checkpoint(context)
+                .map_err(|cause| admission_error(context, cause))
+        },
         dim_zero,
         values,
         shape.as_slice(),

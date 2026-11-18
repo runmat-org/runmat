@@ -1,4 +1,4 @@
-//! Exact retained numerical concatenation for selected finite host execution.
+//! Shared column-major geometry for admitted numerical and Layer assembly.
 
 use super::*;
 use crate::context::host_allocation::{
@@ -11,8 +11,10 @@ const CHECKPOINT_CHUNK: usize = 4096;
 
 mod character;
 mod complex;
+mod layers;
 pub(super) use character::character;
 pub(super) use complex::complex;
+pub(super) use layers::{is_layer_value, layers};
 
 pub(super) fn admission_error(
     context: &RuntimeContext,
@@ -34,6 +36,8 @@ fn source_shape(value: &Value) -> BuiltinResult<&[usize]> {
         Value::Tensor(tensor) => Ok(tensor.shape()),
         Value::ComplexTensor(tensor) => Ok(tensor.shape()),
         Value::LogicalArray(array) => Ok(&array.shape),
+        Value::ObjectArray(array) => Ok(array.shape()),
+        Value::Object(_) => Ok(&[1, 1]),
         Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::Complex(_, _) => Ok(&[]),
         _ => Err(cat_err(
             "cat: selected numerical owner received a nonnumerical input",
@@ -46,6 +50,8 @@ fn source_len(value: &Value) -> BuiltinResult<usize> {
         Value::Tensor(tensor) => Ok(tensor.len()),
         Value::ComplexTensor(tensor) => Ok(tensor.len()),
         Value::LogicalArray(array) => Ok(array.data.len()),
+        Value::ObjectArray(array) => Ok(array.len()),
+        Value::Object(_) => Ok(1),
         Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::Complex(_, _) => Ok(1),
         _ => Err(cat_err(
             "cat: selected numerical owner received a nonnumerical input",
@@ -203,14 +209,16 @@ fn inspect_geometry(
 }
 
 fn fill_elements(
-    context: &RuntimeContext,
-    receipt: &HostAllocationReceipt,
+    mut checkpoint: impl FnMut() -> BuiltinResult<()>,
     dim_zero: usize,
     values: FunctionArgumentView<'_>,
     shape: &[usize],
     geometry: &CatGeometry,
     mut write: impl FnMut(usize, &Value, usize) -> BuiltinResult<()>,
 ) -> BuiltinResult<()> {
+    if geometry.len == 0 {
+        return checkpoint();
+    }
     let inner = if dim_zero == 0 {
         1
     } else {
@@ -240,9 +248,7 @@ fn fill_elements(
                 .ok_or_else(|| cat_err("cat: source range overflow"))?;
             for source_index in offset..end {
                 if destination.is_multiple_of(CHECKPOINT_CHUNK) {
-                    receipt
-                        .checkpoint(context)
-                        .map_err(|cause| admission_error(context, cause))?;
+                    checkpoint()?;
                 }
                 write(destination, value, source_index)?;
                 destination += 1;
@@ -252,9 +258,7 @@ fn fill_elements(
     if destination != geometry.len {
         return Err(cat_err("cat: assembly did not fill admitted output"));
     }
-    receipt
-        .checkpoint(context)
-        .map_err(|cause| admission_error(context, cause))
+    checkpoint()
 }
 
 pub(super) fn numeric(
@@ -296,8 +300,11 @@ pub(super) fn numeric(
         .exact_output_tensor(context, dtype, &shape.as_slice()[..geometry.output_rank])
         .map_err(|cause| admission_error(context, cause))?;
     fill_elements(
-        context,
-        &receipt,
+        || {
+            receipt
+                .checkpoint(context)
+                .map_err(|cause| admission_error(context, cause))
+        },
         dim_zero,
         values,
         shape.as_slice(),
@@ -352,8 +359,11 @@ pub(super) fn logical(
         })
         .map_err(|cause| admission_error(context, cause))?;
     fill_elements(
-        context,
-        &receipt,
+        || {
+            receipt
+                .checkpoint(context)
+                .map_err(|cause| admission_error(context, cause))
+        },
         dim_zero,
         values,
         shape.as_slice(),

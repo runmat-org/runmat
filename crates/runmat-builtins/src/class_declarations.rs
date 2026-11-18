@@ -31,6 +31,29 @@ pub fn standard_class_array_shape(
 /// Mutable runtime registrations and static property values are intentionally
 /// not visible through this interface.
 pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaration> {
+    if standard::is_layer_array_class(identity) {
+        let is_root = identity.is(standard::LAYER_CLASS);
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: (!is_root).then(|| standard::LAYER_CLASS.owned().qualified_name()),
+            kind: ClassKind::Value,
+            is_sealed: false,
+            is_abstract: is_root,
+            properties: if is_root {
+                ["Name", "Description"]
+                    .into_iter()
+                    .map(|name| ExternalPropertyDeclaration {
+                        name: name.into(),
+                        attributes: PropertyAttributes::default(),
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            methods: Vec::new(),
+            array_shape: None,
+        });
+    }
     if let Some(declaration) = tabular::declaration(identity) {
         return Some(declaration);
     }

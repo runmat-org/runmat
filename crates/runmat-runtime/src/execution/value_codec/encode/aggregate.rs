@@ -70,6 +70,12 @@ pub(super) fn object_array(
     runtime: Option<&dyn super::InlineSourceAuthority>,
     workspace: Option<&super::super::ValidationWorkspaceOwner>,
 ) -> Result<DurableObjectArray, ValueCodecError> {
+    if value.is_builtin_layer_family() {
+        return Err(ValueCodecError::unsupported(
+            path,
+            "heterogeneous Layer arrays require a durable class-family codec",
+        ));
+    }
     let elements = value
         .data()
         .iter()

@@ -23,6 +23,13 @@ pub(in crate::catalog::entries::deep_learning::layers) const DROPOUT: BuiltinDoc
                 ],
             },
             BuiltinDocumentationSection {
+                heading: "Building a layer vector",
+                paragraphs: &[
+                    "Use brackets to combine supported layer objects, for example `[inputLayer([2 NaN], 'CB'); dropoutLayer; softmaxLayer]`. Pass the resulting Layer vector to `dlnetwork`. Index a single element to recover its concrete layer and properties.",
+                    "RunMat still exposes a cell vector in the network's Layers property. Standalone heterogeneous Layer vectors cannot yet be saved to MAT.",
+                ],
+            },
+            BuiltinDocumentationSection {
                 heading: "Training and prediction",
                 paragraphs: &[
                     "Host `forward` and supported `trainnet` workflows draw a random decision for each element and scale retained elements by `1/(1-p)`. On the host, `forward` uses the same decision for both components of a complex element. Reverse mode reuses the recorded forward mask.",

@@ -54,11 +54,18 @@ pub(super) fn layer_slice<'a>(
 ) -> BuiltinResult<&'a [Value]> {
     match value {
         Value::Object(_) => Ok(std::slice::from_ref(value)),
+        Value::ObjectArray(array)
+            if matches!(array.shape(), [1, _] | [_, 1])
+                && runmat_types::standard::is_layer_array_class(array.class_name())
+                && runmat_value::ObjectArray::common_builtin_layer_class(array.data().iter().map(Some)).is_some() =>
+        {
+            Ok(array.data())
+        }
         Value::Cell(cell) => Ok(cell.data()),
         Value::OutputList(values) => Ok(values.as_slice()),
         other => Err(deep_learning_error(
             function,
-            format!("{function}: layers must be a layer object or cell collection, got {other:?}"),
+            format!("{function}: layers must be a layer object, Layer vector, or cell collection, got {other:?}"),
         )),
     }
 }

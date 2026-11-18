@@ -383,12 +383,24 @@ pub fn register_class(def: RuntimeClass) {
 /// Publish a runtime-owned class from a compile-time class identity. An
 /// ordinary/source re-registration of the same class invalidates this marker.
 pub fn register_builtin_class(identity: StaticClassIdentity, def: RuntimeClass) {
+    register_builtin_class_kind(identity, def, false);
+}
+
+pub(crate) fn register_abstract_builtin_class(identity: StaticClassIdentity, def: RuntimeClass) {
+    register_builtin_class_kind(identity, def, true);
+}
+
+fn register_builtin_class_kind(
+    identity: StaticClassIdentity,
+    def: RuntimeClass,
+    is_abstract: bool,
+) {
     assert!(
         def.name.is(identity),
         "builtin class registration identity mismatch"
     );
     let class = def.name.clone();
-    register_class(def);
+    register_class_with_modifiers(def, false, is_abstract);
     with_state_mut(|state| {
         state.builtin_issuances.insert(class, state.generation);
     });

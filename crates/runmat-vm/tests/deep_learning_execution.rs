@@ -39,7 +39,7 @@ fn configured_input_with_dropout_preserves_axes_and_reuses_the_rng_mask_in_rever
         r#"
         input = inputLayer([2 NaN NaN], 'CBT', 'Name', 'stream');
         drop = dropoutLayer('Name', 'mask');
-        net = dlnetwork({input; drop});
+        net = dlnetwork([input; drop]);
         data = single(ones(2, 4, 8));
         x = dlarray(data, 'CBT');
         rng(173);
@@ -158,12 +158,12 @@ fn configured_input_with_dropout_passes_training_mask_to_the_supervised_loss() {
         r#"
         input = inputLayer([NaN 1], 'BC');
         dense = fullyConnectedLayer(1, 'Weights', 1, 'Bias', 0);
-        net = dlnetwork({input; dropoutLayer(0.5); dense});
+        layers = [input; dropoutLayer(0.5); dense];
         opts = trainingOptions('adam', 'MaxEpochs', 1, 'MiniBatchSize', 64, 'Shuffle', 'never');
         rng(173);
         expected = 4 * sum(rand(64, 1) >= 0.5) / 64;
         rng(173);
-        [trained, info] = trainnet(ones(64, 1), zeros(64, 1), net, 'mse', opts);
+        [trained, info] = trainnet(ones(64, 1), zeros(64, 1), layers, 'mse', opts);
         assert(info.TrainingLoss == expected);
         assert(~isequal(predict(trained, ones(64, 1)), ones(64, 1)));
         "#,
@@ -198,6 +198,44 @@ fn configured_input_rejects_mismatches_and_supports_unformatted_and_permuted_axe
             .contains("input extents do not match InputSize"),
         "{error}"
     );
+}
+
+#[test]
+fn bracket_layer_vectors_retain_concrete_classes_and_execute_as_networks() {
+    execute_source(
+        r#"
+        input = inputLayer([2 NaN], 'CB', Name="features");
+        drop = dropoutLayer(0.25, 'Name', 'mask');
+        soft = softmaxLayer('Name', 'probabilities');
+        layers = [input; drop; soft];
+        assert(isequal(size(layers), [3 1]));
+        assert(strcmp(class(layers), 'nnet.cnn.layer.Layer'));
+        assert(isa(layers, 'nnet.cnn.layer.Layer') && isa(drop, 'nnet.cnn.layer.Layer'));
+        assert(strcmp(class(layers(2)), class(drop)) && layers(2).Probability == 0.25);
+        same = layers([2 2]);
+        assert(strcmp(class(same), class(drop)) && numel(same) == 2);
+        mixed = layers([1 3]);
+        assert(strcmp(class(mixed), class(layers)) && strcmp(class(mixed(2)), class(soft)));
+        copy = mixed;
+        copy(1) = soft;
+        assert(strcmp(class(copy), class(soft)) && strcmp(class(mixed), class(layers)));
+        copy(3) = drop;
+        assert(strcmp(class(copy), class(layers)) && strcmp(class(copy(3)), class(drop)));
+        copy(3) = [];
+        assert(strcmp(class(copy), class(soft)) && numel(copy) == 2);
+        row = [input drop soft];
+        assert(isequal(size(row), [1 3]) && strcmp(class(row(2)), class(drop)));
+        matrix = cat(1, row, row);
+        assert(isequal(size(matrix), [2 3]) && strcmp(class(matrix(1, 2)), class(drop)));
+        net = dlnetwork(layers);
+        y = predict(net, dlarray(single(zeros(2, 3)), 'CB'));
+        assert(isequal(y.Data, single(0.5 * ones(2, 3))));
+        "#,
+    )
+    .expect("homogeneous and heterogeneous Layer selections share the object-array owner");
+    let error = execute_source("a = [dropoutLayer, dlarray(1)];")
+        .expect_err("an unrelated object must not enter a Layer array");
+    assert!(error.to_string().contains("Layer family"), "{error}");
 }
 
 #[test]

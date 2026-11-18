@@ -205,6 +205,13 @@ async fn cat_builtin(
     }
     let dim_zero = dim_index - 1;
 
+    if inputs.iter().any(managed::is_layer_value) {
+        if like.explicit {
+            return Err(cat_err("cat: 'like' does not support Layer arrays"));
+        }
+        return managed::layers(context.as_ref(), dim_zero, inputs.view());
+    }
+
     if inputs
         .iter()
         .any(|value| matches!(value, Value::Struct(_) | Value::StructArray(_)))

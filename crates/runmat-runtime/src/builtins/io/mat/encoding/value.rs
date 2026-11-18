@@ -342,6 +342,12 @@ pub(in crate::builtins::io::mat) fn convert_value_with_cooperation<'a, 'b>(
                 })
             }
             Value::ObjectArray(array) => {
+                if array.is_builtin_layer_family() {
+                    return Err(owner.error(
+                        MatEncodingFailure::Unsupported,
+                        "heterogeneous Layer arrays cannot be stored in the current MAT object-array format",
+                    ));
+                }
                 let class_name = array.class_name().display_name().to_owned();
                 let dims = canonical_dims(array.shape());
                 let data = array.data();
