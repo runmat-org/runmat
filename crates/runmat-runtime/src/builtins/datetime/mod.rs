@@ -4,6 +4,7 @@
 mod business_calendar;
 mod allocation;
 mod business_day_builtins;
+mod calendar;
 mod calendar_duration;
 mod calendar_duration_builtins;
 mod capabilities;
@@ -28,6 +29,8 @@ mod tests;
 mod timer_firing;
 
 use self::business_calendar::*;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use self::calendar::__runmat_wasm_register_builtin_calendar_builtin;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::business_day_builtins::{
     __runmat_wasm_register_builtin_busdays_builtin,

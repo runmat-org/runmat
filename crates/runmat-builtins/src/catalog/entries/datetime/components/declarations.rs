@@ -1,4 +1,4 @@
-use super::{documentation, inference};
+use super::{contracts::DATE_DESCRIPTOR, documentation, inference};
 use crate::*;
 use runmat_types::{EffectKind, ExecutionStackRequirement};
 

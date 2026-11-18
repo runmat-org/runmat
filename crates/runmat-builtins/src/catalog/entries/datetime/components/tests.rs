@@ -41,7 +41,7 @@ fn shape(rows: usize, cols: usize) -> ShapeFact {
 fn calendar_entries_keep_their_bindings_and_argument_dependent_clock_effects() {
     let mut registered = Vec::new();
     extend_entries(&mut registered);
-    assert_eq!(registered.len(), 10);
+    assert_eq!(registered.len(), 11);
     for entry in declarations::ENTRIES.iter().copied() {
         assert_eq!(entry.bindings, REQUIRED_DEFAULT_BINDING.as_slice());
         assert!(entry.contract.effects.contains(&EffectKind::Clock));

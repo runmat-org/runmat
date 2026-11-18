@@ -2,6 +2,7 @@
 // Projection schema: runmat-builtin-module-composition-projection/v6
 
 mod capabilities;
+mod calendar;
 mod contracts;
 mod declarations;
 mod documentation;
@@ -12,6 +13,7 @@ mod second;
 mod tests;
 
 pub use self::capabilities::*;
+pub use self::calendar::CALENDAR_CATALOG_ENTRY;
 pub use self::contracts::{
     TodayOutputType, CLOCK_DESCRIPTOR, DATETIME_DAY_DESCRIPTOR, DATETIME_HOUR_DESCRIPTOR,
     DATETIME_MINUTE_DESCRIPTOR, DATETIME_MONTH_DESCRIPTOR, DATETIME_YEAR_DESCRIPTOR,
@@ -26,5 +28,6 @@ pub use self::second::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
     values.extend(declarations::ENTRIES.iter().copied());
+    values.push(&CALENDAR_CATALOG_ENTRY);
     values.extend(second::ENTRIES.iter().copied());
 }

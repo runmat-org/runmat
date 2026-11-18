@@ -20,17 +20,27 @@ pub(super) fn clock_components_output(
     runtime: Option<&RuntimeContext>,
     components: [f64; 6],
 ) -> BuiltinResult<runmat_value::Value> {
+    fixed_numeric_output(
+        runtime,
+        [1, 6],
+        &components,
+        "RunMat:clock:AllocationFailed",
+        "clock: component output allocation failed",
+    )
+}
+
+pub(super) fn fixed_numeric_output(
+    runtime: Option<&RuntimeContext>,
+    shape: [usize; 2],
+    values: &[f64],
+    identifier: &'static str,
+    message: &'static str,
+) -> BuiltinResult<runmat_value::Value> {
     let failure = |source| {
-        let mut error = host_allocation_runtime_error(
-            runtime,
-            "RunMat:clock:AllocationFailed",
-            "clock: component output allocation failed",
-            source,
-        );
+        let mut error = host_allocation_runtime_error(runtime, identifier, message, source);
         error.gpu_gather_retry = crate::GpuGatherRetry::Never;
         error
     };
-    let shape = [1, 6];
     let bytes = HostAllocationPlan::retained_tensor_bytes(runmat_value::NumericDType::F64, &shape)
         .map_err(failure)?;
     let plan = HostAllocationPlan::new(0, bytes).map_err(failure)?;
@@ -42,8 +52,8 @@ pub(super) fn clock_components_output(
             .map_err(failure)?;
         output
             .as_f64_slice_mut()
-            .expect("clock output allocation is double")
-            .copy_from_slice(&components);
+            .expect("fixed calendar output allocation is double")
+            .copy_from_slice(values);
         receipt.checkpoint(runtime).map_err(failure)?;
         let tensor = output
             .into_tensor()
@@ -53,8 +63,8 @@ pub(super) fn clock_components_output(
     } else {
         // Admission observed unrestricted allocation and no suspension occurs
         // between that decision and this bounded, synchronous publication.
-        runmat_value::Tensor::new(components.to_vec(), shape.to_vec())
-            .map_err(|source| super::datetime_error(format!("clock: {source}")))?
+        runmat_value::Tensor::new(values.to_vec(), shape.to_vec())
+            .map_err(|source| super::datetime_error(format!("{message}: {source}")))?
     };
     Ok(runmat_value::Value::Tensor(tensor))
 }
