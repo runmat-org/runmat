@@ -1,0 +1,348 @@
+use crate::*;
+use runmat_types::{
+    CallInference, CallRequest, DynamicReason, EffectKind, ExecutionStackRequirement, ObjectFact,
+    ShapeFact, StaticClassIdentity, StorageFact, ValueFact, ValueKindFact,
+};
+
+pub const MINIBATCHQUEUE_CLASS: StaticClassIdentity = StaticClassIdentity::new("minibatchqueue");
+
+const fn parameter(
+    name: &'static str,
+    ty: BuiltinParamType,
+    arity: BuiltinParamArity,
+    description: &'static str,
+) -> BuiltinParamDescriptor {
+    BuiltinParamDescriptor {
+        name,
+        ty,
+        arity,
+        default: None,
+        description,
+    }
+}
+
+const SOURCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
+    label: "Minibatch queue source",
+    target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/deep_learning/sequences/minibatch_queue.rs"),
+};
+const COMMON_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("minibatchqueue"),
+    slug: Some("minibatchqueue"),
+    summary: "Prepare mini-batches from an in-memory datastore.",
+    description: "Create a queue from an `arrayDatastore`, then use `hasdata` and `next` in a custom training loop. A queue handle owns its cursor; copies of that handle share progress.",
+    keywords: &["minibatch", "datastore", "deep learning", "training"],
+    related: &["arrayDatastore", "dlarray", "trainnet"],
+    sections: &[
+        BuiltinDocumentationSection { heading: "Read and repeat", paragraphs: &[
+            "Use `MiniBatchSize` to set the number of observations per batch. The default is 128. `PartialMiniBatch='return'` returns a shorter last batch; set it to `'discard'` for fixed-size batches. `hasdata(q)` reports whether `next(q)` can return a batch. `reset(q)` restarts the current order, and `shuffle(q)` shuffles observations using the session random stream and restarts the cursor.",
+            "Use `partition(q,n,i)` to create a queue for one of `n` partitions. Each partition owns its own progress.",
+        ]},
+        BuiltinDocumentationSection { heading: "Preprocessing and output", paragraphs: &[
+            "Default collation stacks scalar or row observations down rows, column observations across columns, and higher-rank observations along a new dimension. A custom `MiniBatchFcn` receives a column cell array of observations and returns the declared number of outputs. Pass `numOutputs` when the callback returns multiple variables. Cast, device placement, and optional `dlarray` wrapping are applied after preprocessing.",
+            "This implementation reads arrayDatastore sources serially. Background/parallel preprocessing, arbitrary custom datastores, and dataset-backed trainnet ingestion are not available.",
+        ]},
+    ],
+    examples: &[BuiltinExample {
+        id: "consume", title: "Read the first two observations",
+        program: "q = minibatchqueue(arrayDatastore([1;2;3]), 'MiniBatchSize', 2, 'OutputAsDlarray', false, 'OutputEnvironment', 'cpu');\nb = next(q);",
+        display_output: None, compatibility: BuiltinExampleCompatibility::RunMat,
+        harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(b(:), single([1;2]))); assert(hasdata(q));" },
+    }],
+    example_exemption: None, faqs: &[], links: &[SOURCE], media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[SOURCE],
+        verification: &[BuiltinEvidenceReference {
+            kind: BuiltinEvidenceKind::IntegrationTest,
+            label: "Queue lifecycle, callback and output behavior",
+            location: "crates/runmat-vm/tests/deep_learning_builtins.rs",
+        }],
+        notes: &[],
+    },
+    introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+const METHOD_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    title: None,
+    slug: None,
+    sections: &[],
+    examples: &[],
+    example_exemption: Some(
+        "The minibatchqueue reference documents the queue lifecycle and its methods.",
+    ),
+    ..COMMON_DOCUMENTATION
+};
+const INVALID: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.DEEP_LEARNING.MINIBATCH_INVALID_INPUT",
+    identifier: Some("RunMat:minibatchqueue:InvalidInput"),
+    when: "An input, output count, queue handle, or option is invalid.",
+    message: "invalid mini-batch queue argument",
+};
+const EMPTY: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.DEEP_LEARNING.MINIBATCH_NO_DATA",
+    identifier: Some("RunMat:minibatchqueue:NoData"),
+    when: "No complete or permitted partial batch remains.",
+    message: "the mini-batch queue has no data",
+};
+const UNSUPPORTED: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.DEEP_LEARNING.MINIBATCH_UNSUPPORTED",
+    identifier: Some("RunMat:minibatchqueue:Unsupported"),
+    when: "The datastore or preprocessing environment does not have an implemented queue route.",
+    message: "unsupported mini-batch queue configuration",
+};
+const CALLBACK: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.DEEP_LEARNING.MINIBATCH_CALLBACK",
+    identifier: Some("RunMat:minibatchqueue:MiniBatchFcn"),
+    when: "The mini-batch preprocessing callback throws.",
+    message: "mini-batch preprocessing failed",
+};
+
+const RECEIVER: BuiltinParamDescriptor = parameter(
+    "q",
+    BuiltinParamType::Any,
+    BuiltinParamArity::Required,
+    "Mini-batch queue handle.",
+);
+const QUEUE_INPUTS: &[BuiltinParamDescriptor] = &[
+    parameter(
+        "ds",
+        BuiltinParamType::Any,
+        BuiltinParamArity::Required,
+        "Source datastore.",
+    ),
+    parameter(
+        "numOutputs",
+        BuiltinParamType::IntegerScalar,
+        BuiltinParamArity::Optional,
+        "Number of preprocessed output variables.",
+    ),
+    parameter(
+        "Name,Value",
+        BuiltinParamType::Any,
+        BuiltinParamArity::Variadic,
+        "Queue and output options.",
+    ),
+];
+const PARTITION_INPUTS: &[BuiltinParamDescriptor] = &[
+    RECEIVER,
+    parameter(
+        "n",
+        BuiltinParamType::IntegerScalar,
+        BuiltinParamArity::Required,
+        "Number of partitions.",
+    ),
+    parameter(
+        "i",
+        BuiltinParamType::IntegerScalar,
+        BuiltinParamArity::Required,
+        "One-based partition index.",
+    ),
+];
+const BATCH: BuiltinParamDescriptor = parameter(
+    "batch",
+    BuiltinParamType::Any,
+    BuiltinParamArity::Variadic,
+    "Requested prefix of mini-batch outputs.",
+);
+const TF: BuiltinParamDescriptor = parameter(
+    "tf",
+    BuiltinParamType::LogicalArray,
+    BuiltinParamArity::Required,
+    "Whether another batch is available.",
+);
+
+fn infer_queue(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let fact = ValueFact::proven(
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(MINIBATCHQUEUE_CLASS.owned()),
+            properties: Default::default(),
+            properties_complete: false,
+            handle_semantics: Some(true),
+        }),
+        ShapeFact::Scalar,
+        StorageFact::Opaque,
+    );
+    crate::catalog::inference::finish_fixed(entry, request, fact, Vec::new())
+}
+
+fn infer_hasdata(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    crate::catalog::inference::finish_fixed(
+        entry,
+        request,
+        ValueFact::scalar(ValueKindFact::Logical),
+        Vec::new(),
+    )
+}
+
+fn infer_method(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let count = if entry.identity.name == "next" {
+        request.outputs.requested.known_count().unwrap_or(1)
+    } else {
+        0
+    };
+    crate::catalog::inference::finish_fixed_outputs(
+        entry,
+        request,
+        vec![ValueFact::unknown(DynamicReason::RuntimeValue); count],
+        Vec::new(),
+    )
+}
+
+const PLACEMENT: BuiltinPlacementContract = BuiltinPlacementContract {
+    preparation: BuiltinOperandPreparation::RuntimeOwned,
+    portability: BuiltinPortability::NativeAndWasm,
+    accelerator: BuiltinAcceleratorPolicy::Optional,
+    residency: BuiltinResidencyPolicy::Dynamic,
+    fusion: BuiltinFusionPolicy::Boundary,
+    distributed: BuiltinDistributedPolicy::Unsupported,
+};
+
+const fn entry(
+    name: &'static str,
+    descriptor: &'static BuiltinDescriptor,
+    documentation: BuiltinDocumentation,
+    infer: fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
+    effects: &'static [EffectKind],
+) -> BuiltinCatalogEntry {
+    BuiltinCatalogEntry {
+        audience: BuiltinCatalogAudience::Public,
+        provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+        identity: BuiltinCatalogIdentity { name },
+        category: "deep_learning",
+        documentation,
+        descriptor,
+        contract: BuiltinContractDeclaration {
+            maturity: BuiltinContractMaturity::Incomplete,
+            inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
+            compatibility: BuiltinCompatibility::Matlab,
+            async_behavior: BuiltinAsyncBehavior::MaySuspend,
+            purity: BuiltinPurity::Impure,
+            semantic_kind: BuiltinSemanticKind::General,
+            workspace_effect: None,
+            environment_effect: None,
+            effects,
+            capabilities: &[],
+        },
+        placement: PLACEMENT,
+        link: BuiltinLinkContract {
+            reachability: BuiltinReachability::Always,
+            policy: BuiltinLinkPolicy::PortableRuntime,
+            execution_stack: ExecutionStackRequirement::Any,
+            artifact_dependencies: &[],
+        },
+        bindings: &REQUIRED_DEFAULT_BINDING,
+        extensions: &[],
+        integer_capabilities: &[],
+        integer_audit: None,
+        suppress_auto_output: false,
+    }
+}
+
+macro_rules! queue_entry {
+    ($constant:ident, $name:literal, $syntax:literal, $inputs:expr, $outputs:expr, $mode:ident, $policy:ident, $documentation:expr, $infer:ident, $effects:expr) => {
+        pub(super) const $constant: BuiltinCatalogEntry = entry(
+            $name,
+            &BuiltinDescriptor {
+                signatures: &[BuiltinSignatureDescriptor {
+                    label: $syntax,
+                    inputs: $inputs,
+                    outputs: $outputs,
+                }],
+                output_mode: BuiltinOutputMode::$mode,
+                completion_policy: BuiltinCompletionPolicy::$policy,
+                errors: &[INVALID, EMPTY, UNSUPPORTED, CALLBACK],
+            },
+            $documentation,
+            $infer,
+            $effects,
+        );
+    };
+}
+const CALL: &[EffectKind] = &[
+    EffectKind::MaySuspend,
+    EffectKind::MayThrow,
+    EffectKind::EnvironmentRead,
+    EffectKind::EnvironmentWrite,
+];
+const SHUFFLE_EFFECTS: &[EffectKind] = &[
+    EffectKind::MaySuspend,
+    EffectKind::MayThrow,
+    EffectKind::EnvironmentRead,
+    EffectKind::EnvironmentWrite,
+    EffectKind::Randomness,
+];
+queue_entry!(
+    QUEUE,
+    "minibatchqueue",
+    "q = minibatchqueue(ds, numOutputs, Name, Value)",
+    QUEUE_INPUTS,
+    &[RECEIVER],
+    Fixed,
+    Public,
+    COMMON_DOCUMENTATION,
+    infer_queue,
+    CALL
+);
+queue_entry!(
+    HASDATA,
+    "hasdata",
+    "tf = hasdata(q)",
+    &[RECEIVER],
+    &[TF],
+    Fixed,
+    MethodOnly,
+    METHOD_DOCUMENTATION,
+    infer_hasdata,
+    CALL
+);
+queue_entry!(
+    NEXT,
+    "next",
+    "[batch1,...,batchN] = next(q)",
+    &[RECEIVER],
+    &[BATCH],
+    ByRequestedOutputCount,
+    MethodOnly,
+    METHOD_DOCUMENTATION,
+    infer_method,
+    CALL
+);
+queue_entry!(
+    RESET,
+    "reset",
+    "reset(q)",
+    &[RECEIVER],
+    &[],
+    Fixed,
+    MethodOnly,
+    METHOD_DOCUMENTATION,
+    infer_method,
+    CALL
+);
+queue_entry!(
+    SHUFFLE,
+    "shuffle",
+    "shuffle(q)",
+    &[RECEIVER],
+    &[],
+    Fixed,
+    MethodOnly,
+    METHOD_DOCUMENTATION,
+    infer_method,
+    SHUFFLE_EFFECTS
+);
+queue_entry!(
+    PARTITION,
+    "partition",
+    "part = partition(q,n,i)",
+    PARTITION_INPUTS,
+    &[RECEIVER],
+    Fixed,
+    MethodOnly,
+    METHOD_DOCUMENTATION,
+    infer_queue,
+    CALL
+);

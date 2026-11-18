@@ -18,7 +18,7 @@ const RELEASE_INPUTS: &[BuiltinParamDescriptor] = &[
     },
     BuiltinParamDescriptor {
         name: "update",
-        ty: BuiltinParamType::NumericArray,
+        ty: BuiltinParamType::NumericScalar,
         arity: BuiltinParamArity::Optional,
         default: Some("0"),
         description: "Nonnegative integer numeric scalar.",
@@ -170,7 +170,7 @@ pub const IS_MATLAB_RELEASE_OLDER_THAN_CATALOG_ENTRY: BuiltinCatalogEntry = Buil
         summary: "Compare the compatibility release with a specified release.",
         description: "`isMATLABReleaseOlderThan(release)` compares the active compatibility baseline with the full release name RYYYYa or RYYYYb. Optional stage is release (default) or prerelease; optional update is a nonnegative integer numeric scalar (default zero). Releases compare by year and half, then stage (prerelease before release), then update number.",
         keywords: &["isMATLABReleaseOlderThan", "release", "compatibility"], related: &["matlabRelease", "verLessThan"],
-        sections: &[],
+        sections: &[BuiltinDocumentationSection { heading: "Managed execution", paragraphs: &["The comparison borrows UTF-8 strings or UTF-16 character vectors and reads numeric scalar controls directly. Valid calls allocate no decoded text or numeric payload workspace, including under managed finite-memory invocation."] }],
         examples: &[BuiltinExample { id: "compare-release", title: "Check the compatibility baseline", program: "older = isMATLABReleaseOlderThan('R2026b');", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(islogical(older)); assert(isscalar(older));" } }],
         links: &[BuiltinDocumentationLink { label: "MathWorks comparison reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/ismatlabreleaseolderthan.html") }],
         ..DOCUMENTATION

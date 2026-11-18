@@ -31,7 +31,7 @@ pub(in crate::builtins::table) const VARTYPE_CLASS: runmat_types::StaticClassIde
 pub(in crate::builtins::table) const ROWFILTER_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("rowfilter");
 pub(in crate::builtins::table) const ARRAY_DATASTORE_CLASS: runmat_types::StaticClassIdentity =
-    runmat_types::StaticClassIdentity::new("arrayDatastore");
+    runmat_builtins::ARRAY_DATASTORE_CLASS;
 pub(in crate::builtins::table) const FILE_DATASTORE_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("fileDatastore");
 pub(in crate::builtins::table) const PARQUET_DATASTORE_CLASS: runmat_types::StaticClassIdentity =
