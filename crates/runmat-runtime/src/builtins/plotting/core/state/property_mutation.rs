@@ -49,7 +49,7 @@ mod figure;
 pub(crate) use figure::{
     set_figure_background_color_for_property, set_figure_name_for_property,
     set_figure_number_title_for_property, set_figure_position_for_property,
-    set_figure_tag_for_property, set_figure_visible_for_property,
+    set_figure_tag_for_property, set_figure_theme_for_property, set_figure_visible_for_property,
     set_sg_title_properties_for_figure_for_property,
 };
 #[path = "property_mutation/annotations.rs"]

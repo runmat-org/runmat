@@ -2,6 +2,7 @@ use crate::*;
 mod contract;
 mod documentation;
 mod inference;
+mod theme;
 #[cfg(test)]
 mod tests;
 pub use contract::*;
@@ -51,4 +52,5 @@ pub const FIGURE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: true,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&FIGURE_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&FIGURE_CATALOG_ENTRY, &theme::THEME_CATALOG_ENTRY];

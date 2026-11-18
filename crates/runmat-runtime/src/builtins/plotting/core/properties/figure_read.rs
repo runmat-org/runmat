@@ -2,6 +2,7 @@
 
 use super::super::state::{FigurePropertySnapshot, GraphicsPropertySelection};
 use super::*;
+use crate::builtins::plotting::figure::theme;
 
 pub(super) fn get_compatibility(
     handle: FigureHandle,
@@ -86,6 +87,14 @@ fn render(
         Some("visible") => Ok(Value::Bool(figure.visible)),
         Some("position") => Ok(figure_position_value(figure.position)),
         Some("color") => Ok(rgb_triplet_value(figure.background_color)),
+        Some("theme") => {
+            theme::admit_property_read(builtin)?;
+            Ok(theme::value(figure.theme_mode))
+        }
+        Some("thememode") => {
+            theme::admit_property_read(builtin)?;
+            Ok(theme::mode_value(figure.theme_mode))
+        }
         Some("waitbarprogress") => Ok(Value::Num(
             waitbar.map(|state| state.progress).unwrap_or(f64::NAN),
         )),

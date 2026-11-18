@@ -1,6 +1,7 @@
 //! Parse Figure edits once; the same typed values price and commit the update.
 use super::super::state::PropertyMutationTarget;
 use super::*;
+use crate::builtins::plotting::figure::theme::ThemeEdit;
 
 pub(super) struct PreparedFigureProperties {
     edits: Vec<FigurePropertyEdit>,
@@ -12,6 +13,7 @@ enum FigurePropertyEdit {
     Visible(bool),
     Position([f64; 4]),
     Color(glam::Vec4),
+    Theme(ThemeEdit),
     Tag(String),
     CurrentAxes {
         index: usize,
@@ -75,6 +77,7 @@ impl PreparedFigureProperties {
                     | FigurePropertyEdit::Visible(_)
                     | FigurePropertyEdit::Position(_)
                     | FigurePropertyEdit::Color(_)
+                    | FigurePropertyEdit::Theme(_)
                     | FigurePropertyEdit::Tag(_) => {}
                 }
                 overlay
@@ -146,6 +149,8 @@ impl FigurePropertyEdit {
             })?),
             "position" => Self::Position(parse_figure_position(value, builtin)?),
             "color" => Self::Color(parse_color_value(&opts, value)?),
+            "theme" => Self::Theme(ThemeEdit::palette(value, builtin, false)?),
+            "thememode" => Self::Theme(ThemeEdit::selection_mode(value, builtin)?),
             "currentaxes" => {
                 let selected = receiver::select(value, builtin)?;
                 let (figure, index, receiver) = match selected {
@@ -267,6 +272,7 @@ impl FigurePropertyEdit {
             Self::Color(color) => {
                 state::set_figure_background_color_for_property(authority, handle, color)
             }
+            Self::Theme(edit) => state::set_figure_theme_for_property(authority, handle, edit),
             Self::CurrentAxes { index, receiver } => match receiver {
                 Some(receiver) => state::select_axes_receiver_for_property(authority, &receiver),
                 None => state::select_axes_for_figure_for_property(authority, handle, index),

@@ -97,3 +97,15 @@ pub(crate) fn set_figure_background_color_for_property(
     property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
     Ok(())
 }
+
+pub(crate) fn set_figure_theme_for_property(
+    property: &PropertyMutationTarget,
+    handle: FigureHandle,
+    edit: crate::builtins::plotting::figure::theme::ThemeEdit,
+) -> Result<(), FigureError> {
+    let ((), figure_clone) = with_figure_mut_for_property(property, handle, |state| {
+        state.figure.theme_mode = edit.resolve(state.figure.theme_mode);
+    })?;
+    property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
+    Ok(())
+}

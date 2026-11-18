@@ -14,6 +14,9 @@ use super::properties::{set_properties_with_runtime, validate_figure_property_va
 use super::state::{new_figure_handle, select_figure};
 use crate::builtins::plotting::plotting_error;
 
+#[path = "figure/theme.rs"]
+pub(crate) mod theme;
+
 #[runtime_builtin(
     name = "figure",
     binding_variant = "default",
