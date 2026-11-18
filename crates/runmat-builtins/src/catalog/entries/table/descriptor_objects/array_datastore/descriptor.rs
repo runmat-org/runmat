@@ -1,5 +1,8 @@
 use crate::*;
 
+pub const ARRAY_DATASTORE_CLASS: runmat_types::StaticClassIdentity =
+    runmat_types::StaticClassIdentity::new("arrayDatastore");
+
 pub const ARRAY_DATASTORE_GPU_INPUT_EXTENSION: BuiltinExtensionDescriptor =
     BuiltinExtensionDescriptor {
         id: "arraydatastore-gpu-input",

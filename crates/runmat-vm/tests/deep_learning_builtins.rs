@@ -4,6 +4,95 @@ mod test_helpers;
 use test_helpers::execute_source;
 
 #[test]
+fn minibatchqueue_aliases_partition_reset_and_shuffle_have_real_cursors() {
+    execute_source(
+        r#"
+        ds = arrayDatastore(int16([1;2;3;4;5]));
+        q = minibatchqueue(ds, 'MiniBatchSize', 2, 'OutputCast', [], ...
+            'OutputAsDlarray', false, 'OutputEnvironment', 'cpu');
+        copy = q;
+        part = partition(q, 3, 2);
+        assert(isequal(next(part), int16([3;4])) && ~hasdata(part));
+        reset(part);
+        assert(hasdata(part));
+        first = next(q);
+        second = copy.next();
+        assert(isequal(first, int16([1;2])) && isequal(second, int16([3;4])));
+        q.PartialMiniBatch = 'discard';
+        assert(~hasdata(copy));
+        rejected = false;
+        try
+            next(q);
+        catch
+            rejected = true;
+        end
+        assert(rejected);
+        q.PartialMiniBatch = 'return';
+        assert(isequal(next(copy), int16(5)) && ~hasdata(q));
+        reset(q);
+        assert(isequal(next(copy), int16([1;2])));
+        rng(73);
+        shuffle(q);
+        a = next(q);
+        rng(73);
+        other = minibatchqueue(ds, 'MiniBatchSize', 2, 'OutputCast', [], ...
+            'OutputAsDlarray', false, 'OutputEnvironment', 'cpu');
+        shuffle(other);
+        assert(isequal(a, next(other)));
+        reset(copy);
+        assert(isequal(a, next(copy)));
+        "#,
+    )
+    .expect("batch storage is exact and queue methods track alias/partition ownership");
+}
+
+#[test]
+fn minibatchqueue_callback_output_format_uses_the_existing_dlarray_path() {
+    execute_source(
+        r#"
+        ds = arrayDatastore([1 11;2 22;3 33]);
+        q = minibatchqueue(ds, 2, MiniBatchSize=2, MiniBatchFcn=@preprocess, ...
+            OutputAsDlarray=[1 0], MiniBatchFormat=["BC" ""], ...
+            OutputCast=["single" "uint32"], OutputEnvironment="cpu");
+        [X,Y] = next(q);
+        assert(strcmp(class(X), 'dlarray') && strcmp(X.Format, 'BC'));
+        assert(isequal(X.Data, single([1;2])) && isequal(Y, uint32([11;22])));
+        [X,Y] = next(q);
+        assert(isequal(X.Data, single(3)) && isequal(Y, uint32(33)));
+        assert(~hasdata(q));
+        function [a,b] = preprocess(observations)
+            assert(iscell(observations) && size(observations, 2) == 1);
+            m = cat(1, observations{:});
+            a = m(:,1);
+            b = m(:,2);
+        end
+        "#,
+    )
+    .expect("child execution handles exact callback outputs and output policies");
+}
+
+#[test]
+fn minibatchqueue_failed_preprocessing_leaves_the_observation_available() {
+    execute_source(
+        r#"
+        q = minibatchqueue(arrayDatastore(42), MiniBatchFcn=@bad, OutputEnvironment="cpu");
+        rejected = false;
+        try
+            next(q);
+        catch
+            rejected = true;
+        end
+        assert(rejected && hasdata(q));
+        function output = bad(observations)
+            output = observations;
+            error('preprocessing did not finish');
+        end
+        "#,
+    )
+    .expect("callbacks fail before cursor publication");
+}
+
+#[test]
 fn input_and_dropout_layer_metadata_and_validation() {
     execute_source(
         r#"

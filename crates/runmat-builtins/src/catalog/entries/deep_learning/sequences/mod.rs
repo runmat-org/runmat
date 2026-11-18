@@ -6,6 +6,7 @@ use runmat_types::{CallInference, CallRequest, EffectKind, ExecutionStackRequire
 mod contract;
 mod documentation;
 mod inference;
+mod minibatch_queue;
 mod options;
 mod pad_inference_options;
 #[cfg(test)]
@@ -16,10 +17,19 @@ pub use contract::{
     COMBVEC_INTEGER_EXTENSION, PADSEQUENCES_DESCRIPTOR, PADSEQUENCES_INTEGER_CAPABILITIES,
     SEQUENCE_INVALID_INPUT,
 };
+pub use minibatch_queue::MINIBATCHQUEUE_CLASS;
 pub use options::{PadBooleanKeyword, PadDirection, PadLengthKeyword, PadOptionKey};
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
-    &[&COMBVEC_CATALOG_ENTRY, &PADSEQUENCES_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &COMBVEC_CATALOG_ENTRY,
+    &PADSEQUENCES_CATALOG_ENTRY,
+    &minibatch_queue::QUEUE,
+    &minibatch_queue::HASDATA,
+    &minibatch_queue::NEXT,
+    &minibatch_queue::RESET,
+    &minibatch_queue::SHUFFLE,
+    &minibatch_queue::PARTITION,
+];
 
 pub const COMBVEC_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,

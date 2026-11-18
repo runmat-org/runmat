@@ -72,7 +72,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         entry,
         request,
         object(
-            StaticClassIdentity::new("arrayDatastore"),
+            super::ARRAY_DATASTORE_CLASS,
             &[
                 ("Data", retained(request, 0)),
                 ("ReadSize", double()),
