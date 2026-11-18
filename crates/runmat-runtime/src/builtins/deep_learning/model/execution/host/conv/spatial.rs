@@ -20,10 +20,29 @@ use crate::BuiltinResult;
 
 use super::ConvError;
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(in crate::builtins::deep_learning) enum InputChannelOrder {
+    Natural,
+    RgbToBgr,
+}
+
+impl InputChannelOrder {
+    pub const RGB_TO_BGR: &'static str = "rgb-to-bgr";
+
+    fn source_index(self, index: usize) -> usize {
+        match self {
+            Self::Natural => index,
+            // Admission proves exactly three input channels.
+            Self::RgbToBgr => 2 - index,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::builtins::deep_learning) struct GroupSpec {
     pub count: NonZeroUsize,
     pub channels_per_group: NonZeroUsize,
+    pub input_order: InputChannelOrder,
 }
 
 #[derive(Clone, Copy)]
@@ -100,22 +119,39 @@ impl Spec {
             }
             let count = positive(P::NumGroups)?;
             let channels_per_group = positive(P::NumChannelsPerGroup)?;
-            count
+            let channels = count
                 .checked_mul(channels_per_group)
                 .ok_or_else(|| err("grouped 2-D convolution channel count overflows"))?;
             let filters = positive(P::NumFiltersPerGroup)?
                 .checked_mul(count)
                 .ok_or_else(|| err("grouped 2-D convolution filter count overflows"))?;
+            let input_order = match layer.property(P::GroupedConvolutionInputOrder.canonical_name())
+            {
+                None => InputChannelOrder::Natural,
+                Some(value)
+                    if channels == 3
+                        && scalar_text(value, function)? == InputChannelOrder::RGB_TO_BGR =>
+                {
+                    InputChannelOrder::RgbToBgr
+                }
+                Some(_) => return Err(err("unsupported grouped convolution input channel order")),
+            };
             let groups = GroupSpec {
                 count: NonZeroUsize::new(count).expect("positive group count"),
                 channels_per_group: NonZeroUsize::new(channels_per_group)
                     .expect("positive input channels per group"),
+                input_order,
             };
             (filters, Some(groups))
         } else {
-            if [P::NumGroups, P::NumFiltersPerGroup, P::NumChannelsPerGroup]
-                .into_iter()
-                .any(|property| layer.property(property.canonical_name()).is_some())
+            if [
+                P::NumGroups,
+                P::NumFiltersPerGroup,
+                P::NumChannelsPerGroup,
+                P::GroupedConvolutionInputOrder,
+            ]
+            .into_iter()
+            .any(|property| layer.property(property.canonical_name()).is_some())
             {
                 return Err(err(
                     "ungrouped 2-D convolution cannot declare group extents",
@@ -176,6 +212,7 @@ impl Spec {
         let channels_per_group = group.channels_per_group.get();
         if !self.filters.is_multiple_of(count)
             || channels_per_group.checked_mul(count) != Some(channels)
+            || (group.input_order == InputChannelOrder::RgbToBgr && channels != 3)
         {
             return Err(ConvError::Invalid(
                 "grouped 2-D convolution input channels and filters must match its group geometry",
@@ -188,6 +225,11 @@ impl Spec {
             self.filters / count,
             count,
         ])
+    }
+
+    pub fn channels_per_group(self, channels: usize) -> usize {
+        self.groups
+            .map_or(channels, |group| group.channels_per_group.get())
     }
 
     pub fn bias_shape(self) -> Vec<usize> {
@@ -272,13 +314,13 @@ fn correlate<T: Real>(
     let [out_h, out_w] = [output.shape()[0], output.shape()[1]];
     let channels = axes.axis_size(A::Channel).unwrap_or(1);
     let batches = axes.axis_size(A::Batch).unwrap_or(1);
-    let (channels_per_group, filters_per_group) = match spec.groups {
-        Some(group) => (
-            group.channels_per_group.get(),
-            spec.filters / group.count.get(),
-        ),
-        None => (channels, spec.filters),
-    };
+    let channels_per_group = spec.channels_per_group(channels);
+    let filters_per_group = spec
+        .groups
+        .map_or(spec.filters, |group| spec.filters / group.count.get());
+    let input_order = spec
+        .groups
+        .map_or(InputChannelOrder::Natural, |group| group.input_order);
     let [kh, kw] = spec.kernel;
     let mut values = Vec::new();
     values
@@ -294,7 +336,7 @@ fn correlate<T: Real>(
                 for y in 0..out_h {
                     let mut total = T::zero();
                     for local_channel in 0..channels_per_group {
-                        let channel = first_channel + local_channel;
+                        let channel = input_order.source_index(first_channel + local_channel);
                         for ky in 0..kh {
                             for kx in 0..kw {
                                 // Checked padded geometry bounds the origin

@@ -33,7 +33,12 @@ impl Layout {
             Self::Convolution(conv) => {
                 let [height, width] = conv.spec.kernel;
                 (
-                    vec![conv.spec.filters, conv.channels, height, width],
+                    vec![
+                        conv.spec.filters,
+                        conv.spec.channels_per_group(conv.channels),
+                        height,
+                        width,
+                    ],
                     [conv.spec.filters],
                 )
             }

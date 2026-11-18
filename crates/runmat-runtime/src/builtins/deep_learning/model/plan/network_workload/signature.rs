@@ -18,7 +18,9 @@ use runmat_execution::identity::Digest;
 use runmat_value::NumericDType;
 
 use super::{NetworkWorkload, PayloadFacts, PayloadKind, PayloadOrigin};
-use crate::builtins::deep_learning::model::execution::host::conv::{Padding, PaddingValue};
+use crate::builtins::deep_learning::model::execution::host::conv::{
+    spatial::InputChannelOrder, Padding, PaddingValue,
+};
 use crate::builtins::deep_learning::model::{
     execution::{NetworkCaller, NetworkOutputLayout},
     parameters::ParameterRole,
@@ -246,6 +248,7 @@ impl Encoder {
                     self.tag(u8::from(spec.has_bias));
                     self.number(groups.count.get());
                     self.number(groups.channels_per_group.get());
+                    self.tag(u8::from(groups.input_order == InputChannelOrder::RgbToBgr));
                 } else {
                     self.tag(if spec.has_bias { 16 } else { 19 });
                 }

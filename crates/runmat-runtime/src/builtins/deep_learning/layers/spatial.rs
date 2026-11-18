@@ -13,7 +13,10 @@ use crate::BuiltinResult;
 use super::super::{
     layer_helpers::character_row,
     layer_object,
-    model::execution::host::{conv::spatial::Spec, pooling::spatial as pool},
+    model::execution::host::{
+        conv::spatial::{InputChannelOrder, Spec},
+        pooling::spatial as pool,
+    },
     tensor_value,
 };
 
@@ -53,6 +56,12 @@ pub(in crate::builtins::deep_learning) fn convolution_2d(
                 Value::Num((spec.filters / count) as f64),
             ),
         ]);
+        if groups.input_order == InputChannelOrder::RgbToBgr {
+            properties.push((
+                P::GroupedConvolutionInputOrder.canonical_name(),
+                character_row(InputChannelOrder::RGB_TO_BGR),
+            ));
+        }
         (K::GroupedConvolution2D, "Grouped Convolution")
     } else {
         properties.push((

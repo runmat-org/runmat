@@ -113,7 +113,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Supported deployments",
             paragraphs: &[
-                "Start with one grayscale or RGB image input, followed by a single chain of Convolution, Pooling, ReLU, Dropout, channel-wise Softmax, or InnerProduct layers. Ungrouped Convolution supports explicit zero padding, stride, dilation, and bias_term:false. ReLU requires a zero negative slope. InnerProduct requires bias, the channel axis, and the default non-transposed layout.",
+                "Start with one grayscale or RGB image input, followed by a single chain of Convolution, Pooling, ReLU, Dropout, channel-wise Softmax, or InnerProduct layers. Convolution supports explicit zero padding, stride, dilation, grouping, and bias_term:false. Each group must contain the same number of input channels and the same number of output filters as the other groups. ReLU requires a zero negative slope. InnerProduct requires bias, the channel axis, and the default non-transposed layout.",
                 "Pooling accepts single-output MAX and AVE with a local or global window. It preserves the Caffe stride, declared padding, and clipped final windows. Spatial layers run on real host images.",
                 "Convolution and InnerProduct return typed layers with empty learnables. The shared network initializer uses the declared image geometry. When bias_term is false, the convolution has no Bias learnable and its Bias property stays empty.",
                 "Softmax uses Caffe axis 1 or its negative equivalent (-3 for images, -1 after InnerProduct). If Softmax operates directly on images, supply an explicit channel axis when you run the network. The image layer uses no normalization. Imported Dropout keeps the declared probability and is inactive during prediction.",
@@ -123,7 +123,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Limits",
             paragraphs: &[
-                "An RGB chain requires a Convolution or InnerProduct before any Softmax. Import rejects branches, transforms, stochastic or mask-output pooling, classification output, grouped convolution, and conflicting overrides of declared dimensions. This profile requires an unmanaged host context. It does not read weights or referenced resources, install add-ons, or download models.",
+                "An RGB chain requires a Convolution or InnerProduct before any Softmax. Import rejects branches, transforms, stochastic or mask-output pooling, classification output, and conflicting overrides of declared dimensions. This profile requires an unmanaged host context. It does not read weights or referenced resources, install add-ons, or download models.",
             ],
         },
     ],

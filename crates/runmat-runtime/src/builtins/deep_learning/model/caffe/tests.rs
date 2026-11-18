@@ -538,6 +538,174 @@ fn caffe_network_import_classifies_with_trained_weights_and_documented_classes()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn caffe_grouped_convolution_preserves_compact_rgb_and_learned_group_order() {
+    use crate::{
+        builtins::table::categorical_observation_labels,
+        context::RuntimeContext,
+        dispatcher::{
+            call_builtin_async, call_builtin_async_with_outputs,
+            call_builtin_async_with_outputs_in_context,
+        },
+    };
+    use futures::executor::block_on;
+    use runmat_builtins::DeepLearningLayerKind as K;
+
+    const DEPLOYMENT: &str = r#"
+        input:"rgb" input_dim:[1,3,1,1]
+        layer {name:"rgb_groups" type:"Convolution" bottom:"rgb" top:"colors"
+            convolution_param { num_output:6 kernel_size:1 group:3 }}
+        layer {name:"learned_groups" type:"Convolution" bottom:"colors" top:"features"
+            convolution_param { num_output:4 kernel_size:1 group:2 bias_term:false }}
+        layer {name:"scores" type:"InnerProduct" bottom:"features" top:"scores"
+            inner_product_param { num_output:2 }}
+        layer {name:"prob" type:"Softmax" bottom:"scores" top:"prob"}
+    "#;
+    let _provider = runmat_filesystem::provider_override_lock();
+    let directory = tempfile::tempdir().unwrap();
+    let prototxt = directory.path().join("groups.prototxt");
+    let caffemodel = directory.path().join("groups.caffemodel");
+    let precise = 1.000_000_000_000_000_2;
+    let checkpoint = |first_shape: &[u64]| {
+        [
+            layer_record(
+                b"learned_groups",
+                b"Convolution",
+                &[packed_single(
+                    &[4, 3, 1, 1],
+                    &[1., 1., 0., 0., -1., 2., 1., 0., 0., 0., 1., 0.5],
+                )],
+            ),
+            single_layer(
+                b"scores",
+                4,
+                2,
+                &[0., 0.5, 0., 0., 0., 0., 0., 1.],
+                &[0.; 2],
+            ),
+            layer_record(
+                b"rgb_groups",
+                b"Convolution",
+                &[
+                    packed_double(first_shape, &[precise, -1., 2., 0.5, -1., 3.]),
+                    packed_double(&[6], &[-0., 1., -2., 0., 1., -1.]),
+                ],
+            ),
+        ]
+        .concat()
+    };
+    let args = [
+        Value::string(prototxt.to_string_lossy().into_owned()),
+        Value::string(caffemodel.to_string_lossy().into_owned()),
+        Value::string("AverageImage"),
+        Value::Tensor(Tensor::new(vec![4., 3., 2.], vec![1, 1, 3]).unwrap()),
+    ];
+    std::fs::write(
+        &prototxt,
+        DEPLOYMENT.replace("group:2 bias_term:false", "group:4 bias_term:false"),
+    )
+    .unwrap();
+    let error = block_on(call_builtin_async("importCaffeLayers", &args[..1])).unwrap_err();
+    assert!(error
+        .message()
+        .contains("input channels must be divisible by group"));
+
+    std::fs::write(&prototxt, DEPLOYMENT).unwrap();
+    let untrained = block_on(call_builtin_async("importCaffeLayers", &args[..1])).unwrap();
+    let Value::ObjectArray(untrained) = untrained.value() else {
+        panic!("typed layers from deployment")
+    };
+    assert!(matches!(&untrained.data()[1], Value::Object(layer)
+        if layer.class_name().is(K::GroupedConvolution2D.class())));
+
+    std::fs::write(&caffemodel, checkpoint(&[3, 2, 1, 1])).unwrap();
+    let error = block_on(call_builtin_async(NETWORK, &args)).unwrap_err();
+    assert!(error.message().contains("expected Weights [6, 1, 1, 1]"));
+    std::fs::write(&caffemodel, checkpoint(&[6, 1, 1, 1])).unwrap();
+    let network = block_on(call_builtin_async(NETWORK, &args)).unwrap();
+
+    let verify = |runtime: Option<&RuntimeContext>, network: &Value| {
+        let Value::Object(object) = network else {
+            panic!("typed initialized network");
+        };
+        assert_eq!(object.property("Initialized"), Some(&Value::Bool(true)));
+        let Some(Value::ObjectArray(layers)) = object.property("Layers") else {
+            panic!("typed layer column")
+        };
+        assert_eq!(layers.shape(), [6, 1]);
+        let [Value::Object(first), Value::Object(second)] = &layers.data()[1..3] else {
+            panic!("typed grouped convolutions")
+        };
+        for (layer, groups, input_per_group) in [(first, 3., 1.), (second, 2., 3.)] {
+            assert!(layer.class_name().is(K::GroupedConvolution2D.class()));
+            assert_eq!(layer.property("NumGroups"), Some(&Value::Num(groups)));
+            assert_eq!(
+                layer.property("NumChannelsPerGroup"),
+                Some(&Value::Num(input_per_group))
+            );
+            assert_eq!(layer.property("NumFiltersPerGroup"), Some(&Value::Num(2.)));
+        }
+        let (Some(Value::Tensor(weights)), Some(Value::Tensor(bias))) =
+            (first.property("Weights"), first.property("Bias"))
+        else {
+            panic!("exact grouped weights and bias")
+        };
+        assert_eq!(weights.shape(), [1, 1, 1, 2, 3]);
+        assert_eq!(
+            weights.as_f64_slice().unwrap()[0].to_bits(),
+            precise.to_bits()
+        );
+        assert_eq!(bias.shape(), [1, 1, 2, 3]);
+        assert_eq!(
+            bias.as_f64_slice().unwrap()[0].to_bits(),
+            (-0.0_f64).to_bits()
+        );
+        assert!(
+            matches!(second.property("Weights"), Some(Value::Tensor(weights))
+            if weights.shape() == [1, 1, 3, 2, 2] && weights.as_f32_slice().is_some())
+        );
+        assert!(matches!(second.property("Bias"), Some(Value::Tensor(bias)) if bias.is_empty()));
+
+        let rgb = Value::Tensor(Tensor::from_f32(vec![9., 5., 3.], vec![1, 1, 3]).unwrap());
+        let args = [network.clone(), rgb];
+        let predicted = match runtime {
+            Some(runtime) => block_on(call_builtin_async_with_outputs_in_context(
+                runtime, "classify", &args, 2,
+            )),
+            None => block_on(call_builtin_async_with_outputs("classify", &args, 2)),
+        }
+        .unwrap();
+        let Value::OutputList(outputs) = predicted.value() else {
+            panic!("classifier outputs")
+        };
+        let [Value::Object(labels), Value::Tensor(scores)] = outputs.as_slice() else {
+            panic!("labels and score matrix")
+        };
+        assert_eq!(
+            categorical_observation_labels(labels).unwrap(),
+            [Some("2".into())]
+        );
+        assert_eq!(scores.shape(), [1, 2]);
+        scores.as_f32_slice().unwrap().to_vec()
+    };
+    let before = verify(None, network.value());
+    // Center RGB [9,5,3] to [5,2,1]. The first grouped layer reads BGR
+    // [1,2,5], then the second uses the learned channels [1,0,2,1,-4,14].
+    // Its output [1,4,1,3] gives logits [2,3].
+    assert!((before[0] - 0.268_941_43).abs() <= 1e-6);
+    let (reader, loaded) =
+        fresh_mat_roundtrip(network.value(), &directory.path().join("groups.mat"));
+    let loaded = loaded.expect("fresh-session grouped Caffe MAT load");
+    let Value::Struct(fields) = loaded.value() else {
+        panic!("MAT variables")
+    };
+    assert_eq!(
+        verify(Some(&reader), fields.fields.get("network").unwrap()),
+        before
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn fresh_mat_roundtrip(
     network: &Value,
     path: &std::path::Path,

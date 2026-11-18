@@ -1,5 +1,6 @@
 //! Admit an exactly mapped Caffe data program before allocating layer objects.
 use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
 
 use runmat_builtins::{
     DeepLearningDenseOperationDimension, DeepLearningLayerKind as K, DeepLearningLayerOption as O,
@@ -23,7 +24,9 @@ use crate::{
 
 use super::super::{
     execution::host::{
-        conv::spatial::Spec, network::AdditionAccumulator, pooling::spatial as pool,
+        conv::spatial::{GroupSpec, InputChannelOrder, Spec},
+        network::AdditionAccumulator,
+        pooling::spatial as pool,
     },
     input_spec::ImageInputSize,
     layer_collection,
@@ -179,12 +182,18 @@ impl Conv {
         let row = feature % kh;
         let col = (feature / kh) % kw;
         let planes = (feature / kh) / kw;
-        let channel = planes % self.channels;
-        let output = planes / self.channels;
-        let channel = if self.bgr_input { 2 - channel } else { channel };
-        // Caffe's OIHW records vary width fastest. Cross-correlation uses
-        // the same filter orientation, so neither kernel axis is flipped.
-        ((output * self.channels + channel) * kh + row) * kw + col
+        let per_group = self.spec.channels_per_group(self.channels);
+        let channel = planes % per_group;
+        let output = planes / per_group;
+        let channel = if self.bgr_input && self.spec.groups.is_none() {
+            2 - channel
+        } else {
+            channel
+        };
+        // Caffe's OIHW records vary width fastest. In a grouped layer
+        // channels stay local to the output's group; RGB reordering is a
+        // shared input binding because a weight shuffle cannot cross groups.
+        ((output * per_group + channel) * kh + row) * kw + col
     }
 }
 
@@ -353,7 +362,7 @@ pub(super) fn admit_model<'a>(
                 stride,
                 pad,
                 dilation,
-                groups: 1,
+                groups,
                 bias,
             } => {
                 let DenseInput::Image {
@@ -369,6 +378,16 @@ pub(super) fn admit_model<'a>(
                 };
                 geometry =
                     admit_spatial_output(operation, [height, width, channels], node.at, function)?;
+                let group_spec = (groups > 1).then(|| GroupSpec {
+                    count: NonZeroUsize::new(groups).expect("admitted group count"),
+                    channels_per_group: NonZeroUsize::new(channels / groups)
+                        .expect("admitted input channels per group"),
+                    input_order: if bgr_input {
+                        InputChannelOrder::RgbToBgr
+                    } else {
+                        InputChannelOrder::Natural
+                    },
+                });
                 let conv = Conv {
                     spec: Spec {
                         kernel,
@@ -377,7 +396,7 @@ pub(super) fn admit_model<'a>(
                         pad: [pad[0], pad[0], pad[1], pad[1]],
                         filters: outputs,
                         has_bias: bias,
-                        groups: None,
+                        groups: group_spec,
                     },
                     channels,
                     bgr_input,

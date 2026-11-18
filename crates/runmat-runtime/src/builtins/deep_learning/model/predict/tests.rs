@@ -161,7 +161,7 @@ fn grouped_image_convolution_has_distinct_compact_learnable_axes() {
         deep_learning::{
             layers::spatial::convolution_2d,
             model::{
-                execution::host::conv::spatial::{GroupSpec, Spec},
+                execution::host::conv::spatial::{GroupSpec, InputChannelOrder, Spec},
                 parameters::{view_layers, ParameterRole, ParameterShape},
             },
         },
@@ -188,6 +188,7 @@ fn grouped_image_convolution_has_distinct_compact_learnable_axes() {
                 groups: Some(GroupSpec {
                     count: NonZeroUsize::new(groups).unwrap(),
                     channels_per_group: NonZeroUsize::new(2).unwrap(),
+                    input_order: InputChannelOrder::Natural,
                 }),
             },
             2 * groups,
