@@ -97,6 +97,16 @@ workspace results require a typed portable artifact; a reopened worker cannot
 use the original caller's live frame. Current callable graphs do not encode
 that contract.
 
+The Graph V15 protocol prerequisite assigns separate named-workspace input and
+result roles to an admitted primary Script product. It reuses the existing
+value graph and does not transfer caller mutation authority. This protocol is
+not an advertised execution capability: current producers, schedulers and
+worker dispatch refuse script-workspace execution until the actual capture,
+language-name admission, independent worker workspace and result-consumption
+owners are connected. V10–V14 callable and region contracts keep their existing
+wire meanings. Protocol names are lossless bounded text; the worker must apply
+the pinned source language's identifier and keyword rules before binding them.
+
 `parfeval` schedules one function invocation and returns a future:
 
 ```matlab

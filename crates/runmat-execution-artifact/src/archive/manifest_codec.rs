@@ -527,6 +527,7 @@ fn encode_capability(
         Capability::GraphInvocationControlsV14 => {
             encoder.array(1).and_then(|encoder| encoder.u8(8))
         }
+        Capability::GraphScriptWorkspaceV15 => encoder.array(1).and_then(|encoder| encoder.u8(9)),
         Capability::ProcessIsolation => encoder.array(1).and_then(|encoder| encoder.u8(0)),
         Capability::BrowserWorker => encoder.array(1).and_then(|encoder| encoder.u8(1)),
         Capability::NetworkDenied => encoder.array(1).and_then(|encoder| encoder.u8(2)),
@@ -551,6 +552,7 @@ fn decode_capability(decoder: &mut Decoder<'_>) -> ArtifactResult<Capability> {
         (6, 1) => Ok(Capability::GraphCallableArgumentsV12),
         (7, 1) => Ok(Capability::GraphProjectRuntimePolicyV13),
         (8, 1) => Ok(Capability::GraphInvocationControlsV14),
+        (9, 1) => Ok(Capability::GraphScriptWorkspaceV15),
         (0, 1) => Ok(Capability::ProcessIsolation),
         (1, 1) => Ok(Capability::BrowserWorker),
         (2, 1) => Ok(Capability::NetworkDenied),
@@ -665,6 +667,28 @@ fn decode_error(error: minicbor::decode::Error) -> ArtifactError {
 #[cfg(test)]
 mod executable_revision_tests {
     use super::*;
+
+    #[test]
+    fn script_workspace_capability_adds_one_tag_without_changing_existing_tags() {
+        for (capability, tag) in [
+            (Capability::ProcessIsolation, 0),
+            (Capability::BrowserWorker, 1),
+            (Capability::NetworkDenied, 2),
+            (Capability::GraphSelectedValuesV11, 5),
+            (Capability::GraphCallableArgumentsV12, 6),
+            (Capability::GraphProjectRuntimePolicyV13, 7),
+            (Capability::GraphInvocationControlsV14, 8),
+            (Capability::GraphScriptWorkspaceV15, 9),
+        ] {
+            let mut bytes = Vec::new();
+            encode_capability(&mut Encoder::new(&mut bytes), &capability).unwrap();
+            assert_eq!(bytes, vec![0x81, tag]);
+            assert_eq!(
+                decode_capability(&mut Decoder::new(&bytes)).unwrap(),
+                capability
+            );
+        }
+    }
 
     #[test]
     fn complete_dependency_product_has_a_distinct_wire_form() {

@@ -39,6 +39,96 @@ fn callable_argument_revision_is_distinct_from_selected_value_revision() {
     assert!(
         GraphRequiredSchema::InvocationControlsV14 > GraphRequiredSchema::ProjectRuntimePolicyV13
     );
+    assert_eq!(
+        GraphRequiredSchema::from_version(GRAPH_REQUEST_SCHEMA_V15),
+        Some(GraphRequiredSchema::ScriptWorkspaceV15)
+    );
+    assert_eq!(
+        GraphRequiredSchema::ScriptWorkspaceV15.required_capability(),
+        Some(crate::resource::Capability::GraphScriptWorkspaceV15)
+    );
+}
+
+#[test]
+fn named_workspace_has_separate_bounded_names_without_changing_generic_structs() {
+    let mut graph = PayloadGraph {
+        roots: vec![GraphNodeRef(0)],
+        nodes: vec![
+            GraphNode::Struct {
+                fields: vec![GraphField {
+                    name: "α".into(),
+                    value: GraphNodeRef(1),
+                }],
+            },
+            GraphNode::Leaf {
+                value: ValuePayload::Inline(Box::new(InlineValue::Logical(true))),
+            },
+        ],
+    };
+    let limits = ValueLimits::default();
+    assert!(PayloadGraph {
+        roots: vec![GraphNodeRef(0)],
+        nodes: vec![GraphNode::Struct { fields: vec![] }]
+    }
+    .named_workspace_fields(limits)
+    .unwrap()
+    .is_empty());
+    assert_eq!(graph.named_workspace_fields(limits).unwrap()[0].name, "α");
+    assert!(graph
+        .named_workspace_fields(ValueLimits {
+            max_fields: 0,
+            ..limits
+        })
+        .is_err());
+    assert!(graph
+        .named_workspace_fields(ValueLimits {
+            max_text_bytes: 1,
+            ..limits
+        })
+        .is_err());
+    assert!(graph
+        .named_workspace_fields(ValueLimits {
+            max_nodes: 1,
+            ..limits
+        })
+        .is_err());
+    let GraphNode::Struct { fields } = &mut graph.nodes[0] else {
+        unreachable!()
+    };
+    fields[0].name = "bad\0name".into();
+    assert!(graph.named_workspace_fields(limits).is_err());
+    let GraphNode::Struct { fields } = &mut graph.nodes[0] else {
+        unreachable!()
+    };
+    fields[0].name = "".into();
+    assert!(graph.named_workspace_fields(limits).is_err());
+    let GraphNode::Struct { fields } = &mut graph.nodes[0] else {
+        unreachable!()
+    };
+    // Transport does not invent language identifier/keyword rules. The VM
+    // must reject these before binding when script execution is implemented.
+    fields[0].name = "not a language identifier".into();
+    assert!(graph.named_workspace_fields(limits).is_ok());
+    let GraphNode::Struct { fields } = &mut graph.nodes[0] else {
+        unreachable!()
+    };
+    fields.push(fields[0].clone());
+    assert!(graph.named_workspace_fields(limits).is_err());
+    let GraphNode::Struct { fields } = &mut graph.nodes[0] else {
+        unreachable!()
+    };
+    fields.pop();
+    fields[0].value = GraphNodeRef(99);
+    assert!(graph.named_workspace_fields(limits).is_err());
+
+    assert_eq!(
+        serde_json::to_string(&GraphInvocationRoots::Builtin {
+            name: BuiltinId("plus".into()),
+            arguments: vec![]
+        })
+        .unwrap(),
+        r#"{"kind":"builtin","name":"plus","arguments":[]}"#
+    );
 }
 
 mod negative;

@@ -525,6 +525,7 @@ fn callable_argument_layout(version: u16) -> Option<CallableArgumentLayout> {
         GraphRequiredSchema::CallableArgumentsV12
         | GraphRequiredSchema::ProjectRuntimePolicyV13
         | GraphRequiredSchema::InvocationControlsV14 => Some(CallableArgumentLayout::SuppliedOnly),
+        GraphRequiredSchema::ScriptWorkspaceV15 => None,
     }
 }
 

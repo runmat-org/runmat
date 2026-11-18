@@ -29,6 +29,7 @@ pub use graph::{
     GraphSelectedObjectKind, GraphStaticCaller, GraphStaticDependency, GraphStaticReferenceSite,
     PayloadGraph, GRAPH_MAX_SELECTED_UNITS, GRAPH_REQUEST_SCHEMA_V10, GRAPH_REQUEST_SCHEMA_V11,
     GRAPH_REQUEST_SCHEMA_V12, GRAPH_REQUEST_SCHEMA_V13, GRAPH_REQUEST_SCHEMA_V14,
+    GRAPH_REQUEST_SCHEMA_V15,
 };
 pub use limits::ValueLimitBudget;
 pub use validation::{ValuePayloadValidationCursor, ValueValidationProgress};

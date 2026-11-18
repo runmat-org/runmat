@@ -1,0 +1,217 @@
+//! Real compiler product admission for the V15 protocol prerequisite. This
+//! fixture does not enable a language producer or advertise worker execution.
+use super::*;
+use runmat_execution::value::{
+    GraphField, GraphInvocationRoots, GraphNode, GraphNodeRef, InlineValue, PayloadGraph,
+    ValuePayload,
+};
+use runmat_execution_artifact::{
+    ExecutableForm, GraphExecutionRequest, ProgramArtifact, ProgramExecutionResponse, ProgramTarget,
+};
+
+fn workspace(value: f64) -> PayloadGraph {
+    PayloadGraph {
+        roots: vec![GraphNodeRef(0)],
+        nodes: vec![
+            GraphNode::Struct {
+                fields: vec![
+                    GraphField {
+                        name: "alias".into(),
+                        value: GraphNodeRef(1),
+                    },
+                    GraphField {
+                        name: "snapshot".into(),
+                        value: GraphNodeRef(1),
+                    },
+                ],
+            },
+            GraphNode::Leaf {
+                value: ValuePayload::Inline(Box::new(InlineValue::F64Bits(value.to_bits()))),
+            },
+        ],
+    }
+}
+
+async fn request() -> GraphExecutionRequest {
+    let mut session = RunMatSession::with_options(false, false).unwrap();
+    let unit = session
+        .compile_executable_unit(
+            crate::ExecutableSource::frozen(
+                "script-workspace-contract",
+                "script_workspace.m",
+                "script_workspace.m",
+                "created = snapshot + 1;",
+            ),
+            None,
+        )
+        .await
+        .unwrap();
+    let envelope = unit.portable_envelope().unwrap();
+    assert_eq!(
+        envelope.manifest.identity.entrypoint_kind,
+        runmat_execution::ExecutableEntrypointKind::Script
+    );
+    let (recipe, artifact) = ProgramArtifact::materialize_executable_unit(
+        &envelope,
+        runmat_execution::OutputContract {
+            requested_outputs: 0,
+            owned_work: None,
+        },
+        ProgramTarget::portable("script-workspace-contract"),
+    )
+    .unwrap();
+    GraphExecutionRequest {
+        schema_version: runmat_execution::value::GRAPH_REQUEST_SCHEMA_V15,
+        invocation_controls: None,
+        project_runtime_policy: None,
+        recipe,
+        artifact,
+        retained_units: vec![],
+        class_dependencies: vec![],
+        class_method_dependencies: vec![],
+        static_dependencies: vec![],
+        selected_bundle_archives: vec![None],
+        selected_foreign_policies: vec![],
+        graph: workspace(7.),
+        roots: GraphInvocationRoots::ScriptWorkspace {
+            workspace: GraphNodeRef(0),
+        },
+        context: runmat_execution::ProgramInvocationContext::Direct,
+        assignment: None,
+        job_id: None,
+        requested_outputs: 0,
+    }
+}
+
+#[tokio::test]
+async fn script_workspace_artifact_roundtrip_binds_real_script_names_values_and_result_role() {
+    let request = request().await;
+    assert_eq!(request.artifact.form, ExecutableForm::ExecutableUnitV4);
+    request.validate().unwrap();
+    assert!(
+        request.scheduler_callable().is_err(),
+        "protocol admission is not scheduler readiness"
+    );
+    let bytes = serde_json::to_vec(&request).unwrap();
+    runmat_execution_artifact::admit_remote_program_object_bytes(&bytes).unwrap();
+    let cold: GraphExecutionRequest = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(serde_json::to_vec(&cold).unwrap(), bytes);
+    let authority = cold.into_validated().unwrap().response_authority().unwrap();
+    authority
+        .validate_response(&ProgramExecutionResponse::GraphSuccess {
+            graph: workspace(8.),
+        })
+        .unwrap();
+    authority
+        .validate_response(&ProgramExecutionResponse::GraphSuccess {
+            graph: PayloadGraph {
+                roots: vec![GraphNodeRef(0)],
+                nodes: vec![GraphNode::Struct { fields: vec![] }],
+            },
+        })
+        .unwrap();
+    for graph in [
+        PayloadGraph {
+            roots: vec![],
+            nodes: vec![],
+        },
+        PayloadGraph {
+            roots: vec![GraphNodeRef(0)],
+            nodes: vec![GraphNode::Leaf {
+                value: ValuePayload::Inline(Box::new(InlineValue::Logical(true))),
+            }],
+        },
+    ] {
+        assert!(authority
+            .validate_response(&ProgramExecutionResponse::GraphSuccess { graph })
+            .is_err());
+    }
+    let mut malformed = workspace(8.);
+    let GraphNode::Struct { fields } = &mut malformed.nodes[0] else {
+        unreachable!()
+    };
+    fields[0].name = "bad\0result".into();
+    assert!(authority
+        .validate_response(&ProgramExecutionResponse::GraphSuccess { graph: malformed })
+        .is_err());
+
+    let mut changed = request.clone();
+    changed.graph = workspace(9.);
+    assert_ne!(
+        runmat_execution::Digest::sha256(&bytes),
+        runmat_execution::Digest::sha256(serde_json::to_vec(&changed).unwrap())
+    );
+    let mut changed = request.clone();
+    let GraphNode::Struct { fields } = &mut changed.graph.nodes[0] else {
+        unreachable!()
+    };
+    fields[0].name = "another".into();
+    assert_ne!(bytes, serde_json::to_vec(&changed).unwrap());
+    changed.roots = GraphInvocationRoots::Builtin {
+        name: runmat_types::BuiltinId("disp".into()),
+        arguments: vec![GraphNodeRef(0)],
+    };
+    assert!(
+        changed.validate().is_err(),
+        "V15 cannot relabel a callable mode"
+    );
+}
+
+#[tokio::test]
+async fn script_workspace_role_refuses_old_schemas_function_products_and_worker_advertisement() {
+    let request = request().await;
+    for version in 10..=14 {
+        let mut old = request.clone();
+        old.schema_version = version;
+        if version == 14 {
+            old.invocation_controls = Some(runmat_execution_artifact::GraphInvocationControls {
+                environment: runmat_execution::EnvironmentSnapshot::new(vec![(
+                    "FIXTURE".into(),
+                    "frozen".into(),
+                )])
+                .unwrap(),
+                console: None,
+            });
+        }
+        assert!(old
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("script workspace roots"));
+    }
+    let mut function = request.clone();
+    let mut envelope = runmat_execution::ExecutableUnitEnvelope::from_canonical_bytes(
+        &function.artifact.executable_bytes,
+    )
+    .unwrap();
+    envelope.manifest.identity.entrypoint_kind =
+        runmat_execution::ExecutableEntrypointKind::Function;
+    let (recipe, artifact) = ProgramArtifact::materialize_executable_unit(
+        &envelope,
+        function.recipe.outputs.clone(),
+        function.recipe.target.clone(),
+    )
+    .unwrap();
+    function.recipe = recipe;
+    function.artifact = artifact;
+    assert!(
+        function.validate().is_err(),
+        "a function manifest cannot acquire a workspace result"
+    );
+    assert!(!runmat_vm::compiled_graph_execution_capabilities()
+        .contains(&runmat_execution::resource::Capability::GraphScriptWorkspaceV15));
+    assert!(runmat_vm::selected_graph_execution_required_schema(
+        &request.roots,
+        &request.graph,
+        |_| panic!("no callable selected"),
+        || panic!("no script execution admission")
+    )
+    .is_err());
+    let runtime =
+        runmat_runtime::context::RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let response = runmat_vm::execute_graph_request_with_context(request, runtime).await;
+    assert!(
+        matches!(response, ProgramExecutionResponse::Failure { message }
+        if message == "script workspace execution is not implemented by this worker")
+    );
+}

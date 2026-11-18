@@ -80,6 +80,14 @@ pub(super) fn prepare(
     selected_foreign_ports: Option<SelectedGraphForeignPorts>,
     failure_sources: &GraphFailureSourceRecorder,
 ) -> Result<(PreparedSelectedGraph, SelectedGraphCleanupContexts), ProgramExecutionResponse> {
+    if matches!(
+        &admitted.request().roots,
+        runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. }
+    ) {
+        return Err(failure(
+            "script workspace execution is not implemented by this worker",
+        ));
+    }
     if !failure_sources.claim() {
         return Err(failure(
             "graph failure-source recorder is already assigned to a request",

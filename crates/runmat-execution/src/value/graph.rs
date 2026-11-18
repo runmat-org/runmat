@@ -36,6 +36,9 @@ pub enum GraphInvocationRoots {
         region: ParallelRegionId,
         captures: Vec<GraphNodeRef>,
     },
+    /// V15 primary Script product with a detached named input snapshot.
+    /// This role grants no caller workspace or completion authority.
+    ScriptWorkspace { workspace: GraphNodeRef },
 }
 
 /// Position in the enclosing request's ordered, admitted V3 unit bundle.
@@ -57,6 +60,8 @@ pub const GRAPH_REQUEST_SCHEMA_V12: u16 = 12;
 pub const GRAPH_REQUEST_SCHEMA_V13: u16 = 13;
 /// Exact captured invocation environment and bounded console controls.
 pub const GRAPH_REQUEST_SCHEMA_V14: u16 = 14;
+/// Detached named workspace input and result roles for a primary Script product.
+pub const GRAPH_REQUEST_SCHEMA_V15: u16 = 15;
 
 /// Minimum schema required by actual graph nodes. A producer may require V11
 /// for selected code capable of returning V11 nodes even when inputs are V10.
@@ -67,6 +72,7 @@ pub enum GraphRequiredSchema {
     CallableArgumentsV12,
     ProjectRuntimePolicyV13,
     InvocationControlsV14,
+    ScriptWorkspaceV15,
 }
 
 impl GraphRequiredSchema {
@@ -77,6 +83,7 @@ impl GraphRequiredSchema {
             GRAPH_REQUEST_SCHEMA_V12 => Some(Self::CallableArgumentsV12),
             GRAPH_REQUEST_SCHEMA_V13 => Some(Self::ProjectRuntimePolicyV13),
             GRAPH_REQUEST_SCHEMA_V14 => Some(Self::InvocationControlsV14),
+            GRAPH_REQUEST_SCHEMA_V15 => Some(Self::ScriptWorkspaceV15),
             _ => None,
         }
     }
@@ -88,6 +95,7 @@ impl GraphRequiredSchema {
             Self::CallableArgumentsV12 => GRAPH_REQUEST_SCHEMA_V12,
             Self::ProjectRuntimePolicyV13 => GRAPH_REQUEST_SCHEMA_V13,
             Self::InvocationControlsV14 => GRAPH_REQUEST_SCHEMA_V14,
+            Self::ScriptWorkspaceV15 => GRAPH_REQUEST_SCHEMA_V15,
         }
     }
 
@@ -104,6 +112,7 @@ impl GraphRequiredSchema {
             Self::InvocationControlsV14 => {
                 Some(crate::resource::Capability::GraphInvocationControlsV14)
             }
+            Self::ScriptWorkspaceV15 => Some(crate::resource::Capability::GraphScriptWorkspaceV15),
         }
     }
 }
@@ -213,6 +222,57 @@ pub struct PayloadGraph {
 }
 
 impl PayloadGraph {
+    /// Validate only the named snapshot/result envelope. Full graph evidence,
+    /// language identifier/keyword rules and source proofs must be admitted
+    /// separately before binding values. Generic Struct values keep their
+    /// existing field semantics; this extra role is not inferred from shape.
+    pub fn named_workspace_fields(
+        &self,
+        limits: ValueLimits,
+    ) -> Result<&[GraphField], ContractError> {
+        let invalid = |reason| ContractError::invalid("named workspace", reason);
+        if self.nodes.len() as u64 > limits.max_nodes {
+            return Err(ContractError::Limit {
+                field: "value nodes",
+                limit: limits.max_nodes,
+            });
+        }
+        let [root] = self.roots.as_slice() else {
+            return Err(invalid("requires one Struct root"));
+        };
+        let Some(GraphNode::Struct { fields }) = self.nodes.get(root.0 as usize) else {
+            return Err(invalid("root is not a Struct"));
+        };
+        if fields.len() > limits.max_fields as usize {
+            return Err(ContractError::Limit {
+                field: "workspace fields",
+                limit: limits.max_fields.into(),
+            });
+        }
+        if fields.windows(2).any(|pair| pair[0].name >= pair[1].name) {
+            return Err(invalid("names must be unique and sorted"));
+        }
+        let mut text_bytes = 0u64;
+        for field in fields {
+            if field.name.is_empty() || field.name.contains('\0') {
+                return Err(invalid("names must be nonempty and NUL-free"));
+            }
+            text_bytes = text_bytes
+                .checked_add(field.name.len() as u64)
+                .ok_or_else(|| invalid("name byte count overflows"))?;
+            if field.value.0 as usize >= self.nodes.len() {
+                return Err(invalid("field reference is outside its graph"));
+            }
+        }
+        if text_bytes > limits.max_text_bytes {
+            return Err(ContractError::Limit {
+                field: "workspace name bytes",
+                limit: limits.max_text_bytes,
+            });
+        }
+        Ok(fields)
+    }
+
     pub fn required_schema(&self) -> GraphRequiredSchema {
         if self.nodes.iter().any(|node| {
             matches!(

@@ -54,6 +54,9 @@ pub fn selected_graph_execution_required_schema(
             selected_callable_root_schema(graph, *target, &mut bound_body)?
         }
         GraphInvocationRoots::ParallelRegion { .. } => script()?,
+        GraphInvocationRoots::ScriptWorkspace { .. } => {
+            return Err("script workspace execution is not implemented by this worker".into())
+        }
         GraphInvocationRoots::Builtin { name, .. } => {
             // Catalog identity is canonical and typed, unlike a display-name
             // cache. A pure builtin is V10-closed only without any transported

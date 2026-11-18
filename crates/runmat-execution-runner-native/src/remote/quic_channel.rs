@@ -114,6 +114,10 @@ impl QuicRemoteWorkerChannel {
             .resources
             .capabilities
             .remove(&Capability::GraphInvocationControlsV14);
+        worker
+            .resources
+            .capabilities
+            .remove(&Capability::GraphScriptWorkspaceV15);
         let expected_worker = worker.id;
         let expected_pool = worker.pool_id;
         let expected_run = run_identity.clone();

@@ -49,6 +49,7 @@ fn ordered_roots(roots: &GraphInvocationRoots) -> Vec<GraphNodeRef> {
         }
         GraphInvocationRoots::Builtin { arguments, .. } => arguments.clone(),
         GraphInvocationRoots::ParallelRegion { captures, .. } => captures.clone(),
+        GraphInvocationRoots::ScriptWorkspace { workspace } => vec![*workspace],
     }
 }
 
@@ -59,6 +60,7 @@ fn validate_root_context(
     let valid = match (roots, context) {
         (GraphInvocationRoots::Callable { .. }, ProgramInvocationContext::Direct) => true,
         (GraphInvocationRoots::Builtin { .. }, ProgramInvocationContext::Direct) => true,
+        (GraphInvocationRoots::ScriptWorkspace { .. }, ProgramInvocationContext::Direct) => true,
         (
             GraphInvocationRoots::ParallelRegion { region, .. },
             ProgramInvocationContext::ParallelTask { task },
@@ -195,6 +197,15 @@ pub struct GraphResponseAuthority {
     selected_unit_count: usize,
     requested_outputs: u16,
     required_schema: GraphRequiredSchema,
+    result_role: GraphResultRole,
+}
+
+/// The request owns result meaning; a Struct shape alone cannot promote a
+/// callable result into a script workspace or grant workspace mutation rights.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum GraphResultRole {
+    Positional,
+    ScriptWorkspace,
 }
 
 impl ValidatedGraphExecutionRequest {
@@ -220,6 +231,7 @@ impl ValidatedGraphExecutionRequest {
             requested_outputs: self.request.requested_outputs,
             required_schema: GraphRequiredSchema::from_version(self.request.schema_version)
                 .ok_or_else(|| ArtifactError::Invalid("unsupported graph schema".into()))?,
+            result_role: self.request.result_role(),
         })
     }
 
@@ -287,6 +299,7 @@ impl GraphResponseAuthority {
             self.selected_unit_count,
             self.requested_outputs,
             self.required_schema,
+            self.result_role,
         )
     }
 }
@@ -322,6 +335,9 @@ impl GraphExecutionRequest {
             GraphInvocationRoots::ParallelRegion { region, .. } => {
                 Ok(ProgramCallable::parallel_region(*region))
             }
+            GraphInvocationRoots::ScriptWorkspace { .. } => Err(ArtifactError::Invalid(
+                "script workspace scheduling requires an implemented selected script producer and worker".into(),
+            )),
         }
     }
 
@@ -394,6 +410,12 @@ impl GraphExecutionRequest {
     /// bundles to the worker host. This avoids a second archive decode before
     /// materialization while keeping `validate` as the public check API.
     pub fn validate_and_admit_bundles(&self) -> ArtifactResult<Vec<Option<ExecutionBundle>>> {
+        let script_workspace = matches!(&self.roots, GraphInvocationRoots::ScriptWorkspace { .. });
+        if (self.schema_version == runmat_execution::value::GRAPH_REQUEST_SCHEMA_V15)
+            != script_workspace
+        {
+            return Err(ArtifactError::Invalid("script workspace roots require exactly Graph V15; existing invocation roles retain V10-V14".into()));
+        }
         if (self.schema_version == runmat_execution::value::GRAPH_REQUEST_SCHEMA_V13
             && self.project_runtime_policy.is_none())
             || (self.schema_version < runmat_execution::value::GRAPH_REQUEST_SCHEMA_V13
@@ -404,8 +426,10 @@ impl GraphExecutionRequest {
                     .into(),
             ));
         }
-        if (self.schema_version == runmat_execution::value::GRAPH_REQUEST_SCHEMA_V14)
-            != self.invocation_controls.is_some()
+        if (self.schema_version < runmat_execution::value::GRAPH_REQUEST_SCHEMA_V14
+            && self.invocation_controls.is_some())
+            || (self.schema_version == runmat_execution::value::GRAPH_REQUEST_SCHEMA_V14
+                && self.invocation_controls.is_none())
         {
             return Err(ArtifactError::Invalid(
                 "Graph invocation controls require exactly the V14 contract".into(),
@@ -447,6 +471,20 @@ impl GraphExecutionRequest {
             ));
         }
         validate_root_context(&self.roots, &self.context)?;
+        if script_workspace {
+            let script = admitted.unit_admission.as_ref().is_some_and(|unit| {
+                matches!(
+                    unit.identity.validated_entrypoint(),
+                    Ok(runmat_execution::ValidatedExecutableEntrypoint::Script(_))
+                )
+            });
+            if !script || self.requested_outputs != 0 || self.recipe.outputs.owned_work.is_some() {
+                return Err(ArtifactError::Invalid("script workspace requires a primary Script product and no positional/owned-work outputs".into()));
+            }
+            self.graph
+                .named_workspace_fields(ValueLimits::default())
+                .map_err(super::contract_error)?;
+        }
         if let GraphInvocationRoots::Callable { target, .. } = &self.roots {
             if !matches!(
                 self.graph.nodes.get(target.0 as usize),
@@ -585,7 +623,16 @@ impl GraphExecutionRequest {
             self.requested_outputs,
             GraphRequiredSchema::from_version(self.schema_version)
                 .ok_or_else(|| ArtifactError::Invalid("unsupported graph schema".into()))?,
+            self.result_role(),
         )
+    }
+
+    fn result_role(&self) -> GraphResultRole {
+        if matches!(&self.roots, GraphInvocationRoots::ScriptWorkspace { .. }) {
+            GraphResultRole::ScriptWorkspace
+        } else {
+            GraphResultRole::Positional
+        }
     }
 }
 
@@ -595,12 +642,22 @@ fn validate_graph_response_against(
     selected_unit_count: usize,
     requested_outputs: u16,
     required_schema: GraphRequiredSchema,
+    result_role: GraphResultRole,
 ) -> ArtifactResult<()> {
     match response {
         ProgramExecutionResponse::GraphSuccess { graph }
-            if graph.roots.len() == usize::from(requested_outputs)
+            if graph.roots.len()
+                == match result_role {
+                    GraphResultRole::Positional => usize::from(requested_outputs),
+                    GraphResultRole::ScriptWorkspace => 1,
+                }
                 && graph.nodes.len() as u64 <= ValueLimits::default().max_nodes =>
         {
+            if result_role == GraphResultRole::ScriptWorkspace {
+                graph
+                    .named_workspace_fields(ValueLimits::default())
+                    .map_err(super::contract_error)?;
+            }
             if graph.required_schema() > required_schema {
                 return Err(ArtifactError::Invalid(
                     "graph response requires a newer selected-value schema".into(),
@@ -669,16 +726,56 @@ mod response_output_tests {
                 }],
             },
         };
-        assert!(validate_graph_response_against(&empty, &sources, 1, 0, schema).is_ok());
-        assert!(validate_graph_response_against(&one, &sources, 1, 1, schema).is_ok());
+        assert!(validate_graph_response_against(
+            &empty,
+            &sources,
+            1,
+            0,
+            schema,
+            GraphResultRole::Positional
+        )
+        .is_ok());
+        assert!(validate_graph_response_against(
+            &one,
+            &sources,
+            1,
+            1,
+            schema,
+            GraphResultRole::Positional
+        )
+        .is_ok());
         assert!(
-            validate_graph_response_against(&one, &sources, 1, 0, schema).is_err(),
+            validate_graph_response_against(
+                &one,
+                &sources,
+                1,
+                0,
+                schema,
+                GraphResultRole::Positional
+            )
+            .is_err(),
             "a legacy presentation placeholder is not a zero-output Graph result"
         );
         assert!(
-            validate_graph_response_against(&empty, &sources, 1, 1, schema).is_err(),
+            validate_graph_response_against(
+                &empty,
+                &sources,
+                1,
+                1,
+                schema,
+                GraphResultRole::Positional
+            )
+            .is_err(),
             "a genuine missing output must remain a contract violation"
         );
-        assert!(validate_graph_response_against(&one, &sources, 1, 2, schema).is_err());
+        assert!(validate_graph_response_against(
+            &one,
+            &sources,
+            1,
+            2,
+            schema,
+            GraphResultRole::Positional
+        )
+        .is_err());
     }
 }

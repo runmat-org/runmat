@@ -14,15 +14,18 @@ pub(super) fn invoke_selected_root<'a>(
     values: RootedValues,
 ) -> impl Future<Output = Result<RootedValueSequence, ProgramExecutionResponse>> + 'a {
     match &request.roots {
-        GraphInvocationRoots::Callable { target, .. } => {
-            Either::Left(callable(request, selected, runtime, values, *target))
-        }
-        GraphInvocationRoots::Builtin { name, .. } => Either::Right(Either::Left(builtin(
-            request, selected, runtime, values, name,
+        GraphInvocationRoots::Callable { target, .. } => Either::Left(Either::Left(callable(
+            request, selected, runtime, values, *target,
         ))),
-        GraphInvocationRoots::ParallelRegion { region, .. } => Either::Right(Either::Right(
-            parallel_region(request, selected, runtime, values, *region),
+        GraphInvocationRoots::Builtin { name, .. } => Either::Left(Either::Right(Either::Left(
+            builtin(request, selected, runtime, values, name),
+        ))),
+        GraphInvocationRoots::ParallelRegion { region, .. } => Either::Left(Either::Right(
+            Either::Right(parallel_region(request, selected, runtime, values, *region)),
         )),
+        GraphInvocationRoots::ScriptWorkspace { .. } => Either::Right(std::future::ready(Err(
+            failure("script workspace execution is not implemented by this worker"),
+        ))),
     }
 }
 

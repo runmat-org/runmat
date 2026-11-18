@@ -14,6 +14,8 @@ pub enum Capability {
     GraphProjectRuntimePolicyV13,
     /// Graph V14 owns exact invocation environment and bounded console controls.
     GraphInvocationControlsV14,
+    /// Protocol prerequisite only; advertise after the selected script worker is implemented.
+    GraphScriptWorkspaceV15,
     ProcessIsolation,
     BrowserWorker,
     NetworkDenied,

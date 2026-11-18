@@ -104,6 +104,9 @@ pub fn materialize_deferred_graph_call(
         runmat_execution_artifact::GraphInvocationRoots::Builtin { name, .. } => {
             ProgramCallable::Builtin { name: name.clone() }
         }
+        runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. } => return Err(
+            ExecutionServiceError::Failed("script workspace submission requires an implemented selected script producer and worker".into())
+        ),
     };
     let recipe = ProgramBuildRecipe {
         schema_version: PROGRAM_BUILD_RECIPE_SCHEMA_VERSION,

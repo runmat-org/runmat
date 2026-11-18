@@ -57,6 +57,11 @@ impl CapturedGraphCode {
     }
 
     pub fn into_validated(self) -> ArtifactResult<ValidatedCapturedGraphCode> {
+        if self.schema_version == runmat_execution::value::GRAPH_REQUEST_SCHEMA_V15 {
+            return Err(ArtifactError::Invalid(
+                "Graph V15 is a script workspace invocation, not a captured callable graph".into(),
+            ));
+        }
         if GraphRequiredSchema::from_version(self.schema_version)
             .is_none_or(|schema| schema < self.graph.required_schema())
         {

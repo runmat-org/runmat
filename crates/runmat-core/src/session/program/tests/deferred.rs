@@ -425,3 +425,4 @@ async fn raw_script_capture_has_original_product_and_restores_session_context() 
 mod persistent;
 
 mod environment;
+mod script_workspace;
