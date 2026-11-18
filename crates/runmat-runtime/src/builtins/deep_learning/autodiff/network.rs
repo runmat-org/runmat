@@ -7,8 +7,9 @@ pub(in crate::builtins::deep_learning) use executed::{
 };
 pub(super) use executed::{reverse as reverse_execution, NetworkOutput, NetworkTapeRecord};
 pub(in crate::builtins::deep_learning) use resident::{
-    admit_parents as admit_resident_tape_parents, record as record_resident_network_execution,
-    ResidentTapeAdmission,
+    admit_parents as admit_resident_tape_parents,
+    admit_unary_parent as admit_resident_unary_parent, record as record_resident_network_execution,
+    record_output as record_resident_output, ResidentTapeAdmission,
 };
 pub(super) use resident::{
     plan_reverse as plan_resident_reverse, reverse as reverse_resident_execution,

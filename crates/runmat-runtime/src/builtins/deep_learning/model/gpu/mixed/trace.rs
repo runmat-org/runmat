@@ -29,6 +29,9 @@ pub(in crate::builtins::deep_learning) enum ResidentStageKind {
         alpha: f64,
     },
     Softmax,
+    SoftmaxChannels {
+        record: super::super::softmax::ChannelSoftmaxRecord,
+    },
     Normalize {
         record: NormalizationRecord,
     },

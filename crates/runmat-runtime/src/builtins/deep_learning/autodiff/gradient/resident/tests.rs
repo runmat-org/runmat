@@ -131,6 +131,76 @@ fn public_single_resident_gradient_retains_native_precision() {
 }
 
 #[test]
+fn standalone_softmax_is_differentiable_through_a_resident_scalar_network_loss() {
+    use crate::builtins::common::test_support::{builtin_arguments, gather, with_test_provider};
+    use crate::builtins::deep_learning::autodiff::array_methods::softmax::dlarray_softmax_builtin;
+
+    with_test_provider(|provider| {
+        let resident = provider
+            .upload_numeric(&HostNumericTensorView {
+                data: HostNumericDataView::F32(&[0.0, 0.0]),
+                shape: &[2, 1],
+                storage: runmat_accelerate_api::GpuTensorStorage::Real,
+            })
+            .unwrap()
+            .with_provenance(GpuHandleProvenance::Explicit)
+            .unwrap();
+        let input = object(
+            "dlarray",
+            vec![
+                ("Data", Value::GpuTensor(resident.clone())),
+                ("Format", Value::string("CB")),
+                ("Labels", Value::string("CB")),
+            ],
+        )
+        .unwrap();
+        let network = dense_network();
+        let tape = Rc::new(RefCell::new(super::super::super::tape::Tape::new()));
+        let _activation = super::super::super::tape::TapeActivation::enter(tape);
+        let input = super::super::super::tape::annotate_tree(input).unwrap();
+        provider.reset_telemetry();
+        let probabilities = block_on(dlarray_softmax_builtin(
+            None,
+            input.clone(),
+            builtin_arguments(vec![]),
+        ))
+        .unwrap();
+        let loss = block_on(model::forward_builtin(
+            network.value().clone(),
+            probabilities,
+            builtin_arguments(vec![]),
+        ))
+        .unwrap();
+        let gradient = block_on(super::super::dlgradient_direct(
+            loss,
+            builtin_arguments(vec![input]),
+        ))
+        .unwrap();
+        let Value::Object(gradient) = gradient else {
+            panic!("dlarray gradient")
+        };
+        let Some(Value::GpuTensor(handle)) = gradient.property("Data") else {
+            panic!("resident gradient")
+        };
+        assert_eq!(handle.shape(), &[2, 1]);
+        assert_eq!(handle_precision(handle), Some(ProviderPrecision::F32));
+        assert_eq!(
+            handle_provenance(handle),
+            Some(GpuHandleProvenance::Explicit)
+        );
+        assert!(
+            crate::builtins::common::gpu_helpers::exact_provider_for_binary_inputs(
+                &resident, handle
+            )
+            .is_ok()
+        );
+        assert_eq!(provider.telemetry_snapshot().download_bytes, 0);
+        let gradient = gather(Value::GpuTensor(handle.clone())).unwrap();
+        assert_eq!(gradient.as_f32_slice().unwrap(), &[0.75, -0.75]);
+    });
+}
+
+#[test]
 fn resident_reverse_traverses_two_networks_and_accumulates_reused_parameters() {
     crate::builtins::common::test_support::with_test_provider(|provider| {
         let raw = provider

@@ -141,14 +141,56 @@ pub(in crate::builtins::deep_learning) fn record(
     presented_axes: AxisPlan,
     caller: NetworkCaller,
 ) -> BuiltinResult<super::executed::NetworkOutputNodes> {
-    let function = caller.function();
     let mut nodes = super::executed::NetworkOutputNodes {
         prediction: None,
         state: Vec::new(),
         hidden: Default::default(),
     };
+    nodes.prediction = record_output(admission, output, trace, presented_axes, caller.function())?;
+    Ok(nodes)
+}
+
+/// Borrow a sole tracked device operand before executing a standalone
+/// operation. The same resident tape record is used for networks and layers.
+pub(in crate::builtins::deep_learning) fn admit_unary_parent(
+    input: &Value,
+    resident: &GpuTensorHandle,
+    function: &'static str,
+) -> BuiltinResult<Option<ResidentTapeAdmission>> {
+    let Some(input) = parent(input)? else {
+        return Ok(None);
+    };
+    let super::super::tape::NodeValue::Resident(recorded) =
+        super::super::tape::node_value(input.node)?
+    else {
+        return Err(deep_learning_error(
+            function,
+            format!("{function}: resident tape input lost its device owner"),
+        ));
+    };
+    if recorded.view_identity() != resident.view_identity()
+        || handle_precision(resident) != Some(input.precision)
+    {
+        return Err(deep_learning_error(
+            function,
+            format!("{function}: resident input differs from the recorded tape value"),
+        ));
+    }
+    Ok(Some(ResidentTapeAdmission {
+        input: Some(input),
+        parameters: HashMap::new(),
+    }))
+}
+
+pub(in crate::builtins::deep_learning) fn record_output(
+    admission: ResidentTapeAdmission,
+    output: &GpuTensorHandle,
+    trace: ResidentTrace,
+    presented_axes: AxisPlan,
+    function: &'static str,
+) -> BuiltinResult<Option<usize>> {
     if !tape_is_active() {
-        return Ok(nodes);
+        return Ok(None);
     }
     if trace.output.view_identity() != output.view_identity() {
         return Err(deep_learning_error(
@@ -157,7 +199,7 @@ pub(in crate::builtins::deep_learning) fn record(
         ));
     }
     if admission.input.is_none() && admission.parameters.is_empty() {
-        return Ok(nodes);
+        return Ok(None);
     }
     let execution = Rc::new(ResidentTapeRecord {
         trace,
@@ -165,11 +207,10 @@ pub(in crate::builtins::deep_learning) fn record(
         parameters: admission.parameters,
         presented_axes,
     });
-    nodes.prediction = Some(super::super::tape::push_resident_node(
+    Ok(Some(super::super::tape::push_resident_node(
         output.clone(),
         NodeKind::ResidentNetwork { execution },
-    )?);
-    Ok(nodes)
+    )?))
 }
 
 pub(in crate::builtins::deep_learning::autodiff) fn plan_reverse(
