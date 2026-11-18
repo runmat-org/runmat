@@ -14,6 +14,16 @@ ActiveValue chooses temporary, then personal, installation, and factory values.
 FactoryValue is read-only, and custom settings cannot specify a factory value.
 Setting values cannot contain handle objects, including inside containers.
 
+The current [hasActiveValue reference](https://www.mathworks.com/help/matlab/ref/matlab.settings.setting.hasactivevalue.html)
+identifies the method as introduced in R2024a. Its example reports false for a
+fresh custom setting without a value, then true after a personal assignment.
+The R2026a method page was unavailable, so exact pinned qualification remains
+open. Runtime supports ordinary and bound-method syntax through the same live
+receiver. Its query checks the existing personal snapshot and session overlay
+without copying the selected value into another output. It uses the same
+temporary-revision fence as ActiveValue reads. Product factory and installation
+layers remain unavailable; the query does not synthesize those values.
+
 The accessible [addGroup](https://www.mathworks.com/help/matlab/ref/matlab.settings.settingsgroup.addgroup.html)
 and [addSetting](https://www.mathworks.com/help/matlab/ref/matlab.settings.settingsgroup.addsetting.html)
 references describe Hidden, ReadOnly and named-path ValidationFcn controls,

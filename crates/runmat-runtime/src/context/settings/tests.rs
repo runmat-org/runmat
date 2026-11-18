@@ -144,6 +144,31 @@ fn settings_active_value_retries_when_temporary_changes_during_host_read() {
         release.send(()).unwrap();
         // Active values were five and then two, never one during this read.
         assert_eq!(read.await.unwrap().unwrap().value(), &Value::Num(2.));
+        setting
+            .set_temporary(&runtime, rooted(&runtime, Value::Num(5.)))
+            .await
+            .unwrap();
+        let (release, pause) = futures::channel::oneshot::channel();
+        *host.pause.borrow_mut() = Some(pause);
+        let present = setting.has_active_value(&runtime);
+        futures::pin_mut!(present);
+        assert!(futures::poll!(present.as_mut()).is_pending());
+        setting
+            .mutate(
+                &runtime,
+                CustomSettingsMutation::ClearPersonalValue {
+                    parent: vec![],
+                    name: "value".into(),
+                },
+            )
+            .await
+            .unwrap();
+        setting.clear_temporary(&runtime).await.unwrap();
+        release.send(()).unwrap();
+        assert!(
+            !present.await.unwrap(),
+            "presence uses the same overlay-revision fence as active reads"
+        );
     });
 }
 

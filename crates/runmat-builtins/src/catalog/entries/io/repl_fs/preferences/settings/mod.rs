@@ -154,6 +154,33 @@ pub const CLEAR_INSTALLATION_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
         output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public, errors: ERRORS,
     }, true, false,
 );
+pub const HAS_ACTIVE_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = {
+    let mut result = entry(
+        "hasActiveValue",
+        "Test whether a live custom setting has an active value.",
+        &BuiltinDescriptor {
+            signatures: &[BuiltinSignatureDescriptor {
+                label: "tf = hasActiveValue(setting)",
+                inputs: &[RECEIVER],
+                outputs: &[LOGICAL],
+            }],
+            output_mode: BuiltinOutputMode::Fixed,
+            completion_policy: BuiltinCompletionPolicy::Public,
+            errors: ERRORS,
+        },
+        false,
+        true,
+    );
+    result.documentation.introduced = Some("R2024a");
+    result.documentation.links = &[BuiltinDocumentationLink {
+        label: "MATLAB hasActiveValue",
+        target: BuiltinDocumentationLinkTarget::External(
+            "https://www.mathworks.com/help/matlab/ref/matlab.settings.setting.hasactivevalue.html",
+        ),
+    }];
+    result.documentation.evidence.notes = &["The current official hasActiveValue reference identifies introduction in R2024a and demonstrates false for a fresh custom setting, then true after assigning PersonalValue. Its R2026a archive page was unavailable; exact pinned qualification remains open. Product factory/installation layers and finite-managed hierarchy transport remain unavailable."];
+    result
+};
 pub const HAS_TEMPORARY_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "hasTemporaryValue",
     "Test whether a custom setting has a session temporary value.",
@@ -260,7 +287,7 @@ const AUDIT: BuiltinIntegerAuditDescriptor = BuiltinIntegerAuditDescriptor {
 };
 const EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
     id: "custom-session-value", title: "Override a custom value for one session",
-    program: "s = settings;\ng = addGroup(s, 'runmatCatalogLiveSettings');\nx = addSetting(g, 'Limit', 'PersonalValue', uint64(7));\nx.TemporaryValue = uint64(9);\nassert(x.ActiveValue == uint64(9));\nassert(hasGroup(s, 'runmatCatalogLiveSettings'));\nassert(hasSetting(g, 'Limit'));\nassert(hasTemporaryValue(x));\nassert(hasPersonalValue(x));\nassert(~hasFactoryValue(x));\nassert(~hasInstallationValue(x));\nclearTemporaryValue(x);\nassert(x.ActiveValue == uint64(7));\nclearPersonalValue(x);\nremoveSetting(g, 'Limit');\nremoveGroup(s, 'runmatCatalogLiveSettings');",
+    program: "s = settings;\ng = addGroup(s, 'runmatCatalogLiveSettings');\nx = addSetting(g, 'Limit', 'PersonalValue', uint64(7));\nx.TemporaryValue = uint64(9);\nassert(x.ActiveValue == uint64(9));\nassert(hasGroup(s, 'runmatCatalogLiveSettings'));\nassert(hasSetting(g, 'Limit'));\nassert(hasActiveValue(x));\nassert(hasTemporaryValue(x));\nassert(hasPersonalValue(x));\nassert(~hasFactoryValue(x));\nassert(~hasInstallationValue(x));\nclearTemporaryValue(x);\nassert(x.ActiveValue == uint64(7));\nclearPersonalValue(x);\nassert(~hasActiveValue(x));\nremoveSetting(g, 'Limit');\nremoveGroup(s, 'runmatCatalogLiveSettings');",
     display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
     harness: BuiltinExampleHarness::Portable,
     fixture: BuiltinExampleFixture::ApplicationSettings(BuiltinApplicationSettingsFixture { id: BuiltinExampleFixtureId { local_name: "settings" } }),
@@ -282,6 +309,7 @@ const fn documentation(
             ] },
             BuiltinDocumentationSection { heading: "Choose a value layer", paragraphs: &[
                 "For custom settings, TemporaryValue overrides PersonalValue. Temporary values belong to the issuing session, remain outside personal persistence, and are shared by its invocation clones. Personal edits do not clear temporary overrides. clearTemporaryValue and clearPersonalValue require an existing writable layer. hasTemporaryValue and hasPersonalValue return scalar logicals.",
+                "hasActiveValue returns a scalar logical indicating whether a value is set in the live setting. A new custom setting without a value returns false; a temporary or personal value makes it true. Both hasActiveValue(setting) and setting.hasActiveValue() use the original issued receiver and selected host.",
                 "Custom settings cannot define FactoryValue. This host does not provide product factory inventory or installation storage: custom hasFactoryValue and hasInstallationValue return false, absent value properties raise an error, and installation edits fail explicitly. ActiveValue and FactoryValue are read-only.",
                 "Eligible host values retain their exact numeric class and shape. Handles, including handles nested in containers, cannot be setting values. Values currently use the existing durable preference codec's supported subset; unsupported representations reject before commit.",
             ] },

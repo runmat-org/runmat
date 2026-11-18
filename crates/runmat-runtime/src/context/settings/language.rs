@@ -27,6 +27,7 @@ const SETTING_METHODS: &[&str] = &[
     "hasPersonalValue",
     "hasInstallationValue",
     "hasFactoryValue",
+    "hasActiveValue",
 ];
 const PROPERTIES: &[&str] = &[
     "ActiveValue",

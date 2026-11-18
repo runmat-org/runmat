@@ -102,6 +102,16 @@ fn language_settings_issue_live_handles_and_use_canonical_property_dispatch() {
             read(&runtime, &setting, "ActiveValue").await.value(),
             &Value::Int(IntValue::U64(u64::MAX))
         );
+        assert_eq!(
+            has_active_builtin(
+                Some(runtime.clone()),
+                args(&runtime, &[setting.value().clone()])
+            )
+            .await
+            .unwrap()
+            .value(),
+            &Value::Bool(true)
+        );
         let before = host.document_bytes().await.unwrap();
         store(
             &runtime,
@@ -163,20 +173,26 @@ fn language_settings_issue_live_handles_and_use_canonical_property_dispatch() {
             &Value::Int(IntValue::U64(3))
         );
         // Declared method metadata goes through the normal bound-method owner.
-        let result = crate::object::dispatch::call_method_or_member_index_with_outputs_in_context(
-            &runtime,
-            group.value().clone(),
-            runmat_types::CallableIdentity::Method(runmat_types::MethodId("hasSetting".into())),
-            vec![Value::string("limit")],
-            1,
-            None,
-            runmat_types::CallableFallbackPolicy::None,
-        )
-        .await
-        .unwrap()
-        .try_into_single()
-        .unwrap();
-        assert_eq!(result.value(), &Value::Bool(true));
+        for (receiver, method, inputs) in [
+            (&group, "hasSetting", vec![Value::string("limit")]),
+            (&setting, "hasActiveValue", vec![]),
+        ] {
+            let result =
+                crate::object::dispatch::call_method_or_member_index_with_outputs_in_context(
+                    &runtime,
+                    receiver.value().clone(),
+                    runmat_types::CallableIdentity::Method(runmat_types::MethodId(method.into())),
+                    inputs,
+                    1,
+                    None,
+                    runmat_types::CallableFallbackPolicy::None,
+                )
+                .await
+                .unwrap()
+                .try_into_single()
+                .unwrap();
+            assert_eq!(result.value(), &Value::Bool(true));
+        }
         remove_setting_builtin(
             Some(runtime.clone()),
             args(&runtime, &[group.value().clone(), Value::string("limit")]),
@@ -214,6 +230,58 @@ fn language_settings_issue_live_handles_and_use_canonical_property_dispatch() {
         )
         .await
         .is_err());
+        assert!(
+            has_active_builtin(
+                Some(runtime.clone()),
+                args(&runtime, &[setting.value().clone()])
+            )
+            .await
+            .is_err(),
+            "removed receiver identity remains revoked for presence queries"
+        );
+        assert_eq!(
+            has_active_builtin(
+                Some(runtime.clone()),
+                args(&runtime, &[replacement.value().clone()])
+            )
+            .await
+            .unwrap()
+            .value(),
+            &Value::Bool(false)
+        );
+        store(
+            &runtime,
+            &replacement,
+            "TemporaryValue",
+            Value::Int(IntValue::U64(9)),
+        )
+        .await;
+        assert_eq!(
+            has_active_builtin(
+                Some(runtime.clone()),
+                args(&runtime, &[replacement.value().clone()])
+            )
+            .await
+            .unwrap()
+            .value(),
+            &Value::Bool(true)
+        );
+        clear_temporary_builtin(
+            Some(runtime.clone()),
+            args(&runtime, &[replacement.value().clone()]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            has_active_builtin(
+                Some(runtime.clone()),
+                args(&runtime, &[replacement.value().clone()])
+            )
+            .await
+            .unwrap()
+            .value(),
+            &Value::Bool(false)
+        );
     });
 }
 

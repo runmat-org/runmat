@@ -80,5 +80,18 @@ mod tests {
         let creation = infer(&request(2, 1), &super::super::ADD_SETTING_CATALOG_ENTRY);
         assert!(creation.effects.0.contains(&EffectKind::HostCallback));
         assert!(creation.effects.0.contains(&EffectKind::Unknown));
+        let active = infer(
+            &request(1, 1),
+            &super::super::HAS_ACTIVE_VALUE_CATALOG_ENTRY,
+        );
+        assert!(matches!(active.outputs[0].kind, ValueKindFact::Logical));
+        assert_eq!(active.outputs[0].shape, ShapeFact::Scalar);
+        assert!(!active.effects.0.contains(&EffectKind::EnvironmentWrite));
+        assert!(!infer(
+            &request(0, 1),
+            &super::super::HAS_ACTIVE_VALUE_CATALOG_ENTRY
+        )
+        .diagnostics
+        .is_empty());
     }
 }

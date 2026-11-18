@@ -282,6 +282,10 @@ async fn setting_operation(
     let receiver = language::required(&runtime, &args[0], SettingsReceiverKind::Setting)?;
     if !clear {
         let present = match layer {
+            "active" => receiver
+                .has_active_value(&runtime)
+                .await
+                .map_err(language::service_error)?,
             "temporary" => receiver
                 .temporary(&runtime)
                 .await
@@ -395,4 +399,16 @@ pub(crate) async fn has_factory_builtin(
     args: BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
     setting_operation(runtime, args, "factory", false).await
+}
+#[runtime_builtin(
+    name = "hasActiveValue",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::io::repl_fs::preferences::settings"
+)]
+pub(crate) async fn has_active_builtin(
+    runtime: Option<RuntimeContext>,
+    args: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    setting_operation(runtime, args, "active", false).await
 }

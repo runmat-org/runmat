@@ -502,6 +502,25 @@ impl SettingsReceiver {
             })
             .transpose()
     }
+    /// Query the same live layer owner without cloning a selected value into
+    /// a second output. Snapshot acquisition fences temporary-overlay changes.
+    pub async fn has_active_value(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<bool, PreferenceServiceError> {
+        let snapshot = self.snapshot(runtime).await?;
+        let Node::Setting(setting) = resolve(&snapshot, &self.identity)? else {
+            return Err(invalid("active values require a setting"));
+        };
+        let temporary = runtime
+            .state()
+            .settings
+            .borrow()
+            .temporary
+            .iter()
+            .any(|entry| same_host(&entry.host, &self.host) && entry.identity == self.identity);
+        Ok(temporary || setting.personal_value.is_some())
+    }
     pub async fn active(
         &self,
         runtime: &RuntimeContext,
