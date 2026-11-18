@@ -159,6 +159,15 @@ fn owned_clock_drives_current_relative_and_timezone_calendar_consumers() {
         expected + Duration::seconds(7),
         "invalid today options are rejected before reading the clock"
     );
+    assert_eq!(
+        date_builtin(Some(runtime.clone())).unwrap(),
+        Value::CharArray(CharArray::new_row("15-Nov-2023"))
+    );
+    assert_eq!(
+        current_naive_local(Some(&runtime)).unwrap(),
+        expected + Duration::seconds(9),
+        "date consumes exactly one calendar read"
+    );
     assert!(
         current_naive_local(None).is_err(),
         "context-free embedding must not read ambient time"
@@ -173,6 +182,8 @@ fn unadmitted_selected_clock_rejects_current_and_business_relative_text() {
     ))
     .with_service_ports(RuntimeServicePorts::default().without_timing());
     let error = now_builtin(Some(runtime.clone())).unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:Clock:ServiceUnavailable"));
+    let error = date_builtin(Some(runtime.clone())).unwrap_err();
     assert_eq!(error.identifier(), Some("RunMat:Clock:ServiceUnavailable"));
     let error = futures::executor::block_on(isbusday_builtin(
         Some(runtime),

@@ -41,7 +41,7 @@ fn shape(rows: usize, cols: usize) -> ShapeFact {
 fn calendar_entries_keep_their_bindings_and_argument_dependent_clock_effects() {
     let mut registered = Vec::new();
     extend_entries(&mut registered);
-    assert_eq!(registered.len(), 9);
+    assert_eq!(registered.len(), 10);
     for entry in declarations::ENTRIES.iter().copied() {
         assert_eq!(entry.bindings, REQUIRED_DEFAULT_BINDING.as_slice());
         assert!(entry.contract.effects.contains(&EffectKind::Clock));
@@ -112,6 +112,14 @@ fn current_calendar_output_class_shape_and_arity_are_exact() {
     ));
     let clock = infer(&empty, &CLOCK_CATALOG_ENTRY);
     assert_eq!(clock.outputs[0].shape, shape(1, 6));
+    let date = infer(&empty, &DATE_CATALOG_ENTRY);
+    assert!(matches!(date.outputs[0].kind, ValueKindFact::Character));
+    assert_eq!(
+        date.outputs[0].shape,
+        ShapeFact::Shaped {
+            dims: vec![DimensionFact::Known(1), DimensionFact::Unknown],
+        },
+    );
     let today = infer(&empty, &TODAY_CATALOG_ENTRY);
     assert_eq!(today.outputs[0].shape, ShapeFact::Scalar);
     assert!(matches!(
@@ -134,7 +142,7 @@ fn current_calendar_output_class_shape_and_arity_are_exact() {
         matches!(&today.outputs[0].kind, ValueKindFact::Object(object)
         if object.runtime_class.as_ref() == Some(&runmat_types::standard::DATETIME.owned()))
     );
-    for entry in [&NOW_CATALOG_ENTRY, &CLOCK_CATALOG_ENTRY] {
+    for entry in [&NOW_CATALOG_ENTRY, &CLOCK_CATALOG_ENTRY, &DATE_CATALOG_ENTRY] {
         let invalid = request(vec![ValueFact::scalar(ValueKindFact::Unknown)], vec![]);
         assert!(infer(&invalid, entry)
             .diagnostics

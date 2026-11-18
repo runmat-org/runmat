@@ -7,6 +7,82 @@ use super::capabilities::{
 use super::*;
 
 #[runmat_macros::runtime_builtin(
+    name = "date",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::datetime"
+)]
+pub(super) fn date_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+) -> BuiltinResult<Value> {
+    use crate::builtins::common::character_output::{self, CharacterBuildErrors};
+    use crate::context::host_allocation::{
+        host_allocation_runtime_error, HostAllocationError, HostAllocationPolicy,
+        HostAllocationReceipt,
+    };
+    use std::io::Write;
+
+    fn allocation(
+        runtime: &crate::context::RuntimeContext,
+        cause: HostAllocationError,
+    ) -> RuntimeError {
+        host_allocation_runtime_error(
+            Some(runtime),
+            "RunMat:date:AllocationFailed",
+            "date: could not allocate the character vector",
+            cause,
+        )
+    }
+
+    let runtime = runtime
+        .as_ref()
+        .ok_or_else(|| datetime_error("date: current calendar time requires a runtime context"))?;
+    HostAllocationReceipt::policy(Some(runtime)).map_err(|cause| allocation(runtime, cause))?;
+    let date = current_naive_local(Some(runtime))?.date();
+
+    // The date's ASCII spelling fits on the stack, including signed extended years.
+    let mut bytes = [0_u8; 32];
+    let mut cursor = bytes.as_mut_slice();
+    write!(
+        cursor,
+        "{:02}-{}-{}{:04}",
+        date.day(),
+        month_name(date.month(), true),
+        if date.year() < 0 { "-" } else { "" },
+        date.year().unsigned_abs(),
+    )
+    .map_err(|cause| datetime_error(format!("date: {cause}")))?;
+    let unused = cursor.len();
+    let len = bytes.len() - unused;
+    let text = std::str::from_utf8(&bytes[..len])
+        .map_err(|cause| datetime_error(format!("date: {cause}")))?;
+    // Recheck after the host clock call before publishing the result.
+    if HostAllocationReceipt::policy(Some(runtime)).map_err(|cause| allocation(runtime, cause))?
+        == HostAllocationPolicy::Unbounded
+    {
+        return Ok(Value::CharArray(CharArray::new_row(text)));
+    }
+    character_output::build(
+        runtime,
+        2,
+        len,
+        0,
+        |axis| Ok(if axis == 0 { 1 } else { len }),
+        |output, _, _| {
+            for (slot, byte) in output.iter_mut().zip(text.bytes()) {
+                *slot = Utf16CodeUnit::from_raw(u16::from(byte));
+            }
+            Ok(())
+        },
+        CharacterBuildErrors {
+            admission: allocation,
+            invalid: datetime_error,
+        },
+    )
+    .map(Value::CharArray)
+}
+
+#[runmat_macros::runtime_builtin(
     name = "year",
     context = true,
     binding_variant = "default",

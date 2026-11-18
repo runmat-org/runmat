@@ -80,6 +80,7 @@ enum CalendarBuiltinKind {
     Hour,
     Minute,
     Now,
+    Date,
     Today,
     Clock,
 }
@@ -93,7 +94,7 @@ macro_rules! typed_inference {
 }
 typed_inference!(
     year => Year, month => Month, day => Day, hour => Hour,
-    minute => Minute, now => Now, today => Today, clock => Clock,
+    minute => Minute, now => Now, date => Date, today => Today, clock => Clock,
 );
 
 fn infer(
@@ -104,7 +105,10 @@ fn infer(
     let name = entry.identity.name;
     let current = matches!(
         kind,
-        CalendarBuiltinKind::Now | CalendarBuiltinKind::Today | CalendarBuiltinKind::Clock
+        CalendarBuiltinKind::Now
+            | CalendarBuiltinKind::Date
+            | CalendarBuiltinKind::Today
+            | CalendarBuiltinKind::Clock
     );
     let mut diagnostics = Vec::new();
     if (kind == CalendarBuiltinKind::Today && request.arguments.len() > 1)
@@ -125,6 +129,17 @@ fn infer(
     }
     let result = match kind {
         CalendarBuiltinKind::Now => double(ShapeFact::Scalar),
+        CalendarBuiltinKind::Date => {
+            let mut value = ValueFact::proven(
+                ValueKindFact::Character,
+                ShapeFact::Shaped {
+                    dims: vec![DimensionFact::Known(1), DimensionFact::Unknown],
+                },
+                StorageFact::Dense,
+            );
+            value.residency = ResidencyFact::Host;
+            value
+        }
         CalendarBuiltinKind::Clock => double(shape(1, 6)),
         CalendarBuiltinKind::Today => {
             let output_type = if request.arguments.is_empty() {

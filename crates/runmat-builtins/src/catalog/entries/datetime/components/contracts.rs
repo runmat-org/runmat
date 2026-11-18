@@ -188,6 +188,12 @@ current_descriptor!(
     NumericScalar,
     "Scalar double local serial date number, including time of day."
 );
+current_descriptor!(
+    DATE_DESCRIPTOR,
+    "c = date()",
+    Any,
+    "Character row vector containing the current local date."
+);
 const TODAY_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "date",
     ty: BuiltinParamType::Any,

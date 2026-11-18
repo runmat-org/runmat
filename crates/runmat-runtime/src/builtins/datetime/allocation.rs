@@ -189,6 +189,53 @@ mod tests {
     }
 
     #[test]
+    fn date_holds_its_managed_character_output_until_drop() {
+        use crate::context::DeterministicTimingService;
+        use runmat_execution::host::NativeClockInputs;
+
+        let ledger = ManagedHostEffectLedger::new(65_536);
+        let policy = Rc::new(CalendarPolicy {
+            finite: Cell::new(true),
+            ledger: ledger.clone(),
+        });
+        let cancellation = CancellationSource::new();
+        let clock = Rc::new(
+            DeterministicTimingService::new(
+                NativeClockInputs {
+                    schema_version: runmat_execution::host::NATIVE_CLOCK_INPUTS_SCHEMA_VERSION,
+                    initial_monotonic_nanos: 0,
+                    initial_wall_unix_seconds: 1_700_000_000,
+                    initial_wall_nanosecond: 0,
+                    read_step_nanos: 1_000_000_000,
+                    local_offset_seconds: 19_800,
+                    process_cpu: None,
+                },
+                cancellation.token(),
+            )
+            .unwrap(),
+        );
+        let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+            .with_service_ports(
+                RuntimeServicePorts::default()
+                    .with_parallel(policy)
+                    .with_timing(clock),
+            );
+        let before = ledger.snapshot().free_bytes();
+        let date = super::super::component_builtins::date_builtin(Some(runtime)).unwrap();
+        assert_eq!(
+            date,
+            runmat_value::Value::CharArray(runmat_value::CharArray::new_row("15-Nov-2023")),
+        );
+        let after = ledger.snapshot().free_bytes();
+        assert!(after < before);
+        let retained = date.clone();
+        drop(date);
+        assert_eq!(ledger.snapshot().free_bytes(), after);
+        drop(retained);
+        assert_eq!(ledger.snapshot().free_bytes(), before);
+    }
+
+    #[test]
     fn stored_second_managed_scalar_empty_native_geometry_and_output_lifetime() {
         let ledger = ManagedHostEffectLedger::new(1_048_576);
         let policy = Rc::new(CalendarPolicy {

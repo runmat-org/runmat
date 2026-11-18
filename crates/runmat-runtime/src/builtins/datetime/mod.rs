@@ -63,7 +63,8 @@ pub use self::capabilities::{
 pub use self::char_conversion::datetime_char_array;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::component_builtins::{
-    __runmat_wasm_register_builtin_clock_builtin, __runmat_wasm_register_builtin_day_builtin,
+    __runmat_wasm_register_builtin_clock_builtin, __runmat_wasm_register_builtin_date_builtin,
+    __runmat_wasm_register_builtin_day_builtin,
     __runmat_wasm_register_builtin_hour_builtin, __runmat_wasm_register_builtin_isdatetime_builtin,
     __runmat_wasm_register_builtin_minute_builtin, __runmat_wasm_register_builtin_month_builtin,
     __runmat_wasm_register_builtin_now_builtin, __runmat_wasm_register_builtin_today_builtin,

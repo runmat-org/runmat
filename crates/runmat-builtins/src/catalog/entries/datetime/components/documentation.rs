@@ -70,6 +70,33 @@ documentation!(NOW, Catalog, "now", "Read the current local serial date number."
     "now() takes no inputs and returns a scalar double serial date number, including the local time of day. It reads the admitted calendar service once; it does not create an independent clock.",
     "n = now();",
     "assert(isscalar(n) && isfinite(n));");
+pub(super) const DATE: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("date"),
+    slug: Some("date"),
+    summary: "Return today's date as a character vector.",
+    description: "Use date() to get the current date in dd-MMM-yyyy format, such as '05-Jan-2026'. Month abbreviations are in English.",
+    keywords: &["date", "today", "calendar"],
+    related: &["datetime", "today", "datestr"],
+    sections: &[BuiltinDocumentationSection {
+        heading: "Clock and time zone",
+        paragraphs: &["RunMat takes the date from the execution environment's calendar. Use datetime(\"today\") if you need a datetime value for calculations."],
+    }],
+    examples: &[BuiltinExample {
+        id: "date-character-vector",
+        title: "Read today's date as text",
+        program: "c = date();",
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Native,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions {
+            source: "assert(ischar(c) && size(c,1) == 1);\nassert(c(3) == '-' && c(7) == '-');",
+        },
+    }],
+    status: Some(BuiltinDocumentationStatus::Stable),
+    ..NOW
+};
 documentation!(TODAY, Catalog, "today", "Read today's local date as a serial number or datetime.",
     "today() and today('datenum') return a scalar double serial date at local midnight. today('datetime') returns that local date as a scalar datetime using the default date format. The optional outputType accepts scalar string or character text. A successful call reads the admitted calendar service once after validating the option.",
     "n = today();\nd = today('datenum');\nt = today('datetime');",

@@ -130,6 +130,18 @@ entry!(
     &[]
 );
 entry!(
+    DATE_CATALOG_ENTRY,
+    "date",
+    DATE_DESCRIPTOR,
+    DATE,
+    date,
+    NeverSuspends,
+    Host,
+    CURRENT_EFFECTS,
+    &[],
+    &[]
+);
+entry!(
     TODAY_CATALOG_ENTRY,
     "today",
     TODAY_DESCRIPTOR,
@@ -161,6 +173,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &HOUR_CATALOG_ENTRY,
     &MINUTE_CATALOG_ENTRY,
     &NOW_CATALOG_ENTRY,
+    &DATE_CATALOG_ENTRY,
     &TODAY_CATALOG_ENTRY,
     &CLOCK_CATALOG_ENTRY,
 ];
