@@ -16,6 +16,10 @@ const FILE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Local legacy TensorFlow-Keras JSON architecture file.",
 };
+const MODEL_ARCHIVE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    description: "Local legacy HDF5 model with fixed-width architecture metadata.",
+    ..FILE
+};
 const WEIGHTS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "WeightFile",
     ty: BuiltinParamType::StringScalar,
@@ -37,6 +41,10 @@ const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Optional Classes and ImageInputSize settings.",
 };
+const ARCHIVE_OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    description: "Use WeightFile if weights are missing and OutputLayerType if a loss is missing. Classes and ImageInputSize are optional.",
+    ..OPTIONS
+};
 const NETWORK: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "net",
     ty: BuiltinParamType::Any,
@@ -45,11 +53,23 @@ const NETWORK: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "Initialized SeriesNetwork for Sequential or DAGNetwork for Model.",
 };
 pub const IMPORT_KERAS_NETWORK_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "net = importKerasNetwork(modelfile,WeightFile=weights,OutputLayerType=type,Name,Value)",
-        inputs: &[FILE, WEIGHTS, OUTPUT, OPTIONS],
-        outputs: &[NETWORK],
-    }],
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "net = importKerasNetwork(modelfile,WeightFile=weights,OutputLayerType=type,Name,Value)",
+            inputs: &[FILE, WEIGHTS, OUTPUT, OPTIONS],
+            outputs: &[NETWORK],
+        },
+        BuiltinSignatureDescriptor {
+            label: "net = importKerasNetwork(modelfile)",
+            inputs: &[MODEL_ARCHIVE],
+            outputs: &[NETWORK],
+        },
+        BuiltinSignatureDescriptor {
+            label: "net = importKerasNetwork(modelfile,Name,Value)",
+            inputs: &[MODEL_ARCHIVE, ARCHIVE_OPTIONS],
+            outputs: &[NETWORK],
+        },
+    ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[
@@ -78,18 +98,18 @@ const REFERENCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
 const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some(NAME), slug: Some(NAME),
-    summary: "Import a legacy Keras JSON model with its trained HDF5 weights.",
-    description: "Use `importKerasNetwork('model.json', WeightFile='weights.h5', OutputLayerType='classification')` on a local JSON architecture and separate HDF5 weight file. The result is an initialized SeriesNetwork for Sequential or DAGNetwork for Model.",
+    summary: "Import a legacy Keras model with its trained HDF5 weights.",
+    description: "Use `importKerasNetwork('model.json', WeightFile='weights.h5', OutputLayerType='classification')` to load local JSON architecture and separate legacy HDF5 weights. Use `importKerasNetwork('model.h5')` when the archive has supported fixed-width metadata, inline weights, and a recognized saved loss. The result is an initialized SeriesNetwork for Sequential or DAGNetwork for Model.",
     keywords:&["Keras","TensorFlow","HDF5","pretrained","checkpoint"],
     related:&["importKerasLayers","classify","predict","layerGraph"],
     sections:&[
         BuiltinDocumentationSection {heading:"Bind weights and choose output",paragraphs:&[
-            "Supply the supported versioned Keras 2 JSON architecture and a legacy weights-only HDF5 archive created with the TensorFlow layout. The importer matches each Dense layer by name to kernel:0 and bias:0. It checks the exact shape and native single or double precision before reading data. An HDF5 kernel's input-by-output row-major words become a MATLAB output-by-input column-major tensor without a numerical conversion.",
-            "Use OutputLayerType 'classification' or 'regression'. For classification, Classes accepts a categorical, string, or character-vector cell vector with one distinct class per output feature. The default numbers the classes from 1 through N. Use ImageInputSize to fill missing image dimensions in a supported architecture.",
+            "The importer reads weights from a separate legacy HDF5 checkpoint or the HDF5 model's model_weights group. Use WeightFile only when the model has no inline weights. Each Dense name selects its kernel:0 and bias:0. The importer checks the exact shape and native single or double precision before reading data. An input-by-output row-major kernel becomes an output-by-input column-major tensor without a numerical conversion.",
+            "A saved categorical or sparse categorical cross-entropy loss selects classification. A saved mean squared error loss selects regression. Supply OutputLayerType when no loss was saved. For classification, Classes accepts a categorical vector, string vector, or cell vector of character vectors with one distinct class per output feature. The default numbers the classes from 1 through N. Use ImageInputSize to fill missing image dimensions.",
         ]},
         BuiltinDocumentationSection {heading:"Admitted files",paragraphs:&[
-            "The JSON limit is 2 MiB and the HDF5 limit is 64 MiB. Bare filenames search the current folder and then the MATLAB search path. The filesystem must grant a native read path for the archive. Each weight must occupy its own allocated region in that file. Soft and external links, aliased groups, chunked or compressed storage, virtual datasets, external data and variable-length name attributes are rejected.",
-            "An HDF5 file that also contains the architecture or loss metadata, split name attributes, Keras 3 archives, SavedModel, pixel classification, arbitrary graphs, and managed host budgets are outside this profile. Branch execution uses real host predictors. Import does not initialize missing checkpoint values or open linked resources.",
+            "The JSON limit is 2 MiB and the HDF5 limit is 64 MiB. Bare filenames search the current folder and then the MATLAB search path. The filesystem must grant a native read path for the archive. The reader accepts fixed-width metadata and consecutive fixed-width name-list parts. It rejects variable-length metadata used by ordinary legacy h5py model files before reading the values.",
+            "Each weight must occupy its own allocated region in the archive. Soft and external links, aliased groups, chunked or compressed storage, virtual datasets, external data, serialized loss objects, Keras 3 archives, SavedModel, pixel classification, arbitrary graphs and managed host budgets remain unsupported. Import does not initialize missing checkpoint values or restore the optimizer.",
         ]},
     ],
     examples:&[],
@@ -99,7 +119,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     evidence:BuiltinDocumentationEvidence {
         implementation:&[SOURCE],
         verification:&[BuiltinEvidenceReference {kind:BuiltinEvidenceKind::UnitTest,label:"Named local HDF5 binding and real host classification",location:"crates/runmat-runtime/src/builtins/deep_learning/model/keras/tests.rs"}],
-        notes:&["Inline HDF5 architecture and the native model-file-only calling form remain unsupported."],
+        notes:&["The native model-file-only form is limited to archives with safely bounded fixed-width metadata."],
     },
     introduced:None, status:Some(BuiltinDocumentationStatus::Partial),
 };

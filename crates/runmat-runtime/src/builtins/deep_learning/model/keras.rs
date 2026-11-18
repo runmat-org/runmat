@@ -2,6 +2,8 @@
 mod architecture;
 mod json;
 #[cfg(not(target_arch = "wasm32"))]
+mod native_model;
+#[cfg(not(target_arch = "wasm32"))]
 mod network;
 #[cfg(test)]
 mod tests;
@@ -129,11 +131,6 @@ fn options(args: FunctionArgumentView<'_>) -> BuiltinResult<Options> {
     if options.weight_file.is_some() && options.weights != Some(true) {
         return Err(invalid("WeightFile requires ImportWeights=true"));
     }
-    if options.weights == Some(true) {
-        return Err(unsupported(
-            "importKerasLayers does not attach HDF5 weights",
-        ));
-    }
     if matches!(options.output, Some(Output::PixelClassification)) {
         return Err(unsupported("PixelClassification output is not supported"));
     }
@@ -225,6 +222,10 @@ fn extension(filename: &str) -> Option<String> {
         .map(str::to_ascii_lowercase)
 }
 
+fn is_hdf5(filename: &str) -> bool {
+    matches!(extension(filename).as_deref(), Some("h5" | "hdf5"))
+}
+
 fn require_json(filename: &str, function: &'static str) -> BuiltinResult<()> {
     match extension(filename).as_deref() {
         Some("json") => Ok(()),
@@ -247,6 +248,14 @@ pub(super) async fn from_file(
     admit_invocation(runtime, requested_outputs, FUNCTION)?;
     let filename = path_text(file, FUNCTION)?;
     let options = options(arguments)?;
+    if is_hdf5(&filename) || options.weights == Some(true) {
+        #[cfg(not(target_arch = "wasm32"))]
+        return network::layers_from_file(&filename, options, runtime).await;
+        #[cfg(target_arch = "wasm32")]
+        return Err(unsupported(
+            "native HDF5 model files and weights are unavailable on this target",
+        ));
+    }
     require_json(&filename, FUNCTION)?;
     let bytes = read_json(&filename, runtime, FUNCTION).await?;
     cancellation(runtime, FUNCTION)?;

@@ -4,7 +4,7 @@
 //! uses one opened file, verified hard links, and exact in-file datasets.
 use hdf5::{
     dataset::Layout,
-    types::{FixedAscii, TypeDescriptor},
+    types::{FixedAscii, TypeDescriptor, VarLenAscii, VarLenUnicode},
     Dataset, Datatype, File, LinkType,
 };
 use runmat_filesystem::{CapturedNativePath, NativePathIntent};
@@ -12,6 +12,8 @@ use std::{fmt, io, path::Path};
 
 const NAME_BYTES: usize = 256;
 const MAX_GROUP_LINKS: usize = 1024;
+const MAX_ATTRIBUTES: usize = 32;
+const MAX_FIXED_SCALAR_BYTES: usize = 64 * 1024;
 
 #[derive(Debug)]
 pub(in crate::builtins) enum Error {
@@ -120,6 +122,68 @@ fn name_is_local(name: &str) -> bool {
 }
 
 impl<'a> Group<'a> {
+    pub(in crate::builtins) fn attribute_names(&self) -> Result<Vec<String>, Error> {
+        self.archive.check()?;
+        if self.group.loc_info()?.num_attrs > MAX_ATTRIBUTES {
+            return Err(Error::Unsupported(
+                "HDF5 group has too many archive attributes",
+            ));
+        }
+        let names = self.group.attr_names()?;
+        self.archive.check()?;
+        if names.len() > MAX_ATTRIBUTES || !names.iter().all(|name| name_is_local(name)) {
+            return Err(Error::Unsupported(
+                "HDF5 archive attribute names exceed limits",
+            ));
+        }
+        Ok(names)
+    }
+
+    /// Read only fixed-width scalar metadata. H5Aread has no caller-supplied
+    /// transfer property list, and HDF5 sizes its VLEN conversion scratch
+    /// from the serialized length before validating the heap object.
+    pub(in crate::builtins) fn fixed_scalar_bytes(
+        &self,
+        name: &str,
+        limit: usize,
+    ) -> Result<Vec<u8>, Error> {
+        self.archive.check()?;
+        let attribute = self.group.attr(name)?;
+        let space = attribute.space()?;
+        if !space.is_scalar() {
+            return Err(Error::Invalid("expected a scalar HDF5 metadata attribute"));
+        }
+        let dtype = attribute.dtype()?;
+        if dtype.is::<VarLenAscii>() || dtype.is::<VarLenUnicode>() {
+            return Err(Error::Unsupported(
+                "stock variable-length HDF5 metadata has no bounded read route",
+            ));
+        }
+        let width = dtype.size();
+        if width == 0 || width > limit.min(MAX_FIXED_SCALAR_BYTES) {
+            return Err(Error::Invalid(
+                "HDF5 metadata exceeds its admitted byte extent",
+            ));
+        }
+        if dtype != Datatype::from_descriptor(&TypeDescriptor::FixedAscii(width))? {
+            return Err(Error::Unsupported(
+                "expected null-padded fixed-byte HDF5 scalar metadata",
+            ));
+        }
+        let values = attribute.read_raw::<FixedAscii<MAX_FIXED_SCALAR_BYTES>>()?;
+        self.archive.check()?;
+        let [value] = values.as_slice() else {
+            return Err(Error::Invalid(
+                "HDF5 scalar metadata changed extent during read",
+            ));
+        };
+        let bytes = value.as_bytes();
+        if bytes.is_empty() || bytes.len() > width || bytes.contains(&0) {
+            return Err(Error::Invalid("invalid fixed-byte HDF5 scalar metadata"));
+        }
+        Ok(bytes.to_vec())
+    }
+
     pub(in crate::builtins) fn links(&self) -> Result<Vec<String>, Error> {
         self.archive.check()?;
         let initial: Result<Vec<String>, Error> = Ok(Vec::new());
@@ -209,6 +273,11 @@ impl<'a> Group<'a> {
             return Ok(Vec::new());
         }
         let dtype = attribute.dtype()?;
+        if dtype.is::<VarLenAscii>() || dtype.is::<VarLenUnicode>() {
+            return Err(Error::Unsupported(
+                "variable-length HDF5 names have no bounded read route",
+            ));
+        }
         let width = dtype.size();
         if !(1..=NAME_BYTES).contains(&width)
             || dtype != Datatype::from_descriptor(&TypeDescriptor::FixedAscii(width))?

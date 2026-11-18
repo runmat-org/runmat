@@ -1,4 +1,4 @@
-//! Legacy Keras architecture import; pretrained HDF5 binding is separate.
+//! Legacy Keras architecture and named-weight import.
 use crate::{
     catalog::inference::{argument_error, finish_fixed},
     *,
@@ -20,15 +20,14 @@ const MODEL: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::StringScalar,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Local legacy TensorFlow-Keras architecture JSON file.",
+    description: "Local legacy TensorFlow-Keras JSON architecture or supported native HDF5 model.",
 };
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Name,Value",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Variadic,
     default: None,
-    description:
-        "Name-value options, including ImageInputSize, OutputLayerType and ImportWeights=false.",
+    description: "ImageInputSize, OutputLayerType, ImportWeights (default false) and WeightFile.",
 };
 const LAYERS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "layers",
@@ -103,17 +102,20 @@ disp(y);"#,
 const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some(NAME), slug: Some(NAME),
-    summary: "Import supported layers from a legacy Keras JSON architecture.",
-    description: "Use `importKerasLayers(modelfile)` to read a versioned TensorFlow-Keras 2 JSON file. A Sequential model returns a typed Layer row. A Model returns a LayerGraph with typed Layers and a Connections table. Pass either result to `dlnetwork` to initialize missing learnables.",
+    summary: "Import layers and optional trained weights from a legacy Keras model.",
+    description: "Use `importKerasLayers(modelfile)` to read a versioned TensorFlow-Keras 2 JSON architecture or a supported native HDF5 model. A Sequential architecture returns a typed Layer row. A Model returns a LayerGraph with typed Layers and a Connections table.",
     keywords: &["Keras","TensorFlow","model import","JSON","layers"], related: &["dlnetwork","layerGraph","importONNXLayers"],
     sections: &[
         BuiltinDocumentationSection {heading:"Models and options",paragraphs:&[
             "The supported JSON profile uses the TensorFlow backend and legacy version tags from 2.2 through 2.4.0. It covers feature inputs and channels-last 2-D image inputs, feature Dense, ReLU, ELU, feature Softmax, and default-noise Dropout on chains. Model graphs can join identically shaped inputs with Add. The importer preserves declared input order and requires one input, one terminal result, and a complete forward-ordered graph.",
-            "Use ImageInputSize as [height width] or [height width channels] when image dimensions are missing. Values for known dimensions must agree when filling a partial shape. An explicit OutputLayerType of 'classification' or 'regression' appends a typed output layer to a feature-output chain. ImportWeights defaults to false. Learnables stay blank; known zero, one and Glorot-uniform initializers are translated to the shared initializer.",
+            "Use ImageInputSize as [height width] or [height width channels] when image dimensions are missing. Values for known dimensions must agree. A recognized saved loss selects a classification or regression output layer on a feature-output chain. Use OutputLayerType when there is no saved loss.",
+        ]},
+        BuiltinDocumentationSection {heading:"Choose learnable values",paragraphs:&[
+            "ImportWeights defaults to false. Learnables stay blank and retain the supported zero, one and Glorot-uniform initializers. Use ImportWeights=true to load inline HDF5 weights, or add WeightFile for a separate legacy HDF5 checkpoint if the model does not contain weights. Each trained Dense layer must have its own named kernel and bias of the declared shape.",
         ]},
         BuiltinDocumentationSection {heading:"Limits",paragraphs:&[
-            "Use a local, nonempty JSON file of at most 2 MiB. Bare names search the current directory and then the MATLAB search path. Managed host budgets, HDF5 files and weights, Keras 3 .keras archives, SavedModel, extra tensor ports, custom objects, training controls such as regularizers, and pixel classification are outside this profile. The importer rejects unrecognized layers instead of inserting placeholders.",
-            "The importer never runs Python, downloads a support package, or builds a pretrained network. This profile does not provide GPU execution, training, or differentiation for imported branch graphs.",
+            "Use a local, nonempty JSON file of at most 2 MiB, or a native HDF5 model of at most 64 MiB with fixed-width scalar metadata. Ordinary legacy h5py model files use variable-length string metadata, which RunMat rejects before reading its values. Wasm supports architecture-only JSON. Bare filenames search the current directory and then the MATLAB search path.",
+            "Managed host budgets, Keras 3 .keras archives, SavedModel, extra tensor ports, custom objects, training controls such as regularizers, and pixel classification are outside this profile. Branch graphs with saved legacy output layers, GPU execution, training and differentiation remain unsupported. The importer never runs Python, downloads a support package, or inserts placeholders.",
         ]},
     ],
     examples: &[EXAMPLE],
@@ -128,7 +130,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             label:"Keras JSON architecture import and canonical host prediction",
             location:"crates/runmat-runtime/src/builtins/deep_learning/model/keras/tests.rs",
         }],
-        notes:&["Use importKerasNetwork for the supported JSON and separate legacy HDF5 checkpoint form."],
+        notes:&["Use importKerasNetwork when you need an initialized legacy network for classification or regression."],
     },
     introduced:None, status:Some(BuiltinDocumentationStatus::Partial),
 };

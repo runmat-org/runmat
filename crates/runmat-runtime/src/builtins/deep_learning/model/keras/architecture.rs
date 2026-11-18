@@ -23,6 +23,7 @@ const MAX_LAYERS: usize = 1024;
 const MAX_DIMENSION: usize = 16_777_216;
 const MAX_PARAMETERS: usize = 16_777_216;
 type Fields = Map<String, Json>;
+pub(super) type Weights = BTreeMap<String, (Tensor, Tensor)>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Geometry {
@@ -802,11 +803,15 @@ impl Plan {
     }
 
     pub(super) fn publish(self, runtime: Option<&RuntimeContext>) -> BuiltinResult<RootedValue> {
-        let layers = self
-            .nodes
-            .into_iter()
-            .map(|node| node.publish(None, FUNCTION))
-            .collect::<BuiltinResult<Vec<_>>>()?;
+        self.publish_layers(runtime, None)
+    }
+
+    pub(super) fn publish_layers(
+        self,
+        runtime: Option<&RuntimeContext>,
+        weights: Option<Weights>,
+    ) -> BuiltinResult<RootedValue> {
+        let layers = materialize(self.nodes, weights, FUNCTION)?;
         if let Some((sources, destinations)) = self.edges {
             let edges = topology::connection_rows(sources, destinations, FUNCTION)?;
             let (_, dag) = topology::Topology::for_dlnetwork(&layers, Some(&edges), FUNCTION)?;
@@ -841,7 +846,7 @@ impl Plan {
     pub(super) fn publish_trained(
         self,
         runtime: Option<&RuntimeContext>,
-        mut weights: BTreeMap<String, (Tensor, Tensor)>,
+        weights: Weights,
         output: Output,
         classes: Option<Value>,
     ) -> BuiltinResult<RootedValue> {
@@ -867,26 +872,7 @@ impl Plan {
             (name, connections)
         };
         let options = BTreeMap::from([(O::Name, Value::string(name))]);
-        let mut layers = self
-            .nodes
-            .into_iter()
-            .map(|node| {
-                let parameters = weights.remove(&node.name);
-                if matches!(&node.op, Op::Dense { .. }) && parameters.is_none() {
-                    return Err(invalid_for(
-                        NETWORK,
-                        format!("weights missing for '{}'", node.name),
-                    ));
-                }
-                node.publish(parameters, NETWORK)
-            })
-            .collect::<BuiltinResult<Vec<_>>>()?;
-        if !weights.is_empty() {
-            return Err(invalid_for(
-                NETWORK,
-                "checkpoint contains unbound parameters",
-            ));
-        }
+        let mut layers = materialize(self.nodes, Some(weights), NETWORK)?;
         let (kind, label, fields) = match (output, classes) {
             (Output::Classification, Some(classes)) => (
                 K::ClassificationOutput,
@@ -919,6 +905,37 @@ impl Plan {
         }
         RootedValue::in_optional_context(network, runtime)
     }
+}
+
+fn materialize(
+    nodes: Vec<Node>,
+    mut weights: Option<Weights>,
+    function: &'static str,
+) -> BuiltinResult<Vec<Value>> {
+    use super::invalid_for;
+    let layers = nodes
+        .into_iter()
+        .map(|node| {
+            let parameters = weights
+                .as_mut()
+                .and_then(|weights| weights.remove(&node.name));
+            let has_learnables = matches!(&node.op, Op::Dense { .. });
+            if weights.is_some() && has_learnables != parameters.is_some() {
+                return Err(invalid_for(
+                    function,
+                    format!("checkpoint parameters disagree with layer '{}'", node.name),
+                ));
+            }
+            node.publish(parameters, function)
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    if weights.is_some_and(|weights| !weights.is_empty()) {
+        return Err(invalid_for(
+            function,
+            "checkpoint contains unbound parameters",
+        ));
+    }
+    Ok(layers)
 }
 
 impl Node {

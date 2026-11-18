@@ -119,7 +119,6 @@ fn keras_json_declines_ambiguous_artifacts_layers_and_tensor_ports() {
         assert!(error.message().contains(message), "{error}");
     }
     for (filename, message) in [
-        ("not-opened.h5", "HDF5 model files"),
         ("not-opened.keras", "modern .keras archive"),
         ("saved_model.pb", "SavedModel"),
     ] {
@@ -130,6 +129,16 @@ fn keras_json_declines_ambiguous_artifacts_layers_and_tensor_ports() {
         ))
         .unwrap_err();
         assert!(error.message().contains(message), "{error}");
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let error = block_on(import_keras_layers_builtin(
+            None,
+            Some(1),
+            builtin_arguments(vec![Value::string("not-opened.h5")]),
+        ))
+        .unwrap_err();
+        assert!(error.message().contains("native HDF5 model files"));
     }
 }
 
@@ -194,7 +203,10 @@ mod pretrained {
     use super::*;
     use crate::builtins::table::categorical_observation_labels;
     use crate::dispatcher::call_builtin_async_with_outputs;
-    use hdf5::{types::FixedAscii, File, Group, H5Type};
+    use hdf5::{
+        types::{FixedAscii, VarLenAscii},
+        File, Group, H5Type,
+    };
 
     fn names(group: &Group, attribute: &str, values: &[&str]) {
         let values = values
@@ -210,8 +222,17 @@ mod pretrained {
             .unwrap();
     }
 
-    fn dense<T: H5Type>(file: &File, name: &str, kernel: &[T], bias: &[T]) {
-        let layer = file.create_group(name).unwrap();
+    fn variable_scalar(group: &Group, attribute: &str, text: &str) {
+        group
+            .new_attr::<VarLenAscii>()
+            .create(attribute)
+            .unwrap()
+            .write_scalar(&VarLenAscii::from_ascii(text).unwrap())
+            .unwrap();
+    }
+
+    fn dense<T: H5Type>(group: &Group, name: &str, kernel: &[T], bias: &[T]) {
+        let layer = group.create_group(name).unwrap();
         names(
             &layer,
             "weight_names",
@@ -263,6 +284,10 @@ mod pretrained {
         std::fs::write(&model, BRANCH).unwrap();
         {
             let file = File::create(&weights).unwrap();
+            // Legacy save_weights writes these root scalars as Python bytes.
+            // Only the actual manifest is needed to bind this JSON model.
+            variable_scalar(&file, "keras_version", "2.2.4");
+            variable_scalar(&file, "backend", "tensorflow");
             names(&file, "layer_names", &["right", "left", "x", "sum"]);
             dense(&file, "left", &[1.0_f32, -0.0, 0., 2., 0., 0.], &[1., 0.]);
             dense(&file, "right", &[0.0_f32, 1., 0., 0., 3., 0.], &[-0., 2.]);
@@ -314,6 +339,31 @@ mod pretrained {
         );
         assert_eq!(scores.as_f32_slice().unwrap(), &[15., 10.]);
 
+        // The architecture route consumes the same split/unsplit manifests
+        // and actual checkpoint tensors, without appending a loss to JSON.
+        let graph = block_on(call_builtin_async(
+            "importKerasLayers",
+            &[
+                Value::string(model.to_string_lossy().into_owned()),
+                Value::string("ImportWeights"),
+                Value::Bool(true),
+                Value::string("WeightFile"),
+                Value::string(weights.to_string_lossy().into_owned()),
+            ],
+        ))
+        .expect("weighted JSON LayerGraph through the public dispatcher");
+        assert!(matches!(graph.value(), Value::Object(graph)
+            if graph.class_name().is(runmat_types::standard::LAYER_GRAPH)));
+        let assembled =
+            block_on(call_builtin_async("dlnetwork", &[graph.value().clone()])).unwrap();
+        let x = Value::Tensor(Tensor::from_f32(vec![2., 3., 4.], vec![1, 3]).unwrap());
+        let y = block_on(call_builtin_async(
+            "predict",
+            &[assembled.value().clone(), x],
+        ))
+        .unwrap();
+        assert!(matches!(y.value(), Value::Tensor(y) if y.as_f32_slice() == Some(&[15.,10.][..])));
+
         {
             let file = File::open_rw(&weights).unwrap();
             let layer = file.group("left").unwrap().group("left").unwrap();
@@ -351,5 +401,145 @@ mod pretrained {
             bias.as_f64_slice().unwrap()[1].to_bits(),
             (-0.0_f64).to_bits()
         );
+
+        // h5py versions that infer an unsplit bytes list as VLEN produce an
+        // unsupported manifest, even when the named weights are otherwise valid.
+        {
+            let file = File::create(&weights).unwrap();
+            file.new_attr::<VarLenAscii>()
+                .shape([1])
+                .create("layer_names")
+                .unwrap()
+                .write_raw(&[VarLenAscii::from_ascii("dense").unwrap()])
+                .unwrap();
+            dense(&file, "dense", &[1.0_f64, 0., 0., 2., 0., 0.], &[1., -0.]);
+        }
+        let error = import().unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
+        assert!(error.message().contains("variable-length HDF5 names"));
+    }
+
+    fn scalar<const N: usize>(group: &Group, name: &str, text: &str) {
+        group
+            .new_attr::<FixedAscii<N>>()
+            .create(name)
+            .unwrap()
+            .write_scalar(&FixedAscii::<N>::from_ascii(text).unwrap())
+            .unwrap();
+    }
+
+    #[test]
+    fn keras_fixed_legacy_model_reads_inline_loss_and_weights_through_both_importers() {
+        let _provider = runmat_filesystem::provider_override_lock();
+        let directory = tempfile::tempdir().unwrap();
+        let model = directory.path().join("inline.h5");
+        let file_value = Value::string(model.to_string_lossy().into_owned());
+        let mut document: serde_json::Value = serde_json::from_str(ROW).unwrap();
+        let fields = document.as_object_mut().unwrap();
+        fields.remove("keras_version");
+        fields.remove("backend");
+        let config = serde_json::to_string(&document).unwrap();
+        {
+            let file = File::create(&model).unwrap();
+            scalar::<2048>(&file, "model_config", &config);
+            scalar::<16>(&file, "keras_version", "2.2.4");
+            scalar::<16>(&file, "backend", "tensorflow");
+            scalar::<512>(
+                &file,
+                "training_config",
+                r#"{"loss":"categorical_crossentropy",
+                "optimizer_config":{"class_name":"SGD","config":{}},"metrics":[],
+                "loss_weights":null,"sample_weight_mode":null}"#,
+            );
+            let weights = file.create_group("model_weights").unwrap();
+            names(&weights, "layer_names0", &["clip"]);
+            names(&weights, "layer_names1", &["dense"]);
+            weights
+                .create_group("clip")
+                .unwrap()
+                .new_attr::<f64>()
+                .shape([0])
+                .create("weight_names")
+                .unwrap();
+            dense(
+                &weights,
+                "dense",
+                &[1.0_f64, 0., 0., 2., 0., 0.],
+                &[1., -0.],
+            );
+            // The native importer never opens this group's contents.
+            file.create_group("optimizer_weights").unwrap();
+        }
+        for args in [
+            vec![file_value.clone()],
+            vec![
+                file_value.clone(),
+                Value::string("OutputLayerType"),
+                Value::string("regression"),
+            ],
+        ] {
+            let model = block_on(call_builtin_async("importKerasNetwork", &args)).unwrap();
+            assert!(matches!(model.value(), Value::Object(net)
+                if net.class_name().is(runmat_types::standard::SERIES_NETWORK)));
+            let x = Value::Tensor(Tensor::from_f32(vec![2., 3., 4.], vec![1, 3]).unwrap());
+            let label =
+                block_on(call_builtin_async("classify", &[model.value().clone(), x])).unwrap();
+            assert!(matches!(label.value(), Value::Object(labels)
+                if categorical_observation_labels(labels).unwrap() == [Some("2".to_owned())]));
+        }
+        for (options, weighted) in [
+            (vec![file_value.clone()], false),
+            (
+                vec![
+                    file_value,
+                    Value::string("ImportWeights"),
+                    Value::Bool(true),
+                ],
+                true,
+            ),
+        ] {
+            let result = block_on(call_builtin_async("importKerasLayers", &options)).unwrap();
+            let Value::ObjectArray(layers) = result.value() else {
+                panic!("typed Layer row")
+            };
+            let Value::Object(dense) = &layers.data()[1] else {
+                panic!("typed Dense")
+            };
+            let Some(Value::Tensor(weights)) = dense.property("Weights") else {
+                panic!("Weights")
+            };
+            if weighted {
+                assert_eq!(weights.shape(), [2, 3]);
+                assert_eq!(weights.as_f64_slice().unwrap(), &[1., 0., 0., 2., 0., 0.]);
+            } else {
+                assert_eq!(weights.len(), 0);
+            }
+            assert!(matches!(layers.data().last(), Some(Value::Object(output))
+                if output.class_name().is(runmat_builtins::CLASSIFICATION_OUTPUT_LAYER_CLASS)));
+        }
+
+        let stock = directory.path().join("stock_vlen.h5");
+        {
+            let file = File::create(&stock).unwrap();
+            variable_scalar(&file, "model_config", &config);
+            variable_scalar(&file, "keras_version", "2.2.4");
+            variable_scalar(&file, "backend", "tensorflow");
+            let weights = file.create_group("model_weights").unwrap();
+            names(&weights, "layer_names", &["dense"]);
+            dense(
+                &weights,
+                "dense",
+                &[1.0_f64, 0., 0., 2., 0., 0.],
+                &[1., -0.],
+            );
+        }
+        let path = Value::string(stock.to_string_lossy().into_owned());
+        for function in ["importKerasNetwork", "importKerasLayers"] {
+            let error = block_on(call_builtin_async(function, &[path.clone()])).unwrap_err();
+            assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
+            assert!(error
+                .message()
+                .contains("variable-length HDF5 metadata has no bounded read route"));
+        }
     }
 }
