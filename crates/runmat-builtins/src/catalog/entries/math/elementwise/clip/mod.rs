@@ -46,17 +46,20 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             .push(error("expected X, lower and upper", 0));
     }
     for (index, input) in request.arguments.iter().enumerate() {
-        if !matches!(
-            input.kind,
-            ValueKindFact::Unknown
-                | ValueKindFact::Logical
-                | ValueKindFact::Numeric(NumericFact {
-                    domain: NumericDomain::Real,
-                    ..
-                })
-        ) {
+        let temporal = matches!(&input.kind, ValueKindFact::Object(object) if object.runtime_class.as_ref().is_some_and(|class| class == &standard::DATETIME.owned() || class == &standard::DURATION.owned()));
+        if !temporal
+            && !matches!(
+                input.kind,
+                ValueKindFact::Unknown
+                    | ValueKindFact::Logical
+                    | ValueKindFact::Numeric(NumericFact {
+                        domain: NumericDomain::Real,
+                        ..
+                    })
+            )
+        {
             result.diagnostics.push(error(
-                "this checkpoint implements real dense numeric and logical host data only",
+                "expected real numeric, logical, datetime or duration data in this checkpoint",
                 index,
             ));
         }
@@ -87,11 +90,12 @@ pub const CLIP_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
         keywords:&["clip","bounds","range","clipping"],related:&["min","max","isbetween","rescale"],
         sections:&[
             BuiltinDocumentationSection{heading:"Implemented host selection",paragraphs:&["Real dense double, single, logical and all eight integer classes use borrowed native storage. Comparisons preserve wide integer ordering. Only selected bound values are converted to the input class, using the ordinary integer rounding and saturation rules. Negative and positive infinity remove lower and upper clipping respectively.","Every lower bound must compare less than or equal to its upper bound; missing bounds report an error. NaN input elements are preserved."]},
-            BuiltinDocumentationSection{heading:"Ownership and remaining forms",paragraphs:&["Managed host execution admits broadcast metadata and exact final output storage before selection. The scan checks cancellation and resource authority at bounded work intervals.","This checkpoint is incomplete. Required categorical, datetime, duration, table and timetable forms remain unfinished, including DataVariables selection and ReplaceValues=false append behavior. Sparse and provider-resident data also remain unqualified.","The pinned R2026a reference specifies one-row table bounds. Larger table or timetable bound forms shown in the current R2026b English reference are not claimed by this checkpoint."]},
+            BuiltinDocumentationSection{heading:"Temporal data",paragraphs:&["Datetime and duration inputs clip their canonical real floating components using bounds of the same temporal class. Scalar negative and positive infinity remove a clipping side. The result keeps the input shape, Format, class and retained object metadata. Missing NaT and duration components stay missing.","Finite numeric bounds and calendarDuration inputs are not accepted. Time-zone compatibility and infinite temporal edge cases remain under reference qualification."]},
+            BuiltinDocumentationSection{heading:"Ownership and remaining forms",paragraphs:&["Managed host execution admits broadcast metadata and exact final output storage before selection. Temporal results use exact object-field replacement with all source and result values rooted. The scan checks cancellation and resource authority at bounded work intervals.","This checkpoint is incomplete. Required categorical, table and timetable forms remain unfinished, including DataVariables selection and ReplaceValues=false append behavior. Sparse and provider-resident data also remain unqualified.","The pinned R2026a reference specifies one-row table bounds. Larger table or timetable bound forms shown in the current R2026b English reference are not claimed by this checkpoint."]},
         ],
         examples:&[BuiltinExample{id:"native-bounds",title:"Clip matrix columns",program:"X = [1 1; 3 3; 7 7]; C = clip(X,[2 4],6);",display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Portable,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,verification:BuiltinExampleVerification::Assertions{source:"assert(isequal(C, [2 4;3 4;6 6])); assert(isequal(size(C),size(X)));"}}],
         example_exemption:None,faqs:&[],links:&[BuiltinDocumentationLink{label:"MathWorks R2026a clip reference",target:BuiltinDocumentationLinkTarget::Source("https://jp.mathworks.com/help/matlab/ref/clip.html")}],
-        evidence:BuiltinDocumentationEvidence{implementation:&[BuiltinDocumentationLink{label:"Runtime host selection",target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/math/elementwise/clip/numeric.rs")}],verification:&[BuiltinEvidenceReference{kind:BuiltinEvidenceKind::UnitTest,label:"Native clipping and managed ownership",location:"crates/runmat-runtime/src/builtins/math/elementwise/clip/tests.rs"}],notes:&["Non-numeric domain forms remain unfinished; NaN-bound and mixed-class edge cases require reference qualification."]},
+        evidence:BuiltinDocumentationEvidence{implementation:&[BuiltinDocumentationLink{label:"Runtime host selection",target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/math/elementwise/clip/numeric.rs")}],verification:&[BuiltinEvidenceReference{kind:BuiltinEvidenceKind::UnitTest,label:"Native clipping and managed ownership",location:"crates/runmat-runtime/src/builtins/math/elementwise/clip/tests.rs"}],notes:&["Categorical and tabular forms remain unfinished; NaN-bound, temporal and mixed-class edge cases require reference qualification."]},
         ..crate::TIMES_CATALOG_ENTRY.documentation
     },
     contract:BuiltinContractDeclaration{maturity:BuiltinContractMaturity::Incomplete,inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),..crate::TIMES_CATALOG_ENTRY.contract},

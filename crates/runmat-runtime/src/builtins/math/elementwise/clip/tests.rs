@@ -3,6 +3,97 @@ use futures::executor::block_on;
 use runmat_value::{IntValue, IntegerStorage, NumericDType, Tensor};
 
 #[test]
+fn temporal_clipping_preserves_format_shape_and_missing_components() {
+    for datetime in [false, true] {
+        let make = |data: Vec<f64>, shape: Vec<usize>, format: &str| {
+            let tensor = Tensor::new(data, shape).unwrap();
+            if datetime {
+                crate::builtins::datetime::datetime_object_from_serial_tensor(None, tensor, format)
+                    .unwrap()
+            } else {
+                crate::builtins::duration::duration_object_from_days_tensor(None, tensor, format)
+                    .unwrap()
+            }
+        };
+        let x = make(vec![1.0, f64::NAN, 5.0, 9.0], vec![2, 2], "original-format");
+        let lower = make(vec![2.0, 6.0], vec![1, 2], "bound-format");
+        let upper = make(vec![7.0], vec![1, 1], "other-format");
+        let output = block_on(evaluate(None, &x, &lower, &upper)).unwrap();
+        let Value::Object(output) = output.value() else {
+            panic!("temporal result")
+        };
+        let field = if datetime {
+            runmat_builtins::DATETIME_SERIAL_PROPERTY
+        } else {
+            runmat_builtins::DURATION_DAYS_PROPERTY
+        };
+        let Value::Tensor(data) = output.property(field).unwrap() else {
+            panic!("component")
+        };
+        assert_eq!(data.shape(), &[2, 2]);
+        let data = data.materialize_f64();
+        assert_eq!(data[0], 2.0);
+        assert!(data[1].is_nan());
+        assert_eq!(&data[2..], &[6.0, 7.0]);
+        let Value::Object(original) = &x else {
+            unreachable!()
+        };
+        assert_eq!(output.property("Format"), original.property("Format"));
+        assert!(block_on(evaluate(None, &x, &Value::Num(0.0), &upper)).is_err());
+        let unbounded = block_on(evaluate(
+            None,
+            &x,
+            &Value::Num(f64::NEG_INFINITY),
+            &Value::Num(f64::INFINITY),
+        ))
+        .unwrap();
+        let Value::Object(unbounded) = unbounded.value() else {
+            panic!("temporal result")
+        };
+        let Value::Tensor(data) = unbounded.property(field).unwrap() else {
+            panic!("component")
+        };
+        assert_eq!(data.materialize_f64()[3], 9.0);
+    }
+}
+
+#[test]
+fn temporal_clip_uses_exact_managed_object_replacement_and_releases_claims() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+    };
+    use std::rc::Rc;
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let x = crate::builtins::duration::duration_object_from_days_tensor(
+        None,
+        Tensor::new(vec![-2.0, 3.0], vec![2, 1]).unwrap(),
+        "hh:mm",
+    )
+    .unwrap();
+    let lower = crate::builtins::duration::duration_object_from_days_tensor(
+        None,
+        Tensor::new(vec![0.0], vec![1, 1]).unwrap(),
+        "hh:mm",
+    )
+    .unwrap();
+    let before = ledger.snapshot().live_reserved_bytes;
+    let result = block_on(evaluate(
+        Some(&runtime),
+        &x,
+        &lower,
+        &Value::Num(f64::INFINITY),
+    ))
+    .unwrap();
+    assert!(ledger.snapshot().live_reserved_bytes > before);
+    drop(result);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, before);
+}
+
+#[test]
 fn host_clip_preserves_missing_values_and_broadcasts_bounds_without_expansion() {
     let x =
         Value::Tensor(Tensor::new(vec![1.0, 3.0, 7.0, 1.0, f64::NAN, 7.0], vec![3, 2]).unwrap());

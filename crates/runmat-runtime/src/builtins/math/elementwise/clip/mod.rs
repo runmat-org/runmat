@@ -1,5 +1,6 @@
 //! Class-preserving clipping; host selection uses canonical exact comparisons.
 mod numeric;
+mod temporal;
 #[cfg(test)]
 mod tests;
 
@@ -23,7 +24,7 @@ fn invalid(message: impl std::fmt::Display) -> RuntimeError {
 async fn clip_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
-) -> BuiltinResult<Value> {
+) -> BuiltinResult<crate::execution::RootedValue> {
     if args.len() != 3 {
         return Err(invalid(
             "expected X, lower and upper; tabular option handling is unfinished",
@@ -32,5 +33,22 @@ async fn clip_builtin(
     if crate::output_count::current_output_count().is_some_and(|count| count > 1) {
         return Err(invalid("expected at most one output"));
     }
-    numeric::evaluate(runtime.as_ref(), &args[0], &args[1], &args[2]).await
+    evaluate(runtime.as_ref(), &args[0], &args[1], &args[2]).await
+}
+
+async fn evaluate(
+    runtime: Option<&crate::context::RuntimeContext>,
+    x: &Value,
+    lower: &Value,
+    upper: &Value,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    if let Value::Object(object) = x {
+        if object.is_class(runmat_types::standard::DATETIME)
+            || object.is_class(runmat_types::standard::DURATION)
+        {
+            return temporal::evaluate(runtime, x, lower, upper).await;
+        }
+    }
+    let value = numeric::evaluate(runtime, x, lower, upper).await?;
+    crate::execution::RootedValue::in_optional_context(value, runtime)
 }
