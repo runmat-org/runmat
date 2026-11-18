@@ -1261,6 +1261,7 @@ fn observation_replacement_validates_explicit_axes_without_extrapolating() {
         output.property("__table_properties")
     );
     assert_eq!(crate::builtins::table::table_height(two).unwrap(), 2);
+    drop(result);
     assert!(crate::builtins::table::table_replace_observations_owned(
         None,
         two,
@@ -1329,6 +1330,7 @@ fn observation_replacement_validates_explicit_axes_without_extrapolating() {
         output.property("Properties"),
         output.property("__table_properties")
     );
+    drop(result);
     assert!(run_container(&Value::Object(timetable.clone()), &Value::Num(3.), &[]).is_ok());
     let bad_times = temporal_fixture(
         "duration",
@@ -1376,6 +1378,17 @@ fn observation_replacement_validates_explicit_axes_without_extrapolating() {
         .with_service_ports(
             RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
         );
+    // Managed replacement promotes the source's immutable metadata owners
+    // in place. Quote them before admission so the surviving source alias's
+    // exact retained reservation is distinguishable from output backing.
+    let metadata = timetable.unclaimed_metadata_quote().unwrap();
+    let retained_metadata =
+        crate::context::host_allocation::HostAllocationPlan::retained_exact_output_bytes(
+            u64::try_from(metadata.requested_bytes).unwrap(),
+            metadata.retained_claims,
+        )
+        .unwrap();
+    assert!(retained_metadata > 0);
     let single = crate::builtins::table::table_replace_observations_owned(
         Some(&runtime),
         &timetable,
@@ -1390,6 +1403,17 @@ fn observation_replacement_validates_explicit_axes_without_extrapolating() {
     };
     assert_eq!(crate::builtins::table::table_height(output).unwrap(), 1);
     drop(single);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, retained_metadata);
+    assert_eq!(
+        timetable
+            .unclaimed_metadata_quote()
+            .unwrap()
+            .requested_bytes,
+        0
+    );
+    // The earlier ordinary results have already been dropped. This source
+    // is now the last alias retaining the promoted class and property keys.
+    drop(timetable);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 #[test]
