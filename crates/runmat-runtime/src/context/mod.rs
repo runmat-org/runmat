@@ -255,7 +255,11 @@ pub use tcp::{
 };
 pub(crate) use timer::{TimerAdmissionError, TimerFailureReceipt, TimerPhase};
 pub(crate) use timing::StopwatchToken;
-pub use timing::{DeterministicTimingService, RuntimeCalendarInstant, RuntimeTimingService};
+pub use timing::{
+    DeterministicTimingService, RuntimeCalendarInstant, RuntimeObservationClockDomain,
+    RuntimeObservationClockMode, RuntimeObservationComparisonError,
+    RuntimePhysicalClockObservation, RuntimePhysicalObservationClock, RuntimeTimingService,
+};
 pub use user_path::{
     RuntimeUserPathService, UserPathMutation, UserPathServiceError, UserPathSetting,
     UserPathSnapshot,

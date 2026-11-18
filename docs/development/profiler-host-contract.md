@@ -6,6 +6,36 @@ filesystem. Neither builtin is implemented by this design checkpoint. No
 controls, empty success results, timing estimates or generated registrations
 are added.
 
+## Select physical observation time
+
+The first source seam adds `RuntimeServicePorts::physical_observation_clock`
+on the existing timing port. Its explicit mode selector grants an opaque
+platform-issued handle only for native performance time. Processor, real and
+CPU modes and browser observation clocks are unavailable. Missing selected
+Clock authority retains the existing service-unavailable error; generic
+injection cannot restore it. A deterministic-declared selected invocation
+refuses physical selection even if its installed service could forward a
+genuine handle. Ordinary deterministic timing services keep the trait's
+unavailable default, and capability probes do not advance logical time.
+
+The handle retains a process-local typed domain, with no public constructor or
+serialized representation. Platform service construction allocates that domain;
+handle cloning and observation add no backing allocation. A sample retains a
+monotonic duration in that domain and an independently sampled Unix-epoch
+duration. Checked elapsed comparisons reject different domains and decreasing
+monotonic observations. Epoch adjustments do not enter elapsed calculations.
+The samples are sequential, not an atomic correlation. Clock failure returns
+unavailable rather than a clamped zero. A previously retained handle keeps its
+original observation domain; it cannot restore a removed invocation port or
+grant an effect to a replacement context.
+
+This seam reports no precision or CPU-speed estimate, creates no profiler
+state, and changes no VM dispatch or language controls. Physical sampling alone
+does not establish function attribution or complete route coverage. Existing
+timing fixtures cover logical-clock refusal, mode selection, port removal,
+shared versus independent domains, and checked elapsed arithmetic. No tests or
+builds were run for this source checkpoint.
+
 ## Follow the pinned reference
 
 The exact [R2026a profile reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/profile.html)

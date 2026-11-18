@@ -18,6 +18,24 @@ pub(super) enum RuntimeTimingPort {
 }
 
 impl RuntimeServicePorts {
+    /// Select physical observation from this exact port. Declared replay time
+    /// cannot acquire a physical capability, even from a forwarding service.
+    /// Absent Clock authority preserves the ordinary unavailable-service error.
+    pub fn physical_observation_clock(
+        &self,
+        mode: crate::context::RuntimeObservationClockMode,
+    ) -> Result<Option<crate::context::RuntimePhysicalObservationClock>, crate::RuntimeError> {
+        let service = self.timing()?;
+        if mode != crate::context::RuntimeObservationClockMode::Performance {
+            return Ok(None);
+        }
+        if matches!(&self.shared.timing, RuntimeTimingPort::Selected { invocation, .. } if invocation.inputs().is_some())
+        {
+            return Ok(None);
+        }
+        Ok(service.physical_observation_clock(mode))
+    }
+
     pub fn with_selected_timing(
         mut self,
         service: Rc<dyn RuntimeTimingService>,
@@ -82,6 +100,52 @@ mod tests {
         assert!(
             weak.upgrade().is_none(),
             "an unavailable port retains no ambient implementation"
+        );
+    }
+
+    #[test]
+    fn physical_observation_selection_preserves_mode_and_removed_port_authority() {
+        use crate::context::RuntimeObservationClockMode::{Cpu, Performance, Processor, Real};
+        let ports = RuntimeServicePorts::default();
+        for mode in [Processor, Real, Cpu] {
+            assert!(ports.physical_observation_clock(mode).unwrap().is_none());
+        }
+        let clock = ports.physical_observation_clock(Performance).unwrap();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let clock = clock.as_ref().unwrap();
+            let repeated = ports
+                .clone()
+                .physical_observation_clock(Performance)
+                .unwrap()
+                .unwrap();
+            assert_eq!(clock.domain(), repeated.domain());
+            let independent = RuntimeServicePorts::default()
+                .physical_observation_clock(Performance)
+                .unwrap()
+                .unwrap();
+            assert_ne!(clock.domain(), independent.domain());
+            let before = clock.observe().unwrap();
+            let after = repeated.observe().unwrap();
+            assert!(after.checked_elapsed_since(&before).is_ok());
+        }
+        #[cfg(target_arch = "wasm32")]
+        assert!(clock.is_none());
+        let removed = ports.without_timing();
+        assert_eq!(
+            removed
+                .physical_observation_clock(Performance)
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:Clock:ServiceUnavailable")
+        );
+        assert_eq!(
+            removed
+                .with_timing(crate::context::timing::platform_service())
+                .physical_observation_clock(Performance)
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:Clock:ServiceUnavailable")
         );
     }
 }

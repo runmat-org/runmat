@@ -1,7 +1,10 @@
 mod calendar;
 mod thread_cpu;
 
-use super::{RuntimeCalendarInstant, RuntimeTimingService};
+use super::{
+    RuntimeCalendarInstant, RuntimeObservationClockMode, RuntimePhysicalObservationClock,
+    RuntimeTimingService,
+};
 use crate::context::RuntimeServiceFuture;
 use calendar::CapturedCalendar;
 use runmat_execution::profiling::CommandThreadCpuSampler;
@@ -11,19 +14,31 @@ use std::time::Duration;
 
 pub(super) struct PlatformTimingService {
     origin: Instant,
+    observation: Option<RuntimePhysicalObservationClock>,
     calendar: Option<CapturedCalendar>,
 }
 
 impl PlatformTimingService {
     pub(super) fn new() -> Self {
+        let origin = Instant::now();
         Self {
-            origin: Instant::now(),
+            origin,
+            observation: super::observation::platform(origin),
             calendar: CapturedCalendar::try_system().ok(),
         }
     }
 }
 
 impl RuntimeTimingService for PlatformTimingService {
+    fn physical_observation_clock(
+        &self,
+        mode: RuntimeObservationClockMode,
+    ) -> Option<RuntimePhysicalObservationClock> {
+        (mode == RuntimeObservationClockMode::Performance)
+            .then(|| self.observation.clone())
+            .flatten()
+    }
+
     fn monotonic_elapsed(&self) -> Duration {
         Instant::now()
             .checked_duration_since(self.origin)

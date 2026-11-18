@@ -29,7 +29,22 @@ fn replay_advances_monotonic_wall_calendar_and_explicit_cpu_without_host_samplin
     // Profiling setup may probe repeatedly, but cannot consume language time.
     for _ in 0..4 {
         assert!(first.command_thread_cpu_sampler().is_none());
+        for mode in [
+            super::super::RuntimeObservationClockMode::Performance,
+            super::super::RuntimeObservationClockMode::Processor,
+            super::super::RuntimeObservationClockMode::Real,
+            super::super::RuntimeObservationClockMode::Cpu,
+        ] {
+            assert!(first.physical_observation_clock(mode).is_none());
+        }
     }
+    let ports = crate::context::RuntimeServicePorts::default().with_timing(Rc::new(
+        DeterministicTimingService::new(inputs(), source.token()).unwrap(),
+    ));
+    assert!(ports
+        .physical_observation_clock(super::super::RuntimeObservationClockMode::Performance)
+        .unwrap()
+        .is_none());
     for clock in [&first, &second] {
         assert_eq!(clock.monotonic_elapsed(), Duration::from_nanos(5));
         let wall = clock.wall_time_since_epoch();

@@ -3,8 +3,13 @@
 mod platform;
 mod deterministic;
 mod calendar_instant;
+mod observation;
 pub use calendar_instant::RuntimeCalendarInstant;
 pub use deterministic::DeterministicTimingService;
+pub use observation::{
+    RuntimeObservationClockDomain, RuntimeObservationClockMode, RuntimeObservationComparisonError,
+    RuntimePhysicalClockObservation, RuntimePhysicalObservationClock,
+};
 
 use super::RuntimeServiceFuture;
 use runmat_execution::profiling::CommandThreadCpuSampler;
@@ -33,6 +38,16 @@ impl StopwatchToken {
 }
 
 pub trait RuntimeTimingService {
+    /// Optional genuine physical observation capability. Logical services keep
+    /// this unavailable. Invocation consumers must select it through the timing
+    /// port, which also checks the admitted invocation's declared clock policy.
+    fn physical_observation_clock(
+        &self,
+        _mode: RuntimeObservationClockMode,
+    ) -> Option<RuntimePhysicalObservationClock> {
+        None
+    }
+
     /// Monotonic elapsed time in this service's clock domain.
     fn monotonic_elapsed(&self) -> Duration;
 
