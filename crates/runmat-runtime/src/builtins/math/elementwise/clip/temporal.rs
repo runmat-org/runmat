@@ -78,7 +78,7 @@ pub(super) async fn evaluate(
     crate::execution::object::replacement::replace_properties(
         runtime,
         &mut destination,
-        [(field, result.value())],
+        std::iter::once((field, result.value())),
         allocation,
         invalid,
     )?;
