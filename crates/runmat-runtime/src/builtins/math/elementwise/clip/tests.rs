@@ -2,6 +2,107 @@ use super::*;
 use futures::executor::block_on;
 use runmat_value::{IntValue, IntegerStorage, NumericDType, Tensor};
 
+fn ordinal_fixture(source: Value, ordinal: bool) -> Value {
+    let args = [
+        source,
+        Value::Tensor(Tensor::new(vec![1.0, 2.0, 3.0], vec![1, 3]).unwrap()),
+        Value::StringArray(
+            runmat_value::StringArray::new(
+                vec!["small".into(), "medium".into(), "large".into()],
+                vec![1, 3],
+            )
+            .unwrap(),
+        ),
+        Value::from("Ordinal"),
+        Value::Bool(ordinal),
+    ];
+    crate::builtins::table::categorical_from_args(crate::call::FunctionArgumentView::from_slice(
+        &args,
+    ))
+    .unwrap()
+}
+
+#[test]
+fn categorical_clip_preserves_dictionary_missing_values_and_ordinal_semantics() {
+    let x = ordinal_fixture(
+        Value::Tensor(Tensor::new(vec![1.0, f64::NAN, 3.0, 1.0], vec![2, 2]).unwrap()),
+        true,
+    );
+    let upper = ordinal_fixture(Value::Num(3.0), true);
+    for lower in [
+        Value::from("medium"),
+        Value::CharArray(runmat_value::CharArray::new_row("medium")),
+        ordinal_fixture(Value::Num(2.0), true),
+    ] {
+        let output = block_on(evaluate(None, &x, &lower, &upper)).unwrap();
+        let Value::Object(output) = output.value() else {
+            panic!("categorical result")
+        };
+        let Value::Tensor(codes) = output.property("Codes").unwrap() else {
+            panic!("codes")
+        };
+        assert_eq!(codes.shape(), &[2, 2]);
+        let codes = codes.materialize_f64();
+        assert_eq!(codes[0], 2.0);
+        assert!(codes[1].is_nan());
+        assert_eq!(&codes[2..], &[3.0, 2.0]);
+        let Value::Object(input) = &x else {
+            unreachable!()
+        };
+        for field in ["Categories", "Ordinal", "Protected"] {
+            assert_eq!(output.property(field), input.property(field));
+        }
+    }
+    assert!(block_on(evaluate(None, &x, &Value::from("absent"), &upper)).is_err());
+    let nominal = ordinal_fixture(Value::Num(2.0), false);
+    assert!(block_on(evaluate(
+        None,
+        &nominal,
+        &Value::from("small"),
+        &Value::from("large")
+    ))
+    .is_err());
+    assert!(block_on(evaluate(
+        None,
+        &x,
+        &Value::from("large"),
+        &Value::from("small")
+    ))
+    .is_err());
+}
+
+#[test]
+fn categorical_text_bound_arrays_use_bounded_managed_code_storage() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+    };
+    use std::rc::Rc;
+    let x = ordinal_fixture(
+        Value::Tensor(Tensor::new(vec![1.0, 1.0, 3.0, 3.0], vec![2, 2]).unwrap()),
+        true,
+    );
+    let lower = Value::StringArray(
+        runmat_value::StringArray::new(vec!["small".into(), "medium".into()], vec![1, 2]).unwrap(),
+    );
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let before = ledger.snapshot().live_reserved_bytes;
+    let result = block_on(evaluate(Some(&runtime), &x, &lower, &Value::from("medium"))).unwrap();
+    let Value::Object(object) = result.value() else {
+        panic!("categorical")
+    };
+    let Value::Tensor(codes) = object.property("Codes").unwrap() else {
+        panic!("codes")
+    };
+    assert_eq!(codes.materialize_f64(), [1.0, 1.0, 2.0, 2.0]);
+    assert!(ledger.snapshot().live_reserved_bytes > before);
+    drop(result);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, before);
+}
+
 #[test]
 fn temporal_clipping_preserves_format_shape_and_missing_components() {
     for datetime in [false, true] {
