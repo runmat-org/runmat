@@ -49,7 +49,7 @@ pub use profiler::{
     ProfilerInvocationObservation, ProfilerLanguageProjection, ProfilerLineKind,
     ProfilerLineObservation, ProfilerOptions, ProfilerReportPrerequisites, ProfilerSnapshot,
     ProfilerSnapshotHistoryObservation, RuntimeProfilerFrame,
-    ProfilerScriptDefinition, ProfilerScriptSource,
+    ProfilerScriptDefinition, ProfilerScriptSource, ProfilerScriptSourceEvidence,
 };
 pub(crate) mod host_presentation;
 mod local_task_admission;

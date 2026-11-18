@@ -6,12 +6,21 @@ use runmat_value::ExactHostAllocationClaim;
 struct ScriptFacts {
     session: RuntimeContextLocalId,
     source: Option<crate::source_context::RuntimeSourceLease>,
+    evidence: ProfilerScriptSourceEvidence,
     _claim: Option<ExactHostAllocationClaim>,
 }
 /// Opaque local identity; no wire representation and no executable authority.
 /// The VM stores it on its immutable BytecodeOwner, never on mutable Bytecode.
 #[derive(Clone)]
 pub struct ProfilerScriptDefinition(ExactShared<ScriptFacts>);
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProfilerScriptSourceEvidence {
+    Unavailable,
+    /// A genuine reference resolves here, but the selected binding supplies
+    /// no exact retained lease. Observation must not invent attribution.
+    IssuedWithoutSelectedLease,
+    SelectedIssuedLease,
+}
 /// Borrow existing source text/path owners without copying private provenance.
 pub struct ProfilerScriptSource<'a> {
     info: &'a crate::source_context::SourceInfo,
@@ -33,6 +42,9 @@ impl std::fmt::Debug for ProfilerScriptDefinition {
     }
 }
 impl ProfilerScriptDefinition {
+    pub fn source_evidence(&self) -> ProfilerScriptSourceEvidence {
+        self.0.get().evidence
+    }
     pub fn same_definition(&self, other: &Self) -> bool {
         self.0.ptr_eq(&other.0)
     }
@@ -64,22 +76,23 @@ impl RuntimeContext {
         source: Option<crate::source_context::RuntimeSourceRef>,
     ) -> Result<ProfilerScriptDefinition, ProfilerCollectorError> {
         let owner = HostControlAllocationOwner::capture(self)?;
-        let source = match source {
+        let (source, evidence) = match source {
             Some(reference) => {
                 reference
                     .resolve_in(self)
                     .ok_or(ProfilerCollectorError::InvalidSemanticSource)?;
                 let binding = self
                     .selected_program_source_binding()
-                    .filter(|binding| binding.source_ordinal(reference).is_some())
-                    .ok_or(ProfilerCollectorError::InvalidSemanticSource)?;
-                Some(
-                    binding
-                        .retained_source_lease(reference)
-                        .ok_or(ProfilerCollectorError::InvalidSemanticSource)?,
-                )
+                    .filter(|binding| binding.source_ordinal(reference).is_some());
+                let lease = binding.and_then(|binding| binding.retained_source_lease(reference));
+                let evidence = if lease.is_some() {
+                    ProfilerScriptSourceEvidence::SelectedIssuedLease
+                } else {
+                    ProfilerScriptSourceEvidence::IssuedWithoutSelectedLease
+                };
+                (lease, evidence)
             }
-            None => None,
+            None => (None, ProfilerScriptSourceEvidence::Unavailable),
         };
         if self.cancellation().is_cancelled() {
             return Err(ProfilerCollectorError::Cancelled);
@@ -94,6 +107,7 @@ impl RuntimeContext {
         let receipt = ExactShared::try_new(ScriptFacts {
             session: self.local_identity(),
             source,
+            evidence,
             _claim: claim,
         })
         .map_err(|_| {

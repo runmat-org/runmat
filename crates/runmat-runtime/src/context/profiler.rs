@@ -13,7 +13,7 @@ mod script;
 pub use control::*;
 pub use language::*;
 pub use lines::{ProfilerLineKind, ProfilerLineObservation};
-pub use script::{ProfilerScriptDefinition, ProfilerScriptSource};
+pub use script::{ProfilerScriptDefinition, ProfilerScriptSource, ProfilerScriptSourceEvidence};
 pub use snapshot::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

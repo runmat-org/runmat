@@ -522,4 +522,64 @@ fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_chil
     );
     runtime.clear_profiler_collector().unwrap();
     assert_eq!(snapshot.status.unidentified_scripts, 0);
+    // Locally issued sources are valid execution inputs without a selected
+    // portable binding. Profiling keeps that evidence gap instead of failing.
+    let local_runtime = runmat_runtime::context::RuntimeContext::new(Rc::new(
+        runmat_runtime::execution::RuntimeExecutionService::new(),
+    ));
+    let local_source = runmat_runtime::source_context::lease_source_context_in_context(
+        &local_runtime,
+        "local.m",
+        None,
+        text,
+    )
+    .unwrap();
+    assert!(local_runtime.portable_program_source_map().is_none());
+    let mut local_script = Bytecode::with_instructions(
+        vec![Instr::LoadConst(3.), Instr::StoreVar(0), Instr::Return],
+        1,
+    );
+    local_script.source_id = Some(crate::BytecodeSourceRef::Runtime(local_source.source_ref()));
+    let prepared = local_runtime
+        .prepare_profiler_collector(
+            ProfilerCapacities {
+                invocations: 2,
+                history: 2,
+                lines: 0,
+            },
+            ProfilerHistoryMode::Sequence,
+        )
+        .unwrap();
+    local_runtime.commit_profiler_collector(prepared).unwrap();
+    let result = futures::executor::block_on(interpret_workspace(
+        &local_script,
+        InterpreterVars::from_owned(Vec::new()),
+        None,
+        local_runtime.clone(),
+        None,
+        None,
+    ));
+    let InterpreterOutcome::Completed(completion) = result.outcome.unwrap();
+    assert_eq!(completion.value().values.get(0), Some(&Value::Num(3.)));
+    drop(result.workspace);
+    assert_eq!(
+        local_runtime.profiler_collector_status().unwrap().fault,
+        None
+    );
+    local_runtime.pause_profiler_collector().unwrap();
+    let observed = futures::executor::block_on(local_runtime.snapshot_stopped_profiler()).unwrap();
+    let definition = observed.invocations()[0].script_definition().unwrap();
+    assert_eq!(
+        definition.source_evidence(),
+        runmat_runtime::context::ProfilerScriptSourceEvidence::IssuedWithoutSelectedLease
+    );
+    assert!(definition.source_info().is_none());
+    assert!(
+        matches!(
+            local_runtime.prepare_profiler_script_definition(script.source_ref()),
+            Err(runmat_runtime::context::ProfilerCollectorError::InvalidSemanticSource)
+        ),
+        "foreign references still fail closed"
+    );
+    local_runtime.clear_profiler_collector().unwrap();
 }

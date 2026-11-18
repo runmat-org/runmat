@@ -192,6 +192,10 @@ and optional absolute path come from that lease's immutable facts; cloning
 SourceInfo would allocate its private provenance Strings and is avoided. A
 Program-only/legacy source with no issued runtime reference stays unavailable.
 A supplied foreign reference or a receipt reused in another session is refused.
+An issued reference that resolves locally without an exact selected-binding
+lease remains executable. Its receipt records `IssuedWithoutSelectedLease`
+and omits source attribution; enabling observation does not turn that missing
+metadata into an execution error.
 Missing absolute paths remain absent. The receipt's source name does not by
 itself establish MATLAB FunctionName or CompleteName spelling for scripts.
 
