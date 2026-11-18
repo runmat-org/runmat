@@ -186,7 +186,7 @@ fn messages<'a>(file: &'a AnalyzedSource, request: &Request) -> Vec<Message<'a>>
                 _ => item.message.as_str().into(),
             },
             location: item.location,
-            fixable: item.fixable,
+            fixable: item.replacement.is_some(),
         })
     }));
     output
