@@ -18,6 +18,10 @@ enum Endpoint {
     Hidden(usize),
 }
 
+pub(super) fn is_next_data_layer(from: usize, to: usize) -> bool {
+    from.checked_add(1) == Some(to)
+}
+
 #[derive(Default)]
 pub(super) struct Topology {
     hidden_edges: HashMap<usize, usize>,
@@ -92,7 +96,7 @@ impl Topology {
                 connection_error(function, format!("invalid destination '{destination}'"))
             })?;
             match (from, to) {
-                (Endpoint::Data(from), Endpoint::Data(to)) if from + 1 == to => {
+                (Endpoint::Data(from), Endpoint::Data(to)) if is_next_data_layer(from, to) => {
                     if !main_edges.insert(to) {
                         return Err(connection_error(function, "duplicate data destination"));
                     }

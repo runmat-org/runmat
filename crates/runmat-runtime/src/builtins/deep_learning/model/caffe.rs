@@ -235,3 +235,6 @@ fn unique<T>(field: &mut Option<T>, value: T) -> Result<()> {
 }
 
 mod tests;
+mod text;
+mod ops;
+mod deployment;
