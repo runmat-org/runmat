@@ -77,6 +77,26 @@ Cancellation, failed input transfers, and errors preparing reduction values are 
 
 ## Schedule Functions
 
+Function jobs can select a profile through the same session owner as
+`parcluster`:
+
+```matlab
+job = batch(@plus,1,{2,3},'Profile','Processes');
+job = batch('plus',1,{2,3},Profile="local");
+wait(job);
+outputs = fetchOutputs(job);
+```
+
+A remote profile requires the existing authenticated project transport. This
+form accepts one Profile option without an explicit cluster. Other options,
+duplicate Profile arguments and combining Profile with an explicit cluster
+are refused before submission. Omitting Profile preserves existing selection.
+
+Script and expression jobs remain pending. Their workspace snapshots and named
+workspace results require a typed portable artifact; a reopened worker cannot
+use the original caller's live frame. Current callable graphs do not encode
+that contract.
+
 `parfeval` schedules one function invocation and returns a future:
 
 ```matlab

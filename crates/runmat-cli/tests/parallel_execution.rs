@@ -66,12 +66,12 @@ data = fetchOutputs(j);
 assert(iscell(data)); assert(isequal(size(data),[1 1])); assert(data{1} == 5);
 assert(isequal(data,fetchOutputs(j)));
 
-j = batch(c,'plus',1,{4,5});
+j = batch('plus',1,{4,5},'Profile','Processes');
 wait(j); data = fetchOutputs(j); assert(data{1} == 9);
 j = batch("size",2,{[10 20 30]});
 wait(j); data = fetchOutputs(j);
 assert(isequal(size(data),[1 2])); assert(data{1} == 1); assert(data{2} == 3);
-j = batch('named_result',1,{6});
+j = batch('named_result',1,{6},Profile="local");
 wait(j); data = fetchOutputs(j); assert(data{1} == 17);
 
 j = batch(@size,2,{[10 20 30]});
@@ -160,6 +160,22 @@ fn batch_rejects_unsupported_forms_before_submitting_work() {
             "batch(@plus,1,{2,3},'Pool',2);",
             "RunMat:batch:UnsupportedSignature",
         ),
+        (
+            "batch(@plus,1,{2,3},'Profile');",
+            "RunMat:batch:UnsupportedSignature",
+        ),
+        (
+            "batch(@plus,1,{2,3},'Profile',3);",
+            "RunMat:batch:InvalidProfile",
+        ),
+        (
+            "batch(@plus,1,{2,3},'Profile','');",
+            "RunMat:batch:InvalidProfile",
+        ),
+        (
+            "batch(parcluster(),@plus,1,{2,3},'Profile','Processes');",
+            "RunMat:batch:UnsupportedSignature",
+        ),
         ("batch(@plus,1,[2 3]);", "RunMat:batch:InvalidArguments"),
         (
             "batch(['plus';'size'],1,{2,3});",
@@ -224,7 +240,7 @@ assert(strlength(j.RunID) > 0); assert(strcmp(j.State,'finished'));
 j = batch(c,@size,2,{{[1 2 3]}});
 wait(j); data = fetchOutputs(j); assert(isequal(size(data),[1 2]));
 assert(data{{1}} == 1); assert(data{{2}} == 3);
-j = batch(c,'plus',1,{{8,9}});
+j = batch('plus',1,{{8,9}},'Profile','{cluster}');
 wait(j); data = fetchOutputs(j); assert(data{{1}} == 17);
 j = batch(c,@error,0,{{'Cluster:RemoteWitness','original remote failure'}});
 wait(j); caught = false;

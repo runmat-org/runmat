@@ -242,19 +242,27 @@ pub(super) async fn submit_batch(
 ) -> Result<(), RuntimeError> {
     let mut values = crate::call::builtins::collect_call_args(stack, arg_count)?;
     let mut target = runmat_runtime::parallel::cluster::BatchJobTarget::Local;
-    if values
+    let explicit_cluster = values
         .first()
-        .is_some_and(runmat_runtime::parallel::cluster::is_cluster)
-    {
+        .is_some_and(runmat_runtime::parallel::cluster::is_cluster);
+    if explicit_cluster {
         target =
             runmat_runtime::parallel::cluster::job_target(&context.runtime, &values.remove(0))?;
     }
     // Validate all inputs before admitting work. In particular a script name
     // cannot accidentally become a zero-argument function submission.
-    if values.len() != 3 {
+    if values.len() < 3 {
         return Err(crate::interpreter::errors::mex("RunMat:batch:UnsupportedSignature",
-            "batch currently supports only batch([cluster,] function, N, {arguments}); scripts, expressions and name-value options are not implemented"));
+            "batch supports batch([cluster,] function, N, {arguments}) and a Profile option without an explicit cluster; script and expression jobs require a captured workspace artifact"));
     }
+    let profile = batch_profile_option(&values[3..], explicit_cluster)?;
+    let profile = if profile.is_some() {
+        let profile = values.pop().expect("validated Profile value");
+        values.pop(); // validated option name
+        Some(profile)
+    } else {
+        None
+    };
     let callable = values.remove(0);
     if !matches!(
         &callable,
@@ -288,6 +296,27 @@ pub(super) async fn submit_batch(
         function_registry,
     )?;
     let call = prepare_deferred_call(context, descriptor, function_registry)?;
+    // Selected remote profile resolution can suspend before the job service
+    // takes ownership. Retain this exact captured invocation across that gap.
+    let _selection_roots = profile
+        .as_ref()
+        .map(|_| {
+            runmat_runtime::execution::RootedValueLease::for_deferred_invocation_in_context(
+                &call.invocation,
+                &context.runtime,
+            )
+        })
+        .transpose()?;
+    if let Some(profile) = profile {
+        // Resolve through parcluster's selected session owner only after all
+        // arguments and the original callable have been validated/captured.
+        let cluster = runmat_runtime::parallel::cluster::select(
+            &context.runtime,
+            runmat_runtime::call::FunctionArgumentView::from_slice(std::slice::from_ref(&profile)),
+        )
+        .await?;
+        target = runmat_runtime::parallel::cluster::job_target(&context.runtime, &cluster)?;
+    }
     let job = match target {
         runmat_runtime::parallel::cluster::BatchJobTarget::Remote(token) => context
             .runtime
@@ -315,6 +344,137 @@ pub(super) async fn submit_batch(
     };
     stack.try_push(Value::Job(job.into()))?;
     Ok(())
+}
+
+fn batch_profile_option(
+    options: &[Value],
+    explicit_cluster: bool,
+) -> Result<Option<&Value>, RuntimeError> {
+    if options.is_empty() {
+        return Ok(None);
+    }
+    if options.len() != 2 || !batch_option_name(&options[0], "Profile") {
+        return Err(crate::interpreter::errors::mex(
+            "RunMat:batch:UnsupportedSignature",
+            "batch function jobs currently accept only one Profile name-value option",
+        ));
+    }
+    if explicit_cluster {
+        return Err(crate::interpreter::errors::mex(
+            "RunMat:batch:UnsupportedSignature",
+            "combining an explicit cluster and Profile requires a pinned precedence contract",
+        ));
+    }
+    if !batch_profile_text(&options[1]) {
+        return Err(crate::interpreter::errors::mex("RunMat:batch:InvalidProfile",
+            "batch Profile must be a nonempty nonmissing text scalar without NUL or malformed UTF-16"));
+    }
+    Ok(Some(&options[1]))
+}
+
+fn batch_option_name(value: &Value, expected: &str) -> bool {
+    match value {
+        Value::String(text) => text
+            .as_str()
+            .is_some_and(|text| text.eq_ignore_ascii_case(expected)),
+        Value::StringArray(array) if array.data().len() == 1 => array.data()[0]
+            .as_str()
+            .is_some_and(|text| text.eq_ignore_ascii_case(expected)),
+        Value::CharArray(array)
+            if array.rows == 1
+                && array.validate_layout().is_ok()
+                && array.shape.iter().skip(2).all(|dimension| *dimension == 1) =>
+        {
+            array.data().len() == expected.len()
+                && array
+                    .data()
+                    .iter()
+                    .zip(expected.bytes())
+                    .all(|(unit, byte)| {
+                        unit.raw() <= 127 && (unit.raw() as u8).eq_ignore_ascii_case(&byte)
+                    })
+        }
+        _ => false,
+    }
+}
+
+fn batch_profile_text(value: &Value) -> bool {
+    match value {
+        Value::String(text) => text
+            .as_str()
+            .is_some_and(|text| !text.is_empty() && !text.contains('\0')),
+        Value::StringArray(array) if array.data().len() == 1 => array.data()[0]
+            .as_str()
+            .is_some_and(|text| !text.is_empty() && !text.contains('\0')),
+        Value::CharArray(array)
+            if array.rows == 1
+                && array.validate_layout().is_ok()
+                && array.shape.len() <= 2
+                && !array.data().is_empty() =>
+        {
+            std::char::decode_utf16(array.data().iter().map(|unit| unit.raw()))
+                .all(|character| character.is_ok_and(|character| character != '\0'))
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod batch_profile_tests {
+    use super::*;
+
+    #[test]
+    fn batch_profile_options_validate_before_selected_profile_resolution() {
+        assert!(batch_profile_option(&[], false).unwrap().is_none());
+        for profile in [
+            Value::from("Processes"),
+            Value::CharArray(runmat_value::CharArray::new_row("local")),
+        ] {
+            let options = [Value::from("Profile"), profile];
+            assert_eq!(
+                batch_profile_option(&options, false).unwrap(),
+                Some(&options[1])
+            );
+            assert_eq!(
+                batch_profile_option(&options, true)
+                    .unwrap_err()
+                    .identifier(),
+                Some("RunMat:batch:UnsupportedSignature")
+            );
+        }
+        for profile in [
+            Value::Num(1.),
+            Value::from(""),
+            Value::from("foreign\0profile"),
+            Value::CharArray(
+                runmat_value::CharArray::from_code_units(vec![0xd800.into()], 1, 1).unwrap(),
+            ),
+        ] {
+            assert_eq!(
+                batch_profile_option(&[Value::from("Profile"), profile], false)
+                    .unwrap_err()
+                    .identifier(),
+                Some("RunMat:batch:InvalidProfile")
+            );
+        }
+        for options in [
+            vec![Value::from("Profile")],
+            vec![Value::from("Pool"), Value::Num(0.)],
+            vec![
+                Value::from("Profile"),
+                Value::from("local"),
+                Value::from("Profile"),
+                Value::from("Processes"),
+            ],
+        ] {
+            assert_eq!(
+                batch_profile_option(&options, false)
+                    .unwrap_err()
+                    .identifier(),
+                Some("RunMat:batch:UnsupportedSignature")
+            );
+        }
+    }
 }
 
 pub(super) fn semantic_descriptor(
