@@ -388,16 +388,24 @@ pub(in crate::builtins::deep_learning) fn sequential_connections(
 ) -> BuiltinResult<Value> {
     let names = layer_names(layers, function)?;
     let edges = names.len().saturating_sub(1);
-    let sources = string_array(
+    connection_rows(
         names.iter().take(edges).cloned().collect(),
-        vec![edges, 1],
-        function,
-    )?;
-    let destinations = string_array(
         names.into_iter().skip(1).collect(),
-        vec![edges, 1],
         function,
-    )?;
+    )
+}
+
+pub(in crate::builtins::deep_learning) fn connection_rows(
+    sources: Vec<String>,
+    destinations: Vec<String>,
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    let edges = sources.len();
+    if destinations.len() != edges {
+        return Err(connection_error(function, "column lengths differ"));
+    }
+    let sources = string_array(sources, vec![edges, 1], function)?;
+    let destinations = string_array(destinations, vec![edges, 1], function)?;
     crate::builtins::table::table_from_columns(
         vec!["Source".into(), "Destination".into()],
         vec![sources, destinations],

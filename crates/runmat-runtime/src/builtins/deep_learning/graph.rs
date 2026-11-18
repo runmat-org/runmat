@@ -4,6 +4,49 @@ use runmat_value::{CellArray, StructValue, Value};
 use crate::{BuiltinResult, RuntimeError};
 
 use super::model::{layer_collection::stored_layers, topology::Topology};
+
+pub(in crate::builtins::deep_learning) fn addition_layer(
+    count: usize,
+    name: &str,
+    accumulator: super::model::execution::host::network::AdditionAccumulator,
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    use super::model::execution::host::network::AdditionAccumulator;
+    use super::{layer_helpers::character_row, layer_object, model::ports::numbered_input_names};
+    use runmat_builtins::{
+        DeepLearningLayerKind as K, DeepLearningLayerOption as O,
+        DeepLearningLayerStructuralProperty as P,
+    };
+    let input_names = numbered_input_names(count, function)?;
+    let ports = |names: Vec<Value>| {
+        let count = names.len();
+        CellArray::new(names, 1, count)
+            .map(Value::Cell)
+            .map_err(|error| graph_error(function, error))
+    };
+    let mut properties = vec![
+        ("NumInputs", Value::Num(count as f64)),
+        (
+            "InputNames",
+            ports(input_names.iter().map(|name| character_row(name)).collect())?,
+        ),
+        ("NumOutputs", Value::Num(1.0)),
+        ("OutputNames", ports(vec![character_row("out")])?),
+    ];
+    if accumulator == AdditionAccumulator::PositiveZero {
+        properties.push((
+            P::AdditionAccumulator.canonical_name(),
+            character_row(AdditionAccumulator::POSITIVE_ZERO),
+        ));
+    }
+    layer_object(
+        K::Addition.class(),
+        "Addition",
+        properties,
+        std::collections::BTreeMap::from([(O::Name, Value::string(name))]),
+        function,
+    )
+}
 use super::{layer_names, layers_from_value, object, string_array};
 
 fn graph_error(function: &'static str, message: impl Into<String>) -> RuntimeError {

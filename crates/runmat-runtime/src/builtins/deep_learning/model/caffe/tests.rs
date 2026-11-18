@@ -457,6 +457,143 @@ fn caffe_network_import_classifies_with_trained_weights_and_documented_classes()
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() {
+    use crate::builtins::{
+        deep_learning::model::{
+            caffe::network::from_files_with_dag, table_rows, DAG_NETWORK_CLASS,
+        },
+        table::categorical_observation_labels,
+    };
+    use crate::call::FunctionArgumentView;
+    use crate::dispatcher::{call_builtin_async, call_builtin_async_with_outputs};
+    use futures::executor::block_on;
+    use runmat_builtins::DeepLearningLayerKind as K;
+
+    const SOURCE: &str = r#"
+        layer {name:"x" type:"Input" top:"data" input_param { shape { dim:[1,1,1,3] } }}
+        layer {name:"left" type:"InnerProduct" bottom:"data" top:"left"
+            inner_product_param { num_output:2 }}
+        layer {name:"right" type:"InnerProduct" bottom:"data" top:"right"
+            inner_product_param { num_output:2 }}
+        layer {name:"add" type:"Eltwise" bottom:["right","left"] top:"sum"
+            eltwise_param { operation:SUM coeff:[1,1] }}
+        layer {name:"prob" type:"Softmax" bottom:"sum" top:"prob"}
+    "#;
+    let directory = tempfile::tempdir().unwrap();
+    let prototxt = directory.path().join("branch.prototxt");
+    let caffemodel = directory.path().join("branch.caffemodel");
+    std::fs::write(&prototxt, SOURCE).unwrap();
+    std::fs::write(
+        &caffemodel,
+        [
+            // Source rows are contiguous; record order is independent of the
+            // declaration order and of the Addition input port order.
+            single_layer(b"right", 3, 2, &[3., 0., 0., 0., -1., 0.], &[0.; 2]),
+            single_layer(b"left", 3, 2, &[1., 0., 0., 0., 2., 0.], &[0.; 2]),
+        ]
+        .concat(),
+    )
+    .unwrap();
+    let files = [
+        Value::string(prototxt.to_string_lossy().into_owned()),
+        Value::string(caffemodel.to_string_lossy().into_owned()),
+    ];
+    let import = || {
+        block_on(from_files_with_dag(
+            None,
+            Some(1),
+            FunctionArgumentView::from_slice(&files),
+            true,
+        ))
+    };
+    let result = import().unwrap();
+    let Value::Object(net) = result.value() else {
+        panic!("canonical legacy network")
+    };
+    assert!(net.class_name().is(DAG_NETWORK_CLASS));
+    assert_eq!(net.property("Initialized"), Some(&Value::Bool(true)));
+    let Some(Value::ObjectArray(layers)) = net.property("Layers") else {
+        panic!("typed layers")
+    };
+    assert_eq!(layers.shape(), [6, 1]);
+    let Value::Object(add) = &layers.data()[3] else {
+        panic!("typed Addition")
+    };
+    assert!(add.class_name().is(K::Addition.class()));
+    assert_eq!(add.property("NumInputs"), Some(&Value::Num(2.0)));
+    for (index, expected) in [
+        (1, [1., 0., 0., 2., 0., 0.]),
+        (2, [3., 0., 0., -1., 0., 0.]),
+    ] {
+        let Value::Object(dense) = &layers.data()[index] else {
+            panic!("learned branch")
+        };
+        let Some(Value::Tensor(weights)) = dense.property("Weights") else {
+            panic!("bound weights")
+        };
+        assert_eq!(weights.shape(), [2, 3]);
+        assert_eq!(weights.as_f32_slice().unwrap(), expected);
+    }
+    let Some(Value::Object(connections)) = net.property("Connections") else {
+        panic!("connection table")
+    };
+    assert_eq!(
+        table_rows::text(connections, "Connections", "Source", NETWORK).unwrap(),
+        ["x", "x", "right", "left", "add", "prob"],
+    );
+    assert_eq!(
+        table_rows::text(connections, "Connections", "Destination", NETWORK).unwrap(),
+        [
+            "left",
+            "right",
+            "add/in1",
+            "add/in2",
+            "prob",
+            "ClassificationOutput"
+        ],
+    );
+    let input = Value::Tensor(Tensor::from_f32(vec![2., 3., 4.], vec![1, 3]).unwrap());
+    let prediction = block_on(call_builtin_async_with_outputs(
+        "classify",
+        &[result.value().clone(), input],
+        2,
+    ))
+    .unwrap();
+    let Value::OutputList(outputs) = prediction.value() else {
+        panic!("classification outputs")
+    };
+    let [Value::Object(labels), Value::Tensor(scores)] = outputs.as_slice() else {
+        panic!("labels and scores")
+    };
+    assert_eq!(
+        categorical_observation_labels(labels).unwrap(),
+        [Some("1".into())]
+    );
+    assert_eq!(scores.shape(), [1, 2]);
+    // right=[6,-3], left=[2,6], sum=[8,3].
+    assert!((scores.as_f32_slice().unwrap()[0] - 0.993_307_2).abs() <= 1e-6);
+
+    let gated = block_on(call_builtin_async(NETWORK, &files)).unwrap_err();
+    assert_eq!(gated.identifier(), Some("RunMat:deepLearning:Unsupported"));
+    assert!(gated.message().contains("not a single image-input chain"));
+    std::fs::write(&prototxt, SOURCE.replace("coeff:[1,1]", "coeff:[1,.5]")).unwrap();
+    let coefficient = import().unwrap_err();
+    assert!(coefficient
+        .message()
+        .contains("unit Eltwise SUM coefficients"));
+    std::fs::write(
+        &prototxt,
+        format!(r#"{SOURCE}layer {{name:"extra" type:"ReLU" bottom:"data" top:"extra"}}"#),
+    )
+    .unwrap();
+    assert!(import()
+        .unwrap_err()
+        .message()
+        .contains("one terminal data output"));
+}
+
 #[test]
 fn caffe_v2_parameter_preflight_preserves_shape_precision_and_source_words() {
     let single = [

@@ -4,8 +4,8 @@ use runmat_value::Tensor;
 
 use super::super::{activation, conv, dense, dropout, normalization, pooling, recurrent, softmax};
 use super::types::{
-    HostError, HostExecutionResult, HostStep, HostTrace, HostValue, PinnedStep, StepCache,
-    StepRecord,
+    AdditionAccumulator, HostError, HostExecutionResult, HostStep, HostTrace, HostValue,
+    PinnedStep, StepCache, StepRecord,
 };
 use crate::builtins::common::random::RandomTurn;
 use crate::builtins::deep_learning::model::state::{StateRole, StateUpdate};
@@ -69,7 +69,7 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
                 ));
             };
             (value, axes) = live.consume(first)?;
-            if matches!(step, HostStep::Addition) {
+            if let HostStep::Addition(accumulator) = step {
                 let mut inputs = Vec::with_capacity(sources.len());
                 inputs.push(value);
                 for &source in remaining {
@@ -81,7 +81,7 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
                     }
                     inputs.push(input);
                 }
-                value = addition(&inputs, &axes)?;
+                value = addition(&inputs, &axes, *accumulator)?;
                 live.record(step_index, &value, &axes);
                 continue;
             }
@@ -195,7 +195,11 @@ impl LiveStages {
     }
 }
 
-fn addition(inputs: &[HostValue], axes: &AxisPlan) -> Result<HostValue, HostError> {
+fn addition(
+    inputs: &[HostValue],
+    axes: &AxisPlan,
+    accumulator: AdditionAccumulator,
+) -> Result<HostValue, HostError> {
     use runmat_value::NumericDType;
     if inputs.len() < 2
         || inputs
@@ -209,9 +213,10 @@ fn addition(inputs: &[HostValue], axes: &AxisPlan) -> Result<HostValue, HostErro
     let HostValue::Real(first) = &inputs[0] else {
         return Err(HostError::Invalid("DAG addition requires real tensors"));
     };
-    fn sum<T: Copy + std::ops::AddAssign>(
+    fn sum<T: super::super::numeric::Real>(
         inputs: &[HostValue],
         data: fn(&Tensor) -> Option<&[T]>,
+        accumulator: AdditionAccumulator,
     ) -> Result<Vec<T>, HostError> {
         fn read<'a, T>(
             value: &'a HostValue,
@@ -230,8 +235,17 @@ fn addition(inputs: &[HostValue], axes: &AxisPlan) -> Result<HostValue, HostErro
         let mut out = Vec::new();
         out.try_reserve_exact(first.len())
             .map_err(|error| HostError::Storage(error.to_string()))?;
-        out.extend_from_slice(first);
-        for input in &inputs[1..] {
+        let remaining = match accumulator {
+            AdditionAccumulator::FirstInput => {
+                out.extend_from_slice(first);
+                &inputs[1..]
+            }
+            AdditionAccumulator::PositiveZero => {
+                out.resize(first.len(), T::zero());
+                inputs
+            }
+        };
+        for input in remaining {
             for (destination, &source) in out.iter_mut().zip(read(input, data)?) {
                 *destination += source;
             }
@@ -240,8 +254,10 @@ fn addition(inputs: &[HostValue], axes: &AxisPlan) -> Result<HostValue, HostErro
     }
     let shape = axes.shape().to_vec();
     match first.numeric_dtype() {
-        NumericDType::F32 => Tensor::from_f32(sum(inputs, Tensor::as_f32_slice)?, shape),
-        NumericDType::F64 => Tensor::new(sum(inputs, Tensor::as_f64_slice)?, shape),
+        NumericDType::F32 => {
+            Tensor::from_f32(sum(inputs, Tensor::as_f32_slice, accumulator)?, shape)
+        }
+        NumericDType::F64 => Tensor::new(sum(inputs, Tensor::as_f64_slice, accumulator)?, shape),
         _ => {
             return Err(HostError::Invalid(
                 "DAG addition requires single or double tensors",
@@ -250,6 +266,27 @@ fn addition(inputs: &[HostValue], axes: &AxisPlan) -> Result<HostValue, HostErro
     }
     .map(HostValue::Real)
     .map_err(HostError::Storage)
+}
+
+#[cfg(test)]
+#[test]
+fn addition_seed_preserves_the_caffe_zero_identity_without_changing_native_sum() {
+    use runmat_builtins::DeepLearningInputKind;
+    let axes = AxisPlan::for_input("", DeepLearningInputKind::Feature, &[1, 1]).unwrap();
+    let negative = HostValue::Real(Tensor::from_f32(vec![-0.0], vec![1, 1]).unwrap());
+    let inputs = [negative.clone(), negative];
+    for (accumulator, expected) in [
+        (AdditionAccumulator::FirstInput, -0.0f32),
+        (AdditionAccumulator::PositiveZero, 0.0f32),
+    ] {
+        let HostValue::Real(output) = addition(&inputs, &axes, accumulator).unwrap() else {
+            panic!("real addition result")
+        };
+        assert_eq!(
+            output.as_f32_slice().unwrap()[0].to_bits(),
+            expected.to_bits()
+        );
+    }
 }
 
 fn matches_payload_axes(value: &HostValue, axes: &AxisPlan) -> bool {
@@ -446,7 +483,7 @@ fn apply(
         }
         (
             HostStep::Input
-            | HostStep::Addition
+            | HostStep::Addition(_)
             | HostStep::ClassificationOutput
             | HostStep::RegressionOutput,
             _,

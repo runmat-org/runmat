@@ -10,7 +10,7 @@ use runmat_builtins::{
 use runmat_value::{NumericScalar, ObjectInstance, Value};
 
 use crate::builtins::deep_learning::model::execution::host::{
-    conv, normalization, pooling, recurrent,
+    conv, network::AdditionAccumulator, normalization, pooling, recurrent,
 };
 use crate::builtins::deep_learning::{
     deep_learning_error, logical_scalar, numeric_scalar, positive_usize, scalar_text,
@@ -26,7 +26,7 @@ pub(in crate::builtins::deep_learning) enum Controls {
     ImageZscore,
     ImageRescale { symmetric: bool },
     Dense,
-    Addition,
+    Addition(AdditionAccumulator),
     Convolution(conv::ConvOptions),
     SpatialConvolution(conv::spatial::Spec),
     SpatialPooling(pooling::spatial::Spec),
@@ -198,7 +198,23 @@ pub(super) fn decode(
                 layer, reduction, function,
             )?)
         }
-        K::Addition => Controls::Addition,
+        K::Addition => {
+            let accumulator = match layer.property(P::AdditionAccumulator.canonical_name()) {
+                None => AdditionAccumulator::FirstInput,
+                Some(value)
+                    if scalar_text(value, function)? == AdditionAccumulator::POSITIVE_ZERO =>
+                {
+                    AdditionAccumulator::PositiveZero
+                }
+                Some(_) => {
+                    return Err(deep_learning_error(
+                        function,
+                        "invalid addition accumulator policy",
+                    ))
+                }
+            };
+            Controls::Addition(accumulator)
+        }
         K::DepthConcatenation => {
             return Err(crate::builtins::deep_learning::unsupported_error(
                 function,

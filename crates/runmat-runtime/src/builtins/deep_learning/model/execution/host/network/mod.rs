@@ -15,7 +15,8 @@ pub(in crate::builtins::deep_learning) use backward::{
 use forward::execute;
 pub(in crate::builtins::deep_learning) use forward::execute_routed;
 pub(in crate::builtins::deep_learning) use types::{
-    HostError, HostExecutionResult, HostStep, HostTrace, HostValue, InputAdjoint,
+    AdditionAccumulator, HostError, HostExecutionResult, HostStep, HostTrace, HostValue,
+    InputAdjoint,
 };
 
 #[cfg(test)]

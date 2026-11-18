@@ -210,7 +210,11 @@ impl Encoder {
                 self.number(min_length);
             }
             Controls::Dense => self.tag(1),
-            Controls::Addition => self.tag(18),
+            Controls::Addition(accumulator) => {
+                use crate::builtins::deep_learning::model::execution::host::network::AdditionAccumulator;
+                self.tag(18);
+                self.tag(u8::from(accumulator == AdditionAccumulator::PositiveZero));
+            }
             Controls::Convolution(options) => {
                 self.tag(2);
                 self.number(options.stride);

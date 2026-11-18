@@ -1,4 +1,4 @@
-//! Admit an exactly mapped sequential deployment before allocating layer objects.
+//! Admit an exactly mapped Caffe data program before allocating layer objects.
 use std::collections::BTreeMap;
 
 use runmat_builtins::{
@@ -8,6 +8,7 @@ use runmat_value::{Tensor, Value};
 
 use crate::{
     builtins::deep_learning::{
+        graph::addition_layer,
         layer_helpers::character_row,
         layer_object,
         layers::{
@@ -21,9 +22,13 @@ use crate::{
 };
 
 use super::super::{
-    execution::host::{conv::spatial::Spec, pooling::spatial as pool},
+    execution::host::{
+        conv::spatial::Spec, network::AdditionAccumulator, pooling::spatial as pool,
+    },
     input_spec::ImageInputSize,
     layer_collection,
+    ports::numbered_input_names,
+    topology,
 };
 use super::{
     deployment::Deployment,
@@ -102,9 +107,11 @@ pub(super) struct Plan<'a> {
     input: InputSize,
     name: &'a str,
     steps: Vec<(&'a str, Step)>,
+    connections: Option<Vec<(&'a str, String)>>,
+    final_geometry: DenseInput,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum DenseInput {
     Image {
         height: usize,
@@ -218,6 +225,7 @@ enum Step {
     Dense(Dense),
     Conv(Conv),
     Pool(pool::Spec),
+    Sum(usize),
 }
 
 pub(super) fn admit<'a>(
@@ -225,7 +233,17 @@ pub(super) fn admit<'a>(
     supplied: Option<InputSize>,
     function: &'static str,
 ) -> BuiltinResult<Plan<'a>> {
-    if !graph.is_sequential() {
+    admit_model(graph, supplied, false, function)
+}
+
+pub(super) fn admit_model<'a>(
+    graph: &'a Deployment<'_>,
+    supplied: Option<InputSize>,
+    allow_host_dag: bool,
+    function: &'static str,
+) -> BuiltinResult<Plan<'a>> {
+    let is_dag = !graph.is_sequential();
+    if is_dag && !allow_host_dag {
         return Err(unsupported(
             function,
             match &graph.name {
@@ -234,19 +252,68 @@ pub(super) fn admit<'a>(
             },
         ));
     }
-    let (image, rest) = graph.nodes.split_first().expect("admitted input chain");
-    let Op::Input { shapes } = &image.operation else {
-        unreachable!("sequential admission requires an image source");
+    let Some((image, rest)) = graph.nodes.split_first() else {
+        return Err(invalid(function, "the deployment contains no layers"));
     };
+    let Op::Input { shapes } = &image.operation else {
+        return Err(unsupported(
+            function,
+            "the host Caffe model must begin with an image input",
+        ));
+    };
+    if is_dag
+        && (image.outputs.len() != 1
+            || !matches!(graph.outputs.as_slice(), [output] if output.node + 1 == graph.nodes.len() && output.port == 0)
+            || rest
+                .iter()
+                .any(|node| matches!(node.operation, Op::Input { .. }) || node.outputs.len() != 1))
+    {
+        return Err(unsupported(
+            function,
+            "the host Caffe DAG requires one image source and one terminal data output",
+        ));
+    }
     let input = InputSize::resolve(shapes[0], supplied, function)?;
     let mut steps = Vec::with_capacity(rest.len());
-    let mut geometry = DenseInput::Image {
+    let geometry = DenseInput::Image {
         height: input.geometry.height,
         width: input.geometry.width,
         channels: input.geometry.channels,
     };
-    let mut bgr_input = input.geometry.channels == 3;
+    // A convolution writes an explicit image channel axis. A grayscale
+    // image can start as SS, so joining a convolution and untouched input
+    // would need a separate singleton-axis alignment step.
+    let mut produced = vec![(geometry, input.geometry.channels == 3, false)];
+    let mut connections = is_dag.then(Vec::new);
+    let names = is_dag
+        .then(|| {
+            graph
+                .nodes
+                .iter()
+                .map(|node| node.name.as_ref())
+                .collect::<std::collections::BTreeSet<_>>()
+        })
+        .unwrap_or_default();
     for node in rest {
+        let route = |producer: &super::deployment::Producer| {
+            produced
+                .get(producer.node)
+                .filter(|_| producer.port == 0)
+                .copied()
+                .ok_or_else(|| {
+                    unsupported(
+                        function,
+                        "the host Caffe model requires an earlier single-output data producer",
+                    )
+                })
+        };
+        let [first, ..] = node.inputs.as_slice() else {
+            return Err(unsupported(
+                function,
+                "the host Caffe model contains an unbound data layer",
+            ));
+        };
+        let (mut geometry, mut bgr_input, mut materialized_channel) = route(first)?;
         let source_rank = if matches!(geometry, DenseInput::Image { .. }) {
             4
         } else {
@@ -255,9 +322,13 @@ pub(super) fn admit<'a>(
         let operation = &node.operation;
         let step = match *operation {
             Op::Relu { negative_slope } if negative_slope == 0.0 => Step::Relu,
-            Op::Dropout { probability } => Step::Dropout(f64::from(probability)),
+            Op::Dropout { probability } if !is_dag => Step::Dropout(f64::from(probability)),
             // SoftmaxLayer uses the channel label after H/W/C mapping.
-            Op::Softmax { axis } if !bgr_input && (axis == 1 || axis == 1 - source_rank) => {
+            Op::Softmax { axis }
+                if !bgr_input
+                    && (axis == 1 || axis == 1 - source_rank)
+                    && (!is_dag || matches!(geometry, DenseInput::Vector(_))) =>
+            {
                 Step::Softmax
             }
             Op::InnerProduct {
@@ -272,6 +343,7 @@ pub(super) fn admit<'a>(
                     bgr_input,
                 };
                 bgr_input = false;
+                materialized_channel = false;
                 geometry = DenseInput::Vector(outputs); // Caffe preserves only N and the output width.
                 Step::Dense(dense)
             }
@@ -309,6 +381,7 @@ pub(super) fn admit<'a>(
                     bgr_input,
                 };
                 bgr_input = false;
+                materialized_channel = true;
                 Step::Conv(conv)
             }
             Op::Pooling {
@@ -337,6 +410,32 @@ pub(super) fn admit<'a>(
                     average,
                 ))
             }
+            Op::Sum { ref coefficients } if is_dag => {
+                if coefficients.iter().any(|&value| value != 1.0) {
+                    return Err(unsupported(
+                        function,
+                        "the host Caffe DAG requires unit Eltwise SUM coefficients",
+                    ));
+                }
+                for source in &node.inputs[1..] {
+                    let (source_geometry, source_bgr, source_channel) = route(source)?;
+                    if (source_geometry, source_bgr) != (geometry, bgr_input) {
+                        return Err(invalid(
+                            function,
+                            "Eltwise SUM inputs must match in shape and channel order",
+                        ));
+                    }
+                    if source_channel != materialized_channel
+                        && matches!(geometry, DenseInput::Image { channels: 1, .. })
+                    {
+                        return Err(unsupported(
+                            function,
+                            "Eltwise SUM cannot join implicit and explicit grayscale channel axes",
+                        ));
+                    }
+                }
+                Step::Sum(node.inputs.len())
+            }
             _ => {
                 return Err(unsupported(
                     function,
@@ -347,8 +446,33 @@ pub(super) fn admit<'a>(
                 ))
             }
         };
+        if let Some(edges) = &mut connections {
+            let destinations = if let Step::Sum(count) = &step {
+                numbered_input_names(*count, function)?
+                    .into_iter()
+                    .map(|port| format!("{}/{port}", node.name))
+                    .collect::<Vec<_>>()
+            } else {
+                vec![node.name.to_string()]
+            };
+            if matches!(&step, Step::Sum(_))
+                && destinations
+                    .iter()
+                    .any(|dest| names.contains(dest.as_str()))
+            {
+                return Err(invalid(
+                    function,
+                    "a layer name conflicts with a numbered Eltwise SUM endpoint",
+                ));
+            }
+            for (source, destination) in node.inputs.iter().zip(destinations) {
+                edges.push((graph.nodes[source.node].name.as_ref(), destination));
+            }
+        }
+        produced.push((geometry, bgr_input, materialized_channel));
         steps.push((node.name.as_ref(), step));
     }
+    let (final_geometry, bgr_input, _) = *produced.last().expect("image source");
     if bgr_input {
         return Err(unsupported(
             function,
@@ -359,6 +483,8 @@ pub(super) fn admit<'a>(
         input,
         name: &image.name,
         steps,
+        connections,
+        final_geometry,
     })
 }
 
@@ -372,6 +498,7 @@ impl Plan<'_> {
                 Step::Dense(dense) => ("InnerProduct", Some(Learnables::Dense(dense))),
                 Step::Conv(conv) => ("Convolution", Some(Learnables::Conv(conv))),
                 Step::Pool(_) => ("Pooling", None),
+                Step::Sum(_) => ("Eltwise", None),
             };
             (*name, kind, dense)
         }))
@@ -380,6 +507,26 @@ impl Plan<'_> {
     pub(super) fn image_geometry(&self) -> [usize; 3] {
         let size = &self.input.geometry;
         [size.height, size.width, size.channels]
+    }
+
+    pub(super) fn classification_connections(
+        &self,
+        output_name: &str,
+        function: &'static str,
+    ) -> BuiltinResult<Option<Value>> {
+        let Some(edges) = &self.connections else {
+            return Ok(None);
+        };
+        let (last, _) = self.steps.last().expect("classification requires Softmax");
+        let mut sources = Vec::with_capacity(edges.len() + 1);
+        let mut destinations = Vec::with_capacity(edges.len() + 1);
+        for (source, dest) in edges {
+            sources.push((*source).to_string());
+            destinations.push(dest.clone());
+        }
+        sources.push((*last).to_string());
+        destinations.push(output_name.to_string());
+        topology::connection_rows(sources, destinations, function).map(Some)
     }
 
     pub(super) fn classification_channels(
@@ -399,19 +546,13 @@ impl Plan<'_> {
                 format!("source layer '{name}' conflicts with the classification output"),
             ));
         }
-        self.steps
-            .iter()
-            .rev()
-            .find_map(|(_, step)| match step {
-                Step::Dense(dense) => Some(dense.outputs),
-                _ => None,
-            })
-            .ok_or_else(|| {
-                unsupported(
-                    function,
-                    "Softmax must consume scores from a trained InnerProduct",
-                )
-            })
+        match self.final_geometry {
+            DenseInput::Vector(width) => Ok(width),
+            _ => Err(unsupported(
+                function,
+                "Softmax must consume scores from a trained InnerProduct",
+            )),
+        }
     }
 }
 
@@ -493,6 +634,15 @@ fn materialize(
             }
             Step::Pool(spec) => {
                 values.push(pooling_2d(spec, name, function)?);
+                continue;
+            }
+            Step::Sum(count) => {
+                values.push(addition_layer(
+                    count,
+                    name,
+                    AdditionAccumulator::PositiveZero,
+                    function,
+                )?);
                 continue;
             }
         };

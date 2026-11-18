@@ -102,6 +102,17 @@ pub(in crate::builtins::deep_learning::model) async fn from_files(
     requested_outputs: Option<usize>,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
+    // Branched models stay internal until the existing MAT envelope is
+    // qualified for nonsequential Connections and internal layer controls.
+    from_files_with_dag(runtime, requested_outputs, args, false).await
+}
+
+pub(super) async fn from_files_with_dag(
+    runtime: Option<&RuntimeContext>,
+    requested_outputs: Option<usize>,
+    args: FunctionArgumentView<'_>,
+    allow_host_dag: bool,
+) -> BuiltinResult<RootedValue> {
     admit_invocation(runtime, requested_outputs, FUNCTION)?;
     let (Some(protofile), Some(datafile)) = (args.get(0), args.get(1)) else {
         return Err(invalid(
@@ -119,7 +130,7 @@ pub(in crate::builtins::deep_learning::model) async fn from_files(
     let proto = read_file(&protofile, text::MAX_BYTES, runtime, FUNCTION).await?;
     cancellation(runtime, FUNCTION)?;
     let graph = deploy(&proto, FUNCTION)?;
-    let plan = layers::admit(&graph, input_size, FUNCTION)?;
+    let plan = layers::admit_model(&graph, input_size, allow_host_dag, FUNCTION)?;
     let count = plan.classification_channels(OUTPUT_NAME, FUNCTION)?;
     if count > MAX_CLASSES {
         return Err(unsupported(
@@ -129,6 +140,7 @@ pub(in crate::builtins::deep_learning::model) async fn from_files(
     }
     let mean = average_image(mean, plan.image_geometry())?;
     let classes = super::super::classification::imported_classes(classes, count, FUNCTION)?;
+    let connections = plan.classification_connections(OUTPUT_NAME, FUNCTION)?;
     cancellation(runtime, FUNCTION)?;
     let data = read_file(
         &datafile,
@@ -161,9 +173,15 @@ pub(in crate::builtins::deep_learning::model) async fn from_files(
         let Value::Cell(layers) = value else {
             unreachable!("canonical layer construction")
         };
-        super::super::network_object_from_layer_cell(
-            super::super::SERIES_NETWORK_CLASS,
+        let class = if connections.is_some() {
+            super::super::DAG_NETWORK_CLASS
+        } else {
+            super::super::SERIES_NETWORK_CLASS
+        };
+        super::super::network_object_from_layer_graph(
+            class,
             layers,
+            connections,
             BTreeMap::new(),
             FUNCTION,
         )

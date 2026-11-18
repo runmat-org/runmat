@@ -15,6 +15,7 @@ pub enum DeepLearningLayerStructuralProperty {
     PoolSize,
     HasUnpoolingOutputs,
     WindowPolicy,
+    AdditionAccumulator,
     NumHiddenUnits,
     Alpha,
     Probability,
@@ -37,6 +38,7 @@ impl DeepLearningLayerStructuralProperty {
         Self::PoolSize,
         Self::HasUnpoolingOutputs,
         Self::WindowPolicy,
+        Self::AdditionAccumulator,
         Self::NumHiddenUnits,
         Self::Alpha,
         Self::Probability,
@@ -59,6 +61,7 @@ impl DeepLearningLayerStructuralProperty {
             Self::PoolSize => "PoolSize",
             Self::HasUnpoolingOutputs => "HasUnpoolingOutputs",
             Self::WindowPolicy => "_WindowPolicy",
+            Self::AdditionAccumulator => "_AccumulatorPolicy",
             Self::NumHiddenUnits => "NumHiddenUnits",
             Self::Alpha => "Alpha",
             Self::Probability => "Probability",
@@ -90,6 +93,7 @@ impl DeepLearningLayerStructuralProperty {
                 matches!(kind, K::Convolution2D) || kind.is_spatial_pool()
             }
             Self::PoolSize | Self::WindowPolicy => kind.is_spatial_pool(),
+            Self::AdditionAccumulator => matches!(kind, K::Addition),
             Self::HasUnpoolingOutputs => matches!(kind, K::MaxPooling2D),
             Self::NumHiddenUnits => matches!(kind, K::Lstm | K::Bilstm | K::Gru),
             Self::Alpha => matches!(kind, K::Elu),

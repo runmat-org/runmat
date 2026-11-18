@@ -52,6 +52,19 @@ impl DataInputs {
 
 const MAX_DATA_INPUTS: usize = 32;
 
+pub(in crate::builtins::deep_learning) fn numbered_input_names(
+    count: usize,
+    function: &'static str,
+) -> BuiltinResult<Vec<String>> {
+    if !(2..=MAX_DATA_INPUTS).contains(&count) {
+        return Err(fail(
+            function,
+            format!("multi-input data layer requires 2 through {MAX_DATA_INPUTS} ports"),
+        ));
+    }
+    Ok((1..=count).map(|index| format!("in{index}")).collect())
+}
+
 pub(super) fn data_inputs(layer: &Value, function: &'static str) -> BuiltinResult<DataInputs> {
     let Value::Object(layer) = layer else {
         return Err(fail(function, "network layers must be layer objects"));
@@ -69,21 +82,11 @@ pub(super) fn data_inputs(layer: &Value, function: &'static str) -> BuiltinResul
         .property("NumInputs")
         .ok_or_else(|| fail(function, "multi-input data layer is missing NumInputs"))?;
     let count = super::positive_usize(count, function, "NumInputs")?;
-    if !(2..=MAX_DATA_INPUTS).contains(&count) {
-        return Err(fail(
-            function,
-            format!("multi-input data layer requires 2 through {MAX_DATA_INPUTS} ports"),
-        ));
-    }
+    let expected = numbered_input_names(count, function)?;
     let ports = DataInputs::Numbered(count);
     if let Some(value) = layer.property("InputNames") {
         let names = selector_names(value, function)?;
-        if names.len() != count
-            || names
-                .iter()
-                .enumerate()
-                .any(|(index, name)| ports.index(Some(name)) != Some(index))
-        {
+        if names != expected {
             return Err(fail(
                 function,
                 "multi-input data layer InputNames must be in1 through inN",

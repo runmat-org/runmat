@@ -11,9 +11,19 @@ pub(in crate::builtins::deep_learning) enum HostValue {
     Complex(ComplexTensor),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::builtins::deep_learning) enum AdditionAccumulator {
+    FirstInput,
+    PositiveZero,
+}
+
+impl AdditionAccumulator {
+    pub const POSITIVE_ZERO: &str = "positive-zero";
+}
+
 pub(in crate::builtins::deep_learning) enum HostStep<'a> {
     Input,
-    Addition,
+    Addition(AdditionAccumulator),
     FullyConnected {
         weights: &'a Tensor,
         bias: &'a Tensor,
@@ -132,7 +142,7 @@ impl PinnedStep {
     pub fn capture(step: &HostStep<'_>, connected_hidden: Option<&Tensor>) -> Option<Self> {
         Some(match step {
             HostStep::Input
-            | HostStep::Addition
+            | HostStep::Addition(_)
             | HostStep::ClassificationOutput
             | HostStep::RegressionOutput
             | HostStep::Convolution2d { .. }

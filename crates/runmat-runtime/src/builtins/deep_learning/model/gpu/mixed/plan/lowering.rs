@@ -440,7 +440,7 @@ fn lower_for_purpose(
             Controls::Recurrent(_)
             | Controls::SpatialConvolution(_)
             | Controls::SpatialPooling(_)
-            | Controls::Addition => {
+            | Controls::Addition(_) => {
                 let Value::Object(layer) = &layers[step.index] else {
                     unreachable!("host plan admitted layer objects")
                 };
