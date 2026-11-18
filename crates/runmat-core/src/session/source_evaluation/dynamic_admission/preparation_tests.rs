@@ -387,7 +387,7 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
         // The production host entry uses this same real file chooser and Core
         // owner without publishing the Script's declarations or changing its
         // session's generation and foreign-service authority.
-        let session = crate::RunMatSession::with_options(false, false).unwrap();
+        let mut session = crate::RunMatSession::with_options(false, false).unwrap();
         let host_path = directory.path().join("host-snapshot.m");
         std::fs::write(&host_path, original).unwrap();
         let mut seed = WorkspaceDelta::new();
@@ -422,6 +422,19 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             .check_issuing_context(&session.selected_script_host_context().unwrap())
             .unwrap();
         drop(capture);
+        session.dynamic_eval_enabled = false;
+        let absent = directory.path().join("host-policy-must-not-select.m");
+        let refused = futures::executor::block_on(session.capture_script_for_selected_host(
+            &runmat_value::Value::from(absent.to_string_lossy().as_ref()),
+        ))
+        .err()
+        .expect("disabled dynamic source cannot select a batch file");
+        assert_eq!(refused.identifier(), Some("RunMat:DynamicEvalDisabled"));
+        assert!(refused
+            .message
+            .contains("dynamic eval is disabled by host execution policy"));
+        assert!(!session.get_variables().unwrap().contains_key("created"));
+        session.dynamic_eval_enabled = true;
         futures::executor::block_on(session.close_gracefully()).unwrap();
         assert_eq!(Rc::strong_count(&foreign), foreign_references);
         assert!(runtime.selected_graph_program().is_none());

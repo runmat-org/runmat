@@ -24,6 +24,7 @@ impl RunMatSession {
         script: &Value,
     ) -> Result<runmat_vm::SelectedScriptWorkspaceCapture, RuntimeError> {
         let runtime = self.selected_script_host_context()?;
+        runmat_vm::check_dynamic_workspace_source_policy(&runtime, "batch")?;
         self.configure_dynamic_function_services();
         self.source_evaluator
             .capture_script_for_runtime(
@@ -75,6 +76,7 @@ impl SessionSourceEvaluator {
         RuntimeError,
     > {
         self.ensure_runtime_owner(runtime)?;
+        runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
         runmat_runtime::context::host_allocation::require_unbounded_workspace(
             Some(runtime),
             "batch",
@@ -123,6 +125,7 @@ impl SessionSourceEvaluator {
         admission: runmat_vm::DynamicEvalAdmissionPort,
     ) -> Result<runmat_vm::SelectedScriptWorkspaceCapture, RuntimeError> {
         self.ensure_runtime_owner(runtime)?;
+        runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
         runmat_runtime::context::host_allocation::require_unbounded_workspace(
             Some(runtime),
             "batch",
@@ -181,6 +184,7 @@ impl SessionSourceEvaluator {
                 &runtime, script,
             )
             .await?;
+        runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
         workspace.ensure_effect_authority_with_context(runtime)?;
         if !Rc::ptr_eq(&generation, &self.current_generation()) || !generation.matches_epoch(&epoch)
         {

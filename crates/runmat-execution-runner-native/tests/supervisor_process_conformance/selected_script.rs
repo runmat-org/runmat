@@ -153,6 +153,35 @@ pub(super) async fn run() {
     execute(selected.session_mut(), &format!("poison = {{languageJob}}; explicitWorkspace = struct('z',2,'input',41,'a',5,'ignored',languageJob); explicitJob = batch('{explicit_name}','Workspace',explicitWorkspace,'Profile','Processes'); explicitWorkspace.input = 99; wait(explicitJob); explicitResult = load(explicitJob); assert(explicitResult.input == 41); assert(explicitResult.explicitCreated == 48); assert(~isfield(explicitResult,'unrelated')); assert(input == 7); clear poison;")).await;
     execute(selected.session_mut(), "function j = submitExplicit(name,ws); privateOnly = 17; j = batch(name,'Workspace',ws); end").await;
     execute(selected.session_mut(), &format!("isolatedWorkspace = struct('z',2,'a',5,'input',50); isolatedJob = submitExplicit('{explicit_name}',isolatedWorkspace); wait(isolatedJob); isolatedResult = load(isolatedJob); assert(isolatedResult.explicitCreated == 57); assert(~isfield(isolatedResult,'privateOnly'));")).await;
+    let denied = ExecutionRequest::for_source(
+        SourceInput::Text {
+            name: "batch-source-policy.m".into(),
+            text: format!(
+                "deniedJob = batch('{explicit_name}','Workspace',struct('input',1,'a',2,'z',3));"
+            ),
+        },
+        selected.session().compat_mode(),
+        HostExecutionPolicy {
+            top_level_await: true,
+            dynamic_eval: false,
+        },
+        selected.session().workspace_handle(),
+    );
+    let outcome = selected
+        .session_mut()
+        .execute_request(denied)
+        .await
+        .result
+        .unwrap();
+    assert!(outcome
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "RunMat:DynamicEvalDisabled"));
+    assert!(!selected
+        .session()
+        .get_variables()
+        .unwrap()
+        .contains_key("deniedJob"));
     let runtime = selected.session().selected_script_host_context().unwrap();
     assert!(runtime.execution().supports_script_jobs());
     assert!(

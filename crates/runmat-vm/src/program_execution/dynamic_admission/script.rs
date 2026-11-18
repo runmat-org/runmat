@@ -164,6 +164,7 @@ fn finish_script_capture(
     runtime: &RuntimeContext,
     capture: DeferredGraphCapture,
 ) -> Result<SelectedScriptWorkspaceCapture, RuntimeError> {
+    crate::call::builtins::check_dynamic_workspace_source_policy(runtime, "batch")?;
     capture
         .receipt
         .check_issuing_context(runtime)

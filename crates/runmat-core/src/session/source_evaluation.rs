@@ -580,6 +580,7 @@ impl RuntimeSourceEvaluationService for SessionSourceEvaluator {
         >,
         RuntimeError,
     > {
+        runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
         runmat_runtime::context::host_allocation::require_unbounded_workspace(
             Some(runtime),
             "batch",
@@ -684,6 +685,7 @@ impl RuntimeSourceEvaluationService for BoundSessionSourceEvaluator {
         >,
         RuntimeError,
     > {
+        runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
         runmat_runtime::context::host_allocation::require_unbounded_workspace(
             Some(runtime),
             "batch",

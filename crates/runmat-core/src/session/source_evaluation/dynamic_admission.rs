@@ -221,6 +221,7 @@ impl CoreDynamicEvalAdmission {
         inherited: &FunctionRegistry,
         limits: runmat_execution::value::ValueLimits,
     ) -> Result<super::selected_graph::FrozenScriptWorkspace, RuntimeError> {
+        runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
         runmat_runtime::context::host_allocation::require_unbounded_workspace(
             Some(runtime),
             "batch",

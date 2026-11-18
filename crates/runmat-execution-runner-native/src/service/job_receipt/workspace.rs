@@ -24,11 +24,13 @@ impl super::super::NativeExecutionService {
                 "no explicit selected Script supervisor profile".into(),
             ));
         }
+        runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
         super::super::job_output::require_local_bridge_workspace(runtime)?;
         capture
             .check_issuing_context(runtime)
             .map_err(ExecutionServiceError::from)?;
         runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
+            runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
             let (mut request, receipt) = capture
                 .materialize(
                     runtime,
@@ -56,6 +58,7 @@ impl super::super::NativeExecutionService {
             }
             receipt.check_issuing_context(runtime)?;
             super::super::job_output::require_local_bridge_workspace(runtime)?;
+            runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
             let outputs = request.recipe.outputs.clone();
             let submitted = self.durable.submit_script_graph(request, options)?;
             if submitted.handle.outputs != outputs {

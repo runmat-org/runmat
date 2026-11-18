@@ -146,6 +146,22 @@ fn current_dynamic_eval_options() -> DynamicEvalOptions {
     DYNAMIC_EVAL_OPTIONS.with(|slot| *slot.borrow())
 }
 
+/// The selected invocation owns dynamic source execution. File-based Script
+/// capture shares run/eval's host restriction; compilation alone is no grant.
+pub fn check_dynamic_workspace_source_policy(
+    runtime: &runmat_runtime::context::RuntimeContext,
+    builtin: &str,
+) -> Result<(), RuntimeError> {
+    if !runtime.dynamic_eval_enabled() {
+        return Err(runmat_runtime::build_runtime_error(format!(
+            "{builtin}: dynamic eval is disabled by host execution policy"
+        ))
+        .with_identifier(format!("{}:DynamicEvalDisabled", runtime.error_namespace()))
+        .build());
+    }
+    Ok(())
+}
+
 impl VmIntrinsicBuiltin {
     fn classify(name: &str) -> Option<Self> {
         match name {
@@ -1129,13 +1145,7 @@ async fn eval_workspace_source(
         terminal_output,
         empty_value_when_no_result,
     } = request;
-    let options = current_dynamic_eval_options();
-    if !options.dynamic_eval_enabled {
-        return Err(mex(
-            "DynamicEvalDisabled",
-            &format!("{builtin}: dynamic eval is disabled by host execution policy"),
-        ));
-    }
+    check_dynamic_workspace_source_policy(&runtime, builtin)?;
     // An explicit base selector in a detached source-evaluation frame must
     // not alias that frame. Its typed admission selects the session owner;
     // ordinary VM frames retain their installed base-frame authority.

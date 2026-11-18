@@ -302,6 +302,9 @@ dispatch workspace service, current selected source generation/epoch and an
 already admitted host. This path never requests a caller read view or falls back
 to Base. A missing, retired or mismatched authority refuses before submission.
 Without an explicit Workspace, isolated caller capture remains unsupported.
+Script capture honors the selected Runtime's dynamic-source execution flag,
+using the same check and disabled-policy reason as `run`. It checks before
+capturing values or choosing source, then again after source selection awaits.
 The process fixture includes override, exclusion of unrelated nonportable caller
 values, mutation after submission and an admitted function caller; these source
 assertions require native qualification.
