@@ -22,6 +22,7 @@ fn runtime() -> RuntimeContext {
 
 #[wasm_bindgen_test(async)]
 async fn indexeddb_custom_settings_reopen_without_replacing_flat_preferences() {
+    crate::builtins::wasm_registry::register_all();
     use crate::context::CustomSettingsMutation::*;
     let service = unique_service();
     service
@@ -109,6 +110,43 @@ async fn indexeddb_custom_settings_reopen_without_replacing_flat_preferences() {
         .await
         .is_err());
     assert_eq!(reopened.custom_settings(runtime()).await.unwrap(), before);
+    let fresh = runtime().with_service_ports(
+        crate::context::RuntimeServicePorts::default().with_preferences(Rc::new(reopened.clone())),
+    );
+    let checked = crate::context::SettingsReceiver::root(&fresh)
+        .await
+        .unwrap()
+        .child(&fresh, "checked")
+        .await
+        .unwrap();
+    checked
+        .mutate(
+            &fresh,
+            SetPersonalValue {
+                parent: vec![],
+                name: "checked".into(),
+                value: Value::Bool(true),
+            },
+        )
+        .await
+        .unwrap();
+    let after = reopened.custom_settings(runtime()).await.unwrap();
+    assert!(checked
+        .mutate(
+            &fresh,
+            SetPersonalValue {
+                parent: vec![],
+                name: "checked".into(),
+                value: Value::Bool(false)
+            }
+        )
+        .await
+        .is_err());
+    assert_eq!(
+        reopened.custom_settings(runtime()).await.unwrap(),
+        after,
+        "reacquired validation rejects before IndexedDB commit"
+    );
     assert_eq!(
         reopened
             .group_values(runtime(), "flat".into())

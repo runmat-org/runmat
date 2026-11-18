@@ -716,6 +716,27 @@ pub async fn select_observed_source_binding_in_context(
     name: String,
     source: crate::builtins::common::path_search::FileCandidate,
 ) -> Result<Option<runmat_value::BoundFunctionBinding>, RuntimeError> {
+    let Some(target) = select_observed_source_handle_in_context(runtime, name, source).await?
+    else {
+        return Ok(None);
+    };
+    let Value::BoundFunctionHandle(handle) = target.value() else {
+        unreachable!("selected source handle was checked by its original owner");
+    };
+    Ok(Some(runmat_value::BoundFunctionBinding {
+        function: handle.function,
+        authority: handle.authority.clone(),
+    }))
+}
+
+/// Retain the actual no-invoke loader result, including its authoritative
+/// source role and immutable definition lease. Callers must not reconstruct
+/// these facts from the candidate's path or its display name.
+pub async fn select_observed_source_handle_in_context(
+    runtime: crate::context::RuntimeContext,
+    name: String,
+    source: crate::builtins::common::path_search::FileCandidate,
+) -> Result<Option<crate::execution::RootedValue>, RuntimeError> {
     let loader = runtime.state().call.borrow().dynamic_loader.clone();
     let Some(loader) = loader else {
         return Ok(None);
@@ -739,17 +760,14 @@ pub async fn select_observed_source_binding_in_context(
         std::ops::ControlFlow::Break(result) => result?,
         std::ops::ControlFlow::Continue(_) => return Ok(None),
     };
-    let [Value::BoundFunctionHandle(handle)] = sequence.value().as_slice() else {
+    let [Value::BoundFunctionHandle(_)] = sequence.value().as_slice() else {
         return Err(crate::build_runtime_error(
             "selected source handle did not return one bound callable",
         )
         .with_identifier("RunMat:DynamicEval:SelectedSource")
         .build());
     };
-    Ok(Some(runmat_value::BoundFunctionBinding {
-        function: handle.function,
-        authority: handle.authority.clone(),
-    }))
+    Ok(Some(sequence.try_into_single()?))
 }
 
 pub async fn try_clear_dynamic_functions(

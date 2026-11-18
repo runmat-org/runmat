@@ -7,6 +7,7 @@ use std::rc::Rc;
 mod validation;
 
 fn runtime() -> (RuntimeContext, Rc<IsolatedMemoryPreferenceService>) {
+    crate::builtins::wasm_registry::register_all();
     let host = Rc::new(IsolatedMemoryPreferenceService::new());
     let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
         .with_service_ports(RuntimeServicePorts::default().with_preferences(host.clone()));

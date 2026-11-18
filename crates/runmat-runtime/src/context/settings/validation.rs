@@ -8,6 +8,7 @@ use crate::call::BuiltinArguments;
 use crate::{BuiltinResult, RuntimeError};
 use runmat_execution::value::ValuePayload;
 use runmat_value::{BoundFunctionAuthority, BoundFunctionBinding, Value};
+mod reacquire;
 
 pub(crate) struct SettingsValidator {
     name: String,
@@ -128,6 +129,74 @@ impl SettingsReceiver {
             .find(|entry| same_host(&entry.host, &self.host) && entry.identity == self.identity)
             .map(|entry| entry.validator.clone())
     }
+    pub(super) async fn validator_for_recipe(
+        &self,
+        runtime: &RuntimeContext,
+        function: &str,
+        selected: Option<&Rc<SettingsValidator>>,
+    ) -> Result<Rc<SettingsValidator>, PreferenceServiceError> {
+        // An already selected identity never re-enters name resolution, even
+        // after path changes or source-loader unavailability.
+        if let Some(selected) = selected {
+            return if selected.name() == function {
+                Ok(selected.clone())
+            } else {
+                Err(invalid(
+                    "settings validation recipe differs from its selected callable",
+                ))
+            };
+        }
+        if let Some(selected) = self.selected_validator(runtime) {
+            return if selected.name() == function {
+                Ok(selected)
+            } else {
+                Err(invalid(
+                    "settings validation recipe differs from its session selection",
+                ))
+            };
+        }
+        if self.kind() != SettingsReceiverKind::Setting {
+            return Err(invalid(
+                "creating a validated setting requires its supplied function handle",
+            ));
+        }
+        self.check(runtime)?;
+        let validator = SettingsValidator::reacquire(runtime, function)
+            .await
+            .map_err(PreferenceServiceError::Validation)?;
+        // Loading code can suspend and reenter the host. Revalidate the actual
+        // receiver/recipe before retaining authority or running a validator.
+        let snapshot = self.snapshot(runtime).await?;
+        let Node::Setting(setting) = resolve(&snapshot, &self.identity)? else {
+            return Err(invalid("validation requires a setting"));
+        };
+        if setting.validation_function.as_deref() != Some(function) {
+            return Err(invalid(
+                "settings validation recipe changed during source selection",
+            ));
+        }
+        self.check(runtime)?;
+        let installed =
+            {
+                let mut settings = runtime.state().settings.borrow_mut();
+                if settings.validators.iter().any(|entry| {
+                    same_host(&entry.host, &self.host) && entry.identity == self.identity
+                }) {
+                    false
+                } else {
+                    settings.validators.push(ValidationEntry {
+                        host: Rc::downgrade(&self.host),
+                        identity: self.identity.clone(),
+                        validator: validator.clone(),
+                    });
+                    true
+                }
+            };
+        if !installed {
+            return Err(invalid("settings validator was selected concurrently; retry explicitly with the frozen session selection"));
+        }
+        Ok(validator)
+    }
     pub(super) async fn prepare_validated_mutation(
         &self,
         runtime: &RuntimeContext,
@@ -149,6 +218,13 @@ impl SettingsReceiver {
                 };
                 if setting.read_only {
                     return Err(invalid("setting is read-only"));
+                }
+                if selected.is_some_and(|selected| {
+                    Some(selected.name()) != setting.validation_function.as_deref()
+                }) {
+                    return Err(invalid(
+                        "settings validation recipe changed from its selected callable",
+                    ));
                 }
                 // Keep this owned across preparation; the authoritative host
                 // compares it again against the exact original receiver.
@@ -202,8 +278,9 @@ impl SettingsReceiver {
         function: &str,
         selected: Option<&Rc<SettingsValidator>>,
     ) -> Result<super::super::PreparedSettingsMutation, PreferenceServiceError> {
-        let validator = selected.filter(|selected| selected.name() == function)
-            .ok_or_else(|| invalid("settings validator authority is unavailable in this session; its persisted name is not executable authority"))?;
+        let validator = self
+            .validator_for_recipe(runtime, function, selected)
+            .await?;
         let mut budget = runtime.cpu_cooperation();
         let mutation =
             super::super::preferences::settings::encode(mutation, &mut budget, runtime).await?;

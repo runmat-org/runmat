@@ -192,6 +192,88 @@ fn setting_validator_uses_exact_source_once_and_preserves_candidate_and_diagnost
             "a persisted recipe is not an executable binding"
         );
         assert_eq!(host.document_bytes().await.unwrap(), before);
+        // The new session must reacquire a real current definition, whose
+        // local ID and owner deliberately differ from the creating session.
+        let _fresh_scope = fresh.enter();
+        let fresh_owner = Arc::new(runmat_value::FunctionDefinitionOwner::default());
+        let fresh_catalog = crate::user_functions::SourceFunctionInfo {
+            source_id: runmat_types::SourceId(1201),
+            name: "settingsValidatorFixture".into(),
+            function: 1201,
+            role: runmat_types::FunctionSourceRole::Primary,
+            binding_origin: None,
+            source_file: Some("settingsValidatorFixture.m".into()),
+            definition_owners: Some(Arc::new(vec![(1201, fresh_owner.clone())])),
+        };
+        let _facts = crate::user_functions::install_source_function_catalog(Some(Arc::new(vec![
+            fresh_catalog,
+        ])))
+        .unwrap();
+        let _names =
+            crate::user_functions::install_semantic_function_resolver(Some(Arc::new(|name| {
+                (name == "settingsValidatorFixture").then_some(1201)
+            })))
+            .unwrap();
+        let _name_invoker =
+            crate::user_functions::install_semantic_function_invoker(Some(Arc::new(|_, _, _| {
+                panic!("reacquisition must invoke a counted definition, never its numeric hint")
+            })))
+            .unwrap();
+        let fresh_calls = Rc::new(Cell::new(0));
+        let observed = fresh_calls.clone();
+        let _bound = crate::user_functions::install_local_bound_function_invoker(Rc::new(
+            move |runtime, binding, arguments, outputs, _| {
+                assert_eq!(binding.function, 1201);
+                assert!(binding
+                    .authority
+                    .local_lease(1201)
+                    .is_some_and(|lease| lease.matches(&fresh_owner)));
+                assert_eq!(outputs, 0);
+                observed.set(observed.get() + 1);
+                crate::execution::admit_executable_sequence_with(&runtime, move || async move {
+                    let _arguments = arguments;
+                    crate::execution::RootedValueSequence::new(runmat_value::ValueSequence::empty())
+                        .map_err(|error| error.into_runtime_error())
+                })
+            },
+        ))
+        .unwrap();
+        store(
+            &fresh,
+            &reopened,
+            "PersonalValue",
+            Value::Int(IntValue::U64(4)),
+        )
+        .await;
+        assert_eq!(fresh_calls.get(), 1);
+        assert_eq!(
+            read(&fresh, &reopened, "PersonalValue").await.value(),
+            &Value::Int(IntValue::U64(4))
+        );
+        let _replacement =
+            crate::user_functions::install_semantic_function_resolver(Some(Arc::new(|name| {
+                (name == "settingsValidatorFixture").then_some(2201)
+            })))
+            .unwrap();
+        let _unavailable = crate::user_functions::install_source_function_catalog(None).unwrap();
+        fresh.set_dynamic_function_loader(None);
+        store(
+            &fresh,
+            &reopened,
+            "TemporaryValue",
+            Value::Int(IntValue::U64(6)),
+        )
+        .await;
+        assert_eq!(
+            fresh_calls.get(),
+            2,
+            "a selected in-session definition stays frozen after namespace replacement"
+        );
+        assert_eq!(
+            calls.get(),
+            4,
+            "no old-session definition was recovered by numeric ID"
+        );
     });
 }
 

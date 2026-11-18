@@ -3,8 +3,7 @@
 The application preference host owns a typed custom-settings tree alongside
 flat `getpref` groups. The language `settings` root, group operations and setting
 value properties now use live session-issued handles over that tree. Product
-factory inventory, installation writes, group validation and cross-session
-validator reacquisition remain open.
+factory inventory, installation writes and group validation remain open.
 
 ## Follow the reference value lifetimes
 
@@ -202,16 +201,36 @@ Existing identity-bearing v1 settings without this optional field still decode,
 and old outer V2 flat fields remain unchanged. The session retains the selected
 RepeatableCallable under the original host and receiver identity. Removals,
 observed external deletion and session-resource retirement release those owners
-outside state borrows. Fresh sessions can read persisted validated settings;
-their edits currently fail because the inert name cannot reacquire source
-authority. No cross-session callback reload is claimed.
+outside state borrows.
+
+A fresh session reacquires a persisted name on its first validated assignment.
+The canonical named-call observer selects the current semantic definition,
+builtin or path source. A selected semantic definition must carry actual
+primary-file facts and counted definition authority. A cold path source uses
+the original source loader's no-invoke handle route with the exact observed
+candidate. An unavailable loader, unsupported selected route or changed
+path/class revision rejects the assignment before invoking the callback.
+Runtime rechecks the original setting identity and stored recipe after loading.
+It never reconstructs executable authority from a serialized function ID.
+
+The first selected callable remains frozen for that session and setting,
+including when names, files or path bindings later change. A concurrent first
+selection refuses the conflicting operation; callers can retry explicitly with
+the retained selection. Recipe changes reject rather than silently selecting a
+different callback. The document retains a name, not a source-version pin;
+fresh-session selection uses the current source environment.
 
 The existing settings suite now covers exact U64 callback arguments, zero
 outputs, once-only success/failure, original diagnostics, cancellation during
 validation, reentrant remove/recreate, pre-poll selection versus later name
 publication, unavailable source roles, and pending callback lease retirement.
-The existing native and browser reopen fixtures use the real `assert` validator
-before their original persistence transactions. A focused memory transaction
+The existing native and browser reopen fixtures reacquire the real `assert`
+validator before their original persistence transactions. The settings fixture
+reacquires a different session's counted primary definition and retains it
+after namespace replacement. The native source-loader fixture covers exact
+observed candidates, path/recipe changes, cancellation and failed-selection
+lease release. That adapter fixture does not compile an actual source file;
+full engine reopen qualification remains required. A focused memory transaction
 witness rejects mismatched validator names and encoded candidate receipts.
 All of these additions remain unrun in this source-only lane.
 
@@ -226,9 +245,9 @@ The API remains open for these owners and qualifications:
 - Route receiver mutations through the identity-checked host method, never the
   path-oriented administration primitive. Qualify the public error behavior of
   stale objects after deletion/recreation against the pinned MATLAB runtime.
-- Reacquire persisted validator recipes through actual current path/source
-  bindings before enabling edits in a fresh session. Qualify custom nested-group
-  inheritance and clearing-value fallback validation before enabling those forms.
+- Qualify engine-level source reopen and exact R2026a named-handle path/version
+  behavior. Qualify custom nested-group inheritance and clearing-value fallback
+  validation before enabling those forms.
   Group ValidationFcn and clearing a validated setting's personal or temporary
   layer currently reject explicitly. No callback runs for these unsupported forms.
   Registration-time checks of formal callback input/output declarations also

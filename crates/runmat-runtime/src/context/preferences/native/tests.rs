@@ -167,6 +167,250 @@ fn native_custom_settings_reopen_from_the_application_document() {
             .unwrap()["x"],
         Value::Num(2.)
     );
+    let fresh = runtime().with_service_ports(
+        crate::context::RuntimeServicePorts::default().with_preferences(Rc::new(reopened.clone())),
+    );
+    let checked = block_on(async {
+        crate::context::SettingsReceiver::root(&fresh)
+            .await?
+            .child(&fresh, "checked")
+            .await
+    })
+    .unwrap();
+    block_on(checked.mutate(
+        &fresh,
+        SetPersonalValue {
+            parent: vec![],
+            name: "checked".into(),
+            value: Value::Bool(true),
+        },
+    ))
+    .unwrap();
+    let after = block_on(reopened.custom_settings(runtime())).unwrap();
+    assert!(block_on(checked.mutate(
+        &fresh,
+        SetPersonalValue {
+            parent: vec![],
+            name: "checked".into(),
+            value: Value::Bool(false)
+        }
+    ))
+    .is_err());
+    assert_eq!(
+        block_on(reopened.custom_settings(runtime())).unwrap(),
+        after,
+        "reacquired validation rejects before persistence"
+    );
+}
+
+#[test]
+fn native_settings_source_reacquisition_fences_recipe_path_and_cancelled_selection() {
+    use crate::context::{CustomSettingsMutation::*, RuntimeServicePorts, SettingsReceiver};
+    use crate::user_functions::{DynamicFunctionLoadPhase, SourceFunctionInfo};
+    use std::{cell::Cell, ops::ControlFlow, sync::Arc};
+
+    // Exercise the real observed-path/no-invoke loader boundary. The installed
+    // execution port supplies an actual counted primary-definition fixture;
+    // no serialized ID or filename creates executable authority in Runtime.
+    for mode in ["success", "recipe", "path", "unavailable", "cancelled"] {
+        let directory = tempfile::tempdir().unwrap();
+        let source_path = directory.path().join("reacquireValidatorFixture.m");
+        std::fs::write(
+            &source_path,
+            "function reacquireValidatorFixture(value)\nassert(value);\nend\n",
+        )
+        .unwrap();
+        let path = directory.path().join("settings.json");
+        let driver = driver();
+        let host =
+            Rc::new(NativePreferenceService::new(path.clone(), driver.handle().clone()).unwrap());
+        block_on(host.mutate_custom_settings(
+            runtime(),
+            AddSetting {
+                parent: vec![],
+                name: "checked".into(),
+                hidden: false,
+                read_only: false,
+                personal_value: None,
+                validation_function: Some("reacquireValidatorFixture".into()),
+            },
+        ))
+        .unwrap();
+        let search = Arc::new(crate::builtins::common::path_state::SearchPath::new(
+            directory.path().to_string_lossy().into_owned(),
+        ));
+        let cancellation = Rc::new(runmat_execution::cancellation::CancellationSource::new());
+        let fresh = runtime()
+            .with_service_ports(RuntimeServicePorts::default().with_preferences(host.clone()))
+            .with_search_path(search.clone())
+            .with_cancellation_token(cancellation.token());
+        let _scope = fresh.enter();
+        let receiver = block_on(async {
+            SettingsReceiver::root(&fresh)
+                .await?
+                .child(&fresh, "checked")
+                .await
+        })
+        .unwrap();
+        let definition = Arc::new(runmat_value::FunctionDefinitionOwner::default());
+        let callbacks = Rc::new(Cell::new(0));
+        let observed = callbacks.clone();
+        let expected = definition.clone();
+        let _invoker = crate::user_functions::install_local_bound_function_invoker(Rc::new(
+            move |runtime, binding, arguments, outputs, lexical| {
+                assert_eq!(binding.function, 4201);
+                assert!(binding
+                    .authority
+                    .local_lease(4201)
+                    .is_some_and(|lease| lease.matches(&expected)));
+                assert!(lexical.is_none());
+                assert_eq!(outputs, 0);
+                observed.set(observed.get() + 1);
+                crate::execution::admit_executable_sequence_with(&runtime, move || async move {
+                    let _arguments = arguments;
+                    crate::execution::RootedValueSequence::new(runmat_value::ValueSequence::empty())
+                        .map_err(|error| error.into_runtime_error())
+                })
+            },
+        ))
+        .unwrap();
+        let selections = Rc::new(Cell::new(0));
+        if mode != "unavailable" {
+            let selected = selections.clone();
+            let source_path = source_path.clone();
+            let path = path.clone();
+            let definition = definition.clone();
+            let search = search.clone();
+            let cancellation = cancellation.clone();
+            fresh.set_dynamic_function_loader(Some(Rc::new(
+                move |runtime, name, arguments, outputs, phase, _| {
+                    assert_eq!(name, "reacquireValidatorFixture");
+                    assert!(arguments.is_empty());
+                    assert_eq!(outputs, 1);
+                    let DynamicFunctionLoadPhase::Handle {
+                        class: None,
+                        selected_source: Some(source),
+                    } = phase
+                    else {
+                        panic!("observe then select exact source handle")
+                    };
+                    assert_eq!(source.path(), source_path.as_path());
+                    assert!(matches!(
+                        source.origin(),
+                        crate::builtins::common::path_search::FileCandidateOrigin::SearchRoot { .. }
+                    ));
+                    selected.set(selected.get() + 1);
+                    let target = crate::user_functions::bound_function_handle_from_source_info(
+                        SourceFunctionInfo {
+                            source_id: runmat_types::SourceId(4201),
+                            name,
+                            function: 4201,
+                            role: runmat_types::FunctionSourceRole::Primary,
+                            binding_origin: None,
+                            source_file: Some(source_path.to_string_lossy().into_owned()),
+                            definition_owners: Some(Arc::new(vec![(4201, definition.clone())])),
+                        },
+                    );
+                    let path = path.clone();
+                    let search = search.clone();
+                    let cancellation = cancellation.clone();
+                    crate::execution::admit_dynamic_function_load_with(
+                        &runtime,
+                        move || async move {
+                            let _arguments = arguments;
+                            match mode {
+                                "recipe" => {
+                                    let mut document: serde_json::Value =
+                                        serde_json::from_slice(&std::fs::read(&path).unwrap())
+                                            .unwrap();
+                                    document["custom_settings"]["root"]["settings"]["checked"]
+                                        ["validation_function"] =
+                                        serde_json::Value::String("changedValidator".into());
+                                    std::fs::write(&path, serde_json::to_vec(&document).unwrap())
+                                        .unwrap();
+                                }
+                                "path" => {
+                                    search.refresh_generation().unwrap();
+                                }
+                                "cancelled" => {
+                                    cancellation.cancel(runmat_execution::CancellationReason::User);
+                                }
+                                _ => {}
+                            }
+                            let sequence =
+                                crate::user_functions::test_support::rooted_single_value_sequence(
+                                    target,
+                                )?;
+                            Ok(ControlFlow::Break(sequence))
+                        },
+                    )
+                },
+            )));
+        }
+        let result = block_on(receiver.mutate(
+            &fresh,
+            SetPersonalValue {
+                parent: vec![],
+                name: "checked".into(),
+                value: Value::Int(IntValue::U64(7)),
+            },
+        ));
+        if mode == "success" {
+            result.unwrap();
+            assert_eq!(selections.get(), 1);
+            assert_eq!(callbacks.get(), 1);
+            fresh.set_dynamic_function_loader(None);
+            std::fs::remove_file(&source_path).unwrap();
+            block_on(receiver.mutate(
+                &fresh,
+                SetPersonalValue {
+                    parent: vec![],
+                    name: "checked".into(),
+                    value: Value::Int(IntValue::U64(9)),
+                },
+            ))
+            .unwrap();
+            assert_eq!(
+                selections.get(),
+                1,
+                "already selected code never re-enters discovery"
+            );
+            assert_eq!(callbacks.get(), 2);
+            assert_eq!(
+                block_on(host.custom_settings(runtime()))
+                    .unwrap()
+                    .root
+                    .settings["checked"]
+                    .personal_value,
+                Some(Value::Int(IntValue::U64(9)))
+            );
+        } else {
+            let failure = result.unwrap_err().to_string();
+            match mode {
+                "recipe" => assert!(failure.contains("recipe changed"), "{failure}"),
+                "path" => assert!(failure.contains("source selection changed"), "{failure}"),
+                "unavailable" => assert!(failure.contains("source-handle loader"), "{failure}"),
+                _ => {}
+            }
+            assert_eq!(
+                callbacks.get(),
+                0,
+                "no callback executes after a failed selection fence"
+            );
+            assert_eq!(
+                block_on(host.custom_settings(runtime()))
+                    .unwrap()
+                    .root
+                    .settings["checked"]
+                    .personal_value,
+                None
+            );
+            assert!(
+                !definition.has_handles(),
+                "failed reacquisition leaves no retained callable lease"
+            );
+        }
+    }
 }
 
 #[test]

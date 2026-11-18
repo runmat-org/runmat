@@ -525,12 +525,17 @@ impl SettingsReceiver {
             if setting.read_only {
                 return Err(invalid("setting is read-only"));
             }
+            if selected.as_ref().is_some_and(|selected| {
+                Some(selected.name()) != setting.validation_function.as_deref()
+            }) {
+                return Err(invalid(
+                    "settings validation recipe changed from its selected callable",
+                ));
+            }
             if let Some(function) = &setting.validation_function {
-                let validator = selected
-                    .filter(|selected| selected.name() == function)
-                    .ok_or_else(|| {
-                        invalid("settings validator authority is unavailable in this session")
-                    })?;
+                let validator = self
+                    .validator_for_recipe(runtime, function, selected.as_ref())
+                    .await?;
                 validator.validate_payload(self, runtime, &payload).await?;
                 let after = super::preferences::encode_selected_preference(
                     value.value(),
