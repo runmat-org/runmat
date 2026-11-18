@@ -116,7 +116,7 @@ impl RuntimePreferenceService for BrowserPreferenceService {
     fn custom_settings(
         &self,
         runtime: RuntimeContext,
-    ) -> RuntimeServiceFuture<Result<super::CustomSettingsGroup, PreferenceServiceError>> {
+    ) -> RuntimeServiceFuture<Result<super::CustomSettingsSnapshot, PreferenceServiceError>> {
         let service = self.clone();
         Box::pin(async move {
             super::settings::preflight(&runtime)?;
@@ -124,10 +124,7 @@ impl RuntimePreferenceService for BrowserPreferenceService {
             let document = service
                 .read_document(&mut budget, runtime.command_profiling())
                 .await?;
-            document
-                .custom_settings
-                .unwrap_or_default()
-                .decode(&runtime, &mut budget)
+            super::settings::snapshot(document.custom_settings.as_ref(), &runtime, &mut budget)
                 .await
         })
     }
@@ -146,7 +143,36 @@ impl RuntimePreferenceService for BrowserPreferenceService {
             service
                 .mutate(
                     &mut budget,
-                    DocumentMutation::CustomSettings(encoded),
+                    DocumentMutation::CustomSettings {
+                        mutation: encoded,
+                        expected: None,
+                    },
+                    runtime.command_profiling(),
+                )
+                .await?;
+            Ok(())
+        })
+    }
+    fn mutate_custom_settings_checked(
+        &self,
+        runtime: RuntimeContext,
+        expected: super::SettingsReceiverIdentity,
+        mutation: super::CustomSettingsMutation,
+    ) -> RuntimeServiceFuture<Result<(), PreferenceServiceError>> {
+        let roots = super::settings::roots(&runtime, &mutation);
+        let service = self.clone();
+        Box::pin(async move {
+            let _roots = roots?;
+            let mut budget = runtime.cpu_cooperation();
+            checkpoint(&mut budget, 0).await?;
+            let mutation = super::settings::encode(&mutation, &mut budget, &runtime).await?;
+            service
+                .mutate(
+                    &mut budget,
+                    DocumentMutation::CustomSettings {
+                        mutation,
+                        expected: Some(expected),
+                    },
                     runtime.command_profiling(),
                 )
                 .await?;

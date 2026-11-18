@@ -50,7 +50,7 @@ impl RuntimePreferenceService for IsolatedMemoryPreferenceService {
     fn custom_settings(
         &self,
         runtime: RuntimeContext,
-    ) -> RuntimeServiceFuture<Result<super::CustomSettingsGroup, PreferenceServiceError>> {
+    ) -> RuntimeServiceFuture<Result<super::CustomSettingsSnapshot, PreferenceServiceError>> {
         let document = self.document.clone();
         Box::pin(async move {
             super::settings::preflight(&runtime)?;
@@ -60,11 +60,7 @@ impl RuntimePreferenceService for IsolatedMemoryPreferenceService {
                 .await_cancellable(document.lock())
                 .await
                 .map_err(storage)?;
-            document
-                .custom_settings
-                .clone()
-                .unwrap_or_default()
-                .decode(&runtime, &mut budget)
+            super::settings::snapshot(document.custom_settings.as_ref(), &runtime, &mut budget)
                 .await
         })
     }
@@ -86,7 +82,40 @@ impl RuntimePreferenceService for IsolatedMemoryPreferenceService {
                 .map_err(storage)?;
             let (candidate, _) = super::document::apply_mutation(
                 document.clone(),
-                super::document::DocumentMutation::CustomSettings(encoded),
+                super::document::DocumentMutation::CustomSettings {
+                    mutation: encoded,
+                    expected: None,
+                },
+            )
+            .map_err(|error| PreferenceServiceError::InvalidTransaction(error.to_string()))?;
+            checkpoint(&mut budget, 0).await?;
+            *document = candidate;
+            Ok(())
+        })
+    }
+    fn mutate_custom_settings_checked(
+        &self,
+        runtime: RuntimeContext,
+        expected: super::SettingsReceiverIdentity,
+        mutation: super::CustomSettingsMutation,
+    ) -> RuntimeServiceFuture<Result<(), PreferenceServiceError>> {
+        let roots = super::settings::roots(&runtime, &mutation);
+        let document = self.document.clone();
+        Box::pin(async move {
+            let _roots = roots?;
+            let mut budget = runtime.cpu_cooperation();
+            checkpoint(&mut budget, 0).await?;
+            let mutation = super::settings::encode(&mutation, &mut budget, &runtime).await?;
+            let mut document = budget
+                .await_cancellable(document.lock())
+                .await
+                .map_err(storage)?;
+            let (candidate, _) = super::document::apply_mutation(
+                document.clone(),
+                super::document::DocumentMutation::CustomSettings {
+                    mutation,
+                    expected: Some(expected),
+                },
             )
             .map_err(|error| PreferenceServiceError::InvalidTransaction(error.to_string()))?;
             checkpoint(&mut budget, 0).await?;

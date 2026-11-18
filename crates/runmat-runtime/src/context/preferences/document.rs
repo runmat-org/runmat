@@ -230,7 +230,7 @@ mod tests {
             PreferenceDocument::decode(br#"{"version":2,"groups":{},"other_app":{"keep":true}}"#)
                 .unwrap();
         assert!(document.custom_settings.is_none());
-        document.custom_settings = Some(Default::default());
+        document.custom_settings = Some(super::super::settings::StoredSettings::new().unwrap());
         let bytes = document.encode().unwrap();
         let reopened = PreferenceDocument::decode(&bytes).unwrap();
         assert_eq!(
@@ -253,6 +253,12 @@ mod tests {
         let preserved = PreferenceDocument::decode(&serde_json::to_vec(&older).unwrap()).unwrap();
         assert!(preserved.custom_settings.is_some());
         let mut raw: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let mut no_incarnation = raw.clone();
+        no_incarnation["custom_settings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("incarnation");
+        assert!(PreferenceDocument::decode(&serde_json::to_vec(&no_incarnation).unwrap()).is_err());
         raw["custom_settings"]["version"] = serde_json::json!(9);
         assert!(matches!(
             PreferenceDocument::decode(&serde_json::to_vec(&raw).unwrap()),

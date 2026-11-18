@@ -33,6 +33,16 @@ name segments rather than dotted strings. Empty names and the six supported
 SettingsGroup operation names are rejected. Group and setting names cannot
 collide, and a read-only custom setting requires a personal value.
 
+Live receivers must use `mutate_custom_settings_checked`. Its target identifies
+the receiver kind, original document incarnation, path and monotonic identity.
+The host checks all of these under its original transaction lock before applying
+the operation. A setting cannot authorize a group edit or vice versa. Removing
+and recreating a node invalidates its old identity; resetting the whole document
+invalidates its random incarnation even if the new sequence starts at one. The
+selected root can initialize an absent custom tree without inventing a child
+identity. Unchecked path operations remain host administration primitives and
+must not be used by language receivers.
+
 Native operations use the existing file lock, private stage, final authorization
 and definitive commit observer. Browser operations use the existing IndexedDB
 read/write transaction and completion observer. Unrelated flat preferences and
@@ -53,8 +63,10 @@ The optional `custom_settings` document member has its own version 1 schema.
 The outer preference document remains V2. Absent data means no custom tree;
 explicit null, malformed data and unsupported versions fail rather than reset
 the tree. Previous V2 readers preserved unknown application fields, so the new
-subsection can round-trip through that shape. Each custom node has a persistent
-monotonic identity; deleting and recreating a name does not reuse it. These are
+subsection can round-trip through that shape. The new subsection requires an
+incarnation; the earlier unpublished identity-less source format is not accepted.
+Each custom node has a persistent monotonic identity; deleting and recreating a
+name does not reuse it. These are
 internal receiver identities, not extra MATLAB properties. Native and browser
 reopen fixtures, isolated transaction checks and an older-reader shape witness
 were added to the existing owning suites. They have not been executed here.
@@ -76,11 +88,9 @@ owners before registration and canonical user examples can claim support:
   host. No MATLAB Editor or other product inventory has been invented. Merge
   the custom namespace with that host inventory without name collisions and
   compute ActiveValue rather than keep a stale copy.
-- Compare receiver identities inside the same transaction that mutates a value.
-  Current service methods are path-oriented host operations, not live receiver
-  calls. A language adapter must not read an identity and then overwrite a
-  different node recreated at that path. Qualify stale-object behavior after
-  deletion/recreation against the pinned MATLAB runtime.
+- Route receiver mutations through the identity-checked host method, never the
+  path-oriented administration primitive. Qualify the public error behavior of
+  stale objects after deletion/recreation against the pinned MATLAB runtime.
 - Resolve and invoke supported ValidationFcn callbacks through the existing
   callable owner before commit, then revalidate the target identity. Qualify
   nested-group validation inheritance and unsupported anonymous/nested handles.

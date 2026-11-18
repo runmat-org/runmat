@@ -62,7 +62,7 @@ async fn indexeddb_custom_settings_reopen_without_replacing_flat_preferences() {
     .unwrap();
     let before = reopened.custom_settings(runtime()).await.unwrap();
     assert_eq!(
-        before.groups["tool"].settings["wide"].personal_value,
+        before.root.groups["tool"].settings["wide"].personal_value,
         Some(Value::Int(IntValue::U64(u64::MAX)))
     );
     assert!(reopened

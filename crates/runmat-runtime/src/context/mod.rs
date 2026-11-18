@@ -174,9 +174,9 @@ pub use preferences::BrowserPreferenceService;
 #[cfg(not(target_arch = "wasm32"))]
 pub use preferences::NativePreferenceService;
 pub use preferences::{
-    CustomSetting, CustomSettingsGroup, CustomSettingsMutation,
+    CustomSetting, CustomSettingsGroup, CustomSettingsMutation, CustomSettingsSnapshot,
     IsolatedMemoryPreferenceService, PreferenceGroups, PreferenceServiceError, PreferenceValues,
-    RuntimePreferenceService,
+    RuntimePreferenceService, SettingsReceiverIdentity,
 };
 pub use runtime::{
     ProgramExecutionAssignmentGuard, ProgramExecutionJobGuard, ProgramSourceSelectionError,

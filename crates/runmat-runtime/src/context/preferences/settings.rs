@@ -25,6 +25,75 @@ pub struct CustomSettingsGroup<V = Value> {
     pub groups: BTreeMap<String, CustomSettingsGroup<V>>,
     pub settings: BTreeMap<String, CustomSetting<V>>,
 }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CustomSettingsSnapshot {
+    pub incarnation: Option<[u8; 16]>,
+    pub root: CustomSettingsGroup,
+}
+impl CustomSettingsSnapshot {
+    pub(super) fn empty() -> Self {
+        Self {
+            incarnation: None,
+            root: CustomSettingsGroup::default(),
+        }
+    }
+}
+
+/// Original receiver authority to compare inside the host's locked transaction.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SettingsReceiverIdentity {
+    Root,
+    Group {
+        incarnation: [u8; 16],
+        path: Vec<String>,
+        identity: u64,
+    },
+    Setting {
+        incarnation: [u8; 16],
+        parent: Vec<String>,
+        name: String,
+        identity: u64,
+    },
+}
+impl SettingsReceiverIdentity {
+    pub(super) fn matches_operation<V>(
+        &self,
+        mutation: &CustomSettingsMutation<V>,
+    ) -> Result<(), String> {
+        use CustomSettingsMutation::*;
+        let valid = match (self, mutation) {
+            (
+                Self::Root,
+                AddGroup { parent, .. }
+                | RemoveGroup { parent, .. }
+                | AddSetting { parent, .. }
+                | RemoveSetting { parent, .. },
+            ) => parent.is_empty(),
+            (
+                Self::Group { path, .. },
+                AddGroup { parent, .. }
+                | RemoveGroup { parent, .. }
+                | AddSetting { parent, .. }
+                | RemoveSetting { parent, .. },
+            ) => path == parent,
+            (
+                Self::Setting {
+                    parent: expected_parent,
+                    name: expected_name,
+                    ..
+                },
+                SetPersonalValue { parent, name, .. } | ClearPersonalValue { parent, name },
+            ) => expected_parent == parent && expected_name == name,
+            _ => false,
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err("settings mutation does not target its original receiver".into())
+        }
+    }
+}
 impl<V> Default for CustomSettingsGroup<V> {
     fn default() -> Self {
         Self {
@@ -156,16 +225,24 @@ pub(super) async fn encode(
 #[serde(deny_unknown_fields)]
 pub(super) struct StoredSettings {
     version: u32,
+    incarnation: [u8; 16],
     next_identity: u64,
     root: CustomSettingsGroup<ValuePayload>,
 }
-impl Default for StoredSettings {
-    fn default() -> Self {
-        Self {
+impl StoredSettings {
+    pub(super) fn new() -> Result<Self, String> {
+        let mut incarnation = [0; 16];
+        getrandom::getrandom(&mut incarnation)
+            .map_err(|error| format!("could not create settings incarnation: {error}"))?;
+        if incarnation == [0; 16] {
+            return Err("settings incarnation must not be zero".into());
+        }
+        Ok(Self {
             version: 1,
+            incarnation,
             next_identity: 1,
             root: CustomSettingsGroup::default(),
-        }
+        })
     }
 }
 fn valid_name(name: &str) -> Result<(), String> {
@@ -193,6 +270,9 @@ impl StoredSettings {
                 "unsupported hierarchical settings version {}",
                 self.version
             ));
+        }
+        if self.incarnation == [0; 16] {
+            return Err("settings incarnation must not be zero".into());
         }
         if self.root.identity != 0 || self.next_identity == 0 {
             return Err("invalid settings root or identity counter".into());
@@ -333,11 +413,51 @@ impl StoredSettings {
         }
         Ok(())
     }
+    pub(super) fn check<V>(
+        &self,
+        expected: &SettingsReceiverIdentity,
+        mutation: &CustomSettingsMutation<V>,
+    ) -> Result<(), String> {
+        expected.matches_operation(mutation)?;
+        let (incarnation, path, setting, identity) = match expected {
+            SettingsReceiverIdentity::Root => return Ok(()),
+            SettingsReceiverIdentity::Group {
+                incarnation,
+                path,
+                identity,
+            } => (incarnation, path, None, identity),
+            SettingsReceiverIdentity::Setting {
+                incarnation,
+                parent,
+                name,
+                identity,
+            } => (incarnation, parent, Some(name), identity),
+        };
+        if incarnation != &self.incarnation {
+            return Err("settings receiver belongs to a retired document incarnation".into());
+        }
+        let mut group = &self.root;
+        for part in path {
+            group = group
+                .groups
+                .get(part)
+                .ok_or_else(|| "settings receiver group was removed".to_string())?;
+        }
+        let current = if let Some(name) = setting {
+            group.settings.get(name).map(|setting| setting.identity)
+        } else {
+            Some(group.identity)
+        };
+        if current != Some(*identity) {
+            return Err("settings receiver was removed or replaced".into());
+        }
+        Ok(())
+    }
     pub(super) async fn decode(
         &self,
         runtime: &RuntimeContext,
         budget: &mut crate::execution::CpuCooperationBudget,
-    ) -> Result<CustomSettingsGroup, PreferenceServiceError> {
+    ) -> Result<CustomSettingsSnapshot, PreferenceServiceError> {
         fn group<'a>(
             source: &'a CustomSettingsGroup<ValuePayload>,
             runtime: &'a RuntimeContext,
@@ -383,6 +503,20 @@ impl StoredSettings {
                 Ok(result)
             })
         }
-        group(&self.root, runtime, budget).await
+        Ok(CustomSettingsSnapshot {
+            incarnation: Some(self.incarnation),
+            root: group(&self.root, runtime, budget).await?,
+        })
+    }
+}
+
+pub(super) async fn snapshot(
+    source: Option<&StoredSettings>,
+    runtime: &RuntimeContext,
+    budget: &mut crate::execution::CpuCooperationBudget,
+) -> Result<CustomSettingsSnapshot, PreferenceServiceError> {
+    match source {
+        Some(source) => source.decode(runtime, budget).await,
+        None => Ok(CustomSettingsSnapshot::empty()),
     }
 }

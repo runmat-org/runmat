@@ -15,6 +15,122 @@ fn runtime() -> RuntimeContext {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
+fn checked_settings_receivers_reject_recreated_nodes_at_commit() {
+    use crate::context::{CustomSettingsMutation::*, SettingsReceiverIdentity as Identity};
+    let service = IsolatedMemoryPreferenceService::new();
+    block_on(service.mutate_custom_settings_checked(
+        runtime(),
+        Identity::Root,
+        AddGroup {
+            parent: vec![],
+            name: "tool".into(),
+            hidden: false,
+        },
+    ))
+    .unwrap();
+    let snapshot = block_on(service.custom_settings(runtime())).unwrap();
+    let group = Identity::Group {
+        incarnation: snapshot.incarnation.unwrap(),
+        path: vec!["tool".into()],
+        identity: snapshot.root.groups["tool"].identity,
+    };
+    let add = || AddSetting {
+        parent: vec!["tool".into()],
+        name: "value".into(),
+        hidden: false,
+        read_only: false,
+        personal_value: Some(Value::Num(1.)),
+    };
+    block_on(service.mutate_custom_settings_checked(runtime(), group.clone(), add())).unwrap();
+    let snapshot = block_on(service.custom_settings(runtime())).unwrap();
+    let setting = Identity::Setting {
+        incarnation: snapshot.incarnation.unwrap(),
+        parent: vec!["tool".into()],
+        name: "value".into(),
+        identity: snapshot.root.groups["tool"].settings["value"].identity,
+    };
+    // Construct the original receiver's future before another transaction
+    // removes and recreates its target. Authorization must occur at commit.
+    let stale_write = service.mutate_custom_settings_checked(
+        runtime(),
+        setting.clone(),
+        SetPersonalValue {
+            parent: vec!["tool".into()],
+            name: "value".into(),
+            value: Value::Num(99.),
+        },
+    );
+    block_on(service.mutate_custom_settings_checked(
+        runtime(),
+        group.clone(),
+        RemoveSetting {
+            parent: vec!["tool".into()],
+            name: "value".into(),
+        },
+    ))
+    .unwrap();
+    block_on(service.mutate_custom_settings_checked(runtime(), group.clone(), add())).unwrap();
+    let before = block_on(service.document_bytes()).unwrap();
+    assert!(block_on(stale_write).is_err());
+    assert!(block_on(service.mutate_custom_settings_checked(
+        runtime(),
+        setting,
+        AddGroup {
+            parent: vec![],
+            name: "wrongReceiver".into(),
+            hidden: false
+        }
+    ))
+    .is_err());
+    assert_eq!(block_on(service.document_bytes()).unwrap(), before);
+    block_on(service.mutate_custom_settings_checked(
+        runtime(),
+        Identity::Root,
+        RemoveGroup {
+            parent: vec![],
+            name: "tool".into(),
+        },
+    ))
+    .unwrap();
+    block_on(service.mutate_custom_settings_checked(
+        runtime(),
+        Identity::Root,
+        AddGroup {
+            parent: vec![],
+            name: "tool".into(),
+            hidden: false,
+        },
+    ))
+    .unwrap();
+    assert!(
+        block_on(service.mutate_custom_settings_checked(runtime(), group.clone(), add())).is_err()
+    );
+    let reset = IsolatedMemoryPreferenceService::new();
+    block_on(reset.mutate_custom_settings_checked(
+        runtime(),
+        Identity::Root,
+        AddGroup {
+            parent: vec![],
+            name: "tool".into(),
+            hidden: false,
+        },
+    ))
+    .unwrap();
+    // The sequence is one again, but a different document cannot authorize
+    // this original receiver even when its path and sequence coincide.
+    assert_eq!(
+        block_on(reset.custom_settings(runtime()))
+            .unwrap()
+            .root
+            .groups["tool"]
+            .identity,
+        1
+    );
+    assert!(block_on(reset.mutate_custom_settings_checked(runtime(), group, add())).is_err());
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
 fn custom_settings_share_the_real_document_without_aliasing_flat_preferences() {
     use crate::context::CustomSettingsMutation::*;
     let service = IsolatedMemoryPreferenceService::new();
@@ -91,7 +207,7 @@ fn custom_settings_share_the_real_document_without_aliasing_flat_preferences() {
     }
     let reopened = IsolatedMemoryPreferenceService::from_document_bytes(&before).unwrap();
     let tree = block_on(reopened.custom_settings(runtime())).unwrap();
-    let child = &tree.groups["custom"].groups["literal.child"];
+    let child = &tree.root.groups["custom"].groups["literal.child"];
     assert!(child.hidden);
     assert!(child.settings["wide"].hidden);
     assert_eq!(
@@ -114,6 +230,7 @@ fn custom_settings_share_the_real_document_without_aliasing_flat_preferences() {
     .unwrap();
     assert!(block_on(reopened.custom_settings(runtime()))
         .unwrap()
+        .root
         .groups["custom"]
         .groups["literal.child"]
         .settings["wide"]
@@ -160,6 +277,7 @@ fn custom_settings_share_the_real_document_without_aliasing_flat_preferences() {
     .unwrap();
     assert!(block_on(reopened.custom_settings(runtime()))
         .unwrap()
+        .root
         .groups
         .is_empty());
     block_on(reopened.mutate_custom_settings(
@@ -174,9 +292,10 @@ fn custom_settings_share_the_real_document_without_aliasing_flat_preferences() {
     assert!(
         block_on(reopened.custom_settings(runtime()))
             .unwrap()
+            .root
             .groups["custom"]
             .identity
-            > tree.groups["custom"].identity
+            > tree.root.groups["custom"].identity
     );
     assert!(block_on(reopened.group_values(runtime(), "custom".into()))
         .unwrap()

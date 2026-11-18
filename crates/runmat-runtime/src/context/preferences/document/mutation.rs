@@ -5,7 +5,10 @@ use crate::context::{UserPathSetting, UserPathSnapshot};
 use runmat_execution::value::ValuePayload;
 
 pub(in crate::context::preferences) enum DocumentMutation {
-    CustomSettings(crate::context::preferences::CustomSettingsMutation<ValuePayload>),
+    CustomSettings {
+        mutation: crate::context::preferences::CustomSettingsMutation<ValuePayload>,
+        expected: Option<crate::context::preferences::SettingsReceiverIdentity>,
+    },
     Set {
         group: String,
         entries: Vec<(String, ValuePayload)>,
@@ -42,10 +45,35 @@ pub(in crate::context::preferences) fn apply(
     let mut changed = false;
     let mut return_user_path = false;
     match mutation {
-        DocumentMutation::CustomSettings(mutation) => {
+        DocumentMutation::CustomSettings { mutation, expected } => {
+            if let Some(expected) = &expected {
+                match &document.custom_settings {
+                    Some(settings) => settings
+                        .check(expected, &mutation)
+                        .map_err(DocumentMutationError::Settings)?,
+                    None => {
+                        if expected != &crate::context::preferences::SettingsReceiverIdentity::Root
+                        {
+                            return Err(DocumentMutationError::Settings(
+                                "settings receiver document was removed".into(),
+                            ));
+                        }
+                        expected
+                            .matches_operation(&mutation)
+                            .map_err(DocumentMutationError::Settings)?;
+                    }
+                }
+            }
+            if document.custom_settings.is_none() {
+                document.custom_settings = Some(
+                    super::super::settings::StoredSettings::new()
+                        .map_err(DocumentMutationError::Settings)?,
+                );
+            }
             let settings = document
                 .custom_settings
-                .get_or_insert_with(Default::default);
+                .as_mut()
+                .expect("existing or initialized settings");
             settings
                 .mutate(mutation)
                 .map_err(DocumentMutationError::Settings)?;

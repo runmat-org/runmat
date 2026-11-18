@@ -28,7 +28,10 @@ pub use browser::BrowserPreferenceService;
 pub type PreferenceValues = BTreeMap<String, Value>;
 pub type PreferenceGroups = BTreeMap<String, PreferenceValues>;
 mod settings;
-pub use settings::{CustomSetting, CustomSettingsGroup, CustomSettingsMutation};
+pub use settings::{
+    CustomSetting, CustomSettingsGroup, CustomSettingsMutation, CustomSettingsSnapshot,
+    SettingsReceiverIdentity,
+};
 
 async fn encode_selected_preference(
     value: &Value,
@@ -117,7 +120,7 @@ pub trait RuntimePreferenceService {
     fn custom_settings(
         &self,
         _runtime: RuntimeContext,
-    ) -> RuntimeServiceFuture<Result<CustomSettingsGroup, PreferenceServiceError>> {
+    ) -> RuntimeServiceFuture<Result<CustomSettingsSnapshot, PreferenceServiceError>> {
         Box::pin(async { Err(PreferenceServiceError::SettingsUnavailable) })
     }
     /// Adds, removals and personal-value edits use one existing document commit.
@@ -126,6 +129,16 @@ pub trait RuntimePreferenceService {
     fn mutate_custom_settings(
         &self,
         _runtime: RuntimeContext,
+        _mutation: CustomSettingsMutation,
+    ) -> RuntimeServiceFuture<Result<(), PreferenceServiceError>> {
+        Box::pin(async { Err(PreferenceServiceError::SettingsUnavailable) })
+    }
+    /// Language receivers must use this method: identity and operation target
+    /// are compared under the same transaction lock that publishes the edit.
+    fn mutate_custom_settings_checked(
+        &self,
+        _runtime: RuntimeContext,
+        _expected: SettingsReceiverIdentity,
         _mutation: CustomSettingsMutation,
     ) -> RuntimeServiceFuture<Result<(), PreferenceServiceError>> {
         Box::pin(async { Err(PreferenceServiceError::SettingsUnavailable) })

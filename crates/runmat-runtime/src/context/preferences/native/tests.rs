@@ -31,6 +31,49 @@ fn driver() -> tokio::runtime::Runtime {
 }
 
 #[test]
+fn native_settings_document_reset_revokes_old_receiver_incarnations() {
+    use crate::context::{CustomSettingsMutation::*, SettingsReceiverIdentity as Identity};
+    let directory = tempfile::tempdir().unwrap();
+    let driver = driver();
+    let path = directory.path().join("application.json");
+    let service = NativePreferenceService::new(path.clone(), driver.handle().clone()).unwrap();
+    let add = || AddGroup {
+        parent: vec![],
+        name: "tool".into(),
+        hidden: false,
+    };
+    block_on(service.mutate_custom_settings_checked(runtime(), Identity::Root, add())).unwrap();
+    let snapshot = block_on(service.custom_settings(runtime())).unwrap();
+    let original = Identity::Group {
+        incarnation: snapshot.incarnation.unwrap(),
+        path: vec!["tool".into()],
+        identity: snapshot.root.groups["tool"].identity,
+    };
+    std::fs::write(&path, br#"{"version":2,"groups":{}}"#).unwrap();
+    block_on(service.mutate_custom_settings_checked(runtime(), Identity::Root, add())).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    assert!(block_on(service.mutate_custom_settings_checked(
+        runtime(),
+        original,
+        AddSetting {
+            parent: vec!["tool".into()],
+            name: "mustNotExist".into(),
+            hidden: false,
+            read_only: false,
+            personal_value: None
+        }
+    ))
+    .is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert!(block_on(service.custom_settings(runtime()))
+        .unwrap()
+        .root
+        .groups["tool"]
+        .settings
+        .is_empty());
+}
+
+#[test]
 fn native_custom_settings_reopen_from_the_application_document() {
     use crate::context::CustomSettingsMutation::*;
     let directory = tempfile::tempdir().unwrap();
@@ -79,6 +122,7 @@ fn native_custom_settings_reopen_from_the_application_document() {
     assert_eq!(
         block_on(reopened.custom_settings(runtime()))
             .unwrap()
+            .root
             .groups["tool"]
             .settings["wide"]
             .personal_value,
