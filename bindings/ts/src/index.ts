@@ -724,6 +724,25 @@ export type ResumeInputValue = ResumeInputScalar | ResumeInputPayload;
 export type InputHandlerResult = ResumeInputValue | Promise<ResumeInputValue>;
 export type InputHandler = (request: InputRequest) => InputHandlerResult;
 
+export interface QuestionDialogRequest {
+  readonly lines: readonly string[];
+  readonly title: string;
+  readonly buttons: readonly string[];
+  /** Zero-based Enter action. An absent index leaves Enter unbound. */
+  readonly default_button?: number | null;
+  readonly interpreter: "plain" | "tex";
+}
+
+export type QuestionDialogResponse =
+  | { kind: "button"; index: number }
+  | { kind: "dismissed" };
+
+/** Abort retires the application's pending modal without choosing an answer. */
+export type QuestionDialogHandler = (
+  request: QuestionDialogRequest,
+  signal: AbortSignal
+) => QuestionDialogResponse | Promise<QuestionDialogResponse>;
+
 export interface AxesInfo {
   handle: number;
   axesRows: number;
@@ -1292,6 +1311,7 @@ export interface RunMatSessionHandle {
   gpuStatus(): GpuStatus;
   cancelExecution(): void;
   setInputHandler(handler: InputHandler | null): Promise<void>;
+  setQuestionDialogHandler?(handler: QuestionDialogHandler | null): Promise<void>;
   materializeVariable(
     selector: WorkspaceMaterializeSelector,
     options?: MaterializeVariableOptions
@@ -1416,6 +1436,7 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
   gpuStatus(): GpuStatus;
   cancelExecution?: () => void;
   setInputHandler?: (handler: InputHandler | null) => void;
+  setQuestionDialogHandler?: (handler: QuestionDialogHandler | null) => void;
   materializeVariable?: (
     selector: WorkspaceMaterializeSelectorWire,
     options?: MaterializeVariableOptionsWire
@@ -3046,6 +3067,14 @@ class WebRunMatSession implements RunMatSessionHandle {
       throw new Error("The loaded runmat-wasm module does not expose setInputHandler yet.");
     }
     this.native.setInputHandler(handler ? (request: InputRequest) => handler(request) : null);
+  }
+
+  async setQuestionDialogHandler(handler: QuestionDialogHandler | null): Promise<void> {
+    this.ensureActive();
+    if (typeof this.native.setQuestionDialogHandler !== "function") {
+      throw new Error("The loaded runmat-wasm module does not expose setQuestionDialogHandler.");
+    }
+    this.native.setQuestionDialogHandler(handler);
   }
 
   async materializeVariable(

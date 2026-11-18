@@ -42,7 +42,6 @@ use tracing::{info, info_span};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
-use crate::api::init::install_fs_provider_value;
 #[cfg(target_arch = "wasm32")]
 use crate::api::streams::JsInputHandler;
 use crate::runtime::config::{
@@ -50,6 +49,7 @@ use crate::runtime::config::{
     SessionConfig,
 };
 use crate::runtime::execution::BrowserExecutionService;
+use crate::runtime::filesystem::{install_js_fs_provider, JsDialogHost};
 use crate::runtime::gpu::{capture_memory_usage, GpuStatus};
 use crate::runtime::logging::init_logging_once;
 use crate::runtime::state::clear_figure_event_callback as clear_figure_event_callback_state;
@@ -88,7 +88,7 @@ pub struct RunMatWasm {
     telemetry_sink: Option<Arc<dyn TelemetrySink>>,
     package_cache: Option<Arc<dyn runmat_package_cache::CacheBackend>>,
     execution_service: std::rc::Rc<BrowserExecutionService>,
-    dialog_host: RefCell<Option<std::rc::Rc<dyn runmat_runtime::context::RuntimeHostService>>>,
+    dialog_host: RefCell<Option<std::rc::Rc<JsDialogHost>>>,
     application_settings:
         Option<std::rc::Rc<runmat_runtime::context::IsolatedMemoryPreferenceService>>,
 }
@@ -257,7 +257,7 @@ impl RunMatWasm {
         telemetry_sink: Option<Arc<dyn TelemetrySink>>,
         package_cache: Option<Arc<dyn runmat_package_cache::CacheBackend>>,
         execution_service: std::rc::Rc<BrowserExecutionService>,
-        dialog_host: Option<std::rc::Rc<dyn runmat_runtime::context::RuntimeHostService>>,
+        dialog_host: Option<std::rc::Rc<JsDialogHost>>,
     ) -> Self {
         let fea_admission = std::rc::Rc::new(RefCell::new(None));
         let active_fea_lease = std::rc::Rc::new(RefCell::new(None));
@@ -1933,14 +1933,51 @@ impl RunMatWasm {
     #[wasm_bindgen(js_name = setFsProvider)]
     pub fn set_fs_provider(&self, bindings: JsValue) -> Result<(), JsValue> {
         self.ensure_not_disposed()?;
-        let host = install_fs_provider_value(bindings).map_err(|err| {
+        let host = install_js_fs_provider(&bindings).map_err(|err| {
             js_error(&format!(
                 "Failed to install filesystem provider: {}",
                 js_value_to_string(err)
             ))
         })?;
+        let question = self
+            .dialog_host
+            .borrow()
+            .as_ref()
+            .and_then(|host| host.question_handler());
+        host.set_question_handler(question);
         self.session.borrow_mut().install_host_service(host.clone());
         self.dialog_host.replace(Some(host));
+        Ok(())
+    }
+
+    /// Install an application-owned presenter on this session. Selection
+    /// changes are limited to an idle session, before execution captures it.
+    #[wasm_bindgen(js_name = setQuestionDialogHandler)]
+    pub fn set_question_dialog_handler(&self, handler: JsValue) -> Result<(), JsValue> {
+        self.ensure_not_disposed()?;
+        if self.in_flight_session.get() {
+            return Err(js_error(
+                "Cannot change the question dialog handler during execution",
+            ));
+        }
+        let handler = if handler.is_null() || handler.is_undefined() {
+            None
+        } else {
+            Some(
+                handler
+                    .dyn_into::<js_sys::Function>()
+                    .map_err(|_| js_error("setQuestionDialogHandler expects a Function or null"))?,
+            )
+        };
+        let mut selected = self.dialog_host.borrow_mut();
+        if let Some(host) = selected.as_ref() {
+            host.set_question_handler(handler);
+        } else if handler.is_some() {
+            let host = std::rc::Rc::new(JsDialogHost::default());
+            host.set_question_handler(handler);
+            self.session.borrow_mut().install_host_service(host.clone());
+            *selected = Some(host);
+        }
         Ok(())
     }
 
@@ -1953,6 +1990,9 @@ impl RunMatWasm {
             .drain_scope(runmat_execution::CancellationReason::Shutdown);
         if let Some(active) = self.active_interrupt.borrow().as_ref() {
             active.cancel(runmat_execution::CancellationReason::Shutdown);
+        }
+        if let Some(host) = self.dialog_host.borrow().as_ref() {
+            host.set_question_handler(None);
         }
         runmat_runtime::execution::RuntimeExecutionServices::drain_scope(
             self.execution_service.as_ref(),

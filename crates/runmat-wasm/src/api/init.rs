@@ -10,7 +10,7 @@ use crate::api::plot::ensure_figure_event_bridge;
 use crate::api::session::RunMatWasm;
 use crate::runtime::config::{ApplicationSettingsMode, InitOptions, SessionConfig};
 use crate::runtime::execution::{execution_host_from_options, BrowserExecutionService};
-use crate::runtime::filesystem::install_js_fs_provider;
+use crate::runtime::filesystem::{install_js_fs_provider, JsDialogHost};
 use crate::runtime::gpu::{
     capture_gpu_adapter_info, initialize_gpu_provider, install_cpu_provider,
     validate_webgpu_runtime, GpuStatus,
@@ -272,7 +272,7 @@ async fn package_cache_from_options(
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn install_fs_provider_from_options(
     options: &JsValue,
-) -> Result<Option<std::rc::Rc<dyn runmat_runtime::context::RuntimeHostService>>, JsValue> {
+) -> Result<Option<std::rc::Rc<JsDialogHost>>, JsValue> {
     if options.is_null() || options.is_undefined() || !options.is_object() {
         return Ok(None);
     }
@@ -281,29 +281,6 @@ pub(crate) fn install_fs_provider_from_options(
         return Ok(None);
     }
     install_js_fs_provider(&value).map(Some)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn install_fs_provider_from_options(
-    _options: &JsValue,
-) -> Result<Option<std::rc::Rc<dyn runmat_runtime::context::RuntimeHostService>>, JsValue> {
-    Ok(None)
-}
-
-#[cfg(target_arch = "wasm32")]
-pub(crate) fn install_fs_provider_value(
-    bindings: JsValue,
-) -> Result<std::rc::Rc<dyn runmat_runtime::context::RuntimeHostService>, JsValue> {
-    install_js_fs_provider(&bindings)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn install_fs_provider_value(
-    _bindings: JsValue,
-) -> Result<std::rc::Rc<dyn runmat_runtime::context::RuntimeHostService>, JsValue> {
-    Err(crate::wire::errors::js_error(
-        "filesystem provider installation is only available when targeting wasm32",
-    ))
 }
 
 #[cfg(target_arch = "wasm32")]
