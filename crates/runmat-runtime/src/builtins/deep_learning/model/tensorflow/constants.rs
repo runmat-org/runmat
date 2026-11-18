@@ -1,4 +1,4 @@
-//! Decode bounded real TensorProto constants without interpreting operators.
+//! Decode bounded real parameters and the literal image-flatten shape.
 use runmat_value::NumericStorage;
 
 use super::super::protobuf::{ReadError, Wire, WireValue};
@@ -7,6 +7,105 @@ use ReadError::{Invalid, Unsupported};
 
 type Result<T> = std::result::Result<T, ReadError>;
 pub(super) const MAX_TENSOR_BYTES: usize = 8 * 1024 * 1024;
+
+/// Inspect only the exact two-word, local shape argument of a saved Reshape.
+/// Integer tensors do not enter the serving-value evaluator.
+pub(super) fn reshape_dimensions(node: &Node<'_>, dtype: u64) -> Result<[i64; 2]> {
+    let (field, width) = match dtype {
+        3 => (7, 4),  // DT_INT32, int_val
+        9 => (10, 8), // DT_INT64, int64_val
+        _ => {
+            return Err(Unsupported(
+                "TensorFlow Reshape requires an int32 or int64 shape",
+            ))
+        }
+    };
+    if node.op != "Const" || !node.inputs.is_empty() {
+        return Err(Unsupported(
+            "TensorFlow Reshape requires a local, dependency-free shape Const",
+        ));
+    }
+    node.check_attributes(&["dtype", "value"])?;
+    if node
+        .attribute("dtype", 6)?
+        .map(WireValue::varint)
+        .transpose()?
+        != Some(dtype)
+    {
+        return Err(Invalid(
+            "TensorFlow Reshape shape dtype differs from Tshape",
+        ));
+    }
+    let bytes = node
+        .attribute("value", 8)?
+        .ok_or(Invalid("TensorFlow shape Const lacks a TensorProto"))?
+        .bytes()?;
+    if bytes.len() > 256 {
+        return Err(Invalid("TensorFlow Reshape shape Const exceeds its bound"));
+    }
+    let (mut declared, mut dimensions, mut version, mut raw) = (None, None, None, None);
+    let mut words = [0i64; 2];
+    let mut count = 0;
+    let mut wire = Wire::new(bytes);
+    let mut push = |unsigned: u64| -> Result<()> {
+        let word = unsigned as i64;
+        if count == words.len() || (width == 4 && i32::try_from(word).is_err()) {
+            return Err(Invalid("invalid TensorFlow Reshape shape words"));
+        }
+        words[count] = word;
+        count += 1;
+        Ok(())
+    };
+    while let Some((tag, value)) = wire.next()? {
+        match tag {
+            1 => set(&mut declared, value.varint()?)?,
+            2 => set(&mut dimensions, shape(value.bytes()?)?)?,
+            3 => set(&mut version, value.varint()?)?,
+            4 => set(&mut raw, value.bytes()?)?,
+            tag if tag == field => {
+                if let WireValue::Bytes(packed) = value {
+                    let mut packed = Wire::new(packed);
+                    while !packed.is_empty() {
+                        push(packed.varint()?)?;
+                    }
+                } else {
+                    push(value.varint()?)?;
+                }
+            }
+            _ => {
+                return Err(Invalid(
+                    "unexpected field in TensorFlow Reshape shape tensor",
+                ))
+            }
+        }
+    }
+    if declared != Some(dtype)
+        || dimensions.as_deref() != Some(&[Some(2)][..])
+        || version.unwrap_or(0) != 0
+    {
+        return Err(Invalid(
+            "TensorFlow Reshape needs an exact rank-one shape tensor of length two",
+        ));
+    }
+    match raw {
+        Some(raw) if count == 0 && raw.len() == 2 * width => {
+            for (slot, word) in words.iter_mut().zip(raw.chunks_exact(width)) {
+                *slot = if width == 4 {
+                    i64::from(i32::from_le_bytes(word.try_into().expect("four bytes")))
+                } else {
+                    i64::from_le_bytes(word.try_into().expect("eight bytes"))
+                };
+            }
+        }
+        None if count == 2 => {}
+        _ => {
+            return Err(Invalid(
+                "TensorFlow Reshape shape must contain exactly two explicit words",
+            ))
+        }
+    }
+    Ok(words)
+}
 
 pub(super) struct Constant {
     pub dims: Vec<usize>,

@@ -94,7 +94,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some(NAME), slug: Some(NAME),
     summary: "Import supported TensorFlow 2 SavedModel feature and image networks.",
-    description: "Use `importTensorFlowNetwork(folder, TargetNetwork='dlnetwork')` to import a supported feature or image serving graph. For a legacy feature DAGNetwork, specify `OutputLayerType='classification'` or `OutputLayerType='regression'`. The importer preserves the original numeric class of frozen or checkpoint-backed kernels.",
+    description: "Use `importTensorFlowNetwork(folder, TargetNetwork='dlnetwork')` to import a supported feature or image serving graph. For a legacy DAGNetwork with a feature output, specify `OutputLayerType='classification'` or `OutputLayerType='regression'`. The importer preserves the original numeric class of frozen or checkpoint-backed kernels.",
     keywords: &["TensorFlow", "SavedModel", "serving signature", "pretrained", "network import"],
     related: &["dlnetwork", "importKerasNetwork", "importONNXNetwork", "predict", "classify"],
     sections: &[
@@ -106,8 +106,9 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection { heading: "Admitted models", paragraphs: &[
             "Supply a local folder with a nonempty saved_model.pb of at most 32 MiB. RunMat selects the TensorFlow 2 serve MetaGraph and its serving_default signature. The signature has one real single or double input and output with dynamic batch.",
             "Feature graphs support Identity, untransposed MatMul, an optional BiasAdd after the dot product, ReLU, and feature Softmax. Image dlnetwork graphs support Identity, ungrouped NHWC Conv2D, an optional BiasAdd after correlation, ReLU, and spatial AvgPool. Convolution and pooling accept VALID or SAME padding. AvgPool excludes the padded positions; the public PaddingValue property does not expose the 'mean' spelling yet.",
+            "A supported NHWC image graph can use Keras-style Reshape with a literal [-1,height*width*channels] target to flatten each observation for a feature head. For a legacy image classifier with feature scores, use OutputLayerType='classification' and pass images to classify.",
             "Parameters can be frozen constants or read-only variables with an explicit V2 SaverDef binding to a local single-shard TensorBundle. RunMat reads the selected variables through the saved assignment and RestoreV2 result metadata without running TensorFlow or any restore, assignment, initializer, or asset operation.",
-            "BiasAdd outside a preceding MatMul or Conv2D, MaxPool, global pooling, spatial Softmax, image-to-feature conversion, grouped convolution, explicit padding, NCHW, legacy image and pixel outputs, saved loss discovery, multiple inputs or outputs, branched graphs, custom layers, resident execution and managed host budgets remain unsupported.",
+            "Computed reshape targets, other reshapes or transposes, BiasAdd outside a preceding MatMul or Conv2D, MaxPool, global pooling, spatial Softmax, grouped convolution, explicit padding, NCHW, legacy spatial and pixel outputs, saved loss discovery, multiple inputs or outputs, branched graphs, custom layers, resident execution and managed host budgets remain unsupported.",
         ]},
     ],
     examples: &[],

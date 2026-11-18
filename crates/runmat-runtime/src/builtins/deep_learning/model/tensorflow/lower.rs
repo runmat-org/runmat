@@ -10,7 +10,7 @@ use runmat_value::{NumericStorage, Tensor, Value};
 
 use super::super::protobuf::ReadError;
 use super::checkpoint;
-use super::constants::{Constant, MAX_TENSOR_BYTES};
+use super::constants::{reshape_dimensions, Constant, MAX_TENSOR_BYTES};
 use super::proto::{
     boolean, control_name, shape, DType, Endpoint, EndpointShape, Float, Model, Node, Nodes,
     Reference,
@@ -24,7 +24,10 @@ use crate::builtins::deep_learning::{
         spatial::{convolution_2d, pooling_2d},
     },
     model::{
-        execution::host::{conv::spatial::Spec, dense::BiasMode, pooling::spatial as pool},
+        execution::host::{
+            conv::spatial::Spec, dense::BiasMode, pooling::spatial as pool,
+            spatial::image_feature_count,
+        },
         input_spec::ImageInputSize,
     },
 };
@@ -86,6 +89,7 @@ enum Step<'a> {
         bias: Option<Parameter<'a>>,
     },
     AveragePool(pool::Spec),
+    FlattenImage,
     Relu,
     Softmax,
 }
@@ -219,13 +223,15 @@ pub(super) fn admit<'a>(
         ));
     }
     if tail.index != lowering.flow_index
-        || !lowering
-            .steps
-            .iter()
-            .any(|step| matches!(step, Step::Dense { .. } | Step::Conv { .. }))
+        || !lowering.steps.iter().any(|step| {
+            matches!(
+                step,
+                Step::Dense { .. } | Step::Conv { .. } | Step::FlattenImage
+            )
+        })
     {
         return Err(Unsupported(
-            "expected a TensorFlow chain with a MatMul or Conv2D kernel",
+            "expected a TensorFlow chain with MatMul, Conv2D or image flatten",
         ));
     }
     if lowering.variables_read != lowering.variables_used {
@@ -326,6 +332,7 @@ impl<'a> Lowering<'a, '_> {
                 &["T", "transpose_a", "transpose_b", "grad_a", "grad_b"][..],
             ),
             "Conv2D" => ("output", spatial::CONV_ATTRIBUTES),
+            "Reshape" => ("output", &["T", "Tshape"][..]),
             "AvgPool" => ("output", spatial::AVG_POOL_ATTRIBUTES),
             "Relu" => ("activations", &["T"][..]),
             "Softmax" => ("softmax", &["T"][..]),
@@ -351,6 +358,22 @@ impl<'a> Lowering<'a, '_> {
         check_result_port(port, expected)?;
         node.check_attributes(attributes)?;
         let (data, controls) = node.edges()?;
+        // The only admitted reshape metadata is a two-word shape Const in
+        // this scope. Do not route integer shape tensors through data flows.
+        let (data, reshape) = if node.op == "Reshape" {
+            let [_, dimensions] = data else {
+                return Err(Invalid("TensorFlow Reshape requires a tensor and a shape"));
+            };
+            let dtype = node
+                .attribute("Tshape", 6)?
+                .map(|value| value.varint())
+                .transpose()?
+                .unwrap_or(3);
+            let dims = self.reshape_shape(scope, dimensions, dtype, depth + 1)?;
+            (&data[..1], Some(dims))
+        } else {
+            (data, None)
+        };
         let values = data
             .iter()
             .map(|input| self.resolve(scope, input, depth + 1))
@@ -546,6 +569,31 @@ impl<'a> Lowering<'a, '_> {
                 let (spec, output) = spatial::average_pooling(&node, image)?;
                 self.append(Step::AveragePool(spec), output, dtype)
             }
+            "Reshape" => {
+                let [Operand::Flow(input)] = values.as_slice() else {
+                    return Err(Unsupported(
+                        "TensorFlow Reshape requires a serving image tensor",
+                    ));
+                };
+                let Geometry::Image([h, w, c]) = input.geometry else {
+                    return Err(Unsupported(
+                        "TensorFlow Reshape only supports flattening NHWC images",
+                    ));
+                };
+                let dtype = dtype(&node, "T")?;
+                if dtype != input.dtype {
+                    return Err(Invalid("TensorFlow Reshape input dtype differs from T"));
+                }
+                let features = image_feature_count([h, w], c)
+                    .ok_or(Invalid("TensorFlow flattened feature width overflows"))?;
+                let width = i64::try_from(features)
+                    .map_err(|_| Invalid("TensorFlow flattened feature width overflows"))?;
+                if reshape != Some([-1, width]) {
+                    return Err(Unsupported("TensorFlow image Reshape must preserve batch with [-1, height*width*channels]"));
+                }
+                self.require_tail(*input)?;
+                self.append(Step::FlattenImage, Geometry::Feature(features), dtype)
+            }
             "BiasAdd" => {
                 let [Operand::Flow(flow), offset] = values.as_slice() else {
                     return Err(Unsupported(
@@ -629,6 +677,31 @@ impl<'a> Lowering<'a, '_> {
         }
         scope.checked_controls.insert(key);
         Ok(())
+    }
+
+    fn reshape_shape(
+        &mut self,
+        scope: &mut Scope<'a, '_>,
+        name: &'a str,
+        dtype: u64,
+        depth: usize,
+    ) -> Result<[i64; 2]> {
+        let key = match Reference::decode(name, scope.arguments.is_some())? {
+            Reference::Graph(key)
+            | Reference::Result {
+                producer: key,
+                output: "output",
+            } => key,
+            _ => {
+                return Err(Unsupported(
+                    "TensorFlow Reshape shape must be a local Const result",
+                ))
+            }
+        };
+        self.enter_node(scope, key, depth)?;
+        let dims = reshape_dimensions(&scope.nodes.get(key)?, dtype)?;
+        scope.active.remove(key);
+        Ok(dims)
     }
 
     fn parameter(
@@ -950,6 +1023,13 @@ impl Plan<'_> {
                 Step::AveragePool(spec) => {
                     pooling_2d(spec, &format!("avgpool_{}", position + 1), name)?
                 }
+                Step::FlattenImage => layer_object(
+                    K::KerasFlattenCStyle.class(),
+                    "Flatten",
+                    vec![],
+                    options(format!("flatten_{}", position + 1)),
+                    name,
+                )?,
                 Step::Relu => layer_object(
                     K::Relu.class(),
                     "ReLU",

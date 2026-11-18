@@ -840,17 +840,24 @@ const IMAGE_KERNEL: &str = "conv2d/kernel/.ATTRIBUTES/VARIABLE_VALUE";
 const IMAGE_BIAS: &str = "conv2d/bias/.ATTRIBUTES/VARIABLE_VALUE";
 
 #[cfg(not(target_arch = "wasm32"))]
+enum SpatialTail<'a> {
+    Pool(&'a str),
+    Classifier { batch: i64, int64_content: bool },
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn spatial_model(
     hwio: &[f32; 16],
     bias: Option<[f32; 2]>,
     checkpoint: bool,
-    pool: Option<&str>,
+    tail: Option<SpatialTail<'_>>,
 ) -> Vec<u8> {
     const KERNEL_SHAPE: [i64; 4] = [2, 2, 2, 2];
     let mut graph = Vec::new();
     let mut library = Vec::new();
     let mut meta = Vec::new();
-    let dims = [-1, if checkpoint { 2 } else { -1 }, 3, 2];
+    let known_image = checkpoint || matches!(&tail, Some(SpatialTail::Classifier { .. }));
+    let dims = [-1, if known_image { 2 } else { -1 }, 3, 2];
     bytes(&mut graph, 1, placeholder("image", 1, &dims));
     let mut captures = vec![("x", 1)];
     let mut read_controls = Vec::new();
@@ -1007,29 +1014,78 @@ fn spatial_model(
         relu_input = "add:output:0";
     }
     serving.push(unary("relu", "Relu", relu_input));
-    let (tail, output_dims) = if let Some(mode) = pool {
-        let mut avg = unary("avg", "AvgPool", "relu:activations:0");
-        for (key, values) in [("ksize", [1, 2, 2, 1]), ("strides", [1, 1, 2, 1])] {
-            let mut list = Vec::new();
-            bytes(&mut list, 3, values);
+    let (tail, output_dims): (&str, &[i64]) = match tail {
+        Some(SpatialTail::Pool(mode)) => {
+            let mut avg = unary("avg", "AvgPool", "relu:activations:0");
+            for (key, values) in [("ksize", [1, 2, 2, 1]), ("strides", [1, 1, 2, 1])] {
+                let mut list = Vec::new();
+                bytes(&mut list, 3, values);
+                let mut attr = Vec::new();
+                bytes(&mut attr, 1, list);
+                map(&mut avg, 5, key, attr);
+            }
             let mut attr = Vec::new();
-            bytes(&mut attr, 1, list);
-            map(&mut avg, 5, key, attr);
+            bytes(&mut attr, 2, mode);
+            map(&mut avg, 5, "padding", attr);
+            serving.push(avg);
+            (
+                "avg:output:0",
+                if mode == "SAME" {
+                    &[-1, 2, 2, 2]
+                } else {
+                    &[-1, 1, 1, 2]
+                },
+            )
         }
-        let mut attr = Vec::new();
-        bytes(&mut attr, 2, mode);
-        map(&mut avg, 5, "padding", attr);
-        serving.push(avg);
-        (
-            "avg:output:0",
-            if mode == "SAME" {
-                [-1, 2, 2, 2]
+        Some(SpatialTail::Classifier {
+            batch,
+            int64_content,
+        }) => {
+            let shape_dtype = if int64_content { 9 } else { 3 };
+            let mut size = node("flatten/shape", "Const", &[]);
+            typed_attr(&mut size, "dtype", shape_dtype);
+            let mut words = Vec::new();
+            integer(&mut words, 1, shape_dtype);
+            shape(&mut words, 2, &[2]);
+            if int64_content {
+                let raw = [batch, 12]
+                    .into_iter()
+                    .flat_map(i64::to_le_bytes)
+                    .collect::<Vec<_>>();
+                bytes(&mut words, 4, raw);
             } else {
-                [-1, 1, 1, 2]
-            },
-        )
-    } else {
-        ("relu:activations:0", dims)
+                integer(&mut words, 7, batch as u64);
+                integer(&mut words, 7, 12);
+            }
+            let mut attr = Vec::new();
+            bytes(&mut attr, 8, words);
+            map(&mut size, 5, "value", attr);
+            let mut reshape = node(
+                "flatten/Reshape",
+                "Reshape",
+                &["relu:activations:0", "flatten/shape:output:0"],
+            );
+            attr_dtype(&mut reshape, "T");
+            typed_attr(&mut reshape, "Tshape", shape_dtype);
+            let mut weights = [0.; 24];
+            weights[2 * 2] = 0.25;
+            weights[3 * 2 + 1] = 0.25;
+            let mut dense = node(
+                "head",
+                "MatMul",
+                &["flatten/Reshape:output:0", "head_kernel:output:0"],
+            );
+            attr_dtype(&mut dense, "T");
+            serving.extend([
+                size,
+                reshape,
+                constant("head_kernel", &[12, 2], &weights, false),
+                dense,
+                unary("probabilities", "Softmax", "head:product:0"),
+            ]);
+            ("probabilities:softmax:0", &[-1, 2])
+        }
+        None => ("relu:activations:0", &dims),
     };
     let wrapper = typed_function(
         "spatial_inference",
@@ -1057,7 +1113,7 @@ fn spatial_model(
         &mut signature,
         2,
         "output",
-        shaped_endpoint(call_op, &output_dims),
+        shaped_endpoint(call_op, output_dims),
     );
     bytes(&mut signature, 3, "tensorflow/serving/predict");
     map(&mut meta, 5, "serving_default", signature);
@@ -1070,10 +1126,11 @@ fn spatial_model(
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
-    use crate::dispatcher::call_builtin_async;
+    use crate::builtins::table::categorical_observation_labels;
+    use crate::dispatcher::{call_builtin_async, call_builtin_async_with_outputs};
     use futures::executor::block_on;
     use runmat_builtins::DeepLearningLayerKind as K;
-    use runmat_value::{Tensor, Value};
+    use runmat_value::{StringArray, Tensor, Value};
 
     let hwio = [
         1., -1., -0., 1., 0., 0., 1., 0., 2., 0., -1., 0., 3., 0., 0., 0.,
@@ -1262,7 +1319,7 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
     ] {
         std::fs::write(
             directory.path().join("saved_model.pb"),
-            spatial_model(&hwio, None, false, Some(padding)),
+            spatial_model(&hwio, None, false, Some(SpatialTail::Pool(padding))),
         )
         .unwrap();
         let net = import("dlnetwork", Some(image_size(3.))).unwrap();
@@ -1284,4 +1341,107 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
         // one contributor at the lower-right corner; VALID omits them.
         assert_eq!(pooled.as_f32_slice(), Some(expected));
     }
+
+    let model_path = directory.path().join("saved_model.pb");
+    let write_classifier = |batch, int64_content| {
+        std::fs::write(
+            &model_path,
+            spatial_model(
+                &hwio,
+                None,
+                false,
+                Some(SpatialTail::Classifier {
+                    batch,
+                    int64_content,
+                }),
+            ),
+        )
+        .unwrap();
+    };
+    write_classifier(1, false);
+    let error = import("dlnetwork", None).unwrap_err();
+    assert!(error
+        .message()
+        .contains("image Reshape must preserve batch"));
+
+    let images = Value::Tensor(
+        Tensor::from_f32(
+            [
+                1., 2., 3., 4., 5., 6., 10., 20., 30., 40., 50., 60., 0., 0., 0., 0., 0., 0., 10.,
+                20., 30., 40., 50., 60.,
+            ]
+            .to_vec(),
+            vec![2, 3, 2, 2],
+        )
+        .unwrap(),
+    );
+    let sigmoid = |delta: f32| 1. / (1. + (-delta).exp());
+    let [first, second] = [sigmoid(3.), sigmoid(-5.)];
+    let verify_scores = |scores: &Tensor, expected: [f32; 4]| {
+        assert_eq!(scores.shape(), [2, 2]);
+        for (&actual, expected) in scores.as_f32_slice().unwrap().iter().zip(expected) {
+            assert!((actual - expected).abs() < 1e-6, "{actual} != {expected}");
+        }
+    };
+
+    write_classifier(-1, false);
+    let dl = import("dlnetwork", None).unwrap();
+    let prediction = block_on(call_builtin_async(
+        "predict",
+        &[dl.value().clone(), images.clone()],
+    ))
+    .unwrap();
+    let Value::Tensor(prediction) = prediction.value() else {
+        panic!("CB predictions");
+    };
+    // These weights select the adjacent channels of the same H/W
+    // coordinate. Column-major HWC or row-major CHW gives different logits.
+    verify_scores(prediction, [first, 1. - first, second, 1. - second]);
+
+    write_classifier(-1, true);
+    let dag = block_on(call_builtin_async(
+        super::NAME,
+        &[
+            folder,
+            Value::string("OutputLayerType"),
+            Value::string("classification"),
+            Value::string("Classes"),
+            Value::StringArray(
+                StringArray::new(vec!["left".to_owned(), "right".to_owned()], vec![1, 2]).unwrap(),
+            ),
+            Value::string("Verbose"),
+            Value::Bool(false),
+        ],
+    ))
+    .unwrap();
+    let Value::Object(network) = dag.value() else {
+        panic!("typed DAGNetwork");
+    };
+    assert!(network.class_name().is(runmat_types::standard::DAG_NETWORK));
+    let Some(Value::ObjectArray(layers)) = network.property("Layers") else {
+        panic!("typed Layer column");
+    };
+    assert!(
+        matches!(&layers.data()[3], Value::Object(flatten) if flatten.class_name().is(K::KerasFlattenCStyle.class()))
+    );
+    assert!(
+        matches!(layers.data().last(), Some(Value::Object(layer)) if layer.class_name().is(K::ClassificationOutput.class()))
+    );
+    let result = block_on(call_builtin_async_with_outputs(
+        "classify",
+        &[dag.value().clone(), images],
+        2,
+    ))
+    .unwrap();
+    let Value::OutputList(outputs) = result.value() else {
+        panic!("legacy classify outputs");
+    };
+    let [Value::Object(labels), Value::Tensor(scores)] = outputs.as_slice() else {
+        panic!("categorical labels and native scores");
+    };
+    assert_eq!(
+        categorical_observation_labels(labels).unwrap(),
+        [Some("left".into()), Some("right".into())]
+    );
+    verify_scores(scores, [first, second, 1. - first, 1. - second]);
 }
