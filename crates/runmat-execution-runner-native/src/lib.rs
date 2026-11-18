@@ -101,6 +101,8 @@ mod remote;
 mod remote_exact_meshing_executor;
 mod runtime_meshing_provider;
 mod service;
+mod selected_script;
+pub use selected_script::{SelectedNativeScriptController, SelectedScriptHostError};
 mod remote_jobs;
 pub use remote_jobs::{RemoteJobSubmission, RemoteJobTransport};
 mod structural_study_root;

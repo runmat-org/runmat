@@ -1,0 +1,157 @@
+//! A fresh Core file capture crosses authenticated IPC and an actual OS worker.
+use super::{fixture::SupervisorFixture, wait_stopped};
+use runmat_core::abi::{ExecutionRequest, HostExecutionPolicy, SourceInput};
+use runmat_core::RunMatSession;
+use runmat_execution::resource::Capability;
+use runmat_execution_runner_native::supervisor::{
+    LocalSupervisorClient, LocalSupervisorConfig, SupervisorPaths,
+};
+use runmat_execution_runner_native::{NativeExecutionConfig, SelectedNativeScriptController};
+use runmat_value::Value;
+use std::time::Duration;
+
+async fn execute(session: &mut RunMatSession, source: &str) {
+    let request = ExecutionRequest::for_source(
+        SourceInput::Text {
+            name: "selected-host-caller.m".into(),
+            text: source.into(),
+        },
+        session.compat_mode(),
+        HostExecutionPolicy::default(),
+        session.workspace_handle(),
+    );
+    let outcome = session.execute_request(request).await.result.unwrap();
+    assert!(
+        outcome
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != runmat_core::abi::DiagnosticSeverity::Error),
+        "{:?}",
+        outcome.diagnostics
+    );
+}
+
+pub(super) async fn run() {
+    let stop = SupervisorFixture::new("selected-script-process");
+    let root = stop.root().to_path_buf();
+    let source = root.parent().unwrap().join("original-snapshot.m");
+    std::fs::write(&source, "created = input + 1; assert(~isempty(getCurrentJob())); assert(~isempty(getCurrentTask()));\n").unwrap();
+    let mut config = NativeExecutionConfig::for_current_executable().unwrap();
+    config.store_root = root.parent().unwrap().join("caller-execution");
+    config.worker_arguments = vec!["--script-workspace-worker".into()];
+    config.max_workers = 1;
+    config.worker_cpu_millicores = 1000;
+    config.local_cpu_capacity_millicores = Some(1000);
+    config.worker_memory_bytes = 128 * 1024 * 1024;
+    config.local_memory_capacity_bytes = Some(128 * 1024 * 1024);
+    config.worker_scratch_bytes = 128 * 1024 * 1024;
+    config
+        .worker_capabilities
+        .remove(&Capability::GraphScriptWorkspaceV15);
+    let ordinary =
+        LocalSupervisorConfig::new(config.clone(), SupervisorPaths::new(root.clone()).unwrap())
+            .unwrap();
+    assert!(
+        SelectedNativeScriptController::new(
+            RunMatSession::with_options(false, false).unwrap(),
+            ordinary,
+            None
+        )
+        .is_err(),
+        "ordinary profiles must not acquire Script authority"
+    );
+    assert!(
+        !root.exists(),
+        "refused selection must not bootstrap an authority"
+    );
+    config
+        .worker_capabilities
+        .insert(Capability::GraphScriptWorkspaceV15);
+    let profile =
+        LocalSupervisorConfig::new(config, SupervisorPaths::new(root.clone()).unwrap()).unwrap();
+    let client = LocalSupervisorClient::new(profile.clone());
+    let mut selected = SelectedNativeScriptController::new(
+        RunMatSession::with_options(false, false).unwrap(),
+        profile.clone(),
+        None,
+    )
+    .unwrap();
+    execute(selected.session_mut(), "input = 7;").await;
+    let handle = selected
+        .submit(&Value::from(source.to_string_lossy().as_ref()))
+        .await
+        .unwrap();
+    let job = runmat_value::SharedJobHandle::new(handle);
+    // Both live sources change after submission. The reopened worker may use
+    // neither this caller's values nor a new filesystem lookup.
+    execute(selected.session_mut(), "input = 99; unrelated = 23;").await;
+    std::fs::write(&source, "created = 999;\n").unwrap();
+    tokio::time::timeout(Duration::from_secs(60), selected.load(&job))
+        .await
+        .unwrap()
+        .unwrap();
+    let frozen_profile = std::fs::read(root.join("supervisor-profile.json")).unwrap();
+    let mut mismatched = profile;
+    mismatched.execution.max_stderr_bytes += 1;
+    let mut rejected = SelectedNativeScriptController::new(
+        RunMatSession::with_options(false, false).unwrap(),
+        mismatched,
+        None,
+    )
+    .unwrap();
+    assert!(
+        rejected
+            .submit(&Value::from(source.to_string_lossy().as_ref()))
+            .await
+            .is_err(),
+        "an opted-in profile cannot replace a different live authority"
+    );
+    assert_eq!(
+        std::fs::read(root.join("supervisor-profile.json")).unwrap(),
+        frozen_profile
+    );
+    rejected.session().close_gracefully().await.unwrap();
+    drop(rejected);
+    execute(selected.session_mut(), "assert(input == 7); assert(created == 8); assert(unrelated == 23); afterLoad = created + 1; assert(afterLoad == 9);").await;
+    let runtime = selected.session().selected_script_host_context().unwrap();
+    assert!(
+        matches!(
+            runtime
+                .execution()
+                .begin_await_in_context(Value::Job(job.clone()), &runtime),
+            Err(runmat_runtime::execution::ExecutionServiceError::InvalidOutputContract)
+        ),
+        "named results cannot become positional fetch results"
+    );
+    let other = RunMatSession::with_options(false, false).unwrap();
+    let foreign = other.selected_script_host_context().unwrap();
+    assert!(
+        matches!(
+            runtime
+                .execution()
+                .begin_await_in_context(Value::Job(job.clone()), &foreign),
+            Err(runmat_runtime::execution::ExecutionServiceError::ForeignScope)
+        ),
+        "original result authority cannot migrate to another caller"
+    );
+    other.close_gracefully().await.unwrap();
+    drop(runtime);
+    // Replacement of the installed execution owner revokes the controller.
+    selected
+        .session_mut()
+        .install_execution_services(std::rc::Rc::new(
+            runmat_runtime::execution::RuntimeExecutionService::new(),
+        ));
+    assert!(matches!(
+        selected.load(&job).await,
+        Err(
+            runmat_execution_runner_native::SelectedScriptHostError::Execution(
+                runmat_runtime::execution::ExecutionServiceError::ForeignScope
+            )
+        )
+    ));
+    selected.session().close_gracefully().await.unwrap();
+    drop(selected);
+    stop.request_stop().unwrap();
+    wait_stopped(&client, &root).await;
+}

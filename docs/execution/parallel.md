@@ -214,8 +214,34 @@ if the caller fence or cancellation changes before the reply is consumed.
 Idempotency cannot substitute a fresh selected issuance. Public batch admission
 and default advertisements remain closed. The native profile fixture exercises
 real private IPC duplicate acceptance without launching another worker; the
-named-cache fixture uses a synthetic receipt. A complete authentic producer to
-fresh durable worker to caller load still needs integration and qualification.
+named-cache fixture uses a synthetic receipt.
+
+Native embedders can explicitly construct `SelectedNativeScriptController`
+with their `RunMatSession`, an opted-in `LocalSupervisorConfig`, and the selected
+project's frozen policy when applicable. Its `submit` method uses Core's existing
+file chooser, original file provenance, current function generation and retained
+base-workspace read view. Its `load` method waits through the existing job output
+cursor and applies the original named receipt to a fresh caller completion
+target. The next compilation reconciles binding metadata from that canonical
+workspace. Replacing the session's execution service revokes controller access.
+The controller adds no worker launcher, future lifecycle or transport.
+
+The existing `supervisor_process_conformance` fixture now includes a fresh Core
+file capture, selected authenticated submission, an actual stdio worker process,
+durable terminal adoption and original-caller load. It checks snapshot inputs
+after caller and source changes, new names in subsequent statements, positional
+fetch refusal and foreign-caller refusal. These source assertions require native
+process qualification; the earlier in-process and synthetic fixtures alone do
+not prove this route.
+
+Normal CLI and GUI sessions still install the unselected native service. The
+MATLAB-facing `batch(script, ...)` and script-job `load` forms remain gated.
+Their next integration seam is the existing invocation admission port's opaque
+Core capture into selected native submission, followed by a current lexical
+load target and the same named receipt. That integration must preserve caller
+scope and documented script option, global and task-hook semantics before
+enabling those public forms. Remote Script submission and default worker V15
+advertisement remain unsupported.
 
 `parfeval` schedules one function invocation and returns a future:
 
