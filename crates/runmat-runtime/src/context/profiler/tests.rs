@@ -511,6 +511,117 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
     };
     assert_eq!(fields.fields["NumCalls"], Value::Num(2.));
     assert!(fields.fields.get("TotalTime").is_none());
+
+    runtime.clear_profiler_collector().unwrap();
+    use runmat_types::FunctionSourceRole as Role;
+    use runmat_value::FunctionObservationNameOwnerKind as OwnerKind;
+    let primary = ProfilerNameOwnerRecipe {
+        display_name: "outer",
+        source_role: Role::Primary,
+        origin: runmat_execution::FunctionBindingOrigin {
+            program: runmat_execution::Digest::sha256("known field declaration fixture"),
+            function: runmat_types::ProgramFunctionId(0),
+        },
+        kind: OwnerKind::SourcePrimary,
+    };
+    let cases = [
+        (
+            Role::Primary,
+            "outer",
+            Some("outer"),
+            None,
+            None,
+            Some("outer"),
+        ),
+        (
+            Role::Local,
+            "leaf",
+            None,
+            Some("leaf"),
+            Some(primary),
+            Some("outer>leaf"),
+        ),
+        (Role::Local, "leaf", None, Some("leaf"), None, None),
+        (
+            Role::Nested,
+            "leaf",
+            None,
+            Some("leaf"),
+            Some(ProfilerNameOwnerRecipe {
+                kind: OwnerKind::LexicalParent,
+                ..primary
+            }),
+            None,
+        ),
+        (
+            Role::Primary,
+            "pkg.outer",
+            Some("pkg.outer"),
+            None,
+            None,
+            None,
+        ),
+        (Role::Method, "step", None, None, None, None),
+        (Role::Unknown, "outer", Some("outer"), None, None, None),
+        (
+            Role::Local,
+            "leaf",
+            None,
+            Some("leaf"),
+            Some(ProfilerNameOwnerRecipe {
+                source_role: Role::Local,
+                ..primary
+            }),
+            None,
+        ),
+    ];
+    start(&runtime, cases.len(), 0, ProfilerHistoryMode::None);
+    for (index, (role, display, qualified, local, owner, _)) in cases.iter().enumerate() {
+        let definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+        let lease = runmat_value::FunctionDefinitionOwner::issue(&definition, index);
+        runtime
+            .prepare_profiler_function_metadata(
+                &lease,
+                ProfilerFunctionMetadataRecipe {
+                    display_name: display,
+                    qualified_binding_name: *qualified,
+                    local_name: *local,
+                    source_role: *role,
+                    class_owner: None,
+                    name_owner: *owner,
+                },
+            )
+            .unwrap();
+        let (context, frame) = runtime
+            .clone()
+            .enter_semantic_profiler_frame(lease, None)
+            .unwrap();
+        frame.complete(&context, Ok(())).unwrap();
+    }
+    runtime.pause_profiler_collector().unwrap();
+    let names = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
+    for (index, (_, _, _, _, _, expected)) in cases.iter().enumerate() {
+        let projected = names
+            .project_known_function_fields(&runtime, index)
+            .unwrap();
+        assert_eq!(projected.availability.function_name, expected.is_some());
+        let Value::Struct(fields) = projected.fields().value() else {
+            panic!("known fields")
+        };
+        match (expected, fields.fields.get("FunctionName")) {
+            (Some(expected), Some(Value::CharArray(name))) => {
+                assert_eq!(name.try_row_string().unwrap().as_deref(), Some(*expected))
+            }
+            (None, None) => {}
+            _ => panic!("unexpected FunctionName projection"),
+        }
+        assert!(fields.fields.get("CompleteName").is_none());
+        assert!(fields.fields.get("Type").is_none());
+        assert!(
+            fields.fields.get("FileName").is_none(),
+            "names never imply a path"
+        );
+    }
 }
 
 #[test]

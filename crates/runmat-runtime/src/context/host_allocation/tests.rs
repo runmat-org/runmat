@@ -1456,6 +1456,46 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         "leaf"
     );
     assert_eq!(ledger.snapshot().live_reserved_bytes, metadata_bytes);
+    let staged = context
+        .prepare_profiler_collector(capacities, ProfilerHistoryMode::Sequence)
+        .unwrap();
+    context.commit_profiler_collector(staged).unwrap();
+    let (observed, frame) = context
+        .clone()
+        .enter_semantic_profiler_frame(definition.clone(), None)
+        .unwrap();
+    frame.complete(&observed, Ok(())).unwrap();
+    drop(observed);
+    context.pause_profiler_collector().unwrap();
+    let snapshot = futures::executor::block_on(context.snapshot_stopped_profiler()).unwrap();
+    let projection_baseline = ledger.snapshot().live_reserved_bytes;
+    let owner = HostControlAllocationOwner::capture(&context)
+        .unwrap()
+        .unwrap();
+    let header = crate::context::host_effect::owned_output_claim_metadata_bytes();
+    let blocker = owner
+        .claim(usize::try_from(ledger.snapshot().free_bytes()).unwrap() - header)
+        .unwrap();
+    assert!(snapshot.project_known_function_fields(&context, 0).is_err());
+    drop(blocker);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, projection_baseline);
+    let projected = snapshot.project_known_function_fields(&context, 0).unwrap();
+    assert!(projected.availability.function_name);
+    let Value::Struct(fields) = projected.fields().value() else {
+        panic!("known fields")
+    };
+    let Value::CharArray(name) = &fields.fields["FunctionName"] else {
+        panic!("character name")
+    };
+    assert_eq!(
+        name.try_row_string().unwrap().as_deref(),
+        Some("outer>leaf")
+    );
+    drop(projected);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, projection_baseline);
+    drop(snapshot);
+    context.clear_profiler_collector().unwrap();
+    assert_eq!(ledger.snapshot().live_reserved_bytes, metadata_bytes);
     drop(definition);
     assert!(
         !definition_owner.has_handles(),

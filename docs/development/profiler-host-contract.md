@@ -305,6 +305,26 @@ from an available retained fullpath. Missing paths/times are omitted, rather tha
 represented by empty strings or zero. The available fields preserve their
 relative reference order and all finite map/key/character backing is admitted.
 
+The partial row also projects FunctionName for a plain ASCII Primary declaration
+whose retained qualified binding agrees with its selected display label. A Local
+declaration requires its retained local label and a SourcePrimary descriptor
+whose typed role is Primary. It uses the documented primary/local separator.
+Both labels must be plain identifiers; no source display path is parsed to
+obtain them. The [pinned R2026a profile example](https://www.mathworks.com/help/releases/R2026a/matlab/ref/profile.html)
+shows this local form. Snapshot metadata is immutable, so a later definition
+fill cannot add a name to an older snapshot. The result's availability flag
+distinguishes an omitted name from a known character row.
+
+Lexical-parent Nested names, script/local-script names, class methods,
+constructors, package qualification, anonymous functions, Unicode labels and
+unknown roles remain unavailable. CompleteName and Type spelling, report-wide
+row/empty shapes, line-count qualification, clock precision/speed and complete
+call-route coverage still prevent a full info result. This projection changes
+no history behavior or registration. The existing managed fixture covers name
+character/structure allocation denial, successful local composition and exact
+release back to its retained snapshot/metadata baseline. These source assertions
+require coordinated native and Wasm qualification.
+
 The existing direct-recursion fixture checks the measured outer-call time and
 omits time for an indirect path. A focused source-owner witness checks a real
 retained fullpath, field order and abandoned-call omission. The finite ledger

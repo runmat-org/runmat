@@ -5,6 +5,7 @@ use runmat_value::Value;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProfilerKnownFieldAvailability {
+    pub function_name: bool,
     pub file_name: bool,
     pub total_time: bool,
 }
@@ -34,8 +35,9 @@ impl ProfilerInfoProjection {
     }
 }
 impl ProfilerSnapshot {
-    /// R2026a NumCalls and completed inclusive TotalTime (nonrecursive-call sum
-    /// for direct recursion), plus FileName only when a real fullpath is retained.
+    /// Supported retained FunctionName forms, R2026a NumCalls and completed
+    /// inclusive TotalTime (nonrecursive-call sum for direct recursion), plus
+    /// FileName only when a real fullpath is retained.
     /// Unknown fields are omitted. Full report publication stays separately fenced.
     pub fn project_known_function_fields(
         &self,
@@ -57,6 +59,9 @@ impl ProfilerSnapshot {
             .map_err(|cause| language::allocation(runtime, cause))?;
         let cancellation = runtime.cancellation();
         let source = row.source_facts();
+        let function_name = function_name_parts(row)
+            .map(|parts| language::character_parts(runtime, &parts))
+            .transpose()?;
         let file_name = source
             .as_ref()
             .and_then(|source| source.fullpath_name())
@@ -68,6 +73,7 @@ impl ProfilerSnapshot {
         let total_time = (row.calls == row.completed && !self.has_indirect_recursion())
             .then(|| Value::Num(row.nonrecursive_elapsed.as_secs_f64()));
         let fields = [
+            ("FunctionName", function_name.as_ref()),
             ("FileName", file_name.as_ref()),
             ("NumCalls", Some(&calls)),
             ("TotalTime", total_time.as_ref()),
@@ -90,11 +96,46 @@ impl ProfilerSnapshot {
         Ok(ProfilerKnownFunctionProjection {
             fields,
             availability: ProfilerKnownFieldAvailability {
+                function_name: function_name.is_some(),
                 file_name: file_name.is_some(),
                 total_time: total_time.is_some(),
             },
             collection_fault: self.status.fault,
             complete_call_coverage: self.complete_call_coverage(),
         })
+    }
+}
+
+/// Only plain declaration labels and the source-primary local form evidenced
+/// by the pinned profile example. Path, package, method and nested spelling
+/// require their own oracle; display strings do not supply that information.
+fn function_name_parts(row: &ProfilerFunctionTotals) -> Option<[&str; 3]> {
+    use runmat_types::FunctionSourceRole;
+    use runmat_value::FunctionObservationNameOwnerKind;
+    let metadata = row.definition_metadata()?;
+    if metadata.class_owner().is_some() {
+        return None;
+    }
+    let plain = |name: &str| {
+        let mut bytes = name.bytes();
+        bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
+            && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    };
+    match metadata.source_role() {
+        FunctionSourceRole::Primary => {
+            let name = metadata.qualified_binding_name()?;
+            (name == metadata.display_name() && plain(name)).then_some([name, "", ""])
+        }
+        FunctionSourceRole::Local => {
+            let name = metadata.local_name()?;
+            let owner = metadata.name_owner()?;
+            (name == metadata.display_name()
+                && plain(name)
+                && plain(owner.display_name())
+                && owner.kind() == FunctionObservationNameOwnerKind::SourcePrimary
+                && owner.source_role() == FunctionSourceRole::Primary)
+                .then_some([owner.display_name(), ">", name])
+        }
+        _ => None,
     }
 }

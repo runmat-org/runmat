@@ -106,21 +106,53 @@ pub(super) fn character(
     runtime: &RuntimeContext,
     text: &str,
 ) -> Result<Value, crate::RuntimeError> {
+    character_parts(runtime, &[text])
+}
+pub(super) fn character_parts(
+    runtime: &RuntimeContext,
+    parts: &[&str],
+) -> Result<Value, crate::RuntimeError> {
     use crate::context::host_allocation::{HostAllocationPolicy, HostAllocationReceipt};
     if HostAllocationReceipt::policy(Some(runtime)).map_err(|cause| allocation(runtime, cause))?
         == HostAllocationPolicy::Unbounded
     {
-        return Ok(Value::CharArray(CharArray::new_row(text)));
+        if let [text] = parts {
+            return Ok(Value::CharArray(CharArray::new_row(text)));
+        }
+        let bytes = parts
+            .iter()
+            .try_fold(0usize, |total, text| total.checked_add(text.len()))
+            .ok_or_else(|| invalid("character byte length overflows"))?;
+        let mut text = String::with_capacity(bytes);
+        for part in parts {
+            text.push_str(part);
+        }
+        return Ok(Value::CharArray(CharArray::new_row(&text)));
     }
-    let count = text.encode_utf16().count();
+    let count = parts
+        .iter()
+        .try_fold(0usize, |total, text| {
+            total.checked_add(text.encode_utf16().count())
+        })
+        .ok_or_else(|| invalid("character length overflows"))?;
     crate::builtins::common::character_output::build(
         runtime,
         2,
         count,
         0,
         |axis| Ok(if axis == 0 { 1 } else { count }),
-        |units, _, _| {
-            for (unit, value) in units.iter_mut().zip(text.encode_utf16()) {
+        |units, _, receipt| {
+            for (index, (unit, value)) in units
+                .iter_mut()
+                .zip(parts.iter().flat_map(|text| text.encode_utf16()))
+                .enumerate()
+            {
+                if index.is_multiple_of(crate::builtins::common::character_output::CHECKPOINT_CHUNK)
+                {
+                    receipt
+                        .checkpoint(runtime)
+                        .map_err(|cause| allocation(runtime, cause))?;
+                }
                 *unit = runmat_value::Utf16CodeUnit::from_raw(value);
             }
             Ok(())
