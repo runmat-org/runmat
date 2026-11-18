@@ -53,8 +53,8 @@ async fn format_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Va
         format_error_with(
             &FORMAT_ERROR_UNKNOWN_MODE,
             format!(
-                "format: unknown format '{}'; numeric modes: short, long, shortE, longE, shortG, longG, rat, hex",
-                keyword.trim().to_ascii_lowercase()
+                "format: unknown format '{}'; use short, long, shortE, longE, shortG, longG, shortEng, longEng, bank, +, rat, or hex",
+                keyword.trim()
             ),
         )
     })?;
@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn test_parse_numeric_mode_unknown() {
-        assert_eq!(FormatCommand::decode("bank"), None);
+        assert_eq!(FormatCommand::decode("unsupported"), None);
         assert_eq!(FormatCommand::decode(""), None);
         assert_eq!(
             FormatCommand::decode("compact"),

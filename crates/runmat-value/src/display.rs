@@ -23,6 +23,14 @@ pub enum FormatMode {
     ShortG,
     /// Compact: shorter of fixed/scientific, 15 significant digits.
     LongG,
+    /// Engineering notation with four fractional digits.
+    ShortEng,
+    /// Engineering notation with fifteen significant digits.
+    LongEng,
+    /// Fixed notation with two fractional digits.
+    Bank,
+    /// Show only a value's sign.
+    Plus,
     /// Rational approximation (p/q).
     Rational,
     /// IEEE 754 hexadecimal representation.
@@ -31,6 +39,15 @@ pub enum FormatMode {
 
 /// Format a number using the selected session owner, or the bare-value fallback.
 pub fn format_number(value: f64) -> String {
+    let mode = get_display_format();
+    if mode == FormatMode::Plus && !value.is_nan() {
+        return match value.partial_cmp(&0.0) {
+            Some(std::cmp::Ordering::Greater) => "+",
+            Some(std::cmp::Ordering::Less) => "-",
+            _ => " ",
+        }
+        .to_owned();
+    }
     if value.is_nan() {
         return "NaN".to_string();
     }
@@ -42,7 +59,6 @@ pub fn format_number(value: f64) -> String {
         }
         .to_string();
     }
-    let mode = get_display_format();
     if mode == FormatMode::Hex {
         return fmt_hex(value);
     }
@@ -54,6 +70,10 @@ pub fn format_number(value: f64) -> String {
         FormatMode::LongE => fmt_sci(v, 14),
         FormatMode::ShortG => fmt_compact(v, 5),
         FormatMode::LongG => fmt_compact(v, 15),
+        FormatMode::ShortEng => fmt_eng(v, Some(4)),
+        FormatMode::LongEng => fmt_eng(v, None),
+        FormatMode::Bank => format!("{v:.2}"),
+        FormatMode::Plus => unreachable!("sign display handled before numeric formatting"),
         FormatMode::Rational => fmt_rational(v),
         FormatMode::Hex => unreachable!("hex mode handled before zero normalization"),
     }
@@ -77,6 +97,44 @@ fn fmt_sci(v: f64, dec: usize) -> String {
     }
     let s = format!("{v:.dec$e}");
     matlab_exp(&s)
+}
+
+fn fmt_eng(value: f64, fractional_digits: Option<usize>) -> String {
+    use std::fmt::Write;
+
+    fn parts(scientific: &str) -> (&str, i32) {
+        let (mantissa, exponent) = scientific
+            .split_once('e')
+            .expect("Rust scientific notation contains an exponent");
+        (mantissa, exponent.parse().expect("numeric exponent"))
+    }
+
+    // Place the decimal point using the digits from the scientific formatter.
+    // Scaling the float itself could underflow for the smallest subnormals.
+    let magnitude = value.abs();
+    let initial = format!("{magnitude:e}");
+    let (_, exponent) = parts(&initial);
+    let decimals = fractional_digits.map_or(14, |count| count + exponent.rem_euclid(3) as usize);
+    let rounded = format!("{magnitude:.decimals$e}");
+    let (mantissa, exponent) = parts(&rounded);
+    let leading_digits = exponent.rem_euclid(3) as usize + 1;
+    let exponent = exponent.div_euclid(3) * 3;
+    let decimals = fractional_digits.unwrap_or(15 - leading_digits);
+    let mut digits = mantissa.chars().filter(|digit| *digit != '.');
+    let mut output = String::with_capacity(24);
+    if value.is_sign_negative() {
+        output.push('-');
+    }
+    for _ in 0..leading_digits {
+        output.push(digits.next().unwrap_or('0'));
+    }
+    output.push('.');
+    for _ in 0..decimals {
+        output.push(digits.next().unwrap_or('0'));
+    }
+    let sign = if exponent < 0 { '-' } else { '+' };
+    write!(output, "e{sign}{:03}", exponent.unsigned_abs()).expect("writing to String");
+    output
 }
 
 fn fmt_short(v: f64) -> String {
@@ -512,5 +570,24 @@ mod display_tests {
         assert_eq!(format_number(-0.0), "8000000000000000");
         assert_eq!(format_number(0.0), "0000000000000000");
         set_display_format(FormatMode::Short);
+    }
+
+    #[test]
+    fn numeric_modes_handle_engineering_carry_subnormals_and_signed_zero() {
+        let owner = DisplayFormatOwner::new(FormatMode::ShortEng);
+        let _scope = select_display_format_owner(&owner);
+        assert_eq!(format_number(12_345.0), "12.3450e+003");
+        assert_eq!(format_number(999.99996), "1.0000e+003");
+        assert_eq!(format_number(-0.0012), "-1.2000e-003");
+        assert_eq!(format_number(f64::from_bits(1)), "4.9407e-324");
+        owner.set(FormatMode::LongEng);
+        assert_eq!(format_number(12_345.0), "12.3450000000000e+003");
+        owner.set(FormatMode::Bank);
+        assert_eq!(format_number(-3.125), "-3.12");
+        assert_eq!(format_number(-0.0), "0.00");
+        owner.set(FormatMode::Plus);
+        assert_eq!(format_number(f64::INFINITY), "+");
+        assert_eq!(format_number(-7.0), "-");
+        assert_eq!(format_number(-0.0), " ");
     }
 }

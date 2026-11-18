@@ -6,6 +6,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         paragraphs: &[
             "`format` changes numeric presentation for the current execution thread; it does not change stored values, numerical computation, GPU residency, or `fprintf`/`sprintf` explicit format strings. No argument resets to `short`.",
             "`short` uses four fixed decimals for values in [0.001, 10000), otherwise scientific notation. `long` uses fifteen fixed decimals in that range. `shortE` and `longE` always use scientific notation with four and fourteen decimals; `shortG` and `longG` select compact notation with five and fifteen significant digits.",
+            "`shortEng` and `longEng` use exponents that are multiples of three. `bank` shows two decimal places. Use `+` to show the sign of each floating-point value, with a blank for zero.",
             "`rat` approximates small-integer ratios with tolerance 5×10⁻⁷ and displays integers without a denominator; `rational` is an accepted alias. `hex` shows the IEEE 754 double-precision bit pattern. Mode spellings are case-insensitive.",
             "`compact` and `loose` are accepted compatibility keywords but currently leave spacing and the active numeric mode unchanged.",
         ],
@@ -128,7 +129,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("format"),
     slug: Some("format"),
     summary: "Set numeric display format for console output in MATLAB and RunMat.",
-    description: "`format` controls numeric presentation for the current execution thread. It supports short/long, scientific, compact-significant, rational, and hexadecimal modes; no argument resets to short.",
+    description: "`format` controls numeric presentation for the current execution thread. Choose a precision, notation, or sign display. An empty call resets the numeric mode to short.",
     keywords: &["format", "display", "precision", "numeric", "short", "long", "scientific", "rational", "hex"],
     related: &["disp", "fprintf", "sprintf"],
     sections: SECTIONS,
