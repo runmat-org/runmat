@@ -191,6 +191,35 @@ not establish these release contracts. Current enumeration Counts is recorded
 as R2026a, while default integer Std was added in R2026b; neither change grants
 a categorical structured-output schema.
 
+## Summarize linear elapsed-time arrays
+
+Standalone duration arrays now share the timetable duration statistic projection.
+The canonical duration owner borrows its existing real host component without
+materializing a scalar tensor, and replaces only that component through the
+existing rooted object transaction. The original Format and metadata survive.
+The summary owner calls its existing numeric reducers, returning duration
+statistics and numeric missing/counting results. It introduces no reduction
+kernel or storage format. Default Min/Median/Max/Mean/Std and NumMissing follow
+the archived R2024b statistics table; explicit sum, quartiles, range and mode use
+the same linear projection. Dimensions use the existing scalar/vecdim/all
+controls. Variance and allstats stay unsupported, and structured numunique/nnz
+retain their schema fence. Empty duration inputs support only none/nummissing;
+the exact class/shape of other empty results remains unqualified. Duration data
+variables inside tables remain metadata-only in this packet.
+
+The existing timetable fixture now compares standalone and row-axis results,
+then exercises matrix missingness, joint all-dimension statistics and variance
+refusal. The finite ledger fixture includes a standalone duration input. No
+builds or test executions were run for this checkpoint.
+
+Absolute/zoned timetable support requires a canonical instant/timezone and
+calendar-regularity owner. The current datetime model retains serial days and
+Format, with no retained source TimeZone. RFC3339 parsing converts through the
+selected local clock. Reading a serial cannot recover the original zone or
+establish calendar/DST cadence. Do not add summary-only reconstruction. The
+unversioned coordination request `sister-comms/073-summary-counts-oracle.md`
+records the precise R2026a structured Counts observations still required.
+
 ## Summarize supported timetable axes
 
 Timetable summaries put the canonical row-time dimension label before selected

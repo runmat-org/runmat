@@ -14,8 +14,8 @@ use metadata::*;
 pub use model::is_duration_object;
 use model::*;
 pub(crate) use model::{
-    duration_format_from_value, duration_object_from_days_tensor,
-    duration_tensor_from_duration_value,
+    duration_format_from_value, duration_host_component, duration_object_from_days_tensor,
+    duration_tensor_from_duration_value, duration_with_host_component,
 };
 use prelude::*;
 use runmat_builtins::DurationErrorKind;

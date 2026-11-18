@@ -117,32 +117,13 @@ impl DurationSummaryAxis {
     pub(crate) fn is_empty(&self) -> bool {
         self.empty
     }
-    pub(crate) fn duration_result(
-        &self,
-        runtime: Option<&RuntimeContext>,
-        component: &Value,
-    ) -> BuiltinResult<RootedValue> {
-        duration_with_days(runtime, self.times.value(), component)
-    }
 }
 fn duration_with_days(
     runtime: Option<&RuntimeContext>,
     source: &Value,
     component: &Value,
 ) -> BuiltinResult<RootedValue> {
-    let component = RootedValue::in_optional_context(component.clone(), runtime)?;
-    let Value::Object(object) = source else {
-        unreachable!("validated duration axis")
-    };
-    let mut object = object.clone();
-    crate::execution::object::replacement::replace_properties(
-        runtime,
-        &mut object,
-        std::iter::once((runmat_builtins::DURATION_DAYS_PROPERTY, component.value())),
-        |_, cause| allocation(runtime, cause),
-        invalid_variable,
-    )?;
-    RootedValue::in_optional_context(Value::Object(object), runtime)
+    crate::builtins::duration::duration_with_host_component(runtime, source, component)
 }
 
 pub(crate) async fn prepare_duration_summary_axis(

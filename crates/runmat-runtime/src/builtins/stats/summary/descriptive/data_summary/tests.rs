@@ -538,6 +538,10 @@ fn invalid_forms_and_unbounded_workspace_frontier_fail_without_partial_results()
         input(),
         mixed_table(),
         duration_timetable(&[0., 2., 4.]),
+        block_on(call(None, "seconds", &[array(&[0., 2., 4.], &[3, 1])]))
+            .unwrap()
+            .value()
+            .clone(),
         list(&["one", "two"]),
         Value::Bool(true),
         category,
@@ -1026,6 +1030,70 @@ fn timetable_summary_keeps_real_duration_axis_before_selected_numeric_and_string
             }
         }
     }
+    // Standalone elapsed times and timetable observations use one typed result
+    // projection. Neither needs a calendar cadence or a reconstructed Format.
+    let standalone = run(vec![Value::Object(source_times.clone())]).unwrap();
+    assert_eq!(
+        structure(&standalone).field_names().collect::<Vec<_>>(),
+        [
+            "Size",
+            "Type",
+            "NumMissing",
+            "Min",
+            "Median",
+            "Max",
+            "Mean",
+            "Std"
+        ]
+    );
+    assert_eq!(
+        numbers(&structure(&standalone).fields["NumMissing"]),
+        numbers(&axis.fields["NumMissing"])
+    );
+    for name in ["Min", "Median", "Max", "Mean", "Std"] {
+        assert_eq!(
+            duration_seconds(&structure(&standalone).fields[name]),
+            duration_seconds(&axis.fields[name]),
+            "{name}"
+        );
+    }
+    let elapsed = block_on(call(
+        None,
+        "seconds",
+        &[array(&[1., 3., f64::NAN, 2., 4., 6.], &[3, 2])],
+    ))
+    .unwrap();
+    let columns = run(vec![elapsed.value().clone()]).unwrap();
+    assert_eq!(numbers(&structure(&columns).fields["Size"]), [3., 2.]);
+    assert_eq!(numbers(&structure(&columns).fields["NumMissing"]), [1., 0.]);
+    for name in ["Mean", "Median"] {
+        for (actual, expected) in duration_seconds(&structure(&columns).fields[name])
+            .into_iter()
+            .zip([2., 4.])
+        {
+            assert!((actual - expected).abs() < 1e-12);
+        }
+    }
+    let joint = run(vec![
+        elapsed.value().clone(),
+        Value::from("all"),
+        Value::from("Statistics"),
+        list(&["mean", "median", "sum"]),
+    ])
+    .unwrap();
+    assert!((duration_seconds(&structure(&joint).fields["Mean"])[0] - 3.2).abs() < 1e-12);
+    assert!((duration_seconds(&structure(&joint).fields["Median"])[0] - 3.).abs() < 1e-12);
+    assert!((duration_seconds(&structure(&joint).fields["Sum"])[0] - 16.).abs() < 1e-12);
+    assert_eq!(
+        run(vec![
+            elapsed.value().clone(),
+            Value::from("Statistics"),
+            Value::from("var")
+        ])
+        .unwrap_err()
+        .identifier(),
+        Some("RunMat:summary:UnsupportedForm")
+    );
     assert_eq!(numbers(&variable(&result, "Reading").fields["Mean"]), [10.]);
     assert_eq!(
         numbers(&variable(&result, "Label").fields["NumMissing"]),
@@ -1097,6 +1165,25 @@ fn timetable_empty_metadata_and_unqualified_cadence_have_explicit_boundaries() {
         [86_400.]
     );
     let empty = duration_timetable(&[]);
+    let empty_duration = block_on(call(None, "seconds", &[array(&[], &[0, 1])])).unwrap();
+    for statistic in ["none", "nummissing"] {
+        let result = run(vec![
+            empty_duration.value().clone(),
+            Value::from("Statistics"),
+            Value::from(statistic),
+        ])
+        .unwrap();
+        assert_eq!(numbers(&structure(&result).fields["Size"]), [0., 1.]);
+        if statistic == "nummissing" {
+            assert_eq!(numbers(&structure(&result).fields["NumMissing"]), [0.]);
+        }
+    }
+    assert_eq!(
+        run(vec![empty_duration.value().clone()])
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:summary:UnsupportedForm")
+    );
     for statistic in ["none", "nummissing"] {
         let result = run(vec![
             empty.clone(),

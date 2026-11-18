@@ -50,25 +50,7 @@ pub(super) async fn summarize_axis(
         // Elapsed duration storage is linear in days. The row-axis owner owns
         // the component projection and reconstructs the original duration
         // class/format; datetime serials never enter this route.
-        let result = reduction(
-            runtime,
-            if statistic == Statistic::Missing {
-                axis.row_times()
-            } else {
-                axis.days()
-            },
-            &options.axis,
-            statistic,
-        )
-        .await?;
-        let result = if matches!(
-            statistic,
-            Statistic::Missing | Statistic::Unique | Statistic::Nonzero
-        ) {
-            result
-        } else {
-            axis.duration_result(runtime, result.value())?
-        };
+        let result = reduction(runtime, axis.row_times(), &options.axis, statistic).await?;
         fields.push((statistic.field(), result));
     }
     fields.push((

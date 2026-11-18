@@ -35,6 +35,74 @@ pub fn is_duration_object(value: &Value) -> bool {
     matches!(value, Value::Object(obj) if obj.is_class(DURATION_CLASS))
 }
 
+/// Borrow canonical host storage without copying a tensor or promoting a legacy
+/// scalar. The caller keeps the original object rooted while using this view.
+pub(crate) fn duration_host_component(value: &Value) -> BuiltinResult<&Value> {
+    validate_duration_operand(value, false)?;
+    let Value::Object(object) = value else {
+        return Err(duration_error(
+            DurationErrorKind::InvalidArgument,
+            "duration: expected a duration value",
+        ));
+    };
+    match object.property(DAYS_FIELD) {
+        Some(component @ Value::Num(_)) => Ok(component),
+        Some(component @ Value::Tensor(tensor)) if tensor.integer_storage().is_none() => {
+            Ok(component)
+        }
+        _ => Err(duration_error(
+            DurationErrorKind::InvalidObject,
+            "duration: summary requires canonical host day storage",
+        )),
+    }
+}
+
+/// Replace only the linear component of an unpublished copy. The original
+/// class, Format and other metadata remain owned by the object transaction.
+pub(crate) fn duration_with_host_component(
+    runtime: Option<&crate::context::RuntimeContext>,
+    source: &Value,
+    component: &Value,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        "duration",
+        "duration summary component replacement requires an unrestricted workspace",
+    )?;
+    duration_host_component(source)?;
+    if !matches!(component, Value::Num(_))
+        && !matches!(component, Value::Tensor(tensor) if tensor.integer_storage().is_none())
+    {
+        return Err(duration_error(
+            DurationErrorKind::InvalidObject,
+            "duration: replacement requires real host day storage",
+        ));
+    }
+    let source = crate::execution::RootedValue::in_optional_context(source.clone(), runtime)?;
+    let component = crate::execution::RootedValue::in_optional_context(component.clone(), runtime)?;
+    let Value::Object(object) = source.value() else {
+        unreachable!("validated duration")
+    };
+    let mut object = object.clone();
+    crate::execution::object::replacement::replace_properties(
+        runtime,
+        &mut object,
+        std::iter::once((DAYS_FIELD, component.value())),
+        |_, cause| {
+            let mut error = crate::context::host_allocation::host_allocation_runtime_error(
+                runtime,
+                "RunMat:duration:HostAllocation",
+                "duration component replacement authority failed",
+                cause,
+            );
+            error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+            error
+        },
+        |message| duration_error(DurationErrorKind::InvalidObject, message),
+    )?;
+    crate::execution::RootedValue::in_optional_context(Value::Object(object), runtime)
+}
+
 pub(super) fn validate_duration_operand(value: &Value, numeric_allowed: bool) -> BuiltinResult<()> {
     match value {
         Value::Object(object) if object.is_class(DURATION_CLASS) => {

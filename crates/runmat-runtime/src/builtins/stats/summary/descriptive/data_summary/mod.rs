@@ -7,6 +7,7 @@ use runmat_value::{CharArray, Tensor, Value};
 mod tabular;
 mod counting;
 mod categorical;
+mod duration;
 
 #[runmat_macros::runtime_builtin(
     name = "summary",
@@ -302,6 +303,9 @@ fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinRe
     if categorical::is_categorical(&args[0]) {
         categorical::qualify(&args[0], &options)?;
     }
+    if crate::builtins::duration::is_duration_object(&args[0]) {
+        duration::qualify(&args[0], &options)?;
+    }
     Ok(options)
 }
 
@@ -324,6 +328,9 @@ async fn reduction(
     axis: &Value,
     statistic: Statistic,
 ) -> BuiltinResult<RootedValue> {
+    if crate::builtins::duration::is_duration_object(value) {
+        return Box::pin(duration::reduction(runtime, value, axis, statistic)).await;
+    }
     let omit = Value::string("omitmissing");
     let empty = Value::Tensor(Tensor::new(vec![], vec![0, 0]).map_err(invalid)?);
     match statistic {
@@ -429,7 +436,8 @@ async fn evaluate(
         Value::LogicalArray(array) => &array.shape,
         Value::StringArray(array) => array.shape(),
         value if categorical::is_categorical(value) => categorical::shape(value)?,
-        _ => return Err(frontier("this host route supports real dense numeric arrays, strings and selected categorical/logical statistics; character/cell text, standalone temporal, enumeration, sparse and custom arrays require their summary owners")),
+        value if crate::builtins::duration::is_duration_object(value) => duration::shape(value)?,
+        _ => return Err(frontier("this host route supports real dense numeric arrays, strings, durations and selected categorical/logical statistics; character/cell text, datetime/calendarDuration, enumeration, sparse and custom arrays require their summary owners")),
     };
     let integer = matches!(value, Value::Int(_))
         || matches!(value, Value::Tensor(tensor) if tensor.integer_storage().is_some());
