@@ -72,6 +72,30 @@ assert(ischar(language) && strcmp(language, 'de'), 'Local German corpus classifi
     runtime.dispose();
 }
 
+#[wasm_bindgen_test(async)]
+async fn figure_theme_round_trips_through_browser_runtime() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+first = figure('Visible', 'off');
+second = figure('Visible', 'off');
+dark = theme(first, 'dark');
+assert(strcmp(dark.Name, 'Dark Theme'));
+assert(strcmp(dark.BaseColorStyle, 'dark'));
+assert(strcmp(get(first, 'ThemeMode'), 'manual'));
+theme([first;second], dark);
+assert(strcmp(theme(second).BaseColorStyle, 'dark'));
+set(first, 'ThemeMode', 'auto');
+assert(strcmp(get(first, 'ThemeMode'), 'auto'));
+assert(strcmp(theme(second).BaseColorStyle, 'dark'));
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runtime.dispose();
+}
+
 fn create_canvas(width: u32, height: u32) -> HtmlCanvasElement {
     let document = web_sys::window()
         .expect("browser window")
