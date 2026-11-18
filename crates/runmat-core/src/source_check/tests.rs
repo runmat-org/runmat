@@ -40,7 +40,9 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
             "checks":{
                 "LLMNC":{"enabled":true,"limit":20,"severity":"error","messageText":"Read https://example.invalid/rules"},
                 "FCNIL":{"enabled":true,"limit":1},
-                "FCNOL":{"enabled":true,"limit":0}
+                "FCNOL":{"enabled":true,"limit":0},
+                "FCNLL":{"enabled":true,"limit":4},
+                "MNCSN":{"enabled":true,"limit":1}
             }
         }"#,
         ),
@@ -50,7 +52,7 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         ),
         (
             "/analyzer/support/arity.m",
-            "function output = arity(first, second)\noutput = first + second;\nend\n",
+            "function output = arity(first, second)\noutput = first + second;\nif first > 0\n    if second > 0\n        output = 1;\n    end\nend\nend\n",
         ),
     ] {
         files.write_project_path(path, content.as_bytes()).unwrap();
@@ -96,6 +98,9 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         arityReport = codeIssues('support/arity.m', CodeAnalyzerConfiguration='analysis.json');
         assert(any(strcmp(arityReport.Issues.CheckID, 'FCNIL')));
         assert(any(strcmp(arityReport.Issues.CheckID, 'FCNOL')));
+        assert(any(strcmp(arityReport.Issues.CheckID, 'FCNLL')));
+        nested = strcmp(arityReport.Issues.CheckID, 'MNCSN');
+        assert(sum(nested) == 1 && arityReport.Issues.LineStart(nested) == 4);
         defaults = codeIssues('support/limits.m', CodeAnalyzerConfiguration='factory');
         assert(~any(strcmp(defaults.Issues.CheckID, 'LLMNC')));
     "#,

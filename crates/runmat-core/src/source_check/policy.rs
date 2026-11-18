@@ -15,11 +15,17 @@ const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 const LINE_LENGTH_CHECK: &str = "LLMNC";
 const INPUT_COUNT_CHECK: &str = "FCNIL";
 const OUTPUT_COUNT_CHECK: &str = "FCNOL";
+const FUNCTION_LENGTH_CHECK: &str = "FCNLL";
+const NESTING_CHECK: &str = "MNCSN";
 
 pub(super) fn configurable_check(id: &str) -> bool {
     matches!(
         id,
-        LINE_LENGTH_CHECK | INPUT_COUNT_CHECK | OUTPUT_COUNT_CHECK
+        LINE_LENGTH_CHECK
+            | INPUT_COUNT_CHECK
+            | OUTPUT_COUNT_CHECK
+            | FUNCTION_LENGTH_CHECK
+            | NESTING_CHECK
     )
 }
 
@@ -59,6 +65,10 @@ struct Checks {
     input_count: LimitSettings,
     #[serde(rename = "FCNOL", default)]
     output_count: LimitSettings,
+    #[serde(rename = "FCNLL", default)]
+    function_length: LimitSettings,
+    #[serde(rename = "MNCSN", default)]
+    nesting: LimitSettings,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -121,6 +131,8 @@ pub(super) struct AnalyzerPolicy {
     line_length: Option<LimitRule>,
     input_count: Option<LimitRule>,
     output_count: Option<LimitRule>,
+    function_length: Option<LimitRule>,
+    nesting: Option<LimitRule>,
 }
 
 #[derive(Clone)]
@@ -157,11 +169,15 @@ impl AnalyzerPolicy {
                 line_length: child.line_length.overlay(inherited.line_length),
                 input_count: child.input_count.overlay(inherited.input_count),
                 output_count: child.output_count.overlay(inherited.output_count),
+                function_length: child.function_length.overlay(inherited.function_length),
+                nesting: child.nesting.overlay(inherited.nesting),
             });
         Ok(Self {
             line_length: merged.line_length.effective(LINE_LENGTH_CHECK)?,
             input_count: merged.input_count.effective(INPUT_COUNT_CHECK)?,
             output_count: merged.output_count.effective(OUTPUT_COUNT_CHECK)?,
+            function_length: merged.function_length.effective(FUNCTION_LENGTH_CHECK)?,
+            nesting: merged.nesting.effective(NESTING_CHECK)?,
         })
     }
 
@@ -196,15 +212,10 @@ impl AnalyzerPolicy {
             else {
                 continue;
             };
-            let start = body.span.start;
-            let header = text
-                .get(start..body.span.end)
-                .and_then(|body| body.lines().next())
-                .unwrap_or_default();
-            let span = Span {
-                start,
-                end: start + header.len(),
+            let Some(source) = text.get(body.span.start..body.span.end) else {
+                continue;
             };
+            let span = first_line(source, body.span.start);
             for (rule, code, side, count) in [
                 (&self.input_count, INPUT_COUNT_CHECK, "input", arity.inputs),
                 (
@@ -218,8 +229,43 @@ impl AnalyzerPolicy {
                     diagnostics.push(rule.diagnostic(code, span, || format!("Function '{name}' declares {count} {side} arguments; the configured limit is {}.", rule.limit)));
                 }
             }
+            if let Some(rule) = &self.function_length {
+                let lines = source.lines().count();
+                if lines > rule.limit {
+                    diagnostics.push(rule.diagnostic(FUNCTION_LENGTH_CHECK, span, || {
+                        format!(
+                            "Function '{name}' spans {lines} lines; the configured limit is {}.",
+                            rule.limit
+                        )
+                    }));
+                }
+            }
+        }
+        if let Some(rule) = &self.nesting {
+            for site in annotations
+                .into_iter()
+                .flat_map(|observations| &observations.control_nesting)
+                .filter(|site| site.depth > rule.limit)
+            {
+                if let Some(source) = text.get(site.span.start..site.span.end) {
+                    let span = first_line(source, site.span.start);
+                    diagnostics.push(rule.diagnostic(NESTING_CHECK, span, || {
+                        format!(
+                            "Control statement is at nesting level {}; the configured limit is {}.",
+                            site.depth, rule.limit
+                        )
+                    }));
+                }
+            }
         }
         diagnostics
+    }
+}
+
+fn first_line(source: &str, start: usize) -> Span {
+    Span {
+        start,
+        end: start + source.lines().next().map_or(0, str::len),
     }
 }
 

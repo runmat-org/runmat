@@ -1,5 +1,5 @@
 //! Source-local analyzer directives and metrics from the canonical parser.
-use crate::source_metrics::{cyclomatic_complexity, BodyKind, DecisionCounts, DeclaredArity};
+use crate::source_metrics::{measure, BodyKind, ControlNesting, DecisionCounts, DeclaredArity};
 use runmat_parser::{ParserOptions, Program, Span, SyntaxError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +33,7 @@ pub struct SuppressionDirective {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SourceAnnotations {
     pub complexity: Vec<ComplexityEntry>,
+    pub control_nesting: Vec<ControlNesting>,
     suppressions: Vec<SuppressionDirective>,
 }
 
@@ -90,24 +91,22 @@ pub(crate) fn parse_annotated(
     // A failed parse has no executable body geometry. Comments are still
     // useful to source tooling, independently of the syntax diagnostic.
     annotations.suppressions = suppressions;
-    annotations.complexity = parsed.as_ref().map_or_else(
-        |_| Vec::new(),
-        |program| {
-            cyclomatic_complexity(program)
-                .into_iter()
-                .map(|entry| ComplexityEntry {
-                    body: match entry.kind {
-                        BodyKind::Script => AnalyzedBody::Script,
-                        BodyKind::Function(name) => AnalyzedBody::Function(name.into()),
-                        BodyKind::Anonymous => AnalyzedBody::Anonymous,
-                    },
-                    span: entry.span,
-                    counts: entry.counts,
-                    declared_arity: entry.declared_arity,
-                })
-                .collect()
-        },
-    );
+    let measured = parsed.as_ref().map(measure).unwrap_or_default();
+    annotations.control_nesting = measured.controls;
+    annotations.complexity = measured
+        .bodies
+        .into_iter()
+        .map(|entry| ComplexityEntry {
+            body: match entry.kind {
+                BodyKind::Script => AnalyzedBody::Script,
+                BodyKind::Function(name) => AnalyzedBody::Function(name.into()),
+                BodyKind::Anonymous => AnalyzedBody::Anonymous,
+            },
+            span: entry.span,
+            counts: entry.counts,
+            declared_arity: entry.declared_arity,
+        })
+        .collect();
     parsed
 }
 

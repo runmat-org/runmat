@@ -1,4 +1,4 @@
-//! Decision counts on parsed source, before lowering rewrites its control flow.
+//! Source structure and decision counts before lowering rewrites control flow.
 use runmat_parser::{
     BinOp, ClassMember, Expr, LValue, MultiAssignTarget, Program, Span, SpmdHeader, Stmt,
 };
@@ -44,11 +44,24 @@ pub struct BodyComplexity<'source> {
     pub declared_arity: Option<DeclaredArity>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ControlNesting {
+    pub span: Span,
+    /// An outermost control statement has depth one.
+    pub depth: usize,
+}
+
+#[derive(Default)]
+pub(crate) struct Measurements<'source> {
+    pub bodies: Vec<BodyComplexity<'source>>,
+    pub controls: Vec<ControlNesting>,
+}
+
 /// Measure each executable source body in source order. Deferred function and
 /// anonymous bodies contribute to their own complexity, not to their callers.
 /// Use the frontend's parsed program so strings and comments cannot add branches.
-pub fn cyclomatic_complexity(program: &Program) -> Vec<BodyComplexity<'_>> {
-    let mut bodies = Vec::new();
+pub(crate) fn measure(program: &Program) -> Measurements<'_> {
+    let mut result = Measurements::default();
     let mut counts = DecisionCounts::BASE;
     let mut script = None;
     for stmt in &program.body {
@@ -62,35 +75,58 @@ pub fn cyclomatic_complexity(program: &Program) -> Vec<BodyComplexity<'_>> {
                 None => span,
             });
         }
-        statement(stmt, &mut counts, &mut bodies);
+        statement(stmt, &mut counts, 0, &mut result);
     }
     if let Some(span) = script {
-        bodies.push(BodyComplexity {
+        result.bodies.push(BodyComplexity {
             kind: BodyKind::Script,
             span,
             counts,
             declared_arity: None,
         });
     }
-    bodies.sort_by_key(|body| body.span.start);
-    bodies
+    result.bodies.sort_by_key(|body| body.span.start);
+    result
 }
 
 fn statements<'source>(
     block: &'source [Stmt],
     counts: &mut DecisionCounts,
-    bodies: &mut Vec<BodyComplexity<'source>>,
+    enclosing_controls: usize,
+    result: &mut Measurements<'source>,
 ) {
     for stmt in block {
-        statement(stmt, counts, bodies);
+        statement(stmt, counts, enclosing_controls, result);
     }
 }
 
 fn statement<'source>(
     stmt: &'source Stmt,
     counts: &mut DecisionCounts,
-    bodies: &mut Vec<BodyComplexity<'source>>,
+    enclosing_controls: usize,
+    result: &mut Measurements<'source>,
 ) {
+    let depth = if matches!(
+        stmt,
+        Stmt::If { .. }
+            | Stmt::While { .. }
+            | Stmt::For { .. }
+            | Stmt::ParFor { .. }
+            | Stmt::Switch { .. }
+            | Stmt::TryCatch { .. }
+    ) {
+        let depth = enclosing_controls + 1;
+        result.controls.push(ControlNesting {
+            span: stmt.span(),
+            depth,
+        });
+        depth
+    } else {
+        enclosing_controls
+    };
+    // Only statements nest control scopes. Expressions may add decisions or
+    // introduce a separate anonymous body, but neither affects this depth.
+    let bodies = &mut result.bodies;
     match stmt {
         Stmt::ExprStmt(expr, ..) | Stmt::Assign(_, expr, ..) => {
             expression(expr, false, counts, bodies);
@@ -116,20 +152,20 @@ fn statement<'source>(
         } => {
             counts.branch();
             expression(cond, true, counts, bodies);
-            statements(then_body, counts, bodies);
+            statements(then_body, counts, depth, result);
             for (cond, block) in elseif_blocks {
                 counts.branch();
-                expression(cond, true, counts, bodies);
-                statements(block, counts, bodies);
+                expression(cond, true, counts, &mut result.bodies);
+                statements(block, counts, depth, result);
             }
             if let Some(block) = else_body {
-                statements(block, counts, bodies);
+                statements(block, counts, depth, result);
             }
         }
         Stmt::While { cond, body, .. } => {
             counts.branch();
             expression(cond, true, counts, bodies);
-            statements(body, counts, bodies);
+            statements(body, counts, depth, result);
         }
         Stmt::For { expr, body, .. } | Stmt::ParFor { expr, body, .. } => {
             counts.branch();
@@ -141,7 +177,7 @@ fn statement<'source>(
             {
                 expression(maximum, false, counts, bodies);
             }
-            statements(body, counts, bodies);
+            statements(body, counts, depth, result);
         }
         Stmt::Spmd { header, body, .. } => {
             let args: &[&Expr] = match header {
@@ -153,7 +189,7 @@ fn statement<'source>(
             for arg in args {
                 expression(arg, false, counts, bodies);
             }
-            statements(body, counts, bodies);
+            statements(body, counts, depth, result);
         }
         Stmt::Switch {
             expr,
@@ -165,11 +201,11 @@ fn statement<'source>(
             counts.modified += 1;
             expression(expr, false, counts, bodies);
             for (value, block) in cases {
-                expression(value, false, counts, bodies);
-                statements(block, counts, bodies);
+                expression(value, false, counts, &mut result.bodies);
+                statements(block, counts, depth, result);
             }
             if let Some(block) = otherwise {
-                statements(block, counts, bodies);
+                statements(block, counts, depth, result);
             }
         }
         Stmt::TryCatch {
@@ -178,8 +214,8 @@ fn statement<'source>(
             ..
         } => {
             counts.branch();
-            statements(try_body, counts, bodies);
-            statements(catch_body, counts, bodies);
+            statements(try_body, counts, depth, result);
+            statements(catch_body, counts, depth, result);
         }
         Stmt::Function {
             name,
@@ -201,8 +237,8 @@ fn statement<'source>(
                     }
                 }
             }
-            statements(body, &mut counts, bodies);
-            bodies.push(BodyComplexity {
+            statements(body, &mut counts, 0, result);
+            result.bodies.push(BodyComplexity {
                 kind: BodyKind::Function(name),
                 span: *span,
                 counts,
@@ -217,7 +253,7 @@ fn statement<'source>(
                 match member {
                     ClassMember::Methods { body, .. } => {
                         let mut counts = DecisionCounts::BASE;
-                        statements(body, &mut counts, bodies);
+                        statements(body, &mut counts, 0, result);
                     }
                     ClassMember::Properties { names, .. } => {
                         for default in names
@@ -225,7 +261,7 @@ fn statement<'source>(
                             .filter_map(|property| property.default.as_ref())
                         {
                             let mut counts = DecisionCounts::BASE;
-                            expression(default, false, &mut counts, bodies);
+                            expression(default, false, &mut counts, &mut result.bodies);
                         }
                     }
                     ClassMember::Events { .. }
@@ -373,7 +409,18 @@ function out = compute(x)
 end
 "#;
         let program = runmat_parser::parse(source).unwrap();
-        let results = cyclomatic_complexity(&program);
+        let observed = measure(&program);
+        assert_eq!(
+            observed
+                .controls
+                .iter()
+                .map(|site| site.depth)
+                .collect::<Vec<_>>(),
+            [1, 1, 1, 2]
+        );
+        let inner = observed.controls[3].span;
+        assert!(source[inner.start..inner.end].starts_with("while"));
+        let results = observed.bodies;
         let scores: Vec<_> = results
             .iter()
             .map(|result| (result.kind, result.counts.mccabe, result.counts.modified))
