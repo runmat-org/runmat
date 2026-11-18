@@ -106,11 +106,11 @@ fn retained_named_view_encodes_frozen_values_and_aliases_without_caller_authorit
     let Value::Struct(values) = &decoded.values()[0] else {
         panic!("named snapshot")
     };
-    assert_eq!(values.get("value"), Some(&Value::Num(7.)));
-    assert_eq!(values.get("global_alias"), Some(&Value::Num(9.)));
+    assert_eq!(values.fields.get("value"), Some(&Value::Num(7.)));
+    assert_eq!(values.fields.get("global_alias"), Some(&Value::Num(9.)));
     assert_eq!(
-        values.get("left").unwrap().callable_instance_key(),
-        values.get("right").unwrap().callable_instance_key()
+        values.fields.get("left").unwrap().callable_instance_key(),
+        values.fields.get("right").unwrap().callable_instance_key()
     );
     // Names and Values are encoded; no global destination, context ID or
     // workspace completion token is present in the graph wire.

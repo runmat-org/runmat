@@ -206,6 +206,7 @@ fn control_options_persist_without_reinterpreting_recorded_history() {
 #[cfg(not(target_arch = "wasm32"))]
 fn language_dispatch_projects_status_and_refuses_missing_report_metadata_after_stop() {
     use futures::executor::block_on;
+    use runmat_value::Value;
     let runtime = runtime();
     let apply = |values: &[Value], outputs| {
         let args = crate::call::BuiltinArguments::from_borrowed(values, Some(&runtime)).unwrap();

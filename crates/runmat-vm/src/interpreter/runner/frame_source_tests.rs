@@ -613,7 +613,10 @@ fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_chil
         None,
     ));
     let InterpreterOutcome::Completed(completion) = result.outcome.unwrap();
-    assert_eq!(completion.value().values.get(0), Some(&Value::Num(3.)));
+    assert_eq!(
+        completion.value().values.get(0).as_deref(),
+        Some(&Value::Num(3.))
+    );
     drop(result.workspace);
     assert_eq!(
         local_runtime.profiler_collector_status().unwrap().fault,
