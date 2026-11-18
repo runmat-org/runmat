@@ -27,15 +27,7 @@ pub(in crate::builtins) fn layer_object(
     }
     owned_properties.push(("Type".to_string(), Value::string(type_name.to_string())));
     super::class_registration::ensure_layer_class_registered(kind);
-    let name = if matches!(
-        kind,
-        DeepLearningLayerKind::Input
-            | DeepLearningLayerKind::ImageInput
-            | DeepLearningLayerKind::Convolution2D
-            | DeepLearningLayerKind::Dropout
-            | DeepLearningLayerKind::Softmax
-    ) || kind.is_spatial_pool()
-    {
+    let name = if publishes_fixed_ports(kind) {
         owned_properties
             .extend(port_properties(kind, function)?.map(|(name, value)| (name.into(), value)));
         character_row(&name)
@@ -50,6 +42,17 @@ pub(in crate::builtins) fn layer_object(
         owned_properties.push((key.canonical_name().to_string(), value));
     }
     object_with_identity(class_name, owned_properties)
+}
+
+pub(super) fn publishes_fixed_ports(kind: DeepLearningLayerKind) -> bool {
+    matches!(
+        kind,
+        DeepLearningLayerKind::Input
+            | DeepLearningLayerKind::ImageInput
+            | DeepLearningLayerKind::Convolution2D
+            | DeepLearningLayerKind::Dropout
+            | DeepLearningLayerKind::Softmax
+    ) || kind.is_spatial_pool()
 }
 
 pub(super) fn port_properties(

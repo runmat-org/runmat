@@ -492,7 +492,10 @@ pub(crate) fn reconcile_serialized_layer(
         | DeepLearningLayerKind::ClassificationOutput
         | DeepLearningLayerKind::RegressionOutput => {
             super::model::plan::host::validate_serialized_controls(object, kind, FUNCTION)?;
-            return Ok(());
+            if !super::layer_helpers::publishes_fixed_ports(kind) {
+                return Ok(());
+            }
+            super::layer_helpers::port_properties(kind, FUNCTION)?
         }
         _ => unreachable!("serialized layer class admission"),
     };

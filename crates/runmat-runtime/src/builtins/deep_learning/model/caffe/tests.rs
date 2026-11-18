@@ -59,6 +59,15 @@ fn packed_single(shape: &[u64], numbers: &[f32]) -> Vec<u8> {
     blob_field(shape, 5, &data)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn packed_double(shape: &[u64], numbers: &[f64]) -> Vec<u8> {
+    let data = numbers
+        .iter()
+        .flat_map(|number| number.to_le_bytes())
+        .collect::<Vec<_>>();
+    blob_field(shape, 8, &data)
+}
+
 fn single_layer(name: &[u8], inputs: u64, outputs: u64, weights: &[f32], bias: &[f32]) -> Vec<u8> {
     layer_record(
         name,
@@ -458,25 +467,74 @@ fn caffe_network_import_classifies_with_trained_weights_and_documented_classes()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn fresh_mat_roundtrip(
+    network: &Value,
+    path: &std::path::Path,
+) -> (
+    crate::context::RuntimeContext,
+    crate::BuiltinResult<crate::execution::RootedValue>,
+) {
+    use crate::{
+        builtins::{
+            common::test_support::builtin_arguments,
+            io::mat::matfile::{matfile_builtin, matfile_subsasgn},
+        },
+        context::RuntimeContext,
+        dispatcher::call_builtin_async_with_outputs_in_context,
+        execution::RuntimeExecutionService,
+        object::indexing::standard_substruct_fixture_from_parts,
+    };
+    use futures::executor::block_on;
+
+    let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
+    let saved = Value::string(path.to_string_lossy().into_owned());
+    {
+        let writer = runtime();
+        block_on(writer.scope(async {
+            let handle = matfile_builtin(
+                Some(writer.clone()),
+                saved.clone(),
+                builtin_arguments(vec![Value::string("Writable"), Value::Bool(true)]),
+            )
+            .await
+            .unwrap();
+            let member =
+                standard_substruct_fixture_from_parts(".", Value::string("network")).unwrap();
+            matfile_subsasgn(
+                Some(writer.clone()),
+                handle.value().clone(),
+                member,
+                network.clone(),
+            )
+            .await
+            .unwrap();
+        }));
+    }
+    let reader = runtime();
+    let loaded = block_on(call_builtin_async_with_outputs_in_context(
+        &reader,
+        "load",
+        &[saved],
+        1,
+    ));
+    (reader, loaded)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() {
     use crate::builtins::{
-        common::test_support::builtin_arguments,
         deep_learning::model::{
             caffe::network::from_files_with_dag, table_rows, DAG_NETWORK_CLASS,
         },
         table::categorical_observation_labels,
     };
     use crate::{
-        builtins::io::mat::matfile::{matfile_builtin, matfile_subsasgn},
         call::FunctionArgumentView,
-        context::RuntimeContext,
         dispatcher::{
             call_builtin_async, call_builtin_async_with_outputs,
             call_builtin_async_with_outputs_in_context,
         },
-        execution::RuntimeExecutionService,
-        object::indexing::standard_substruct_fixture_from_parts,
     };
     use futures::executor::block_on;
     use runmat_builtins::DeepLearningLayerKind as K;
@@ -586,46 +644,9 @@ fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() 
     // right=[6,-3], left=[2,6], sum=[8,3].
     assert!((scores.as_f32_slice().unwrap()[0] - 0.993_307_2).abs() <= 1e-6);
 
-    let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
-    let save_and_load = |network: &Value, filename: &str| {
-        let saved = Value::string(
-            directory
-                .path()
-                .join(filename)
-                .to_string_lossy()
-                .into_owned(),
-        );
-        let writer = runtime();
-        block_on(writer.scope(async {
-            let handle = matfile_builtin(
-                Some(writer.clone()),
-                saved.clone(),
-                builtin_arguments(vec![Value::string("Writable"), Value::Bool(true)]),
-            )
-            .await
-            .unwrap();
-            let member =
-                standard_substruct_fixture_from_parts(".", Value::string("network")).unwrap();
-            matfile_subsasgn(
-                Some(writer.clone()),
-                handle.value().clone(),
-                member,
-                network.clone(),
-            )
-            .await
-            .unwrap();
-        }));
-        let reader = runtime();
-        let loaded = block_on(call_builtin_async_with_outputs_in_context(
-            &reader,
-            "load",
-            &[saved],
-            1,
-        ))
-        .expect("fresh-session branched MAT load");
-        (reader, loaded)
-    };
-    let (reader, loaded) = save_and_load(result.value(), "branch.mat");
+    let (reader, loaded) =
+        fresh_mat_roundtrip(result.value(), &directory.path().join("branch.mat"));
+    let loaded = loaded.expect("fresh-session branched MAT load");
     let Value::Struct(fields) = loaded.value() else {
         panic!("MAT variables")
     };
@@ -700,7 +721,9 @@ fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() 
     )
     .unwrap();
     let single = import().unwrap();
-    let (reader, single) = save_and_load(single.value(), "single-class.mat");
+    let (reader, single) =
+        fresh_mat_roundtrip(single.value(), &directory.path().join("single-class.mat"));
+    let single = single.expect("fresh-session single-class MAT load");
     let Value::Struct(fields) = single.value() else {
         panic!("single-class MAT variables")
     };
@@ -738,6 +761,191 @@ fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() 
         .unwrap_err()
         .message()
         .contains("one terminal data output"));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn caffe_spatial_dag_mat_preserves_double_singleton_parameters_and_rejects_wrong_channels() {
+    use crate::{
+        builtins::{
+            deep_learning::{
+                arguments::DeepLearningObjectEdit as _,
+                model::{
+                    caffe::network::from_files_with_dag,
+                    layer_collection::{EditedLayers, LayerSlots},
+                    DAG_NETWORK_CLASS,
+                },
+            },
+            table::categorical_observation_labels,
+        },
+        call::FunctionArgumentView,
+        context::RuntimeContext,
+        dispatcher::{call_builtin_async_with_outputs, call_builtin_async_with_outputs_in_context},
+    };
+    use futures::executor::block_on;
+    use runmat_builtins::DeepLearningLayerKind as K;
+    use runmat_value::ObjectInstance;
+
+    fn network_layer_column(network: &Value) -> (&ObjectInstance, &[Value]) {
+        let Value::Object(network) = network else {
+            panic!("typed network")
+        };
+        assert!(network.class_name().is(DAG_NETWORK_CLASS));
+        assert_eq!(network.property("Initialized"), Some(&Value::Bool(true)));
+        let Some(Value::ObjectArray(layers)) = network.property("Layers") else {
+            panic!("typed layers")
+        };
+        assert_eq!(layers.shape(), [7, 1]);
+        (network, layers.data())
+    }
+
+    const DEPLOYMENT: &str = r#"
+        layer {name:"x" type:"Input" top:"data" input_param { shape { dim:[1,1,1,2] } }}
+        layer {name:"left" type:"Convolution" bottom:"data" top:"left"
+            convolution_param { num_output:1 kernel_size:1 }}
+        layer {name:"right" type:"Convolution" bottom:"data" top:"right"
+            convolution_param { num_output:1 kernel_size:1 }}
+        layer {name:"sum" type:"Eltwise" bottom:["right","left"] top:"sum"
+            eltwise_param { operation:SUM }}
+        layer {name:"scores" type:"InnerProduct" bottom:"sum" top:"scores"
+            inner_product_param { num_output:2 }}
+        layer {name:"prob" type:"Softmax" bottom:"scores" top:"prob"}
+    "#;
+    let _provider = runmat_filesystem::provider_override_lock();
+    let directory = tempfile::tempdir().unwrap();
+    let prototxt = directory.path().join("spatial.prototxt");
+    let caffemodel = directory.path().join("spatial.caffemodel");
+    let weight = 1.000_000_000_000_000_2_f64;
+    let conv = |name: &[u8], weight: f64, bias: f64| {
+        layer_record(
+            name,
+            b"Convolution",
+            &[
+                packed_double(&[1, 1, 1, 1], &[weight]),
+                packed_double(&[1], &[bias]),
+            ],
+        )
+    };
+    std::fs::write(&prototxt, DEPLOYMENT).unwrap();
+    std::fs::write(
+        &caffemodel,
+        [
+            conv(b"right", -0.25, 0.5),
+            single_layer(b"scores", 2, 2, &[1., 0., 0., 1.], &[0.; 2]),
+            conv(b"left", weight, -0.0),
+        ]
+        .concat(),
+    )
+    .unwrap();
+    let args = [
+        Value::string(prototxt.to_string_lossy().into_owned()),
+        Value::string(caffemodel.to_string_lossy().into_owned()),
+    ];
+    let imported = block_on(from_files_with_dag(
+        None,
+        Some(1),
+        FunctionArgumentView::from_slice(&args),
+        true,
+    ))
+    .expect("import spatial DAG with exact bound weights");
+    let classify = |runtime: Option<&RuntimeContext>, network: &Value| {
+        let input = Value::Tensor(Tensor::from_f32(vec![2., -2.], vec![1, 2]).unwrap());
+        let args = [network.clone(), input];
+        let prediction = match runtime {
+            Some(runtime) => block_on(call_builtin_async_with_outputs_in_context(
+                runtime, "classify", &args, 2,
+            )),
+            None => block_on(call_builtin_async_with_outputs("classify", &args, 2)),
+        }
+        .expect("classify spatial DAG");
+        let Value::OutputList(outputs) = prediction.value() else {
+            panic!("classification outputs")
+        };
+        let [Value::Object(labels), Value::Tensor(scores)] = outputs.as_slice() else {
+            panic!("label and score matrix")
+        };
+        assert_eq!(
+            categorical_observation_labels(labels).unwrap(),
+            [Some("1".into())]
+        );
+        assert_eq!(scores.shape(), [1, 2]);
+        scores.as_f32_slice().unwrap().to_vec()
+    };
+    let before = classify(None, imported.value());
+    // The left branch gives [2,-2] and the right [0,1]. The identity
+    // classifier therefore sees logits [2,-1] at single precision.
+    assert!((before[0] - 0.952_574_13).abs() <= 1e-6);
+
+    let (reader, loaded) =
+        fresh_mat_roundtrip(imported.value(), &directory.path().join("spatial.mat"));
+    let loaded = loaded.expect("fresh-session spatial DAG MAT load");
+    let Value::Struct(fields) = loaded.value() else {
+        panic!("MAT variables")
+    };
+    let restored = fields.fields.get("network").unwrap();
+    let (original, original_layers) = network_layer_column(imported.value());
+    let (_, restored_layers) = network_layer_column(restored);
+    for layer_column in [original_layers, restored_layers] {
+        for (index, weight, bias) in [(1, weight, -0.0_f64), (2, -0.25, 0.5)] {
+            let Value::Object(layer) = &layer_column[index] else {
+                panic!("typed convolution")
+            };
+            assert!(layer.class_name().is(K::Convolution2D.class()));
+            for (name, shape, expected) in [
+                ("Weights", &[1, 1, 1, 1][..], weight),
+                ("Bias", &[1, 1, 1][..], bias),
+            ] {
+                let Some(Value::Tensor(parameter)) = layer.property(name) else {
+                    panic!("{name} must remain a tensor")
+                };
+                assert_eq!(parameter.shape(), shape);
+                assert_eq!(
+                    parameter.as_f64_slice().unwrap()[0].to_bits(),
+                    expected.to_bits()
+                );
+            }
+        }
+    }
+    for (index, kind) in [(1, K::Convolution2D), (5, K::Softmax)] {
+        let (Value::Object(original), Value::Object(restored)) =
+            (&original_layers[index], &restored_layers[index])
+        else {
+            panic!("typed fixed-port layers")
+        };
+        assert!(restored.class_name().is(kind.class()));
+        for property in ["InputNames", "OutputNames"] {
+            assert!(matches!(original.property(property), Some(Value::Cell(_))));
+            assert_eq!(restored.property(property), original.property(property));
+        }
+    }
+    assert_eq!(classify(Some(&reader), restored), before);
+
+    // Bypass importer admission only to construct an inconsistent saved
+    // object. The layer's own declared channel count and initialization bit
+    // stay intact; its two-channel parameter cannot fit the producing image.
+    let mut invalid = original.clone();
+    let mut slots = EditedLayers::copy(&invalid, None, NETWORK).unwrap();
+    slots
+        .edit_layer(1, |layer| {
+            layer
+                .replace_dl_property(
+                    "Weights",
+                    Value::Tensor(Tensor::new(vec![1., 2.], vec![1, 1, 2, 1]).unwrap()),
+                )
+                .map(drop)
+        })
+        .unwrap();
+    slots.publish(&mut invalid).unwrap();
+    assert_eq!(invalid.property("Initialized"), Some(&Value::Bool(true)));
+    let (_, invalid) = fresh_mat_roundtrip(
+        &Value::Object(invalid),
+        &directory.path().join("wrong-channels.mat"),
+    );
+    let error = invalid.expect_err("load must reject inconsistent initialized DAG weights");
+    assert!(
+        error.message().contains("Weights has shape [1, 1, 2, 1]"),
+        "{error}"
+    );
 }
 
 #[test]
