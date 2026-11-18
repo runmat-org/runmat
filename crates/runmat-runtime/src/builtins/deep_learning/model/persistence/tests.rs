@@ -271,3 +271,180 @@ fn legacy_network_mat_roundtrip_restores_typed_layers_and_prediction() {
         assert_eq!(y.as_f64_slice().unwrap(), &[15., 20.]);
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dlnetwork_initializes_both_branch_widths_and_restores_mat_prediction() {
+    use crate::builtins::{
+        deep_learning::{
+            graph::{addition_layer, layer_graph_from_layers},
+            layers::{feature_input_layer_builtin, fully_connected_layer_builtin},
+            model::{execution::host::network::AdditionAccumulator, topology::connection_rows},
+        },
+        io::mat::matfile::{matfile_builtin, matfile_subsasgn},
+    };
+    use crate::{
+        context::RuntimeContext, dispatcher::call_builtin_async_with_outputs_in_context as call,
+        execution::RuntimeExecutionService,
+        object::indexing::standard_substruct_fixture_from_parts,
+    };
+    let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
+    let predict = |runtime: &RuntimeContext, net: &Value| {
+        let x = Value::Tensor(Tensor::new(vec![2., 3., 4.], vec![1, 3]).unwrap());
+        let result = block_on(call(runtime, "predict", &[net.clone(), x], 1)).unwrap();
+        let Value::Tensor(out) = result.value() else {
+            panic!("branch prediction")
+        };
+        assert_eq!(out.shape(), [1, 2]);
+        assert_eq!(out.as_f64_slice(), Some(&[19.0, 19.0][..]));
+    };
+    let assert_initialized = |net: &Value| {
+        let Value::Object(net) = net else {
+            panic!("dlnetwork value")
+        };
+        assert!(net.class_name().is(DLNETWORK_CLASS));
+        assert_eq!(net.property("Initialized"), Some(&Value::Bool(true)));
+        assert!(
+            matches!(net.property("OutputNames"), Some(Value::StringArray(names))
+            if names.data()[0].as_str() == Some("sum/out"))
+        );
+        let Some(Value::ObjectArray(layers)) = net.property("Layers") else {
+            panic!("typed Layers column")
+        };
+        assert_eq!(layers.shape(), [4, 1]);
+        for &index in &[1, 2] {
+            let Value::Object(dense) = &layers.data()[index] else {
+                panic!("learned branch")
+            };
+            let Some(Value::Tensor(weights)) = dense.property("Weights") else {
+                panic!("branch Weights")
+            };
+            // Each branch consumes x's three features, including the right
+            // branch whose neighbor in the physical array emits only two.
+            assert_eq!(weights.shape(), [2, 3]);
+            assert_eq!(weights.as_f64_slice().unwrap(), &[1.; 6]);
+        }
+        let Some(Value::Object(table)) = net.property("Connections") else {
+            panic!("Connections table")
+        };
+        assert_eq!(
+            super::super::table_rows::text(table, "Connections", "Destination", "test").unwrap(),
+            ["sum/in2", "right/in", "sum/in1", "left"]
+        );
+    };
+
+    let _provider = runmat_filesystem::provider_override_lock();
+    let directory = tempfile::tempdir().unwrap();
+    let file = Value::string(
+        directory
+            .path()
+            .join("branch-dl.mat")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    {
+        let writer = runtime();
+        let graph = block_on(writer.scope(async {
+            let x = feature_input_layer_builtin(
+                Value::Num(3.0),
+                builtin_arguments(vec![Value::string("Name"), Value::string("x")]),
+            )
+            .await
+            .unwrap();
+            let mut objects = vec![x];
+            for name in ["left", "right"] {
+                let mut args = vec![
+                    Value::string("Name"),
+                    Value::string(name),
+                    Value::string("WeightsInitializer"),
+                    Value::string("ones"),
+                ];
+                if name == "left" {
+                    args.extend([
+                        Value::string("Bias"),
+                        Value::Tensor(Tensor::new(vec![1.0; 2], vec![2, 1]).unwrap()),
+                    ]);
+                }
+                objects.push(
+                    fully_connected_layer_builtin(
+                        Some(writer.clone()),
+                        Value::Num(2.0),
+                        builtin_arguments(args),
+                    )
+                    .await
+                    .unwrap(),
+                );
+            }
+            objects
+                .push(addition_layer(2, "sum", AdditionAccumulator::FirstInput, "test").unwrap());
+            let edges = connection_rows(
+                ["right", "x", "left/out", "x/out"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                ["sum/in2", "right/in", "sum/in1", "left"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                "test",
+            )
+            .unwrap();
+            let graph =
+                layer_graph_from_layers(Some(&writer), &objects, Some(&edges), "test").unwrap();
+            RootedValue::in_optional_context(graph, Some(&writer)).unwrap()
+        }));
+        let deferred = block_on(call(
+            &writer,
+            "dlnetwork",
+            &[
+                graph.value().clone(),
+                Value::string("Initialize"),
+                Value::Bool(false),
+            ],
+            1,
+        ))
+        .unwrap();
+        let Value::Object(net) = deferred.value() else {
+            panic!("deferred dlnetwork")
+        };
+        assert_eq!(net.property("Initialized"), Some(&Value::Bool(false)));
+        assert!(!super::super::parameters::all_filled(net, "test").unwrap());
+        let initialized = block_on(call(
+            &writer,
+            "dlnetwork",
+            &[
+                graph.value().clone(),
+                Value::string("OutputNames"),
+                Value::string("sum/out"),
+            ],
+            1,
+        ))
+        .unwrap();
+        assert_initialized(initialized.value());
+        predict(&writer, initialized.value());
+        block_on(writer.scope(async {
+            let handle = matfile_builtin(
+                Some(writer.clone()),
+                file.clone(),
+                builtin_arguments(vec![Value::string("Writable"), Value::Bool(true)]),
+            )
+            .await
+            .unwrap();
+            let member = standard_substruct_fixture_from_parts(".", Value::string("net")).unwrap();
+            matfile_subsasgn(
+                Some(writer.clone()),
+                handle.value().clone(),
+                member,
+                initialized.value().clone(),
+            )
+            .await
+            .unwrap();
+        }));
+    }
+    let reader = runtime();
+    let loaded = block_on(call(&reader, "load", &[file], 1)).unwrap();
+    let Value::Struct(vars) = loaded.value() else {
+        panic!("MAT variables")
+    };
+    let net = vars.fields.get("net").unwrap();
+    assert_initialized(net);
+    predict(&reader, net);
+}

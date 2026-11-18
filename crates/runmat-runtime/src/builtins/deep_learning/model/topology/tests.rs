@@ -214,11 +214,14 @@ fn layer_graph_retains_fan_out_and_ordered_merge_ports_without_executing_a_chain
         table_rows::text(chain_connections, "Connections", "Destination", "test").unwrap(),
         ["left", "right", "merge/in1"]
     );
-    let error = block_on(dlnetwork_builtin(vec![copied])).unwrap_err();
+    // Metadata inspection may keep a vacant numbered port. An executable
+    // dlnetwork must prove every producer before running initializers.
+    let error = block_on(dlnetwork_builtin(vec![Value::Object(chain)])).unwrap_err();
     assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
     assert!(error
         .to_string()
-        .contains("multi-input data layers require the DAG execution planner"));
+        .contains("requires every data input port to be bound"));
+    assert!(layers_from_network_ref(&copied, "trainnet").is_err());
 
     for (edges, diagnostic) in [
         (
@@ -237,6 +240,56 @@ fn layer_graph_retains_fan_out_and_ordered_merge_ports_without_executing_a_chain
         let error = block_on(layer_graph_builtin(args(vec![graph(edges)]))).unwrap_err();
         assert!(error.to_string().contains(diagnostic));
     }
+}
+
+#[test]
+fn managed_numbered_graph_declines_before_reading_connection_rows() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeContext,
+        RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
+    };
+    use std::rc::Rc;
+
+    struct Managed(ManagedHostEffectLedger);
+    impl RuntimeParallelService for Managed {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let snapshot = self.0.snapshot();
+            RuntimeParallelResources {
+                memory_available_bytes: Some(snapshot.free_bytes()),
+                epoch: snapshot.epoch,
+                ..RuntimeParallelResources::default()
+            }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+    let input = input();
+    let relu = transform();
+    let add = crate::builtins::deep_learning::graph::addition_layer(
+        2,
+        "sum",
+        super::super::execution::host::network::AdditionAccumulator::FirstInput,
+        "test",
+    )
+    .unwrap();
+    let ledger = ManagedHostEffectLedger::new(0);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Managed(ledger.clone()))),
+        );
+    let _entry = runtime.enter();
+    // Invalid Connections is intentional: a finite invocation declines the
+    // scratch route before inspecting, copying or decoding any table rows.
+    let error = Topology::for_dlnetwork(&[input, relu, add], Some(&Value::Num(0.0)), "dlnetwork")
+        .err()
+        .expect("managed graph analysis must decline");
+    assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
+    assert!(error.message().contains("managed host budget"));
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 
 #[test]

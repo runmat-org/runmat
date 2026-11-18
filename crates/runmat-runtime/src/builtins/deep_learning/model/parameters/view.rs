@@ -99,7 +99,10 @@ pub(in crate::builtins::deep_learning) fn view<'a>(
         ));
     }
     let layers = layers(network, function)?;
-    let graph = if network.class_name().is(super::super::DAG_NETWORK_CLASS) {
+    let graph = if network.class_name().is(super::super::DAG_NETWORK_CLASS)
+        || network.class_name().is(super::super::DLNETWORK_CLASS)
+            && super::super::topology::has_numbered_data_inputs(layers)
+    {
         super::super::topology::Topology::inference_from_object(network, function)?.1
     } else {
         None
@@ -116,7 +119,7 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
     view_layers_with_dag(layers, None, function)
 }
 
-fn view_layers_with_dag<'a>(
+pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
     layers: &'a [Value],
     graph: Option<&super::super::topology::HostDag>,
     function: &'static str,
@@ -511,6 +514,17 @@ fn view_layers_with_dag<'a>(
                 input_geometry,
             });
         }
+    }
+    if graph.is_some()
+        && out
+            .iter()
+            .filter_map(|row| row.value)
+            .any(crate::dispatcher::value_contains_gpu)
+    {
+        return Err(super::super::unsupported_error(
+            function,
+            "host DAG inference requires host learnables",
+        ));
     }
     Ok(out)
 }

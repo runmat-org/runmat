@@ -247,8 +247,18 @@ async fn dlnetwork_in_runtime(
     requested_outputs: Option<usize>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
-    let _argument_roots =
-        RootedValueLease::for_values(args.iter()).map_err(|error| error.into_runtime_error())?;
+    let work = dlnetwork_in_scope(runtime, requested_outputs, args);
+    match runtime {
+        Some(runtime) => runtime.scope(work).await,
+        None => work.await,
+    }
+}
+
+async fn dlnetwork_in_scope(
+    runtime: Option<&crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
     if requested_outputs.is_some_and(|count| count > 1) {
         return Err(deep_learning_error(
             "dlnetwork",
@@ -261,6 +271,20 @@ async fn dlnetwork_in_runtime(
             "dlnetwork: expected a layer collection or layerGraph object",
         ));
     };
+    let (layers, dag) = match layers_value {
+        Value::Object(graph)
+            if graph.class_name().is(LAYER_GRAPH_CLASS) && graph.property("Layers").is_some() =>
+        {
+            let layers = layer_collection::stored_layers(graph, "dlnetwork")?;
+            let (_, dag) = topology::Topology::for_dlnetwork(
+                layers,
+                graph.property("Connections"),
+                "dlnetwork",
+            )?;
+            (layers, dag)
+        }
+        other => (layers_from_network_ref(other, "dlnetwork")?, None),
+    };
     let mut examples = Vec::new();
     while let Some((Value::Object(object), tail)) = rest.split_first() {
         if !object.class_name().is(DLARRAY_CLASS) {
@@ -270,7 +294,6 @@ async fn dlnetwork_in_runtime(
         rest = tail;
     }
     let options = parse_network_options(rest)?;
-    let layers = layers_from_network_ref(layers_value, "dlnetwork")?;
     validate_forward_layers(layers, "dlnetwork")?;
     options.preflight_layers(layers, "dlnetwork")?;
     if !examples.is_empty() {
@@ -280,24 +303,26 @@ async fn dlnetwork_in_runtime(
                 "dlnetwork: initialization examples require Initialize=true",
             ));
         }
+        if dag.is_some() {
+            return Err(unsupported_error(
+                "dlnetwork",
+                "branched initialization with example inputs is not supported",
+            ));
+        }
         plan::host::admit_initialization_examples(layers_value, &examples, "dlnetwork")?;
     }
     let connections = topology::connections_value(layers_value).cloned();
-    let prepared_layers = layers_from_network_value(
-        args.into_iter()
-            .next()
-            .expect("validated first layer argument"),
-        "dlnetwork",
-    )?;
+    let prepared_layers = construction::copy_layers_for_network(layers)?;
     let _layer_roots = prepared_layers.1;
     let mut layers = prepared_layers.0;
     let _initialized_roots = if options.initialize {
         Some(
-            initialise_layers_in_runtime(
+            initialization::initialise_routed_layers_in_runtime(
                 runtime,
                 layers
                     .try_data_mut_unique()
                     .expect("private Layers destination"),
+                dag.as_ref(),
                 "dlnetwork",
             )
             .await?,

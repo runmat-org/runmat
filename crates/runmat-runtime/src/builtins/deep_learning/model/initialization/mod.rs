@@ -43,6 +43,15 @@ pub(in crate::builtins::deep_learning) async fn initialise_layers_in_runtime<
     layers: &mut L,
     function: &'static str,
 ) -> BuiltinResult<RootedValueLease> {
+    initialise_routed_layers_in_runtime(runtime, layers, None, function).await
+}
+
+pub(super) async fn initialise_routed_layers_in_runtime<L: LayerSlots + ?Sized>(
+    runtime: Option<&crate::context::RuntimeContext>,
+    layers: &mut L,
+    dag: Option<&super::topology::HostDag>,
+    function: &'static str,
+) -> BuiltinResult<RootedValueLease> {
     let active = crate::context::legacy::active();
     let runtime = runtime.or(active.as_ref());
     let _source_roots = match runtime {
@@ -53,7 +62,7 @@ pub(in crate::builtins::deep_learning) async fn initialise_layers_in_runtime<
                 .map_err(|error| error.into_runtime_error())?
         }
     };
-    let tasks = plan::tasks(layers.layers(), function)?;
+    let tasks = plan::tasks(layers.layers(), dag, function)?;
     let mut statistics = Vec::new();
     for (index, value) in layers.layers().iter().enumerate() {
         if let Value::Object(layer) = value {
@@ -166,6 +175,12 @@ pub(in crate::builtins::deep_learning) async fn initialise_layers_in_runtime<
                 )?
             }
         };
+        if dag.is_some() && crate::dispatcher::value_contains_gpu(&value) {
+            return Err(unsupported_error(
+                function,
+                "host DAG initialization requires host learnables",
+            ));
+        }
         parameters::validate_initialized_parameter(
             &value,
             &task.expected_shape,

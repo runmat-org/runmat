@@ -117,11 +117,11 @@ pub(in crate::builtins::deep_learning) fn graph_connections(
     connections: Option<&Value>,
     function: &'static str,
 ) -> BuiltinResult<Value> {
-    let connections = if topology::implicit_connections(connections) {
-        topology::sequential_connections(layers, function)?
-    } else {
-        connections.expect("explicit connections").clone()
-    };
+    if !topology::implicit_connections(connections) {
+        Topology::inspect(layers, connections, function)?;
+        return Ok(connections.expect("explicit connections").clone());
+    }
+    let connections = topology::sequential_connections(layers, function)?;
     Topology::inspect(layers, Some(&connections), function)?;
     Ok(connections)
 }

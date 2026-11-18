@@ -19,7 +19,7 @@ pub(in crate::builtins::deep_learning) use schema::{
 pub(in crate::builtins::deep_learning) use tape_values::install_annotated;
 pub(in crate::builtins::deep_learning) use validation::numeric_payload_shape;
 use validation::{empty_parameter, parameter_data, validate_parameter};
-pub(in crate::builtins::deep_learning) use view::{view, view_layers};
+pub(in crate::builtins::deep_learning) use view::{view, view_layers, view_layers_with_dag};
 
 pub(in crate::builtins) use projection::project;
 pub(super) use projection::public_value;

@@ -12,6 +12,12 @@ pub(in crate::builtins) fn layers_from_network_value(
     function: &'static str,
 ) -> BuiltinResult<(CellArray, RootedValueLease)> {
     let layers = layers_from_network_ref(&value, function)?;
+    copy_layers_for_network(layers)
+}
+
+pub(super) fn copy_layers_for_network(
+    layers: &[Value],
+) -> BuiltinResult<(CellArray, RootedValueLease)> {
     let context = crate::context::legacy::active();
     let result = crate::execution::structure::cell::from_values(
         context.as_ref(),
@@ -116,12 +122,17 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
     let names = layer_names(layers_data, function)?;
     let (topology, dag) = if class_name == super::DAG_NETWORK_CLASS {
         super::topology::Topology::for_inference(layers_data, connections.as_ref(), function)?
+    } else if class_name == super::DLNETWORK_CLASS {
+        super::topology::Topology::for_dlnetwork(layers_data, connections.as_ref(), function)?
     } else {
         (
             super::topology::Topology::admit(layers_data, connections.as_ref(), function)?,
             None,
         )
     };
+    if dag.is_some() && class_name == super::DLNETWORK_CLASS {
+        super::parameters::view_layers_with_dag(layers_data, dag.as_ref(), function)?;
+    }
     let ports = super::ports::from_layers(layers_data, function)?.with_topology(&topology);
     let mut unnamed_typed_layers = Vec::new();
     for (index, value) in layers_data.iter().enumerate() {

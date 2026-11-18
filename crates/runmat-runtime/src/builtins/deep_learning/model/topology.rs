@@ -1,6 +1,9 @@
 //! Canonical producer-port bindings for sequential and supported DAG inference.
 use super::ports::DataInputs;
 use super::*;
+use crate::context::host_allocation::{
+    host_allocation_runtime_error, HostAllocationPolicy, HostAllocationReceipt,
+};
 use std::collections::{HashMap, VecDeque};
 
 #[cfg(test)]
@@ -83,11 +86,36 @@ impl Topology {
         network: &ObjectInstance,
         function: &'static str,
     ) -> BuiltinResult<(Self, Option<HostDag>)> {
+        if network.class_name().is(DLNETWORK_CLASS) && network.property("Layers").is_some() {
+            let layers = super::layer_collection::stored_layers(network, function)?;
+            return Self::for_dlnetwork(layers, network.property("Connections"), function);
+        }
         if !network.class_name().is(DAG_NETWORK_CLASS) {
             return Self::from_object(network, function).map(|topology| (topology, None));
         }
         let layers = super::layer_collection::stored_layers(network, function)?;
         Self::for_inference(layers, network.property("Connections"), function)
+    }
+
+    pub(super) fn for_dlnetwork(
+        layers: &[Value],
+        connections: Option<&Value>,
+        function: &'static str,
+    ) -> BuiltinResult<(Self, Option<HostDag>)> {
+        if !has_numbered_data_inputs(layers) {
+            return Self::admit(layers, connections, function).map(|topology| (topology, None));
+        }
+        let (topology, dag) = Self::for_inference(layers, connections, function)?;
+        if dag.is_some()
+            && matches!(layers.last(), Some(Value::Object(layer))
+                if ForwardLayerKind::from_identity(layer.class_name()).is_some_and(ForwardLayerKind::is_output))
+        {
+            return Err(connection_error(
+                function,
+                "branched dlnetwork requires a result layer without a legacy loss layer",
+            ));
+        }
+        Ok((topology, dag))
     }
 
     pub(super) fn for_inference(
@@ -175,6 +203,7 @@ impl Topology {
         if implicit_connections(value) {
             return Ok(Self::default());
         }
+        admit_numbered_graph_scratch(layers, function)?;
         let Some(Value::Object(table)) = value else {
             return Err(connection_error(
                 function,
@@ -266,11 +295,7 @@ impl Topology {
     }
 
     fn require_linear(&self, layers: &[Value], function: &'static str) -> BuiltinResult<()> {
-        if layers.iter().any(|layer| {
-            matches!(layer, Value::Object(layer)
-            if ForwardLayerKind::from_identity(layer.class_name())
-                .is_some_and(ForwardLayerKind::has_numbered_data_inputs))
-        }) {
+        if has_numbered_data_inputs(layers) {
             return Err(connection_error(
                 function,
                 "multi-input data layers require the DAG execution planner",
@@ -295,6 +320,43 @@ impl Topology {
         }
         Ok(())
     }
+}
+
+pub(super) fn has_numbered_data_inputs(layers: &[Value]) -> bool {
+    layers.iter().any(|layer| {
+        matches!(layer, Value::Object(layer)
+        if ForwardLayerKind::from_identity(layer.class_name())
+            .is_some_and(ForwardLayerKind::has_numbered_data_inputs))
+    })
+}
+
+// A supported single-input/result branch necessarily has a numbered join.
+// This scan only selects the scratch policy; Topology::inspect and host_dag
+// still prove the actual ports, routing, graph ordering and supported kinds.
+pub(super) fn admit_numbered_graph_scratch(
+    layers: &[Value],
+    function: &'static str,
+) -> BuiltinResult<()> {
+    if !has_numbered_data_inputs(layers) {
+        return Ok(());
+    }
+    let active = crate::context::legacy::active();
+    let runtime = active.as_ref();
+    let policy = HostAllocationReceipt::policy(runtime).map_err(|source| {
+        host_allocation_runtime_error(
+            runtime,
+            "RunMat:deepLearning:GraphAllocation",
+            "cannot admit Connections analysis",
+            source,
+        )
+    })?;
+    if policy == HostAllocationPolicy::Managed {
+        return Err(connection_error(
+            function,
+            "multi-input graph analysis does not support a managed host budget",
+        ));
+    }
+    Ok(())
 }
 
 fn require_acyclic(
@@ -390,6 +452,7 @@ pub(in crate::builtins::deep_learning) fn sequential_connections(
     layers: &[Value],
     function: &'static str,
 ) -> BuiltinResult<Value> {
+    admit_numbered_graph_scratch(layers, function)?;
     let names = layer_names(layers, function)?;
     let destinations = names
         .iter()

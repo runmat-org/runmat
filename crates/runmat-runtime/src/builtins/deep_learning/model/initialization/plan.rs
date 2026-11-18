@@ -269,11 +269,15 @@ pub(super) fn planned_shapes(
         .collect())
 }
 
-pub(super) fn tasks(layers: &[Value], function: &'static str) -> BuiltinResult<Vec<Task>> {
+pub(super) fn tasks(
+    layers: &[Value],
+    dag: Option<&super::super::topology::HostDag>,
+    function: &'static str,
+) -> BuiltinResult<Vec<Task>> {
     // The canonical State schema and every existing parameter are admitted
     // before either a random draw or callback can occur.
     super::super::state::admit_initial(layers, function)?;
-    let rows = parameters::view_layers(layers, function)?;
+    let rows = parameters::view_layers_with_dag(layers, dag, function)?;
     let planned = missing_shapes(&rows, function)?;
     let mut layer_precision = vec![None; layers.len()];
     for row in &rows {

@@ -61,6 +61,7 @@ fn reconcile_serialized_graph(
         Some(Value::StringArray(value)) if value.shape == [0, 1] => &[][..],
         _ => super::layer_collection::stored_layers(object, FUNCTION)?,
     };
+    super::topology::admit_numbered_graph_scratch(layers, FUNCTION)?;
     let names = layer_names(layers, FUNCTION)?;
     let shape = [names.len(), 1];
     if let Some(saved) = object.property("LayerNames") {
@@ -98,10 +99,10 @@ fn reconcile_serialized_network(
         .property("SupportedExecution")
         .and_then(|value| scalar_text(value, FUNCTION).ok());
     let is_host_dag = profile.as_deref() == Some(HOST_DAG_FEEDFORWARD);
-    if is_host_dag && (!object.class_name().is(DAG_NETWORK_CLASS) || !cell) {
+    if is_host_dag && (!cell || (legacy && !object.class_name().is(DAG_NETWORK_CLASS))) {
         return Err(deep_learning_error(
             FUNCTION,
-            "load: host DAG inference requires a DAGNetwork layer envelope",
+            "load: host DAG inference requires a DAGNetwork or dlnetwork layer envelope",
         ));
     }
     if legacy && !cell {
@@ -113,6 +114,7 @@ fn reconcile_serialized_network(
     let _entry = runtime.map(crate::context::RuntimeContext::enter);
     let active = crate::context::legacy::active();
     let runtime = runtime.or(active.as_ref());
+    super::topology::admit_numbered_graph_scratch(layers, FUNCTION)?;
     if legacy && !is_host_dag {
         let configured = layers.iter().any(|layer| {
             matches!(layer, Value::Object(layer) if
@@ -149,7 +151,11 @@ fn reconcile_serialized_network(
         .as_ref()
         .or_else(|| object.property("Connections"));
     let topology = if is_host_dag {
-        let (topology, routes) = Topology::for_inference(layers, stored_connections, FUNCTION)?;
+        let (topology, routes) = if legacy {
+            Topology::for_inference(layers, stored_connections, FUNCTION)?
+        } else {
+            Topology::for_dlnetwork(layers, stored_connections, FUNCTION)?
+        };
         if routes.is_none() {
             return Err(deep_learning_error(
                 FUNCTION,
@@ -189,7 +195,10 @@ fn reconcile_serialized_network(
     };
     let output_shape = [1, count];
     let output_names = decode_text(output, output_shape, FUNCTION)?;
-    if is_host_dag && output_names != ports.output_names() {
+    // Legacy trained classifiers persist their single canonical terminal
+    // name. dlnetwork also permits an explicit terminal /out selector;
+    // the same port resolver as construction validates that alias below.
+    if is_host_dag && legacy && output_names != ports.output_names() {
         return Err(deep_learning_error(
             FUNCTION,
             "load: stored host DAG output differs from its terminal port",

@@ -214,17 +214,6 @@ impl<'a> HostNetworkPlan<'a> {
             ));
         }
         let (parameters, state) = resources::views(network, function)?;
-        if dag.is_some()
-            && parameters
-                .iter()
-                .filter_map(|row| row.value)
-                .any(crate::dispatcher::value_contains_gpu)
-        {
-            return Err(crate::builtins::deep_learning::unsupported_error(
-                function,
-                "host DAG inference requires host learnables",
-            ));
-        }
         let mut shapes = resources::ResourceShapes::filled(&parameters, &state, function)?;
         let ports = ports::from_layers(layers, function)?.with_topology(&topology);
         if !ports
