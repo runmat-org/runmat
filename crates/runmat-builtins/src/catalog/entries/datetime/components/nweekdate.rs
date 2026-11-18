@@ -74,7 +74,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationSection {
             heading: "Find dates for several months or years",
-            paragraphs: &["Give one or more date arguments as vectors of the same length. Scalar arguments apply to every element. A missing occurrence returns serial date zero, or the datetime represented by that serial date."],
+            paragraphs: &["Give one or more date arguments as vectors of the same length. Scalar arguments apply to every element. If the requested occurrence is absent, 'datenum' returns 0 and 'datetime' returns December 31, 1 BCE."],
         },
     ],
     examples: &[BuiltinExample {

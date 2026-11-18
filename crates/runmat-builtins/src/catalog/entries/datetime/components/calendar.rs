@@ -74,10 +74,16 @@ pub const CALENDAR_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         summary: "Display or return a calendar for one month.",
         description: "Call calendar with no inputs to display the current month. Pass a year and month or a scalar timestamp to select another month. Assign the result to get a 6-by-7 double matrix instead of a display.",
         related: &["date", "datetime", "eomday", "weekday"],
-        sections: &[BuiltinDocumentationSection {
-            heading: "Read the matrix",
-            paragraphs: &["Rows represent weeks. Columns run from Sunday to Saturday. A zero marks a day outside the selected month."],
-        }],
+        sections: &[
+            BuiltinDocumentationSection {
+                heading: "Choose a month",
+                paragraphs: &["Use the current month, pass a nonnegative integer year and a month from 1 to 12, or pass a scalar datetime or text timestamp. Include the year, month, and day in a text timestamp. The day and time do not appear in the result. Existing scripts can also pass a scalar serial date number."],
+            },
+            BuiltinDocumentationSection {
+                heading: "Display or return the calendar",
+                paragraphs: &["A call without an output prints the month, year, weekday headings, and grid. Assign the output to get just the grid. Rows represent weeks, and columns run from Sunday to Saturday. A zero marks a day outside the selected month."],
+            },
+        ],
         examples: &[BuiltinExample {
             id: "calendar-leap-month",
             title: "Get February 2024 as a matrix",

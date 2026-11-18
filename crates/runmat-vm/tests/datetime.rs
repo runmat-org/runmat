@@ -111,6 +111,12 @@ fn datetime_legacy_conversion_helpers_execute_in_scripts() {
          w = weekday(n); \
          e = eomday(2024, 2); \
          s = datestr(n, 'yyyy-mm-dd'); \
+         assert(nweekdate(1, 6, 2021, 6) == 738311); \
+         assert(nweekdate(1, 6, 2021, 6, 2) == 738318); \
+         pairedFriday = nweekdate(1, 6, 2021, 6, 2, 'datetime'); \
+         assert(isa(pairedFriday, 'datetime') && day(pairedFriday) == 11); \
+         mayMondays = nweekdate(1, 2, [2019 2020 2021], 5, 0, 'datetime'); \
+         assert(isequal(day(mayMondays), [6 4 3])); \
          ok = isbetween(n, n - 1, n + 1);",
     )
     .unwrap();
@@ -129,6 +135,37 @@ fn datetime_legacy_conversion_helpers_execute_in_scripts() {
         }
         _ => false,
     }));
+}
+
+#[test]
+fn calendar_script_forms_select_display_or_matrix() {
+    let vars = execute_source(
+        r#"
+        current = calendar;
+        assert(isequal(size(current), [6 7]));
+        leap = calendar(2024, 2);
+        assert(isequal(size(leap), [6 7]) && leap(1,5) == 1 && leap(5,5) == 29);
+        assert(isequal(leap, calendar(datetime(2024, 2, 29))));
+        assert(isequal(leap, calendar("2024-02-29")));
+        assert(isequal(leap, calendar('29-Feb-2024 23:00:00')));
+        assert(isequal(leap, calendar(datenum(2024, 2, 29))));
+        printed = evalc("calendar(2024, 2);");
+        quiet = evalc("assigned = calendar(2024, 2);");
+        assert(strlength(quiet) == 0);
+        "#,
+    )
+    .unwrap();
+
+    assert!(vars.iter().any(|value| matches!(
+        value,
+        Value::String(runmat_value::StringElement::Text(rendered))
+            if rendered.lines().count() == 8
+                && rendered.lines().next().is_some_and(|line| line.trim() == "Feb 2024")
+                && rendered.lines().nth(1).is_some_and(|line|
+                    line.split_whitespace().eq(["S", "M", "Tu", "W", "Th", "F", "S"]))
+                && rendered.lines().nth(2).is_some_and(|line|
+                    line.split_whitespace().eq(["0", "0", "0", "0", "1", "2", "3"]))
+    )));
 }
 
 #[test]
