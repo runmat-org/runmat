@@ -33,6 +33,8 @@ pub(crate) enum ProcessInvocationError {
     NoExecutableRevocation,
     #[error("local executable authority revoked: {0}")]
     StaleExecutable(#[source] io::Error),
+    #[error(transparent)]
+    ReadArgument(#[from] ProcessReadArgumentError),
     #[error("{0}")]
     Capability(#[source] RuntimeCapabilityError),
     #[error("{0}")]
@@ -41,11 +43,116 @@ pub(crate) enum ProcessInvocationError {
     Execution(#[source] ExecutionServiceError),
 }
 
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ProcessReadArgumentError {
+    #[error("child file argument belongs to another native path owner")]
+    ForeignOwner,
+    #[error("child file argument does not match its selected read grant")]
+    WrongGrant,
+    #[error("selected child file argument has no revocation observation")]
+    NoRevocation,
+    #[error("child file argument authority revoked: {0}")]
+    Stale(#[source] io::Error),
+}
+
+#[derive(Clone, Copy)]
+enum ProcessPath<'a> {
+    Executable(&'a CapturedNativePath),
+    ReadArgument {
+        index: usize,
+        authority: &'a CapturedNativePath,
+    },
+}
+
+impl<'a> ProcessPath<'a> {
+    fn authority(self) -> &'a CapturedNativePath {
+        match self {
+            Self::Executable(authority) | Self::ReadArgument { authority, .. } => authority,
+        }
+    }
+
+    fn stale(self, error: io::Error) -> ProcessInvocationError {
+        match self {
+            Self::Executable(_) => ProcessInvocationError::StaleExecutable(error),
+            Self::ReadArgument { .. } => ProcessReadArgumentError::Stale(error).into(),
+        }
+    }
+
+    fn validate(
+        self,
+        cwd: &CapturedNativePath,
+        command: &HostCommand,
+    ) -> Result<NativeProcessRevocation<'a>, ProcessInvocationError> {
+        let authority = self.authority();
+        if !std::sync::Arc::ptr_eq(cwd.provider(), authority.provider()) {
+            return Err(match self {
+                Self::Executable(_) => ProcessInvocationError::ForeignExecutableOwner,
+                Self::ReadArgument { .. } => ProcessReadArgumentError::ForeignOwner.into(),
+            });
+        }
+        match self {
+            Self::Executable(_) if authority.path() != command.executable.as_path() => {
+                return Err(ProcessInvocationError::WrongExecutableGrant);
+            }
+            Self::ReadArgument { index, .. }
+                if authority.intent() != NativePathIntent::Read
+                    || command.arguments.get(index).map(std::ffi::OsStr::new)
+                        != Some(authority.path().as_os_str()) =>
+            {
+                return Err(ProcessReadArgumentError::WrongGrant.into());
+            }
+            _ => {}
+        }
+        authority
+            .check_current()
+            .map_err(|error| self.stale(error))?;
+        match authority.process_revocation() {
+            NativeProcessRevocation::Unavailable => Err(match self {
+                Self::Executable(_) => ProcessInvocationError::NoExecutableRevocation,
+                Self::ReadArgument { .. } => ProcessReadArgumentError::NoRevocation.into(),
+            }),
+            revocation => Ok(revocation),
+        }
+    }
+}
+
 pub(crate) async fn output_complete(
+    runtime: Option<&RuntimeContext>,
+    command: HostCommand,
+    input: Option<Vec<u8>>,
+    executable_authority: Option<&CapturedNativePath>,
+) -> Result<CompleteProcessOutput, ProcessInvocationError> {
+    output_complete_with_path(
+        runtime,
+        command,
+        input,
+        executable_authority.map(ProcessPath::Executable),
+    )
+    .await
+}
+
+/// Keep the selected file mapping alive for a child that opens a named input.
+/// An argument grant does not authorize another argument or a new working directory.
+pub(crate) async fn output_complete_with_read_argument(
+    runtime: Option<&RuntimeContext>,
+    command: HostCommand,
+    index: usize,
+    authority: &CapturedNativePath,
+) -> Result<CompleteProcessOutput, ProcessInvocationError> {
+    output_complete_with_path(
+        runtime,
+        command,
+        None,
+        Some(ProcessPath::ReadArgument { index, authority }),
+    )
+    .await
+}
+
+async fn output_complete_with_path(
     runtime: Option<&RuntimeContext>,
     mut command: HostCommand,
     input: Option<Vec<u8>>,
-    executable_authority: Option<&CapturedNativePath>,
+    path: Option<ProcessPath<'_>>,
 ) -> Result<CompleteProcessOutput, ProcessInvocationError> {
     // Both output pipes are unbounded until the host supplies an enforceable
     // physical producer. A finite quota cannot admit this route by estimate.
@@ -65,24 +172,9 @@ pub(crate) async fn output_complete(
     cwd.check_current()
         .map_err(ProcessInvocationError::StaleDirectory)?;
     command.working_directory = Some(cwd.path().to_path_buf());
-    if let Some(executable) = executable_authority {
-        if !std::sync::Arc::ptr_eq(cwd.provider(), executable.provider()) {
-            return Err(ProcessInvocationError::ForeignExecutableOwner);
-        }
-        if executable.path() != command.executable.as_path() {
-            return Err(ProcessInvocationError::WrongExecutableGrant);
-        }
-        executable
-            .check_current()
-            .map_err(ProcessInvocationError::StaleExecutable)?;
-    }
-    let executable_revocation = executable_authority.map(CapturedNativePath::process_revocation);
-    if matches!(
-        executable_revocation,
-        Some(NativeProcessRevocation::Unavailable)
-    ) {
-        return Err(ProcessInvocationError::NoExecutableRevocation);
-    }
+    let path_revocation = path
+        .map(|path| path.validate(&cwd, &command).map(|watch| (path, watch)))
+        .transpose()?;
     // Keep the prior system admission order: the selected filesystem route
     // is resolved before an absent process port is reported.
     let runtime = runtime.ok_or_else(missing_service)?;
@@ -97,29 +189,29 @@ pub(crate) async fn output_complete(
             Some(input) => process.output_complete_with_input(command, input),
             None => process.output_complete(command),
         };
-        let observed_executable = async {
-            match executable_revocation {
-                None | Some(NativeProcessRevocation::Stable) => {
+        let observed_path = async {
+            match path_revocation {
+                None | Some((_, NativeProcessRevocation::Stable)) => {
                     request.await.map_err(ProcessInvocationError::Host)
                 }
-                Some(NativeProcessRevocation::Watch(watch)) => match select(watch, request).await {
+                Some((path, NativeProcessRevocation::Watch(watch))) => match select(watch, request)
+                    .await
+                {
                     Either::Right((result, _watch)) => result.map_err(ProcessInvocationError::Host),
-                    Either::Left(((), _request)) => {
-                        Err(ProcessInvocationError::StaleExecutable(io::Error::new(
-                            io::ErrorKind::PermissionDenied,
-                            "local executable authority revoked",
-                        )))
-                    }
+                    Either::Left(((), _request)) => Err(path.stale(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "selected native path authority revoked",
+                    ))),
                 },
-                Some(NativeProcessRevocation::Unavailable) => {
+                Some((_, NativeProcessRevocation::Unavailable)) => {
                     unreachable!("rejected before effect")
                 }
             }
         };
         match revocation {
-            NativeProcessRevocation::Stable => observed_executable.await,
+            NativeProcessRevocation::Stable => observed_path.await,
             NativeProcessRevocation::Watch(watch) => {
-                match select(watch, Box::pin(observed_executable)).await {
+                match select(watch, Box::pin(observed_path)).await {
                     Either::Right((result, _watch)) => result,
                     Either::Left(((), _request)) => {
                         Err(ProcessInvocationError::StaleDirectory(io::Error::new(
@@ -139,10 +231,10 @@ pub(crate) async fn output_complete(
         .map_err(ProcessInvocationError::Execution)??;
     cwd.check_current()
         .map_err(ProcessInvocationError::StaleDirectory)?;
-    if let Some(executable) = executable_authority {
-        executable
+    if let Some(path) = path {
+        path.authority()
             .check_current()
-            .map_err(ProcessInvocationError::StaleExecutable)?;
+            .map_err(|error| path.stale(error))?;
     }
     Ok(output)
 }

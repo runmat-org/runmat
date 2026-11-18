@@ -60,6 +60,12 @@ fn process_error(source: ProcessInvocationError) -> crate::RuntimeError {
         .with_builtin("system")
         .with_source(source)
         .build(),
+        ProcessInvocationError::ReadArgument(source) => {
+            build_runtime_error(format!("system: {source}"))
+                .with_builtin("system")
+                .with_source(source)
+                .build()
+        }
         ProcessInvocationError::Execution(source) => source.into_runtime_error(),
     }
 }

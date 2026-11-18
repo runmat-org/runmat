@@ -76,6 +76,11 @@ fn mail_process_error(source: ProcessInvocationError) -> crate::RuntimeError {
             format!("sendmail: local executable authority revoked: {source}"),
             source,
         ),
+        ProcessInvocationError::ReadArgument(source) => sendmail_error_with_source(
+            SendmailFailure::Command,
+            format!("sendmail: {source}"),
+            source,
+        ),
     }
 }
 

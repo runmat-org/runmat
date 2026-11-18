@@ -127,6 +127,19 @@ fn value_contains_resident(value: &Value) -> bool {
 }
 
 #[runtime_builtin(
+    name = "perl",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::io::repl_fs::compat"
+)]
+async fn perl_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    perl::run(runtime.as_ref(), args).await
+}
+
+#[runtime_builtin(
     name = "system",
     binding_variant = "default",
     context = true,
@@ -645,6 +658,8 @@ async fn memmapfile_builtin(
 #[path = "compat/tests/bindings.rs"]
 mod binding_tests;
 mod captured_fs_path;
+#[path = "compat/perl.rs"]
+mod perl;
 #[path = "compat/system.rs"]
 mod system;
 #[path = "compat/user_path.rs"]
