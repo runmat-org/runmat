@@ -246,6 +246,21 @@ fn validate_assignment(
     }
     assignment.config.validate().map_err(invalid)
 }
+
+pub(super) fn verify_owned_assignment(
+    attempt: &DurableProgramAttempt,
+    task: &runmat_execution_runner::TaskSubmission,
+) -> NativeExecutionResult<()> {
+    validate_assignment(attempt, task)?;
+    let saved: DurableProgramAttempt =
+        read_json(&assignment_path(&attempt.job_directory, attempt.request.id))?;
+    if saved != *attempt {
+        return Err(invalid(
+            "owned worker differs from its immutable full assignment",
+        ));
+    }
+    Ok(())
+}
 fn invalid(message: impl Into<String>) -> NativeExecutionError {
     NativeExecutionError::Protocol(message.into())
 }

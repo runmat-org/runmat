@@ -87,6 +87,7 @@ pub(crate) async fn execute_attempt(
     graph: runmat_execution_artifact::GraphExecutionRequest,
     job_id: runmat_execution::JobId,
     control: &dyn ProcessControl,
+    script_grant: Option<&crate::supervisor::DurableScriptWorkerGrant<'_>>,
 ) -> LocalAttemptObservation {
     let mut evidence = ProcessAttemptEvidence::new();
     let quarantine = Quarantine::default();
@@ -94,7 +95,7 @@ pub(crate) async fn execute_attempt(
         // No staging or child ownership exists for this attempt yet.
         Err(TransferFailure::Cancelled)
     } else {
-        match prepare(provider, request, original, graph, job_id) {
+        match prepare(provider, request, original, graph, job_id, script_grant) {
             Ok((launch, authority)) => {
                 let owner = ProcessOwner {
                     attempt: request,
@@ -128,12 +129,13 @@ pub(crate) async fn execute_attempt(
     evidence.finish(request, result)
 }
 
-fn prepare(
+pub(crate) fn prepare(
     provider: &crate::process_provider::NativeProcessProvider<'_>,
     request: &AttemptRequest,
     original: &runmat_execution_runner::TaskSubmission,
     mut graph: runmat_execution_artifact::GraphExecutionRequest,
     job_id: runmat_execution::JobId,
+    script_grant: Option<&crate::supervisor::DurableScriptWorkerGrant<'_>>,
 ) -> Result<(WorkerLaunchRequest, GraphAttemptAuthority), TransferFailure> {
     let invalid = |error: String| TransferFailure::Infrastructure(error);
     request
@@ -144,8 +146,32 @@ fn prepare(
             "durable Graph assignment differs from its original task".into(),
         ));
     }
-    crate::graph_submission::validate_original(&graph, original)
-        .map_err(|error| invalid(error.to_string()))?;
+    let callable = if matches!(
+        &graph.roots,
+        runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. }
+    ) {
+        script_grant
+            .ok_or_else(|| {
+                invalid("retained Script staging lacks its physical lease grant".into())
+            })?
+            .validate_staging(provider.config, request, &graph, job_id)
+            .map_err(|error| invalid(error.to_string()))?;
+        crate::graph_submission::validate_script_original(&graph, original)
+            .map_err(|error| invalid(error.to_string()))?;
+        graph
+            .validate_v15_script_target()
+            .map_err(|error| invalid(error.to_string()))?
+            .scheduler_label()
+    } else {
+        if script_grant.is_some() {
+            return Err(invalid("Script lease grant cannot stage a callable".into()));
+        }
+        crate::graph_submission::validate_original(&graph, original)
+            .map_err(|error| invalid(error.to_string()))?;
+        graph
+            .scheduler_callable()
+            .map_err(|error| invalid(error.to_string()))?
+    };
     if graph.assignment.is_some() || graph.job_id.is_some() {
         return Err(invalid(
             "durable Graph input claims worker or job placement".into(),
@@ -186,9 +212,7 @@ fn prepare(
         requested_outputs: graph.requested_outputs,
         invocation_controls: graph.invocation_controls.clone().unwrap_or_default(),
         materialized_scratch_bytes,
-        callable: graph
-            .scheduler_callable()
-            .map_err(|error| invalid(error.to_string()))?,
+        callable,
         response: admitted
             .response_authority()
             .map_err(|error| invalid(error.to_string()))?,

@@ -47,3 +47,4 @@ pub use service::LocalSupervisor;
 pub use store::SupervisorPaths;
 
 pub use ownership::DurableAttemptLease;
+pub(crate) use ownership::DurableScriptWorkerGrant;
