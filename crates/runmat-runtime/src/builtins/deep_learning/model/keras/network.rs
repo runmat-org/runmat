@@ -93,6 +93,8 @@ pub(super) fn open_archive(
 ) -> BuiltinResult<Archive> {
     let path = Path::new(filename);
     if path.file_name() != Some(path.as_os_str()) {
+        // A JSON source can suspend before this checkpoint archive opens.
+        admit_unbounded_workspace(runtime, function)?;
         return Archive::open(path, MAX_ARCHIVE_BYTES)
             .map_err(|error| archive_error(function, filename, error));
     }
@@ -101,7 +103,7 @@ pub(super) fn open_archive(
             source.into_identified_runtime_error(function, "RunMat:deepLearning:InvalidInput")
         })?;
     for directory in directories {
-        cancellation(runtime, function)?;
+        admit_unbounded_workspace(runtime, function)?;
         match Archive::open(&directory.join(path), MAX_ARCHIVE_BYTES) {
             Ok(archive) => return Ok(archive),
             Err(ArchiveError::Io(error)) if error.kind() == io::ErrorKind::NotFound => continue,

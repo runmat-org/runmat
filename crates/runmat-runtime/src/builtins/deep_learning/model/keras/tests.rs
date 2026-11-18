@@ -531,9 +531,24 @@ mod pretrained {
                 Some(&[1., -0.]),
             );
         }
-        let error = import().unwrap_err();
-        assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
-        assert!(error.message().contains("variable-length HDF5 names"));
+        let errors = [
+            import().unwrap_err(),
+            block_on(call_builtin_async(
+                "importKerasLayers",
+                &[
+                    Value::string(model.to_string_lossy().into_owned()),
+                    Value::string("ImportWeights"),
+                    Value::Bool(true),
+                    Value::string("WeightFile"),
+                    Value::string(weights.to_string_lossy().into_owned()),
+                ],
+            ))
+            .unwrap_err(),
+        ];
+        for error in errors {
+            assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
+            assert!(error.message().contains("variable-length HDF5 names"));
+        }
     }
 
     fn scalar<const N: usize>(group: &Group, name: &str, text: &str) {
@@ -662,6 +677,9 @@ mod pretrained {
 
     #[test]
     fn keras_fixed_legacy_model_reads_inline_loss_and_weights_through_both_importers() {
+        const TRAINING_CONFIG: &str = r#"{"loss":"categorical_crossentropy",
+                "optimizer_config":{"class_name":"SGD","config":{}},"metrics":[],
+                "loss_weights":null,"sample_weight_mode":null}"#;
         let _provider = runmat_filesystem::provider_override_lock();
         let directory = tempfile::tempdir().unwrap();
         let model = directory.path().join("inline.h5");
@@ -679,13 +697,7 @@ mod pretrained {
             unicode_scalar::<2048>(&file, "model_config", &config);
             scalar::<16>(&file, "keras_version", "2.2.4");
             scalar::<16>(&file, "backend", "tensorflow");
-            unicode_scalar::<512>(
-                &file,
-                "training_config",
-                r#"{"loss":"categorical_crossentropy",
-                "optimizer_config":{"class_name":"SGD","config":{}},"metrics":[],
-                "loss_weights":null,"sample_weight_mode":null}"#,
-            );
+            unicode_scalar::<512>(&file, "training_config", TRAINING_CONFIG);
             let weights = file.create_group("model_weights").unwrap();
             names(&weights, "layer_names0", &["clip"]);
             unicode_names(&weights, "layer_names1", &["dense"]);
@@ -803,18 +815,84 @@ mod pretrained {
                 }
                 variable_scalar(&file, "keras_version", "2.2.4");
                 variable_scalar(&file, "backend", "tensorflow");
+                variable_scalar(&file, "training_config", TRAINING_CONFIG);
                 let weights = file.create_group("model_weights").unwrap();
                 names(&weights, "layer_names", &["dense"]);
                 dense(&weights, "dense", &[1.0_f64, 0., 0., 2., 0., 0.], None);
             }
             let path = Value::string(vlen.to_string_lossy().into_owned());
-            for function in ["importKerasNetwork", "importKerasLayers"] {
-                let error = block_on(call_builtin_async(function, &[path.clone()])).unwrap_err();
+            for (function, args) in [
+                (NETWORK, vec![path.clone()]),
+                (FUNCTION, vec![path.clone()]),
+                (
+                    FUNCTION,
+                    vec![path, Value::string("ImportWeights"), Value::Bool(true)],
+                ),
+            ] {
+                let error = block_on(call_builtin_async(function, &args)).unwrap_err();
                 assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
                 assert!(error
                     .message()
                     .contains("variable-length HDF5 metadata has no bounded read route"));
             }
+        }
+    }
+
+    #[test]
+    fn keras_native_archive_open_rechecks_workspace_after_initial_admission() {
+        use crate::context::{
+            host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeParallelResources,
+            RuntimeParallelService, RuntimeServicePorts,
+        };
+        use std::{cell::Cell, rc::Rc};
+
+        struct SwitchableBudget {
+            finite: Rc<Cell<bool>>,
+            ledger: ManagedHostEffectLedger,
+        }
+
+        impl RuntimeParallelService for SwitchableBudget {
+            fn supports(&self, _: ParallelCapability) -> bool {
+                false
+            }
+
+            fn placement_resources(&self) -> RuntimeParallelResources {
+                let snapshot = self.ledger.snapshot();
+                RuntimeParallelResources {
+                    memory_available_bytes: self.finite.get().then(|| snapshot.free_bytes()),
+                    epoch: snapshot.epoch,
+                    ..Default::default()
+                }
+            }
+
+            fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+                Some(self.ledger.clone())
+            }
+        }
+
+        let finite = Rc::new(Cell::new(false));
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(RuntimeServicePorts::default().with_parallel(Rc::new(
+                    SwitchableBudget {
+                        finite: finite.clone(),
+                        ledger: ManagedHostEffectLedger::new(16 * 1024 * 1024),
+                    },
+                )));
+        let _provider = runmat_filesystem::provider_override_lock();
+        let directory = tempfile::tempdir().unwrap();
+        let model = directory.path().join("archive.h5");
+        drop(File::create(&model).unwrap());
+        let path = model.to_str().unwrap();
+        for function in [FUNCTION, NETWORK] {
+            finite.set(false);
+            admit_invocation(Some(&runtime), Some(1), function).unwrap();
+            finite.set(true);
+            let error = network::open_archive(path, Some(&runtime), function)
+                .err()
+                .expect("a finite budget must refuse native archive open");
+            assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
+            assert!(error.message().contains("managed host budget"));
         }
     }
 }

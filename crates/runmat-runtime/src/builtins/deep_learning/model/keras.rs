@@ -197,6 +197,13 @@ fn admit_invocation(
     if requested_outputs.is_some_and(|count| count > 1) {
         return Err(invalid_for(function, "at most one output is supported"));
     }
+    admit_unbounded_workspace(runtime, function)
+}
+
+fn admit_unbounded_workspace(
+    runtime: Option<&RuntimeContext>,
+    function: &'static str,
+) -> BuiltinResult<()> {
     cancellation(runtime, function)?;
     if HostAllocationReceipt::policy(runtime).map_err(|source| {
         host_allocation_runtime_error(
