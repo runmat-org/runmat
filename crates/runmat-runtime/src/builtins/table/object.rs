@@ -32,6 +32,7 @@ pub(super) use analytics::{groupsummary_impl, grpstats_impl, pivot_impl};
 pub(crate) use clip::clip_tabular;
 pub(super) use indexing::*;
 pub(super) use properties::*;
+pub(in crate::builtins::table) use rows::temporal_row_fields;
 use rows::{assign_rows, concatenate_numeric_columns, selected_row_times};
 pub(crate) use rows::{select_rows, select_rows_in_context, selected_row_names, value_row_count};
 pub(super) use selectors::one_based_to_zero;

@@ -1,5 +1,6 @@
 //! Select the last rows through the array and tabular indexing owners.
 use super::*;
+use crate::builtins::table::object::temporal_row_fields;
 use crate::context::{host_allocation::require_unbounded_workspace, RuntimeContext};
 use crate::indexing::{plan, value as indexing};
 use runmat_value::NumericScalar;
@@ -67,19 +68,19 @@ fn select(runtime: Option<&RuntimeContext>, value: Value, limit: usize) -> Built
         owner.check()?;
         return Ok(result);
     }
-    if matches!(&value, Value::Object(object) if object.is_class(runmat_types::standard::DATETIME)
-        || object.is_class(runmat_types::standard::DURATION)
-        || object.is_class(CATEGORICAL_CLASS))
-    {
+    let temporal = temporal_row_fields(&value).is_some();
+    if temporal || matches!(&value, Value::Object(object) if object.is_class(CATEGORICAL_CLASS)) {
         let rows = value_row_count(&value)?;
         if rows <= limit {
             return Ok(value);
         }
-        require_unbounded_workspace(
-            runtime,
-            "tail",
-            "temporal or categorical subset metadata requires an unrestricted workspace",
-        )?;
+        if !temporal {
+            require_unbounded_workspace(
+                runtime,
+                "tail",
+                "categorical subset metadata requires an unrestricted workspace",
+            )?;
+        }
         let selected = plan::admission::array(runtime, limit, |index| Ok(rows - limit + index))?;
         let result = select_rows_in_context(runtime, &value, selected.as_slice())?;
         owner.check()?;
