@@ -9,6 +9,7 @@ use runmat_types::{
 };
 
 const NAME: &str = "importCaffeLayers";
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&IMPORT_CAFFE_LAYERS_CATALOG_ENTRY];
 const FILE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "protofile",
     ty: BuiltinParamType::StringScalar,
