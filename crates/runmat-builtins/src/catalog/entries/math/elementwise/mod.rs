@@ -4,6 +4,7 @@
 mod bessel_functions;
 pub(in crate::catalog) mod binary_arithmetic;
 pub(in crate::catalog) mod bsxfun;
+mod clip;
 mod complex_components;
 mod complex_construction;
 mod error_functions;
@@ -29,6 +30,7 @@ pub use self::bsxfun::{
     BSXFUN_ERROR_INVALID_FUNCTION, BSXFUN_ERROR_INVALID_INPUT, BSXFUN_ERROR_SIZE_MISMATCH,
     BSXFUN_EXTENSIONS, BSXFUN_INTEGER_CAPABILITIES,
 };
+pub use self::clip::*;
 pub use self::complex_components::*;
 pub use self::complex_construction::*;
 pub use self::error_functions::*;
@@ -58,6 +60,7 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(bessel_functions::ENTRIES.iter().copied());
     values.extend(binary_arithmetic::ENTRIES.iter().copied());
     values.extend(bsxfun::ENTRIES.iter().copied());
+    values.extend(clip::ENTRIES.iter().copied());
     values.extend(complex_components::ENTRIES.iter().copied());
     values.extend(complex_construction::ENTRIES.iter().copied());
     values.extend(error_functions::ENTRIES.iter().copied());

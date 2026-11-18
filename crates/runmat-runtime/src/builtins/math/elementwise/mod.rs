@@ -4,6 +4,7 @@
 pub(crate) mod bessel_functions;
 pub(crate) mod binary_arithmetic;
 pub(crate) mod bsxfun;
+pub(crate) mod clip;
 pub(crate) mod complex_components;
 pub(crate) mod complex_construction;
 mod domain_probe;
