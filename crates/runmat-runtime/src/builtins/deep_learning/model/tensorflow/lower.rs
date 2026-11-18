@@ -49,6 +49,7 @@ enum Parameter<'a> {
 enum ParameterTarget {
     Linear([usize; 2]),
     Hwio([usize; 4]),
+    SpatialBias([usize; 3]),
 }
 
 impl ParameterTarget {
@@ -56,12 +57,13 @@ impl ParameterTarget {
         match self {
             Self::Linear(shape) => shape,
             Self::Hwio(shape) => shape,
+            Self::SpatialBias(shape) => shape,
         }
     }
 
     fn tensor(self, source: Cow<'_, NumericStorage>) -> Result<Tensor> {
         let data = match self {
-            Self::Linear(_) => source.into_owned(),
+            Self::Linear(_) | Self::SpatialBias(_) => source.into_owned(),
             Self::Hwio(shape) => spatial::hwio(&source, shape)?,
         };
         Tensor::from_numeric_storage(data, self.shape().to_vec())
@@ -78,6 +80,7 @@ enum Step<'a> {
         geometry: Spec,
         channels: usize,
         weights: Parameter<'a>,
+        bias: Option<Parameter<'a>>,
     },
     Relu,
     Softmax,
@@ -86,8 +89,9 @@ enum Step<'a> {
 impl<'a> Step<'a> {
     fn parameters(&mut self) -> [Option<&mut Parameter<'a>>; 2] {
         match self {
-            Self::Dense { weights, bias } => [Some(weights), bias.as_mut()],
-            Self::Conv { weights, .. } => [Some(weights), None],
+            Self::Dense { weights, bias } | Self::Conv { weights, bias, .. } => {
+                [Some(weights), bias.as_mut()]
+            }
             _ => [None, None],
         }
     }
@@ -514,6 +518,7 @@ impl<'a> Lowering<'a, '_> {
                         geometry,
                         channels,
                         weights,
+                        bias: None,
                     },
                     output,
                     dtype,
@@ -522,11 +527,8 @@ impl<'a> Lowering<'a, '_> {
             "BiasAdd" => {
                 let [Operand::Flow(flow), offset] = values.as_slice() else {
                     return Err(Unsupported(
-                        "TensorFlow BiasAdd requires features and a bias vector",
+                        "TensorFlow BiasAdd requires a serving tensor and a bias vector",
                     ));
-                };
-                let Geometry::Feature(features) = flow.geometry else {
-                    return Err(Unsupported("TensorFlow spatial BiasAdd is unsupported"));
                 };
                 if node
                     .attribute("data_format", 2)?
@@ -535,36 +537,13 @@ impl<'a> Lowering<'a, '_> {
                     .is_some_and(|value| value != b"NHWC")
                 {
                     return Err(Unsupported(
-                        "TensorFlow feature BiasAdd requires NHWC/default format",
+                        "TensorFlow BiasAdd requires NHWC/default format",
                     ));
                 }
                 if dtype(&node, "T")? != flow.dtype || offset.dtype() != DType::Real(flow.dtype) {
                     return Err(Invalid("TensorFlow BiasAdd operand type differs from T"));
                 }
-                if offset.parameter_shape() != Some(&[features][..]) {
-                    return Err(Invalid(
-                        "TensorFlow BiasAdd requires one bias value per feature",
-                    ));
-                }
-                self.require_tail(*flow)?;
-                let Some(Step::Dense { bias, .. }) = self.steps.last() else {
-                    return Err(Unsupported(
-                        "TensorFlow BiasAdd requires a preceding MatMul",
-                    ));
-                };
-                if bias.is_some() {
-                    return Err(Unsupported("TensorFlow MatMul already has a BiasAdd"));
-                }
-                let offset =
-                    self.parameter(offset, ParameterTarget::Linear([features, 1]), flow.dtype)?;
-                let Some(Step::Dense { bias, .. }) = self.steps.last_mut() else {
-                    unreachable!("validated preceding MatMul")
-                };
-                *bias = Some(offset);
-                // A different producer port now denotes the result. The
-                // MatMul-only port is still cached but cannot be used as
-                // if it already included BiasAdd.
-                self.advance(flow.geometry, flow.dtype)
+                self.bind_bias(*flow, offset)?
             }
             "Relu" | "Softmax" => {
                 let [Operand::Flow(flow)] = values.as_slice() else {
@@ -678,6 +657,47 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
+    fn bind_bias(&mut self, flow: Flow, offset: &Operand<'a>) -> Result<Operand<'a>> {
+        let width = match flow.geometry {
+            Geometry::Feature(width) | Geometry::Image([_, _, width]) => width,
+        };
+        if offset.parameter_shape() != Some(&[width][..]) {
+            return Err(Invalid(
+                "TensorFlow BiasAdd requires one bias value per channel",
+            ));
+        }
+        self.require_tail(flow)?;
+        let target = match (flow.geometry, self.steps.last()) {
+            (Geometry::Feature(_), Some(Step::Dense { bias: None, .. })) => {
+                ParameterTarget::Linear([width, 1])
+            }
+            (Geometry::Image(_), Some(Step::Conv { bias: None, .. })) => {
+                ParameterTarget::SpatialBias([1, 1, width])
+            }
+            (_, Some(Step::Conv { .. } | Step::Dense { .. })) => {
+                return Err(Unsupported("TensorFlow kernel already has a BiasAdd"));
+            }
+            _ => {
+                return Err(Unsupported(
+                    "TensorFlow BiasAdd requires a preceding MatMul or Conv2D",
+                ))
+            }
+        };
+        let offset = self.parameter(offset, target, flow.dtype)?;
+        // Both paths add the native-precision bias once after accumulation.
+        match self.steps.last_mut() {
+            Some(Step::Dense { bias, .. }) => *bias = Some(offset),
+            Some(Step::Conv { geometry, bias, .. }) => {
+                geometry.has_bias = true;
+                *bias = Some(offset);
+            }
+            _ => unreachable!("validated TensorFlow kernel"),
+        }
+        // The old producer still denotes the unmodified value. Advancing
+        // the tail prevents later consumers from using the pre-bias port.
+        Ok(self.advance(flow.geometry, flow.dtype))
+    }
+
     fn require_tail(&self, flow: Flow) -> Result<()> {
         if flow.index != self.flow_index {
             return Err(Unsupported(
@@ -783,11 +803,10 @@ impl Plan<'_> {
 
     pub(super) fn needs_checkpoint(&self) -> bool {
         self.steps.iter().any(|step| match step {
-            Step::Dense { weights, bias } => {
+            Step::Dense { weights, bias } | Step::Conv { weights, bias, .. } => {
                 matches!(weights, Parameter::Checkpoint { .. })
                     || matches!(bias, Some(Parameter::Checkpoint { .. }))
             }
-            Step::Conv { weights, .. } => matches!(weights, Parameter::Checkpoint { .. }),
             _ => false,
         })
     }
@@ -895,12 +914,15 @@ impl Plan<'_> {
                     geometry,
                     channels,
                     weights,
+                    bias,
                 } => convolution_2d(
                     geometry,
                     channels,
                     &format!("conv_{}", position + 1),
                     Value::Tensor(weights.into_tensor().map_err(super::model_error)?),
-                    None,
+                    bias.map(|bias| bias.into_tensor().map(Value::Tensor))
+                        .transpose()
+                        .map_err(super::model_error)?,
                     name,
                 )?,
                 Step::Relu => layer_object(

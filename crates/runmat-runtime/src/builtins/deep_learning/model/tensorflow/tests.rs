@@ -836,22 +836,55 @@ fn tensor_flow_saved_model_folder_initializes_real_dense_for_dl_and_legacy_netwo
 
 #[cfg(not(target_arch = "wasm32"))]
 const IMAGE_KERNEL: &str = "conv2d/kernel/.ATTRIBUTES/VARIABLE_VALUE";
+#[cfg(not(target_arch = "wasm32"))]
+const IMAGE_BIAS: &str = "conv2d/bias/.ATTRIBUTES/VARIABLE_VALUE";
 
 #[cfg(not(target_arch = "wasm32"))]
-fn spatial_model(hwio: &[f32; 16], checkpoint: bool) -> Vec<u8> {
+fn spatial_model(hwio: &[f32; 16], bias: Option<[f32; 2]>, checkpoint: bool) -> Vec<u8> {
     const KERNEL_SHAPE: [i64; 4] = [2, 2, 2, 2];
     let mut graph = Vec::new();
     let mut library = Vec::new();
     let mut meta = Vec::new();
     let dims = [-1, if checkpoint { 2 } else { -1 }, 3, 2];
     bytes(&mut graph, 1, placeholder("image", 1, &dims));
+    let mut captures = vec![("x", 1)];
+    let mut read_controls = Vec::new();
     let (call_op, kernel, kernel_port, captures, controls) = if checkpoint {
         let mut restore = node(
             "restore",
             "RestoreV2",
             &["prefix", "keys:output:0", "slices:output:0"],
         );
-        typed_list(&mut restore, "dtypes", &[1]);
+        let mut keys = vec![IMAGE_KERNEL];
+        let mut restore_args = vec![("prefix", 7), ("captured", 20)];
+        let mut assign_controls = vec!["assign"];
+        let mut restore_capture = vec!["saver_filename", "graph_filter"];
+        let mut serving_capture = vec!["image", "graph_filter"];
+        captures.push(("captured", 20));
+        read_controls.push("kernel");
+        let mut restore_nodes = Vec::new();
+        if bias.is_some() {
+            keys.push(IMAGE_BIAS);
+            restore_args.push(("offset", 20));
+            restore_capture.push("graph_offset");
+            serving_capture.push("graph_offset");
+            assign_controls.push("assign_offset");
+            captures.push(("offset", 20));
+            read_controls.push("bias");
+            bytes(
+                &mut graph,
+                1,
+                handle("graph_offset", "non_checkpoint_offset", &[2]),
+            );
+            let mut assign_offset = node(
+                "assign_offset",
+                "AssignVariableOp",
+                &["offset", "restore:tensors:1"],
+            );
+            attr_dtype(&mut assign_offset, "dtype");
+            restore_nodes.push(assign_offset);
+        }
+        typed_list(&mut restore, "dtypes", &vec![1; keys.len()]);
         let mut assign = node(
             "assign",
             "AssignVariableOp",
@@ -860,22 +893,23 @@ fn spatial_model(hwio: &[f32; 16], checkpoint: bool) -> Vec<u8> {
         attr_dtype(&mut assign, "dtype");
         let mut return_prefix = node("return_prefix", "Identity", &["prefix", "^assign"]);
         typed_attr(&mut return_prefix, "T", 7);
+        restore_nodes.extend([
+            strings("keys", &keys),
+            strings("slices", &vec![""; keys.len()]),
+            restore,
+            assign,
+            return_prefix,
+        ]);
         bytes(
             &mut library,
             1,
             typed_function(
                 "restore_filter",
-                &[("prefix", 7), ("captured", 20)],
+                &restore_args,
                 ("out", 7),
                 "return_prefix:output:0",
-                &[
-                    strings("keys", &[IMAGE_KERNEL]),
-                    strings("slices", &[""]),
-                    restore,
-                    assign,
-                    return_prefix,
-                ],
-                Some(&["assign"]),
+                &restore_nodes,
+                Some(&assign_controls),
             ),
         );
         for node in [
@@ -884,17 +918,23 @@ fn spatial_model(hwio: &[f32; 16], checkpoint: bool) -> Vec<u8> {
             typed_call(
                 "restore_call",
                 true,
-                &["saver_filename", "graph_filter"],
+                &restore_capture,
                 "restore_filter",
-                &[7, 20],
+                &restore_args
+                    .iter()
+                    .map(|&(_, dtype)| dtype as u8)
+                    .collect::<Vec<_>>(),
                 &[7],
             ),
             typed_call(
                 "StatefulPartitionedCall",
                 true,
-                &["image", "graph_filter"],
+                &serving_capture,
                 "spatial_inference",
-                &[1, 20],
+                &captures
+                    .iter()
+                    .map(|&(_, dtype)| dtype as u8)
+                    .collect::<Vec<_>>(),
                 &[1],
             ),
             node("NoOp", "NoOp", &[]),
@@ -917,8 +957,8 @@ fn spatial_model(hwio: &[f32; 16], checkpoint: bool) -> Vec<u8> {
             "StatefulPartitionedCall:0",
             read,
             "kernel:value:0",
-            &[("x", 1), ("captured", 20)][..],
-            Some(&["kernel"][..]),
+            captures.as_slice(),
+            Some(read_controls.as_slice()),
         )
     } else {
         bytes(
@@ -930,7 +970,7 @@ fn spatial_model(hwio: &[f32; 16], checkpoint: bool) -> Vec<u8> {
             "PartitionedCall:0",
             constant("kernel", &KERNEL_SHAPE, hwio, false),
             "kernel:output:0",
-            &[("x", 1)][..],
+            captures.as_slice(),
             None,
         )
     };
@@ -944,12 +984,30 @@ fn spatial_model(hwio: &[f32; 16], checkpoint: bool) -> Vec<u8> {
     let mut attr = Vec::new();
     bytes(&mut attr, 2, "SAME");
     map(&mut conv, 5, "padding", attr);
+    let mut serving = vec![kernel, conv];
+    let mut relu_input = "conv:output:0";
+    if let Some(offset) = bias {
+        let offset_ref = if checkpoint {
+            let mut read = node("bias", "ReadVariableOp", &["offset"]);
+            attr_dtype(&mut read, "dtype");
+            serving.push(read);
+            "bias:value:0"
+        } else {
+            serving.push(constant("bias", &[2], &offset, false));
+            "bias:output:0"
+        };
+        let mut add = node("add", "BiasAdd", &[relu_input, offset_ref]);
+        attr_dtype(&mut add, "T");
+        serving.push(add);
+        relu_input = "add:output:0";
+    }
+    serving.push(unary("relu", "Relu", relu_input));
     let wrapper = typed_function(
         "spatial_inference",
         captures,
         ("output", 1),
         "relu:activations:0",
-        &[kernel, conv, unary("relu", "Relu", "conv:output:0")],
+        &serving,
         controls,
     );
     bytes(&mut library, 1, wrapper);
@@ -991,7 +1049,7 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(
         directory.path().join("saved_model.pb"),
-        spatial_model(&hwio, false),
+        spatial_model(&hwio, None, false),
     )
     .unwrap();
     let folder = Value::string(directory.path().to_string_lossy().into_owned());
@@ -1074,7 +1132,7 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
         super::checkpoint::tests::f32_bundle(&[(IMAGE_KERNEL, &[2, 2, 2, 2], &hwio)]);
     std::fs::create_dir(directory.path().join("variables")).unwrap();
     for (member, bytes) in [
-        ("saved_model.pb", spatial_model(&hwio, true)),
+        ("saved_model.pb", spatial_model(&hwio, None, true)),
         (super::checkpoint::INDEX, index),
         (super::checkpoint::NUMERIC_SHARD, shard),
     ] {
@@ -1100,4 +1158,63 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
         .zip(values)
         .all(|(restored, frozen)| restored.to_bits() == frozen.to_bits()));
     assert_eq!(predict(restored.value()).value(), frozen.value());
+
+    let big = 16_777_216.;
+    let mut biased_kernel = hwio;
+    for word in biased_kernel.iter_mut().step_by(2) {
+        *word = 0.;
+    }
+    biased_kernel[0] = big;
+    biased_kernel[4] = -big;
+    let offset = [1., -2.];
+    let biased_image = Value::Tensor(
+        Tensor::from_f32(
+            vec![1., 1., 1., 1., 1., 1., 10., 20., 30., 40., 50., 60.],
+            vec![2, 3, 2],
+        )
+        .unwrap(),
+    );
+    let (index, shard) = super::checkpoint::tests::f32_bundle(&[
+        (IMAGE_BIAS, &[2], &offset),
+        (IMAGE_KERNEL, &[2, 2, 2, 2], &biased_kernel),
+    ]);
+    for (member, bytes) in [
+        (super::checkpoint::INDEX, index),
+        (super::checkpoint::NUMERIC_SHARD, shard),
+    ] {
+        std::fs::write(directory.path().join(member), bytes).unwrap();
+    }
+    for checkpoint in [false, true] {
+        std::fs::write(
+            directory.path().join("saved_model.pb"),
+            spatial_model(&biased_kernel, Some(offset), checkpoint),
+        )
+        .unwrap();
+        let net = import("dlnetwork", Some(image_size(3.))).unwrap();
+        let Value::Object(network) = net.value() else {
+            panic!("typed biased dlnetwork");
+        };
+        let slots = super::super::parameters::view(network, super::NAME).unwrap();
+        let [_, bias] = slots.as_slice() else {
+            panic!("prepared filter and bias");
+        };
+        assert_eq!(bias.key.role, super::super::parameters::ParameterRole::Bias);
+        assert!(
+            matches!(bias.value, Some(Value::Tensor(bias)) if bias.shape() == [1, 1, 2] && bias.as_f32_slice() == Some(offset.as_slice()))
+        );
+        let output = block_on(call_builtin_async(
+            "predict",
+            &[net.value().clone(), biased_image.clone()],
+        ))
+        .unwrap();
+        let Value::Tensor(output) = output.value() else {
+            panic!("biased spatial prediction");
+        };
+        // The first filter's interior dot cancels to zero. Adding one
+        // before accumulating 2^24 and -2^24 instead loses the unit.
+        assert_eq!(
+            output.as_f32_slice().unwrap(),
+            [1., 1., 1., 1., big, big, 7., 17., 27., 37., 47., 57.]
+        );
+    }
 }

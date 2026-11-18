@@ -105,9 +105,9 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ]},
         BuiltinDocumentationSection { heading: "Admitted models", paragraphs: &[
             "Supply a local folder with a nonempty saved_model.pb of at most 32 MiB. RunMat selects the TensorFlow 2 serve MetaGraph and its serving_default signature. The signature has one real single or double input and output with dynamic batch.",
-            "Feature graphs support Identity, untransposed MatMul, an optional feature BiasAdd after the dot product, ReLU, and feature Softmax. Image dlnetwork graphs support Identity, ungrouped NHWC Conv2D without bias using VALID or SAME padding, and ReLU. RunMat preserves channel order when converting row-major HWIO filters.",
+            "Feature graphs support Identity, untransposed MatMul, an optional BiasAdd after the dot product, ReLU, and feature Softmax. Image dlnetwork graphs support Identity, ungrouped NHWC Conv2D with VALID or SAME padding, an optional BiasAdd after correlation, and ReLU. RunMat preserves channel order when converting row-major HWIO filters.",
             "Parameters can be frozen constants or read-only variables with an explicit V2 SaverDef binding to a local single-shard TensorBundle. RunMat reads the selected variables through the saved assignment and RestoreV2 result metadata without running TensorFlow or any restore, assignment, initializer, or asset operation.",
-            "Spatial BiasAdd, pooling, spatial Softmax, image-to-feature conversion, grouped convolution, explicit padding, NCHW, legacy image and pixel outputs, saved loss discovery, multiple inputs or outputs, branched graphs, custom layers, resident execution and managed host budgets remain unsupported.",
+            "BiasAdd outside a preceding MatMul or Conv2D, pooling, spatial Softmax, image-to-feature conversion, grouped convolution, explicit padding, NCHW, legacy image and pixel outputs, saved loss discovery, multiple inputs or outputs, branched graphs, custom layers, resident execution and managed host budgets remain unsupported.",
         ]},
     ],
     examples: &[],
