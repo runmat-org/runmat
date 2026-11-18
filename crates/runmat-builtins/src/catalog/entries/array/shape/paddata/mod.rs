@@ -67,6 +67,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         output.storage = StorageFact::Dense;
     }
     if let ValueKindFact::Cell(cell) = &mut output.kind {
+        cell.element = Box::new(ValueFact::unknown(DynamicReason::RuntimeValue));
         cell.elements.clear();
         cell.elements_complete = false;
     }
@@ -133,5 +134,39 @@ mod tests {
         assert!(result.diagnostics.is_empty());
         assert_eq!(result.outputs[0].kind, source.kind);
         assert_eq!(result.outputs[0].shape, ShapeFact::Unknown);
+    }
+    #[test]
+    fn padding_inference_widens_cell_contents_for_added_default_values() {
+        let element = ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+            class: NumericClass::UInt64,
+            domain: NumericDomain::Real,
+        }));
+        let source = ValueFact::proven(
+            ValueKindFact::Cell(CellFact {
+                element: Box::new(element.clone()),
+                elements: vec![element],
+                elements_complete: true,
+            }),
+            ShapeFact::from(vec![Some(1), Some(1)]),
+            StorageFact::Dense,
+        );
+        let request = CallRequest {
+            arguments: vec![
+                source,
+                ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+                    class: NumericClass::Double,
+                    domain: NumericDomain::Real,
+                })),
+            ],
+            literals: LiteralContext::default(),
+            outputs: OutputSelection::new(RequestedOutputCount::One),
+        };
+        let result = infer(&request, &PADDATA_CATALOG_ENTRY);
+        let ValueKindFact::Cell(cell) = &result.outputs[0].kind else {
+            panic!("cell fact")
+        };
+        assert_eq!(cell.element.kind, ValueKindFact::Unknown);
+        assert!(cell.elements.is_empty());
+        assert!(!cell.elements_complete);
     }
 }
