@@ -120,6 +120,7 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(~any(strcmp(defaults.Issues.CheckID, 'LLMNC')));
         export(issues, 'report.json');
         issues.export('report', SourceRoot='/analyzer');
+        export(issues, 'external', FileFormat='sonarqube');
     "#,
     )
     .unwrap();
@@ -150,6 +151,13 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
     }));
     assert!(run["results"].as_array().unwrap().iter().any(|entry| {
         entry["ruleId"] == "RM-RES0001" && entry["suppressions"][0]["kind"] == "inSource"
+    }));
+    let external = read("/analyzer/external.json");
+    let rules = external["rules"].as_array().unwrap();
+    let issues = external["issues"].as_array().unwrap();
+    assert!(!issues.is_empty());
+    assert!(issues.iter().all(|issue| {
+        issue["ruleId"] != "RM-RES0001" && rules.iter().any(|rule| rule["id"] == issue["ruleId"])
     }));
 }
 

@@ -1,5 +1,7 @@
 //! Publish an existing report through the invocation's selected filesystem.
+mod report;
 mod sarif;
+mod sonar;
 
 use std::{
     io,
@@ -48,6 +50,7 @@ fn stage_error(source: StagedFileError) -> RuntimeError {
 enum Format {
     Json,
     Sarif,
+    SonarQube,
 }
 
 impl Format {
@@ -56,13 +59,14 @@ impl Format {
             "auto" => Ok(None),
             "json" => Ok(Some(Self::Json)),
             "sarif" => Ok(Some(Self::Sarif)),
+            "sonarqube" => Ok(Some(Self::SonarQube)),
             other => Err(error(format_args!("unsupported file format '{other}'"))),
         }
     }
 
     const fn extension(self) -> &'static str {
         match self {
-            Self::Json => "json",
+            Self::Json | Self::SonarQube => "json",
             Self::Sarif => "sarif",
         }
     }
@@ -207,6 +211,7 @@ async fn publish(
             text(encoded.value())?.into_bytes()
         }
         Format::Sarif => sarif::encode(runtime, report, root.as_deref(), namespace).await?,
+        Format::SonarQube => sonar::encode(runtime, report).await?,
     };
     let mut stage = staged_file::begin_stage(
         &mut cooperation,

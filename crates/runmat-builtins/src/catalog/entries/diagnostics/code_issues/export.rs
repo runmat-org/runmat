@@ -54,11 +54,12 @@ pub(super) const ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         authority: BuiltinDocumentationAuthority::Catalog,
         title: Some("export (codeIssues)"),
         slug: Some("export"),
-        summary: "Write an analyzer report as JSON or SARIF.",
+        summary: "Write an analyzer report as JSON, SARIF, or SonarQube external issues.",
         description: "Use `export(report, 'issues.sarif')` to write the findings from an existing `codeIssues` report. Export doesn't run the analysis again.",
         sections: &[BuiltinDocumentationSection { heading: "Choose a file format", paragraphs: &[
             "A filename ending in `.json` uses the same encoding as `jsonencode(report)`. A filename ending in `.sarif` uses SARIF 2.1. A named destination with no extension gets `.sarif`; omit the name to write `codeIssues.json`. Set `FileFormat` to `'json'` or `'sarif'` to choose the format explicitly.",
             "For SARIF, set `SourceRoot` to record files under that folder with relative URIs. Other paths remain absolute. The selected filesystem must support staged file replacement.",
+            "Use `export(report, 'issues.json', FileFormat='sonarqube')` for the SonarQube generic external-issue format. The file contains active findings with file and line locations. Findings suppressed in the source stay out of the SonarQube report.",
         ] }],
         status: Some(BuiltinDocumentationStatus::Partial),
         ..BuiltinDocumentation::EMPTY

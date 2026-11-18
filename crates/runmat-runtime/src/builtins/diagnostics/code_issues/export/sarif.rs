@@ -2,50 +2,17 @@
 use std::path::{Component, Path};
 
 use runmat_filesystem::FsPathNamespace;
-use runmat_value::{ObjectInstance, StringElement, StructValue, Value};
+use runmat_value::{ObjectInstance, Value};
 use serde_json::{json, Value as Json};
 use url::Url;
 
-use super::{error, text, BuiltinResult, RuntimeContext, StagedCpuCooperation, NAME};
-use crate::builtins::table::{table_height, table_variables_ref, TABLE_CLASS};
+use super::{
+    error,
+    report::{property, Rows, Severity},
+    text, BuiltinResult, RuntimeContext, StagedCpuCooperation, NAME,
+};
 
 const SOURCE_ROOT: &str = "%SRCROOT%";
-
-fn property<'a>(report: &'a ObjectInstance, name: &str) -> BuiltinResult<&'a Value> {
-    report
-        .property(name)
-        .ok_or_else(|| error(format_args!("report is missing {name}")))
-}
-
-fn text_column<'a>(
-    table: &'a StructValue,
-    name: &str,
-    height: usize,
-) -> BuiltinResult<&'a [StringElement]> {
-    match table.fields.get(name) {
-        Some(Value::StringArray(array)) if array.shape() == [height, 1] => Ok(array.data()),
-        _ => Err(error(format_args!("invalid report column {name}"))),
-    }
-}
-
-fn extent_column<'a>(
-    table: &'a StructValue,
-    name: &str,
-    height: usize,
-) -> BuiltinResult<&'a [f64]> {
-    match table.fields.get(name) {
-        Some(Value::Tensor(array)) if array.shape() == [height, 1] => array
-            .as_f64_slice()
-            .ok_or_else(|| error(format_args!("invalid report column {name}"))),
-        _ => Err(error(format_args!("invalid report column {name}"))),
-    }
-}
-
-fn element(value: &StringElement) -> BuiltinResult<&str> {
-    value
-        .as_str()
-        .ok_or_else(|| error("report contains missing text"))
-}
 
 fn from_segments(path: &Path) -> BuiltinResult<Url> {
     let mut url = Url::parse("file:///").expect("canonical file URI root");
@@ -103,25 +70,6 @@ fn artifact(path: &Path, root: Option<&Path>, namespace: FsPathNamespace) -> Bui
     Ok(json!({"uri": absolute_file(path, namespace)?.as_str()}))
 }
 
-fn region(values: [f64; 4]) -> BuiltinResult<Option<Json>> {
-    if values.iter().all(|value| value.is_nan()) {
-        return Ok(None);
-    }
-    if !values.iter().all(|value| {
-        value.is_finite() && value.fract() == 0. && *value >= 1. && *value < (1_u64 << 53) as f64
-    }) {
-        return Err(error("report contains invalid source coordinates"));
-    }
-    let [start_line, end_line, start_column, end_column] = values.map(|value| value as u64);
-    if (end_line, end_column) < (start_line, start_column) {
-        return Err(error("report source end precedes its start"));
-    }
-    Ok(Some(json!({
-        "startLine": start_line, "endLine": end_line,
-        "startColumn": start_column, "endColumn": end_column + 1,
-    })))
-}
-
 async fn append(
     value: &Value,
     suppressed: bool,
@@ -130,44 +78,24 @@ async fn append(
     cooperation: &mut StagedCpuCooperation<'_>,
     results: &mut Vec<Json>,
 ) -> BuiltinResult<()> {
-    let Value::Object(table) = value else {
-        return Err(error("invalid issue table"));
-    };
-    if !table.is_class(TABLE_CLASS) {
-        return Err(error("expected an issue table"));
-    }
-    let height = table_height(table)?;
-    let fields =
-        table_variables_ref(table)?.ok_or_else(|| error("empty issue column inventory"))?;
-    let check = text_column(fields, "CheckID", height)?;
-    let severity = text_column(fields, "Severity", height)?;
-    let message = text_column(fields, "Description", height)?;
-    let path = text_column(fields, "FullFilename", height)?;
-    let [start_line, end_line, start_column, end_column] =
-        ["LineStart", "LineEnd", "ColumnStart", "ColumnEnd"]
-            .map(|name| extent_column(fields, name, height));
-    let (start_line, end_line, start_column, end_column) =
-        (start_line?, end_line?, start_column?, end_column?);
-    for index in 0..height {
-        let level = match element(&severity[index])? {
-            "error" => "error",
-            "warning" => "warning",
-            "info" => "note",
-            _ => return Err(error("invalid issue severity")),
+    for row in Rows::from_table(value)?.iter() {
+        let row = row?;
+        let level = match row.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+            Severity::Information => "note",
         };
-        let path = Path::new(element(&path[index])?);
+        let path = Path::new(row.path);
         let mut location = json!({"artifactLocation": artifact(path, root, namespace)?});
-        if let Some(region) = region([
-            start_line[index],
-            end_line[index],
-            start_column[index],
-            end_column[index],
-        ])? {
-            location["region"] = region;
+        if let Some(region) = row.region {
+            location["region"] = json!({
+                "startLine": region.start_line, "endLine": region.end_line,
+                "startColumn": region.start_column, "endColumn": region.inclusive_end_column + 1,
+            });
         }
         let mut result = json!({
-            "ruleId": element(&check[index])?, "level": level,
-            "message": {"text": element(&message[index])?},
+            "ruleId": row.check, "level": level,
+            "message": {"text": row.message},
             "locations": [{"physicalLocation": location}],
         });
         if suppressed {
