@@ -156,6 +156,44 @@ fn checked_view(
     }
 }
 
+pub(in crate::builtins::deep_learning::model::gpu) async fn softmax_rows_adjoint(
+    provider: &'static dyn AccelProvider,
+    output: &GpuTensorHandle,
+    seed: &GpuTensorHandle,
+    cancel: &dyn Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<GpuTensorHandle> {
+    if output.shape().len() != 2 || output.shape() != seed.shape() {
+        return Err(deep_learning_error(
+            "dlgradient",
+            "dlgradient: resident row-softmax seed shape differs from the recorded output",
+        ));
+    }
+    let weighted = provider_result(
+        provider.elem_mul(output, seed).await,
+        "resident softmax weighted seed",
+    )?;
+    cancel()?;
+    let weighted = checked_binary(weighted, output, seed, provider, output.shape())?;
+    let sum = provider_result(
+        provider.reduce_real_sum_native_dim(&weighted, 1).await,
+        "resident softmax row reduction",
+    )?;
+    cancel()?;
+    let sum = checked_native_sum_reduction(sum, &weighted, provider, &[output.shape()[0], 1])?;
+    let centered = provider_result(
+        provider.elem_sub(seed, &sum).await,
+        "resident softmax centered seed",
+    )?;
+    cancel()?;
+    let centered = checked_binary(centered, seed, &sum, provider, output.shape())?;
+    let result = provider_result(
+        provider.elem_mul(output, &centered).await,
+        "resident softmax adjoint",
+    )?;
+    cancel()?;
+    checked_binary(result, output, &centered, provider, output.shape())
+}
+
 pub(in crate::builtins::deep_learning) async fn reverse(
     trace: &ResidentTrace,
     seed: GpuTensorHandle,
@@ -334,48 +372,10 @@ pub(in crate::builtins::deep_learning) async fn reverse(
                 )?
             }
             ResidentStageKind::Softmax => {
-                let weighted = provider_result(
-                    provider.elem_mul(&stage.output, &gradient).await,
-                    "resident softmax weighted seed",
-                )?;
-                cancel()?;
-                let weighted = checked_binary(
-                    weighted,
-                    &stage.output,
-                    &gradient,
-                    provider,
-                    stage.output.shape(),
-                )?;
-                let sum = provider_result(
-                    provider.reduce_real_sum_native_dim(&weighted, 1).await,
-                    "resident softmax row reduction",
-                )?;
-                cancel()?;
-                let sum = checked_native_sum_reduction(
-                    sum,
-                    &weighted,
-                    provider,
-                    &[stage.output.shape()[0], 1],
-                )?;
-                let centered = provider_result(
-                    provider.elem_sub(&gradient, &sum).await,
-                    "resident softmax centered seed",
-                )?;
-                cancel()?;
-                let centered =
-                    checked_binary(centered, &gradient, &sum, provider, stage.output.shape())?;
-                let output = provider_result(
-                    provider.elem_mul(&stage.output, &centered).await,
-                    "resident softmax adjoint",
-                )?;
-                cancel()?;
-                checked_binary(
-                    output,
-                    &stage.output,
-                    &centered,
-                    provider,
-                    stage.input.shape(),
-                )?
+                softmax_rows_adjoint(provider, &stage.output, &gradient, cancel).await?
+            }
+            ResidentStageKind::SoftmaxChannels { record } => {
+                record.reverse(provider, &gradient, cancel).await?
             }
             ResidentStageKind::Normalize { record } => {
                 let derivatives = normalization::adjoint(

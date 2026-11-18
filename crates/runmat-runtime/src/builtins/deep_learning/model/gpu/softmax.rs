@@ -1,5 +1,6 @@
 //! Lower channel geometry to the same resident row operation as networks.
 
+use super::mixed::{ResidentExecution, ResidentStage, ResidentStageKind, ResidentTrace};
 use super::{provider_failure, validate_unary_forward_result};
 use crate::builtins::{
     common::gpu_helpers::{self, GpuOutputAliasPolicy, UnaryGpuOutputContract},
@@ -8,7 +9,7 @@ use crate::builtins::{
 use crate::{context::RuntimeContext, BuiltinResult};
 use runmat_accelerate_api::{
     handle_is_logical, handle_precision, handle_storage, AccelProvider, GpuTensorHandle,
-    GpuTensorLayout, GpuTensorStorage, ProviderExecutionError,
+    GpuTensorLayout, GpuTensorStorage, ProviderExecutionError, ProviderResidentAdjointStage,
 };
 use runmat_builtins::DeepLearningAxisLabel;
 
@@ -27,9 +28,10 @@ pub(super) async fn rows(
 pub(in crate::builtins::deep_learning) async fn standalone(
     input: &GpuTensorHandle,
     axes: &AxisPlan,
+    capture: bool,
     runtime: Option<&RuntimeContext>,
     function: &'static str,
-) -> BuiltinResult<GpuTensorHandle> {
+) -> BuiltinResult<ResidentExecution> {
     let invalid = |detail| deep_learning_error(function, format!("{function}: {detail}"));
     if input.shape() != axes.shape()
         || handle_storage(input) != GpuTensorStorage::Real
@@ -51,7 +53,16 @@ pub(in crate::builtins::deep_learning) async fn standalone(
             .allocation_lease()
             .validate_live()
             .map_err(|error| provider_failure(function, "resident input lease", error.into()))?;
-        return Ok(input.clone());
+        let output = input.clone();
+        let trace = capture.then(|| ResidentTrace {
+            stages: vec![ResidentStage {
+                kind: ResidentStageKind::Materialize,
+                input: input.clone(),
+                output: output.clone(),
+            }],
+            output: output.clone(),
+        });
+        return Ok(ResidentExecution { output, trace });
     }
     let provider = gpu_helpers::require_resident_compute_owner(input, || {
         unsupported_error(
@@ -59,6 +70,19 @@ pub(in crate::builtins::deep_learning) async fn standalone(
             format!("{function}: resident softmax needs its original provider"),
         )
     })?;
+    let precision = handle_precision(input).expect("floating resident input was admitted");
+    if capture
+        && (!provider.real_sum_native_dim_supported(precision)
+            || !provider.resident_network_adjoint_supported(
+                &[ProviderResidentAdjointStage::SoftmaxRows],
+                precision,
+            ))
+    {
+        return Err(unsupported_error(
+            function,
+            format!("{function}: the provider does not support a resident row-softmax adjoint"),
+        ));
+    }
     let order = (0..input.shape().len())
         .filter(|&axis| axis != channel)
         .chain(std::iter::once(channel))
@@ -68,18 +92,30 @@ pub(in crate::builtins::deep_learning) async fn standalone(
         inverse[axis] = position;
     }
     let channels = axes.shape()[channel];
-    let matrix_shape = [axes.element_count() / channels, channels];
-    let result = async {
-        let contiguous = reorder(provider, input, &order, function)?;
-        let presented_shape = contiguous.shape().to_vec();
-        super::mixed::admit_cancellation(runtime, function)?;
-        let matrix = reshape(provider, &contiguous, &matrix_shape, function)?;
-        let output = rows(provider, &matrix, function).await?;
-        super::mixed::admit_cancellation(runtime, function)?;
-        let output = reshape(provider, &output, &presented_shape, function)?;
-        let output = reorder(provider, &output, &inverse, function)?;
-        super::mixed::admit_cancellation(runtime, function)?;
-        gpu_helpers::propagate_owned_output_provenance(output, [input])
+    let layout = RowLayout {
+        permuted_shape: order.iter().map(|&axis| axes.shape()[axis]).collect(),
+        order,
+        inverse,
+        matrix_shape: [axes.element_count() / channels, channels],
+    };
+    let result: BuiltinResult<ResidentExecution> = async {
+        let check = || super::mixed::admit_cancellation(runtime, function);
+        let matrix = layout.lower(provider, input, &check, function)?;
+        let rows = rows(provider, &matrix, function).await?;
+        check()?;
+        let output = layout.present(provider, &rows, &check, function)?;
+        let output = gpu_helpers::propagate_owned_output_provenance(output, [input])?;
+        let trace = capture.then(|| ResidentTrace {
+            stages: vec![ResidentStage {
+                kind: ResidentStageKind::SoftmaxChannels {
+                    record: ChannelSoftmaxRecord { rows, layout },
+                },
+                input: input.clone(),
+                output: output.clone(),
+            }],
+            output: output.clone(),
+        });
+        Ok(ResidentExecution { output, trace })
     }
     .await;
     result.map_err(|mut error| {
@@ -87,6 +123,65 @@ pub(in crate::builtins::deep_learning) async fn standalone(
         error.gpu_gather_retry = crate::GpuGatherRetry::Never;
         error
     })
+}
+
+struct RowLayout {
+    order: Vec<usize>,
+    inverse: Vec<usize>,
+    permuted_shape: Vec<usize>,
+    matrix_shape: [usize; 2],
+}
+
+impl RowLayout {
+    fn lower(
+        &self,
+        provider: &'static dyn AccelProvider,
+        input: &GpuTensorHandle,
+        check: &dyn Fn() -> BuiltinResult<()>,
+        function: &'static str,
+    ) -> BuiltinResult<GpuTensorHandle> {
+        check()?;
+        let contiguous = reorder(provider, input, &self.order, function)?;
+        check()?;
+        let result = reshape(provider, &contiguous, &self.matrix_shape, function)?;
+        check()?;
+        Ok(result)
+    }
+
+    fn present(
+        &self,
+        provider: &'static dyn AccelProvider,
+        input: &GpuTensorHandle,
+        check: &dyn Fn() -> BuiltinResult<()>,
+        function: &'static str,
+    ) -> BuiltinResult<GpuTensorHandle> {
+        let shaped = reshape(provider, input, &self.permuted_shape, function)?;
+        check()?;
+        let result = reorder(provider, &shaped, &self.inverse, function)?;
+        check()?;
+        Ok(result)
+    }
+}
+
+/// Exact numerical stencil and normalized output returned by forward.
+pub(in crate::builtins::deep_learning) struct ChannelSoftmaxRecord {
+    rows: GpuTensorHandle,
+    layout: RowLayout,
+}
+
+impl ChannelSoftmaxRecord {
+    pub(super) async fn reverse(
+        &self,
+        provider: &'static dyn AccelProvider,
+        seed: &GpuTensorHandle,
+        check: &dyn Fn() -> BuiltinResult<()>,
+    ) -> BuiltinResult<GpuTensorHandle> {
+        const FUNCTION: &str = "dlgradient";
+        let seed = self.layout.lower(provider, seed, check, FUNCTION)?;
+        let gradient =
+            super::mixed::softmax_rows_adjoint(provider, &self.rows, &seed, check).await?;
+        self.layout.present(provider, &gradient, check, FUNCTION)
+    }
 }
 
 fn checked_layout(
