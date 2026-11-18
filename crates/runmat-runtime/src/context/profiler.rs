@@ -116,6 +116,14 @@ struct HistoryEvent {
     exit: bool,
     timestamp: Option<RuntimePhysicalClockObservation>,
 }
+
+/// One retained entry or exit in the current collector's history. The
+/// invocation ordinal is local to that collector generation.
+pub struct ProfilerHistoryObservation {
+    pub invocation_ordinal: usize,
+    pub is_exit: bool,
+    pub timestamp: Option<RuntimePhysicalClockObservation>,
+}
 struct Collector {
     clock: RuntimePhysicalObservationClock,
     allocation: Option<HostControlAllocationOwner>,
@@ -228,10 +236,12 @@ pub(crate) struct ProfilerInvocationGuard {
     finished: bool,
 }
 impl ProfilerInvocationGuard {
+    #[cfg(test)]
     pub(crate) fn id(&self) -> ProfilerInvocationId {
         self.id
     }
 
+    #[cfg(test)]
     pub(crate) fn finish(
         self,
         runtime: &RuntimeContext,
@@ -465,6 +475,16 @@ impl RuntimeContext {
         Ok(())
     }
 
+    /// Stop an embedding-owned collection at an idle frame boundary, keeping its data.
+    pub fn pause_profiler_collector(&self) -> Result<(), ProfilerCollectorError> {
+        self.set_profiler_running(false)
+    }
+
+    /// Re-enable the same embedding-owned collection without clearing its data.
+    pub fn resume_profiler_collector(&self) -> Result<(), ProfilerCollectorError> {
+        self.set_profiler_running(true)
+    }
+
     pub(crate) fn begin_profiler_invocation(
         &self,
         parent: Option<ProfilerInvocationId>,
@@ -592,6 +612,17 @@ impl RuntimeContext {
             })
     }
 
+    /// Read one existing event without sampling another clock or growing storage.
+    pub fn profiler_history_observation(&self, index: usize) -> Option<ProfilerHistoryObservation> {
+        let state = self.state().profiler.borrow();
+        let event = state.collector.as_ref()?.history.get(index)?;
+        Some(ProfilerHistoryObservation {
+            invocation_ordinal: event.invocation.ordinal,
+            is_exit: event.exit,
+            timestamp: event.timestamp.clone(),
+        })
+    }
+
     /// Stopped or invalidated collectors issue no new frame observations.
     /// Their fault remains available to the embedding; no healthy snapshot is implied.
     pub fn profiler_observes_semantic_frames(&self) -> bool {
@@ -644,9 +675,8 @@ impl RuntimeContext {
         self
     }
 
-    pub(crate) fn profiler_configuration(
-        &self,
-    ) -> Option<(ProfilerCapacities, ProfilerHistoryMode)> {
+    /// The last admitted configuration, which persists after clearing data.
+    pub fn profiler_configuration(&self) -> Option<(ProfilerCapacities, ProfilerHistoryMode)> {
         self.state().profiler.borrow().configuration
     }
 

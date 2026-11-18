@@ -46,7 +46,7 @@ fn nested_invocations_keep_parent_identity_and_history_saturation_keeps_timings(
     ));
     assert_eq!(runtime.profiler_collector_status().unwrap().active, 2);
     assert!(matches!(
-        runtime.set_profiler_running(false),
+        runtime.pause_profiler_collector(),
         Err(ProfilerCollectorError::ActiveInvocations)
     ));
     let child_elapsed = child.finish(&runtime).unwrap();
@@ -69,16 +69,18 @@ fn nested_invocations_keep_parent_identity_and_history_saturation_keeps_timings(
             collector.invocations[parent_id.ordinal].elapsed,
             Some(parent_elapsed)
         );
-        assert_eq!(collector.history[0].invocation, parent_id);
-        assert!(!collector.history[0].exit);
-        assert!(collector.history[0].timestamp.is_some());
     }
-    runtime.set_profiler_running(false).unwrap();
+    let event = runtime.profiler_history_observation(0).unwrap();
+    assert_eq!(event.invocation_ordinal, parent_id.ordinal);
+    assert!(!event.is_exit);
+    assert!(event.timestamp.is_some());
+    assert!(runtime.profiler_history_observation(1).is_none());
+    runtime.pause_profiler_collector().unwrap();
     assert!(matches!(
         runtime.begin_profiler_invocation(None),
         Err(ProfilerCollectorError::NotRunning)
     ));
-    runtime.set_profiler_running(true).unwrap();
+    runtime.resume_profiler_collector().unwrap();
     runtime
         .begin_profiler_invocation(None)
         .unwrap()
