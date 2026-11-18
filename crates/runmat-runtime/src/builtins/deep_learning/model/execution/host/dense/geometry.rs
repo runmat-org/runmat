@@ -71,7 +71,7 @@ impl Geometry {
     pub fn new(
         input: &Tensor,
         weights: &Tensor,
-        bias: &Tensor,
+        bias: Option<&Tensor>,
         axes: &AxisPlan,
     ) -> Result<Self, DenseError> {
         if input.shape() != axes.shape() || input.len() != axes.element_count() {
@@ -82,11 +82,11 @@ impl Geometry {
         let dtype = input.numeric_dtype();
         if !matches!(dtype, NumericDType::F32 | NumericDType::F64)
             || weights.numeric_dtype() != dtype
-            || bias.numeric_dtype() != dtype
+            || bias.is_some_and(|bias| bias.numeric_dtype() != dtype)
         {
             return Err(DenseError::UnsupportedPrecision);
         }
-        Self::from_shapes(axes, weights.shape(), bias.shape())
+        Self::from_shapes(axes, weights.shape(), bias.map(Tensor::shape))
     }
 
     /// The identical geometry used by execution, without allocating a fake
@@ -94,7 +94,7 @@ impl Geometry {
     pub fn from_shapes(
         axes: &AxisPlan,
         weights_shape: &[usize],
-        bias_shape: &[usize],
+        bias_shape: Option<&[usize]>,
     ) -> Result<Self, DenseError> {
         if weights_shape.len() != 2 || weights_shape.contains(&0) {
             return Err(DenseError::Invalid(
@@ -102,12 +102,11 @@ impl Geometry {
             ));
         }
         let output_channels = weights_shape[0];
-        if bias_shape.len() > 2
-            || bias_shape
-                .iter()
-                .try_fold(1usize, |n, dim| n.checked_mul(*dim))
-                != Some(output_channels)
-        {
+        if bias_shape.is_some_and(|shape| {
+            shape.len() > 2
+                || shape.iter().try_fold(1usize, |n, dim| n.checked_mul(*dim))
+                    != Some(output_channels)
+        }) {
             return Err(DenseError::Invalid(
                 "fullyConnectedLayer Bias must contain one value per output channel",
             ));
@@ -261,7 +260,7 @@ impl Geometry {
 pub(in crate::builtins::deep_learning) fn admit(
     axes: &AxisPlan,
     weights_shape: &[usize],
-    bias_shape: &[usize],
+    bias_shape: Option<&[usize]>,
 ) -> Result<AxisPlan, DenseError> {
     Ok(Geometry::from_shapes(axes, weights_shape, bias_shape)?.output_axes)
 }

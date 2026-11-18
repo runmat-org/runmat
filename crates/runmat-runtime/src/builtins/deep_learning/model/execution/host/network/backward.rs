@@ -8,7 +8,7 @@ pub(in crate::builtins::deep_learning) enum StepGradients {
     None,
     FullyConnected {
         weights: runmat_value::Tensor,
-        bias: runmat_value::Tensor,
+        bias: Option<runmat_value::Tensor>,
     },
     Convolution1d {
         weights: runmat_value::Tensor,
@@ -81,7 +81,8 @@ pub(in crate::builtins::deep_learning) fn backward_in_runtime(
                 HostValue::Real(dy),
                 StepCache::None,
             ) => {
-                let result = dense::backward(input, weights, bias, &record.input_axes, dy)?;
+                let result =
+                    dense::backward(input, weights, bias.as_ref(), &record.input_axes, dy)?;
                 (
                     HostValue::Real(result.input),
                     StepGradients::FullyConnected {

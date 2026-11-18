@@ -6,15 +6,15 @@ use runmat_builtins::{
     DeepLearningAxisLabel as A, DeepLearningLayerKind as K,
     DeepLearningLayerStructuralProperty as P,
 };
-use runmat_value::{NumericDType, ObjectInstance, Tensor, Value};
+use runmat_value::{ObjectInstance, Tensor};
 
 use crate::builtins::deep_learning::model::{
     execution::host::{numeric::Real, spatial::ImageAxes},
     plan::axes::AxisPlan,
 };
 use crate::builtins::deep_learning::{
-    deep_learning_error, logical_scalar, numeric_scalar, numeric_values, numeric_vector,
-    positive_usize, scalar_text,
+    deep_learning_error, numeric_scalar, numeric_values, numeric_vector, positive_usize,
+    scalar_text,
 };
 use crate::BuiltinResult;
 
@@ -91,22 +91,8 @@ impl Spec {
                 Err(err("PaddingSize must contain nonnegative integer extents"))
             }
         };
-        // Old and ordinarily-constructed Convolution2D layers are biased.
-        let has_bias = layer
-            .property(P::ConvolutionHasBias.canonical_name())
-            .map(|value| logical_scalar(value, function, P::ConvolutionHasBias.canonical_name()))
-            .transpose()?
-            .unwrap_or(true);
-        if !has_bias
-            && layer.property("Bias").is_some_and(|value| {
-                !matches!(value, Value::Tensor(tensor) if tensor.shape() == [0, 0]
-                    && matches!(tensor.numeric_dtype(), NumericDType::F32 | NumericDType::F64))
-            })
-        {
-            return Err(err(
-                "bias-free 2-D convolution cannot contain a Bias parameter",
-            ));
-        }
+        let has_bias =
+            crate::builtins::deep_learning::layer_helpers::layer_has_bias(layer, function)?;
         let positive = |property: P| {
             let name = property.canonical_name();
             positive_usize(required(name)?, function, name)

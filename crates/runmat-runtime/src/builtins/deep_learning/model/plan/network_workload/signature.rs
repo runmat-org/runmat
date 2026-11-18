@@ -213,7 +213,7 @@ impl Encoder {
                 self.tag(0);
                 self.number(min_length);
             }
-            Controls::Dense => self.tag(1),
+            Controls::Dense { has_bias } => self.tag(if has_bias { 1 } else { 22 }),
             Controls::Addition(accumulator) => {
                 use crate::builtins::deep_learning::model::execution::host::network::AdditionAccumulator;
                 self.tag(18);

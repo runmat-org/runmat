@@ -13,21 +13,15 @@ pub(in crate::builtins::deep_learning) struct DenseOutput {
 pub(in crate::builtins::deep_learning) fn forward(
     input: &Tensor,
     weights: &Tensor,
-    bias: &Tensor,
+    bias: Option<&Tensor>,
     axes: &AxisPlan,
 ) -> Result<DenseOutput, DenseError> {
     let geometry = Geometry::new(input, weights, bias, axes)?;
-    let storage = if let (Some(x), Some(w), Some(b)) = (
-        input.as_f32_slice(),
-        weights.as_f32_slice(),
-        bias.as_f32_slice(),
-    ) {
+    let storage = if let (Some(x), Some(w)) = (input.as_f32_slice(), weights.as_f32_slice()) {
+        let b = bias.map(|bias| bias.as_f32_slice().expect("admitted single Bias"));
         NumericStorage::F32(forward_values(x, w, b, &geometry))
-    } else if let (Some(x), Some(w), Some(b)) = (
-        input.as_f64_slice(),
-        weights.as_f64_slice(),
-        bias.as_f64_slice(),
-    ) {
+    } else if let (Some(x), Some(w)) = (input.as_f64_slice(), weights.as_f64_slice()) {
+        let b = bias.map(|bias| bias.as_f64_slice().expect("admitted double Bias"));
         NumericStorage::F64(forward_values(x, w, b, &geometry))
     } else {
         return Err(DenseError::UnsupportedPrecision);
@@ -40,13 +34,21 @@ pub(in crate::builtins::deep_learning) fn forward(
     })
 }
 
-fn forward_values<T: Real>(x: &[T], w: &[T], b: &[T], g: &Geometry) -> Vec<T> {
+fn forward_values<T: Real>(x: &[T], w: &[T], b: Option<&[T]>, g: &Geometry) -> Vec<T> {
     let mut output = vec![T::zero(); g.output_axes.element_count()];
     for sample in 0..g.samples {
         let (input_base, output_base) = g.bases(sample);
         for out_channel in 0..g.output_channels {
-            let mut sum = b[out_channel];
-            for in_channel in 0..g.input_channels {
+            // With no affine offset this is a dot product from its first
+            // (admitted nonempty) channel, with no extra zero addition.
+            let (mut sum, first) = match b {
+                Some(bias) => (bias[out_channel], 0),
+                None => (
+                    x[g.input_offset(input_base, 0)] * w[g.weight_offset(out_channel, 0)],
+                    1,
+                ),
+            };
+            for in_channel in first..g.input_channels {
                 sum += x[g.input_offset(input_base, in_channel)]
                     * w[g.weight_offset(out_channel, in_channel)];
             }

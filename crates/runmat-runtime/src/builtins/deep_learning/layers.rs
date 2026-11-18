@@ -174,10 +174,24 @@ pub(super) fn fully_connected_object(
     options: std::collections::BTreeMap<DeepLearningLayerOption, Value>,
     function: &'static str,
 ) -> BuiltinResult<Value> {
+    fully_connected_object_with_bias(output_size, options, true, function)
+}
+
+pub(super) fn fully_connected_object_with_bias(
+    output_size: usize,
+    options: std::collections::BTreeMap<DeepLearningLayerOption, Value>,
+    has_bias: bool,
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    let mut properties = vec![("OutputSize", Value::Num(output_size as f64))];
+    if !has_bias {
+        let key = runmat_builtins::DeepLearningLayerStructuralProperty::HasBias;
+        properties.push((key.canonical_name(), Value::Bool(false)));
+    }
     layer_object(
         FULLY_CONNECTED_LAYER_CLASS,
         "Fully Connected",
-        vec![("OutputSize", Value::Num(output_size as f64))],
+        properties,
         options,
         function,
     )

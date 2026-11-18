@@ -92,10 +92,12 @@ pub(super) fn admit(
             }
             Ok(axes.clone())
         }
-        Controls::Dense => dense::admit(
+        Controls::Dense { has_bias } => dense::admit(
             axes,
             resources.parameter_shape(index, ParameterRole::Weights, function)?,
-            resources.parameter_shape(index, ParameterRole::Bias, function)?,
+            has_bias
+                .then(|| resources.parameter_shape(index, ParameterRole::Bias, function))
+                .transpose()?,
         )
         .map_err(|error| fail(function, error)),
         Controls::Convolution(options) => conv::admit(

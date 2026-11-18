@@ -134,8 +134,7 @@ fn caffe_layer_import_admits_only_real_sequential_layer_mappings() {
     let convolution = check_layer(&row.data()[3], K::Convolution2D, "conv");
     assert_eq!(
         convolution.property(
-            runmat_builtins::DeepLearningLayerStructuralProperty::ConvolutionHasBias
-                .canonical_name()
+            runmat_builtins::DeepLearningLayerStructuralProperty::HasBias.canonical_name()
         ),
         Some(&Value::Bool(false))
     );

@@ -66,7 +66,7 @@ pub(super) fn has_unsupported_resident_parameters(host: &HostNetworkPlan<'_>) ->
                 && matches!(
                     (&step.controls, row.key.role),
                     (
-                        Controls::Dense,
+                        Controls::Dense { has_bias: true },
                         ParameterRole::Weights | ParameterRole::Bias
                     ) | (
                         Controls::Convolution(_),

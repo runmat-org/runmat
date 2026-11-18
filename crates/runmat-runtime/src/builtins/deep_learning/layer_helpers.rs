@@ -4,6 +4,32 @@ use std::collections::{BTreeMap, HashSet};
 
 pub(in crate::builtins::deep_learning) mod options;
 
+/// An omitted marker keeps the standard MATLAB and historical MAT behavior.
+/// A bias-free imported layer can expose an empty Bias but owns no such slot.
+pub(super) fn layer_has_bias(
+    layer: &ObjectInstance,
+    function: &'static str,
+) -> BuiltinResult<bool> {
+    let property = runmat_builtins::DeepLearningLayerStructuralProperty::HasBias.canonical_name();
+    let has_bias = layer
+        .property(property)
+        .map(|value| logical_scalar(value, function, property))
+        .transpose()?
+        .unwrap_or(true);
+    if !has_bias
+        && layer.property("Bias").is_some_and(|value| {
+            !matches!(value, Value::Tensor(tensor) if tensor.shape() == [0, 0]
+                && matches!(tensor.numeric_dtype(), runmat_value::NumericDType::F32 | runmat_value::NumericDType::F64))
+        })
+    {
+        return Err(deep_learning_error(
+            function,
+            format!("{function}: a bias-free layer cannot contain a Bias parameter"),
+        ));
+    }
+    Ok(has_bias)
+}
+
 pub(in crate::builtins) fn layer_object(
     class_name: runmat_types::StaticClassIdentity,
     type_name: &str,

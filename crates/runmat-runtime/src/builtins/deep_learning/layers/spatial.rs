@@ -77,7 +77,7 @@ pub(in crate::builtins::deep_learning) fn convolution_2d(
         ));
     }
     if !spec.has_bias {
-        properties.push((P::ConvolutionHasBias.canonical_name(), Value::Bool(false)));
+        properties.push((P::HasBias.canonical_name(), Value::Bool(false)));
     }
     let bias = match bias {
         Some(bias) => bias,

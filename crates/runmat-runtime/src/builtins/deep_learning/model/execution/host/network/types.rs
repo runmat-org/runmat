@@ -26,7 +26,7 @@ pub(in crate::builtins::deep_learning) enum HostStep<'a> {
     Addition(AdditionAccumulator),
     FullyConnected {
         weights: &'a Tensor,
-        bias: &'a Tensor,
+        bias: Option<&'a Tensor>,
     },
     Relu,
     Elu {
@@ -109,7 +109,7 @@ pub(super) struct StepRecord {
 pub(super) enum PinnedStep {
     FullyConnected {
         weights: Tensor,
-        bias: Tensor,
+        bias: Option<Tensor>,
     },
     Relu,
     Elu {
@@ -151,7 +151,7 @@ impl PinnedStep {
             | HostStep::FlattenImage => return None,
             HostStep::FullyConnected { weights, bias } => Self::FullyConnected {
                 weights: (**weights).clone(),
-                bias: (**bias).clone(),
+                bias: bias.cloned(),
             },
             HostStep::Relu => Self::Relu,
             HostStep::Elu { alpha } => Self::Elu { alpha: *alpha },

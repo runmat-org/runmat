@@ -338,7 +338,7 @@ fn apply(
             ))
         }
         (HostStep::FullyConnected { weights, bias }, HostValue::Real(input)) => {
-            let output = dense::forward(input, weights, bias, axes)?;
+            let output = dense::forward(input, weights, *bias, axes)?;
             Ok((
                 HostValue::Real(output.tensor),
                 output.axes,

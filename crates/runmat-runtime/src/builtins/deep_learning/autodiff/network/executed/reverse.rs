@@ -82,8 +82,13 @@ pub(in crate::builtins::deep_learning::autodiff) fn reverse(
             |role, value| append(&mut result, execution.parameters.get(&(layer, role)), value);
         match gradients {
             StepGradients::None => {}
-            StepGradients::FullyConnected { weights, bias }
-            | StepGradients::Convolution1d { weights, bias } => {
+            StepGradients::FullyConnected { weights, bias } => {
+                parameter(ParameterRole::Weights, weights)?;
+                if let Some(bias) = bias {
+                    parameter(ParameterRole::Bias, bias)?;
+                }
+            }
+            StepGradients::Convolution1d { weights, bias } => {
                 parameter(ParameterRole::Weights, weights)?;
                 parameter(ParameterRole::Bias, bias)?;
             }

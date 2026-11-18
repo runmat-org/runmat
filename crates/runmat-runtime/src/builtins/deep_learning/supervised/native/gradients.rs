@@ -46,8 +46,13 @@ pub(super) fn canonical_gradients(
     for (index, gradients) in reverse.parameter_gradients {
         match gradients {
             StepGradients::None => {}
-            StepGradients::FullyConnected { weights, bias }
-            | StepGradients::Convolution1d { weights, bias } => {
+            StepGradients::FullyConnected { weights, bias } => {
+                push(&keys, &mut result, index, R::Weights, weights, function)?;
+                if let Some(bias) = bias {
+                    push(&keys, &mut result, index, R::Bias, bias, function)?;
+                }
+            }
+            StepGradients::Convolution1d { weights, bias } => {
                 push(&keys, &mut result, index, R::Weights, weights, function)?;
                 push(&keys, &mut result, index, R::Bias, bias, function)?;
             }

@@ -288,7 +288,10 @@ fn lower_for_purpose(
                     )?));
                 }
             }
-            Controls::Dense => {
+            Controls::Dense { has_bias: false } => {
+                return Ok(Some(Err(GpuCapabilityReason::ProviderOperation)))
+            }
+            Controls::Dense { has_bias: true } => {
                 physical = match transpose_to_bc(
                     &physical,
                     &mut view,

@@ -251,23 +251,28 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
                 } else {
                     channels
                 };
-                for (role, expected_shape) in [
-                    (
-                        ParameterRole::Weights,
-                        ParameterShape::Matrix {
-                            rows: output_width,
-                            columns,
-                        },
-                    ),
-                    (ParameterRole::Bias, ParameterShape::Elements(output_width)),
-                ] {
+                let has_bias =
+                    crate::builtins::deep_learning::layer_helpers::layer_has_bias(layer, function)?;
+                push_parameter(
+                    &mut out,
+                    layer,
+                    index,
+                    &names[index],
+                    ParameterRole::Weights,
+                    ParameterShape::Matrix {
+                        rows: output_width,
+                        columns,
+                    },
+                    function,
+                )?;
+                if has_bias {
                     push_parameter(
                         &mut out,
                         layer,
                         index,
                         &names[index],
-                        role,
-                        expected_shape,
+                        ParameterRole::Bias,
+                        ParameterShape::Elements(output_width),
                         function,
                     )?;
                 }

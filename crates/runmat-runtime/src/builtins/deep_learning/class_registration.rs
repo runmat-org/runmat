@@ -39,7 +39,7 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
             get_access: if [
                 P::WindowPolicy,
                 P::AdditionAccumulator,
-                P::ConvolutionHasBias,
+                P::HasBias,
                 P::GroupedConvolutionInputOrder,
             ]
             .iter()

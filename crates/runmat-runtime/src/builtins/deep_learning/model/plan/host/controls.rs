@@ -25,7 +25,7 @@ pub(in crate::builtins::deep_learning) enum Controls {
     ImageZeroCenter,
     ImageZscore,
     ImageRescale { symmetric: bool },
-    Dense,
+    Dense { has_bias: bool },
     Addition(AdditionAccumulator),
     Convolution(conv::ConvOptions),
     SpatialConvolution(conv::spatial::Spec),
@@ -135,7 +135,11 @@ pub(super) fn decode(
             };
             Controls::Input { min_length }
         }
-        K::FullyConnected => Controls::Dense,
+        K::FullyConnected => Controls::Dense {
+            has_bias: crate::builtins::deep_learning::layer_helpers::layer_has_bias(
+                layer, function,
+            )?,
+        },
         K::Convolution1D => {
             let stride = positive(layer, kind, O::Stride, 1, function)?;
             let dilation = positive(layer, kind, O::DilationFactor, 1, function)?;

@@ -23,7 +23,7 @@ fn cb_sequence_preserves_axes_and_backpropagates_through_shared_kernels() {
         HostStep::Input,
         HostStep::FullyConnected {
             weights: &weights,
-            bias: &bias,
+            bias: Some(&bias),
         },
         HostStep::Relu,
         HostStep::RegressionOutput,
@@ -55,7 +55,7 @@ fn cb_sequence_preserves_axes_and_backpropagates_through_shared_kernels() {
         index,
         StepGradients::FullyConnected {
             weights: dw,
-            bias: db,
+            bias: Some(db),
         },
     ) = &reverse.parameter_gradients[0]
     else {
@@ -71,12 +71,11 @@ fn reverse_uses_forward_parameter_snapshot_after_caller_drops_steps() {
     let input = Tensor::new(vec![1., 2.], vec![2, 1]).unwrap();
     let result = {
         let weights = Tensor::new(vec![2., 0., 0., 3.], vec![2, 2]).unwrap();
-        let bias = Tensor::new(vec![0., 0.], vec![2, 1]).unwrap();
         let steps = [
             HostStep::Input,
             HostStep::FullyConnected {
                 weights: &weights,
-                bias: &bias,
+                bias: None,
             },
         ];
         execute(
@@ -103,6 +102,11 @@ fn reverse_uses_forward_parameter_snapshot_after_caller_drops_steps() {
         &[],
     )
     .unwrap();
+    assert!(matches!(
+        reverse.parameter_gradients.as_slice(),
+        [(1, StepGradients::FullyConnected { bias: None, weights })]
+            if weights.as_f64_slice() == Some(&[1., 1., 2., 2.][..])
+    ));
     let HostValue::Real(dx) = reverse.input_gradient else {
         panic!("real gradient expected")
     };

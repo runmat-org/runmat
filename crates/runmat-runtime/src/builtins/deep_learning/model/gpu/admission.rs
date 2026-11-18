@@ -382,6 +382,10 @@ fn classify_layers(
                 saw_input = true;
             }
             Some(ForwardLayerKind::FullyConnected) if saw_input => {
+                if !crate::builtins::deep_learning::layer_helpers::layer_has_bias(layer, function)?
+                {
+                    return Ok(Some(GpuCapabilityReason::ProviderOperation));
+                }
                 let output_channels = fully_connected_output_width(layer, features, function)?;
                 let stage = DeepLearningFeedForwardStage::Dense {
                     batch,
