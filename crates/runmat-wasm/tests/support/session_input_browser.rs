@@ -71,7 +71,7 @@ async fn question_dialogs_use_the_selected_host_after_filesystem_replacement_and
     let calls = Rc::new(Cell::new(0));
     let observed = Rc::clone(&calls);
     let handler = Closure::<dyn FnMut(JsValue, web_sys::AbortSignal) -> JsValue>::new(
-        move |request, signal| {
+        move |request: JsValue, signal: web_sys::AbortSignal| {
             let request: QuestionDialogRequest = serde_wasm_bindgen::from_value(request).unwrap();
             assert_eq!(request.lines, ["Proceed?"]);
             assert_eq!(request.title, "Results");
@@ -91,12 +91,12 @@ async fn question_dialogs_use_the_selected_host_after_filesystem_replacement_and
         .set_question_dialog_handler(handler.as_ref().clone())
         .unwrap();
     runtime.set_fs_provider(shared::test_fs_provider()).unwrap();
-    let select = shared::execute_script_with_runtime(
+    let chosen = shared::execute_script_with_runtime(
         &runtime,
         "assert(strcmp(questdlg('Proceed?','Results','Start','Later','Later'),'Later'));",
     )
     .await;
-    assert!(select.error.is_none(), "{:?}", select.error);
+    assert!(chosen.error.is_none(), "{:?}", chosen.error);
 
     runtime.reset_session().unwrap();
     let dismiss = shared::execute_script_with_runtime(&runtime,
