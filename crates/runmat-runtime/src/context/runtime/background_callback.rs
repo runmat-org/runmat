@@ -18,6 +18,7 @@ impl RuntimeContext {
         let captured = self.background_callback_services(requires_source_evaluation, operation)?;
         Ok(self
             .clone()
+            .without_profiler_parent()
             .with_cleanup_completion(None)
             .with_graphics_callback_mutation(None)
             .with_language_policy(captured.policy)
@@ -93,6 +94,7 @@ impl RuntimeContext {
             self.background_callback_services(requires_source_evaluation, "graphics callback")?;
         // Do not clone a caller's constructor/Value payload merely to clear it.
         let mut selected = RuntimeContext {
+            profiler_parent: None,
             cleanup_completion: None,
             acceleration_policy: self.acceleration_policy,
             dense_evd_thread_limit: self.dense_evd_thread_limit,
@@ -166,6 +168,7 @@ impl RuntimeContext {
         // Exhaustive decomposition makes a new context field an explicit
         // capture/reconstruction decision, rather than inheriting a drainer.
         let RuntimeContext {
+            profiler_parent: _,
             cleanup_completion: _,
             acceleration_policy,
             dense_evd_thread_limit,
@@ -251,6 +254,7 @@ impl RuntimeContext {
                     services = services.with_graphics_presentation(presentation.clone());
                 }
                 Ok(RuntimeContext {
+                    profiler_parent: None,
                     cleanup_completion: None,
                     acceleration_policy,
                     dense_evd_thread_limit,

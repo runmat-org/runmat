@@ -41,6 +41,10 @@ mod host_dialog;
 mod host_document;
 pub mod host_effect;
 pub(crate) mod profiler;
+pub use profiler::{
+    PreparedProfilerCollector, ProfilerCapacities, ProfilerCollectorError, ProfilerCollectorStatus,
+    ProfilerFault, ProfilerHistoryMode, RuntimeProfilerFrame,
+};
 pub(crate) mod host_presentation;
 mod local_task_admission;
 mod local_tasks;

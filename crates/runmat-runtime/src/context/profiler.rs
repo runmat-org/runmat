@@ -1,4 +1,4 @@
-//! Private bounded invocation lifecycle; no language controls or VM producer.
+//! Bounded semantic invocation lifecycle; no language controls or publication.
 use super::{
     host_allocation::{HostAllocationError, HostControlAllocationOwner, HostControlVec},
     RuntimeContext, RuntimeContextLocalId, RuntimeContextState, RuntimeObservationClockMode,
@@ -7,20 +7,20 @@ use super::{
 use std::{rc::Weak, time::Duration};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ProfilerHistoryMode {
+pub enum ProfilerHistoryMode {
     None,
     Sequence,
     Timestamp,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ProfilerCapacities {
-    pub(crate) invocations: usize,
-    pub(crate) history: usize,
+pub struct ProfilerCapacities {
+    pub invocations: usize,
+    pub history: usize,
 }
 
 #[derive(Debug)]
-pub(crate) enum ProfilerCollectorError {
+pub enum ProfilerCollectorError {
     UnavailableClock,
     ClockSelection(crate::RuntimeError),
     Allocation(HostAllocationError),
@@ -34,6 +34,28 @@ pub(crate) enum ProfilerCollectorError {
     ObservationFailed,
     Cancelled,
     IdentityExhausted,
+    InvalidSemanticSource,
+}
+impl std::fmt::Display for ProfilerCollectorError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "profiler collection failed: {self:?}")
+    }
+}
+impl std::error::Error for ProfilerCollectorError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::ClockSelection(error) => Some(error),
+            Self::Allocation(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+fn collection_error(error: ProfilerCollectorError) -> crate::RuntimeError {
+    crate::build_runtime_error(error.to_string())
+        .with_identifier("RunMat:Profiler:CollectionFailed")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .with_source(error)
+        .build()
 }
 impl From<HostAllocationError> for ProfilerCollectorError {
     fn from(error: HostAllocationError) -> Self {
@@ -50,7 +72,7 @@ pub(crate) struct ProfilerInvocationId {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ProfilerFault {
+pub enum ProfilerFault {
     Abandoned,
     Capacity,
     Clock,
@@ -64,6 +86,15 @@ struct Invocation {
     start: RuntimePhysicalClockObservation,
     elapsed: Option<Duration>,
     active: bool,
+    failed: bool,
+    semantic: Option<SemanticIdentity>,
+}
+struct SemanticIdentity {
+    _definition: runmat_value::FunctionDefinitionLease,
+    source: Option<(
+        crate::source_context::SelectedProgramSourceOwner,
+        crate::source_context::RuntimeSourceRef,
+    )>,
 }
 struct HistoryEvent {
     invocation: ProfilerInvocationId,
@@ -124,7 +155,7 @@ impl std::fmt::Debug for ProfilerSessionState {
 
 /// All backing is admitted before the checked state replacement. Dropping an
 /// uncommitted preparation refunds its backing without changing session state.
-pub(crate) struct PreparedProfilerCollector {
+pub struct PreparedProfilerCollector {
     session: RuntimeContextLocalId,
     revision: u64,
     configuration: (ProfilerCapacities, ProfilerHistoryMode),
@@ -132,13 +163,41 @@ pub(crate) struct PreparedProfilerCollector {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ProfilerCollectorStatus {
-    pub(crate) running: bool,
-    pub(crate) fault: Option<ProfilerFault>,
-    pub(crate) invocations: usize,
-    pub(crate) active: usize,
-    pub(crate) history: usize,
-    pub(crate) history_truncated: bool,
+pub struct ProfilerCollectorStatus {
+    pub running: bool,
+    pub fault: Option<ProfilerFault>,
+    pub invocations: usize,
+    pub active: usize,
+    pub history: usize,
+    pub history_truncated: bool,
+    pub completed: usize,
+    pub failed: usize,
+    pub semantic: usize,
+    pub source_backed: usize,
+    pub parented: usize,
+}
+
+/// One VM frame owns this guard through body execution and function cleanup.
+/// Records retain definition/source leases without snapshotting arguments or results.
+pub struct RuntimeProfilerFrame {
+    guard: ProfilerInvocationGuard,
+}
+impl RuntimeProfilerFrame {
+    /// Retire a genuine returned or exceptional frame without replacing the
+    /// originating language error if observation itself also fails.
+    pub fn complete<T>(
+        self,
+        runtime: &RuntimeContext,
+        result: Result<T, crate::RuntimeError>,
+    ) -> Result<T, crate::RuntimeError> {
+        let failed = result.is_err();
+        let completion = self
+            .guard
+            .finish_with_failure(runtime, failed)
+            .map(|_| ())
+            .map_err(collection_error);
+        crate::runtime_error::complete_with_cleanup(result, completion)
+    }
 }
 
 /// Weak session ownership avoids a context/guard cycle and cannot retain the
@@ -154,8 +213,16 @@ impl ProfilerInvocationGuard {
     }
 
     pub(crate) fn finish(
+        self,
+        runtime: &RuntimeContext,
+    ) -> Result<Duration, ProfilerCollectorError> {
+        self.finish_with_failure(runtime, false)
+    }
+
+    fn finish_with_failure(
         mut self,
         runtime: &RuntimeContext,
+        failed: bool,
     ) -> Result<Duration, ProfilerCollectorError> {
         if self.id.session != runtime.local_identity() {
             return Err(ProfilerCollectorError::TransitionConflict);
@@ -193,6 +260,7 @@ impl ProfilerInvocationGuard {
             }
         };
         entry.elapsed = Some(elapsed);
+        entry.failed = failed;
         entry.active = false;
         collector.history(self.id, true, &observation);
         self.finished = true;
@@ -226,7 +294,9 @@ impl Drop for ProfilerInvocationGuard {
 }
 
 impl RuntimeContext {
-    pub(crate) fn prepare_profiler_collector(
+    /// Prepare bounded storage for an embedding-owned collector. This is not a
+    /// MATLAB profile control and does not establish execution-route coverage.
+    pub fn prepare_profiler_collector(
         &self,
         capacities: ProfilerCapacities,
         history_mode: ProfilerHistoryMode,
@@ -269,7 +339,7 @@ impl RuntimeContext {
         })
     }
 
-    pub(crate) fn commit_profiler_collector(
+    pub fn commit_profiler_collector(
         &self,
         prepared: PreparedProfilerCollector,
     ) -> Result<(), ProfilerCollectorError> {
@@ -323,7 +393,7 @@ impl RuntimeContext {
         Ok(())
     }
 
-    pub(crate) fn clear_profiler_collector(&self) -> Result<(), ProfilerCollectorError> {
+    pub fn clear_profiler_collector(&self) -> Result<(), ProfilerCollectorError> {
         let retired = {
             let mut state = self.state().profiler.borrow_mut();
             let generation = state
@@ -412,6 +482,8 @@ impl RuntimeContext {
                 start: start.clone(),
                 elapsed: None,
                 active: true,
+                failed: false,
+                semantic: None,
             })
             .is_err()
         {
@@ -427,7 +499,8 @@ impl RuntimeContext {
         })
     }
 
-    pub(crate) fn profiler_collector_status(&self) -> Option<ProfilerCollectorStatus> {
+    /// Rust lifecycle diagnostics, not the MATLAB profile('info') schema.
+    pub fn profiler_collector_status(&self) -> Option<ProfilerCollectorStatus> {
         let state = self.state().profiler.borrow();
         state
             .collector
@@ -439,7 +512,89 @@ impl RuntimeContext {
                 active: collector.active(),
                 history: collector.history.len(),
                 history_truncated: collector.history_truncated,
+                completed: collector
+                    .invocations
+                    .iter()
+                    .filter(|entry| entry.elapsed.is_some())
+                    .count(),
+                failed: collector
+                    .invocations
+                    .iter()
+                    .filter(|entry| entry.failed)
+                    .count(),
+                semantic: collector
+                    .invocations
+                    .iter()
+                    .filter(|entry| entry.semantic.is_some())
+                    .count(),
+                source_backed: collector
+                    .invocations
+                    .iter()
+                    .filter(|entry| {
+                        entry
+                            .semantic
+                            .as_ref()
+                            .is_some_and(|identity| identity.source.is_some())
+                    })
+                    .count(),
+                parented: collector
+                    .invocations
+                    .iter()
+                    .filter(|entry| entry.parent.is_some())
+                    .count(),
             })
+    }
+
+    /// Stopped or invalidated collectors issue no new frame observations.
+    /// Their fault remains available to the embedding; no healthy snapshot is implied.
+    pub fn profiler_observes_semantic_frames(&self) -> bool {
+        self.state()
+            .profiler
+            .borrow()
+            .collector
+            .as_ref()
+            .is_some_and(|collector| collector.running)
+    }
+
+    /// The VM supplies the exact immutable body it is about to enter. These
+    /// leases retain observation provenance; they grant no callable authority.
+    /// Missing legacy source metadata stays absent rather than using a name.
+    pub fn enter_semantic_profiler_frame(
+        mut self,
+        definition: runmat_value::FunctionDefinitionLease,
+        source: Option<(
+            crate::source_context::SelectedProgramSourceOwner,
+            crate::source_context::RuntimeSourceRef,
+        )>,
+    ) -> Result<(Self, RuntimeProfilerFrame), crate::RuntimeError> {
+        if let Some((owner, source)) = &source {
+            if !owner.is_issued_in(&self) || !owner.owns_source(*source) {
+                return Err(collection_error(
+                    ProfilerCollectorError::InvalidSemanticSource,
+                ));
+            }
+        }
+        let guard = self
+            .begin_profiler_invocation(self.profiler_parent)
+            .map_err(collection_error)?;
+        {
+            let mut state = self.state().profiler.borrow_mut();
+            let collector = state
+                .collector
+                .as_mut()
+                .expect("issued invocation has collector");
+            collector.invocations[guard.id.ordinal].semantic = Some(SemanticIdentity {
+                _definition: definition,
+                source,
+            });
+        }
+        self.profiler_parent = Some(guard.id);
+        Ok((self, RuntimeProfilerFrame { guard }))
+    }
+
+    pub(super) fn without_profiler_parent(mut self) -> Self {
+        self.profiler_parent = None;
+        self
     }
 
     pub(crate) fn profiler_configuration(

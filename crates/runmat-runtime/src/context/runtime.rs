@@ -125,6 +125,7 @@ pub const DEFAULT_ERROR_NAMESPACE: &str = "RunMat";
 /// Complete explicit runtime authority for one session/invocation tree.
 #[derive(Clone)]
 pub struct RuntimeContext {
+    pub(super) profiler_parent: Option<super::profiler::ProfilerInvocationId>,
     cleanup_completion: Option<
         crate::builtins::introspection::on_cleanup::lifecycle::registry::CleanupCompletionId,
     >,
@@ -310,6 +311,7 @@ impl RuntimeContext {
         let state = Rc::new(RuntimeContextState::new(RuntimeContextLocalId::next()));
         crate::class_registry::register_context_state(&state);
         let context = Self {
+            profiler_parent: None,
             cleanup_completion: None,
             graphics_callback_mutation: None,
             execution,
@@ -1347,6 +1349,7 @@ impl RuntimeContext {
     /// language state and services. Previously cloned contexts stay bound to
     /// their own invocation generation.
     pub fn with_cancellation_token(mut self, cancellation: CancellationToken) -> Self {
+        self.profiler_parent = None;
         self.cancellation = Rc::new(RefCell::new(cancellation));
         self.prepared_host_execution = None;
         self.vm_fusion_host_route = None;

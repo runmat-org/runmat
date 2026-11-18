@@ -37,6 +37,8 @@ mod instruction_loop;
 mod super_constructor;
 #[path = "runner/workspace_execution.rs"]
 mod workspace_execution;
+#[path = "runner/profiler.rs"]
+mod profiler;
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::future::Future;
@@ -352,26 +354,41 @@ async fn invoke_semantic_function_with_rooted_captures(
     let queue_runtime = runtime.clone();
     let queued_scope = scoped_runtime.prepare_poll_scope()?;
     let make_child = move || async move {
-        let cleanup = runtime.function_cleanup_scope()?;
-        let (result, cleanup) = cleanup
-            .run(&scoped_runtime, async move {
-                // Construct the scoped owner only after the queue has admitted its
-                // future. The lexical guard travels with an unpolled child rather
-                // than remaining in a suspended caller that may be canceled.
-                let _lexical_roots = lexical_roots;
-                invoke_semantic_function_with_captures_inner(
-                    function,
-                    arguments,
-                    requested_outputs,
-                    &registry,
-                    runtime,
-                    selected_handle,
-                    lexical_environment,
-                )
-                .await
-            })
-            .await?;
-        runmat_runtime::runtime_error::complete_with_cleanup(result, cleanup)
+        let (runtime, observation) = profiler::enter(runtime, function, &registry)?;
+        // Cleanup callbacks inherit this actual frame's parent projection too.
+        // Preserve the existing captured context on the inactive path.
+        let scoped_runtime = if observation.is_some() {
+            runtime.clone()
+        } else {
+            scoped_runtime
+        };
+        let result = async {
+            let cleanup = runtime.function_cleanup_scope()?;
+            let (result, cleanup) = cleanup
+                .run(&scoped_runtime, async move {
+                    // Construct the scoped owner only after the queue has admitted its
+                    // future. The lexical guard travels with an unpolled child rather
+                    // than remaining in a suspended caller that may be canceled.
+                    let _lexical_roots = lexical_roots;
+                    invoke_semantic_function_with_captures_inner(
+                        function,
+                        arguments,
+                        requested_outputs,
+                        &registry,
+                        runtime,
+                        selected_handle,
+                        lexical_environment,
+                    )
+                    .await
+                })
+                .await?;
+            runmat_runtime::runtime_error::complete_with_cleanup(result, cleanup)
+        }
+        .await;
+        match observation {
+            Some(frame) => frame.complete(&scoped_runtime, result),
+            None => result,
+        }
     };
     if let Some(owner) = owner {
         let drive_runtime = queue_runtime.clone();

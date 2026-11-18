@@ -221,12 +221,22 @@ fn nested_process_stack_calls_retire_a_pending_leaf_on_drop() {
                 RuntimeServicePorts::default().with_builtin(Rc::new(ProcessBuiltinService)),
             );
             let bytecode = nested_process_bytecode(NESTED_PROCESS_DEPTH);
+            let prepared = runtime
+                .prepare_profiler_collector(
+                    runmat_runtime::context::ProfilerCapacities {
+                        invocations: NESTED_PROCESS_DEPTH + 2,
+                        history: 0,
+                    },
+                    runmat_runtime::context::ProfilerHistoryMode::None,
+                )
+                .unwrap();
+            runtime.commit_profiler_collector(prepared).unwrap();
             let vars = Vec::new();
             let mut pending = Box::pin(interpret_workspace(
                 &bytecode,
                 crate::InterpreterVars::from_owned(vars),
                 Some("process_dispatch_fixture"),
-                runtime,
+                runtime.clone(),
                 None,
                 None,
             ));
@@ -234,9 +244,23 @@ fn nested_process_stack_calls_retire_a_pending_leaf_on_drop() {
             let mut cx = Context::from_waker(&waker);
             eprintln!("vm-process-dispatch-drop phase: first poll begins");
             assert!(matches!(pending.as_mut().poll(&mut cx), Poll::Pending));
+            let active = runtime.profiler_collector_status().unwrap();
+            assert_eq!(active.active, NESTED_PROCESS_DEPTH);
+            assert_eq!(active.completed, 0);
             eprintln!("vm-process-dispatch-drop phase: first poll returned Pending");
             eprintln!("vm-process-dispatch-drop phase: pending chain drop begins");
             drop(pending);
+            let retired = runtime.profiler_collector_status().unwrap();
+            assert_eq!(retired.active, 0);
+            assert_eq!(
+                retired.completed, 0,
+                "abandonment cannot fabricate normal frame exits"
+            );
+            assert_eq!(
+                retired.fault,
+                Some(runmat_runtime::context::ProfilerFault::Abandoned)
+            );
+            runtime.clear_profiler_collector().unwrap();
             eprintln!("vm-process-dispatch-drop phase: pending chain dropped");
         })
         .expect("spawn bounded-stack VM thread");

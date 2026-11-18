@@ -41,7 +41,8 @@ builds were run for this source checkpoint.
 `context/profiler.rs` now stores an inline collector slot in the existing
 `RuntimeContextState`. Context clones share it; new contexts and parallel-lab
 forks receive fresh state through the existing constructor. No global registry,
-serialized identity, language registration or VM producer is added.
+serialized identity or language registration is added. The semantic VM producer
+described below now uses this collector.
 
 Preparation captures the physical clock and original allocation owner, then
 admits fixed invocation and history backing through `HostControlVec`. Commit
@@ -85,6 +86,54 @@ tests cover claims during preparation, allocation failure preservation, clear
 before stale-guard Drop, cancellation-generation refusal and final zero claims.
 The deterministic timing fixture refuses collector preparation without advancing
 logical time. These are source witnesses; no builds or tests were run.
+
+## Observe selected VM semantic frames
+
+The VM now observes calls at
+`invoke_semantic_function_with_rooted_captures`' existing queued function-cleanup
+owner. That immutable registry view selects the body used by both observation
+and execution. Records retain its counted `FunctionDefinitionLease` and, when
+present, the exact `SelectedProgramSourceOwner` and issued source reference.
+The Runtime bridge checks source issuance against the same session. A legacy
+body without selected source metadata keeps that metadata absent; the observer
+does not recover a file from its display name or numeric function ID. The
+identity lease is not a complete captured FunctionTable metadata record.
+
+The guard encloses argument preparation, execution, output rooting and function
+cleanup. A normal return and an ordinary language-error return both record a
+real exit observation, with the latter marked exceptional in internal records.
+If profiler completion also fails, the existing owning-call completion helper
+preserves the primary language error and retains the secondary failure. A
+dropped pending future invalidates collection without fabricating an exit.
+The extended Process-chain fixture observes genuine suspension before Drop.
+
+Parent identity travels in a copy-only call-local RuntimeContext field, not a
+thread-local stack or session-global current frame. Fresh cancellation
+generations and background callback reconstruction clear the inherited parent.
+Synchronous nested semantic calls and cleanup callbacks retain the entering
+frame's projection. The inactive or stopped branch selects no clock, issues no
+definition lease and creates no event metadata. Faulted collectors remain
+invalid and stopped; they do not turn subsequent unobserved execution into
+healthy profiling data. Context/continuation layout still includes the new
+fixed field and guard storage under the existing allocation owners.
+
+Covered calls are the VM's common semantic invocation path, including selected
+bound calls, constructors, source methods and closures that enter that path.
+The guard is not installed at interpreter entry, so interpreter resume is not
+mistaken for another function call. A resume still enclosed by the same guarded
+future remains inside that elapsed interval. Direct workspace/script frames,
+direct interpret-function embeddings, standalone native/Core entries, native
+inlined callees, direct builtin/MEX calls and source-line events remain missing
+sites. This packet supplies no all-route coverage or public profile output.
+
+Rust embedding preparation/status and an opaque VM-frame bridge are exported
+so the owning VM fixtures can use the real collector. No MATLAB registration,
+SDK, wire format or report filesystem behavior changes. The source-frame suite
+now checks nested parent attribution, selected source retention, counted
+definition leases through collector retirement, preserved language failures and
+inactive execution with Clock authority absent. Managed cross-command authority
+renewal remains fenced by the original allocation checkpoint; this wiring does
+not weaken it. No builds or tests were run.
 
 ## Follow the pinned reference
 
