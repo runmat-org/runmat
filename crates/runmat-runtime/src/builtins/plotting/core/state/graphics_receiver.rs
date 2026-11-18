@@ -28,34 +28,7 @@ pub(super) fn issue_graphics_receiver(
 
 /// Resolve the exact object lease; numeric coordinates alone confer no authority.
 pub fn graphics_receiver_valid(receiver: &GraphicsReceiverRef) -> bool {
-    let reg = registry();
-    match receiver.kind() {
-        GraphicsReceiverKind::Figure { figure } => reg
-            .figures
-            .get(&FigureHandle::from(figure))
-            .is_some_and(|state| {
-                state
-                    .figure_receiver
-                    .as_ref()
-                    .is_some_and(|owned| owned.shares_lease(receiver))
-            }),
-        GraphicsReceiverKind::Axes { figure, index } => reg
-            .figures
-            .get(&FigureHandle::from(figure))
-            .is_some_and(|state| {
-                state.figure.axes_is_live(index)
-                    && state
-                        .axes_receivers
-                        .get(&index)
-                        .is_some_and(|owned| owned.shares_lease(receiver))
-            }),
-        GraphicsReceiverKind::PlotChild { id } => reg
-            .plot_children
-            .entries
-            .get(&id)
-            .and_then(|entry| entry.receiver.as_ref())
-            .is_some_and(|owned| owned.shares_lease(receiver)),
-    }
+    graphics_receiver_class(receiver).is_some()
 }
 
 /// Issue or borrow the exact identity already owned by one admitted child.
@@ -203,7 +176,15 @@ pub fn graphics_receiver_object(
 pub(crate) fn graphics_receiver_class(
     receiver: &GraphicsReceiverRef,
 ) -> Option<runmat_types::StaticClassIdentity> {
-    let registry = registry();
+    graphics_receiver_class_in_registry(&registry(), receiver)
+}
+
+/// Authenticate the receiver while the caller holds the registry guard, so
+/// an operation can use the same live selection for its subsequent access.
+pub(super) fn graphics_receiver_class_in_registry(
+    registry: &PlotRegistry,
+    receiver: &GraphicsReceiverRef,
+) -> Option<runmat_types::StaticClassIdentity> {
     match receiver.kind() {
         GraphicsReceiverKind::Figure { figure } => registry
             .figures
@@ -274,6 +255,15 @@ mod tests {
         let selection = GraphicsPropertySelection::capture(original.clone()).unwrap();
         selection.ensure_current().unwrap();
         assert!(graphics_receiver_valid(&original));
+        let forged = GraphicsReceiverRef::issued(original.kind(), original.generation());
+        {
+            let registry = registry();
+            assert_eq!(
+                graphics_receiver_class_in_registry(&registry, &original),
+                Some(runmat_types::standard::FIGURE)
+            );
+            assert!(graphics_receiver_class_in_registry(&registry, &forged).is_none());
+        }
         close_figure(Some(handle)).expect("close");
         assert!(!graphics_receiver_valid(&original));
         assert!(selection.ensure_current().is_err());
