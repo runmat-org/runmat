@@ -11,7 +11,7 @@ pub(in crate::builtins::table) fn empty_height(height: usize) -> BuiltinResult<V
 
 pub(crate) fn validate_tabular_geometry(object: &ObjectInstance) -> BuiltinResult<()> {
     if is_tabular_object(object) {
-        height(object)?;
+        checked_height(object)?;
     }
     Ok(())
 }
@@ -29,12 +29,29 @@ pub(crate) fn validate_persisted_tabular_geometry(object: &ObjectInstance) -> Bu
         ) {
             return Err(invalid_variable("persisted tables require RunMat canonical variable/property records; external native table layouts remain unsupported"));
         }
-        height(object)?;
+        checked_height(object)?;
     }
     Ok(())
 }
 
 pub(in crate::builtins::table) fn height(object: &ObjectInstance) -> BuiltinResult<usize> {
+    if let Some(first) =
+        table_variables_ref(object)?.and_then(|variables| variables.fields.values().next())
+    {
+        if object.property(TABLE_EMPTY_HEIGHT_FIELD).is_some() {
+            return Err(invalid_variable(
+                "nonempty table columns cannot have an independent empty-width height",
+            ));
+        }
+        // Constructors and candidate mutations validate the complete table.
+        // Ordinary reads retain the first-column cost; untrusted ingress must
+        // call validate_tabular_geometry/validate_persisted_tabular_geometry.
+        return value_row_count(first);
+    }
+    checked_height(object)
+}
+
+fn checked_height(object: &ObjectInstance) -> BuiltinResult<usize> {
     let variables = table_variables_ref(object)?;
     let columns = variables.map(|value| &value.fields);
     let count = match object.property(TABLE_EMPTY_HEIGHT_FIELD) {

@@ -92,6 +92,23 @@ mod tests {
             panic!("empty-width table")
         };
         let original = empty_width.clone();
+        let brace = runmat_value::Value::Cell(
+            runmat_value::CellArray::new(
+                vec![
+                    runmat_value::Value::from(":"),
+                    runmat_value::Value::from(":"),
+                ],
+                1,
+                2,
+            )
+            .unwrap(),
+        );
+        let runmat_value::Value::Tensor(empty_array) =
+            crate::builtins::table::object::table_brace_get(None, &empty_width, &brace).unwrap()
+        else {
+            panic!("ordinary empty brace result")
+        };
+        assert_eq!(empty_array.shape(), &[3, 0]);
         let free = ledger.snapshot().free_bytes();
         policy.finite.set(true);
         for error in [
@@ -106,6 +123,24 @@ mod tests {
                 "tabular metadata/serialization workspace requires unrestricted allocation;"
             ));
         }
+        assert_eq!(ledger.snapshot().free_bytes(), free);
+        assert!(crate::builtins::table::object::table_brace_get(
+            Some(&runtime),
+            &empty_width,
+            &brace
+        )
+        .is_err());
+        assert!(
+            crate::builtins::table::object::table_from_retained_columns_with_class_and_height(
+                Some(&runtime),
+                crate::builtins::table::TABLE_CLASS,
+                vec![],
+                std::iter::empty::<&runmat_value::Value>(),
+                None,
+                Some(3)
+            )
+            .is_err()
+        );
         assert_eq!(ledger.snapshot().free_bytes(), free);
         let rhs = runmat_value::Value::Tensor(
             runmat_value::Tensor::new(vec![1., 2., 3.], vec![3, 1]).unwrap(),

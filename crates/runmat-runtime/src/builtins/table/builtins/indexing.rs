@@ -30,6 +30,13 @@ async fn table_read_step(
     obj: Value,
     step: crate::object::indexing::ObjectSubscript,
 ) -> BuiltinResult<RootedValue> {
+    if step.kind() == crate::object::indexing::ObjectIndexKind::Brace {
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "table.subsref",
+            "table brace selector and subset metadata require an unrestricted workspace",
+        )?;
+    }
     let payload = step.selector_value()?;
     let object = into_table_object(obj, "table.subsref")?;
     let value = match step.kind() {
@@ -37,7 +44,9 @@ async fn table_read_step(
         crate::object::indexing::ObjectIndexKind::Paren => {
             table_paren_get_in_context(runtime, &object, &payload)
         }
-        crate::object::indexing::ObjectIndexKind::Brace => table_brace_get(&object, &payload),
+        crate::object::indexing::ObjectIndexKind::Brace => {
+            table_brace_get(runtime, &object, &payload)
+        }
     }?;
     match runtime {
         Some(runtime) => RootedValue::in_context(value, runtime),

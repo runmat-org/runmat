@@ -134,9 +134,17 @@ pub(in crate::builtins::table) fn subset_tabular_object_in_context(
 }
 
 pub(in crate::builtins::table) fn table_brace_get(
+    runtime: Option<&crate::context::RuntimeContext>,
     object: &ObjectInstance,
     payload: &Value,
 ) -> BuiltinResult<Value> {
+    // Row/variable selector vectors and subset metadata still use the
+    // ordinary indexing owner, including the empty-width Tensor shape below.
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        "table.subsref",
+        "table brace selector and subset metadata require an unrestricted workspace",
+    )?;
     let subset = table_paren_get(object, payload)?;
     let object = into_table_object(subset, "table brace indexing")?;
     let variables = table_variables(&object)?;

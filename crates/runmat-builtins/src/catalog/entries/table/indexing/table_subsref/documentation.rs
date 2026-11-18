@@ -17,6 +17,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection { heading: "Execution and placement", paragraphs: &[
             "Table indexing is a host-side object operation and a numeric fusion boundary. Selected variables may themselves carry resident data; reading a variable does not imply a gather.",
             "The path can suspend or throw during nested indexing. Direct distributed table handles are not admitted by this method.",
+            "Brace selectors and subset construction currently require an unrestricted workspace, including empty-width brace results. Managed empty-width conversion outputs are available through table2array and table2cell.",
         ] },
     ],
     examples: &[BuiltinExample {

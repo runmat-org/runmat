@@ -42,6 +42,7 @@ pub fn table_replace_variables_like(
         |_, source| invalid_variable(format!("table: replacement admission failed: {source}")),
         invalid_variable,
     )?;
+    validate_tabular_geometry(&object)?;
     Ok(Value::Object(object))
 }
 

@@ -99,6 +99,11 @@ pub(crate) async fn table2array_builtin(
         };
         return Ok(Value::Tensor(tensor));
     }
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime.as_ref(),
+        "table2array",
+        "nonempty table concatenation and selector workspace require an unrestricted workspace",
+    )?;
     if !variables.fields.is_empty()
         && variables
             .fields
@@ -107,7 +112,7 @@ pub(crate) async fn table2array_builtin(
     {
         return table_to_cell_array(&object);
     }
-    table_brace_get(&object, &colon_colon_payload())
+    table_brace_get(runtime.as_ref(), &object, &colon_colon_payload())
 }
 
 #[runtime_builtin(

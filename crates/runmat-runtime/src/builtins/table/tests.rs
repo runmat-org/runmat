@@ -2003,6 +2003,47 @@ fn table_properties_variable_names_rename_columns() {
 }
 
 #[test]
+fn ordinary_height_reads_first_column_while_ingress_and_mutation_validate_full_geometry() {
+    let column = Value::Tensor(Tensor::new(vec![1., 2.], vec![2, 1]).unwrap());
+    let valid = object(
+        table_from_columns(vec!["A".into(), "B".into()], vec![column.clone(), column]).unwrap(),
+    );
+    let mut fields = runmat_value::UnboundedStructValueBuilder::new();
+    fields.insert(
+        "A",
+        Value::Tensor(Tensor::new(vec![1., 2.], vec![2, 1]).unwrap()),
+    );
+    fields.insert("B", Value::Num(3.));
+    // A raw Rust adapter can forge an invalid value, so it must use the full
+    // validator at ingress rather than treating table_height as validation.
+    let mut forged = valid.clone();
+    forged.replace_property_unbounded(TABLE_VARIABLES_FIELD.into(), Value::Struct(fields.finish()));
+    assert_eq!(table_height(&forged).unwrap(), 2);
+    assert!(validate_tabular_geometry(&forged).is_err());
+    assert!(crate::execution::value_codec::encode_durable_value(&Value::Object(forged)).is_err());
+    let Some(Value::Struct(props)) = valid.property(PROPERTIES_MEMBER) else {
+        panic!("properties")
+    };
+    let mut bad_props = runmat_value::UnboundedStructValueBuilder::from_structure(props.clone());
+    bad_props.insert(
+        ROW_NAMES,
+        Value::StringArray(StringArray::new(vec!["only_one".to_string()], vec![1, 1]).unwrap()),
+    );
+    let mut edited = valid.clone();
+    assert!(table_member_set(
+        None,
+        &mut edited,
+        PROPERTIES_MEMBER,
+        Value::Struct(bad_props.finish())
+    )
+    .is_err());
+    assert_eq!(
+        edited, valid,
+        "unpublished inconsistent metadata is rejected before mutation"
+    );
+}
+
+#[test]
 fn empty_width_tables_preserve_height_across_construction_slicing_and_first_assignment() {
     let from_array = block_on(array2table_builtin(
         Value::Tensor(Tensor::new(Vec::new(), vec![3, 0]).unwrap()),

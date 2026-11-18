@@ -835,6 +835,25 @@ fn managed_empty_width_padding_updates_only_canonical_geometry_and_time_axis() {
             Some(&rows),
         )
         .unwrap();
+        let source = if timetable {
+            let Value::Object(object) = &source else {
+                unreachable!()
+            };
+            let mut legacy = runmat_value::UnboundedObjectBuilder::with_property_capacity(
+                object.class_name().clone(),
+                object.property_count() - 1,
+            );
+            for (name, value) in object
+                .properties()
+                .iter()
+                .filter(|(name, _)| *name != "__table_empty_height")
+            {
+                legacy.insert(name, value.clone());
+            }
+            Value::Object(legacy.finish())
+        } else {
+            source
+        };
         let ledger = ManagedHostEffectLedger::new(1024 * 1024);
         let runtime =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
@@ -857,6 +876,14 @@ fn managed_empty_width_padding_updates_only_canonical_geometry_and_time_axis() {
             output.property("__table_empty_height"),
             Some(&Value::Int(IntValue::U64(5)))
         );
+        assert!(output
+            .properties()
+            .entries()
+            .iter()
+            .find(|entry| entry.key().as_str() == "__table_empty_height")
+            .unwrap()
+            .key()
+            .has_retained_claim());
         let array = block_on(
             crate::builtins::table::builtins::conversions::extractors::table2array_builtin(
                 Some(runtime.clone()),
