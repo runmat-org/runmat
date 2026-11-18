@@ -52,7 +52,7 @@ fn literal(call: &str) -> Option<String> {
         return None;
     }
     let tokens = tokenize_detailed(call);
-    let [name, open, mut argument @ .., close] = tokens.as_slice() else {
+    let [name, open, argument @ .., close] = tokens.as_slice() else {
         return None;
     };
     if name.lexeme != "string"
@@ -69,6 +69,7 @@ fn literal(call: &str) -> Option<String> {
     }
     // Strip redundant parentheses around the single literal, without
     // swallowing comments, continuation markers, separators or other code.
+    let mut argument = argument;
     while let [open, inner @ .., close] = argument {
         if open.token != Token::LParen || close.token != Token::RParen {
             break;
