@@ -253,7 +253,7 @@ mod tests {
 
     #[test]
     fn inputdlg_distinguishes_submit_return_and_dismissal() {
-        let chr = |text| Value::CharArray(CharArray::new_row(text));
+        let chr = |text: &str| Value::CharArray(CharArray::new_row(text));
         let cells = |texts: &[&str], rows, cols| {
             Value::Cell(
                 CellArray::new(texts.iter().map(|text| chr(text)).collect(), rows, cols).unwrap(),

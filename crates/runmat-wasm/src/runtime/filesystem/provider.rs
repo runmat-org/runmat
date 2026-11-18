@@ -136,6 +136,13 @@ enum DialogKind {
 }
 
 impl DialogKind {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Question => "question dialog",
+            Self::Input => "input dialog",
+        }
+    }
+
     fn unavailable(self) -> RuntimeError {
         let (message, identifier) = match self {
             Self::Question => (
@@ -151,17 +158,14 @@ impl DialogKind {
             .with_identifier(identifier)
             .build()
     }
-    fn failed(self, message: &str) -> RuntimeError {
-        match self {
-            Self::Question => runmat_runtime::build_runtime_error(message)
-                .with_identifier("RunMat:host:QuestionDialogFailed")
-                .build(),
-            Self::Input => {
-                runmat_runtime::build_runtime_error(message.replace("question", "input"))
-                    .with_identifier("RunMat:host:InputDialogFailed")
-                    .build()
-            }
-        }
+    fn failed(self, message: String) -> RuntimeError {
+        let identifier = match self {
+            Self::Question => "RunMat:host:QuestionDialogFailed",
+            Self::Input => "RunMat:host:InputDialogFailed",
+        };
+        runmat_runtime::build_runtime_error(message)
+            .with_identifier(identifier)
+            .build()
     }
 }
 
@@ -177,23 +181,26 @@ fn present_dialog<
 ) -> RuntimeServiceFuture<Result<Response, RuntimeError>> {
     Box::pin(async move {
         let handler = handler.ok_or_else(|| kind.unavailable())?;
+        let label = kind.label();
         let request = serde_wasm_bindgen::to_value(request.as_ref())
-            .map_err(|_| kind.failed("Could not encode the question dialog request"))?;
+            .map_err(|_| kind.failed(format!("Could not encode the {label} request")))?;
         let controller = web_sys::AbortController::new()
-            .map_err(|_| kind.failed("The browser cannot retire question dialog requests"))?;
+            .map_err(|_| kind.failed(format!("The browser cannot retire {label} requests")))?;
         let mut retirement = DialogRetirement(Some(controller));
         let signal = retirement.0.as_ref().expect("new request").signal();
         let pending = handler
             .call2(&JsValue::UNDEFINED, &request, signal.as_ref())
-            .map_err(|_| kind.failed("The browser host could not open the question dialog"))?;
+            .map_err(|_| kind.failed(format!("The browser host could not open the {label}")))?;
         let response = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&pending))
             .await
-            .map_err(|_| kind.failed("The browser host could not complete the question dialog"))?;
+            .map_err(|_| kind.failed(format!("The browser host could not complete the {label}")))?;
         // The host resolved the request; do not dispatch a second terminal
         // action. Drop before resolution instead aborts the host's request.
         retirement.0.take();
         serde_wasm_bindgen::from_value(response).map_err(|_| {
-            kind.failed("The browser host returned an invalid question dialog response")
+            kind.failed(format!(
+                "The browser host returned an invalid {label} response"
+            ))
         })
     })
 }
