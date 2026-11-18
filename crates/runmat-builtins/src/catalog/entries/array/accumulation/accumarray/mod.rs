@@ -8,7 +8,7 @@ use documentation::DOCUMENTATION;
 pub use errors::*;
 pub use integer::*;
 use runmat_types::{EffectKind, ExecutionStackRequirement};
-use signatures::ACCUMARRAY_DESCRIPTOR;
+pub use signatures::ACCUMARRAY_DESCRIPTOR;
 
 const BINDINGS: [BuiltinBindingDeclaration; 1] = REQUIRED_DEFAULT_BINDING;
 const EFFECTS: [EffectKind; 3] = [

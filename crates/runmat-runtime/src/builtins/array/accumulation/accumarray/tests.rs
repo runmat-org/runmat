@@ -159,6 +159,37 @@ fn rejects_invalid_indices_sizes_and_controls() {
     ))
     .expect_err("nonbinary sparse control must fail");
     assert!(error.message.contains("numeric 0 or 1"));
+
+    let error = block_on(accumarray_builtin(
+        None,
+        Value::Num(-1.0),
+        Value::Num(1.0),
+        crate::builtins::common::test_support::builtin_arguments(vec![
+            empty(),
+            empty(),
+            empty(),
+            Value::Bool(false),
+            Value::Num(1.0),
+        ]),
+    ))
+    .expect_err("extra input must reject before subscript evaluation");
+    assert_eq!(
+        error.identifier(),
+        ACCUMARRAY_ERROR_TOO_MANY_INPUTS.identifier
+    );
+
+    let _outputs = crate::output_count::push_output_count(Some(2)).unwrap();
+    let error = block_on(accumarray_builtin(
+        None,
+        Value::Num(-1.0),
+        Value::Num(1.0),
+        crate::builtins::common::test_support::builtin_arguments(Vec::new()),
+    ))
+    .expect_err("extra output must reject before subscript evaluation");
+    assert_eq!(
+        error.identifier(),
+        ACCUMARRAY_ERROR_TOO_MANY_OUTPUTS.identifier
+    );
 }
 
 #[test]

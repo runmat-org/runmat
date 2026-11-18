@@ -12,6 +12,9 @@ mod typed_output;
 #[cfg(test)]
 mod tests;
 
+use runmat_builtins::{
+    ACCUMARRAY_DESCRIPTOR, ACCUMARRAY_ERROR_TOO_MANY_INPUTS, ACCUMARRAY_ERROR_TOO_MANY_OUTPUTS,
+};
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
@@ -29,6 +32,24 @@ pub(crate) async fn accumarray_builtin(
     data: Value,
     options: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValue> {
+    let input_count = options.len() + 2;
+    if !ACCUMARRAY_DESCRIPTOR
+        .signatures
+        .iter()
+        .any(|signature| signature.inputs.len() == input_count)
+    {
+        return Err(crate::runtime_descriptor_error(
+            "accumarray",
+            &ACCUMARRAY_ERROR_TOO_MANY_INPUTS,
+        )
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never));
+    }
+    crate::output_count::validate_bounded_outputs_in(
+        &ACCUMARRAY_DESCRIPTOR,
+        &ACCUMARRAY_ERROR_TOO_MANY_OUTPUTS,
+        "accumarray",
+        runtime.as_ref(),
+    )?;
     let request = provider::materialize(runtime, subscripts, data, options).await?;
     execute::run(request).await
 }

@@ -80,6 +80,27 @@ fn literal_size_and_sparse_control_refine_output() {
         ShapeFact::from(vec![Some(4), Some(3)])
     );
     assert_eq!(inference.outputs[0].storage, StorageFact::Sparse);
+
+    let overfull = request(
+        vec![numeric(NumericClass::Double, ShapeFact::Unknown); 7],
+        vec![
+            LiteralValue::Unknown,
+            LiteralValue::Unknown,
+            LiteralValue::Empty,
+            LiteralValue::Empty,
+            LiteralValue::Empty,
+            LiteralValue::Bool(true),
+            LiteralValue::Number(1.0),
+        ],
+    );
+    assert!(infer(
+        AccumulationInferenceRule::Indexed,
+        &overfull,
+        &crate::ACCUMARRAY_CATALOG_ENTRY,
+    )
+    .diagnostics
+    .iter()
+    .any(|diagnostic| diagnostic.code == "RM-CATALOG-ACCUMARRAY-ARITY"));
 }
 
 #[test]

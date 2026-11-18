@@ -82,7 +82,7 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
     },
 ];
 
-pub(super) const ACCUMARRAY_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+pub const ACCUMARRAY_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &SIGNATURES,
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,

@@ -8,7 +8,7 @@ use runmat_types::{
 use super::super::super::{argument_error, support};
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let mut diagnostics = validate(request);
+    let mut diagnostics = validate(request, entry);
     let mut output = output_fact(request);
     output.shape = output_shape(request);
     support::facts::materialize_preserving_sparse_storage(&mut output);
@@ -22,9 +22,17 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     inference
 }
 
-fn validate(request: &CallRequest) -> Vec<runmat_types::InferenceDiagnostic> {
+fn validate(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> Vec<runmat_types::InferenceDiagnostic> {
     let mut diagnostics = Vec::new();
-    if !(2..=6).contains(&request.arguments.len()) {
+    if !entry
+        .descriptor
+        .signatures
+        .iter()
+        .any(|signature| signature.inputs.len() == request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-ACCUMARRAY-ARITY",
             "accumarray requires two through six inputs",
