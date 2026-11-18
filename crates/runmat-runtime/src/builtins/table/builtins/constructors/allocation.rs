@@ -68,6 +68,295 @@ mod tests {
             Some(self.ledger.clone())
         }
     }
+
+    fn tail_fixture(
+        timetable: bool,
+        named: bool,
+        cell_names: bool,
+        empty_width: bool,
+    ) -> runmat_value::Value {
+        use runmat_value::{CellArray, IntegerStorage, StringArray, Tensor, Value};
+        let columns = if empty_width {
+            vec![]
+        } else {
+            vec![
+                Value::Tensor(
+                    Tensor::new_integer(
+                        IntegerStorage::U64((0..12).map(|index| u64::MAX - index).collect()),
+                        vec![3, 2, 2],
+                    )
+                    .unwrap(),
+                ),
+                Value::StringArray(
+                    StringArray::new(vec!["one".into(), "two".into(), "three".into()], vec![3, 1])
+                        .unwrap(),
+                ),
+                Value::Cell(
+                    CellArray::new(
+                        vec![Value::from(1.), Value::from(2.), Value::from(3.)],
+                        3,
+                        1,
+                    )
+                    .unwrap(),
+                ),
+                Value::SparseTensor(
+                    runmat_value::SparseTensor::new(3, 1, vec![0, 1], vec![1], vec![7.]).unwrap(),
+                ),
+            ]
+        };
+        let names = if empty_width {
+            vec![]
+        } else {
+            vec![
+                "Exact".into(),
+                "Text".into(),
+                "Cells".into(),
+                "Sparse".into(),
+            ]
+        };
+        let Value::Object(source) =
+            crate::builtins::table::object::table_from_columns_with_class_and_height(
+                if timetable {
+                    crate::builtins::table::TIMETABLE_CLASS
+                } else {
+                    crate::builtins::table::TABLE_CLASS
+                },
+                names,
+                columns,
+                None,
+                Some(3),
+            )
+            .unwrap()
+        else {
+            unreachable!()
+        };
+        let Some(Value::Struct(props)) = source.property("Properties") else {
+            unreachable!()
+        };
+        let mut props = runmat_value::UnboundedStructValueBuilder::from_structure(props.clone());
+        props.insert("Description", Value::from("keep original metadata"));
+        if named {
+            // Legacy row-vector storage must select names by ordinal, not
+            // treat them as one table row. The result has a column axis.
+            props.insert(
+                "RowNames",
+                if cell_names {
+                    Value::Cell(
+                        CellArray::new(
+                            ["alpha", "beta", "gamma"]
+                                .iter()
+                                .map(|name| {
+                                    Value::CharArray(runmat_value::CharArray::new_row(name))
+                                })
+                                .collect(),
+                            1,
+                            3,
+                        )
+                        .unwrap(),
+                    )
+                } else {
+                    Value::StringArray(
+                        StringArray::new(
+                            vec!["alpha".into(), "beta".into(), "gamma".into()],
+                            vec![1, 3],
+                        )
+                        .unwrap(),
+                    )
+                },
+            );
+        }
+        if timetable {
+            let mut times =
+                runmat_value::UnboundedObjectBuilder::with_property_capacity("duration", 2);
+            times.insert(
+                runmat_builtins::DURATION_DAYS_PROPERTY.into(),
+                Value::Tensor(Tensor::new(vec![0., 1., 3.], vec![3, 1]).unwrap()),
+            );
+            times.insert("Format".into(), Value::from("hh:mm:ss"));
+            props.insert("RowTimes", Value::Object(times.finish()));
+        }
+        let props = Value::Struct(props.finish());
+        let mut result = runmat_value::UnboundedObjectBuilder::with_property_capacity(
+            source.class_name().clone(),
+            source.property_count(),
+        );
+        for (name, value) in source.properties().iter() {
+            result.insert(
+                name.to_owned(),
+                if matches!(name, "Properties" | "__table_properties") {
+                    props.clone()
+                } else {
+                    value.clone()
+                },
+            );
+        }
+        Value::Object(result.finish())
+    }
+
+    #[test]
+    fn finite_tail_selects_owned_columns_row_axes_and_original_metadata() {
+        use runmat_value::{IntValue, Value};
+        for (timetable, named, cell_names) in [
+            (false, false, false),
+            (false, true, false),
+            (false, true, true),
+            (true, false, false),
+        ] {
+            for empty_width in [false, true] {
+                for count in [1, 2] {
+                    let source = tail_fixture(timetable, named, cell_names, empty_width);
+                    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+                    let policy = Rc::new(Policy {
+                        finite: Cell::new(true),
+                        ledger: ledger.clone(),
+                    });
+                    let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+                        .with_service_ports(RuntimeServicePorts::default().with_parallel(policy));
+                    let rest = crate::call::BuiltinArguments::from_borrowed(
+                        &[Value::from(count as f64)],
+                        Some(&runtime),
+                    )
+                    .unwrap();
+                    let result = futures::executor::block_on(
+                        crate::builtins::table::builtins::tail_builtin(
+                            Some(runtime),
+                            source.clone(),
+                            rest,
+                        ),
+                    )
+                    .unwrap();
+                    let Value::Object(output) = &result else {
+                        panic!("tabular result")
+                    };
+                    assert_eq!(crate::builtins::table::table_height(output).unwrap(), count);
+                    assert_eq!(
+                        crate::builtins::table::table_width(output).unwrap(),
+                        if empty_width { 0 } else { 4 }
+                    );
+                    assert_eq!(
+                        output.property("Properties"),
+                        output.property("__table_properties")
+                    );
+                    let Some(Value::Struct(props)) = output.property("Properties") else {
+                        panic!("metadata")
+                    };
+                    let Value::Object(original) = &source else {
+                        unreachable!()
+                    };
+                    let Some(Value::Struct(original_props)) = original.property("Properties")
+                    else {
+                        unreachable!()
+                    };
+                    for (name, value) in original_props.fields.iter() {
+                        if !matches!(name, "RowNames" | "RowTimes") {
+                            assert_eq!(props.fields.get(name), Some(value));
+                        }
+                    }
+                    assert_eq!(
+                        props.fields.get("Description"),
+                        Some(&Value::from("keep original metadata"))
+                    );
+                    if named {
+                        let Some(Value::StringArray(names)) = props.fields.get("RowNames") else {
+                            panic!("row-name column")
+                        };
+                        assert_eq!(names.shape(), &[count, 1]);
+                        assert_eq!(
+                            names.data(),
+                            if count == 1 {
+                                &["gamma"][..]
+                            } else {
+                                &["beta", "gamma"][..]
+                            }
+                        );
+                        assert!(names.shape.is_admitted());
+                        assert!(names.data().iter().all(|name| name.has_retained_claim()));
+                    }
+                    if timetable {
+                        let Some(Value::Object(times)) = props.fields.get("RowTimes") else {
+                            panic!("row times")
+                        };
+                        assert_eq!(times.property("Format"), Some(&Value::from("hh:mm:ss")));
+                        let times = times
+                            .property(runmat_builtins::DURATION_DAYS_PROPERTY)
+                            .unwrap();
+                        assert_eq!(
+                            crate::builtins::table::value_row_count(times).unwrap(),
+                            count
+                        );
+                        match times {
+                            Value::Num(value) => assert_eq!(*value, 3.),
+                            Value::Tensor(values) => assert_eq!(
+                                values.materialize_f64(),
+                                if count == 1 { vec![3.] } else { vec![1., 3.] }
+                            ),
+                            _ => panic!("duration storage"),
+                        }
+                    }
+                    if !empty_width {
+                        let vars = crate::builtins::table::table_variables_ref(output)
+                            .unwrap()
+                            .unwrap();
+                        let Some(Value::Tensor(exact)) = vars.fields.get("Exact") else {
+                            panic!("native column")
+                        };
+                        assert_eq!(exact.shape(), &[count, 2, 2]);
+                        for lane in 0..4 {
+                            for row in 0..count {
+                                assert_eq!(
+                                    exact
+                                        .numeric_value_at(row + lane * count)
+                                        .unwrap()
+                                        .into_int_value(),
+                                    Some(IntValue::U64(
+                                        u64::MAX - (3 - count + row + lane * 3) as u64
+                                    ))
+                                );
+                            }
+                        }
+                        assert!(matches!(
+                            vars.fields.get("Sparse"),
+                            Some(Value::SparseTensor(_))
+                        ));
+                    }
+                    assert!(ledger.snapshot().live_reserved_bytes > 0);
+                    drop(result);
+                    // Selected strings and object metadata share their original
+                    // physical owners; source aliases retain those claims.
+                    drop(source);
+                    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn finite_tail_capacity_rejection_preserves_source_and_refunds_backing() {
+        let source = tail_fixture(false, true, false, false);
+        let original = source.clone();
+        let ledger = ManagedHostEffectLedger::new(1);
+        let policy = Rc::new(Policy {
+            finite: Cell::new(true),
+            ledger: ledger.clone(),
+        });
+        let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+            .with_service_ports(RuntimeServicePorts::default().with_parallel(policy));
+        let rest =
+            crate::call::BuiltinArguments::from_borrowed(&[runmat_value::Value::from(2.)], None)
+                .unwrap();
+        assert!(
+            futures::executor::block_on(crate::builtins::table::builtins::tail_builtin(
+                Some(runtime),
+                source.clone(),
+                rest
+            ))
+            .is_err()
+        );
+        assert_eq!(source, original);
+        drop(source);
+        drop(original);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
     #[test]
     fn finite_and_rotated_tabular_work_refuses_before_allocating_or_publishing() {
         let ledger = ManagedHostEffectLedger::new(65536);

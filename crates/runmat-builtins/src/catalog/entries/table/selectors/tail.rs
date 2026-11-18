@@ -65,7 +65,8 @@ pub const TAIL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "Call `tail(A)` or `tail(A, k)` without an output to display the selected rows in the console. The call leaves `ans` unchanged.",
                 "The result retains the input class, row order, and trailing dimensions. Tables retain variable metadata and selected row names or times. A GPU array uses its owning provider's indexed read.",
                 "Sparse variables stay sparse. For datetime, duration, and calendar duration values, the same row selection applies to every component and keeps the original metadata.",
-                "Display and selection that rebuilds table, timetable, or categorical metadata require an unrestricted workspace. Tall and distributed inputs are outside this implementation.",
+                "With finite host memory, table and timetable subsets retain their original properties through admitted column and row-axis owners. Named rows are selected by ordinal, and datetime or duration row times are selected without extrapolation. Empty-width tables retain their row count. Dense numeric, logical, text and cell columns use the admitted indexing path; sparse columns stay sparse.",
+                "Display and top-level categorical selection still require an unrestricted workspace. The finite tabular route requires canonical property storage and datetime or duration timetable axes. Nested table variables and variables without an indexing or temporal row owner remain unsupported. Ordinary workspace selection keeps its existing behavior. Tall and distributed inputs are outside this implementation.",
             ],
         }],
         examples: &[BuiltinExample {
@@ -91,6 +92,10 @@ pub const TAIL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 kind: BuiltinEvidenceKind::IntegrationTest,
                 label: "Compiled array, tabular, and display forms",
                 location: "crates/runmat-vm/tests/functions.rs",
+            }, BuiltinEvidenceReference {
+                kind: BuiltinEvidenceKind::UnitTest,
+                label: "Finite table columns, row names, times, properties and ledger reclamation",
+                location: "crates/runmat-runtime/src/builtins/table/builtins/constructors/allocation.rs",
             }],
             ..BuiltinDocumentationEvidence::EMPTY
         },

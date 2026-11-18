@@ -58,15 +58,25 @@ fn select(runtime: Option<&RuntimeContext>, value: Value, limit: usize) -> Built
         if rows <= limit {
             return Ok(value);
         }
-        require_unbounded_workspace(
-            runtime,
-            "tail",
-            "table subset metadata requires an unrestricted workspace",
-        )?;
+        let managed =
+            crate::context::host_allocation::HostAllocationReceipt::capture_owner(runtime)
+                .map_err(|cause| {
+                    crate::context::host_allocation::host_allocation_runtime_error(
+                        runtime,
+                        "RunMat:tail:HostAllocation",
+                        "table selection authority failed",
+                        cause,
+                    )
+                })?;
         let selected = plan::admission::array(runtime, limit, |index| Ok(rows - limit + index))?;
-        let result = select_tabular_preview(runtime, object, selected.as_slice(), "tail")?;
+        if managed.is_none() {
+            let result = select_tabular_preview(runtime, object, selected.as_slice(), "tail")?;
+            owner.check()?;
+            return Ok(result);
+        }
+        let result = table_select_observations_owned(runtime, object, selected.as_slice())?;
         owner.check()?;
-        return Ok(result);
+        return Ok(result.into_value_and_lease().0);
     }
     let temporal = temporal_row_fields(&value).is_some();
     if temporal || matches!(&value, Value::Object(object) if object.is_class(CATEGORICAL_CLASS)) {
