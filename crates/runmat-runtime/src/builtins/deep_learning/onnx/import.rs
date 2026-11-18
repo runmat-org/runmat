@@ -554,7 +554,18 @@ mod tests {
         let Value::Tensor(result) = &result[0] else {
             panic!("a numeric prediction")
         };
-        assert_eq!(result.as_f32_slice().unwrap(), &[1.5, -3.0]);
+        let actual = result.as_f32_slice().expect("single-precision prediction");
+        let expected = [1.5_f32, -3.0];
+        assert_eq!(actual.len(), expected.len());
+        // [3, 0] has mean 1.5 and population variance 2.25. Adding epsilon
+        // gives variance 4 before reciprocal sqrt. Backend f32 approximations
+        // can differ in the last bits; the graph must still match the oracle.
+        for (&got, want) in actual.iter().zip(expected) {
+            assert!(
+                (got - want).abs() <= f32::EPSILON * want.abs(),
+                "expected {want}, got {got}"
+            );
+        }
         graph.nodes.swap(1, 2);
         let error = admit_graph(&graph, &options, "test")
             .err()

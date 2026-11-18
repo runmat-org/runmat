@@ -73,10 +73,8 @@ fn returned_state_mapping_uses_typed_canonical_keys_and_preserves_payloads() {
         mapped_table.properties().get("TapeMetadata"),
         Some(&Value::String("preserve".into()))
     );
-    let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
-        panic!("Layers")
-    };
-    table::validate_canonical(layers.data(), &mapped, "forward").unwrap();
+    let layers = super::super::super::layer_collection::stored_layers(&network, "forward").unwrap();
+    table::validate_canonical(layers, &mapped, "forward").unwrap();
     let values = super::super::super::table_rows::values(mapped_table, "State", "forward").unwrap();
     for (before, after) in before.iter().zip(values.data()) {
         assert_eq!(

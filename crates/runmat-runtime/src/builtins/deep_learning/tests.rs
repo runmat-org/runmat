@@ -1427,7 +1427,8 @@ fn canonical_forward_uses_invocation_outputs_and_cancellation() {
         crate::builtin::RuntimeBuiltinInvocation::new(&args, Some(runtime), Some(3)),
     ))
     .unwrap_err();
-    assert!(error.message().contains("at most two outputs"));
+    assert_eq!(error.identifier(), Some("RunMat:deepLearning:InvalidInput"));
+    assert!(error.message().contains("too many output arguments"));
 }
 
 #[test]
@@ -1923,7 +1924,7 @@ fn forward_rejects_complex_gpu_dlarray_before_dense_dispatch() {
         assert_eq!(err.identifier(), Some("RunMat:deepLearning:InvalidInput"));
         assert!(err
             .message()
-            .contains("input must contain supported numeric data"));
+            .contains("layer 2 does not support complex input"));
         assert_eq!(provider.telemetry_snapshot().download_bytes, 0);
     });
 }
