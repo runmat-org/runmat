@@ -187,27 +187,29 @@ mod native {
                 },
             });
             assert_eq!(
-                inventory::selected_indices(Some(&runtime), &rows, "all"),
+                physical_inventory::selected_indices(Some(&runtime), &rows, "all"),
                 [1, 2]
             );
             assert_eq!(
-                inventory::selected_indices(Some(&runtime), &rows, "supported"),
+                physical_inventory::selected_indices(Some(&runtime), &rows, "supported"),
                 [1]
             );
             assert_eq!(
-                inventory::selected_indices(Some(&runtime), &rows, "available"),
+                physical_inventory::selected_indices(Some(&runtime), &rows, "available"),
                 [1]
             );
             let Value::StringArray(capabilities) =
-                inventory::column(Some(&runtime), &rows, "ComputeCapability").unwrap()
+                physical_inventory::column(Some(&runtime), &rows, "ComputeCapability").unwrap()
             else {
                 panic!("capability string column")
             };
             assert!(capabilities.data()[0].is_missing());
             assert_eq!(capabilities.data()[1].as_str(), Some("8.9"));
-            assert!(inventory::column(Some(&runtime), &rows[..1], "AvailableMemory").is_err());
+            assert!(
+                physical_inventory::column(Some(&runtime), &rows[..1], "AvailableMemory").is_err()
+            );
             let Value::LogicalArray(selected) =
-                inventory::column(Some(&runtime), &rows, "DeviceSelected").unwrap()
+                physical_inventory::column(Some(&runtime), &rows, "DeviceSelected").unwrap()
             else {
                 panic!("selection logical column")
             };
@@ -216,7 +218,7 @@ mod native {
             assert_eq!(selected.data.as_slice(), &[1, 0]);
             assert!(runtime.select_gpu_device_without_reset(&DEVICE));
             let Value::LogicalArray(selected) =
-                inventory::column(Some(&runtime), &rows, "DeviceSelected").unwrap()
+                physical_inventory::column(Some(&runtime), &rows, "DeviceSelected").unwrap()
             else {
                 panic!("selection logical column")
             };
@@ -365,7 +367,10 @@ mod native {
                 Value::Bool(true),
             );
             assert_eq!(DEVICE.resets.load(Ordering::SeqCst), 0);
-            assert!(matches!(runtime.gpu_device_selection(), crate::context::gpu_device::GpuDeviceSelection::Inherit));
+            assert!(matches!(
+                runtime.gpu_device_selection(),
+                crate::context::gpu_device::GpuDeviceSelection::Inherit
+            ));
             let value = call(&runtime, &supervisor, &host, vec![]).unwrap();
             let _selected = runtime.enter();
             assert!(

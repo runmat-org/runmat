@@ -149,7 +149,7 @@ fn is_selected(runtime: Option<&RuntimeContext>, row: &GpuDeviceInventoryRow) ->
     name = "gpuDeviceCount",
     binding_variant = "default",
     context = true,
-    builtin_path = "crate::builtins::acceleration::gpu::gpudevice::inventory"
+    builtin_path = "crate::builtins::acceleration::gpu::gpudevice::physical_inventory"
 )]
 async fn count_builtin(
     runtime: Option<RuntimeContext>,
@@ -213,7 +213,7 @@ async fn count_builtin(
     name = "gpuDeviceTable",
     binding_variant = "default",
     context = true,
-    builtin_path = "crate::builtins::acceleration::gpu::gpudevice::inventory"
+    builtin_path = "crate::builtins::acceleration::gpu::gpudevice::physical_inventory"
 )]
 async fn table_builtin(
     runtime: Option<RuntimeContext>,

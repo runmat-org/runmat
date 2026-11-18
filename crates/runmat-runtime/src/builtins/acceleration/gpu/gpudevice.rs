@@ -9,7 +9,7 @@ use runmat_accelerate_api::AccelProvider;
 use runmat_builtins::GpuDeviceProperty;
 mod object;
 mod availability;
-pub(crate) mod inventory;
+pub(crate) mod physical_inventory;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use availability::__runmat_wasm_register_builtin_can_use_gpu_builtin;
 
@@ -148,7 +148,7 @@ async fn device_at_index(
     index: u32,
 ) -> BuiltinResult<&'static dyn AccelProvider> {
     if runmat_accelerate_api::gpu_device_inventory_is_installed() {
-        return inventory::provider_at_index(runtime, index).await;
+        return physical_inventory::provider_at_index(runtime, index).await;
     }
     let mut after = None;
     let mut current = 0u32;
@@ -185,7 +185,7 @@ async fn current_device(
         _ => runmat_accelerate_api::provider_without_registry_allocation(),
     };
     if runmat_accelerate_api::gpu_device_inventory_is_installed() {
-        return inventory::current_provider(runtime, preferred).await;
+        return physical_inventory::current_provider(runtime, preferred).await;
     }
     let mut after = None;
     let mut index = 0u32;
