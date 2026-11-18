@@ -26,6 +26,9 @@ use super::{
 
 #[path = "dynamic_admission/static_import.rs"]
 mod static_import;
+#[cfg(test)]
+#[path = "dynamic_admission/preparation_tests.rs"]
+mod preparation_tests;
 pub(crate) use static_import::SelectedStaticTarget;
 use static_import::{
     selected_pending_closure_imports_with_preselected_and_linked,
@@ -82,92 +85,88 @@ fn invalid_attachment(error: SelectedExecutableAttachmentError) -> RuntimeError 
         .build()
 }
 
-impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
-    fn selected_semantic_source_binding(
-        &self,
-        runtime: &RuntimeContext,
-        function: FunctionId,
-        expected_owner: &Arc<runmat_value::FunctionDefinitionOwner>,
-    ) -> Result<runmat_value::BoundFunctionBinding, RuntimeError> {
-        let evaluator = self
-            .evaluator
-            .upgrade()
-            .ok_or_else(|| invalid("dynamic source session has ended"))?;
-        evaluator.ensure_runtime_owner(runtime)?;
-        let generation = evaluator.current_generation();
-        let registry = generation.registry()?;
-        let body = registry
-            .get_current(function)
-            .filter(|body| Arc::ptr_eq(&body.definition_owner, expected_owner))
-            .ok_or_else(|| invalid("observed eval source changed its exact definition"))?;
-        let binding = registry
-            .exact_bound_binding(body.function)
-            .filter(|binding| {
-                binding
-                    .authority
-                    .local_definition()
-                    .is_some_and(|lease| lease.matches(expected_owner))
-            })
-            .ok_or_else(|| invalid("observed eval source lacks its exact dependency graph"))?;
-        Ok(binding)
-    }
+/// Immutable selected code/source preparation. This owns no caller generation
+/// publication and installs no selected foreign host into the caller.
+struct PreparedDynamicProduct {
+    evaluator: Rc<SessionSourceEvaluator>,
+    selected_runtime: RuntimeContext,
+    execution_bytecode: Bytecode,
+    result: Option<runmat_vm::DynamicEvalResult>,
+    primary: Rc<SelectedGraphPrimary>,
+    active: FunctionRegistry,
+    canonical_v3: Arc<[u8]>,
+    source_owner: runmat_runtime::source_context::SelectedProgramSourceOwner,
+    receipt: Option<Rc<runmat_vm::SelectedUnitInteropReceipt>>,
+    preselected: std::collections::HashMap<
+        FunctionId,
+        (runmat_value::BoundFunctionBinding, FunctionRegistry),
+    >,
+    script_sites: std::collections::HashMap<
+        runmat_execution::value::GraphStaticReferenceSite,
+        runmat_value::BoundFunctionBinding,
+    >,
+    capture: Rc<runmat_vm::SelectedStaticCapture>,
+}
 
-    fn selected_source_output_arity(
-        &self,
-        binding: &runmat_value::BoundFunctionBinding,
-    ) -> Result<(usize, bool), RuntimeError> {
-        let evaluator = self
-            .evaluator
-            .upgrade()
-            .ok_or_else(|| invalid("dynamic source session has ended"))?;
-        let view = evaluator
-            .selected_binding_view(binding)?
-            .ok_or_else(|| invalid("selected eval source lost its exact body"))?;
-        let lease = binding
-            .authority
-            .local_definition()
-            .ok_or_else(|| invalid("selected eval source has no exact definition lease"))?;
-        let body = view
-            .get_owned(FunctionId(binding.function), lease)
-            .ok_or_else(|| invalid("selected eval source body has retired"))?;
-        let source_owner = body
-            .selected_source_owner
-            .as_ref()
-            .ok_or_else(|| invalid("selected eval source has no issued source"))?;
-        if !source_owner.is_live()
-            || !binding
-                .authority
-                .admits_local(&source_owner.session_lease())
-            || body
-                .source_id
-                .and_then(runmat_vm::BytecodeSourceRef::runtime)
-                .is_none_or(|source| !source_owner.owns_source(source))
-            || body
-                .selected_executable_product
-                .as_ref()
-                .is_none_or(|product| !product.source_owner().same_issuance(source_owner))
-        {
-            return Err(invalid(
-                "selected eval source signature lacks exact source authority",
-            ));
-        }
-        Ok((body.output_slots.len(), body.varargout_slot.is_some()))
-    }
-
-    fn requires_selected_product(
-        &self,
-        canonical: &Bytecode,
-        _inherited: &FunctionRegistry,
-    ) -> Result<bool, RuntimeError> {
+impl PreparedDynamicProduct {
+    fn publish_for_execution(self) -> Result<AdmittedDynamicEval, RuntimeError> {
+        let Self {
+            evaluator,
+            selected_runtime,
+            execution_bytecode,
+            result,
+            primary,
+            active,
+            canonical_v3,
+            source_owner,
+            receipt,
+            preselected,
+            script_sites,
+            capture,
+        } = self;
+        let publication =
+            evaluator.publish_selected_dynamic_for_execution(active, canonical_v3, source_owner)?;
+        let selected_sources = preselected
+            .values()
+            .map(|(binding, _)| binding.clone())
+            .collect();
+        #[cfg(not(target_arch = "wasm32"))]
+        let selected_runtime =
+            evaluator.bind_selected_foreign(selected_runtime, primary, None, receipt, None)?;
         #[cfg(target_arch = "wasm32")]
-        {
-            debug_assert!(self.foreign_preparation.is_none());
-            debug_assert!(self.foreign_issuance_source.is_none());
-        }
-        Ok(!proves_no_graph_demand(canonical))
+        let selected_runtime = {
+            let ports = selected_runtime.service_ports().clone().without_foreign();
+            selected_runtime
+                .with_service_ports(ports)
+                .with_selected_graph_program(SelectedGraphSnapshot::program(primary, &evaluator))
+        };
+        let selected_runtime = if script_sites.is_empty() {
+            selected_runtime
+        } else {
+            let script_sites = Rc::new(script_sites);
+            let retained_capture = Rc::clone(&capture);
+            selected_runtime.with_selected_static_site_resolver(Rc::new(move |caller, site| {
+                let _retained_code = &retained_capture;
+                Ok(caller
+                    .is_none()
+                    .then(|| script_sites.get(&site).cloned())
+                    .flatten())
+            }))
+        };
+        Ok(AdmittedDynamicEval {
+            runtime: selected_runtime,
+            execution_bytecode,
+            result,
+            publication: Box::new(DynamicSelectedPublication {
+                _publication: publication,
+                _selected_sources: selected_sources,
+            }),
+        })
     }
+}
 
-    fn admit(
+impl CoreDynamicEvalAdmission {
+    fn prepare_product(
         &self,
         runtime: &RuntimeContext,
         lease: &RuntimeSourceLease,
@@ -175,7 +174,7 @@ impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
         caller_source: Option<SourceId>,
         mut product: DynamicEvalCompileProduct,
         inherited: &FunctionRegistry,
-    ) -> Result<AdmittedDynamicEval, RuntimeError> {
+    ) -> Result<PreparedDynamicProduct, RuntimeError> {
         let evaluator = self
             .evaluator
             .upgrade()
@@ -488,44 +487,126 @@ impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
             .and_then(|primary| primary.with_selected_interop_receipt(receipt.clone()))
             .map_err(invalid)?,
         );
-        let publication =
-            evaluator.publish_selected_dynamic_for_execution(active, canonical_v3, source_owner)?;
-        let selected_sources = preselected
-            .values()
-            .map(|(binding, _)| binding.clone())
-            .collect();
-        #[cfg(not(target_arch = "wasm32"))]
-        let selected_runtime =
-            evaluator.bind_selected_foreign(selected_runtime, primary, None, receipt, None)?;
-        #[cfg(target_arch = "wasm32")]
-        let selected_runtime = {
-            let ports = selected_runtime.service_ports().clone().without_foreign();
-            selected_runtime
-                .with_service_ports(ports)
-                .with_selected_graph_program(SelectedGraphSnapshot::program(primary, &evaluator))
-        };
-        let selected_runtime = if script_sites.is_empty() {
-            selected_runtime
-        } else {
-            let script_sites = Rc::new(script_sites);
-            let retained_capture = Rc::clone(&capture);
-            selected_runtime.with_selected_static_site_resolver(Rc::new(move |caller, site| {
-                let _retained_code = &retained_capture;
-                Ok(caller
-                    .is_none()
-                    .then(|| script_sites.get(&site).cloned())
-                    .flatten())
-            }))
-        };
-        Ok(AdmittedDynamicEval {
-            runtime: selected_runtime,
+        Ok(PreparedDynamicProduct {
+            evaluator,
+            selected_runtime,
             execution_bytecode,
             result: product.result,
-            publication: Box::new(DynamicSelectedPublication {
-                _publication: publication,
-                _selected_sources: selected_sources,
-            }),
+            primary,
+            active,
+            canonical_v3,
+            source_owner,
+            receipt,
+            preselected,
+            script_sites,
+            capture,
         })
+    }
+}
+
+impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
+    fn selected_semantic_source_binding(
+        &self,
+        runtime: &RuntimeContext,
+        function: FunctionId,
+        expected_owner: &Arc<runmat_value::FunctionDefinitionOwner>,
+    ) -> Result<runmat_value::BoundFunctionBinding, RuntimeError> {
+        let evaluator = self
+            .evaluator
+            .upgrade()
+            .ok_or_else(|| invalid("dynamic source session has ended"))?;
+        evaluator.ensure_runtime_owner(runtime)?;
+        let generation = evaluator.current_generation();
+        let registry = generation.registry()?;
+        let body = registry
+            .get_current(function)
+            .filter(|body| Arc::ptr_eq(&body.definition_owner, expected_owner))
+            .ok_or_else(|| invalid("observed eval source changed its exact definition"))?;
+        let binding = registry
+            .exact_bound_binding(body.function)
+            .filter(|binding| {
+                binding
+                    .authority
+                    .local_definition()
+                    .is_some_and(|lease| lease.matches(expected_owner))
+            })
+            .ok_or_else(|| invalid("observed eval source lacks its exact dependency graph"))?;
+        Ok(binding)
+    }
+
+    fn selected_source_output_arity(
+        &self,
+        binding: &runmat_value::BoundFunctionBinding,
+    ) -> Result<(usize, bool), RuntimeError> {
+        let evaluator = self
+            .evaluator
+            .upgrade()
+            .ok_or_else(|| invalid("dynamic source session has ended"))?;
+        let view = evaluator
+            .selected_binding_view(binding)?
+            .ok_or_else(|| invalid("selected eval source lost its exact body"))?;
+        let lease = binding
+            .authority
+            .local_definition()
+            .ok_or_else(|| invalid("selected eval source has no exact definition lease"))?;
+        let body = view
+            .get_owned(FunctionId(binding.function), lease)
+            .ok_or_else(|| invalid("selected eval source body has retired"))?;
+        let source_owner = body
+            .selected_source_owner
+            .as_ref()
+            .ok_or_else(|| invalid("selected eval source has no issued source"))?;
+        if !source_owner.is_live()
+            || !binding
+                .authority
+                .admits_local(&source_owner.session_lease())
+            || body
+                .source_id
+                .and_then(runmat_vm::BytecodeSourceRef::runtime)
+                .is_none_or(|source| !source_owner.owns_source(source))
+            || body
+                .selected_executable_product
+                .as_ref()
+                .is_none_or(|product| !product.source_owner().same_issuance(source_owner))
+        {
+            return Err(invalid(
+                "selected eval source signature lacks exact source authority",
+            ));
+        }
+        Ok((body.output_slots.len(), body.varargout_slot.is_some()))
+    }
+
+    fn requires_selected_product(
+        &self,
+        canonical: &Bytecode,
+        _inherited: &FunctionRegistry,
+    ) -> Result<bool, RuntimeError> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            debug_assert!(self.foreign_preparation.is_none());
+            debug_assert!(self.foreign_issuance_source.is_none());
+        }
+        Ok(!proves_no_graph_demand(canonical))
+    }
+
+    fn admit(
+        &self,
+        runtime: &RuntimeContext,
+        lease: &RuntimeSourceLease,
+        source_text: &str,
+        caller_source: Option<SourceId>,
+        product: DynamicEvalCompileProduct,
+        inherited: &FunctionRegistry,
+    ) -> Result<AdmittedDynamicEval, RuntimeError> {
+        self.prepare_product(
+            runtime,
+            lease,
+            source_text,
+            caller_source,
+            product,
+            inherited,
+        )?
+        .publish_for_execution()
     }
 
     fn admit_pending_closure(
