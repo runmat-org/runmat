@@ -11,6 +11,19 @@ use super::reorder::{reorder_clusters, ClusterOrder};
 fn qz_resource_geometry_rejects_overflow_before_matrix_construction() {
     use runmat_value::NumericDType;
 
+    for mode in [super::Mode::Real, super::Mode::Complex] {
+        for pencil in [false, true] {
+            assert!(super::allocation::hessenberg_plan(
+                usize::MAX,
+                NumericDType::F64,
+                mode,
+                2,
+                pencil
+            )
+            .is_err());
+        }
+    }
+
     assert!(
         super::allocation::factor_plan(usize::MAX, NumericDType::F64, super::Mode::Real, 6)
             .is_err()
@@ -43,6 +56,24 @@ fn check_pencil_reconstruction(
     original_b: &Mat<c64>,
     form: &super::algorithm::ComplexQz,
 ) {
+    check_pencil_factors(
+        original_a,
+        original_b,
+        &form.aa,
+        &form.bb,
+        &form.left,
+        &form.right,
+    );
+}
+
+fn check_pencil_factors(
+    original_a: &Mat<c64>,
+    original_b: &Mat<c64>,
+    aa: &Mat<c64>,
+    bb: &Mat<c64>,
+    left: &Mat<c64>,
+    right: &Mat<c64>,
+) {
     let n = original_a.nrows();
     for row in 0..n {
         for col in 0..n {
@@ -50,16 +81,295 @@ fn check_pencil_reconstruction(
                 let mut value = c64::new(0.0, 0.0);
                 for i in 0..n {
                     for j in 0..n {
-                        let z = form.right[(col, j)];
-                        value += form.left[(row, i)] * schur[(i, j)] * c64::new(z.re, -z.im);
+                        let z = right[(col, j)];
+                        value += left[(row, i)] * schur[(i, j)] * c64::new(z.re, -z.im);
                     }
                 }
                 value
             };
-            close(reconstruct(&form.aa), original_a[(row, col)], 1e-8);
-            close(reconstruct(&form.bb), original_b[(row, col)], 1e-8);
+            close(reconstruct(aa), original_a[(row, col)], 1e-8);
+            close(reconstruct(bb), original_b[(row, col)], 1e-8);
         }
     }
+}
+
+#[test]
+fn hessenberg_pencil_stops_before_schur_and_preserves_both_transforms() {
+    use super::algorithm::{complex_hessenberg_pair, real_hessenberg_pair};
+
+    let real_a = Mat::from_fn(4, 4, |i, j| {
+        ((i + 2) * (j + 3) + usize::from(i == j)) as f64
+    });
+    // A singular B must be reduced directly, without an inverse or solve.
+    let real_b = Mat::from_fn(4, 4, |i, j| if j == 3 { 0. } else { (i + j + 1) as f64 });
+    let real = real_hessenberg_pair(real_a.clone(), real_b.clone()).unwrap();
+    for j in 0..4 {
+        for i in 0..4 {
+            if i > j + 1 {
+                assert!(real.aa[(i, j)].abs() < 1e-10);
+            }
+            if i > j {
+                assert!(real.bb[(i, j)].abs() < 1e-10);
+            }
+            for (original, factor) in [(&real_a, &real.aa), (&real_b, &real.bb)] {
+                let mut reconstructed = 0.;
+                for r in 0..4 {
+                    for c in 0..4 {
+                        reconstructed += real.left[(i, r)] * factor[(r, c)] * real.right[(j, c)];
+                    }
+                }
+                assert!((original[(i, j)] - reconstructed).abs() < 1e-8);
+            }
+        }
+    }
+    let a = Mat::from_fn(4, 4, |i, j| {
+        c64::new(real_a[(i, j)], (i as f64) - (j as f64))
+    });
+    let b = Mat::from_fn(4, 4, |i, j| {
+        c64::new(real_b[(i, j)], if j == 3 { 0. } else { (i * j) as f64 })
+    });
+    let form = complex_hessenberg_pair(a.clone(), b.clone()).unwrap();
+    check_pencil_factors(&a, &b, &form.aa, &form.bb, &form.left, &form.right);
+    for j in 0..4 {
+        for i in 0..4 {
+            if i > j + 1 {
+                close(form.aa[(i, j)], c64::new(0., 0.), 1e-10);
+            }
+            if i > j {
+                close(form.bb[(i, j)], c64::new(0., 0.), 1e-10);
+            }
+        }
+    }
+    // A two-by-two Hessenberg matrix already has the required structure.
+    // QZ would diagonalize/triangularize it and change these coefficients.
+    let a = Mat::from_fn(2, 2, |i, j| c64::new([[1., 2.], [3., 4.]][i][j], 0.));
+    let b = Mat::from_fn(2, 2, |i, j| c64::new(if i == j { 1. } else { 0. }, 0.));
+    let form = complex_hessenberg_pair(a.clone(), b.clone()).unwrap();
+    check_pencil_factors(&a, &b, &form.aa, &form.bb, &form.left, &form.right);
+    assert!(form.aa[(1, 0)].re.hypot(form.aa[(1, 0)].im) > 1.);
+}
+
+#[test]
+fn ordinary_hessenberg_reconstructs_with_unitary_transform_and_exact_structure() {
+    for n in 0..=4 {
+        for complex in [false, true] {
+            let a = Mat::from_fn(n, n, |i, j| {
+                c64::new(
+                    (i * j + i + j + 1) as f64,
+                    if complex {
+                        i as f64 - 2. * j as f64
+                    } else {
+                        0.
+                    },
+                )
+            });
+            let (h, p) = super::hessenberg::reduce_matrix(
+                a.clone(),
+                true,
+                c64::new(0., 0.),
+                c64::new(1., 0.),
+            )
+            .unwrap();
+            let p = p.unwrap();
+            for row in 0..n {
+                for col in 0..n {
+                    if row > col + 1 {
+                        assert_eq!(h[(row, col)], c64::new(0., 0.));
+                    }
+                    let mut reconstructed = c64::new(0., 0.);
+                    let mut gram = c64::new(0., 0.);
+                    for i in 0..n {
+                        gram += c64::new(p[(i, row)].re, -p[(i, row)].im) * p[(i, col)];
+                        for j in 0..n {
+                            reconstructed +=
+                                p[(row, i)] * h[(i, j)] * c64::new(p[(col, j)].re, -p[(col, j)].im);
+                        }
+                    }
+                    close(reconstructed, a[(row, col)], 1e-8);
+                    close(gram, c64::new(if row == col { 1. } else { 0. }, 0.), 1e-8);
+                }
+            }
+            let (one_output, unused) =
+                super::hessenberg::reduce_matrix(a, false, c64::new(0., 0.), c64::new(1., 0.))
+                    .unwrap();
+            assert!(unused.is_none());
+            for j in 0..n {
+                for i in 0..n {
+                    close(one_output[(i, j)], h[(i, j)], 1e-10);
+                }
+            }
+        }
+    }
+    let real = Mat::from_fn(3, 3, |i, j| (i + j + 1) as f64);
+    let (h, p) = super::hessenberg::reduce_matrix(real, true, 0., 1.).unwrap();
+    assert_eq!(h[(2, 0)], 0.);
+    assert!(p.is_some());
+    let hermitian = Mat::from_fn(4, 4, |i, j| {
+        c64::new((i + j + 1) as f64, i as f64 - j as f64)
+    });
+    let (h, _) =
+        super::hessenberg::reduce_matrix(hermitian, true, c64::new(0., 0.), c64::new(1., 0.))
+            .unwrap();
+    for j in 0..4 {
+        for i in 0..4 {
+            if i.abs_diff(j) > 1 {
+                close(h[(i, j)], c64::new(0., 0.), 1e-10);
+            }
+        }
+    }
+}
+
+#[test]
+fn hess_public_outputs_keep_order_precision_storage_and_input_rejections() {
+    use runmat_value::{ComplexTensor, IntValue, NumericDType, Tensor, Value};
+
+    let call = |a, rest: Vec<Value>, count| {
+        let _count = crate::output_count::push_output_count(Some(count)).unwrap();
+        futures::executor::block_on(super::hess::hess_builtin(
+            None,
+            a,
+            crate::call::BuiltinArguments::from_borrowed(&rest, None).unwrap(),
+        ))
+    };
+    let single = Value::Tensor(Tensor::from_f32(vec![1., 3., 2., 4.], vec![2, 2]).unwrap());
+    let Value::OutputList(output) = call(single.clone(), vec![], 2).unwrap() else {
+        panic!("two outputs");
+    };
+    let output: Vec<_> = output.try_into_owned().unwrap().into_iter().collect();
+    for value in &output {
+        let Value::Tensor(value) = value else {
+            panic!("real output");
+        };
+        assert_eq!(value.numeric_dtype(), NumericDType::F32);
+    }
+    let Value::Tensor(p) = &output[0] else {
+        unreachable!();
+    };
+    let Value::Tensor(h) = &output[1] else {
+        unreachable!();
+    };
+    assert_eq!(p.materialize_f64(), vec![1., 0., 0., 1.]);
+    assert_eq!(h.materialize_f64(), vec![1., 3., 2., 4.]);
+    let complex = Value::ComplexTensor(
+        ComplexTensor::from_f32(vec![(1., 1.), (3., 0.), (2., 0.), (4., -1.)], vec![2, 2]).unwrap(),
+    );
+    let Value::OutputList(output) = call(complex, vec![], 1).unwrap() else {
+        panic!("one output");
+    };
+    assert!(matches!(&output[0],Value::ComplexTensor(t) if t.numeric_dtype()==NumericDType::F32));
+    let double_b = Value::Tensor(Tensor::new(vec![1., 0., 0., 1.], vec![2, 2]).unwrap());
+    let Value::OutputList(output) = call(single, vec![double_b], 4).unwrap() else {
+        panic!("four outputs");
+    };
+    for value in output.iter() {
+        assert!(matches!(value,Value::Tensor(t) if t.numeric_dtype()==NumericDType::F64));
+    }
+    let a = Value::ComplexTensor(
+        ComplexTensor::new(
+            (0..16).map(|k| ((k + 1) as f64, (k % 3) as f64)).collect(),
+            vec![4, 4],
+        )
+        .unwrap(),
+    );
+    let b = Value::ComplexTensor(
+        ComplexTensor::new(
+            (0..16)
+                .map(|k| ((k % 5 + 1) as f64, (k % 2) as f64))
+                .collect(),
+            vec![4, 4],
+        )
+        .unwrap(),
+    );
+    let original_a = super::complex_matrix(&a, 4).unwrap();
+    let original_b = super::complex_matrix(&b, 4).unwrap();
+    let Value::OutputList(output) = call(a, vec![b], 4).unwrap() else {
+        panic!("complex pencil factors");
+    };
+    let aa = super::complex_matrix(&output[0], 4).unwrap();
+    let bb = super::complex_matrix(&output[1], 4).unwrap();
+    let q = super::complex_matrix(&output[2], 4).unwrap();
+    let z = super::complex_matrix(&output[3], 4).unwrap();
+    for row in 0..4 {
+        for col in 0..4 {
+            for (original, factor) in [(&original_a, &aa), (&original_b, &bb)] {
+                let mut transformed = c64::new(0., 0.);
+                for i in 0..4 {
+                    for j in 0..4 {
+                        transformed += q[(row, i)] * original[(i, j)] * z[(j, col)];
+                    }
+                }
+                close(transformed, factor[(row, col)], 1e-8);
+            }
+        }
+    }
+    for bad in [
+        Value::Int(IntValue::I32(1)),
+        Value::Bool(true),
+        Value::Tensor(Tensor::new(vec![1., 2.], vec![1, 2]).unwrap()),
+        Value::Tensor(Tensor::new(vec![1.; 8], vec![2, 2, 2]).unwrap()),
+    ] {
+        let error = call(bad, vec![], 1).unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:hess:InvalidInput"));
+    }
+    assert!(call(Value::Num(f64::NAN), vec![], 1).is_err());
+    assert!(call(Value::Num(1.), vec![], 3).is_err());
+    assert!(call(Value::Num(1.), vec![Value::Num(1.)], 5).is_err());
+    assert!(call(Value::Num(1.), vec![Value::Num(1.), Value::Num(1.)], 1).is_err());
+    let Value::OutputList(empty) = call(
+        Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap()),
+        vec![],
+        2,
+    )
+    .unwrap() else {
+        panic!("empty pair");
+    };
+    assert!(empty
+        .iter()
+        .all(|value| matches!(value,Value::Tensor(t) if t.shape()==[0,0])));
+}
+
+#[test]
+fn hess_finite_admission_denies_before_backend_materialization() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeParallelResources,
+        RuntimeParallelService, RuntimeServicePorts,
+    };
+    use runmat_value::{Tensor, Value};
+    use std::rc::Rc;
+
+    struct Parallel(ManagedHostEffectLedger);
+    impl RuntimeParallelService for Parallel {
+        fn supports(&self, _: crate::context::ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let snapshot = self.0.snapshot();
+            RuntimeParallelResources {
+                memory_available_bytes: Some(snapshot.free_bytes()),
+                epoch: snapshot.epoch,
+                ..Default::default()
+            }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+    let ledger = ManagedHostEffectLedger::new(1);
+    let context = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Parallel(ledger.clone()))),
+        );
+    let arguments = crate::call::BuiltinArguments::from_borrowed(&[], None).unwrap();
+    let error = futures::executor::block_on(super::hess::hess_builtin(
+        Some(context),
+        Value::Tensor(Tensor::new(vec![1.; 9], vec![3, 3]).unwrap()),
+        arguments,
+    ))
+    .unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:hess:HostAllocation"));
+    assert!(std::error::Error::source(&error).is_some());
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 
 #[test]

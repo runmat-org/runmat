@@ -363,7 +363,11 @@ fn allocation_error(name: &'static str, source: HostAllocationError) -> RuntimeE
         }
         _ => crate::build_runtime_error(format!("{name}: host allocation failed: {source}"))
             .with_builtin(name)
-            .with_identifier("RunMat:Qz:HostAllocation")
+            .with_identifier(if name == "hess" {
+                "RunMat:hess:HostAllocation"
+            } else {
+                "RunMat:Qz:HostAllocation"
+            })
             .build(),
     };
     error.source = Some(Box::new(source));

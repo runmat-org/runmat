@@ -8,8 +8,8 @@ use faer::col::ColMut;
 use faer::dyn_stack::{MemBuffer, MemStack};
 use faer::linalg::evd::ComputeEigenvectors;
 use faer::linalg::gevd::{self, GevdParams};
-use faer::mat::{AsMatMut, MatMut};
-use faer::prelude::{Reborrow, ReborrowMut};
+use faer::mat::MatMut;
+use faer::prelude::ReborrowMut;
 use faer::{c64, Col, Mat, Par, Spec};
 use std::mem::MaybeUninit;
 
@@ -57,7 +57,41 @@ pub(super) struct RealQz {
     pub beta: Col<f64>,
 }
 
-pub(super) fn real_qz(mut aa: Mat<f64>, mut bb: Mat<f64>) -> Result<RealQz, &'static str> {
+/// A Hessenberg stage has no computed eigenvalue metadata.
+pub(super) struct PencilReduction<T: faer::traits::ComplexField> {
+    pub aa: Mat<T>,
+    pub bb: Mat<T>,
+    pub left: Mat<T>,
+    pub right: Mat<T>,
+}
+
+enum FactorStage<S, T: faer::traits::ComplexField> {
+    Schur(S),
+    Hessenberg(PencilReduction<T>),
+}
+
+pub(super) fn real_qz(aa: Mat<f64>, bb: Mat<f64>) -> Result<RealQz, &'static str> {
+    match real_factor(aa, bb, true)? {
+        FactorStage::Schur(form) => Ok(form),
+        _ => Err("requested Schur stage did not run"),
+    }
+}
+
+pub(super) fn real_hessenberg_pair(
+    aa: Mat<f64>,
+    bb: Mat<f64>,
+) -> Result<PencilReduction<f64>, &'static str> {
+    match real_factor(aa, bb, false)? {
+        FactorStage::Hessenberg(form) => Ok(form),
+        _ => Err("requested Hessenberg stage did not run"),
+    }
+}
+
+fn real_factor(
+    mut aa: Mat<f64>,
+    mut bb: Mat<f64>,
+    schur: bool,
+) -> Result<FactorStage<RealQz, f64>, &'static str> {
     let n = aa.nrows();
     if aa.ncols() != n || bb.nrows() != n || bb.ncols() != n {
         return Err("generalized Schur inputs must be equally sized square matrices");
@@ -68,7 +102,15 @@ pub(super) fn real_qz(mut aa: Mat<f64>, mut bb: Mat<f64>) -> Result<RealQz, &'st
     let mut left = Mat::<f64>::from_fn(n, n, |i, j| if i == j { 1.0 } else { 0.0 });
     let mut right = left.clone();
     if n == 0 {
-        return Ok(RealQz {
+        if !schur {
+            return Ok(FactorStage::Hessenberg(PencilReduction {
+                aa,
+                bb,
+                left,
+                right,
+            }));
+        }
+        return Ok(FactorStage::Schur(RealQz {
             aa,
             bb,
             left,
@@ -76,7 +118,7 @@ pub(super) fn real_qz(mut aa: Mat<f64>, mut bb: Mat<f64>) -> Result<RealQz, &'st
             alpha_re: Col::zeros(0),
             alpha_im: Col::zeros(0),
             beta: Col::zeros(0),
-        });
+        }));
     }
     let mut alphar = Col::<f64>::zeros(n);
     let mut alphai = Col::<f64>::zeros(n);
@@ -92,45 +134,33 @@ pub(super) fn real_qz(mut aa: Mat<f64>, mut bb: Mat<f64>) -> Result<RealQz, &'st
     let mut memory =
         MemBuffer::try_new(scratch).map_err(|_| "generalized Schur workspace allocation failed")?;
     let stack = MemStack::new(&mut memory);
-    let block_size = faer::linalg::qr::no_pivoting::factor::recommended_block_size::<f64>(n, n);
-    {
-        let (mut householder, stack) =
-            unsafe { faer::linalg::temp_mat_uninit::<f64, _, _>(block_size, n, stack) };
-        let mut householder = householder.as_mat_mut();
-        faer::linalg::qr::no_pivoting::factor::qr_in_place(
-            bb.as_mut(),
-            householder.rb_mut(),
-            Par::Seq,
-            stack,
-            Default::default(),
-        );
-        faer::linalg::householder::apply_block_householder_sequence_transpose_on_the_left_in_place_with_conj(
-            bb.as_ref(), householder.rb(), faer::Conj::Yes,
-            aa.as_mut(), Par::Seq, stack,
-        );
-        faer::linalg::householder::apply_block_householder_sequence_on_the_left_in_place_with_conj(
-            bb.as_ref(),
-            householder.rb(),
-            faer::Conj::No,
-            left.as_mut(),
-            Par::Seq,
-            stack,
-        );
-        for j in 0..n {
-            for i in (j + 1)..n {
-                bb[(i, j)] = 0.0;
-            }
-        }
-    }
-    gevd::gen_hessenberg::generalized_hessenberg(
+    super::hessenberg::reduce_pencil_in_place(
         aa.as_mut(),
         bb.as_mut(),
         Some(left.as_mut()),
-        Some(right.as_mut()),
-        Par::Seq,
+        right.as_mut(),
         stack,
         params.hessenberg,
-    );
+        0.0,
+    )?;
+    if !schur {
+        if !(0..n).all(|j| {
+            (0..n).all(|i| {
+                aa[(i, j)].is_finite()
+                    && bb[(i, j)].is_finite()
+                    && left[(i, j)].is_finite()
+                    && right[(i, j)].is_finite()
+            })
+        }) {
+            return Err("generalized Hessenberg reduction produced nonfinite factors");
+        }
+        return Ok(FactorStage::Hessenberg(PencilReduction {
+            aa,
+            bb,
+            left,
+            right,
+        }));
+    }
     gevd::qz_real::hessenberg_to_qz(
         aa.as_mut(),
         bb.as_mut(),
@@ -167,7 +197,7 @@ pub(super) fn real_qz(mut aa: Mat<f64>, mut bb: Mat<f64>) -> Result<RealQz, &'st
             }
         }
     }
-    Ok(RealQz {
+    Ok(FactorStage::Schur(RealQz {
         aa,
         bb,
         left,
@@ -175,12 +205,33 @@ pub(super) fn real_qz(mut aa: Mat<f64>, mut bb: Mat<f64>) -> Result<RealQz, &'st
         alpha_re: alphar,
         alpha_im: alphai,
         beta,
-    })
+    }))
 }
 
 /// QZ of a finite, square complex pair.  The caller validates dimensions,
 /// floating class, and resource authority before allocating either matrix.
-pub(super) fn complex_qz(mut aa: Mat<c64>, mut bb: Mat<c64>) -> Result<ComplexQz, &'static str> {
+pub(super) fn complex_qz(aa: Mat<c64>, bb: Mat<c64>) -> Result<ComplexQz, &'static str> {
+    match complex_factor(aa, bb, true)? {
+        FactorStage::Schur(form) => Ok(form),
+        _ => Err("requested Schur stage did not run"),
+    }
+}
+
+pub(super) fn complex_hessenberg_pair(
+    aa: Mat<c64>,
+    bb: Mat<c64>,
+) -> Result<PencilReduction<c64>, &'static str> {
+    match complex_factor(aa, bb, false)? {
+        FactorStage::Hessenberg(form) => Ok(form),
+        _ => Err("requested Hessenberg stage did not run"),
+    }
+}
+
+fn complex_factor(
+    mut aa: Mat<c64>,
+    mut bb: Mat<c64>,
+    schur: bool,
+) -> Result<FactorStage<ComplexQz, c64>, &'static str> {
     let n = aa.nrows();
     if aa.ncols() != n || bb.nrows() != n || bb.ncols() != n {
         return Err("generalized Schur inputs must be equally sized square matrices");
@@ -206,14 +257,22 @@ pub(super) fn complex_qz(mut aa: Mat<c64>, mut bb: Mat<c64>) -> Result<ComplexQz
     let mut alpha = Col::<c64>::zeros(n);
     let mut beta = Col::<c64>::zeros(n);
     if n == 0 {
-        return Ok(ComplexQz {
+        if !schur {
+            return Ok(FactorStage::Hessenberg(PencilReduction {
+                aa,
+                bb,
+                left,
+                right,
+            }));
+        }
+        return Ok(FactorStage::Schur(ComplexQz {
             aa,
             bb,
             left,
             right,
             alpha,
             beta,
-        });
+        }));
     }
 
     let scratch = complex_qz_scratch(n);
@@ -227,15 +286,34 @@ pub(super) fn complex_qz(mut aa: Mat<c64>, mut bb: Mat<c64>) -> Result<ComplexQz
         alpha: alpha.as_mut(),
         beta: beta.as_mut(),
     };
-    complex_qz_in_place(&mut view, &mut memory)?;
-    Ok(ComplexQz {
+    complex_factor_optional_in_place(
+        &mut ComplexQzOptionalView {
+            aa: view.aa.rb_mut(),
+            bb: view.bb.rb_mut(),
+            left: Some(view.left.rb_mut()),
+            right: view.right.rb_mut(),
+            alpha: view.alpha.rb_mut(),
+            beta: view.beta.rb_mut(),
+        },
+        &mut memory,
+        schur,
+    )?;
+    if !schur {
+        return Ok(FactorStage::Hessenberg(PencilReduction {
+            aa,
+            bb,
+            left,
+            right,
+        }));
+    }
+    Ok(FactorStage::Schur(ComplexQz {
         aa,
         bb,
         left,
         right,
         alpha,
         beta,
-    })
+    }))
 }
 
 pub(in crate::builtins::math::linalg) fn complex_qz_scratch(n: usize) -> faer::dyn_stack::StackReq {
@@ -269,6 +347,14 @@ pub(super) fn complex_qz_in_place(
 pub(in crate::builtins::math::linalg) fn complex_qz_optional_in_place(
     form: &mut ComplexQzOptionalView<'_>,
     memory: &mut [MaybeUninit<u8>],
+) -> Result<(), &'static str> {
+    complex_factor_optional_in_place(form, memory, true)
+}
+
+fn complex_factor_optional_in_place(
+    form: &mut ComplexQzOptionalView<'_>,
+    memory: &mut [MaybeUninit<u8>],
+    schur: bool,
 ) -> Result<(), &'static str> {
     let n = form.aa.nrows();
     if form.aa.ncols() != n
@@ -320,47 +406,29 @@ pub(in crate::builtins::math::linalg) fn complex_qz_optional_in_place(
     }
     let params: GevdParams = faer::auto!(c64);
     let stack = MemStack::new(memory);
-    let block_size = faer::linalg::qr::no_pivoting::factor::recommended_block_size::<c64>(n, n);
-    {
-        let (mut householder, stack) =
-            unsafe { faer::linalg::temp_mat_uninit::<c64, _, _>(block_size, n, stack) };
-        let mut householder = householder.as_mat_mut();
-        faer::linalg::qr::no_pivoting::factor::qr_in_place(
-            bb.as_mut(),
-            householder.rb_mut(),
-            Par::Seq,
-            stack,
-            Default::default(),
-        );
-        faer::linalg::householder::apply_block_householder_sequence_transpose_on_the_left_in_place_with_conj(
-            bb.as_ref(), householder.rb(), faer::Conj::Yes,
-            aa.as_mut(), Par::Seq, stack,
-        );
-        if let Some(left) = left.as_mut() {
-            faer::linalg::householder::apply_block_householder_sequence_on_the_left_in_place_with_conj(
-            bb.as_ref(),
-            householder.rb(),
-            faer::Conj::No,
-            left.as_mut(),
-            Par::Seq,
-            stack,
-        );
-        }
-        for j in 0..n {
-            for i in (j + 1)..n {
-                bb[(i, j)] = c64::new(0.0, 0.0);
-            }
-        }
-    }
-    gevd::gen_hessenberg::generalized_hessenberg(
+    super::hessenberg::reduce_pencil_in_place(
         aa.as_mut(),
         bb.as_mut(),
         left.as_mut().map(|left| left.rb_mut()),
-        Some(right.as_mut()),
-        Par::Seq,
+        right.as_mut(),
         stack,
         params.hessenberg,
-    );
+        c64::new(0.0, 0.0),
+    )?;
+    if !schur {
+        let finite = |x: c64| x.re.is_finite() && x.im.is_finite();
+        if !(0..n).all(|j| {
+            (0..n).all(|i| {
+                finite(aa[(i, j)])
+                    && finite(bb[(i, j)])
+                    && finite(right[(i, j)])
+                    && left.as_ref().is_none_or(|q| finite(q[(i, j)]))
+            })
+        }) {
+            return Err("generalized Hessenberg reduction produced nonfinite factors");
+        }
+        return Ok(());
+    }
     gevd::qz_cplx::hessenberg_to_qz(
         aa.as_mut(),
         bb.as_mut(),

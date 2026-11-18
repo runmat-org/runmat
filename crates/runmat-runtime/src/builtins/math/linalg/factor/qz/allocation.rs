@@ -133,6 +133,53 @@ pub(super) fn factor_plan(
     HostAllocationPlan::new(scratch, times(output_bytes(n, dtype, mode)?, requested)?)
 }
 
+pub(super) fn hessenberg_plan(
+    n: usize,
+    dtype: NumericDType,
+    mode: Mode,
+    requested: usize,
+    pencil: bool,
+) -> Result<HostAllocationPlan, HostAllocationError> {
+    if pencil {
+        // The shared pencil owner retains its four matrices, eigenvalue-column
+        // storage, and existing GEVD workspace, but stops before QZ iteration.
+        let (matrix, columns) = match mode {
+            Mode::Real => (matrix_bytes::<f64>(n)?, times(column_bytes::<f64>(n)?, 3)?),
+            Mode::Complex => (matrix_bytes::<c64>(n)?, times(column_bytes::<c64>(n)?, 2)?),
+        };
+        let metadata = add(
+            usize_bytes::<runmat_value::Value>(requested)?,
+            times(usize_bytes::<usize>(2)?, requested)?,
+        )?;
+        let scratch = add(
+            add(times(matrix, 4)?, columns)?,
+            add(qz_stack(n, mode)?, metadata)?,
+        )?;
+        return HostAllocationPlan::new(scratch, times(output_bytes(n, dtype, mode)?, requested)?);
+    }
+    let (matrix, stack) = match mode {
+        Mode::Real => (
+            matrix_bytes::<f64>(n)?,
+            super::hessenberg::ordinary_scratch::<f64>(n),
+        ),
+        Mode::Complex => (
+            matrix_bytes::<c64>(n)?,
+            super::hessenberg::ordinary_scratch::<c64>(n),
+        ),
+    };
+    let stack = stack.layout().map_err(|_| HostAllocationError::Overflow)?;
+    let stack = u64::try_from(stack.size()).map_err(|_| HostAllocationError::Overflow)?;
+    let metadata = add(
+        usize_bytes::<runmat_value::Value>(requested)?,
+        times(usize_bytes::<usize>(2)?, requested)?,
+    )?;
+    let scratch = add(
+        times(matrix, if requested >= 2 { 2 } else { 1 })?,
+        add(stack, metadata)?,
+    )?;
+    HostAllocationPlan::new(scratch, times(output_bytes(n, dtype, mode)?, requested)?)
+}
+
 pub(super) fn reorder_plan(
     n: usize,
     dtype: NumericDType,

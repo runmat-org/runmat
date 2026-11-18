@@ -4,6 +4,10 @@ mod algorithm;
 mod allocation;
 mod eigvals;
 mod eigvectors;
+mod hessenberg;
+mod hess;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use hess::__runmat_wasm_register_builtin_hess_builtin;
 
 // Borrowed shared owners, not an additional QZ/eigenvector implementation.
 #[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
