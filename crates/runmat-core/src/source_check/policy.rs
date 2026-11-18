@@ -1,6 +1,7 @@
 //! Read configuration through the selected provider and apply source-only checks.
 use runmat_hir::{HirDiagnostic, HirDiagnosticSeverity, Span};
 use runmat_runtime::context::AnalyzerConfiguration;
+use runmat_static_analysis::source_annotations::{AnalyzedBody, SourceAnnotations};
 use serde::Deserialize;
 use std::{
     collections::HashMap,
@@ -11,7 +12,16 @@ use std::{
 const DIRECTORY: &str = "resources";
 const FILENAME: &str = "codeAnalyzerConfiguration.json";
 const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
-pub(super) const LINE_LENGTH_CHECK: &str = "LLMNC";
+const LINE_LENGTH_CHECK: &str = "LLMNC";
+const INPUT_COUNT_CHECK: &str = "FCNIL";
+const OUTPUT_COUNT_CHECK: &str = "FCNOL";
+
+pub(super) fn configurable_check(id: &str) -> bool {
+    matches!(
+        id,
+        LINE_LENGTH_CHECK | INPUT_COUNT_CHECK | OUTPUT_COUNT_CHECK
+    )
+}
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,16 +54,48 @@ struct Document {
 #[serde(deny_unknown_fields)]
 struct Checks {
     #[serde(rename = "LLMNC", default)]
-    line_length: LineLength,
+    line_length: LimitSettings,
+    #[serde(rename = "FCNIL", default)]
+    input_count: LimitSettings,
+    #[serde(rename = "FCNOL", default)]
+    output_count: LimitSettings,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct LineLength {
+struct LimitSettings {
     enabled: Option<bool>,
     severity: Option<Severity>,
-    limit: Option<std::num::NonZeroUsize>,
+    limit: Option<usize>,
     message_text: Option<String>,
+}
+
+impl LimitSettings {
+    fn overlay(self, inherited: Self) -> Self {
+        Self {
+            enabled: self.enabled.or(inherited.enabled),
+            severity: self.severity.or(inherited.severity),
+            limit: self.limit.or(inherited.limit),
+            message_text: self.message_text.or(inherited.message_text),
+        }
+    }
+
+    fn effective(self, id: &str) -> Result<Option<LimitRule>, String> {
+        if !self.enabled.unwrap_or(false) {
+            return Ok(None);
+        }
+        let limit = self
+            .limit
+            .ok_or_else(|| format!("an enabled {id} check requires a limit"))?;
+        if id == LINE_LENGTH_CHECK && limit == 0 {
+            return Err(format!("an enabled {id} check requires a positive limit"));
+        }
+        Ok(Some(LimitRule {
+            limit,
+            severity: self.severity.unwrap_or_default().into(),
+            message: self.message_text,
+        }))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
@@ -76,67 +118,106 @@ impl From<Severity> for HirDiagnosticSeverity {
 
 #[derive(Clone, Default)]
 pub(super) struct AnalyzerPolicy {
-    line_length: Option<LengthRule>,
+    line_length: Option<LimitRule>,
+    input_count: Option<LimitRule>,
+    output_count: Option<LimitRule>,
 }
 
 #[derive(Clone)]
-struct LengthRule {
+struct LimitRule {
     limit: usize,
     severity: HirDiagnosticSeverity,
     message: Option<String>,
 }
 
+impl LimitRule {
+    fn diagnostic(
+        &self,
+        id: &'static str,
+        span: Span,
+        default: impl FnOnce() -> String,
+    ) -> HirDiagnostic {
+        HirDiagnostic::new(
+            id,
+            self.severity.clone(),
+            self.message.clone().unwrap_or_else(default),
+            span,
+        )
+        .with_category("style")
+        .with_runtime_check()
+    }
+}
+
 impl AnalyzerPolicy {
     fn from_layers(layers: Vec<Checks>) -> Result<Self, String> {
-        let mut rule = LineLength::default();
-        for Checks { line_length } in layers.into_iter().rev() {
-            rule.enabled = line_length.enabled.or(rule.enabled);
-            rule.severity = line_length.severity.or(rule.severity);
-            rule.limit = line_length.limit.or(rule.limit);
-            rule.message_text = line_length.message_text.or(rule.message_text);
-        }
-        if !rule.enabled.unwrap_or(false) {
-            return Ok(Self::default());
-        }
-        let limit = rule
-            .limit
-            .ok_or("an enabled LLMNC check requires a positive limit")?;
+        let merged = layers
+            .into_iter()
+            .rev()
+            .fold(Checks::default(), |inherited, child| Checks {
+                line_length: child.line_length.overlay(inherited.line_length),
+                input_count: child.input_count.overlay(inherited.input_count),
+                output_count: child.output_count.overlay(inherited.output_count),
+            });
         Ok(Self {
-            line_length: Some(LengthRule {
-                limit: limit.get(),
-                severity: rule.severity.unwrap_or_default().into(),
-                message: rule.message_text,
-            }),
+            line_length: merged.line_length.effective(LINE_LENGTH_CHECK)?,
+            input_count: merged.input_count.effective(INPUT_COUNT_CHECK)?,
+            output_count: merged.output_count.effective(OUTPUT_COUNT_CHECK)?,
         })
     }
 
-    pub(super) fn diagnostics(&self, text: &str) -> Vec<HirDiagnostic> {
-        let Some(rule) = &self.line_length else {
-            return Vec::new();
-        };
-        let mut offset = 0;
+    pub(super) fn diagnostics(
+        &self,
+        text: &str,
+        annotations: Option<&SourceAnnotations>,
+    ) -> Vec<HirDiagnostic> {
         let mut diagnostics = Vec::new();
-        for line in text.split_inclusive('\n') {
-            let body = line.strip_suffix('\n').unwrap_or(line);
-            let body = body.strip_suffix('\r').unwrap_or(body);
-            if let Some((column, _)) = body.char_indices().nth(rule.limit) {
-                diagnostics.push(
-                    HirDiagnostic::new(
-                        LINE_LENGTH_CHECK,
-                        rule.severity.clone(),
-                        rule.message
-                            .clone()
-                            .unwrap_or_else(|| format!("Line exceeds {} characters.", rule.limit)),
-                        Span {
-                            start: offset + column,
-                            end: offset + body.len(),
-                        },
-                    )
-                    .with_category("style")
-                    .with_runtime_check(),
-                );
+        if let Some(rule) = &self.line_length {
+            let mut offset = 0;
+            for line in text.split_inclusive('\n') {
+                let body = line.strip_suffix('\n').unwrap_or(line);
+                let body = body.strip_suffix('\r').unwrap_or(body);
+                if let Some((column, _)) = body.char_indices().nth(rule.limit) {
+                    let span = Span {
+                        start: offset + column,
+                        end: offset + body.len(),
+                    };
+                    diagnostics.push(rule.diagnostic(LINE_LENGTH_CHECK, span, || {
+                        format!("Line exceeds {} characters.", rule.limit)
+                    }));
+                }
+                offset += line.len();
             }
-            offset += line.len();
+        }
+        for body in annotations
+            .into_iter()
+            .flat_map(|observations| &observations.complexity)
+        {
+            let (AnalyzedBody::Function(name), Some(arity)) = (&body.body, body.declared_arity)
+            else {
+                continue;
+            };
+            let start = body.span.start;
+            let header = text
+                .get(start..body.span.end)
+                .and_then(|body| body.lines().next())
+                .unwrap_or_default();
+            let span = Span {
+                start,
+                end: start + header.len(),
+            };
+            for (rule, code, side, count) in [
+                (&self.input_count, INPUT_COUNT_CHECK, "input", arity.inputs),
+                (
+                    &self.output_count,
+                    OUTPUT_COUNT_CHECK,
+                    "output",
+                    arity.outputs,
+                ),
+            ] {
+                if let Some(rule) = rule.as_ref().filter(|rule| count > rule.limit) {
+                    diagnostics.push(rule.diagnostic(code, span, || format!("Function '{name}' declares {count} {side} arguments; the configured limit is {}.", rule.limit)));
+                }
+            }
         }
         diagnostics
     }

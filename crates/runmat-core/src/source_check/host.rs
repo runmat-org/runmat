@@ -1,4 +1,4 @@
-use super::policy::{AnalyzerPolicy, LINE_LENGTH_CHECK};
+use super::policy::{configurable_check, AnalyzerPolicy};
 use super::*;
 use runmat_config::runtime::{HostConfigDocument, HostRuntimeSettings, ResolvedRuntimeConfig};
 use runmat_hir::{HirDiagnostic, HirDiagnosticSeverity, Span};
@@ -337,7 +337,7 @@ async fn check_document(
         }
     }
     if let Some(policy) = options.analyzer_policy {
-        let diagnostics = policy.diagnostics(&project.sources[0].text);
+        let diagnostics = policy.diagnostics(&project.sources[0].text, annotations.as_ref());
         if !diagnostics.is_empty() {
             project.analysis.extend_diagnostics(
                 diagnostics,
@@ -371,7 +371,7 @@ async fn check_document(
             .iter()
             .enumerate()
             .filter_map(|(index, diagnostic)| {
-                if (diagnostic.severity == "error" && diagnostic.code != LINE_LENGTH_CHECK)
+                if (diagnostic.severity == "error" && !configurable_check(&diagnostic.code))
                     || matches!(
                         diagnostic.stage,
                         CheckStage::Syntax | CheckStage::Compile | CheckStage::MirLowering

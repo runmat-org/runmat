@@ -1,5 +1,5 @@
 //! Source-local analyzer directives and metrics from the canonical parser.
-use crate::source_metrics::{cyclomatic_complexity, BodyKind, DecisionCounts};
+use crate::source_metrics::{cyclomatic_complexity, BodyKind, DecisionCounts, DeclaredArity};
 use runmat_parser::{ParserOptions, Program, Span, SyntaxError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +14,7 @@ pub struct ComplexityEntry {
     pub body: AnalyzedBody,
     pub span: Span,
     pub counts: DecisionCounts,
+    pub declared_arity: Option<DeclaredArity>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +103,7 @@ pub(crate) fn parse_annotated(
                     },
                     span: entry.span,
                     counts: entry.counts,
+                    declared_arity: entry.declared_arity,
                 })
                 .collect()
         },

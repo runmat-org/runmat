@@ -29,10 +29,19 @@ pub enum BodyKind<'source> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeclaredArity {
+    pub inputs: usize,
+    pub outputs: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BodyComplexity<'source> {
     pub kind: BodyKind<'source>,
     pub span: Span,
     pub counts: DecisionCounts,
+    /// Named MATLAB functions declare input/output slots. Script and
+    /// anonymous bodies have no declaration governed by the arity checks.
+    pub declared_arity: Option<DeclaredArity>,
 }
 
 /// Measure each executable source body in source order. Deferred function and
@@ -60,6 +69,7 @@ pub fn cyclomatic_complexity(program: &Program) -> Vec<BodyComplexity<'_>> {
             kind: BodyKind::Script,
             span,
             counts,
+            declared_arity: None,
         });
     }
     bodies.sort_by_key(|body| body.span.start);
@@ -173,6 +183,8 @@ fn statement<'source>(
         }
         Stmt::Function {
             name,
+            params,
+            outputs,
             body,
             argument_validations,
             span,
@@ -194,6 +206,10 @@ fn statement<'source>(
                 kind: BodyKind::Function(name),
                 span: *span,
                 counts,
+                declared_arity: Some(DeclaredArity {
+                    inputs: params.len(),
+                    outputs: outputs.len(),
+                }),
             });
         }
         Stmt::ClassDef { members, .. } => {
@@ -305,6 +321,7 @@ fn expression<'source>(
                 kind: BodyKind::Anonymous,
                 span: *span,
                 counts,
+                declared_arity: None,
             });
         }
         Expr::Number(..)
@@ -371,5 +388,23 @@ end
             ]
         );
         assert!(source[results[1].span.start..results[1].span.end].starts_with("@(a)"));
+        assert_eq!(
+            results
+                .iter()
+                .map(|result| result.declared_arity)
+                .collect::<Vec<_>>(),
+            [
+                None,
+                None,
+                Some(DeclaredArity {
+                    inputs: 1,
+                    outputs: 1
+                }),
+                Some(DeclaredArity {
+                    inputs: 1,
+                    outputs: 1
+                })
+            ]
+        );
     }
 }

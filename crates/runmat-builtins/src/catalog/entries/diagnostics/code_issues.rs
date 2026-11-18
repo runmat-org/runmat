@@ -84,7 +84,7 @@ pub const CODE_ISSUES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             ] },
             BuiltinDocumentationSection { heading: "Choose analyzer rules", paragraphs: &[
                 "The default `CodeAnalyzerConfiguration='active'` looks for `resources/codeAnalyzerConfiguration.json` beside each source or in an enclosing folder. Use `'factory'` to skip folder settings, or pass a configuration filename to use the same rules for every selected file.",
-                "RunMat supports the line-length check `LLMNC`. Set `enabled` to true and give it a positive `limit`. Set `severity` and `messageText` to customize the report. A nested configuration inherits unspecified settings from the closest parent unless `baseConfiguration` is `factory`. RunMat rejects unsupported rule definitions instead of silently ignoring them.",
+                "RunMat supports three configurable limits: `LLMNC` for characters per line, `FCNIL` for declared function inputs, and `FCNOL` for declared function outputs. Set `enabled` to true and supply a `limit` for each check. Line length takes a positive limit; function input and output limits also accept zero. Set `severity` and `messageText` to customize the report. A nested configuration inherits unspecified settings from the closest parent unless `baseConfiguration` is `factory`. Unsupported rule definitions produce a configuration error.",
             ] },
             BuiltinDocumentationSection { heading: "Supported inputs", paragraphs: &[
                 "The analyzer reads `.m` files. Live Scripts and MATLAB apps are not supported yet. The report cannot apply fixes or export itself with MATLAB's object methods yet.",

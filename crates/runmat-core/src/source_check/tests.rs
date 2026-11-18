@@ -37,12 +37,20 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
             r#"{
             // The slash inside the message belongs to the quoted value.
             "baseConfiguration":"factory",
-            "checks":{"LLMNC":{"enabled":true,"limit":20,"severity":"error","messageText":"Read https://example.invalid/rules"}}
+            "checks":{
+                "LLMNC":{"enabled":true,"limit":20,"severity":"error","messageText":"Read https://example.invalid/rules"},
+                "FCNIL":{"enabled":true,"limit":1},
+                "FCNOL":{"enabled":true,"limit":0}
+            }
         }"#,
         ),
         (
             "/analyzer/support/limits.m",
             "limited_width = 1; % noticeable length\nlimited_width = 2; %#ok<LLMNC>\n",
+        ),
+        (
+            "/analyzer/support/arity.m",
+            "function output = arity(first, second)\noutput = first + second;\nend\n",
         ),
     ] {
         files.write_project_path(path, content.as_bytes()).unwrap();
@@ -85,6 +93,9 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(any(strcmp(explicit.Issues.Severity, 'error')));
         assert(any(strcmp(explicit.Issues.Description, 'Read https://example.invalid/rules')));
         assert(any(strcmp(explicit.SuppressedIssues.CheckID, 'LLMNC')));
+        arityReport = codeIssues('support/arity.m', CodeAnalyzerConfiguration='analysis.json');
+        assert(any(strcmp(arityReport.Issues.CheckID, 'FCNIL')));
+        assert(any(strcmp(arityReport.Issues.CheckID, 'FCNOL')));
         defaults = codeIssues('support/limits.m', CodeAnalyzerConfiguration='factory');
         assert(~any(strcmp(defaults.Issues.CheckID, 'LLMNC')));
     "#,
@@ -305,8 +316,8 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
     }
 
     use runmat_runtime::context::{
-        AnalyzerPathMode, AnalyzerSeverity, RuntimeContext, RuntimeServicePorts,
-        RuntimeSourceAnalyzer,
+        AnalyzerConfiguration, AnalyzerPathMode, AnalyzerSeverity, RuntimeContext,
+        RuntimeServicePorts, RuntimeSourceAnalyzer,
     };
     let new_runtime = || {
         RuntimeContext::new(std::rc::Rc::new(
@@ -321,6 +332,7 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
         runtime.clone(),
         vec![first.clone(), second.clone()],
         Vec::new(),
+        AnalyzerConfiguration::Factory,
     ))
     .unwrap();
     assert_eq!(
@@ -482,8 +494,13 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
             std::path::PathBuf::from("/project/analyzer_tree/z.m"),
         ]
     );
-    let refused = futures::executor::block_on(port.analyze(new_runtime(), vec![first], Vec::new()))
-        .unwrap_err();
+    let refused = futures::executor::block_on(port.analyze(
+        new_runtime(),
+        vec![first],
+        Vec::new(),
+        AnalyzerConfiguration::Factory,
+    ))
+    .unwrap_err();
     assert_eq!(
         refused.identifier(),
         Some("RunMat:CodeAnalyzer:SelectedSessionMismatch")
@@ -491,8 +508,13 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
     let cancellation = runmat_execution::cancellation::CancellationSource::new();
     let runtime = runtime.with_cancellation_token(cancellation.token());
     assert!(cancellation.cancel(runmat_execution::CancellationReason::User));
-    let cancelled =
-        futures::executor::block_on(port.analyze(runtime, vec![second], Vec::new())).unwrap_err();
+    let cancelled = futures::executor::block_on(port.analyze(
+        runtime,
+        vec![second],
+        Vec::new(),
+        AnalyzerConfiguration::Factory,
+    ))
+    .unwrap_err();
     assert_eq!(cancelled.identifier(), Some("RunMat:Cancelled"));
 
     // The selected version does not exist: an unavailable immutable input
