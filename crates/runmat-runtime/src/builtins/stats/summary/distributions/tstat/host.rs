@@ -27,11 +27,7 @@ pub(super) async fn evaluate(
 ) -> BuiltinResult<Value> {
     let (shape, dtype, len) = match input {
         Value::Num(_) => (&[1, 1][..], NumericDType::F64, 1),
-        Value::Tensor(tensor) => (
-            tensor.shape.as_slice(),
-            tensor.numeric_dtype(),
-            tensor.len(),
-        ),
+        Value::Tensor(tensor) => (tensor.shape(), tensor.numeric_dtype(), tensor.len()),
         _ => unreachable!("caller admitted a real floating host input"),
     };
     let allocation = |source| allocation_error(runtime, source);
@@ -89,7 +85,7 @@ pub(super) async fn evaluate(
         }
     };
     let mut cooperation = runtime.cpu_cooperation();
-    for start in (0..len).step_by(quantum) {
+    for start in (0usize..len).step_by(quantum) {
         receipt.checkpoint(runtime).map_err(allocation)?;
         let end = start.saturating_add(quantum).min(len);
         for index in start..end {
