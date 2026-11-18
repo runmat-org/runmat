@@ -284,6 +284,7 @@ fn dlnetwork_initializes_both_branch_widths_and_restores_mat_prediction() {
         io::mat::matfile::{matfile_builtin, matfile_subsasgn},
     };
     use crate::{
+        call_builtin_sequence_async_with_outputs_in_context as call_sequence,
         context::RuntimeContext, dispatcher::call_builtin_async_with_outputs_in_context as call,
         execution::RuntimeExecutionService,
         object::indexing::standard_substruct_fixture_from_parts,
@@ -291,9 +292,12 @@ fn dlnetwork_initializes_both_branch_widths_and_restores_mat_prediction() {
     let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
     let predict = |runtime: &RuntimeContext, net: &Value| {
         let x = Value::Tensor(Tensor::new(vec![2., 3., 4.], vec![1, 3]).unwrap());
-        let result = block_on(call(runtime, "predict", &[net.clone(), x], 1)).unwrap();
-        let Value::Tensor(out) = result.value() else {
-            panic!("branch prediction")
+        let result = block_on(call_sequence(runtime, "predict", &[net.clone(), x], 1)).unwrap();
+        let [Value::Tensor(out)] = result.as_slice() else {
+            panic!(
+                "expected one numeric branch prediction, got {:?}",
+                result.as_slice()
+            );
         };
         assert_eq!(out.shape(), [1, 2]);
         assert_eq!(out.as_f64_slice(), Some(&[19.0, 19.0][..]));

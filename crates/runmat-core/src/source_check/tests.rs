@@ -90,9 +90,16 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(strcmp(paths{1}, '/analyzer/reviewed.m'));
         assert(strcmp(paths{2}, '/analyzer/broken.m'));
         reviewed = report{1};
-        assert(strcmp(reviewed(1).id, 'RM-RES0001'));
-        assert(reviewed(1).line == 1 && numel(reviewed(1).column) == 2);
+        unresolvedCount = 0;
+        for diagnostic = 1:numel(reviewed)
+            if strcmp(reviewed(diagnostic).id, 'RM-RES0001')
+                assert(reviewed(diagnostic).line == 1 && numel(reviewed(diagnostic).column) == 2);
+                unresolvedCount = unresolvedCount + 1;
+            end
+        end
+        assert(unresolvedCount == 1, 'checkcode -notok must retain the suppressed unresolved call');
         text = checkcode('/analyzer/reviewed.m', '-string', '-fullpath', '-id');
+        assert(contains(text, 'LLMNC'), 'checkcode must include findings from the active configuration');
         assert(~contains(text, 'RM-RES0001'));
         checkcode('broken.m', '-id');
         activeText = checkcode('support/limits.m', '-string', '-id');
