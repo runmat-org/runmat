@@ -82,8 +82,12 @@ pub const CODE_ISSUES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "Calling `codeIssues` without an argument checks the current folder. You can pass file or folder paths as a string array or a cell array of character vectors. Set `IncludeSubfolders=false` to check only the named folder.",
                 "The report records the selected files, the date from the current session clock, and the RunMat release that analyzed them. The issue tables contain the diagnostic ID, message, severity, location, and whether the checker found a fix. Suppressed findings also identify whether a directive covers a line or the file.",
             ] },
+            BuiltinDocumentationSection { heading: "Choose analyzer rules", paragraphs: &[
+                "The default `CodeAnalyzerConfiguration='active'` looks for `resources/codeAnalyzerConfiguration.json` beside each source or in an enclosing folder. Use `'factory'` to skip folder settings, or pass a configuration filename to use the same rules for every selected file.",
+                "RunMat supports the line-length check `LLMNC`. Set `enabled` to true and give it a positive `limit`. Set `severity` and `messageText` to customize the report. A nested configuration inherits unspecified settings from the closest parent unless `baseConfiguration` is `factory`. RunMat rejects unsupported rule definitions instead of silently ignoring them.",
+            ] },
             BuiltinDocumentationSection { heading: "Supported inputs", paragraphs: &[
-                "The analyzer reads `.m` files and uses RunMat's diagnostic rules. Both `CodeAnalyzerConfiguration='active'` and `'factory'` select the built-in rules. Custom configuration files, Live Scripts and MATLAB apps are not supported yet. The report cannot apply fixes or export itself with MATLAB's object methods yet.",
+                "The analyzer reads `.m` files. Live Scripts and MATLAB apps are not supported yet. The report cannot apply fixes or export itself with MATLAB's object methods yet.",
             ] },
         ],
         examples: &[BuiltinExample {
@@ -99,6 +103,7 @@ pub const CODE_ISSUES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             requirements: BuiltinExampleRequirements::NONE,
             verification: BuiltinExampleVerification::Assertions { source: "assert(istable(issues));\nassert(height(issues) >= 1);" },
         }],
+        links: &[BuiltinDocumentationLink { label: "R2026a analyzer configuration", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/matlab/matlab_env/configure-code-analyzer.html") }],
         status: Some(BuiltinDocumentationStatus::Partial),
         ..BuiltinDocumentation::EMPTY
     },

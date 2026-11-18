@@ -1,13 +1,16 @@
 //! The session's read-only adapter to the ordinary Core project checker.
-use super::{check_source_for_analyzer, CheckTarget, CheckedDocument, SourceCheckRequest};
+use super::{
+    host::check_source_for_policy, policy::AnalyzerPolicyLoader, CheckTarget, CheckedDocument,
+    SourceCheckRequest,
+};
 use futures::future::{select, Either};
 use runmat_config::runtime::LanguageCompatMode;
 use runmat_filesystem::CapturedReadScope;
 use runmat_runtime::{
     context::{
-        AnalyzedSource, AnalyzerDiagnostic, AnalyzerLocation, AnalyzerSeverity,
-        AnalyzerSuppression, AnalyzerSuppressionScope, RuntimeContext, RuntimeContextLocalId,
-        RuntimeLanguageMode, RuntimeServiceFuture, RuntimeSourceAnalyzer,
+        AnalyzedSource, AnalyzerConfiguration, AnalyzerDiagnostic, AnalyzerLocation,
+        AnalyzerSeverity, AnalyzerSuppression, AnalyzerSuppressionScope, RuntimeContext,
+        RuntimeContextLocalId, RuntimeLanguageMode, RuntimeServiceFuture, RuntimeSourceAnalyzer,
     },
     RuntimeError,
 };
@@ -28,6 +31,7 @@ impl RuntimeSourceAnalyzer for CoreSourceAnalyzer {
         runtime: RuntimeContext,
         paths: Vec<PathBuf>,
         search_paths: Vec<PathBuf>,
+        configuration: AnalyzerConfiguration,
     ) -> RuntimeServiceFuture<Result<Vec<AnalyzedSource>, RuntimeError>> {
         let original = self.0;
         Box::pin(async move {
@@ -47,7 +51,12 @@ impl RuntimeSourceAnalyzer for CoreSourceAnalyzer {
                 RuntimeLanguageMode::RunMat => LanguageCompatMode::RunMat,
                 RuntimeLanguageMode::Strict => LanguageCompatMode::Strict,
             };
-            let operation = runtime.scope(analyze_sources(paths, search_paths, language));
+            let operation = runtime.scope(analyze_sources(
+                paths,
+                search_paths,
+                language,
+                configuration,
+            ));
             match select(pin!(operation), pin!(token.cancelled())).await {
                 Either::Left((result, _)) if !token.is_cancelled() => result,
                 _ => Err(cancelled()),
@@ -60,6 +69,7 @@ async fn analyze_sources(
     paths: Vec<PathBuf>,
     search_paths: Vec<PathBuf>,
     language: LanguageCompatMode,
+    configuration: AnalyzerConfiguration,
 ) -> Result<Vec<AnalyzedSource>, RuntimeError> {
     let files = paths.len();
     let source_error = |message: String| failure("RunMat:CodeAnalyzer:CheckFailed", message);
@@ -73,8 +83,15 @@ async fn analyze_sources(
     let search_paths = selected.split_off(files);
     scope
         .run(async move {
+            let mut loader = AnalyzerPolicyLoader::new(configuration)
+                .await
+                .map_err(|detail| failure("RunMat:CodeAnalyzer:Configuration", detail))?;
             let mut documents = Vec::with_capacity(files);
             for path in selected {
+                let policy = loader
+                    .for_source(&path)
+                    .await
+                    .map_err(|detail| failure("RunMat:CodeAnalyzer:Configuration", detail))?;
                 let request = SourceCheckRequest {
                     target: CheckTarget::Script { path },
                     user_settings_json: None,
@@ -83,11 +100,15 @@ async fn analyze_sources(
                     search_paths: search_paths.clone(),
                     input_manifest: None,
                 };
-                let report = check_source_for_analyzer(request, |settings| {
-                    let mut resolved = settings.resolve().map_err(|error| error.to_string())?;
-                    resolved.config.language.compat = language;
-                    Ok(resolved)
-                })
+                let report = check_source_for_policy(
+                    request,
+                    |settings| {
+                        let mut resolved = settings.resolve().map_err(|error| error.to_string())?;
+                        resolved.config.language.compat = language;
+                        Ok(resolved)
+                    },
+                    &policy,
+                )
                 .await
                 .map_err(source_error)?;
                 let [document]: [CheckedDocument; 1] =

@@ -1,5 +1,5 @@
 //! Shared file admission for the source-analyzer commands.
-use super::{AnalyzedSource, AnalyzerPathMode, RuntimeContext};
+use super::{AnalyzedSource, AnalyzerConfiguration, AnalyzerPathMode, RuntimeContext};
 use crate::builtins::common::path_search::{
     find_file_with_extensions, path_is_directory, path_is_file, search_directories,
     should_treat_as_path,
@@ -141,8 +141,12 @@ impl RuntimeContext {
         filenames: &[String],
         mode: AnalyzerPathMode,
     ) -> BuiltinResult<Vec<AnalyzedSource>> {
-        self.analyze_source_input(builtin, Input::Files(filenames, mode))
-            .await
+        self.analyze_source_input(
+            builtin,
+            Input::Files(filenames, mode),
+            AnalyzerConfiguration::Factory,
+        )
+        .await
     }
 
     /// Analyze `.m` files and folders in the selected filesystem. An empty
@@ -154,14 +158,35 @@ impl RuntimeContext {
         paths: &[String],
         include_subfolders: bool,
     ) -> BuiltinResult<Vec<AnalyzedSource>> {
-        self.analyze_source_input(builtin, Input::Targets(paths, include_subfolders))
-            .await
+        self.analyze_m_targets_with_configuration(
+            builtin,
+            paths,
+            include_subfolders,
+            AnalyzerConfiguration::Active,
+        )
+        .await
+    }
+
+    pub async fn analyze_m_targets_with_configuration(
+        &self,
+        builtin: &'static str,
+        paths: &[String],
+        include_subfolders: bool,
+        configuration: AnalyzerConfiguration,
+    ) -> BuiltinResult<Vec<AnalyzedSource>> {
+        self.analyze_source_input(
+            builtin,
+            Input::Targets(paths, include_subfolders),
+            configuration,
+        )
+        .await
     }
 
     async fn analyze_source_input(
         &self,
         builtin: &'static str,
         input: Input<'_>,
+        configuration: AnalyzerConfiguration,
     ) -> BuiltinResult<Vec<AnalyzedSource>> {
         crate::context::host_allocation::require_unbounded_workspace(
             Some(self),
@@ -198,7 +223,9 @@ impl RuntimeContext {
                             super::targets::discover(self, builtin, paths, &roots, descend).await?
                         }
                     };
-                    service.analyze(self.clone(), selected, roots).await
+                    service
+                        .analyze(self.clone(), selected, roots, configuration)
+                        .await
                 })
                 .await
                 .map_err(|error| path_failure(builtin, error))?

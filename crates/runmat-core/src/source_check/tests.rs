@@ -23,6 +23,30 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
             b"function y = selected_fixture_helper(x)\ny = x;\nend\n",
         )
         .unwrap();
+    for (path, content) in [
+        (
+            "/analyzer/resources/codeAnalyzerConfiguration.json",
+            r#"{"baseConfiguration":"factory","checks":{"LLMNC":{"enabled":true,"limit":20}}}"#,
+        ),
+        (
+            "/analyzer/support/resources/codeAnalyzerConfiguration.json",
+            r#"{"checks":{"LLMNC":{"severity":"info"}}}"#,
+        ),
+        (
+            "/analyzer/analysis.json",
+            r#"{
+            // The slash inside the message belongs to the quoted value.
+            "baseConfiguration":"factory",
+            "checks":{"LLMNC":{"enabled":true,"limit":20,"severity":"error","messageText":"Read https://example.invalid/rules"}}
+        }"#,
+        ),
+        (
+            "/analyzer/support/limits.m",
+            "limited_width = 1; % noticeable length\nlimited_width = 2; %#ok<LLMNC>\n",
+        ),
+    ] {
+        files.write_project_path(path, content.as_bytes()).unwrap();
+    }
     let _provider = runmat_filesystem::replace_provider(files);
     let mut session = crate::RunMatSession::with_frozen_environment(
         false,
@@ -52,6 +76,17 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(istable(issues.Issues) && width(issues.Issues) == 10);
         assert(height(issues.SuppressedIssues) == 1 && width(issues.SuppressedIssues) == 11);
         assert(contains(issues.SuppressedIssues.Suppression(1), 'line'));
+        active = codeIssues('support/limits.m');
+        assert(any(strcmp(active.Issues.CheckID, 'LLMNC')));
+        assert(any(strcmp(active.Issues.Severity, 'info')));
+        assert(any(strcmp(active.SuppressedIssues.CheckID, 'LLMNC')));
+        explicit = codeIssues('support/limits.m', CodeAnalyzerConfiguration='analysis.json');
+        assert(strcmp(explicit.CodeAnalyzerConfiguration, 'analysis.json'));
+        assert(any(strcmp(explicit.Issues.Severity, 'error')));
+        assert(any(strcmp(explicit.Issues.Description, 'Read https://example.invalid/rules')));
+        assert(any(strcmp(explicit.SuppressedIssues.CheckID, 'LLMNC')));
+        defaults = codeIssues('support/limits.m', CodeAnalyzerConfiguration='factory');
+        assert(~any(strcmp(defaults.Issues.CheckID, 'LLMNC')));
     "#,
     )
     .unwrap();

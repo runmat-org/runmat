@@ -4,7 +4,9 @@ use crate::call::BuiltinArguments;
 use crate::class_registry::{
     register_builtin_class, ClassRegistration, RuntimeClass, RuntimeProperty,
 };
-use crate::context::{host_allocation::require_unbounded_workspace, RuntimeContext};
+use crate::context::{
+    host_allocation::require_unbounded_workspace, AnalyzerConfiguration, RuntimeContext,
+};
 use crate::execution::{object::construct_object_from_borrowed_fields, RootedValue};
 use crate::{build_runtime_error, BuiltinResult, GpuGatherRetry, RuntimeError};
 use runmat_types::{MemberAccess, StaticClassIdentity};
@@ -89,7 +91,7 @@ fn flag(value: &Value) -> BuiltinResult<bool> {
 struct Options {
     paths: Vec<String>,
     descend: bool,
-    configuration: &'static str,
+    configuration: String,
 }
 
 fn options(args: &BuiltinArguments) -> BuiltinResult<Options> {
@@ -105,15 +107,11 @@ fn options(args: &BuiltinArguments) -> BuiltinResult<Options> {
         match text(&args[index])?.to_ascii_lowercase().as_str() {
             "includesubfolders" if descend.is_none() => descend = Some(flag(&args[index + 1])?),
             "codeanalyzerconfiguration" if configuration.is_none() => {
-                configuration = Some(match text(&args[index + 1])?.as_str() {
-                    "active" => "active",
-                    "factory" => "factory",
-                    _ => {
-                        return Err(invalid(
-                            "custom analyzer configuration files are not supported yet",
-                        ))
-                    }
-                });
+                let filename = text(&args[index + 1])?;
+                if filename.is_empty() || filename.contains('\0') {
+                    return Err(invalid("a configuration filename must be nonempty"));
+                }
+                configuration = Some(filename);
             }
             option => {
                 return Err(invalid(format_args!(
@@ -125,7 +123,7 @@ fn options(args: &BuiltinArguments) -> BuiltinResult<Options> {
     Ok(Options {
         paths,
         descend: descend.unwrap_or(true),
-        configuration: configuration.unwrap_or("active"),
+        configuration: configuration.unwrap_or_else(|| "active".into()),
     })
 }
 
@@ -182,8 +180,13 @@ pub async fn code_issues_builtin(
         "source analysis has no finite workspace bound",
     )?;
     let options = options(&args)?;
+    let configuration = match options.configuration.as_str() {
+        "active" => AnalyzerConfiguration::Active,
+        "factory" => AnalyzerConfiguration::Factory,
+        filename => AnalyzerConfiguration::File(filename.into()),
+    };
     let reports = runtime
-        .analyze_m_targets(NAME, &options.paths, options.descend)
+        .analyze_m_targets_with_configuration(NAME, &options.paths, options.descend, configuration)
         .await?;
     let [issues, suppressed] = runtime.analyzer_issue_tables(&reports)?;
     let date = crate::dispatcher::call_builtin_async_with_outputs_in_context(

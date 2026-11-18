@@ -15,6 +15,14 @@ pub enum AnalyzerPathMode {
     Absolute,
 }
 
+#[derive(Clone, Debug, Default)]
+pub enum AnalyzerConfiguration {
+    #[default]
+    Active,
+    Factory,
+    File(PathBuf),
+}
+
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum AnalyzerSeverity {
     Error,
@@ -98,5 +106,6 @@ pub trait RuntimeSourceAnalyzer {
         runtime: RuntimeContext,
         paths: Vec<PathBuf>,
         search_paths: Vec<PathBuf>,
+        configuration: AnalyzerConfiguration,
     ) -> RuntimeServiceFuture<Result<Vec<AnalyzedSource>, RuntimeError>>;
 }

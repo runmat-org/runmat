@@ -1,3 +1,4 @@
+use super::policy::{AnalyzerPolicy, LINE_LENGTH_CHECK};
 use super::*;
 use runmat_config::runtime::{HostConfigDocument, HostRuntimeSettings, ResolvedRuntimeConfig};
 use runmat_hir::{HirDiagnostic, HirDiagnosticSeverity, Span};
@@ -34,7 +35,7 @@ pub async fn check_source_with_runtime_settings<F>(
 where
     F: FnOnce(HostRuntimeSettings) -> Result<ResolvedRuntimeConfig, String>,
 {
-    check_source_impl(request, resolve, false).await
+    check_source_impl(request, resolve, false, None).await
 }
 
 /// Read analyzer facts from the same captured project/path and selected
@@ -46,13 +47,25 @@ pub async fn check_source_for_analyzer<F>(
 where
     F: FnOnce(HostRuntimeSettings) -> Result<ResolvedRuntimeConfig, String>,
 {
-    check_source_impl(request, resolve, true).await
+    check_source_impl(request, resolve, true, None).await
+}
+
+pub(super) async fn check_source_for_policy<F>(
+    request: SourceCheckRequest,
+    resolve: F,
+    policy: &AnalyzerPolicy,
+) -> Result<SourceCheckReport, String>
+where
+    F: FnOnce(HostRuntimeSettings) -> Result<ResolvedRuntimeConfig, String>,
+{
+    check_source_impl(request, resolve, true, Some(policy)).await
 }
 
 async fn check_source_impl<F>(
     mut request: SourceCheckRequest,
     resolve: F,
     annotate: bool,
+    analyzer_policy: Option<&AnalyzerPolicy>,
 ) -> Result<SourceCheckReport, String>
 where
     F: FnOnce(HostRuntimeSettings) -> Result<ResolvedRuntimeConfig, String>,
@@ -67,7 +80,7 @@ where
     scope
         .run(async {
             let provider = runmat_filesystem::current_provider();
-            check_captured(request, path, provider, resolve, annotate).await
+            check_captured(request, path, provider, resolve, annotate, analyzer_policy).await
         })
         .await
         .map_err(display)?
@@ -79,6 +92,7 @@ async fn check_captured<F>(
     provider: Arc<dyn runmat_filesystem::FsProvider>,
     resolve: F,
     annotate: bool,
+    analyzer_policy: Option<&AnalyzerPolicy>,
 ) -> Result<SourceCheckReport, String>
 where
     F: FnOnce(HostRuntimeSettings) -> Result<ResolvedRuntimeConfig, String>,
@@ -179,7 +193,11 @@ where
                 &request,
                 project.as_ref(),
                 provider.clone(),
-                DocumentAnalysisOptions { compat, annotate },
+                DocumentAnalysisOptions {
+                    compat,
+                    annotate,
+                    analyzer_policy,
+                },
             )
             .await?,
         );
@@ -218,9 +236,10 @@ async fn captured_content(
 }
 
 #[derive(Clone, Copy)]
-struct DocumentAnalysisOptions {
+struct DocumentAnalysisOptions<'a> {
     compat: crate::CompatMode,
     annotate: bool,
+    analyzer_policy: Option<&'a AnalyzerPolicy>,
 }
 
 async fn check_document(
@@ -230,7 +249,7 @@ async fn check_document(
     request: &SourceCheckRequest,
     frozen: Option<&FrozenProject>,
     provider: Arc<dyn runmat_filesystem::FsProvider>,
-    options: DocumentAnalysisOptions,
+    options: DocumentAnalysisOptions<'_>,
 ) -> Result<CheckedDocument, String> {
     let directory = path
         .parent()
@@ -317,6 +336,16 @@ async fn check_document(
             );
         }
     }
+    if let Some(policy) = options.analyzer_policy {
+        let diagnostics = policy.diagnostics(&project.sources[0].text);
+        if !diagnostics.is_empty() {
+            project.analysis.extend_diagnostics(
+                diagnostics,
+                runmat_static_analysis::frontend::DiagnosticStage::Analysis,
+            );
+            project.analysis.sort_diagnostics(false);
+        }
+    }
     let errors = project
         .analysis
         .diagnostics
@@ -342,7 +371,7 @@ async fn check_document(
             .iter()
             .enumerate()
             .filter_map(|(index, diagnostic)| {
-                if diagnostic.severity == "error"
+                if (diagnostic.severity == "error" && diagnostic.code != LINE_LENGTH_CHECK)
                     || matches!(
                         diagnostic.stage,
                         CheckStage::Syntax | CheckStage::Compile | CheckStage::MirLowering
