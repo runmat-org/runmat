@@ -574,8 +574,8 @@ mod display_tests {
 
     #[test]
     fn numeric_modes_handle_engineering_carry_subnormals_and_signed_zero() {
-        let owner = DisplayFormatOwner::new(FormatMode::ShortEng);
-        let _scope = select_display_format_owner(&owner);
+        let owner = super::DisplayFormatOwner::new(FormatMode::ShortEng);
+        let _scope = super::select_display_format_owner(&owner);
         assert_eq!(format_number(12_345.0), "12.3450e+003");
         assert_eq!(format_number(999.99996), "1.0000e+003");
         assert_eq!(format_number(-0.0012), "-1.2000e-003");
