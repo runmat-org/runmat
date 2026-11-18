@@ -50,7 +50,7 @@ fn text(value: &Value) -> BuiltinResult<String> {
 fn logical(value: &Value) -> BuiltinResult<bool> {
     match value {
         Value::Bool(value) => Ok(*value),
-        Value::LogicalArray(value) if value.data().len() == 1 => Ok(value.data()[0] != 0),
+        Value::LogicalArray(value) if value.data.len() == 1 => Ok(value.data[0] != 0),
         _ => Err(error(
             "settings: Hidden and ReadOnly must be logical scalars",
         )),

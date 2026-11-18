@@ -9,10 +9,7 @@ use crate::builtins::deep_learning::{
     deep_learning_error, model::execution::host::network::HostValue, model::plan::axes::AxisPlan,
 };
 use crate::context::{
-    host_allocation::{
-        host_allocation_runtime_error, HostAllocationError, HostAllocationPlan,
-        HostAllocationReceipt,
-    },
+    host_allocation::{host_allocation_runtime_error, HostAllocationPlan, HostAllocationReceipt},
     RuntimeContext,
 };
 use crate::BuiltinResult;
