@@ -2,13 +2,16 @@
 // Projection schema: runmat-builtin-module-composition-projection/v6
 
 mod equality_contract;
+mod isapprox;
 mod isequal;
 mod isequaln;
 
+pub use isapprox::*;
 pub use isequal::*;
 pub use isequaln::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
+    values.extend(isapprox::ENTRIES.iter().copied());
     values.extend(isequal::ENTRIES.iter().copied());
     values.extend(isequaln::ENTRIES.iter().copied());
 }

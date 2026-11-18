@@ -2303,6 +2303,24 @@ fn display_script_surface_uses_variable_header() {
 }
 
 #[test]
+fn compiled_isapprox_uses_tolerance_options_and_implicit_expansion() {
+    execute_source_with_catalog(
+        r#"
+        mask = isapprox([1; 2], [1, 2 + 1e-12], "tight");
+        assert(isequal(mask, [true, false; false, true]));
+        assert(isapprox(single(0), single(4e-7)));
+        assert(~isapprox(0, 4e-7));
+        assert(~isapprox(0, 1e-3, RelativeTolerance=0.1));
+        assert(isapprox(0, 1e-3, RelativeTolerance=0.1, AbsoluteTolerance=0.001));
+        assert(~isapprox(NaN, NaN, 'AbsoluteTolerance', 1));
+        assert(isequal(isapprox(sparse([0 2]), [0 3]), [true false]));
+        assert(~isapprox(intmax('uint64'), intmax('uint64') - uint64(1), AbsoluteTolerance=0));
+        "#,
+        "/tmp/runmat_vm_isapprox_forms.m",
+    );
+}
+
+#[test]
 fn compiled_compatibility_release_queries_preserve_result_types_and_comparison_depth() {
     execute_source(
         r#"
