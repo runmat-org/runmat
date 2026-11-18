@@ -842,6 +842,7 @@ const IMAGE_BIAS: &str = "conv2d/bias/.ATTRIBUTES/VARIABLE_VALUE";
 #[cfg(not(target_arch = "wasm32"))]
 enum SpatialTail<'a> {
     Pool(&'a str),
+    Linear,
     Softmax,
     Classifier { batch: i64, int64_content: bool },
 }
@@ -1014,8 +1015,11 @@ fn spatial_model(
         serving.push(add);
         relu_input = "add:output:0";
     }
-    serving.push(unary("relu", "Relu", relu_input));
+    if !matches!(&tail, Some(SpatialTail::Linear)) {
+        serving.push(unary("relu", "Relu", relu_input));
+    }
     let (tail, output_dims): (&str, &[i64]) = match tail {
+        Some(SpatialTail::Linear) => (relu_input, &dims),
         Some(SpatialTail::Softmax) => {
             serving.push(unary("probabilities", "Softmax", "relu:activations:0"));
             ("probabilities:softmax:0", &dims)
@@ -1462,6 +1466,81 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
             }
         }
     }
+    // The rank-four, channels-last Keras BaseConv path emits Conv2D,
+    // direct BiasAdd, and no activation for a linear image head. Use the
+    // existing saver graph to bind the two captured source parameters.
+    let offset = [1., -15.];
+    let (index, shard) = super::checkpoint::tests::f32_bundle(&[
+        (IMAGE_BIAS, &[2], &offset),
+        (IMAGE_KERNEL, &[2, 2, 2, 2], &hwio),
+    ]);
+    for (member, bytes) in [
+        (
+            "saved_model.pb",
+            spatial_model(&hwio, Some(offset), true, Some(SpatialTail::Linear)),
+        ),
+        (super::checkpoint::INDEX, index),
+        (super::checkpoint::NUMERIC_SHARD, shard),
+    ] {
+        std::fs::write(directory.path().join(member), bytes).unwrap();
+    }
+    let spatial_regression = block_on(call_builtin_async(
+        super::NAME,
+        &[
+            folder.clone(),
+            Value::string("OutputLayerType"),
+            Value::string("regression"),
+            Value::string("Verbose"),
+            Value::Bool(false),
+        ],
+    ))
+    .unwrap();
+    let inputs = image_words
+        .into_iter()
+        .chain(image_words.map(|word| -word))
+        .collect::<Vec<_>>();
+    let images = Value::Tensor(Tensor::from_f32(inputs, vec![2, 3, 2, 2]).unwrap());
+    let expected = [
+        28., 43., 40., 65., -42., 7., -6., 3., 12., 21., 30., 39., -26., -41., -38., -63., 44.,
+        -5., -24., -33., -42., -51., -60., -69.,
+    ];
+    let verify_regression = |runtime: Option<&crate::context::RuntimeContext>, value: &Value| {
+        let Value::Object(network) = value else {
+            panic!("typed spatial regression DAGNetwork");
+        };
+        assert!(network.class_name().is(runmat_types::standard::DAG_NETWORK));
+        assert_eq!(network.property("Initialized"), Some(&Value::Bool(true)));
+        let Some(Value::ObjectArray(layers)) = network.property("Layers") else {
+            panic!("typed layer column");
+        };
+        let [Value::Object(_), Value::Object(conv), Value::Object(output)] = layers.data() else {
+            panic!("image, linear convolution and regression");
+        };
+        assert!(conv.class_name().is(K::Convolution2D.class()));
+        assert!(output.class_name().is(K::RegressionOutput.class()));
+        let args = [value.clone(), images.clone()];
+        let prediction = match runtime {
+            Some(runtime) => block_on(call_builtin_async_in_context(runtime, "predict", &args)),
+            None => block_on(call_builtin_async("predict", &args)),
+        }
+        .unwrap();
+        let Value::Tensor(response) = prediction.value() else {
+            panic!("numeric spatial responses");
+        };
+        assert_eq!(response.shape(), [2, 3, 2, 2]);
+        assert_eq!(response.as_f32_slice(), Some(expected.as_slice()));
+    };
+    verify_regression(None, spatial_regression.value());
+    let (reader, loaded) = super::super::persistence::fresh_mat_roundtrip(
+        spatial_regression.value(),
+        &directory.path().join("image-regression.mat"),
+    );
+    let loaded = loaded.expect("fresh-runtime spatial regression MAT restore");
+    let Value::Struct(fields) = loaded.value() else {
+        panic!("MAT variables");
+    };
+    verify_regression(Some(&reader), fields.fields.get("network").unwrap());
+
     let write_classifier = |batch, int64_content| {
         std::fs::write(
             &model_path,

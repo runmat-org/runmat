@@ -888,9 +888,11 @@ fn dtype(node: &Node<'_>, property: &str) -> Result<Float> {
 
 impl Plan<'_> {
     pub(super) fn check_target(&self, output: &Output<'_>) -> Result<()> {
-        if matches!(self.output_geometry, Geometry::Image(_)) && !matches!(output, Output::None) {
+        if matches!(self.output_geometry, Geometry::Image(_))
+            && matches!(output, Output::Classification(_))
+        {
             return Err(Unsupported(
-                "TensorFlow spatial output requires TargetNetwork='dlnetwork'",
+                "TensorFlow spatial output requires TargetNetwork='dlnetwork' or OutputLayerType='regression'",
             ));
         }
         Ok(())
