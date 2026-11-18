@@ -95,6 +95,7 @@ impl RuntimeContext {
         let mut selected = RuntimeContext {
             cleanup_completion: None,
             acceleration_policy: self.acceleration_policy,
+            dense_evd_thread_limit: self.dense_evd_thread_limit,
             graphics_callback_mutation: None,
             execution: self.execution.clone(),
             // Callbacks run in the session's own environment.
@@ -167,6 +168,7 @@ impl RuntimeContext {
         let RuntimeContext {
             cleanup_completion: _,
             acceleration_policy,
+            dense_evd_thread_limit,
             graphics_callback_mutation: _,
             execution,
             environment,
@@ -251,6 +253,7 @@ impl RuntimeContext {
                 Ok(RuntimeContext {
                     cleanup_completion: None,
                     acceleration_policy,
+                    dense_evd_thread_limit,
                     graphics_callback_mutation: None,
                     execution,
                     environment: environment.clone(),
