@@ -96,6 +96,7 @@ struct PreparedDynamicProduct {
     active: FunctionRegistry,
     canonical_v3: Arc<[u8]>,
     source_owner: runmat_runtime::source_context::SelectedProgramSourceOwner,
+    #[cfg(not(target_arch = "wasm32"))]
     receipt: Option<Rc<runmat_vm::SelectedUnitInteropReceipt>>,
     preselected: std::collections::HashMap<
         FunctionId,
@@ -119,6 +120,7 @@ impl PreparedDynamicProduct {
             active,
             canonical_v3,
             source_owner,
+            #[cfg(not(target_arch = "wasm32"))]
             receipt,
             preselected,
             script_sites,
@@ -496,6 +498,7 @@ impl CoreDynamicEvalAdmission {
             active,
             canonical_v3,
             source_owner,
+            #[cfg(not(target_arch = "wasm32"))]
             receipt,
             preselected,
             script_sites,
