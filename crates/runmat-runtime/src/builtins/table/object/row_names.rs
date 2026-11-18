@@ -19,7 +19,7 @@ fn labels(value: &Value) -> BuiltinResult<usize> {
         }
         Value::Cell(value) => {
             value.validate_layout().map_err(invalid_variable)?;
-            (&*value.shape, value.data().len())
+            (value.shape.as_slice(), value.data().len())
         }
         _ => return Err(invalid_variable("paddata: row names must be a text vector")),
     };
