@@ -3,6 +3,7 @@ mod borrowed_output;
 mod case_output;
 mod text_input;
 mod text_layout;
+pub(crate) mod text_match;
 pub(crate) use text_layout::has_unsupported_character_pages;
 
 pub(crate) use borrowed_output::{
