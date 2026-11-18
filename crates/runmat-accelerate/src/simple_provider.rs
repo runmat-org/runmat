@@ -6023,6 +6023,13 @@ impl AccelProvider for InProcessProvider {
         })
     }
 
+    fn resident_select_supported(&self, plan: &runmat_accelerate_api::ResidentSelectPlan) -> bool {
+        matches!(
+            plan.element_type(),
+            NumericElementType::F32 | NumericElementType::F64
+        )
+    }
+
     fn select<'a>(
         &'a self,
         mask: &'a GpuTensorHandle,

@@ -116,17 +116,17 @@ impl ElementwiseInvocationGeometry {
     ) -> Result<Self> {
         let output_lanes = logical_elements
             .checked_mul(2)
-            .ok_or_else(|| anyhow!("complex division output extent overflows"))?;
+            .ok_or_else(|| anyhow!("complex elementwise output extent overflows"))?;
         let words_per_lane = match precision {
             NumericPrecision::F32 => 1,
             NumericPrecision::F64 => 2,
         };
         let word_count = output_lanes
             .checked_mul(words_per_lane)
-            .ok_or_else(|| anyhow!("complex division word extent overflows"))?;
+            .ok_or_else(|| anyhow!("complex elementwise word extent overflows"))?;
         ensure!(
             word_count <= u32::MAX as usize,
-            "complex division raw-word address exceeds shader index range"
+            "complex elementwise raw-word address exceeds shader index range"
         );
         Ok(Self::ComplexElements {
             logical_elements,
@@ -2281,6 +2281,46 @@ impl WgpuProvider {
                 output_storage,
                 logical_output: false,
             },
+        )
+    }
+
+    pub(super) fn fused_resident_select_exec(
+        &self,
+        shader: &str,
+        inputs: &[GpuTensorHandle; 3],
+        plan: &runmat_accelerate_api::ResidentSelectPlan,
+    ) -> Result<GpuTensorHandle> {
+        let invocation_geometry = match plan.storage() {
+            GpuTensorStorage::Real => ElementwiseInvocationGeometry::OutputLanes,
+            GpuTensorStorage::ComplexInterleaved => {
+                ElementwiseInvocationGeometry::complex_elements(
+                    plan.len(),
+                    self.precision,
+                    FusionUniformAbi::Broadcast,
+                )?
+            }
+        };
+        self.fused_elementwise_typed_exec_recorded(
+            shader,
+            inputs,
+            FusedElementwiseWork {
+                output_shape: plan.shape(),
+                len: plan.output_lanes(),
+                invocation_geometry,
+                representation: FusedElementwiseRepresentation {
+                    input_precision: self.precision,
+                    output_precision: self.precision,
+                    output_storage: plan.storage(),
+                    logical_output: false,
+                },
+                uniform_abi: None,
+            },
+            |_| Ok(()),
+            SingleFusionEvidence::Legacy {
+                observed: None,
+                prepared: None,
+            },
+            None,
         )
     }
 

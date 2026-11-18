@@ -18,6 +18,20 @@ struct Provider {
 
 struct Defaults;
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn native_select_requires_provider_opt_in() {
+    let plan = ResidentSelectPlan::for_float_geometry(
+        &[2, 1],
+        &[2, 1],
+        &[1, 1],
+        NumericElementType::F64,
+        GpuTensorStorage::ComplexInterleaved,
+    )
+    .unwrap();
+    assert!(!Defaults.resident_select_supported(&plan));
+}
+
 #[test]
 fn transpose_default_is_typed_unsupported_and_preserves_input_ownership() {
     let owner = TestAllocationOwner::new();

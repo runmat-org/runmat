@@ -2059,6 +2059,10 @@ impl AccelProvider for WgpuProvider {
         })
     }
 
+    fn resident_select_supported(&self, plan: &runmat_accelerate_api::ResidentSelectPlan) -> bool {
+        self.select_geometry_supported(plan)
+    }
+
     fn select<'a>(
         &'a self,
         mask: &'a GpuTensorHandle,

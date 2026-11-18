@@ -3,86 +3,104 @@ use super::*;
 use runmat_accelerate_api::{NumericElementType, ResidentSelectPlan};
 
 impl WgpuProvider {
+    pub(in crate::backend::wgpu::provider) fn select_geometry_supported(
+        &self,
+        plan: &ResidentSelectPlan,
+    ) -> bool {
+        let expected = match self.precision {
+            NumericPrecision::F32 => NumericElementType::F32,
+            NumericPrecision::F64 => NumericElementType::F64,
+        };
+        let Some(uniform_bytes) = crate::backend::wgpu_geometry::fusion_broadcast_uniform_bytes(
+            3,
+            crate::backend::wgpu::params::BCAST_MAX_RANK,
+        ) else {
+            return false;
+        };
+        let Some(output_bytes) = u64::try_from(plan.output_lanes().max(1))
+            .ok()
+            .and_then(|len| len.checked_mul(expected.element_size() as u64))
+        else {
+            return false;
+        };
+        plan.element_type() == expected
+            && plan.shape().len() <= crate::backend::wgpu::params::BCAST_MAX_RANK
+            && plan
+                .shape()
+                .iter()
+                .all(|&extent| u32::try_from(extent).is_ok())
+            && plan
+                .output_lanes()
+                .checked_mul(expected.element_size() / 4)
+                .is_some_and(|words| u32::try_from(words).is_ok())
+            && self
+                .linear_launch
+                .chunk_capacity()
+                .is_some_and(|capacity| capacity != 0)
+            && uniform_bytes <= u64::from(self.adapter_limits.max_uniform_buffer_binding_size)
+            && output_bytes <= self.adapter_limits.max_buffer_size
+            && output_bytes <= u64::from(self.adapter_limits.max_storage_buffer_binding_size)
+            && super::backend_shared::validate_compute_binding_counts(
+                "select",
+                4,
+                5,
+                &self.adapter_limits,
+            )
+            .is_ok()
+    }
+
     pub(crate) fn select_exec(
         &self,
         mask: &GpuTensorHandle,
         then_value: &GpuTensorHandle,
         else_value: &GpuTensorHandle,
     ) -> Result<GpuTensorHandle> {
-        let plan = ResidentSelectPlan::new(mask, then_value, else_value)?;
-        let expected = match self.precision {
-            NumericPrecision::F32 => NumericElementType::F32,
-            NumericPrecision::F64 => NumericElementType::F64,
-        };
-        // A foreign or released allocation is an ownership failure, never an
-        // unsupported-operation signal that could trigger a fallback.
-        let entries = [mask, then_value, else_value]
-            .into_iter()
-            .map(|handle| self.get_entry_raw(handle))
-            .collect::<Result<Vec<_>>>()?;
-        if plan.element_type() != expected {
+        let plan = ResidentSelectPlan::matching_float(mask, then_value, else_value)?;
+        // Authenticate before reporting a capability decline. A foreign or
+        // released allocation is an ownership failure, not a fallback signal.
+        let entries = [
+            self.get_entry_raw(mask)?,
+            self.get_entry_raw(then_value)?,
+            self.get_entry_raw(else_value)?,
+        ];
+        if !self.select_geometry_supported(&plan) {
             return Err(runmat_accelerate_api::unsupported_provider_operation(
-                "select requires the provider's native floating precision",
-            ));
-        }
-        if plan.shape().len() > crate::backend::wgpu::params::BCAST_MAX_RANK
-            || plan
-                .shape()
-                .iter()
-                .any(|&extent| extent > u32::MAX as usize)
-        {
-            return Err(runmat_accelerate_api::unsupported_provider_operation(
-                "select output exceeds GPU broadcast rank or extent limits",
-            ));
-        }
-        if plan.len() > u32::MAX as usize {
-            return Err(runmat_accelerate_api::unsupported_provider_operation(
-                "select output exceeds GPU dispatch length limit",
-            ));
-        }
-        let uniform_bytes = crate::backend::wgpu_geometry::fusion_broadcast_uniform_bytes(
-            3,
-            crate::backend::wgpu::params::BCAST_MAX_RANK,
-        )
-        .ok_or_else(|| anyhow!("select broadcast uniform size overflow"))?;
-        if uniform_bytes > u64::from(self.adapter_limits.max_uniform_buffer_binding_size) {
-            return Err(runmat_accelerate_api::unsupported_provider_operation(
-                "select broadcast uniform exceeds adapter limit",
-            ));
-        }
-        let output_bytes = u64::try_from(plan.len().max(1))
-            .ok()
-            .and_then(|len| len.checked_mul(expected.element_size() as u64))
-            .ok_or_else(|| anyhow!("select output byte count overflow"))?;
-        if output_bytes > self.adapter_limits.max_buffer_size
-            || output_bytes > u64::from(self.adapter_limits.max_storage_buffer_binding_size)
-        {
-            return Err(runmat_accelerate_api::unsupported_provider_operation(
-                "select output exceeds adapter storage limits",
+                "select precision or broadcast extent exceeds GPU limits",
             ));
         }
         // Authenticate all three physical records before allocation or submission.
         // The fused dispatcher performs the same check when it binds the records.
-        for (handle, entry) in [mask, then_value, else_value].into_iter().zip(&entries) {
+        for (index, (handle, entry)) in [mask, then_value, else_value]
+            .into_iter()
+            .zip(&entries)
+            .enumerate()
+        {
+            let storage = if index == 0 {
+                GpuTensorStorage::Real
+            } else {
+                plan.storage()
+            };
+            let lanes = if storage == GpuTensorStorage::ComplexInterleaved {
+                2
+            } else {
+                1
+            };
+            let count = usize::try_from(handle.view().checked_element_count()?)?;
             ensure!(
-                entry.element_type == expected
-                    && entry.storage == GpuTensorStorage::Real
-                    && entry.len
-                        == handle
-                            .shape()
-                            .iter()
-                            .try_fold(1usize, |n, &extent| n.checked_mul(extent))
-                            .ok_or_else(|| anyhow!("select input size overflow"))?,
+                entry.element_type == plan.element_type()
+                    && entry.storage == storage
+                    && (index != 0 || entry.logical)
+                    && count.checked_mul(lanes) == Some(entry.len)
+                    && entry.buffer.size()
+                        <= u64::from(self.adapter_limits.max_storage_buffer_binding_size),
                 "select input allocation and view disagree"
             );
             super::backend_shared::fusion_operand_layout(handle, entry, plan.shape())?;
         }
-        let output = self.fused_elementwise_exec(
-            &crate::backend::wgpu::shaders::select::shader(self.precision),
+        let output = self.fused_resident_select_exec(
+            &crate::backend::wgpu::shaders::select::shader(self.precision, plan.storage()),
             &[mask.clone(), then_value.clone(), else_value.clone()],
-            plan.shape(),
-            plan.len(),
-            GpuTensorStorage::Real,
+            &plan,
         )?;
         ensure!(
             ![mask, then_value, else_value]
@@ -182,6 +200,67 @@ mod tests {
         drop((mask, then_value, else_value, reshaped_then, reshaped_else));
         assert!(block_on(provider.download_numeric(&output)).is_ok());
         assert!(block_on(provider.download_numeric(&reshaped)).is_ok());
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    #[ignore = "requires provisioned WGPU adapter; run explicitly with --ignored"]
+    fn actual_wgpu_selects_complex_pair_words_without_transfer() {
+        let provider = crate::backend::wgpu::provider::register_wgpu_provider(
+            crate::backend::wgpu::provider::WgpuProviderOptions::default(),
+        )
+        .expect("resident complex select qualification requires a WGPU adapter");
+        let mask = provider
+            .upload_logical(&HostLogicalTensorView {
+                data: &[1, 0],
+                shape: &[2, 1],
+            })
+            .unwrap();
+        macro_rules! check {
+            ($precision:ident, $ty:ty, $bits:expr) => {{
+                let payload = <$ty>::from_bits($bits);
+                let inf = <$ty>::INFINITY;
+                let upload = |shape: &[usize], data: &[$ty]| {
+                    provider
+                        .upload_numeric(&HostNumericTensorView {
+                            data: HostNumericDataView::$precision(data),
+                            shape,
+                            storage: GpuTensorStorage::ComplexInterleaved,
+                        })
+                        .unwrap()
+                };
+                let input = upload(&[1, 2], &[payload, -0.0, inf, -inf]);
+                let zero = upload(&[1, 1], &[0.0, 0.0]);
+                let plan = ResidentSelectPlan::matching_float(&mask, &input, &zero).unwrap();
+                assert!(provider.resident_select_supported(&plan));
+                provider.reset_telemetry();
+                let output = block_on(provider.select(&mask, &input, &zero)).unwrap();
+                assert_eq!(provider.telemetry_snapshot().download_bytes, 0);
+                assert_eq!(provider.telemetry_snapshot().upload_bytes, 0);
+                assert_eq!(output.shape(), &[2, 2]);
+                assert_eq!(
+                    output.physical().storage(),
+                    GpuTensorStorage::ComplexInterleaved
+                );
+                assert_eq!(output.physical().element_type(), plan.element_type());
+                assert!(!output.shares_allocation_with(&input));
+                let HostNumericDataOwned::$precision(values) =
+                    block_on(provider.download_numeric(&output)).unwrap().data
+                else {
+                    panic!("complex select changed the branch representation");
+                };
+                assert_eq!(
+                    values.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                    [payload, -0.0, 0.0, 0.0, inf, -inf, 0.0, 0.0].map(<$ty>::to_bits)
+                );
+            }};
+        }
+        match provider.precision() {
+            runmat_accelerate_api::ProviderPrecision::F32 => check!(F32, f32, 0x7fc0_0021),
+            runmat_accelerate_api::ProviderPrecision::F64 => {
+                check!(F64, f64, 0x7ff8_0000_0000_0021)
+            }
+        }
     }
 
     #[test]
