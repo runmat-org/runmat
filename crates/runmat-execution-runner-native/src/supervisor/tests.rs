@@ -22,6 +22,7 @@ use super::{LocalSupervisor, LocalSupervisorConfig};
 
 mod borrowing;
 mod submission_wire;
+mod script_worker;
 
 pub(super) fn test_config(temp: &tempfile::TempDir) -> LocalSupervisorConfig {
     let executable = temp.path().join("driver.sh");
@@ -750,7 +751,7 @@ async fn persisted_graph_failure_keeps_its_typed_workload_identity() {
                 "supervisor-script-graph",
                 "workspace_job.m",
                 "workspace_job.m",
-                "created = 8;",
+                "created = 8; assert(~isempty(getCurrentJob())); assert(~isempty(getCurrentTask()));",
             ),
             None,
         )
@@ -880,6 +881,7 @@ async fn persisted_graph_failure_keeps_its_typed_workload_identity() {
         "replay validation grants no public ingress"
     );
     reopened.validate_retained().unwrap();
+    script_worker::retained_script_lease_and_child_roundtrip(script.clone()).await;
     let (retained_record, _) = store.create_graph(retained, 1).unwrap();
     let restored = store
         .retained_submission(retained_record.handle.id)

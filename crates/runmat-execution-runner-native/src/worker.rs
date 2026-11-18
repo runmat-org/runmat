@@ -8,6 +8,8 @@ use crate::{NativeExecutionError, NativeExecutionResult};
 
 mod collective;
 mod console;
+mod script;
+pub(crate) use script::VerifiedStagedScriptGrant;
 pub(crate) mod bootstrap;
 
 /// One bounded private control frame between a native worker and its parent.
@@ -251,7 +253,7 @@ async fn execute_staged_graph(
         NativeExecutionError::Protocol("Graph wire length exceeds this worker address space".into())
     })?;
     let assignment = reference.assignment.clone();
-    let request = open_staged_graph(reference)?;
+    let (request, script_grant) = open_staged_graph(reference)?;
     let controls = request
         .invocation_controls
         .as_ref()
@@ -300,6 +302,7 @@ async fn execute_staged_graph(
         cancellation.token(),
         std::path::Path::new(&scratch),
         console_host.clone(),
+        script_grant,
     );
     tokio::pin!(execution);
     let mut control_open = true;
@@ -349,7 +352,10 @@ async fn execute_staged_graph(
 
 fn open_staged_graph(
     reference: StagedGraphWorkerReference,
-) -> NativeExecutionResult<runmat_execution_artifact::GraphExecutionRequest> {
+) -> NativeExecutionResult<(
+    runmat_execution_artifact::GraphExecutionRequest,
+    Option<VerifiedStagedScriptGrant>,
+)> {
     use runmat_execution::identity::ArtifactId;
 
     let expected_id =
@@ -367,6 +373,37 @@ fn open_staged_graph(
         NativeExecutionError::Protocol("staged Graph artifact root is absent".into())
     })?;
     let store = crate::local_store::ArtifactStore::from_existing_root(root.into())?;
+    open_staged_graph_in_store(reference, &store)
+}
+
+pub(crate) fn open_staged_graph_in_store(
+    reference: StagedGraphWorkerReference,
+    store: &crate::local_store::ArtifactStore,
+) -> NativeExecutionResult<(
+    runmat_execution_artifact::GraphExecutionRequest,
+    Option<VerifiedStagedScriptGrant>,
+)> {
+    use runmat_execution::identity::ArtifactId;
+    if reference.artifact_id
+        != ArtifactId::derive(&[b"graph-worker-request-v10", reference.stored_digest.bytes()])
+    {
+        return Err(NativeExecutionError::Protocol(
+            "staged Graph artifact ID differs from its exact digest".into(),
+        ));
+    }
+    reference
+        .assignment
+        .validate()
+        .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
+    reference
+        .resources
+        .validate()
+        .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
+    reference
+        .assignment
+        .resources
+        .validate_for_request(&reference.resources)
+        .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
     let mut stored: StoredGraphProgram = store.read_verified(
         reference.artifact_id,
         &reference.stored_digest,
@@ -386,12 +423,23 @@ fn open_staged_graph(
     // ordinary caller/remote ingress still rejects self-issued placement.
     // Older artifacts carry None and remain ordinary assigned tasks. The child
     // may not supply its own assignment, and tampered bytes fail read_verified.
-    stored.request.assignment = Some(reference.assignment);
+    stored.request.assignment = Some(reference.assignment.clone());
     stored
         .request
         .validate()
         .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
-    Ok(stored.request)
+    let script_grant = if matches!(
+        &stored.request.roots,
+        runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. }
+    ) {
+        Some(VerifiedStagedScriptGrant::from_private_parent(
+            &stored.request,
+            &reference,
+        )?)
+    } else {
+        None
+    };
+    Ok((stored.request, script_grant))
 }
 
 pub(crate) async fn execute(request: WorkerRequest) -> WorkerResponse {

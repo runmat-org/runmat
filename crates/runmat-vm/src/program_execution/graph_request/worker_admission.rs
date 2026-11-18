@@ -10,6 +10,10 @@ pub struct SelectedScriptWorkerAdmission {
     context: RuntimeContextLocalId,
     target: runmat_execution_artifact::ValidatedV15ScriptTarget,
     console: Option<Rc<PortableConsoleHost>>,
+    durable: Option<(
+        runmat_execution::ProgramExecutionAssignment,
+        runmat_execution::JobId,
+    )>,
 }
 
 impl SelectedScriptWorkerAdmission {
@@ -44,7 +48,35 @@ impl SelectedScriptWorkerAdmission {
                 .v15_script_target()
                 .map_err(|error| graph_error(error.to_string()))?,
             console: None,
+            durable: None,
         })
+    }
+
+    /// Selected native hosts call this only after verifying their private
+    /// parent launch and complete staged artifact. Wire placement alone is
+    /// not evidence that a host selected this execution route.
+    pub fn for_selected_durable_host(
+        runtime: &RuntimeContext,
+        admitted: &ArchiveAdmittedGraphExecutionRequest,
+        capabilities: &BTreeSet<Capability>,
+        assignment: &runmat_execution::ProgramExecutionAssignment,
+        job: runmat_execution::JobId,
+    ) -> Result<Self, runmat_runtime::RuntimeError> {
+        let mut admission = Self::for_selected_host(runtime, admitted, capabilities)?;
+        assignment
+            .validate()
+            .map_err(|error| graph_error(error.to_string()))?;
+        if !capabilities.contains(&Capability::ProcessIsolation)
+            || assignment.backend != runmat_execution::PoolBackend::LocalProcesses
+            || admitted.request().assignment.as_ref() != Some(assignment)
+            || admitted.request().job_id != Some(job)
+        {
+            return Err(graph_error(
+                "Script durable host differs from its verified placement",
+            ));
+        }
+        admission.durable = Some((assignment.clone(), job));
+        Ok(admission)
     }
 
     /// Attach the selected host's existing console capture explicitly. The
@@ -107,6 +139,18 @@ impl SelectedScriptWorkerAdmission {
     ) -> Result<Option<Rc<PortableConsoleHost>>, ProgramExecutionResponse> {
         self.ensure_matches(runtime, admitted)
             .map_err(|error| failure(error.to_string()))?;
+        match &self.durable {
+            Some((assignment, job))
+                if admitted.request().assignment.as_ref() == Some(assignment)
+                    && admitted.request().job_id == Some(*job) => {}
+            None if admitted.request().assignment.is_none()
+                && admitted.request().job_id.is_none() => {}
+            _ => {
+                return Err(failure(
+                    "Script workspace assigned-job authority requires an owned durable worker host",
+                ))
+            }
+        }
         Ok(self.console)
     }
 }

@@ -141,11 +141,11 @@ explicitly attach its existing `PortableConsoleHost` to Script admission. The
 subgrant checks original Runtime/program, captured limits, live retention and
 owner identity. The worker uses that same capture and sink; the host still
 seals it once after execution and cleanup. Generic caller presenters are never
-inherited. Assigned job/task requests also remain refused until the
-existing durable attempt owner can issue their scope into the fresh worker;
-wire job IDs and placement fields alone do not issue that authority. Public
-submission, scheduler labels and default worker
-capability advertising remain closed pending integration and qualification.
+inherited. Assigned Script requests additionally require the existing durable
+attempt owner's grant and verified private staged launch. Wire job IDs and
+placement fields alone do not issue that authority. Public submission,
+scheduler selection and default worker capability advertising remain closed
+pending integration and qualification.
 
 Archive admission can issue a `ValidatedV15ScriptTarget` for host-local
 validation. Its opaque `GraphTarget` label hashes the exact primary unit and
@@ -162,9 +162,19 @@ preparation, the existing durable request envelope, content identity and
 scheduler admission. Ordinary Graph ingress refuses Script roots, including
 the historical task-free route, which could persist a Script but could not
 execute it. Stored Script validation checks the complete V15 product and exact
-original task; it does not issue execution authority. Assigned Script execution
-still requires the lease-derived worker grant and staged-child integration.
-No client command or default capability advertisement enables this path.
+original task; it does not issue execution authority. A nonserialized grant
+borrows the physical attempt lease and checks the persisted full batch digest,
+immutable assignment, exact selected configuration and pending revocation.
+Staging checks this seal again before adding the lease-owned job ID and hashing
+the complete Graph projection. The child verifies the existing private launch's
+stored digest, length, assignment and resource linkage, then binds a local
+receipt to the complete assigned Graph. The batch digest and staged Graph digest
+cover different envelopes; the private parent launch transfers authority between
+them. The child does not infer host support from arbitrary resource data.
+It passes the verified receipt and original console host into the opt-in VM
+preparation and existing workspace/cleanup owners. No client command or default
+capability advertisement enables this path. Native process-launch qualification
+and public producer/result-consumer integration remain required.
 
 `parfeval` schedules one function invocation and returns a future:
 

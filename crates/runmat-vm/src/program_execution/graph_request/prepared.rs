@@ -141,12 +141,6 @@ pub(super) fn prepare(
             "script worker admission cannot authorize a callable request",
         ));
     }
-    if is_script && (admitted.request().assignment.is_some() || admitted.request().job_id.is_some())
-    {
-        return Err(failure(
-            "Script workspace assigned-job authority requires an owned durable worker host",
-        ));
-    }
     if is_script
         && admitted
             .request()
