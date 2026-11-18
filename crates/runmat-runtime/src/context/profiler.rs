@@ -9,9 +9,11 @@ mod control;
 mod lines;
 mod language;
 mod snapshot;
+mod script;
 pub use control::*;
 pub use language::*;
 pub use lines::{ProfilerLineKind, ProfilerLineObservation};
+pub use script::{ProfilerScriptDefinition, ProfilerScriptSource};
 pub use snapshot::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -111,6 +113,7 @@ struct Invocation {
     last_pc: Option<usize>,
     line_sites: bool,
     script: bool,
+    script_definition: Option<ProfilerScriptDefinition>,
 }
 #[derive(Clone)]
 struct SemanticIdentity {
@@ -579,6 +582,7 @@ impl RuntimeContext {
                 last_pc: None,
                 line_sites: false,
                 script: false,
+                script_definition: None,
             })
             .is_err()
         {
@@ -630,6 +634,10 @@ impl RuntimeContext {
                             .semantic
                             .as_ref()
                             .is_some_and(|identity| identity.source.is_some())
+                            || entry
+                                .script_definition
+                                .as_ref()
+                                .is_some_and(|definition| definition.source_ref().is_some())
                     })
                     .count(),
                 parented: collector
@@ -656,7 +664,7 @@ impl RuntimeContext {
                 unidentified_scripts: collector
                     .invocations
                     .iter()
-                    .filter(|entry| entry.script)
+                    .filter(|entry| entry.script && entry.script_definition.is_none())
                     .count(),
             })
     }

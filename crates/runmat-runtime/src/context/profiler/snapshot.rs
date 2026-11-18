@@ -49,6 +49,12 @@ pub struct ProfilerInvocationObservation {
     pub completed_elapsed: Option<Duration>,
     pub failed: bool,
     pub unidentified_script: bool,
+    script_definition: Option<ProfilerScriptDefinition>,
+}
+impl ProfilerInvocationObservation {
+    pub fn script_definition(&self) -> Option<&ProfilerScriptDefinition> {
+        self.script_definition.as_ref()
+    }
 }
 pub struct ProfilerSnapshot {
     functions: HostControlVec<ProfilerFunctionTotals>,
@@ -98,6 +104,7 @@ struct FrozenInvocation {
     elapsed: Option<Duration>,
     failed: bool,
     script: bool,
+    script_definition: Option<ProfilerScriptDefinition>,
 }
 struct SnapshotGate {
     state: Weak<RuntimeContextState>,
@@ -221,6 +228,7 @@ impl RuntimeContext {
                     elapsed: entry.elapsed,
                     failed: entry.failed,
                     script: entry.script,
+                    script_definition: entry.script_definition.clone(),
                 },
             )?;
         }
@@ -370,7 +378,9 @@ impl RuntimeContext {
                     function: mapping[ordinal],
                     completed_elapsed: invocation.elapsed,
                     failed: invocation.failed,
-                    unidentified_script: invocation.script,
+                    unidentified_script: invocation.script
+                        && invocation.script_definition.is_none(),
+                    script_definition: invocation.script_definition.clone(),
                 },
             )?;
         }

@@ -4,7 +4,7 @@ use runmat_runtime::context::{RuntimeContext, RuntimeProfilerFrame};
 
 pub(super) fn enter_workspace(
     runtime: RuntimeContext,
-    bytecode: &Bytecode,
+    bytecode: &mut crate::interpreter::bytecode_owner::BytecodeOwner,
 ) -> Result<(RuntimeContext, Option<RuntimeProfilerFrame>), RuntimeError> {
     if !runtime.profiler_observes_semantic_frames() {
         return Ok((runtime, None));
@@ -12,7 +12,8 @@ pub(super) fn enter_workspace(
     // A public mutable view's active_function does not prove that its
     // instructions are the registry's retained immutable definition body.
     let (runtime, frame) = if bytecode.active_function.is_none() {
-        runtime.enter_unidentified_profiler_script()?
+        let definition = bytecode.profiler_script_definition(&runtime)?;
+        runtime.enter_selected_profiler_script(definition)?
     } else {
         runtime.enter_unidentified_profiler_frame()?
     };

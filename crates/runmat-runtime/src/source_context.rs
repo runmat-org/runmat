@@ -335,6 +335,16 @@ impl ProgramSourceBinding {
     ) -> Option<RuntimeSourceRef> {
         self.sources.get(&ordinal).copied()
     }
+    /// Retain the exact issued lease without cloning its provenance Strings.
+    pub(crate) fn retained_source_lease(
+        &self,
+        source: RuntimeSourceRef,
+    ) -> Option<RuntimeSourceLease> {
+        self._leases
+            .iter()
+            .find(|lease| lease.source_ref() == source)
+            .cloned()
+    }
 
     pub(crate) fn source_ordinal(
         &self,
@@ -474,6 +484,11 @@ pub(crate) fn bind_existing_program_source(
 }
 
 impl RuntimeSourceLease {
+    /// Borrow immutable text/path facts. Portable identity remains owned by
+    /// the lease's separate admitted provenance, rather than a copied record.
+    pub(crate) fn borrowed_source_info(&self) -> &SourceInfo {
+        &self.0.info
+    }
     pub fn source_id(&self) -> SourceId {
         self.0
             .info

@@ -20,6 +20,7 @@ use crate::bytecode::Bytecode;
 struct SharedBytecode {
     bytecode: Option<Bytecode>,
     display_name: String,
+    profiler_script: std::cell::OnceCell<runmat_runtime::context::ProfilerScriptDefinition>,
     _claim: Option<ExactHostAllocationClaim>,
 }
 
@@ -41,6 +42,37 @@ impl Deref for BytecodeLease {
 impl BytecodeLease {
     pub fn display_name(&self) -> &str {
         &self.0.get().display_name
+    }
+    pub(crate) fn profiler_script_definition(
+        &self,
+        context: &RuntimeContext,
+    ) -> Result<runmat_runtime::context::ProfilerScriptDefinition, RuntimeError> {
+        let cache = &self.0.get().profiler_script;
+        if cache.get().is_none() {
+            let source = self.source_id.and_then(crate::BytecodeSourceRef::runtime);
+            let receipt = context
+                .prepare_profiler_script_definition(source)
+                .map_err(|cause| {
+                    runmat_runtime::build_runtime_error(cause.to_string())
+                        .with_identifier("RunMat:Profiler:ScriptIdentity")
+                        .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
+                        .with_source(cause)
+                        .build()
+                })?;
+            // Selected admission may reenter. The first exact immutable product
+            // receipt wins; never replace its identity with a later candidate.
+            let _ = cache.set(receipt);
+        }
+        let definition = cache.get().unwrap();
+        if !definition.is_issued_in(context) {
+            return Err(runmat_runtime::build_runtime_error(
+                "script observation belongs to another source/session selection",
+            )
+            .with_identifier("RunMat:Profiler:ScriptIdentity")
+            .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
+            .build());
+        }
+        Ok(definition.clone())
     }
 }
 
@@ -80,6 +112,16 @@ impl BytecodeOwner {
     pub fn shared_lease(&self) -> Option<BytecodeLease> {
         self.shared.clone()
     }
+    pub(crate) fn profiler_script_definition(
+        &mut self,
+        context: &RuntimeContext,
+    ) -> Result<runmat_runtime::context::ProfilerScriptDefinition, RuntimeError> {
+        self.promote_shared(context)?;
+        self.shared
+            .as_ref()
+            .unwrap()
+            .profiler_script_definition(context)
+    }
 
     pub fn promote_shared(&mut self, context: &RuntimeContext) -> Result<(), RuntimeError> {
         if self.shared.is_some() {
@@ -109,6 +151,7 @@ impl BytecodeOwner {
                 ExactShared::try_new(SharedBytecode {
                     bytecode: None,
                     display_name: String::new(),
+                    profiler_script: std::cell::OnceCell::new(),
                     _claim: Some(claim),
                 })
                 .map_err(|_| ExactHostNumericAllocationError::AllocationFailed)
@@ -116,6 +159,7 @@ impl BytecodeOwner {
             None => ExactShared::try_new(SharedBytecode {
                 bytecode: None,
                 display_name: String::new(),
+                profiler_script: std::cell::OnceCell::new(),
                 _claim: None,
             })
             .map_err(|_| {

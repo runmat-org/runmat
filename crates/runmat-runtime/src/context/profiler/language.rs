@@ -10,6 +10,7 @@ pub struct ProfilerReportPrerequisites {
     pub incomplete_call_routes: bool,
     pub unidentified_invocations: usize,
     pub unidentified_scripts: usize,
+    pub script_function_table_unavailable: usize,
     pub function_names_unavailable: bool,
     pub matlab_line_counts_unqualified: bool,
     pub clock_precision_unavailable: bool,
@@ -38,8 +39,19 @@ impl ProfilerInfoProjection {
         let status = self.snapshot.status;
         ProfilerReportPrerequisites {
             incomplete_call_routes: !self.snapshot.complete_call_coverage(),
-            unidentified_invocations: status.invocations - status.semantic,
+            unidentified_invocations: self
+                .snapshot
+                .invocations()
+                .iter()
+                .filter(|entry| entry.function.is_none() && entry.script_definition().is_none())
+                .count(),
             unidentified_scripts: status.unidentified_scripts,
+            script_function_table_unavailable: self
+                .snapshot
+                .invocations()
+                .iter()
+                .filter(|entry| entry.script_definition().is_some())
+                .count(),
             function_names_unavailable: true,
             matlab_line_counts_unqualified: !self.snapshot.matlab_line_counts_qualified(),
             clock_precision_unavailable: self.snapshot.clock_precision().is_none(),

@@ -154,32 +154,53 @@ These source witnesses have not been executed in this no-build lane.
 ## Observe direct workspace execution
 
 `interpret_workspace_inner` enters a real observation frame after input extent
-preparation and retains it through interpreter execution and completion/error.
+and interpreter-state preparation and retains it through execution and completion/error.
 Pending future destruction abandons that guard through the same lifecycle as
 semantic frames. Inactive collection selects no clock, issues no definition and
-allocates no observation metadata. A script remains explicitly unidentified;
-its child calls inherit its actual parent ordinal. A mutable Bytecode view's
+allocates no observation metadata. Script child calls inherit the actual parent
+ordinal. A mutable Bytecode view's
 active-function marker cannot select the registry's definition on its behalf.
-Direct function views therefore also retain unavailable identity. Native resume
+Direct function views retain unavailable identity. Native resume
 entry and controls enabled midway through a script remain separate coverage gaps.
 
-The existing source-frame fixture now includes a compiled script/local-function
-call and an exceptional workspace exit. Its snapshot retains script intervals
-and parent links while leaving the script function index absent. It does not
+The existing source-frame fixture includes a compiled script/local-function
+call and an exceptional workspace exit. Its snapshot retains script intervals,
+parent links and the selected script receipt below, while leaving its function
+index absent. It does not
 qualify compiled calls to a registered `profile` builtin; registration remains
 closed.
 
-`InterpreterState` owns its selected compiler product through `BytecodeOwner`.
-Its admitted `promote_shared` path moves the immutable product into
-`ExactShared<SharedBytecode>`; copies retain the same `BytecodeLease`. The smallest
-named-script identity seam belongs there: issue one process-local observation
-identity when an immutable product is selected, retain its exact issued source
-facts, share identity across leases and create a fresh identity after executable
-replacement/restoration. Do not derive identity from display text, source text
-or a serialized number. The shared carrier requires review: existing
-`FunctionDefinitionLease` expects `Arc<FunctionDefinitionOwner>`, whereas this
-product is `ExactShared`. Adding an unadmitted Arc would escape finite authority.
-No parallel registry or identity allocator is added by this packet.
+## Retain the selected immutable script identity
+
+`InterpreterState` owns its compiler product through `BytecodeOwner`. Active
+script observation promotes that product through the existing admitted
+`ExactShared<SharedBytecode>` owner. Its one-time receipt slot retains an opaque
+`ProfilerScriptDefinition`; aliases of the same `BytecodeLease` share identity.
+A new frozen product gets a fresh identity, even if its text is equal. Public
+borrowed Bytecode entry creates a new owned product; this packet does not merge
+such independent products into one MATLAB FunctionTable row.
+
+The receipt admits its exact shared block through the original control owner.
+It retains only the exact issued `RuntimeSourceLease`, without holding VM code,
+registers, RuntimeContext or an executable capability. Snapshot aliases preserve
+the receipt and source facts after the live collector and compiler owner retire.
+The existing exact-shared deallocation order releases the block before its
+claim. No additional definition Arc or parallel registry is introduced.
+
+Source capture borrows the selected binding's exact lease. Borrowed name, text
+and optional absolute path come from that lease's immutable facts; cloning
+SourceInfo would allocate its private provenance Strings and is avoided. A
+Program-only/legacy source with no issued runtime reference stays unavailable.
+A supplied foreign reference or a receipt reused in another session is refused.
+Missing absolute paths remain absent. The receipt's source name does not by
+itself establish MATLAB FunctionName or CompleteName spelling for scripts.
+
+The compiled source-frame witness checks exact source text/name, absent absolute
+path, shared-lease identity, new-product distinction, foreign-session refusal
+and retained snapshot facts. The managed ledger witness checks receipt retention
+through clear and final-zero release. These fixtures remain unrun in this lane.
+Script FunctionTable grouping and script line-target observation remain the next
+owner extensions. Full report and MATLAB ExecutedLines publication stay closed.
 
 This lane continues `b42ff953d3` on `0a29e9308d` and incorporates the API behavior
 from coordinator `7751d1d4c6`: live `ProfilerHistoryObservation`, frame-safe

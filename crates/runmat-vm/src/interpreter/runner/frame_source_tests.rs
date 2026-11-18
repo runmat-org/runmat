@@ -380,13 +380,13 @@ fn semantic_profiler_lines_use_compiler_statements_and_retained_definition_keys(
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
-fn compiled_workspace_profiler_keeps_script_identity_unavailable_and_parents_real_children() {
+fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_children() {
     use runmat_runtime::context::{ProfilerCapacities, ProfilerHistoryMode};
     let text = "answer=profile_script_child();\nfunction y=profile_script_child()\n y=3;\nend\n";
     let ast = runmat_parser::parse(text).unwrap();
     let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty()).unwrap();
     let mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
-    let compiled =
+    let mut compiled =
         crate::bytecode::compile(&hir.assembly, &mir, hir.assembly.entrypoints[0].id).unwrap();
     assert!(compiled.active_function.is_none());
     let runtime = selected_runtime_for(text).with_acceleration_policy(
@@ -398,6 +398,9 @@ fn compiled_workspace_profiler_keeps_script_identity_unavailable_and_parents_rea
             calibrate: false,
         },
     );
+    compiled.source_id = Some(crate::BytecodeSourceRef::Runtime(
+        runtime.program_source_ref(ProgramSourceId(0)).unwrap(),
+    ));
     let prepared = runtime
         .prepare_profiler_collector(
             ProfilerCapacities {
@@ -430,14 +433,37 @@ fn compiled_workspace_profiler_keeps_script_identity_unavailable_and_parents_rea
             status.unidentified_scripts,
             status.parented
         ),
-        (1, 1, 1)
+        (1, 0, 1)
     );
     assert_eq!(status.fault, None);
     runtime.pause_profiler_collector().unwrap();
     let snapshot = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
     assert_eq!(snapshot.functions().len(), 1);
     assert_eq!(snapshot.invocations().len(), 2);
-    assert!(snapshot.invocations()[0].unidentified_script);
+    assert!(!snapshot.invocations()[0].unidentified_script);
+    let script = snapshot.invocations()[0].script_definition().unwrap();
+    assert_eq!(script.source_info().unwrap().name(), "selected.m");
+    assert_eq!(script.source_info().unwrap().text(), text);
+    assert!(
+        script.source_info().unwrap().fullpath_name().is_none(),
+        "no invented absolute file name"
+    );
+    let mut selected_owner =
+        crate::interpreter::bytecode_owner::BytecodeOwner::direct(compiled.clone(), String::new());
+    let first = selected_owner.profiler_script_definition(&runtime).unwrap();
+    let lease = selected_owner.shared_lease().unwrap();
+    let alias = lease.profiler_script_definition(&runtime).unwrap();
+    assert!(first.same_definition(&alias));
+    let mut replacement =
+        crate::interpreter::bytecode_owner::BytecodeOwner::direct(compiled.clone(), String::new());
+    assert!(
+        !first.same_definition(&replacement.profiler_script_definition(&runtime).unwrap()),
+        "a new frozen product has a new observation identity"
+    );
+    assert!(
+        !first.is_issued_in(&selected_runtime_for(text)),
+        "source text does not authenticate another session"
+    );
     assert_eq!(snapshot.invocations()[0].function, None);
     assert_eq!(snapshot.invocations()[1].parent, Some(0));
     assert_eq!(snapshot.invocations()[1].function, Some(0));
@@ -460,7 +486,7 @@ fn compiled_workspace_profiler_keeps_script_identity_unavailable_and_parents_rea
     );
     assert!(
         snapshot.edges().is_empty(),
-        "unidentified script has no invented function index"
+        "script FunctionTable projection remains separate from its genuine product identity"
     );
     assert!(!snapshot.complete_call_coverage());
     runtime.resume_profiler_collector().unwrap();
@@ -495,5 +521,5 @@ fn compiled_workspace_profiler_keeps_script_identity_unavailable_and_parents_rea
         "retained snapshot is immutable"
     );
     runtime.clear_profiler_collector().unwrap();
-    assert_eq!(snapshot.status.unidentified_scripts, 1);
+    assert_eq!(snapshot.status.unidentified_scripts, 0);
 }

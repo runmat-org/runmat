@@ -1325,20 +1325,18 @@ async fn interpret_workspace_inner(
     let borrowed_inputs =
         crate::runtime::gc::ManagedRoots::from_traced(&initial_vars).map_err(RuntimeError::new)?;
     let initial_vars = initial_vars.prepare_extent(&runtime, bytecode.var_count)?;
-    let (runtime, profiler_frame) = profiler::enter_workspace(runtime, bytecode)?;
-    let result = async {
-        let mut state = Box::new(InterpreterState::from_vars_in_context(
-            bytecode.clone(),
-            initial_vars,
-            initial_assigned_var_count,
-            current_function_name,
-            invocation_arity,
-            runtime.clone(),
-        )?);
-        state.context.dynamic_eval_admission = dynamic_admission;
-        Box::pin(run_interpreter_owned(state)).await
-    }
-    .await;
+    let mut state = Box::new(InterpreterState::from_vars_in_context(
+        bytecode.clone(),
+        initial_vars,
+        initial_assigned_var_count,
+        current_function_name,
+        invocation_arity,
+        runtime.clone(),
+    )?);
+    state.context.dynamic_eval_admission = dynamic_admission;
+    let (runtime, profiler_frame) = profiler::enter_workspace(runtime, &mut state.bytecode)?;
+    state.context.runtime = runtime.clone();
+    let result = Box::pin(run_interpreter_owned(state)).await;
     let result = match profiler_frame {
         Some(frame) => frame.complete(&runtime, result),
         None => result,

@@ -1321,6 +1321,32 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         .prepare_profiler_collector(capacities, ProfilerHistoryMode::Sequence)
         .unwrap();
     context.commit_profiler_collector(staged).unwrap();
+    let definition = context.prepare_profiler_script_definition(None).unwrap();
+    assert!(definition.source_info().is_none());
+    let (script_runtime, script) = context
+        .clone()
+        .enter_selected_profiler_script(definition.clone())
+        .unwrap();
+    script.complete(&script_runtime, Ok(())).unwrap();
+    context.pause_profiler_collector().unwrap();
+    let script_snapshot = futures::executor::block_on(context.snapshot_stopped_profiler()).unwrap();
+    assert!(script_snapshot.invocations()[0]
+        .script_definition()
+        .unwrap()
+        .same_definition(&definition));
+    drop(definition);
+    context.clear_profiler_collector().unwrap();
+    assert!(
+        ledger.snapshot().live_reserved_bytes > 0,
+        "snapshot retains its exact script receipt"
+    );
+    drop(script_snapshot);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    let staged = context
+        .prepare_profiler_collector(capacities, ProfilerHistoryMode::Sequence)
+        .unwrap();
+    context.commit_profiler_collector(staged).unwrap();
     let active = context.begin_profiler_invocation(None).unwrap();
     cancellation.cancel(CancellationReason::User);
     assert!(matches!(
