@@ -23,6 +23,7 @@ use read_source::PropertyReadSource;
 mod axes_read;
 #[path = "properties/figure_plan.rs"]
 mod figure_plan;
+pub(crate) use figure_plan::prepare_app_figure;
 #[path = "properties/figure_read.rs"]
 mod figure_read;
 #[path = "properties/receiver.rs"]

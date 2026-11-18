@@ -4271,6 +4271,71 @@ pub fn new_figure_handle() -> FigureHandle {
     handle
 }
 
+/// Publish a prepared app figure once, retaining its exact receiver across
+/// host callbacks. Numeric aliases can never replace the prepared owner.
+pub(crate) fn create_app_figure(
+    initial: Figure,
+    tag: String,
+    check: impl FnOnce() -> BuiltinResult<()>,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    const BUILTIN: &str = "uifigure";
+    let handle = {
+        let mut reg = registry();
+        let mut candidate = reg.next_handle;
+        loop {
+            let next = candidate.as_u32().checked_add(1).ok_or_else(|| {
+                super::plotting_error(BUILTIN, "figure identifier space exhausted")
+            })?;
+            if !reg.figures.contains_key(&candidate) {
+                // Reserve this ID for fresh allocation without changing
+                // current figure or placing incomplete state in the registry.
+                reg.next_handle = FigureHandle(next);
+                break candidate;
+            }
+            candidate = FigureHandle(next);
+        }
+    };
+    let receiver = issue_graphics_receiver(GraphicsReceiverKind::Figure {
+        figure: handle.as_u32(),
+    })
+    .map_err(|error| map_figure_error(BUILTIN, error.into()))?;
+    // Do not allocate managed memory while holding the registry lock.
+    let value = graphics_receiver::materialize_receiver_object(
+        runmat_types::standard::FIGURE,
+        receiver.clone(),
+    )
+    .map_err(|error| plotting_error_with_source(BUILTIN, error.to_string(), error))?;
+    let rooted =
+        crate::execution::RootedValue::new(value).map_err(|error| error.into_runtime_error())?;
+    let mut state = FigureState::new_unowned(handle, Some(receiver.clone()), initial);
+    state.tag = tag;
+    let figure = state.figure.clone();
+    let scene = state.scene_lease.clone();
+    {
+        let mut reg = registry();
+        check()?;
+        let Entry::Vacant(slot) = reg.figures.entry(handle) else {
+            return Err(super::plotting_error(
+                BUILTIN,
+                "figure route was selected before publication",
+            ));
+        };
+        #[cfg(target_arch = "wasm32")]
+        invocation_retirement::claim(&mut state, handle);
+        slot.insert(state);
+        reg.current = handle;
+    }
+    notify_event(FigureEventView {
+        handle,
+        kind: FigureEventKind::Created,
+        revision: Some(0),
+        figure: Some(&figure),
+        receiver: Some(&receiver),
+        scene: Some(&scene),
+    });
+    Ok(rooted)
+}
+
 pub fn current_figure_handle() -> FigureHandle {
     registry().current
 }

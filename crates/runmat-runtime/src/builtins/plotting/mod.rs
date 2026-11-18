@@ -94,6 +94,8 @@ pub(crate) mod errorbar;
 pub(crate) mod fcontour;
 #[path = "ops/figure.rs"]
 pub(crate) mod figure;
+#[path = "ops/uifigure.rs"]
+pub(crate) mod uifigure;
 #[path = "ops/app_data.rs"]
 pub(crate) mod app_data;
 pub(crate) mod figure_persistence;

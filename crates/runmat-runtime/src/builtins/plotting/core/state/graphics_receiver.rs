@@ -165,15 +165,22 @@ pub fn graphics_receiver_object(
     let Some(class) = graphics_receiver_class(&receiver) else {
         return Ok(None);
     };
+    materialize_receiver_object(class, receiver).map(Some)
+}
+
+/// Construct an object before insertion when its exact issuance and class are
+/// already held by the registry's creation path.
+pub(super) fn materialize_receiver_object(
+    class: runmat_types::StaticClassIdentity,
+    receiver: GraphicsReceiverRef,
+) -> Result<runmat_value::Value, runmat_gc::GcError> {
     let object = runmat_value::ObjectInstance::new(class).with_graphics_receiver(receiver);
     let target = runmat_gc::gc_allocate(runmat_value::Value::Object(object))?;
-    Ok(Some(runmat_value::Value::HandleObject(
-        runmat_value::HandleRef {
-            class_name: class.into(),
-            target,
-            valid: true,
-        },
-    )))
+    Ok(runmat_value::Value::HandleObject(runmat_value::HandleRef {
+        class_name: class.into(),
+        target,
+        valid: true,
+    }))
 }
 
 /// Derive class only from the exact live typed registry entry, never Type text.

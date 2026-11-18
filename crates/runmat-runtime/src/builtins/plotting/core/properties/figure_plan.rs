@@ -2,6 +2,7 @@
 use super::super::state::PropertyMutationTarget;
 use super::*;
 use crate::builtins::plotting::figure::theme::ThemeEdit;
+use runmat_plot::plots::{figure::FigureKind, Figure};
 
 pub(super) struct PreparedFigureProperties {
     edits: Vec<FigurePropertyEdit>,
@@ -295,4 +296,39 @@ pub(super) fn validate(
     builtin: &'static str,
 ) -> BuiltinResult<()> {
     FigurePropertyEdit::parse(key, value, target, builtin).map(|_| ())
+}
+
+/// Build initial properties before any handle or host notification exists.
+pub(crate) fn prepare_app_figure(
+    args: crate::call::FunctionArgumentView<'_>,
+    builtin: &'static str,
+) -> BuiltinResult<(Figure, String)> {
+    if !args.len().is_multiple_of(2) {
+        return Err(plotting_error(
+            builtin,
+            format!("{builtin}: property/value arguments must come in pairs"),
+        ));
+    }
+    let mut initial = Figure::new_with_kind(FigureKind::Ui);
+    let mut tag = String::new();
+    for pair in args.chunks_exact(2) {
+        match FigurePropertyEdit::parse(&pair[0], &pair[1], None, builtin)? {
+            FigurePropertyEdit::Name(value) => initial.set_name(value),
+            FigurePropertyEdit::Tag(value) => tag = value,
+            FigurePropertyEdit::NumberTitle(value) => initial.set_number_title(value),
+            FigurePropertyEdit::Visible(value) => initial.set_visible(value),
+            FigurePropertyEdit::Position(value) => initial.set_position(value),
+            FigurePropertyEdit::Color(value) => initial.set_background_color(value),
+            FigurePropertyEdit::Theme(edit) => {
+                initial.theme_mode = edit.resolve(initial.theme_mode);
+            }
+            FigurePropertyEdit::CurrentAxes { .. } | FigurePropertyEdit::SuperTitle { .. } => {
+                return Err(plotting_error(
+                    builtin,
+                    format!("{builtin}: child handles and plot titles require an existing figure"),
+                ));
+            }
+        }
+    }
+    Ok((initial, tag))
 }

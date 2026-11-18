@@ -3,9 +3,11 @@ mod contract;
 mod documentation;
 mod inference;
 mod theme;
+mod uifigure;
 #[cfg(test)]
 mod tests;
 pub use contract::*;
+pub use uifigure::{UIFIGURE_DESCRIPTOR, UIFIGURE_ERROR_TOO_MANY_OUTPUTS};
 pub const FIGURE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
@@ -52,5 +54,8 @@ pub const FIGURE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: true,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
-    &[&FIGURE_CATALOG_ENTRY, &theme::THEME_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &FIGURE_CATALOG_ENTRY,
+    &theme::THEME_CATALOG_ENTRY,
+    &uifigure::UIFIGURE_CATALOG_ENTRY,
+];

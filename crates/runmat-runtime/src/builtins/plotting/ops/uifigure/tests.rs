@@ -1,0 +1,105 @@
+use super::*;
+use crate::builtins::plotting::state::{
+    clone_figure, close_figure, current_figure_handle, figure_graphics_receiver, figure_handles,
+    graphics_receiver_valid, install_figure_observer, lock_plot_test_registry, reset_plot_state,
+    select_figure, FigureEventKind, FigureHandle,
+};
+use runmat_plot::plots::figure::FigureKind;
+use runmat_value::Value;
+use std::sync::{Arc, Mutex};
+
+#[test]
+fn uifigure_publishes_only_valid_initial_state_and_a_live_object() {
+    let _guard = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        select_figure(FigureHandle::from(2));
+        let initial_current = current_figure_handle();
+        let initial_handles = figure_handles();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let receiver = Arc::downgrade(&events);
+        install_figure_observer(Arc::new(move |event| {
+            if let Some(events) = receiver.upgrade() {
+                if let Some(figure) = event
+                    .figure
+                    .filter(|figure| figure.kind() == FigureKind::Ui)
+                {
+                    events.lock().unwrap().push((
+                        event.kind,
+                        figure.name.clone(),
+                        figure.visible,
+                        event.receiver.is_some() && event.scene.is_some(),
+                    ));
+                }
+            }
+        }))
+        .unwrap();
+
+        let call = |values: &[Value]| {
+            uifigure_builtin(None, BuiltinArguments::from_borrowed(values, None).unwrap())
+        };
+        assert!(call(&[
+            Value::from("Name"),
+            Value::from("Must not publish"),
+            Value::from("Position"),
+            Value::Num(7.),
+        ])
+        .is_err());
+        assert_eq!(current_figure_handle(), initial_current);
+        assert_eq!(figure_handles(), initial_handles);
+        assert!(events.lock().unwrap().is_empty());
+
+        let bare = call(&[]).unwrap();
+        let bare_handle = current_figure_handle();
+        assert_ne!(bare_handle, initial_current);
+        assert_eq!(
+            clone_figure(initial_current).unwrap().kind(),
+            FigureKind::Plot
+        );
+        let bare_figure = clone_figure(bare_handle).unwrap();
+        assert_eq!(bare_figure.kind(), FigureKind::Ui);
+        assert!(bare_figure.visible);
+        assert!(!bare_figure.number_title);
+
+        let named = call(&[
+            Value::from("Name"),
+            Value::from("Results"),
+            Value::from("Visible"),
+            Value::from("off"),
+        ])
+        .unwrap();
+        let named_handle = current_figure_handle();
+        assert_ne!(bare_handle, named_handle);
+        let Value::HandleObject(object) = named.value() else {
+            panic!("expected a live typed figure");
+        };
+        assert_eq!(object.class_name, runmat_types::standard::FIGURE);
+        let lease = runmat_gc::gc_with_value(&object.target, |value| match value {
+            Value::Object(object) => object.graphics_receiver().cloned(),
+            _ => None,
+        })
+        .unwrap()
+        .unwrap();
+        assert!(lease.shares_lease(&figure_graphics_receiver(named_handle).unwrap().unwrap()));
+        assert_eq!(
+            events.lock().unwrap().as_slice(),
+            &[
+                (FigureEventKind::Created, None, true, true),
+                (
+                    FigureEventKind::Created,
+                    Some("Results".into()),
+                    false,
+                    true
+                )
+            ]
+        );
+
+        close_figure(Some(named_handle)).unwrap();
+        select_figure(FigureHandle::from(named_handle.as_u32()));
+        assert!(!graphics_receiver_valid(&lease));
+        close_figure(Some(named_handle)).unwrap();
+        close_figure(Some(bare_handle)).unwrap();
+        close_figure(Some(initial_current)).unwrap();
+        drop(bare);
+    });
+}
