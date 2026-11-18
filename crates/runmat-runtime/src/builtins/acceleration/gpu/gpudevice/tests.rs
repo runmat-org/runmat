@@ -48,6 +48,15 @@ fn gpu_device_without_an_authorized_provider_has_its_own_public_error() {
     .unwrap_err();
     assert_eq!(error.identifier(), GPU_DEVICE_ERROR_NO_PROVIDER.identifier);
     assert_eq!(error.to_string(), GPU_DEVICE_ERROR_NO_PROVIDER.message);
+    assert_eq!(
+        availability::can_use_gpu_builtin(
+            Some(runtime.clone()),
+            test_support::builtin_arguments(vec![]),
+        )
+        .unwrap(),
+        Value::Bool(false),
+        "a worker without a GPU lease cannot use registered providers"
+    );
 }
 
 #[test]
@@ -176,6 +185,9 @@ mod native {
         fn gpu_device_control(&self) -> Option<&dyn ProviderDeviceControl> {
             Some(self)
         }
+        fn gpu_compute_available(&self) -> bool {
+            true
+        }
     }
     impl ProviderDeviceControl for DeviceFixture {
         fn gpu_device_facts(&self) -> ProviderGpuDeviceFacts<'_> {
@@ -279,6 +291,16 @@ mod native {
     fn gpu_device_is_a_typed_ungated_session_bound_handle_with_real_facts() {
         fixture(|runtime, supervisor, host| {
             let _compat = crate::compatibility::push_runmat_extensions_enabled(false);
+            assert_eq!(
+                availability::can_use_gpu_builtin(
+                    Some(runtime.clone()),
+                    test_support::builtin_arguments(vec![]),
+                )
+                .unwrap(),
+                Value::Bool(true),
+            );
+            assert_eq!(DEVICE.resets.load(Ordering::SeqCst), 0);
+            assert!(matches!(runtime.gpu_device_selection(), crate::context::gpu_device::GpuDeviceSelection::Inherit));
             let value = call(&runtime, &supervisor, &host, vec![]).unwrap();
             let _selected = runtime.enter();
             assert!(

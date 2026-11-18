@@ -276,6 +276,11 @@ impl AccelProvider for WgpuProvider {
         Some(self)
     }
 
+    fn gpu_compute_available(&self) -> bool {
+        self.adapter_info.device_type != wgpu::DeviceType::Cpu
+            && runmat_accelerate_api::ProviderDeviceControl::gpu_device_facts(self).available
+    }
+
     fn propose_real_binary(
         &self,
         request: &runmat_accelerate_api::ProviderRealBinaryRequest,

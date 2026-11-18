@@ -8,6 +8,9 @@ use crate::{context::RuntimeContext, execution::RootedValue};
 use runmat_accelerate_api::AccelProvider;
 use runmat_builtins::GpuDeviceProperty;
 mod object;
+mod availability;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use availability::__runmat_wasm_register_builtin_can_use_gpu_builtin;
 
 use crate::builtins::common::spec::{
     BroadcastSemantics, BuiltinFusionSpec, BuiltinGpuSpec, ConstantStrategy, GpuOpKind,

@@ -2958,6 +2958,15 @@ pub trait AccelProvider: AcceleratorThreadBound {
         None
     }
 
+    /// Whether this provider currently supports ordinary GPU computation on
+    /// a usable device. A provider must opt in from its backend state; a
+    /// provider name, a CPU fallback, or a native interop handle alone does
+    /// not establish compute support. This query must not allocate or select
+    /// a device, open a driver, or submit work.
+    fn gpu_compute_available(&self) -> bool {
+        false
+    }
+
     /// Structured device information (optional to override). Default adapts from `device_info()`.
     fn device_info_struct(&self) -> ApiDeviceInfo {
         ApiDeviceInfo {
