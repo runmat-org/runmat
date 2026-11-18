@@ -5,6 +5,7 @@ use crate::RuntimeError;
 use std::path::PathBuf;
 
 mod resolve;
+mod targets;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AnalyzerPathMode {

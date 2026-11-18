@@ -137,6 +137,6 @@ pub const CHECKCODE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     extensions: &[],
     integer_capabilities: &[],
     integer_audit: Some(&BuiltinIntegerAuditDescriptor { kind: BuiltinIntegerAuditKind::NotApplicable, canonical_builtin: None, notes: "Source selectors and flags are text." }),
-    suppress_auto_output: false,
+    suppress_auto_output: true,
 };
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&CHECKCODE_CATALOG_ENTRY];

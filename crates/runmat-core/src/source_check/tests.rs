@@ -3,6 +3,44 @@ use runmat_filesystem::{FsProvider, MemoryFsProvider};
 use std::sync::Arc;
 
 #[test]
+fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
+    let _serial = runmat_filesystem::provider_override_lock();
+    let files = Arc::new(MemoryFsProvider::with_current_dir("/analyzer"));
+    files
+        .write_project_path(
+            "/analyzer/reviewed.m",
+            b"value = missing_analyzer_fixture_function(3); %#ok<RM-RES0001>\n",
+        )
+        .unwrap();
+    files
+        .write_project_path("/analyzer/broken.m", b"x = ;\n")
+        .unwrap();
+    let _provider = runmat_filesystem::replace_provider(files);
+    let mut session = crate::RunMatSession::with_options(false, false).unwrap();
+    let result = crate::execute_text_request_for_testing(
+        &mut session,
+        r#"
+        [report, paths] = checkcode({'reviewed.m', 'broken.m'}, '-struct', '-id', '-notok');
+        assert(iscell(report) && numel(report) == 2);
+        assert(strcmp(paths{1}, '/analyzer/reviewed.m'));
+        assert(strcmp(paths{2}, '/analyzer/broken.m'));
+        reviewed = report{1};
+        assert(strcmp(reviewed(1).id, 'RM-RES0001'));
+        assert(reviewed(1).line == 1 && numel(reviewed(1).column) == 2);
+        text = checkcode('/analyzer/reviewed.m', '-string', '-fullpath', '-id');
+        assert(~contains(text, 'RM-RES0001'));
+        checkcode('broken.m', '-id');
+    "#,
+    )
+    .unwrap();
+    assert!(result.error.is_none(), "{:?}", result.error);
+    assert!(result
+        .streams
+        .iter()
+        .any(|entry| entry.text.as_str().contains("RunMat:ParseError")));
+}
+
+#[test]
 fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_selection() {
     let _serial = runmat_filesystem::provider_override_lock();
     let fs = Arc::new(MemoryFsProvider::with_current_dir("/project"));
@@ -327,13 +365,46 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
     };
     assert!(decode(messages).contains("RM-RES0001"));
     assert_eq!(decode(path), "/project/src/annotated.m");
+
+    for name in [
+        "/project/analyzer_tree/z.m",
+        "/project/analyzer_tree/nested/a.M",
+    ] {
+        fs.write_project_path(name, b"value = 1;\n").unwrap();
+    }
+    fs.write_project_path("/project/analyzer_tree/data.csv", b"1,2\n")
+        .unwrap();
+    let inspect = |descend| {
+        futures::executor::block_on(runtime.analyze_m_targets(
+            "codeIssues",
+            &["analyzer_tree".into(), "analyzer_tree/z.m".into()],
+            descend,
+        ))
+        .unwrap()
+        .into_iter()
+        .map(|report| report.path)
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        inspect(false),
+        [std::path::PathBuf::from("/project/analyzer_tree/z.m")]
+    );
+    assert_eq!(
+        inspect(true),
+        [
+            std::path::PathBuf::from("/project/analyzer_tree/nested/a.M"),
+            std::path::PathBuf::from("/project/analyzer_tree/z.m"),
+        ]
+    );
     let refused = futures::executor::block_on(port.analyze(new_runtime(), vec![first], Vec::new()))
         .unwrap_err();
     assert_eq!(
         refused.identifier(),
         Some("RunMat:CodeAnalyzer:SelectedSessionMismatch")
     );
-    runtime.cancellation().cancel();
+    let cancellation = runmat_execution::cancellation::CancellationSource::new();
+    let runtime = runtime.with_cancellation_token(cancellation.token());
+    assert!(cancellation.cancel(runmat_execution::CancellationReason::User));
     let cancelled =
         futures::executor::block_on(port.analyze(runtime, vec![second], Vec::new())).unwrap_err();
     assert_eq!(cancelled.identifier(), Some("RunMat:Cancelled"));

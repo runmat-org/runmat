@@ -15,26 +15,25 @@ fn failure(builtin: &str, id: &'static str, detail: impl std::fmt::Display) -> R
         .build()
 }
 
-fn path_failure(builtin: &str, error: std::io::Error) -> RuntimeError {
+pub(super) fn path_failure(builtin: &str, error: std::io::Error) -> RuntimeError {
     let mut failure = failure(builtin, "RunMat:CodeAnalyzer:PathResolutionFailed", &error);
     failure.source = Some(Box::new(error));
     failure
 }
 
-fn has_m_extension(name: &str) -> bool {
-    Path::new(name)
-        .extension()
+pub(super) fn has_m_extension(path: &Path) -> bool {
+    path.extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("m"))
 }
 
 fn is_bare_m_filename(name: &str) -> bool {
-    has_m_extension(name)
+    has_m_extension(Path::new(name))
         && !name.starts_with(['~', '+', '@'])
         && !name.contains(['/', '\\', ':'])
         && Path::new(name).components().count() == 1
 }
 
-async fn resolve_file(
+pub(super) async fn resolve_file(
     builtin: &str,
     requested: &str,
     roots: &[PathBuf],
@@ -66,7 +65,7 @@ async fn resolve_file(
                 format_args!("'{requested}' is not an absolute path"),
             ));
         }
-        if !has_m_extension(requested) {
+        if !has_m_extension(path) {
             return Err(unsupported_format(builtin, requested));
         }
         if !path_is_file(path).await.map_err(search_error)? {
@@ -88,7 +87,7 @@ async fn resolve_file(
     } else {
         if should_treat_as_path(requested)
             && Path::new(requested).extension().is_some()
-            && !has_m_extension(requested)
+            && !has_m_extension(Path::new(requested))
         {
             return Err(unsupported_format(builtin, requested));
         }
@@ -110,6 +109,11 @@ fn unsupported_format(builtin: &str, requested: &str) -> RuntimeError {
     )
 }
 
+enum Input<'a> {
+    Files(&'a [String], AnalyzerPathMode),
+    Targets(&'a [String], bool),
+}
+
 impl RuntimeContext {
     /// Resolve `.m` source names and analyze them without executing the files.
     /// The selected provider and search path apply to both lookup and analysis.
@@ -118,6 +122,28 @@ impl RuntimeContext {
         builtin: &'static str,
         filenames: &[String],
         mode: AnalyzerPathMode,
+    ) -> BuiltinResult<Vec<AnalyzedSource>> {
+        self.analyze_source_input(builtin, Input::Files(filenames, mode))
+            .await
+    }
+
+    /// Analyze `.m` files and folders in the selected filesystem. An empty
+    /// path list selects the current folder. Directory discovery never executes
+    /// a source file or follows directory links outside the selected traversal.
+    pub async fn analyze_m_targets(
+        &self,
+        builtin: &'static str,
+        paths: &[String],
+        include_subfolders: bool,
+    ) -> BuiltinResult<Vec<AnalyzedSource>> {
+        self.analyze_source_input(builtin, Input::Targets(paths, include_subfolders))
+            .await
+    }
+
+    async fn analyze_source_input(
+        &self,
+        builtin: &'static str,
+        input: Input<'_>,
     ) -> BuiltinResult<Vec<AnalyzedSource>> {
         crate::context::host_allocation::require_unbounded_workspace(
             Some(self),
@@ -147,10 +173,18 @@ impl RuntimeContext {
                             "RunMat:CodeAnalyzer:PathResolutionFailed",
                         )
                     })?;
-                    let mut selected = Vec::with_capacity(filenames.len());
-                    for filename in filenames {
-                        selected.push(resolve_file(builtin, filename, &roots, mode).await?);
-                    }
+                    let selected = match input {
+                        Input::Files(filenames, mode) => {
+                            let mut paths = Vec::with_capacity(filenames.len());
+                            for filename in filenames {
+                                paths.push(resolve_file(builtin, filename, &roots, mode).await?);
+                            }
+                            paths
+                        }
+                        Input::Targets(paths, descend) => {
+                            super::targets::discover(self, builtin, paths, &roots, descend).await?
+                        }
+                    };
                     service.analyze(self.clone(), selected, roots).await
                 })
                 .await
