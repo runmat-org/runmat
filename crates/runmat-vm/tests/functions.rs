@@ -2327,13 +2327,19 @@ fn compiled_isapprox_uses_tolerance_options_and_implicit_expansion() {
         assert(isequal(isapprox(sparse(2, 3), 0), true(2, 3)));
         assert(isequal(isapprox(sparse(single([0, 1])), single([4e-7, 1])), [true, true]));
         assert(isequal(isapprox(sparse(complex([0, 3], [0, 4])), [0, 3], AbsoluteTolerance=4), [true, true]));
+        assert(~isapprox(intmax('uint64'), intmax('uint64') - uint64(1), AbsoluteTolerance=0));
+        "#,
+        "/tmp/runmat_vm_isapprox_forms.m",
+    );
+    // MATLAB-mode sparse construction does not admit RunMat's integer CSC
+    // storage. Keep the ordinary sparse and dense checks in MATLAB mode.
+    execute_source_with_extensions(
+        r#"
         wide = sparse([uint64(0), intmax('uint64')]);
         nearWide = sparse([uint64(0), intmax('uint64') - uint64(1)]);
         assert(isequal(isapprox(wide, nearWide, AbsoluteTolerance=0), [true, false]));
         assert(isequal(isapprox(nearWide, wide, AbsoluteTolerance=1), [true, true]));
-        assert(~isapprox(intmax('uint64'), intmax('uint64') - uint64(1), AbsoluteTolerance=0));
         "#,
-        "/tmp/runmat_vm_isapprox_forms.m",
     );
 }
 
