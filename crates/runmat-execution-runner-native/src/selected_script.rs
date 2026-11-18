@@ -75,10 +75,10 @@ impl SelectedNativeScriptController {
             .await?;
         let runtime = self.context()?;
         let options = self.execution.local_job_options()?;
-        Ok(self
-            .execution
-            .submit_script_in_context(Box::new(capture), options, &runtime)?
-            .await?)
+        let admitted =
+            self.execution
+                .submit_script_in_context(Box::new(capture), options, &runtime)?;
+        Ok(admitted.await?)
     }
 
     /// Wait through the existing original output cursor, then apply named data
