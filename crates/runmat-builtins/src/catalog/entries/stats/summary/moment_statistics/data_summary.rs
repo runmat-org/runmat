@@ -102,7 +102,7 @@ pub const SUMMARY_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             BuiltinDocumentationLink { label: "MathWorks R2024b summary reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2024b/matlab/ref/double.summary.html") },
             BuiltinDocumentationLink { label: "MathWorks summary release history", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/double.summary.html") },
         ],
-        evidence: BuiltinDocumentationEvidence { verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Composed numeric summaries, display and frontier", location: "builtins::stats::summary::data_summary::tests" }], ..BuiltinDocumentationEvidence::EMPTY },
+        evidence: BuiltinDocumentationEvidence { verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Composed numeric summaries and display", location: "builtins::stats::summary::descriptive::data_summary::tests" }], ..BuiltinDocumentationEvidence::EMPTY },
         status: Some(BuiltinDocumentationStatus::Partial), ..BuiltinDocumentation::EMPTY
     },
     contract: BuiltinContractDeclaration {
@@ -110,17 +110,16 @@ pub const SUMMARY_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
         purity: BuiltinPurity::Impure,
         effects: &[EffectKind::FilesystemWrite, EffectKind::UserInterface, EffectKind::MaySuspend, EffectKind::MayThrow],
-        ..super::mode::MODE_CATALOG_ENTRY.contract
+        ..super::super::mode::MODE_CATALOG_ENTRY.contract
     },
     placement: BuiltinPlacementContract {
         preparation: BuiltinOperandPreparation::RuntimeOwned,
         accelerator: BuiltinAcceleratorPolicy::Forbidden,
         residency: BuiltinResidencyPolicy::Host,
         distributed: BuiltinDistributedPolicy::Unsupported,
-        ..super::mode::MODE_CATALOG_ENTRY.placement
+        ..super::super::mode::MODE_CATALOG_ENTRY.placement
     },
     integer_capabilities: &[], integer_audit: None,
     suppress_auto_output: true,
-    ..super::mode::MODE_CATALOG_ENTRY
+    ..super::super::mode::MODE_CATALOG_ENTRY
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&SUMMARY_CATALOG_ENTRY];

@@ -1,6 +1,7 @@
 //! Descriptive-statistics family boundary. Each implementation owns its own
 //! metadata and numeric algorithm; only shared admission stays here.
 
+pub(crate) mod data_summary;
 pub(crate) mod flagged;
 pub(crate) mod tabulation;
 #[cfg(test)]

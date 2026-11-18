@@ -9,7 +9,7 @@ use runmat_value::{CharArray, Tensor, Value};
     name = "summary",
     binding_variant = "default",
     context = true,
-    builtin_path = "crate::builtins::stats::summary::data_summary"
+    builtin_path = "crate::builtins::stats::summary::descriptive::data_summary"
 )]
 async fn summary_builtin(
     runtime: Option<RuntimeContext>,
