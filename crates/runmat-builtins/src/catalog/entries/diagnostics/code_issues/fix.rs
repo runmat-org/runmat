@@ -68,7 +68,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
 }
 
 pub(super) const ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
-    identity: BuiltinCatalogIdentity { name: "__runmat_code_issues_fix" },
+    identity: BuiltinCatalogIdentity { name: "codeIssues.fix" },
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
     descriptor: &BuiltinDescriptor {
         signatures: &[BuiltinSignatureDescriptor {
@@ -87,8 +87,8 @@ pub(super) const ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     },
     documentation: BuiltinDocumentation {
         authority: BuiltinDocumentationAuthority::Catalog,
-        title: Some("__runmat_code_issues_fix"),
-        slug: Some("__runmat_code_issues_fix"),
+        title: Some("codeIssues.fix"),
+        slug: Some("codeissues-fix"),
         summary: "Apply selected fixes from a checked source report.",
         description: "Internal method target for codeIssues fix.",
         example_exemption: Some("The codeIssues documentation describes this hidden method target and the compiled analyzer fixture calls its public forms."),

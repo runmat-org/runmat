@@ -69,7 +69,7 @@ impl FixFailure {
 }
 
 #[runmat_macros::runtime_builtin(
-    name = "__runmat_code_issues_fix",
+    name = "codeIssues.fix",
     binding_variant = "default",
     context = true,
     requested_outputs = true,

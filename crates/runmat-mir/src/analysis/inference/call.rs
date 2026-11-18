@@ -109,6 +109,25 @@ pub(crate) fn infer_mir_call_with_arguments(
     }
 
     if let Some(name) = catalog_builtin_name(call) {
+        // Runtime dispatch gives an instance method on the first argument
+        // priority over a builtin of the same name. For a typed receiver, use
+        // the corresponding contract before applying primitive restrictions.
+        if !name.contains('.') {
+            if let Some(ValueFact {
+                kind: ValueKindFact::Object(receiver),
+                ..
+            }) = request.arguments.first()
+            {
+                if let Some(entry) = receiver.runtime_class.as_ref().and_then(|class| {
+                    runmat_builtins::builtin_catalog_entry_for_class_method(
+                        class,
+                        &name.as_str().into(),
+                    )
+                }) {
+                    return runmat_builtins::infer_catalog_call(entry, &request);
+                }
+            }
+        }
         if let Some(entry) = runmat_builtins::builtin_catalog_entry_by_name(&name) {
             if matches!(
                 entry.contract.maturity,

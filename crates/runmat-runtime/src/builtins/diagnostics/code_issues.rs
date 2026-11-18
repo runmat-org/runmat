@@ -161,7 +161,7 @@ fn register() {
                 name: CLASS.into(),
                 parent: None,
                 properties,
-                methods: [("export", "export"), ("fix", "__runmat_code_issues_fix")]
+                methods: [("export", "export"), ("fix", "codeIssues.fix")]
                     .into_iter()
                     .map(|(name, function)| {
                         (
