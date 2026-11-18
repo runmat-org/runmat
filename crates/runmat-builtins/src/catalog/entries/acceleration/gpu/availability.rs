@@ -35,7 +35,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[BuiltinDocumentationSection {
         heading: "Device and execution policy",
         paragraphs: &[
-            "The check respects the session's acceleration settings and the devices assigned to a worker. It does not select or reset a device. A backend explicitly identified as a CPU fallback does not count as a GPU.",
+            "The check uses the same device selection and worker assignment as gpuArray. It returns false while the session has deselected its device. A backend explicitly identified as a CPU fallback does not count as a GPU.",
             "The result describes availability at the time of the call. Device loss or a later resource limit can still prevent a GPU operation.",
         ],
     }],

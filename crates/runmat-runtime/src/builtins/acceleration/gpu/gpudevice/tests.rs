@@ -512,6 +512,14 @@ mod native {
                 runmat_accelerate_api::provider().is_none(),
                 "deselection cannot fall through to default/registry"
             );
+            assert_eq!(
+                availability::can_use_gpu_builtin(
+                    Some(runtime.clone()),
+                    test_support::builtin_arguments(vec![]),
+                )
+                .unwrap(),
+                Value::Bool(false)
+            );
             assert!(runmat_accelerate_api::provider_for_device(DEVICE.id).is_none());
             assert!(runmat_accelerate_api::validate_device_allocation_scope(None).is_err());
             assert_eq!(

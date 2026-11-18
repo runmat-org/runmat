@@ -1,5 +1,5 @@
 use crate::call::BuiltinArguments;
-use crate::context::{gpu_device::GpuDeviceSelection, RuntimeContext};
+use crate::context::RuntimeContext;
 use crate::{BuiltinResult, GpuGatherRetry};
 use runmat_value::Value;
 
@@ -27,23 +27,11 @@ pub(super) fn can_use_gpu_builtin(
     let Some(runtime) = runtime.as_ref() else {
         return Ok(Value::Bool(false));
     };
-    if matches!(
-        runtime.gpu_device_selection(),
-        GpuDeviceSelection::Resetting(_) | GpuDeviceSelection::ResetFailed(_)
-    ) {
-        return Ok(Value::Bool(false));
-    }
-    // Apply the caller's acceleration policy and worker lease authorization.
-    // The control query does not select or reset a registered device.
+    // Apply the same selection and worker lease authorization as gpuArray,
+    // without allocating a list of providers or changing the selection.
     let _scope = runtime.enter();
-    let mut after = None;
-    while let Some((id, provider)) = runmat_accelerate_api::next_registered_provider(after) {
-        after = Some(id);
-        if runmat_accelerate_api::device_control_provider_is_authorized(provider)
-            && provider.gpu_compute_available()
-        {
-            return Ok(Value::Bool(true));
-        }
-    }
-    Ok(Value::Bool(false))
+    Ok(Value::Bool(
+        runmat_accelerate_api::provider_without_registry_allocation()
+            .is_some_and(|provider| provider.gpu_compute_available()),
+    ))
 }
