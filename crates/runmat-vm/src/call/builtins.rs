@@ -131,19 +131,25 @@ pub fn push_dynamic_eval_options(
 
 fn current_dynamic_eval_options() -> DynamicEvalOptions {
     if let Some(runtime) = runmat_runtime::context::legacy::active() {
-        let compat_mode = match runtime.language_mode() {
-            runmat_runtime::context::RuntimeLanguageMode::Matlab => CompatMode::Matlab,
-            runmat_runtime::context::RuntimeLanguageMode::RunMat => CompatMode::RunMat,
-            runmat_runtime::context::RuntimeLanguageMode::Strict => CompatMode::Strict,
-        };
-        return DynamicEvalOptions {
-            compat_mode,
-            runmat_extensions_enabled: runtime.runmat_extensions_enabled(),
-            top_level_await_enabled: runtime.top_level_await_enabled(),
-            dynamic_eval_enabled: runtime.dynamic_eval_enabled(),
-        };
+        return runtime_dynamic_eval_options(&runtime);
     }
     DYNAMIC_EVAL_OPTIONS.with(|slot| *slot.borrow())
+}
+
+fn runtime_dynamic_eval_options(
+    runtime: &runmat_runtime::context::RuntimeContext,
+) -> DynamicEvalOptions {
+    let compat_mode = match runtime.language_mode() {
+        runmat_runtime::context::RuntimeLanguageMode::Matlab => CompatMode::Matlab,
+        runmat_runtime::context::RuntimeLanguageMode::RunMat => CompatMode::RunMat,
+        runmat_runtime::context::RuntimeLanguageMode::Strict => CompatMode::Strict,
+    };
+    DynamicEvalOptions {
+        compat_mode,
+        runmat_extensions_enabled: runtime.runmat_extensions_enabled(),
+        top_level_await_enabled: runtime.top_level_await_enabled(),
+        dynamic_eval_enabled: runtime.dynamic_eval_enabled(),
+    }
 }
 
 /// The selected invocation owns dynamic source execution. File-based Script
@@ -1146,6 +1152,7 @@ async fn eval_workspace_source(
         empty_value_when_no_result,
     } = request;
     check_dynamic_workspace_source_policy(&runtime, builtin)?;
+    let options = runtime_dynamic_eval_options(&runtime);
     // An explicit base selector in a detached source-evaluation frame must
     // not alias that frame. Its typed admission selects the session owner;
     // ordinary VM frames retain their installed base-frame authority.
@@ -2531,8 +2538,8 @@ mod tests {
         compile_dynamic_workspace_eval, compile_dynamic_workspace_eval_product,
         current_dynamic_eval_options, dynamic_source_context, imported_builtin_qualified_name,
         merge_eval_function_registry, push_dynamic_eval_options, remap_dynamic_workspace_slots,
-        retain_dynamic_result_slot, workspace_text_arg, DynamicEvalResult,
-        PreparedDynamicEvalResultCapture,
+        retain_dynamic_result_slot, runtime_dynamic_eval_options, workspace_text_arg,
+        DynamicEvalResult, PreparedDynamicEvalResultCapture,
     };
     use crate::bytecode::{FunctionBytecode, FunctionRegistry, Instr};
     use crate::{Bytecode, DynamicEvalCompileProduct};
@@ -2835,6 +2842,7 @@ mod tests {
         runtime.set_runmat_extensions_enabled(false);
         runtime.set_top_level_await_enabled(true);
         runtime.set_dynamic_eval_enabled(true);
+        let admitted = runtime_dynamic_eval_options(&runtime);
         futures::executor::block_on(runtime.scope(async {
             {
                 let _guard = push_dynamic_eval_options(CompatMode::RunMat, true, false, false);
@@ -2843,12 +2851,14 @@ mod tests {
                 assert!(current.runmat_extensions_enabled);
                 assert!(!current.top_level_await_enabled);
                 assert!(!current.dynamic_eval_enabled);
+                assert!(current != admitted);
             }
             let restored = current_dynamic_eval_options();
             assert_eq!(restored.compat_mode, CompatMode::Strict);
             assert!(!restored.runmat_extensions_enabled);
             assert!(restored.top_level_await_enabled);
             assert!(restored.dynamic_eval_enabled);
+            assert!(restored == admitted);
         }));
     }
 
