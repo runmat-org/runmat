@@ -477,7 +477,7 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             runmat_execution::LanguageCompatibilityMode::RunMat
         );
         let policy = runmat_config::runtime::ClusterRuntimePolicy::from_project_document(
-            "[language]\ncompat = \"runmat\"\n",
+            "[runtime.language]\ncompat = \"runmat\"\n",
             runmat_config::document::RunmatConfigFormat::Toml,
         )
         .unwrap();
@@ -486,13 +486,18 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             runmat_config::runtime::LanguageCompatMode::RunMat
         );
         let incompatible = runmat_config::runtime::ClusterRuntimePolicy::from_project_document(
-            "[language]\ncompat = \"strict\"\n",
+            "[runtime.language]\ncompat = \"strict\"\n",
             runmat_config::document::RunmatConfigFormat::Toml,
         )
         .unwrap();
-        assert!(
+        assert_eq!(
+            incompatible.language.compat,
+            runmat_config::runtime::LanguageCompatMode::Strict
+        );
+        assert_eq!(
             crate::cluster_settings::prepare_graph_for_cluster(request.clone(), &incompatible)
-                .is_err()
+                .unwrap_err(),
+            "compiled program language differs from project-only cluster policy; recompile for the cluster target before submitting"
         );
         let request = crate::cluster_settings::prepare_graph_for_cluster(request, &policy).unwrap();
         crate::cluster_settings::validate_graph_policy(&request).unwrap();
