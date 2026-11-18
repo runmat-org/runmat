@@ -47,6 +47,7 @@ pub(super) fn present(
         presentation,
         &CallPorts {
             hidden_inputs: Vec::new(),
+            explicit_hidden_layers: Vec::new(),
             outputs: vec![Port::Data],
             state: requested_state,
         },
@@ -81,10 +82,7 @@ pub(super) fn present_ports(
             .iter()
             .filter(|update| {
                 !(update.role == state::StateRole::HiddenState
-                    && ports
-                        .hidden_inputs
-                        .iter()
-                        .any(|(index, _)| *index == update.layer_index))
+                    && ports.explicit_hidden_layers.contains(&update.layer_index))
             })
             .cloned()
             .collect::<Vec<_>>();

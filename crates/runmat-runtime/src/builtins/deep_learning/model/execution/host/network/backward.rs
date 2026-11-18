@@ -1,6 +1,8 @@
 use super::super::{activation, conv, dense, normalization, pooling, recurrent, softmax};
 use super::types::{HostError, HostTrace, HostValue, PinnedStep, StepCache};
 use crate::builtins::deep_learning::model::state::{StateRole, StateUpdate};
+use runmat_value::{NumericDType, Tensor};
+use std::collections::{hash_map::Entry, HashMap};
 
 pub(in crate::builtins::deep_learning) enum StepGradients {
     None,
@@ -40,13 +42,14 @@ pub(in crate::builtins::deep_learning) fn backward(
     if !matches_axes(&output_gradient, &trace.output_axes) {
         return Err(HostError::TraceMismatch);
     }
-    for (index, state) in state_gradients.iter().enumerate() {
+    let mut state_seeds = HashMap::new();
+    for state in state_gradients {
         if !trace.records.iter().any(|record| {
             record.step_index == state.layer_index
                 && matches!(&record.step, PinnedStep::Recurrent { .. })
-        }) || state_gradients[..index]
-            .iter()
-            .any(|prior| prior.layer_index == state.layer_index && prior.role == state.role)
+        }) || state_seeds
+            .insert((state.layer_index, state.role), state.value.clone())
+            .is_some()
         {
             return Err(HostError::TraceMismatch);
         }
@@ -179,12 +182,15 @@ pub(in crate::builtins::deep_learning) fn backward(
                     bias,
                     initial_hidden,
                     initial_cell,
+                    hidden_source,
                     options,
                 },
                 HostValue::Real(input),
                 HostValue::Real(dy),
                 StepCache::Recurrent(cache),
             ) => {
+                let hidden_seed = state_seeds.remove(&(record.step_index, StateRole::HiddenState));
+                let cell_seed = state_seeds.remove(&(record.step_index, StateRole::CellState));
                 let result = recurrent::backward(
                     input,
                     input_weights,
@@ -196,21 +202,20 @@ pub(in crate::builtins::deep_learning) fn backward(
                     *options,
                     cache,
                     dy,
-                    state_gradients
-                        .iter()
-                        .find(|state| {
-                            state.layer_index == record.step_index
-                                && state.role == StateRole::HiddenState
-                        })
-                        .map(|state| &state.value),
-                    state_gradients
-                        .iter()
-                        .find(|state| {
-                            state.layer_index == record.step_index
-                                && state.role == StateRole::CellState
-                        })
-                        .map(|state| &state.value),
+                    hidden_seed.as_ref(),
+                    cell_seed.as_ref(),
                 )?;
+                if let Some(source) = hidden_source {
+                    match state_seeds.entry((*source, StateRole::HiddenState)) {
+                        Entry::Vacant(entry) => {
+                            entry.insert(result.initial_hidden.clone());
+                        }
+                        Entry::Occupied(mut entry) => {
+                            let sum = add_state_seeds(entry.get(), &result.initial_hidden)?;
+                            entry.insert(sum);
+                        }
+                    }
+                }
                 (
                     HostValue::Real(result.input),
                     StepGradients::Recurrent {
@@ -227,11 +232,35 @@ pub(in crate::builtins::deep_learning) fn backward(
         parameter_gradients.push((record.step_index, parameters));
         gradient = next;
     }
+    if !state_seeds.is_empty() {
+        return Err(HostError::TraceMismatch);
+    }
     parameter_gradients.reverse();
     Ok(HostBackwardResult {
         input_gradient: gradient,
         parameter_gradients,
     })
+}
+
+fn add_state_seeds(left: &Tensor, right: &Tensor) -> Result<Tensor, HostError> {
+    if left.shape() != right.shape() || left.numeric_dtype() != right.numeric_dtype() {
+        return Err(HostError::TraceMismatch);
+    }
+    let shape = left.shape().to_vec();
+    match left.numeric_dtype() {
+        NumericDType::F32 => {
+            let a = left.as_f32_slice().ok_or(HostError::TraceMismatch)?;
+            let b = right.as_f32_slice().ok_or(HostError::TraceMismatch)?;
+            Tensor::from_f32(a.iter().zip(b).map(|(x, y)| x + y).collect(), shape)
+        }
+        NumericDType::F64 => {
+            let a = left.as_f64_slice().ok_or(HostError::TraceMismatch)?;
+            let b = right.as_f64_slice().ok_or(HostError::TraceMismatch)?;
+            Tensor::new(a.iter().zip(b).map(|(x, y)| x + y).collect(), shape)
+        }
+        _ => return Err(HostError::TraceMismatch),
+    }
+    .map_err(HostError::Storage)
 }
 
 fn matches_axes(

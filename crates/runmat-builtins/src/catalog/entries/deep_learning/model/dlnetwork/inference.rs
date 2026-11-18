@@ -1,5 +1,7 @@
 use crate::{
-    catalog::inference::{argument_error, finish_fixed},
+    catalog::inference::{
+        argument_error, deep_learning::single_data_port_collection, finish_fixed,
+    },
     BuiltinCatalogEntry, DeepLearningLayerKind, DeepLearningNetworkOption,
 };
 use runmat_types::{
@@ -274,7 +276,19 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             "OutputNames".into(),
             text(ShapeFact::from(vec![Some(1), None])),
         ),
-        ("Connections".into(), empty_struct()),
+        (
+            "Connections".into(),
+            request
+                .arguments
+                .first()
+                .and_then(|source| {
+                    let ValueKindFact::Object(object) = &source.kind else {
+                        return None;
+                    };
+                    object.properties.get("Connections").cloned()
+                })
+                .unwrap_or_else(empty_struct),
+        ),
         ("Learnables".into(), network_rows_table_fact()),
         ("State".into(), network_rows_table_fact()),
         (
@@ -283,20 +297,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ),
         ("SupportedExecution".into(), text(ShapeFact::Scalar)),
     ]);
-    let fact = ValueFact::proven(
-        ValueKindFact::Object(ObjectFact {
-            class: None,
-            runtime_class: Some(standard::DL_NETWORK.owned()),
-            properties: BTreeMap::from([("Layers".into(), properties["Layers"].clone())]),
-            properties_complete: false,
-            handle_semantics: Some(false),
-        }),
-        ShapeFact::Scalar,
-        StorageFact::Opaque,
-    );
-    if let Some(1) =
-        crate::catalog::inference::deep_learning::known_default_output_count(Some(&fact))
-    {
+    if single_data_port_collection(&properties["Layers"]) {
         for name in ["InputNames", "OutputNames"] {
             properties.insert(name.into(), text(ShapeFact::from(vec![Some(1), Some(1)])));
         }

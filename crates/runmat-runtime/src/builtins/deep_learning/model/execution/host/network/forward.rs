@@ -1,4 +1,5 @@
 use crate::builtins::deep_learning::model::plan::axes::AxisPlan;
+use runmat_value::Tensor;
 
 use super::super::{activation, conv, dense, dropout, normalization, pooling, recurrent, softmax};
 use super::types::{
@@ -26,7 +27,7 @@ pub(in crate::builtins::deep_learning) fn execute(
     let mut value = input;
     let mut axes = input_axes;
     let mut records = Vec::new();
-    let mut next_state = Vec::new();
+    let mut next_state: Vec<StateUpdate> = Vec::new();
     for (step_index, step) in steps.iter().enumerate() {
         if matches!(
             step,
@@ -37,8 +38,26 @@ pub(in crate::builtins::deep_learning) fn execute(
         if matches!(step, HostStep::Dropout { probability } if *probability == 0.0) {
             continue;
         }
+        let connected_hidden = match step {
+            HostStep::Recurrent {
+                hidden_source: Some(source),
+                ..
+            } => Some(
+                &next_state
+                    .iter()
+                    .find(|state| {
+                        state.layer_index == *source && state.role == StateRole::HiddenState
+                    })
+                    .ok_or(HostError::Invalid(
+                        "connected GRU hidden output was not produced",
+                    ))?
+                    .value,
+            ),
+            _ => None,
+        };
         let (output, output_axes, cache, state) = apply(
             step,
+            connected_hidden,
             &value,
             &axes,
             capture,
@@ -48,7 +67,8 @@ pub(in crate::builtins::deep_learning) fn execute(
         if capture {
             records.push(StepRecord {
                 step_index,
-                step: PinnedStep::capture(step).expect("numerical step is not identity"),
+                step: PinnedStep::capture(step, connected_hidden)
+                    .expect("numerical step is not identity"),
                 input: value,
                 input_axes: axes,
                 output_axes: output_axes.clone(),
@@ -94,6 +114,7 @@ type Applied = (
 
 fn apply(
     step: &HostStep<'_>,
+    connected_hidden: Option<&Tensor>,
     value: &HostValue,
     axes: &AxisPlan,
     capture: bool,
@@ -213,6 +234,7 @@ fn apply(
                 initial_hidden,
                 initial_cell,
                 options,
+                ..
             },
             HostValue::Real(input),
         ) => {
@@ -221,7 +243,7 @@ fn apply(
                 input_weights,
                 recurrent_weights,
                 bias,
-                *initial_hidden,
+                connected_hidden.or(*initial_hidden),
                 *initial_cell,
                 axes,
                 *options,

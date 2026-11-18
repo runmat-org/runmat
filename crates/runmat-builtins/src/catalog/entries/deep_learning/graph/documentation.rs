@@ -17,7 +17,7 @@ pub(super) const LAYER_GRAPH: BuiltinDocumentation = BuiltinDocumentation {
     related: &["analyzeNetwork", "dlnetwork", "featureInputLayer", "fullyConnectedLayer"],
     sections: &[
         BuiltinDocumentationSection { heading: "Stored graph", paragraphs: &[
-            "The result has `Layers`, `LayerNames`, and an empty `Connections` structure. Empty layer names receive deterministic `layer_1`, `layer_2`, and subsequent names. Each layer must be an object; the operation does not infer connections from the layer sequence.",
+            "The result has `Layers`, `LayerNames`, and `Connections`. Converting an admitted graph or network preserves its connections. A supplied layer list starts with empty connection metadata. Empty layer names receive deterministic `layer_1`, `layer_2`, and subsequent names.",
             "The current implementation accepts zero arguments or one layer object, cell collection, or internal output list. A direct numeric array is not a layer collection. Editing helpers such as `addLayers` and `connectLayers` are outside this implementation.",
         ] },
         BuiltinDocumentationSection { heading: "Placement", paragraphs: &[

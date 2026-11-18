@@ -3,8 +3,9 @@ use crate::{
     BuiltinCatalogEntry,
 };
 use runmat_types::{
-    CallInference, CallRequest, CellFact, DynamicReason, NumericClass, NumericDomain, NumericFact,
-    ObjectFact, ShapeFact, StaticClassIdentity, StorageFact, StructFact, ValueFact, ValueKindFact,
+    standard, CallInference, CallRequest, CellFact, DynamicReason, NumericClass, NumericDomain,
+    NumericFact, ObjectFact, ShapeFact, StaticClassIdentity, StorageFact, StructFact, ValueFact,
+    ValueKindFact,
 };
 use std::collections::BTreeMap;
 
@@ -23,15 +24,29 @@ fn layer_count(value: &ValueFact) -> Result<Option<usize>, ()> {
     }
 }
 
-fn analysis_count(value: &ValueFact) -> Result<Option<usize>, ()> {
+fn network_source(value: &ValueFact) -> Option<&ObjectFact> {
     if let ValueKindFact::Object(object) = &value.kind {
-        if object.runtime_class.as_ref() == Some(&LAYER_GRAPH.owned()) {
-            return match object.properties.get("Layers") {
-                Some(layers) => layer_count(layers),
-                None if object.properties_complete => Ok(Some(0)),
-                None => Ok(None),
-            };
-        }
+        let class = object.runtime_class.as_ref()?;
+        return [
+            LAYER_GRAPH,
+            standard::DL_NETWORK,
+            standard::SERIES_NETWORK,
+            standard::DAG_NETWORK,
+        ]
+        .iter()
+        .any(|kind| class.is(*kind))
+        .then_some(object);
+    }
+    None
+}
+
+fn analysis_count(value: &ValueFact) -> Result<Option<usize>, ()> {
+    if let Some(object) = network_source(value) {
+        return match object.properties.get("Layers") {
+            Some(layers) => layer_count(layers),
+            None if object.properties_complete => Ok(Some(0)),
+            None => Ok(None),
+        };
     }
     layer_count(value)
 }
@@ -87,7 +102,7 @@ pub(super) fn layer_graph(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
         ));
     }
     let count = request.arguments.first().map_or(Some(0), |value| {
-        layer_count(value).unwrap_or_else(|_| {
+        analysis_count(value).unwrap_or_else(|_| {
             diagnostics.push(argument_error(
                 "RM-DL-LAYERGRAPH-LAYERS",
                 "layers must be a layer object or cell collection",
@@ -96,15 +111,27 @@ pub(super) fn layer_graph(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
             None
         })
     });
+    let source = request.arguments.first().and_then(network_source);
     let properties = BTreeMap::from([
-        ("Layers".into(), layer_cell(count)),
+        (
+            "Layers".into(),
+            source
+                .and_then(|object| object.properties.get("Layers"))
+                .cloned()
+                .unwrap_or_else(|| layer_cell(count)),
+        ),
         ("LayerNames".into(), text_column(count)),
         (
             "Connections".into(),
-            ValueFact::scalar(ValueKindFact::Struct(StructFact::scalar(
-                BTreeMap::new(),
-                true,
-            ))),
+            source
+                .and_then(|object| object.properties.get("Connections"))
+                .cloned()
+                .unwrap_or_else(|| {
+                    ValueFact::scalar(ValueKindFact::Struct(StructFact::scalar(
+                        BTreeMap::new(),
+                        true,
+                    )))
+                }),
         ),
     ]);
     finish_fixed(entry, request, object(LAYER_GRAPH, properties), diagnostics)

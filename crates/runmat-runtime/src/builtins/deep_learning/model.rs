@@ -31,7 +31,7 @@ mod predict;
 mod properties;
 pub(in crate::builtins::deep_learning) mod state;
 mod table_rows;
-mod topology;
+pub(super) mod topology;
 
 use admission::require_network_object;
 use construction::{layer_slice, parse_network_options};
@@ -44,6 +44,7 @@ pub(in crate::builtins) use predict::predict_deep_learning_object_in_runtime;
 
 #[cfg(test)]
 pub(in crate::builtins) use construction::network_object;
+pub(in crate::builtins::deep_learning) use construction::network_object_from_layer_graph;
 pub(in crate::builtins) use construction::{
     is_deep_learning_network_object, layers_from_network_ref, layers_from_network_value,
     network_object_from_layer_cell,
@@ -215,6 +216,7 @@ async fn dlnetwork_in_runtime(
     let layers = layers_from_network_ref(layers_value, "dlnetwork")?;
     validate_forward_layers(layers, "dlnetwork")?;
     options.preflight_layers(layers, "dlnetwork")?;
+    let connections = topology::connections_value(layers_value).cloned();
     let prepared_layers = layers_from_network_value(
         args.into_iter()
             .next()
@@ -237,9 +239,10 @@ async fn dlnetwork_in_runtime(
     } else {
         None
     };
-    let network = network_object_from_layer_cell(
+    let network = network_object_from_layer_graph(
         DLNETWORK_CLASS,
         layers,
+        connections,
         options.into_properties(),
         "dlnetwork",
     )?;

@@ -89,6 +89,16 @@ pub(in crate::builtins) fn network_object(
 pub(in crate::builtins) fn network_object_from_layer_cell(
     class_name: runmat_types::StaticClassIdentity,
     layers: CellArray,
+    options: std::collections::BTreeMap<String, Value>,
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    network_object_from_layer_graph(class_name, layers, None, options, function)
+}
+
+pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
+    class_name: runmat_types::StaticClassIdentity,
+    layers: CellArray,
+    connections: Option<Value>,
     mut options: std::collections::BTreeMap<String, Value>,
     function: &'static str,
 ) -> BuiltinResult<Value> {
@@ -99,7 +109,8 @@ pub(in crate::builtins) fn network_object_from_layer_cell(
     )?;
     let layers_data = layers.data();
     let names = layer_names(layers_data, function)?;
-    let ports = super::ports::from_layers(layers_data, function)?;
+    let topology = super::topology::Topology::admit(layers_data, connections.as_ref(), function)?;
+    let ports = super::ports::from_layers(layers_data, function)?.with_topology(&topology);
     let output_names = if let Some(requested) =
         remove_case_insensitive_option(&mut options, DeepLearningNetworkOption::OutputNames)
     {
@@ -139,7 +150,10 @@ pub(in crate::builtins) fn network_object_from_layer_cell(
             "OutputNames".to_string(),
             string_array(output_names, vec![1, output_count], function)?,
         ),
-        ("Connections".to_string(), Value::Struct(StructValue::new())),
+        (
+            "Connections".to_string(),
+            connections.unwrap_or_else(|| Value::Struct(StructValue::new())),
+        ),
         (super::state::STORAGE_PROPERTY.to_string(), initial_state),
         ("Initialized".to_string(), Value::Bool(true)),
         (

@@ -41,6 +41,7 @@ pub(in crate::builtins::deep_learning) enum HostStep<'a> {
         bias: &'a Tensor,
         initial_hidden: Option<&'a Tensor>,
         initial_cell: Option<&'a Tensor>,
+        hidden_source: Option<usize>,
         options: recurrent::RecurrentOptions,
     },
     ClassificationOutput,
@@ -104,12 +105,13 @@ pub(super) enum PinnedStep {
         bias: Tensor,
         initial_hidden: Option<Tensor>,
         initial_cell: Option<Tensor>,
+        hidden_source: Option<usize>,
         options: recurrent::RecurrentOptions,
     },
 }
 
 impl PinnedStep {
-    pub fn capture(step: &HostStep<'_>) -> Option<Self> {
+    pub fn capture(step: &HostStep<'_>, connected_hidden: Option<&Tensor>) -> Option<Self> {
         Some(match step {
             HostStep::Input | HostStep::ClassificationOutput | HostStep::RegressionOutput => {
                 return None
@@ -147,13 +149,15 @@ impl PinnedStep {
                 bias,
                 initial_hidden,
                 initial_cell,
+                hidden_source,
                 options,
             } => Self::Recurrent {
                 input_weights: (**input_weights).clone(),
                 recurrent_weights: (**recurrent_weights).clone(),
                 bias: (**bias).clone(),
-                initial_hidden: initial_hidden.map(|tensor| (*tensor).clone()),
+                initial_hidden: connected_hidden.or(*initial_hidden).cloned(),
                 initial_cell: initial_cell.map(|tensor| (*tensor).clone()),
+                hidden_source: *hidden_source,
                 options: *options,
             },
         })

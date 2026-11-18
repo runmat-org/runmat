@@ -202,6 +202,7 @@ impl PreparedHostNetwork<'_> {
                         bias: self.parameter(index, ParameterRole::Bias),
                         initial_hidden: self.state.get(&(index, StateRole::HiddenState)),
                         initial_cell: self.state.get(&(index, StateRole::CellState)),
+                        hidden_source: descriptor.hidden_source,
                         options,
                     },
                     Controls::Normalization(options) => HostStep::LayerNormalization {
