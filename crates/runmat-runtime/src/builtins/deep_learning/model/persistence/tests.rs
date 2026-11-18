@@ -278,8 +278,15 @@ fn dlnetwork_initializes_both_branch_widths_and_restores_mat_prediction() {
     use crate::builtins::{
         deep_learning::{
             graph::{addition_layer, layer_graph_from_layers},
-            layers::{feature_input_layer_builtin, fully_connected_layer_builtin},
-            model::{execution::host::network::AdditionAccumulator, topology::connection_rows},
+            layers::{
+                feature_input_layer_builtin, fully_connected_layer_builtin,
+                fully_connected_object_with_bias,
+            },
+            model::{
+                execution::host::network::AdditionAccumulator,
+                parameters::{self, ParameterRole},
+                topology::connection_rows,
+            },
         },
         io::mat::matfile::{matfile_builtin, matfile_subsasgn},
     };
@@ -289,6 +296,8 @@ fn dlnetwork_initializes_both_branch_widths_and_restores_mat_prediction() {
         execution::RuntimeExecutionService,
         object::indexing::standard_substruct_fixture_from_parts,
     };
+    use runmat_builtins::DeepLearningLayerOption as OptionKey;
+    use std::collections::BTreeMap;
     let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
     let predict = |runtime: &RuntimeContext, net: &Value| {
         let x = Value::Tensor(Tensor::new(vec![2., 3., 4.], vec![1, 3]).unwrap());
@@ -328,6 +337,14 @@ fn dlnetwork_initializes_both_branch_widths_and_restores_mat_prediction() {
             assert_eq!(weights.shape(), [2, 3]);
             assert_eq!(weights.as_f64_slice().unwrap(), &[1.; 6]);
         }
+        let parameters = parameters::view(net, "test").unwrap();
+        assert_eq!(parameters.len(), 3);
+        let bias_layers = parameters
+            .iter()
+            .filter(|entry| entry.key.role == ParameterRole::Bias)
+            .map(|entry| entry.key.layer_name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(bias_layers, ["left"]);
         let Some(Value::Object(table)) = net.property("Connections") else {
             panic!("Connections table")
         };
@@ -355,32 +372,32 @@ fn dlnetwork_initializes_both_branch_widths_and_restores_mat_prediction() {
             )
             .await
             .unwrap();
-            let mut objects = vec![x];
-            for name in ["left", "right"] {
-                let mut args = vec![
+            let left = fully_connected_layer_builtin(
+                Some(writer.clone()),
+                Value::Num(2.0),
+                builtin_arguments(vec![
                     Value::string("Name"),
-                    Value::string(name),
+                    Value::string("left"),
                     Value::string("WeightsInitializer"),
                     Value::string("ones"),
-                ];
-                if name == "left" {
-                    args.extend([
-                        Value::string("Bias"),
-                        Value::Tensor(Tensor::new(vec![1.0; 2], vec![2, 1]).unwrap()),
-                    ]);
-                }
-                objects.push(
-                    fully_connected_layer_builtin(
-                        Some(writer.clone()),
-                        Value::Num(2.0),
-                        builtin_arguments(args),
-                    )
-                    .await
-                    .unwrap(),
-                );
-            }
-            objects
-                .push(addition_layer(2, "sum", AdditionAccumulator::FirstInput, "test").unwrap());
+                    Value::string("Bias"),
+                    Value::Tensor(Tensor::new(vec![1.0; 2], vec![2, 1]).unwrap()),
+                ]),
+            )
+            .await
+            .unwrap();
+            let right = fully_connected_object_with_bias(
+                2,
+                BTreeMap::from([
+                    (OptionKey::Name, Value::string("right")),
+                    (OptionKey::WeightsInitializer, Value::string("ones")),
+                ]),
+                false,
+                "test",
+            )
+            .unwrap();
+            let sum = addition_layer(2, "sum", AdditionAccumulator::FirstInput, "test").unwrap();
+            let objects = vec![x, left, right, sum];
             let edges = connection_rows(
                 ["right", "x", "left/out", "x/out"]
                     .map(str::to_owned)
