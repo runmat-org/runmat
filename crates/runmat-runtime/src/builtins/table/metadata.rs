@@ -6,6 +6,7 @@ pub(crate) const TABLE_VARIABLES_PROPERTY: &str = super::prelude::TABLE_VARIABLE
 pub(crate) use super::containers::append_categorical_category;
 pub(crate) use super::containers::clip_categorical;
 pub(crate) use super::containers::extend_regular_duration_row_times;
+pub(crate) use super::object::append_trailing_default_row_names;
 pub(crate) use super::object::clip_tabular;
 pub(crate) use super::object::table_replace_observations_owned;
 pub(crate) use super::object::validate_persisted_tabular_geometry;
