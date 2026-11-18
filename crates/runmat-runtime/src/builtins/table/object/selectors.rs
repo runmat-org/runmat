@@ -157,23 +157,39 @@ pub(in crate::builtins::table) fn parse_row_selector(
                 .map(|value| one_based_to_zero(*value, height, "row"))
                 .collect()
         }
+        Value::Bool(flag) => logical_row_indices(std::iter::once(*flag), height),
         Value::LogicalArray(array) => {
-            if array.data.len() != height {
-                return Err(invalid_index(
-                    "table: logical row selector length must match table height",
-                ));
-            }
-            Ok(array
-                .data
-                .iter()
-                .enumerate()
-                .filter_map(|(idx, value)| (*value != 0).then_some(idx))
-                .collect())
+            logical_row_indices(array.data.iter().map(|flag| *flag != 0), height)
         }
         other => Err(invalid_index(format!(
             "table: unsupported row selector {other:?}"
         ))),
     }
+}
+
+fn logical_row_indices(
+    mask: impl ExactSizeIterator<Item = bool>,
+    height: usize,
+) -> BuiltinResult<Vec<usize>> {
+    Ok(checked_logical_positions(
+        mask,
+        height,
+        "table: logical row selector length must match table height",
+    )?
+    .collect())
+}
+
+fn checked_logical_positions(
+    mask: impl ExactSizeIterator<Item = bool>,
+    len: usize,
+    error: &'static str,
+) -> BuiltinResult<impl Iterator<Item = usize>> {
+    if mask.len() != len {
+        return Err(invalid_index(error));
+    }
+    Ok(mask
+        .enumerate()
+        .filter_map(|(index, selected)| selected.then_some(index)))
 }
 
 pub(in crate::builtins::table) fn parse_row_selector_for_object(
@@ -321,23 +337,27 @@ pub(in crate::builtins::table) fn parse_variable_selector(
                 .map(|value| name_at_index(names, *value))
                 .collect()
         }
+        Value::Bool(flag) => logical_variable_names(std::iter::once(*flag), names),
         Value::LogicalArray(array) => {
-            if array.data.len() != names.len() {
-                return Err(invalid_index(
-                    "table: logical variable selector length must match table width",
-                ));
-            }
-            Ok(array
-                .data
-                .iter()
-                .zip(names.iter())
-                .filter_map(|(flag, name)| (*flag != 0).then_some(name.clone()))
-                .collect())
+            logical_variable_names(array.data.iter().map(|flag| *flag != 0), names)
         }
         other => Err(invalid_index(format!(
             "table: unsupported variable selector {other:?}"
         ))),
     }
+}
+
+fn logical_variable_names(
+    mask: impl ExactSizeIterator<Item = bool>,
+    names: &[String],
+) -> BuiltinResult<Vec<String>> {
+    Ok(checked_logical_positions(
+        mask,
+        names.len(),
+        "table: logical variable selector length must match table width",
+    )?
+    .map(|index| names[index].clone())
+    .collect())
 }
 
 pub(crate) fn parse_variable_selector_for_object(

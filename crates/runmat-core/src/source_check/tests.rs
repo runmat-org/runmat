@@ -149,6 +149,9 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         [old, staleResult] = fix(outputs, 'NOPTS');
         assert(height(staleResult) == 1 && ~staleResult.Success(1));
         assert(strcmp(staleResult.ErrorID(1), 'RunMat:CodeAnalyzer:StaleSource'));
+        assert(height(byFile.Issues(false, :)) == 0);
+        single = byFile.Issues(:, 'CheckID');
+        assert(width(single(:, true)) == 1 && width(single(:, false)) == 0);
         pending = byFile.Issues(strcmp(byFile.Issues.CheckID, 'NOPRT'), :);
         [finalReport, tableResult] = byFile.fix(pending);
         assert(height(tableResult) == 1 && tableResult.Success(1));
