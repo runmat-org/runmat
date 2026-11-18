@@ -9,7 +9,12 @@ use runmat_types::{
 };
 
 const NAME: &str = "importKerasLayers";
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&IMPORT_KERAS_LAYERS_CATALOG_ENTRY];
+mod network;
+pub use network::{IMPORT_KERAS_NETWORK_CATALOG_ENTRY, IMPORT_KERAS_NETWORK_DESCRIPTOR};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &IMPORT_KERAS_LAYERS_CATALOG_ENTRY,
+    &IMPORT_KERAS_NETWORK_CATALOG_ENTRY,
+];
 const MODEL: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "modelfile",
     ty: BuiltinParamType::StringScalar,
@@ -123,7 +128,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             label:"Keras JSON architecture import and canonical host prediction",
             location:"crates/runmat-runtime/src/builtins/deep_learning/model/keras/tests.rs",
         }],
-        notes:&["Pretrained Keras network import and HDF5 weight admission require a separate implementation."],
+        notes:&["Use importKerasNetwork for the supported JSON and separate legacy HDF5 checkpoint form."],
     },
     introduced:None, status:Some(BuiltinDocumentationStatus::Partial),
 };

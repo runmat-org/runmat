@@ -119,6 +119,21 @@ pub(super) async fn import_keras_layers_builtin(
 }
 
 #[runtime_builtin(
+    name = "importKerasNetwork",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::deep_learning::model"
+)]
+pub(super) async fn import_keras_network_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    keras::network_from_file(runtime.as_ref(), requested_outputs, args.view()).await
+}
+
+#[runtime_builtin(
     name = "get.Learnables",
     binding_variant = "default",
     builtin_path = "crate::builtins::deep_learning::model"

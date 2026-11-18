@@ -2,7 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use runmat_builtins::{DeepLearningLayerKind as K, DeepLearningLayerOption as O};
-use runmat_value::Value;
+use runmat_value::{Tensor, Value};
 use serde_json::{Map, Value as Json};
 
 use super::super::{
@@ -41,6 +41,8 @@ enum Activation {
 enum Op {
     Input(Geometry),
     Dense {
+        #[cfg(not(target_arch = "wasm32"))]
+        inputs: usize,
         units: usize,
         weights: &'static str,
         bias: &'static str,
@@ -59,6 +61,10 @@ struct Node {
 pub(super) struct Plan {
     nodes: Vec<Node>,
     edges: Option<(Vec<String>, Vec<String>)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    source_names: BTreeSet<String>,
+    #[cfg(not(target_arch = "wasm32"))]
+    output_features: Option<usize>,
 }
 
 fn object<'a>(value: &'a Json, field: &str) -> BuiltinResult<&'a Fields> {
@@ -435,6 +441,8 @@ fn translate(
             };
             Ok((
                 Op::Dense {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    inputs: width,
                     units,
                     weights,
                     bias,
@@ -642,6 +650,10 @@ pub(super) fn admit(document: Json, options: Options) -> BuiltinResult<Plan> {
             op: Op::Input(input),
         }],
         edges: model.then(|| (Vec::new(), Vec::new())),
+        #[cfg(not(target_arch = "wasm32"))]
+        source_names: used_names.clone(),
+        #[cfg(not(target_arch = "wasm32"))]
+        output_features: None,
     };
     let mut aliases = BTreeMap::from([(input_name.clone(), (input_name.clone(), input))]);
     let mut last = input_name;
@@ -743,6 +755,10 @@ pub(super) fn admit(document: Json, options: Options) -> BuiltinResult<Plan> {
             ));
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Geometry::Feature(width) = geometry {
+        plan.output_features = Some(width);
+    }
     if let Some(output) = options.output {
         if branched || !matches!(geometry, Geometry::Feature(_)) {
             return Err(unsupported(
@@ -789,7 +805,7 @@ impl Plan {
         let layers = self
             .nodes
             .into_iter()
-            .map(Node::publish)
+            .map(|node| node.publish(None, FUNCTION))
             .collect::<BuiltinResult<Vec<_>>>()?;
         if let Some((sources, destinations)) = self.edges {
             let edges = topology::connection_rows(sources, destinations, FUNCTION)?;
@@ -802,10 +818,115 @@ impl Plan {
             layer_collection::layer_row(runtime, &layers, FUNCTION)
         }
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn source_names(&self) -> &BTreeSet<String> {
+        &self.source_names
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn dense_shapes(&self) -> impl Iterator<Item = (&str, [usize; 2])> {
+        self.nodes.iter().filter_map(|node| match &node.op {
+            Op::Dense { inputs, units, .. } => Some((node.name.as_str(), [*inputs, *units])),
+            _ => None,
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn output_features(&self) -> Option<usize> {
+        self.output_features
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn publish_trained(
+        self,
+        runtime: Option<&RuntimeContext>,
+        mut weights: BTreeMap<String, (Tensor, Tensor)>,
+        output: Output,
+        classes: Option<Value>,
+    ) -> BuiltinResult<RootedValue> {
+        use super::{invalid_for, NETWORK};
+        let (name, connections) = {
+            let name = ["output", "output_loss"]
+                .into_iter()
+                .find(|name| {
+                    !self.source_names.contains(*name)
+                        && self.nodes.iter().all(|node| node.name != *name)
+                })
+                .ok_or_else(|| {
+                    invalid_for(NETWORK, "output layer name conflicts with a source layer")
+                })?
+                .to_owned();
+            let connections = if let Some((mut sources, mut destinations)) = self.edges {
+                sources.push(self.nodes.last().expect("model has an input").name.clone());
+                destinations.push(name.clone());
+                Some(topology::connection_rows(sources, destinations, NETWORK)?)
+            } else {
+                None
+            };
+            (name, connections)
+        };
+        let options = BTreeMap::from([(O::Name, Value::string(name))]);
+        let mut layers = self
+            .nodes
+            .into_iter()
+            .map(|node| {
+                let parameters = weights.remove(&node.name);
+                if matches!(&node.op, Op::Dense { .. }) && parameters.is_none() {
+                    return Err(invalid_for(
+                        NETWORK,
+                        format!("weights missing for '{}'", node.name),
+                    ));
+                }
+                node.publish(parameters, NETWORK)
+            })
+            .collect::<BuiltinResult<Vec<_>>>()?;
+        if !weights.is_empty() {
+            return Err(invalid_for(
+                NETWORK,
+                "checkpoint contains unbound parameters",
+            ));
+        }
+        let (kind, label, fields) = match (output, classes) {
+            (Output::Classification, Some(classes)) => (
+                K::ClassificationOutput,
+                "Classification Output",
+                vec![("Classes", classes)],
+            ),
+            (Output::Regression, None) => (K::RegressionOutput, "Regression Output", vec![]),
+            _ => return Err(invalid_for(NETWORK, "invalid pretrained output metadata")),
+        };
+        layers.push(layer_object(kind.class(), label, fields, options, NETWORK)?);
+        let (layers, _roots) = super::super::construction::copy_layers_for_network(&layers)?;
+        let class = if connections.is_some() {
+            super::super::DAG_NETWORK_CLASS
+        } else {
+            super::super::SERIES_NETWORK_CLASS
+        };
+        let network = super::super::network_object_from_layer_graph(
+            class,
+            layers,
+            connections,
+            BTreeMap::new(),
+            NETWORK,
+        )?;
+        if !matches!(&network, Value::Object(net) if net.property("Initialized") == Some(&Value::Bool(true)))
+        {
+            return Err(invalid_for(
+                NETWORK,
+                "checkpoint did not fill every learnable",
+            ));
+        }
+        RootedValue::in_optional_context(network, runtime)
+    }
 }
 
 impl Node {
-    fn publish(self) -> BuiltinResult<Value> {
+    fn publish(
+        self,
+        parameters: Option<(Tensor, Tensor)>,
+        function: &'static str,
+    ) -> BuiltinResult<Value> {
         let Self { name, op } = self;
         let mut options = BTreeMap::from([(O::Name, Value::string(name.clone()))]);
         let (kind, label, props) = match op {
@@ -827,21 +948,27 @@ impl Node {
                     },
                     vec![height as f64, width as f64, channels as f64],
                     options,
-                    FUNCTION,
+                    function,
                 );
             }
             Op::Dense {
                 units,
                 weights,
                 bias,
+                ..
             } => {
                 options.insert(O::WeightsInitializer, character_row(weights));
                 options.insert(O::BiasInitializer, character_row(bias));
-                let empty =
-                    crate::builtins::deep_learning::tensor_value(vec![], vec![0, 0], FUNCTION)?;
-                options.insert(O::Weights, empty.clone());
-                options.insert(O::Bias, empty);
-                return fully_connected_object(units, options, FUNCTION);
+                let (weights, bias) = if let Some((kernel, offset)) = parameters {
+                    (Value::Tensor(kernel), Value::Tensor(offset))
+                } else {
+                    let empty =
+                        crate::builtins::deep_learning::tensor_value(vec![], vec![0, 0], function)?;
+                    (empty.clone(), empty)
+                };
+                options.insert(O::Weights, weights);
+                options.insert(O::Bias, bias);
+                return fully_connected_object(units, options, function);
             }
             Op::Activation(Activation::Relu) => (K::Relu, "ReLU", vec![]),
             Op::Activation(Activation::Elu(alpha)) => {
@@ -857,7 +984,7 @@ impl Node {
                 vec![("Probability", Value::Num(rate))],
             ),
             Op::Add(count) => {
-                return addition_layer(count, &name, AdditionAccumulator::FirstInput, FUNCTION)
+                return addition_layer(count, &name, AdditionAccumulator::FirstInput, function)
             }
             Op::Output(Output::Classification) => (
                 K::ClassificationOutput,
@@ -869,6 +996,6 @@ impl Node {
                 return Err(unsupported("PixelClassification output is not supported"))
             }
         };
-        layer_object(kind.class(), label, props, options, FUNCTION)
+        layer_object(kind.class(), label, props, options, function)
     }
 }

@@ -1,6 +1,8 @@
 //! Intake for the legacy TensorFlow-Keras 2 model interchange.
 mod architecture;
 mod json;
+#[cfg(not(target_arch = "wasm32"))]
+mod network;
 #[cfg(test)]
 mod tests;
 
@@ -24,14 +26,23 @@ use crate::{
 use super::{file_input::read_model_file, input_spec::ImageInputSize};
 
 const FUNCTION: &str = "importKerasLayers";
+const NETWORK: &str = "importKerasNetwork";
 const MAX_CONFIG_BYTES: usize = 2 * 1024 * 1024;
 
 fn invalid(detail: impl std::fmt::Display) -> RuntimeError {
-    deep_learning_error(FUNCTION, format!("{FUNCTION}: {detail}"))
+    invalid_for(FUNCTION, detail)
 }
 
 fn unsupported(detail: impl std::fmt::Display) -> RuntimeError {
-    unsupported_error(FUNCTION, format!("{FUNCTION}: {detail}"))
+    unsupported_for(FUNCTION, detail)
+}
+
+fn invalid_for(function: &'static str, detail: impl std::fmt::Display) -> RuntimeError {
+    deep_learning_error(function, format!("{function}: {detail}"))
+}
+
+fn unsupported_for(function: &'static str, detail: impl std::fmt::Display) -> RuntimeError {
+    unsupported_error(function, format!("{function}: {detail}"))
 }
 
 #[derive(Clone, Copy)]
@@ -49,12 +60,40 @@ struct Options {
     weight_file: Option<String>,
 }
 
-fn path_text(value: &runmat_value::Value) -> BuiltinResult<String> {
-    let text = scalar_text(value, FUNCTION)?;
+fn path_text(value: &runmat_value::Value, function: &'static str) -> BuiltinResult<String> {
+    let text = scalar_text(value, function)?;
     if text.is_empty() || text.as_bytes().contains(&0) {
-        return Err(invalid("expected a nonempty local filename"));
+        return Err(invalid_for(function, "expected a nonempty local filename"));
     }
     Ok(text)
+}
+
+fn output_type(value: &runmat_value::Value, function: &'static str) -> BuiltinResult<Output> {
+    match scalar_text(value, function)?.to_ascii_lowercase().as_str() {
+        "classification" => Ok(Output::Classification),
+        "regression" => Ok(Output::Regression),
+        "pixelclassification" => Ok(Output::PixelClassification),
+        _ => Err(invalid_for(function, "unknown OutputLayerType")),
+    }
+}
+
+fn image_size(
+    supplied: &runmat_value::Value,
+    function: &'static str,
+) -> BuiltinResult<ImageInputSize> {
+    let normalized;
+    let supplied = match supplied {
+        runmat_value::Value::Tensor(value) if matches!(value.shape(), [2 | 3, 1] | [2 | 3]) => {
+            normalized = crate::builtins::deep_learning::tensor_value(
+                value.materialize_f64(),
+                vec![1, value.len()],
+                function,
+            )?;
+            &normalized
+        }
+        original => original,
+    };
+    ImageInputSize::parse(supplied, function).map(|(size, _)| size)
 }
 
 fn options(args: FunctionArgumentView<'_>) -> BuiltinResult<Options> {
@@ -67,43 +106,20 @@ fn options(args: FunctionArgumentView<'_>) -> BuiltinResult<Options> {
         let duplicate = match name.to_ascii_lowercase().as_str() {
             "outputlayertype" => options
                 .output
-                .replace(
-                    match scalar_text(&pair[1], FUNCTION)?
-                        .to_ascii_lowercase()
-                        .as_str()
-                    {
-                        "classification" => Output::Classification,
-                        "regression" => Output::Regression,
-                        "pixelclassification" => Output::PixelClassification,
-                        _ => return Err(invalid("unknown OutputLayerType")),
-                    },
-                )
+                .replace(output_type(&pair[1], FUNCTION)?)
                 .is_some(),
-            "imageinputsize" => {
-                let normalized;
-                let supplied = match &pair[1] {
-                    runmat_value::Value::Tensor(value)
-                        if matches!(value.shape(), [2 | 3, 1] | [2 | 3]) =>
-                    {
-                        normalized = crate::builtins::deep_learning::tensor_value(
-                            value.materialize_f64(),
-                            vec![1, value.len()],
-                            FUNCTION,
-                        )?;
-                        &normalized
-                    }
-                    original => original,
-                };
-                options
-                    .size
-                    .replace(ImageInputSize::parse(supplied, FUNCTION)?.0)
-                    .is_some()
-            }
+            "imageinputsize" => options
+                .size
+                .replace(image_size(&pair[1], FUNCTION)?)
+                .is_some(),
             "importweights" => options
                 .weights
                 .replace(logical_scalar(&pair[1], FUNCTION, "ImportWeights")?)
                 .is_some(),
-            "weightfile" => options.weight_file.replace(path_text(&pair[1])?).is_some(),
+            "weightfile" => options
+                .weight_file
+                .replace(path_text(&pair[1], FUNCTION)?)
+                .is_some(),
             _ => return Err(invalid(format!("unknown name-value argument '{name}'"))),
         };
         if duplicate {
@@ -114,7 +130,9 @@ fn options(args: FunctionArgumentView<'_>) -> BuiltinResult<Options> {
         return Err(invalid("WeightFile requires ImportWeights=true"));
     }
     if options.weights == Some(true) {
-        return Err(unsupported("Keras HDF5 weight binding is not supported"));
+        return Err(unsupported(
+            "importKerasLayers does not attach HDF5 weights",
+        ));
     }
     if matches!(options.output, Some(Output::PixelClassification)) {
         return Err(unsupported("PixelClassification output is not supported"));
@@ -122,11 +140,11 @@ fn options(args: FunctionArgumentView<'_>) -> BuiltinResult<Options> {
     Ok(options)
 }
 
-fn cancellation(runtime: Option<&RuntimeContext>) -> BuiltinResult<()> {
+fn cancellation(runtime: Option<&RuntimeContext>, function: &'static str) -> BuiltinResult<()> {
     if let Some(runtime) = runtime.filter(|runtime| runtime.is_cancelled()) {
         return Err(
-            crate::build_runtime_error(format!("{FUNCTION}: import was cancelled"))
-                .with_builtin(FUNCTION)
+            crate::build_runtime_error(format!("{function}: import was cancelled"))
+                .with_builtin(function)
                 .with_identifier(format!("{}:Cancelled", runtime.error_namespace()))
                 .build(),
         );
@@ -134,7 +152,11 @@ fn cancellation(runtime: Option<&RuntimeContext>) -> BuiltinResult<()> {
     Ok(())
 }
 
-async fn read_json(filename: &str, runtime: Option<&RuntimeContext>) -> BuiltinResult<Vec<u8>> {
+async fn read_json(
+    filename: &str,
+    runtime: Option<&RuntimeContext>,
+    function: &'static str,
+) -> BuiltinResult<Vec<u8>> {
     let path = Path::new(filename);
     let read = |path: &Path| {
         // The path lives in its caller until this bounded read completes.
@@ -143,8 +165,8 @@ async fn read_json(filename: &str, runtime: Option<&RuntimeContext>) -> BuiltinR
         async move { read_model_file(&path, MAX_CONFIG_BYTES, "Keras").await }
     };
     let diagnostic = |source| {
-        crate::build_runtime_error(format!("{FUNCTION}: reading '{filename}': {source}"))
-            .with_builtin(FUNCTION)
+        crate::build_runtime_error(format!("{function}: reading '{filename}': {source}"))
+            .with_builtin(function)
             .with_identifier("RunMat:deepLearning:InvalidInput")
             .with_source(source)
             .build()
@@ -153,20 +175,63 @@ async fn read_json(filename: &str, runtime: Option<&RuntimeContext>) -> BuiltinR
         return read(path).await.map_err(diagnostic);
     }
     let directories =
-        crate::builtins::common::path_search::search_directories(FUNCTION).map_err(|error| {
-            error.into_identified_runtime_error(FUNCTION, "RunMat:deepLearning:InvalidInput")
+        crate::builtins::common::path_search::search_directories(function).map_err(|error| {
+            error.into_identified_runtime_error(function, "RunMat:deepLearning:InvalidInput")
         })?;
     for directory in directories {
-        cancellation(runtime)?;
+        cancellation(runtime, function)?;
         match read(&directory.join(path)).await {
             Ok(bytes) => return Ok(bytes),
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(diagnostic(error)),
         }
     }
-    Err(invalid(format!(
-        "file '{filename}' was not found on the search path"
-    )))
+    Err(invalid_for(
+        function,
+        format!("file '{filename}' was not found on the search path"),
+    ))
+}
+
+fn admit_invocation(
+    runtime: Option<&RuntimeContext>,
+    requested_outputs: Option<usize>,
+    function: &'static str,
+) -> BuiltinResult<()> {
+    if requested_outputs.is_some_and(|count| count > 1) {
+        return Err(invalid_for(function, "at most one output is supported"));
+    }
+    cancellation(runtime, function)?;
+    if HostAllocationReceipt::policy(runtime).map_err(|source| {
+        host_allocation_runtime_error(
+            runtime,
+            "RunMat:deepLearning:KerasAllocation",
+            "cannot admit Keras model parsing",
+            source,
+        )
+    })? == HostAllocationPolicy::Managed
+    {
+        return Err(unsupported_for(
+            function,
+            "Keras import does not support a managed host budget",
+        ));
+    }
+    Ok(())
+}
+
+fn extension(filename: &str) -> Option<String> {
+    Path::new(filename)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)
+}
+
+fn require_json(filename: &str, function: &'static str) -> BuiltinResult<()> {
+    match extension(filename).as_deref() {
+        Some("json") => Ok(()),
+        Some("h5" | "hdf5") => Err(unsupported_for(function, "Keras HDF5 model files are not supported")),
+        Some("keras") => Err(unsupported_for(function, "the modern .keras archive is not a legacy Keras JSON model")),
+        _ => Err(unsupported_for(function, "expected a legacy Keras .json architecture; SavedModel and other artifacts are not supported")),
+    }
 }
 
 pub(super) async fn from_file(
@@ -174,42 +239,39 @@ pub(super) async fn from_file(
     requested_outputs: Option<usize>,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
-    if requested_outputs.is_some_and(|count| count > 1) {
-        return Err(invalid("at most one output is supported"));
-    }
     let (file, arguments) = args
         .split_first()
         .ok_or_else(|| invalid("a model file is required"))?;
-    cancellation(runtime)?;
     let active = crate::context::legacy::active();
     let runtime = runtime.or(active.as_ref());
-    if HostAllocationReceipt::policy(runtime).map_err(|source| {
-        host_allocation_runtime_error(
-            runtime,
-            "RunMat:deepLearning:KerasAllocation",
-            "cannot admit Keras architecture parsing",
-            source,
-        )
-    })? == HostAllocationPolicy::Managed
-    {
-        return Err(unsupported(
-            "Keras JSON parsing does not support a managed host budget",
-        ));
-    }
-    let filename = path_text(file)?;
+    admit_invocation(runtime, requested_outputs, FUNCTION)?;
+    let filename = path_text(file, FUNCTION)?;
     let options = options(arguments)?;
-    match Path::new(&filename).extension().and_then(|ext| ext.to_str())
-        .map(str::to_ascii_lowercase).as_deref() {
-        Some("json") => {}
-        Some("h5" | "hdf5") => return Err(unsupported("Keras HDF5 model files are not supported")),
-        Some("keras") => return Err(unsupported("the modern .keras archive is not a legacy Keras JSON model")),
-        _ => return Err(unsupported("expected a legacy Keras .json architecture; SavedModel and other artifacts are not supported")),
-    }
-    let bytes = read_json(&filename, runtime).await?;
-    cancellation(runtime)?;
+    require_json(&filename, FUNCTION)?;
+    let bytes = read_json(&filename, runtime, FUNCTION).await?;
+    cancellation(runtime, FUNCTION)?;
     let result = from_json(&bytes, options, runtime)?;
-    cancellation(runtime)?;
+    cancellation(runtime, FUNCTION)?;
     Ok(result)
+}
+
+pub(super) async fn network_from_file(
+    runtime: Option<&RuntimeContext>,
+    requested_outputs: Option<usize>,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        network::from_file(runtime, requested_outputs, args).await
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (runtime, requested_outputs, args);
+        Err(unsupported_for(
+            NETWORK,
+            "native HDF5 is unavailable on this target",
+        ))
+    }
 }
 
 fn from_json(
