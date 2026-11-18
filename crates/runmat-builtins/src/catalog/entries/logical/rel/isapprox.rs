@@ -150,8 +150,9 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Comparison and input types",
             paragraphs: &[
-                "A pair matches when `abs(A-B) <= max(absoluteTolerance, relativeTolerance * max(abs(A), abs(B)))`. The relative term uses the larger magnitude, so swapping inputs leaves the result unchanged. A pair containing NaN never matches.",
-                "Inputs can be single, double, or fixed-width integers. Complex inputs must be single or double. RunMat compares host arrays on native and browser targets; GPU and distributed arrays are outside this release's compatibility target.",
+                "For finite values, a pair matches when `abs(A-B) <= max(absoluteTolerance, relativeTolerance * max(abs(A), abs(B)))`. The relative term uses the larger magnitude, so swapping inputs leaves the result unchanged. A pair containing NaN never matches. Infinity comparisons still require qualification against the R2026a reference.",
+                "Inputs can be single, double, or fixed-width integers. Complex inputs must be single or double. Sparse numeric inputs use their stored values and implicit zeros, including during implicit expansion. RunMat currently produces a full logical result; MATLAB's sparse result-storage form remains unqualified at the R2026a pin.",
+                "RunMat compares host arrays on native and browser targets. MathWorks added GPU and distributed isapprox support in R2026b; those forms are outside this R2026a compatibility target.",
             ],
         },
     ],
@@ -179,10 +180,10 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         implementation: &[],
         verification: &[BuiltinEvidenceReference {
             kind: BuiltinEvidenceKind::IntegrationTest,
-            label: "Compiled tolerance options and implicit expansion",
+            label: "Compiled tolerance options, typed sparse values, implicit zeros, NaNs and expansion",
             location: "crates/runmat-vm/tests/functions.rs",
         }],
-        notes: &[],
+        notes: &["The official current reference identifies itself as R2026b and dates GPU/distributed support to that release. Direct R2026a reference retrieval and a pinned MATLAB execution oracle remain unavailable. Infinity comparisons, sparse result storage and pin-specific sparse class acceptance remain open; the compiled sparse fixtures exercise RunMat's host implementation rather than establish that oracle."],
     },
     introduced: Some("0.7.3"),
     status: Some(BuiltinDocumentationStatus::Partial),

@@ -2314,6 +2314,23 @@ fn compiled_isapprox_uses_tolerance_options_and_implicit_expansion() {
         assert(isapprox(0, 1e-3, RelativeTolerance=0.1, AbsoluteTolerance=0.001));
         assert(~isapprox(NaN, NaN, 'AbsoluteTolerance', 1));
         assert(isequal(isapprox(sparse([0 2]), [0 3]), [true false]));
+        % Exercise implicit zeros, stored NaNs, and expansion in both orders.
+        column = sparse([0; 2]);
+        row = sparse([0, 2]);
+        expected = [true, false; false, true];
+        assert(isequal(isapprox(column, row, AbsoluteTolerance=0), expected));
+        assert(isequal(isapprox(column, [0, 2], AbsoluteTolerance=0), expected));
+        assert(isequal(isapprox([0; 2], row, AbsoluteTolerance=0), expected));
+        storedNaN = sparse([0, 2; 0, NaN]);
+        assert(isequal(isapprox(storedNaN, storedNaN), [true, true; true, false]));
+        assert(isequal(isapprox(storedNaN, 0), [true, false; true, false]));
+        assert(isequal(isapprox(sparse(2, 3), 0), true(2, 3)));
+        assert(isequal(isapprox(sparse(single([0, 1])), single([4e-7, 1])), [true, true]));
+        assert(isequal(isapprox(sparse(complex([0, 3], [0, 4])), [0, 3], AbsoluteTolerance=4), [true, true]));
+        wide = sparse([uint64(0), intmax('uint64')]);
+        nearWide = sparse([uint64(0), intmax('uint64') - uint64(1)]);
+        assert(isequal(isapprox(wide, nearWide, AbsoluteTolerance=0), [true, false]));
+        assert(isequal(isapprox(nearWide, wide, AbsoluteTolerance=1), [true, true]));
         assert(~isapprox(intmax('uint64'), intmax('uint64') - uint64(1), AbsoluteTolerance=0));
         "#,
         "/tmp/runmat_vm_isapprox_forms.m",
