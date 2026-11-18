@@ -27,6 +27,7 @@ pub(in crate::builtins::deep_learning) enum HostStep<'a> {
     FullyConnected {
         weights: &'a Tensor,
         bias: Option<&'a Tensor>,
+        bias_mode: dense::BiasMode,
     },
     Relu,
     Elu {
@@ -149,7 +150,7 @@ impl PinnedStep {
             | HostStep::Convolution2d { .. }
             | HostStep::Pooling2d(_)
             | HostStep::FlattenImage => return None,
-            HostStep::FullyConnected { weights, bias } => Self::FullyConnected {
+            HostStep::FullyConnected { weights, bias, .. } => Self::FullyConnected {
                 weights: (**weights).clone(),
                 bias: bias.cloned(),
             },

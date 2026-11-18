@@ -382,8 +382,8 @@ fn classify_layers(
                 saw_input = true;
             }
             Some(ForwardLayerKind::FullyConnected) if saw_input => {
-                if !crate::builtins::deep_learning::layer_helpers::layer_has_bias(layer, function)?
-                {
+                use crate::builtins::deep_learning::model::execution::host::dense::BiasMode;
+                if BiasMode::from_layer(layer, function)? != BiasMode::Leading {
                     return Ok(Some(GpuCapabilityReason::ProviderOperation));
                 }
                 let output_channels = fully_connected_output_width(layer, features, function)?;

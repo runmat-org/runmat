@@ -183,10 +183,34 @@ pub(super) fn fully_connected_object_with_bias(
     has_bias: bool,
     function: &'static str,
 ) -> BuiltinResult<Value> {
+    use super::model::execution::host::dense::BiasMode;
+    fully_connected_object_with_bias_mode(
+        output_size,
+        options,
+        if has_bias {
+            BiasMode::Leading
+        } else {
+            BiasMode::Absent
+        },
+        function,
+    )
+}
+
+pub(super) fn fully_connected_object_with_bias_mode(
+    output_size: usize,
+    options: std::collections::BTreeMap<DeepLearningLayerOption, Value>,
+    bias: super::model::execution::host::dense::BiasMode,
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    use super::model::execution::host::dense::BiasMode;
+    use runmat_builtins::DeepLearningLayerStructuralProperty as P;
     let mut properties = vec![("OutputSize", Value::Num(output_size as f64))];
-    if !has_bias {
-        let key = runmat_builtins::DeepLearningLayerStructuralProperty::HasBias;
-        properties.push((key.canonical_name(), Value::Bool(false)));
+    match bias {
+        BiasMode::Absent => properties.push((P::HasBias.canonical_name(), Value::Bool(false))),
+        BiasMode::AfterDot => {
+            properties.push((P::DenseBiasAfterDot.canonical_name(), Value::Bool(true)))
+        }
+        BiasMode::Leading => {}
     }
     layer_object(
         FULLY_CONNECTED_LAYER_CLASS,

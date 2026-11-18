@@ -24,6 +24,7 @@ fn cb_sequence_preserves_axes_and_backpropagates_through_shared_kernels() {
         HostStep::FullyConnected {
             weights: &weights,
             bias: Some(&bias),
+            bias_mode: super::super::dense::BiasMode::Leading,
         },
         HostStep::Relu,
         HostStep::RegressionOutput,
@@ -76,6 +77,7 @@ fn reverse_uses_forward_parameter_snapshot_after_caller_drops_steps() {
             HostStep::FullyConnected {
                 weights: &weights,
                 bias: None,
+                bias_mode: super::super::dense::BiasMode::Absent,
             },
         ];
         execute(

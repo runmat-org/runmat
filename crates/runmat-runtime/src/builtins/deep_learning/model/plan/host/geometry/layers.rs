@@ -92,10 +92,10 @@ pub(super) fn admit(
             }
             Ok(axes.clone())
         }
-        Controls::Dense { has_bias } => dense::admit(
+        Controls::Dense(bias) => dense::admit(
             axes,
             resources.parameter_shape(index, ParameterRole::Weights, function)?,
-            has_bias
+            bias.has_bias()
                 .then(|| resources.parameter_shape(index, ParameterRole::Bias, function))
                 .transpose()?,
         )

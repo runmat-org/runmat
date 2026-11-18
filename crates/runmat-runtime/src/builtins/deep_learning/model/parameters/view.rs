@@ -252,7 +252,8 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
                     channels
                 };
                 let has_bias =
-                    crate::builtins::deep_learning::layer_helpers::layer_has_bias(layer, function)?;
+                    super::super::execution::host::dense::BiasMode::from_layer(layer, function)?
+                        .has_bias();
                 push_parameter(
                     &mut out,
                     layer,

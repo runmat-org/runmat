@@ -3,7 +3,7 @@ use runmat_value::{NumericDType, NumericStorage, Tensor};
 
 use crate::builtins::deep_learning::model::plan::axes::AxisPlan;
 
-use super::{backward, forward};
+use super::{backward, forward, BiasMode};
 
 fn axes(labels: &str, shape: &[usize]) -> AxisPlan {
     AxisPlan::new(
@@ -21,8 +21,22 @@ fn non_square_bc_and_cb_match_independent_linear_oracle() {
     let bc = Tensor::new(vec![1., 4., 2., 5., 3., 6.], vec![3, 2]).unwrap();
     let cb = Tensor::new(vec![1., 3., 4., 5., 2., 6.], vec![2, 3]).unwrap();
     // BC samples are (1,5), (4,3), (2,6). CB samples are (1,3), (4,5), (2,6).
-    let y_bc = forward(&bc, &w, Some(&b), &axes("BC", bc.shape())).unwrap();
-    let y_cb = forward(&cb, &w, Some(&b), &axes("CB", cb.shape())).unwrap();
+    let y_bc = forward(
+        &bc,
+        &w,
+        Some(&b),
+        BiasMode::Leading,
+        &axes("BC", bc.shape()),
+    )
+    .unwrap();
+    let y_cb = forward(
+        &cb,
+        &w,
+        Some(&b),
+        BiasMode::Leading,
+        &axes("CB", cb.shape()),
+    )
+    .unwrap();
     assert_eq!(y_bc.tensor.shape(), &[3, 2]);
     assert_eq!(
         y_bc.tensor.as_f64_slice().unwrap(),
@@ -41,7 +55,7 @@ fn cbt_f32_forward_backward_are_native_and_nonzero() {
     let w = Tensor::from_f32(vec![2., 3.], vec![1, 2]).unwrap();
     let b = Tensor::from_f32(vec![1.], vec![1, 1]).unwrap();
     let plan = axes("CBT", x.shape());
-    let result = forward(&x, &w, Some(&b), &plan).unwrap();
+    let result = forward(&x, &w, Some(&b), BiasMode::Leading, &plan).unwrap();
     assert_eq!(
         result.tensor.into_numeric_storage().unwrap(),
         NumericStorage::F32(vec![9., 19., 29., 39.])
@@ -70,7 +84,7 @@ fn image_dense_flattens_height_width_channel_and_keeps_batches_independent() {
     let w = Tensor::from_f32(weight_data, vec![2, 12]).unwrap();
     let b = Tensor::from_f32(vec![4., -1.], vec![2, 1]).unwrap();
     let plan = axes("BSCS", x.shape());
-    let result = forward(&x, &w, Some(&b), &plan).unwrap();
+    let result = forward(&x, &w, Some(&b), BiasMode::Leading, &plan).unwrap();
     assert_eq!(result.axes, axes("CB", &[2, 2]));
     assert_eq!(
         result.tensor.as_f32_slice(),
@@ -109,7 +123,7 @@ fn empty_batch_has_correct_output_and_zero_parameter_gradients() {
     let w = Tensor::new(vec![1., 2., 3., 4.], vec![2, 2]).unwrap();
     let b = Tensor::new(vec![5., 6.], vec![2, 1]).unwrap();
     let plan = axes("CB", x.shape());
-    let y = forward(&x, &w, Some(&b), &plan).unwrap();
+    let y = forward(&x, &w, Some(&b), BiasMode::Leading, &plan).unwrap();
     assert_eq!(y.tensor.shape(), &[2, 0]);
     let dy = Tensor::new(vec![], vec![2, 0]).unwrap();
     let g = backward(&x, &w, Some(&b), &plan, &dy).unwrap();
@@ -127,7 +141,7 @@ fn non_square_bc_adjoint_matches_independent_finite_difference() {
     let analytic = backward(&x, &w, Some(&b), &plan, &dy).unwrap();
     let h = 1e-6;
     let objective = |x: &Tensor, w: &Tensor, b: &Tensor| -> f64 {
-        forward(x, w, Some(b), &plan)
+        forward(x, w, Some(b), BiasMode::Leading, &plan)
             .unwrap()
             .tensor
             .as_f64_slice()

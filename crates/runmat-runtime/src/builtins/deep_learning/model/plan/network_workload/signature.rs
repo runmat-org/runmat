@@ -21,6 +21,7 @@ use super::{NetworkWorkload, PayloadFacts, PayloadKind, PayloadOrigin};
 use crate::builtins::deep_learning::model::execution::host::conv::{
     spatial::InputChannelOrder, Padding, PaddingValue,
 };
+use crate::builtins::deep_learning::model::execution::host::dense::BiasMode;
 use crate::builtins::deep_learning::model::{
     execution::{NetworkCaller, NetworkOutputLayout},
     parameters::ParameterRole,
@@ -213,7 +214,11 @@ impl Encoder {
                 self.tag(0);
                 self.number(min_length);
             }
-            Controls::Dense { has_bias } => self.tag(if has_bias { 1 } else { 22 }),
+            Controls::Dense(bias) => self.tag(match bias {
+                BiasMode::Leading => 1,
+                BiasMode::Absent => 22,
+                BiasMode::AfterDot => 23,
+            }),
             Controls::Addition(accumulator) => {
                 use crate::builtins::deep_learning::model::execution::host::network::AdditionAccumulator;
                 self.tag(18);

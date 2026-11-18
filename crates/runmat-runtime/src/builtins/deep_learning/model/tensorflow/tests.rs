@@ -141,6 +141,15 @@ fn saved_model_using_port(
     duplicate_graph: bool,
     activation_port: &str,
 ) -> Vec<u8> {
+    saved_model_fixture(duplicate_output, duplicate_graph, activation_port, false)
+}
+
+fn saved_model_fixture(
+    duplicate_output: bool,
+    duplicate_graph: bool,
+    activation_port: &str,
+    with_bias: bool,
+) -> Vec<u8> {
     let mut graph = Vec::new();
     let mut placeholder = node("serving_default_x", "Placeholder", &[]);
     attr_dtype(&mut placeholder, "dtype");
@@ -163,12 +172,26 @@ fn saved_model_using_port(
     let mut library = Vec::new();
     let mut matmul = node("MatMul", "MatMul", &["x", "kernel:output:0"]);
     attr_dtype(&mut matmul, "T");
-    let fixture = [
-        constant("kernel", &[3, 2], &[2., 0., -0., 3., 0., -1.], false),
-        matmul,
-        unary("relu", "Relu", "MatMul:product:0"),
-        unary("Identity", "Identity", activation_port),
-    ];
+    let weights = if with_bias {
+        [16_777_216., 0., -16_777_216., 1., 0., 0.]
+    } else {
+        [2., 0., -0., 3., 0., -1.]
+    };
+    let mut fixture = vec![constant("kernel", &[3, 2], &weights, false), matmul];
+    let source = if with_bias {
+        fixture.push(constant("bias", &[2], &[1., 2.], true));
+        let mut add = node("BiasAdd", "BiasAdd", &["MatMul:product:0", "bias:output:0"]);
+        attr_dtype(&mut add, "T");
+        let mut format = Vec::new();
+        bytes(&mut format, 2, "NHWC");
+        map(&mut add, 5, "data_format", format);
+        fixture.push(add);
+        "BiasAdd:output:0"
+    } else {
+        "MatMul:product:0"
+    };
+    fixture.push(unary("relu", "Relu", source));
+    fixture.push(unary("Identity", "Identity", activation_port));
     bytes(
         &mut library,
         1,
@@ -429,4 +452,35 @@ fn tensor_flow_saved_model_folder_initializes_real_dense_for_dl_and_legacy_netwo
         [Some("left".to_owned()), Some("right".to_owned())]
     );
     assert_eq!(scores.as_f32_slice(), Some(&[4., 2., 0., 13.][..]));
+
+    std::fs::write(
+        directory.path().join("saved_model.pb"),
+        saved_model_fixture(false, false, "relu:activations:0", true),
+    )
+    .unwrap();
+    let biased = import(vec![
+        Value::string("TargetNetwork"),
+        Value::string("dlnetwork"),
+        Value::string("Verbose"),
+        Value::Bool(false),
+    ])
+    .unwrap();
+    let Value::Object(net) = biased.value() else {
+        panic!("typed biased dlnetwork")
+    };
+    let slots = super::super::parameters::view(net, super::NAME).unwrap();
+    let [_, offset] = slots.as_slice() else {
+        panic!("TensorFlow kernel and Bias slots")
+    };
+    assert_eq!(
+        offset.key.role,
+        super::super::parameters::ParameterRole::Bias
+    );
+    assert!(matches!(offset.value, Some(Value::Tensor(bias))
+        if bias.shape() == [2, 1] && bias.as_f32_slice() == Some(&[1., 2.][..])));
+    let x = Value::Tensor(Tensor::from_f32(vec![1.; 3], vec![1, 3]).unwrap());
+    let y = block_on(call_builtin_async("predict", &[biased.value().clone(), x])).unwrap();
+    // The first dot cancels to zero. Starting with bias loses the unit
+    // at the first product instead, and incorrectly predicts zero.
+    assert!(matches!(y.value(), Value::Tensor(y) if y.as_f32_slice() == Some(&[1., 3.][..])));
 }

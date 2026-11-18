@@ -222,9 +222,12 @@ impl PreparedHostNetwork<'_> {
                     | Controls::ImageZeroCenter
                     | Controls::ImageZscore
                     | Controls::ImageRescale { .. } => HostStep::Input,
-                    Controls::Dense { has_bias } => HostStep::FullyConnected {
+                    Controls::Dense(bias_mode) => HostStep::FullyConnected {
                         weights: self.parameter(index, ParameterRole::Weights),
-                        bias: has_bias.then(|| self.parameter(index, ParameterRole::Bias)),
+                        bias: bias_mode
+                            .has_bias()
+                            .then(|| self.parameter(index, ParameterRole::Bias)),
+                        bias_mode,
                     },
                     Controls::Addition(accumulator) => HostStep::Addition(accumulator),
                     Controls::Convolution(options) => HostStep::Convolution1d {

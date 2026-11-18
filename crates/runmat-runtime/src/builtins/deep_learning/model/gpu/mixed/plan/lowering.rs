@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::builtins::deep_learning::model::execution::host::conv::{resident_request, ConvError};
+use crate::builtins::deep_learning::model::execution::host::dense::BiasMode;
 use crate::builtins::deep_learning::model::plan::{
     host::{Controls, HostNetworkPlan},
     normalization::{Geometry, NormalizationStage},
@@ -288,10 +289,10 @@ fn lower_for_purpose(
                     )?));
                 }
             }
-            Controls::Dense { has_bias: false } => {
+            Controls::Dense(BiasMode::Absent | BiasMode::AfterDot) => {
                 return Ok(Some(Err(GpuCapabilityReason::ProviderOperation)))
             }
-            Controls::Dense { has_bias: true } => {
+            Controls::Dense(BiasMode::Leading) => {
                 physical = match transpose_to_bc(
                     &physical,
                     &mut view,

@@ -337,8 +337,15 @@ fn apply(
                 Vec::new(),
             ))
         }
-        (HostStep::FullyConnected { weights, bias }, HostValue::Real(input)) => {
-            let output = dense::forward(input, weights, *bias, axes)?;
+        (
+            HostStep::FullyConnected {
+                weights,
+                bias,
+                bias_mode,
+            },
+            HostValue::Real(input),
+        ) => {
+            let output = dense::forward(input, weights, *bias, *bias_mode, axes)?;
             Ok((
                 HostValue::Real(output.tensor),
                 output.axes,

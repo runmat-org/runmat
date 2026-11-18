@@ -40,6 +40,7 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
                 P::WindowPolicy,
                 P::AdditionAccumulator,
                 P::HasBias,
+                P::DenseBiasAfterDot,
                 P::GroupedConvolutionInputOrder,
             ]
             .iter()

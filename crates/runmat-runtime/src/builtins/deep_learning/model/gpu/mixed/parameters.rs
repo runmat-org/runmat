@@ -3,6 +3,7 @@
 use super::super::*;
 use crate::builtins::deep_learning::model::{
     admission::forward_data,
+    execution::host::dense::BiasMode,
     parameters::{ParameterRole, ParameterView},
     plan::host::{Controls, HostNetworkPlan},
 };
@@ -66,7 +67,7 @@ pub(super) fn has_unsupported_resident_parameters(host: &HostNetworkPlan<'_>) ->
                 && matches!(
                     (&step.controls, row.key.role),
                     (
-                        Controls::Dense { has_bias: true },
+                        Controls::Dense(BiasMode::Leading),
                         ParameterRole::Weights | ParameterRole::Bias
                     ) | (
                         Controls::Convolution(_),

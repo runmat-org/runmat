@@ -11,7 +11,8 @@ use super::super::protobuf::ReadError;
 use super::constants::Constant;
 use super::proto::{boolean, shape, Endpoint, Float, Graph, Model, Node, Nodes, Reference};
 use crate::builtins::deep_learning::{
-    layer_helpers::layer_object, layers::fully_connected_object_with_bias,
+    layer_helpers::layer_object, layers::fully_connected_object_with_bias_mode,
+    model::execution::host::dense::BiasMode,
 };
 use crate::{context::RuntimeContext, execution::RootedValue, BuiltinResult};
 use ReadError::{Invalid, Unsupported};
@@ -26,7 +27,10 @@ const MAX_CONSTANT_AND_WEIGHT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_FUNCTION_BYTES_EXPANDED: usize = 32 * 1024 * 1024;
 
 enum Step {
-    Dense(Tensor),
+    Dense {
+        weights: Tensor,
+        bias: Option<Tensor>,
+    },
     Relu,
     Softmax,
 }
@@ -92,6 +96,7 @@ struct Lowering<'a, 'graph> {
     node_count: usize,
     constant_bytes: usize,
     function_bytes: usize,
+    flow_index: usize,
 }
 
 pub(super) fn admit<'a>(model: &Model<'a>) -> Result<Plan<'a>> {
@@ -107,6 +112,7 @@ pub(super) fn admit<'a>(model: &Model<'a>) -> Result<Plan<'a>> {
         node_count: 0,
         constant_bytes: MAX_CONSTANT_AND_WEIGHT_BYTES,
         function_bytes: MAX_FUNCTION_BYTES_EXPANDED,
+        flow_index: 0,
     };
     let mut scope = Scope::new(&model.graph.nodes, None);
     let Operand::Feature(tail) = lowering.resolve(&mut scope, model.output.reference, 0)? else {
@@ -119,11 +125,11 @@ pub(super) fn admit<'a>(model: &Model<'a>) -> Result<Plan<'a>> {
             "TensorFlow graph result disagrees with signature shape or dtype",
         ));
     }
-    if tail.index != lowering.steps.len()
+    if tail.index != lowering.flow_index
         || !lowering
             .steps
             .iter()
-            .any(|step| matches!(step, Step::Dense(_)))
+            .any(|step| matches!(step, Step::Dense { .. }))
     {
         return Err(Unsupported(
             "expected a TensorFlow feature chain with a constant MatMul",
@@ -196,6 +202,7 @@ impl<'a> Lowering<'a, '_> {
             ),
             "Relu" => ("activations", &["T"][..]),
             "Softmax" => ("softmax", &["T"][..]),
+            "BiasAdd" => ("output", &["T", "data_format"][..]),
             "StatefulPartitionedCall" | "ReadVariableOp" | "VarHandleOp" => {
                 return Err(Unsupported(
                     "TensorFlow variables and stateful calls require checkpoint restore",
@@ -307,7 +314,63 @@ impl<'a> Lowering<'a, '_> {
                 let kernel =
                     Tensor::from_numeric_storage(right.data.clone(), vec![*outputs, *inputs])
                         .map_err(|_| Invalid("invalid TensorFlow kernel tensor"))?;
-                self.append(Step::Dense(kernel), *outputs, dtype)
+                self.append(
+                    Step::Dense {
+                        weights: kernel,
+                        bias: None,
+                    },
+                    *outputs,
+                    dtype,
+                )
+            }
+            "BiasAdd" => {
+                let [Operand::Feature(flow), Operand::Constant(offset)] = values.as_slice() else {
+                    return Err(Unsupported(
+                        "TensorFlow BiasAdd requires features and a constant vector",
+                    ));
+                };
+                if node
+                    .attribute("data_format", 2)?
+                    .map(|value| value.bytes())
+                    .transpose()?
+                    .is_some_and(|value| value != b"NHWC")
+                {
+                    return Err(Unsupported(
+                        "TensorFlow feature BiasAdd requires NHWC/default format",
+                    ));
+                }
+                if dtype(&node, "T")? != flow.dtype || offset.dtype != flow.dtype {
+                    return Err(Invalid("TensorFlow BiasAdd operand type differs from T"));
+                }
+                if offset.dims != [flow.features] {
+                    return Err(Invalid(
+                        "TensorFlow BiasAdd requires one bias value per feature",
+                    ));
+                }
+                self.require_tail(*flow)?;
+                let Some(Step::Dense { bias, .. }) = self.steps.last_mut() else {
+                    return Err(Unsupported(
+                        "TensorFlow BiasAdd requires a preceding MatMul",
+                    ));
+                };
+                if bias.is_some() {
+                    return Err(Unsupported("TensorFlow MatMul already has a BiasAdd"));
+                }
+                let bytes = flow
+                    .features
+                    .checked_mul(flow.dtype.width())
+                    .ok_or(Invalid("TensorFlow bias size overflows"))?;
+                self.constant_bytes = self.constant_bytes.checked_sub(bytes).ok_or(Invalid(
+                    "TensorFlow imported learnables exceed the byte limit",
+                ))?;
+                *bias = Some(
+                    Tensor::from_numeric_storage(offset.data.clone(), vec![flow.features, 1])
+                        .map_err(|_| Invalid("invalid TensorFlow bias tensor"))?,
+                );
+                // A different producer port now denotes the result. The
+                // MatMul-only port is still cached but cannot be used as
+                // if it already included BiasAdd.
+                self.advance(flow.features, flow.dtype)
             }
             "Relu" | "Softmax" => {
                 let [Operand::Feature(flow)] = values.as_slice() else {
@@ -337,12 +400,12 @@ impl<'a> Lowering<'a, '_> {
     }
 
     fn require_tail(&self, flow: Flow) -> Result<()> {
-        if flow.index != self.steps.len() {
+        if flow.index != self.flow_index {
             return Err(Unsupported(
                 "branched TensorFlow feature computation is unsupported",
             ));
         }
-        if self.steps.len() == MAX_LAYER_COUNT {
+        if self.flow_index == MAX_LAYER_COUNT {
             return Err(Unsupported("TensorFlow layer count exceeds its bound"));
         }
         Ok(())
@@ -350,8 +413,13 @@ impl<'a> Lowering<'a, '_> {
 
     fn append(&mut self, step: Step, features: usize, dtype: Float) -> Operand {
         self.steps.push(step);
+        self.advance(features, dtype)
+    }
+
+    fn advance(&mut self, features: usize, dtype: Float) -> Operand {
+        self.flow_index += 1;
         Operand::Feature(Flow {
-            index: self.steps.len(),
+            index: self.flow_index,
             features,
             dtype,
         })
@@ -459,15 +527,19 @@ impl Plan<'_> {
         )?];
         for (position, step) in self.steps.into_iter().enumerate() {
             let layer = match step {
-                Step::Dense(weights) => {
+                Step::Dense { weights, bias } => {
                     let units = weights.shape()[0];
                     let mut options = options(format!("dense_{}", position + 1));
                     options.insert(O::Weights, Value::Tensor(weights));
-                    options.insert(
-                        O::Bias,
-                        super::super::tensor_value(vec![], vec![0, 0], name)?,
-                    );
-                    fully_connected_object_with_bias(units, options, false, name)?
+                    let (bias, bias_mode) = match bias {
+                        Some(bias) => (Value::Tensor(bias), BiasMode::AfterDot),
+                        None => (
+                            super::super::tensor_value(vec![], vec![0, 0], name)?,
+                            BiasMode::Absent,
+                        ),
+                    };
+                    options.insert(O::Bias, bias);
+                    fully_connected_object_with_bias_mode(units, options, bias_mode, name)?
                 }
                 Step::Relu => layer_object(
                     K::Relu.class(),

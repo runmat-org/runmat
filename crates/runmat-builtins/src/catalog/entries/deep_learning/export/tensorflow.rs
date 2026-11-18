@@ -104,8 +104,8 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ]},
         BuiltinDocumentationSection { heading: "Admitted models", paragraphs: &[
             "Supply a local folder with a nonempty saved_model.pb of at most 32 MiB. RunMat selects the TensorFlow 2 serve MetaGraph and its serving_default signature. The signature has one real single or double input and output with dynamic batch and known feature width.",
-            "The serving graph can call stateless functions and apply Identity, untransposed MatMul with stored constant kernels, ReLU, and feature Softmax. The importer uses canonical bias-free fully connected layers and their host prediction path. It does not run TensorFlow or open external assets.",
-            "Variable checkpoints, BiasAdd, custom layers and executors, saved loss discovery, image and pixel outputs, multiple inputs or outputs, branched graphs, resident execution, and managed host budgets remain unsupported.",
+            "The serving graph can call stateless functions and apply Identity, untransposed MatMul with stored constant kernels, an optional feature BiasAdd after MatMul, ReLU, and feature Softmax. Host prediction adds Bias after the dot product in the same class. It does not run TensorFlow or open external assets.",
+            "Variable checkpoints, custom layers and executors, saved loss discovery, image and pixel outputs, multiple inputs or outputs, branched graphs, resident execution, and managed host budgets remain unsupported.",
         ]},
     ],
     examples: &[],

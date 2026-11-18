@@ -10,7 +10,7 @@ use runmat_builtins::{
 use runmat_value::{NumericScalar, ObjectInstance, Value};
 
 use crate::builtins::deep_learning::model::execution::host::{
-    conv, network::AdditionAccumulator, normalization, pooling, recurrent,
+    conv, dense::BiasMode, network::AdditionAccumulator, normalization, pooling, recurrent,
 };
 use crate::builtins::deep_learning::{
     deep_learning_error, logical_scalar, numeric_scalar, positive_usize, scalar_text,
@@ -25,7 +25,7 @@ pub(in crate::builtins::deep_learning) enum Controls {
     ImageZeroCenter,
     ImageZscore,
     ImageRescale { symmetric: bool },
-    Dense { has_bias: bool },
+    Dense(BiasMode),
     Addition(AdditionAccumulator),
     Convolution(conv::ConvOptions),
     SpatialConvolution(conv::spatial::Spec),
@@ -135,11 +135,7 @@ pub(super) fn decode(
             };
             Controls::Input { min_length }
         }
-        K::FullyConnected => Controls::Dense {
-            has_bias: crate::builtins::deep_learning::layer_helpers::layer_has_bias(
-                layer, function,
-            )?,
-        },
+        K::FullyConnected => Controls::Dense(BiasMode::from_layer(layer, function)?),
         K::Convolution1D => {
             let stride = positive(layer, kind, O::Stride, 1, function)?;
             let dilation = positive(layer, kind, O::DilationFactor, 1, function)?;

@@ -14,6 +14,7 @@ pub enum DeepLearningLayerStructuralProperty {
     NumChannelsPerGroup,
     NumFiltersPerGroup,
     HasBias,
+    DenseBiasAfterDot,
     GroupedConvolutionInputOrder,
     PaddingSize,
     PaddingMode,
@@ -42,6 +43,7 @@ impl DeepLearningLayerStructuralProperty {
         Self::NumChannelsPerGroup,
         Self::NumFiltersPerGroup,
         Self::HasBias,
+        Self::DenseBiasAfterDot,
         Self::GroupedConvolutionInputOrder,
         Self::PaddingSize,
         Self::PaddingMode,
@@ -70,6 +72,7 @@ impl DeepLearningLayerStructuralProperty {
             Self::NumChannelsPerGroup => "NumChannelsPerGroup",
             Self::NumFiltersPerGroup => "NumFiltersPerGroup",
             Self::HasBias => "_HasBias",
+            Self::DenseBiasAfterDot => "_BiasAfterDot",
             Self::GroupedConvolutionInputOrder => "_InputChannelOrder",
             Self::PaddingSize => "PaddingSize",
             Self::PaddingMode => "PaddingMode",
@@ -110,6 +113,7 @@ impl DeepLearningLayerStructuralProperty {
             | Self::NumFiltersPerGroup
             | Self::GroupedConvolutionInputOrder => matches!(kind, K::GroupedConvolution2D),
             Self::HasBias => matches!(kind, K::FullyConnected) || kind.is_spatial_convolution(),
+            Self::DenseBiasAfterDot => matches!(kind, K::FullyConnected),
             Self::PaddingSize | Self::PaddingMode => {
                 kind.is_spatial_convolution() || kind.is_spatial_pool()
             }
