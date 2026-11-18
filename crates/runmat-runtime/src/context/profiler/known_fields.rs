@@ -42,6 +42,10 @@ impl ProfilerSnapshot {
         runtime: &RuntimeContext,
         index: usize,
     ) -> Result<ProfilerKnownFunctionProjection, crate::RuntimeError> {
+        if self.context != runtime.local_identity() {
+            return Err(crate::execution::ExecutionServiceError::ForeignScope
+                .into_runtime_error_in_context(Some(runtime)));
+        }
         let row = self
             .functions()
             .get(index)

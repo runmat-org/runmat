@@ -73,6 +73,7 @@ impl ProfilerInvocationObservation {
     }
 }
 pub struct ProfilerSnapshot {
+    pub(super) context: RuntimeContextLocalId,
     functions: HostControlVec<ProfilerFunctionTotals>,
     edges: HostControlVec<ProfilerCallEdge>,
     history: HostControlVec<ProfilerSnapshotHistoryObservation>,
@@ -225,6 +226,7 @@ impl RuntimeContext {
         let mut mapping: HostControlVec<Option<usize>> =
             HostControlVec::with_capacity(status.invocations, owner.as_ref())?;
         let mut snapshot = ProfilerSnapshot {
+            context: self.local_identity(),
             functions: HostControlVec::with_capacity(status.semantic, owner.as_ref())?,
             edges: HostControlVec::with_capacity(status.parented, owner.as_ref())?,
             history: HostControlVec::with_capacity(status.history, owner.as_ref())?,

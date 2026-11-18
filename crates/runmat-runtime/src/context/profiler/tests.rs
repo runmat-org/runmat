@@ -416,6 +416,9 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
     frame.complete(&context, Ok(())).unwrap();
     runtime.pause_profiler_collector().unwrap();
     let snapshot = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
+    assert!(snapshot
+        .project_known_function_fields(&self::runtime(), 0)
+        .is_err());
     let projected = snapshot.project_known_function_fields(&runtime, 0).unwrap();
     assert!(projected.availability.file_name && projected.availability.total_time);
     assert!(!projected.complete_call_coverage);
