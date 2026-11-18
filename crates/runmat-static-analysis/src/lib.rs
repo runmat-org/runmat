@@ -1,6 +1,7 @@
 pub mod frontend;
 pub mod project;
 pub mod semantic;
+pub mod source_metrics;
 pub mod testing;
 
 pub fn lint_mir_analysis(result: &runmat_hir::LoweringResult) -> Vec<runmat_hir::HirDiagnostic> {
