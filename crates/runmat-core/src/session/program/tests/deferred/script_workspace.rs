@@ -34,6 +34,14 @@ fn workspace(value: f64) -> PayloadGraph {
 
 async fn request() -> GraphExecutionRequest {
     let mut session = RunMatSession::with_options(false, false).unwrap();
+    // The frozen script reads caller inputs. Give the real compiler the
+    // same names and values that the portable request carries below.
+    let mut caller = runmat_runtime::workspace::WorkspaceDelta::new();
+    for name in ["alias", "snapshot"] {
+        caller.assign(name, Value::Num(7.)).unwrap();
+    }
+    session.base_workspace.apply(caller).unwrap();
+    let caller_revision = session.base_workspace.revision().unwrap();
     let unit = session
         .compile_executable_unit(
             crate::ExecutableSource::frozen(
@@ -46,6 +54,11 @@ async fn request() -> GraphExecutionRequest {
         )
         .await
         .unwrap();
+    assert_eq!(session.base_workspace.revision().unwrap(), caller_revision);
+    let caller = session.get_variables().unwrap();
+    assert_eq!(caller.get("alias"), Some(&Value::Num(7.)));
+    assert_eq!(caller.get("snapshot"), Some(&Value::Num(7.)));
+    assert!(!caller.contains_key("created"));
     let envelope = unit.portable_envelope().unwrap();
     assert_eq!(
         envelope.manifest.identity.entrypoint_kind,
