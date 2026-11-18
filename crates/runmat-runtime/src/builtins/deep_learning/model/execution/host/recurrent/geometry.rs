@@ -152,7 +152,10 @@ impl Geometry {
             .enumerate()
             .filter_map(|(axis, label)| (*label == DeepLearningAxisLabel::Spatial).then_some(axis))
             .collect::<Vec<_>>();
-        if channel_axis.is_none() && spatial_axes.is_empty() {
+        if channel_axis.is_none()
+            && spatial_axes.is_empty()
+            && !(options.gru_reset.is_some() && (batch_axis.is_some() || time_axis.is_some()))
+        {
             return Err(RecurrentError::Invalid(
                 "recurrent input needs a channel or spatial axis",
             ));

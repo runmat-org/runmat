@@ -51,7 +51,8 @@ pub(in crate::builtins::deep_learning) use network::{
     admit_resident_tape_parents, ResidentTapeAdmission,
 };
 pub(super) use network::{
-    annotate_network_outputs, record_network_execution, record_resident_network_execution,
+    annotate_network_outputs, attach_network_output, record_network_execution,
+    record_resident_network_execution,
 };
 
 #[cfg(test)]

@@ -9,5 +9,5 @@ layer_documentation!(
     "memory = gruLayer(8, 'Name', 'memory');\nmemory.NumHiddenUnits",
     "8",
     "assert(memory.NumHiddenUnits == 8);",
-    "The three gate blocks are reset, update, and candidate. Select `ResetGateMode` to apply the reset before or after multiplying by recurrent weights, or to use separate recurrent biases. In a sequential host network the layer uses a single HiddenState; the graph forms with explicit state input or output ports are not executable."
+    "The three gate blocks are reset, update, and candidate. Select `ResetGateMode` to apply the reset before or after multiplying by recurrent weights, or to use separate recurrent biases. In host `forward` and `predict`, `HasStateInputs=true` supplies the initial hidden value through a named input instead of a State table row. `HasStateOutputs=true` exposes the final hidden value through a named output. Interlayer state connections, GPU GRU execution, and supervised training with explicit hidden inputs are not supported."
 );

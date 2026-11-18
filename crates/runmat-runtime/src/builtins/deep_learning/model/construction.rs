@@ -99,22 +99,22 @@ pub(in crate::builtins) fn network_object_from_layer_cell(
     )?;
     let layers_data = layers.data();
     let names = layer_names(layers_data, function)?;
-    if let Some(requested) =
+    let ports = super::ports::from_layers(layers_data, function)?;
+    let output_names = if let Some(requested) =
         remove_case_insensitive_option(&mut options, DeepLearningNetworkOption::OutputNames)
     {
-        validate_output_name(&names, &requested, function)?;
-    }
+        ports
+            .select(&requested, function)?
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect()
+    } else {
+        ports.output_names()
+    };
     let layer_count = layers_data.len();
-    let input_names = names
-        .first()
-        .cloned()
-        .map(|name| vec![name])
-        .unwrap_or_default();
-    let output_names = names
-        .last()
-        .cloned()
-        .map(|name| vec![name])
-        .unwrap_or_default();
+    let input_names = ports.input_names();
+    let input_count = input_names.len();
+    let output_count = output_names.len();
     let requested_initialize =
         remove_case_insensitive_option(&mut options, DeepLearningNetworkOption::Initialize)
             .map(|value| logical_scalar(&value, function, "Initialize"))
@@ -133,19 +133,11 @@ pub(in crate::builtins) fn network_object_from_layer_cell(
         ),
         (
             "InputNames".to_string(),
-            string_array(
-                input_names,
-                vec![1, names.first().map_or(0, |_| 1)],
-                function,
-            )?,
+            string_array(input_names, vec![1, input_count], function)?,
         ),
         (
             "OutputNames".to_string(),
-            string_array(
-                output_names,
-                vec![1, names.last().map_or(0, |_| 1)],
-                function,
-            )?,
+            string_array(output_names, vec![1, output_count], function)?,
         ),
         ("Connections".to_string(), Value::Struct(StructValue::new())),
         (super::state::STORAGE_PROPERTY.to_string(), initial_state),
@@ -191,7 +183,7 @@ impl NetworkOptions {
         function: &'static str,
     ) -> BuiltinResult<()> {
         if let Some(requested) = &self.output_names {
-            validate_output_name(&layer_names(layers, function)?, requested, function)?;
+            super::ports::from_layers(layers, function)?.select(requested, function)?;
         }
         Ok(())
     }
@@ -212,21 +204,6 @@ impl NetworkOptions {
         }
         properties
     }
-}
-
-fn validate_output_name(
-    names: &[String],
-    requested: &Value,
-    function: &'static str,
-) -> BuiltinResult<()> {
-    let requested = scalar_text(requested, function)?;
-    if names.last().map(String::as_str) != Some(requested.as_str()) {
-        return Err(deep_learning_error(
-            function,
-            format!("{function}: OutputNames must name the final layer in the supported sequential network"),
-        ));
-    }
-    Ok(())
 }
 
 pub(super) fn parse_network_options(

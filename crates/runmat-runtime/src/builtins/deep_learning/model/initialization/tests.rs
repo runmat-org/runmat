@@ -244,7 +244,7 @@ fn invalid_network_output_name_precedes_initializer_callback() {
     .unwrap_err();
     assert!(error
         .to_string()
-        .contains("OutputNames must name the final layer"));
+        .contains("unsupported output endpoint 'missing'"));
     assert_eq!(CALLBACK_INVOCATIONS.load(Ordering::SeqCst), 0);
 }
 

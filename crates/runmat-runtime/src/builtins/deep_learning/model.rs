@@ -26,6 +26,7 @@ mod output;
 pub(in crate::builtins::deep_learning) mod parameters;
 pub(in crate::builtins::deep_learning) mod plan;
 pub(in crate::builtins::deep_learning) mod precision;
+pub(in crate::builtins::deep_learning) mod ports;
 mod predict;
 mod properties;
 pub(in crate::builtins::deep_learning) mod state;
@@ -285,37 +286,49 @@ async fn forward_in_runtime(
     input: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    if requested_outputs.is_some_and(|count| count > 2) {
-        return Err(deep_learning_error(
-            "forward",
-            "forward: at most two outputs are supported",
-        ));
-    }
-    if !rest.is_empty() {
-        return Err(deep_learning_error(
-            "forward",
-            "forward: name-value options are not supported for RunMat network forward execution",
-        ));
-    }
     let network_object = require_network_object(&network, "forward")?;
-    let requested_state = requested_outputs == Some(2);
-    let outcome = execution::execute_network(execution::NetworkExecutionRequest {
-        runtime,
-        network: network_object,
-        input: &input,
-        caller: execution::NetworkCaller::Forward,
-        output_layout: execution::NetworkOutputLayout::Preserve,
+    let (ports, hidden_inputs, options) = ports::for_call(network_object, rest.view(), "forward")?;
+    let selector = if options.is_empty() {
+        None
+    } else if options.len() == 2
+        && scalar_text(options.get(0).expect("paired options"), "forward")?
+            .eq_ignore_ascii_case("Outputs")
+    {
+        options.get(1)
+    } else {
+        return Err(deep_learning_error(
+            "forward",
+            "forward: only the Outputs name-value option is supported",
+        ));
+    };
+    let call = ports::bind(
+        network_object,
+        ports,
+        hidden_inputs,
+        selector,
         requested_outputs,
-    })
+        "forward",
+    )?;
+    let outcome = execution::execute_network_with_ports(
+        execution::NetworkExecutionRequest {
+            runtime,
+            network: network_object,
+            input: &input,
+            caller: execution::NetworkCaller::Forward,
+            output_layout: execution::NetworkOutputLayout::Preserve,
+            requested_outputs,
+        },
+        &call.hidden_inputs,
+    )
     .await?;
-    let mut outputs = output::present(
+    let mut outputs = output::present_ports(
         network_object,
         &input,
         outcome,
         output::OutputPresentation::Forward,
-        requested_state,
+        &call,
     )?;
-    if requested_state {
+    if outputs.len() > 1 {
         Ok(Value::output_list(outputs))
     } else {
         Ok(outputs.remove(0))

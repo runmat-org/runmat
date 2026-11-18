@@ -48,6 +48,11 @@ pub(super) struct ResourceShapes {
 }
 
 impl ResourceShapes {
+    pub(super) fn bind_hidden_input(&mut self, index: usize, shape: &[usize]) {
+        self.state
+            .insert((index, StateRole::HiddenState), shape.to_vec());
+    }
+
     pub(super) fn filled(
         parameters: &[ParameterView<'_>],
         state: &[StateView<'_>],

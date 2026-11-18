@@ -142,10 +142,11 @@ pub(super) fn decode(
         }
         K::Lstm | K::Bilstm | K::Gru => {
             for option in [O::HasStateInputs, O::HasStateOutputs] {
-                if value(layer, kind, option)
-                    .map(|v| logical_scalar(v, function, option.canonical_name()))
-                    .transpose()?
-                    .unwrap_or(false)
+                if kind != K::Gru
+                    && value(layer, kind, option)
+                        .map(|v| logical_scalar(v, function, option.canonical_name()))
+                        .transpose()?
+                        .unwrap_or(false)
                 {
                     return Err(invalid(function, option));
                 }

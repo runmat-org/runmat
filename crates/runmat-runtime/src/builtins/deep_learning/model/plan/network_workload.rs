@@ -187,6 +187,7 @@ pub(in crate::builtins::deep_learning) struct NetworkWorkload<'a> {
     pub input: PayloadFacts,
     pub parameters: Vec<NetworkResource<'a, ParameterKey>>,
     pub state: Vec<NetworkResource<'a, StateKey>>,
+    pub hidden_inputs: Vec<(usize, PayloadFacts)>,
     pub execution_precision: NumericDType,
     pub output_elements: u64,
     /// Logical output bytes only if the selected route produces a real array
@@ -278,6 +279,11 @@ impl<'a> NetworkWorkload<'a> {
                 })?,
             )
             .ok_or_else(|| deep_learning_error(function, "network output byte size overflows"))?;
+        let hidden_inputs = plan
+            .hidden_inputs()
+            .iter()
+            .map(|&(index, value)| Ok((index, PayloadFacts::from_admitted(value, function)?)))
+            .collect::<BuiltinResult<Vec<_>>>()?;
         Ok(Self {
             steps: plan.steps(),
             input_axes: plan.input_axes(),
@@ -286,6 +292,7 @@ impl<'a> NetworkWorkload<'a> {
             input: PayloadFacts::from_admitted(plan.admitted_input(), function)?,
             parameters,
             state,
+            hidden_inputs,
             execution_precision: plan.execution_precision(),
             output_elements,
             output_bytes_if_real,

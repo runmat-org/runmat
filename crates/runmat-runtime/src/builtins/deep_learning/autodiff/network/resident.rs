@@ -145,6 +145,7 @@ pub(in crate::builtins::deep_learning) fn record(
     let mut nodes = super::executed::NetworkOutputNodes {
         prediction: None,
         state: Vec::new(),
+        hidden: Default::default(),
     };
     if !tape_is_active() {
         return Ok(nodes);

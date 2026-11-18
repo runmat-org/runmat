@@ -9,10 +9,10 @@ use runmat_builtins::{DeepLearningAxisLabel, DeepLearningAxisLayout};
 use runmat_value::{ObjectInstance, Value};
 
 use super::execution::{
-    execute_network, NetworkCaller, NetworkExecutionRequest, NetworkOutputLayout,
+    execute_network_with_ports, NetworkCaller, NetworkExecutionRequest, NetworkOutputLayout,
 };
 use super::{
-    deep_learning_error, object, output, scalar_text, BuiltinResult, DLARRAY_CLASS, DLNETWORK_CLASS,
+    deep_learning_error, object, output, ports, scalar_text, BuiltinResult, DLARRAY_CLASS,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -45,21 +45,16 @@ pub(in crate::builtins) async fn predict_deep_learning_object_in_runtime(
     xnew: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Vec<Value>> {
-    let requested_state = requested_outputs == Some(2) && network.class_name().is(DLNETWORK_CLASS);
-    if requested_outputs.is_some_and(|count| {
-        count
-            > if network.class_name().is(DLNETWORK_CLASS) {
-                2
-            } else {
-                1
-            }
-    }) {
-        return Err(deep_learning_error(
-            "predict",
-            "predict: too many output arguments",
-        ));
-    }
-    let observations = parse_observations_in(rest.view())?;
+    let (ports, hidden_inputs, options) = ports::for_call(&network, rest.view(), "predict")?;
+    let (observations, selector) = parse_options(options)?;
+    let call = ports::bind(
+        &network,
+        ports,
+        hidden_inputs,
+        selector,
+        requested_outputs,
+        "predict",
+    )?;
     let formatted = matches!(&xnew, Value::Object(value)
         if value.class_name().is(DLARRAY_CLASS)
             && matches!(value.properties().get("Format"), Some(Value::String(runmat_value::StringElement::Text(format))) if !format.is_empty()));
@@ -69,22 +64,25 @@ pub(in crate::builtins) async fn predict_deep_learning_object_in_runtime(
         Some(Value::Cell(layers)) if matches!(layers.data().first(),
             Some(Value::Object(layer)) if layer.class_name().is(runmat_builtins::INPUT_LAYER_CLASS)));
     let input = prepare_input(xnew, observations)?;
-    let outcome = execute_network(NetworkExecutionRequest {
-        runtime,
-        network: &network,
-        input: &input,
-        caller: NetworkCaller::Predict,
-        requested_outputs,
-        output_layout: if formatted || configured_axes {
-            NetworkOutputLayout::Preserve
-        } else if unformatted_dlarray {
-            NetworkOutputLayout::MatchInputRank
-        } else {
-            NetworkOutputLayout::ObservationMajor
+    let outcome = execute_network_with_ports(
+        NetworkExecutionRequest {
+            runtime,
+            network: &network,
+            input: &input,
+            caller: NetworkCaller::Predict,
+            requested_outputs,
+            output_layout: if formatted || configured_axes {
+                NetworkOutputLayout::Preserve
+            } else if unformatted_dlarray {
+                NetworkOutputLayout::MatchInputRank
+            } else {
+                NetworkOutputLayout::ObservationMajor
+            },
         },
-    })
+        &call.hidden_inputs,
+    )
     .await?;
-    output::present(
+    output::present_ports(
         &network,
         &input,
         outcome,
@@ -95,7 +93,7 @@ pub(in crate::builtins) async fn predict_deep_learning_object_in_runtime(
         } else {
             output::OutputPresentation::PredictRaw
         },
-        requested_state,
+        &call,
     )
 }
 
@@ -183,9 +181,9 @@ fn prepare_input(input: Value, observations: ObservationsIn) -> BuiltinResult<Va
     }
 }
 
-fn parse_observations_in(
+fn parse_options(
     values: crate::call::FunctionArgumentView<'_>,
-) -> BuiltinResult<ObservationsIn> {
+) -> BuiltinResult<(ObservationsIn, Option<&Value>)> {
     if !values.len().is_multiple_of(2) {
         return Err(deep_learning_error(
             "predict",
@@ -193,15 +191,23 @@ fn parse_observations_in(
         ));
     }
     let mut observations = ObservationsIn::Rows;
-    for pair in values.chunks_exact(2) {
-        let name = scalar_text(&pair[0], "predict")?.to_ascii_lowercase();
+    let mut outputs = None;
+    let mut remaining = values;
+    while let Some((key, tail)) = remaining.split_first() {
+        let (arg, tail) = tail.split_first().expect("paired options");
+        remaining = tail;
+        let name = scalar_text(key, "predict")?.to_ascii_lowercase();
+        if name == "outputs" {
+            outputs = Some(arg);
+            continue;
+        }
         if name != "observationsin" {
             return Err(deep_learning_error(
                 "predict",
                 format!("predict: unknown option '{name}'"),
             ));
         }
-        let value = scalar_text(&pair[1], "predict")?;
+        let value = scalar_text(arg, "predict")?;
         observations = match value.to_ascii_lowercase().as_str() {
             "rows" => ObservationsIn::Rows,
             "columns" => ObservationsIn::Columns,
@@ -213,7 +219,7 @@ fn parse_observations_in(
             }
         };
     }
-    Ok(observations)
+    Ok((observations, outputs))
 }
 
 #[cfg(test)]

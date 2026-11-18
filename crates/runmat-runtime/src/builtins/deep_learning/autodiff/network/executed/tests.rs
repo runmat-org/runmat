@@ -18,6 +18,7 @@ fn output_annotation_errors_identify_the_actual_network_caller() {
         let network = ObjectInstance::new(model::DLNETWORK_CLASS.owned());
         let nodes = NetworkOutputNodes {
             prediction: None,
+            hidden: Default::default(),
             state: vec![(
                 StateKey {
                     layer_index: 0,

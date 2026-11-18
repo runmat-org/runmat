@@ -89,7 +89,8 @@ pub(in crate::builtins::deep_learning) fn select<'h, 'n>(
     };
     let payloads = std::iter::once(&common.input)
         .chain(common.parameters.iter().map(|row| &row.payload))
-        .chain(common.state.iter().map(|row| &row.payload));
+        .chain(common.state.iter().map(|row| &row.payload))
+        .chain(common.hidden_inputs.iter().map(|(_, payload)| payload));
     let mut required_device = None;
     for payload in payloads {
         if let PayloadOrigin::Provider {

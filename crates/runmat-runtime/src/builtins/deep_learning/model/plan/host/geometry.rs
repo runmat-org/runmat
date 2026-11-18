@@ -14,7 +14,8 @@ use crate::builtins::deep_learning::deep_learning_error;
 use crate::builtins::deep_learning::model::plan::{axes::AxisPlan, options::LayerOperationalPlan};
 use crate::builtins::deep_learning::model::{
     is_deep_learning_network_object, layers_from_network_ref,
-    parameters::ParameterView,
+    parameters::{self, ParameterView},
+    ports,
     state::StateView,
     topology::{validate_sequential_connections, validate_sequential_topology},
 };
@@ -38,6 +39,7 @@ pub(in crate::builtins::deep_learning) struct HostNetworkPlan<'a> {
     pub(super) input: &'a Value,
     pub(super) parameters: Vec<ParameterView<'a>>,
     pub(super) state: Vec<StateView<'a>>,
+    pub(super) hidden_inputs: Vec<(usize, &'a Value)>,
     pub(super) steps: Vec<StepDescriptor>,
     pub(super) input_axes: AxisPlan,
     pub(super) output_axes: AxisPlan,
@@ -70,6 +72,10 @@ impl<'a> HostNetworkPlan<'a> {
 
     pub(in crate::builtins::deep_learning) fn state_views(&self) -> &[StateView<'a>] {
         &self.state
+    }
+
+    pub(in crate::builtins::deep_learning) fn hidden_inputs(&self) -> &[(usize, &'a Value)] {
+        &self.hidden_inputs
     }
 
     pub(in crate::builtins::deep_learning) fn function(&self) -> &'static str {
@@ -131,6 +137,15 @@ impl<'a> HostNetworkPlan<'a> {
         input: &'a Value,
         function: &'static str,
     ) -> BuiltinResult<Self> {
+        Self::admit_with_ports(network, input, &[], function)
+    }
+
+    pub(in crate::builtins::deep_learning) fn admit_with_ports(
+        network: &'a ObjectInstance,
+        input: &'a Value,
+        hidden_inputs: &[(usize, &'a Value)],
+        function: &'static str,
+    ) -> BuiltinResult<Self> {
         validate_sequential_connections(network, function)?;
         let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
             return Err(fail(function, "network is missing Layers"));
@@ -151,14 +166,50 @@ impl<'a> HostNetworkPlan<'a> {
             ));
         }
         let (parameters, state) = resources::views(network, function)?;
-        let shapes = resources::ResourceShapes::filled(&parameters, &state, function)?;
+        let mut shapes = resources::ResourceShapes::filled(&parameters, &state, function)?;
+        let ports = ports::from_layers(layers.data(), function)?;
+        if !ports
+            .hidden_inputs()
+            .eq(hidden_inputs.iter().map(|(index, _)| *index))
+        {
+            return Err(fail(
+                function,
+                "explicit hidden input bindings do not match the network input ports",
+            ));
+        }
+        for &(index, value) in hidden_inputs {
+            let shape = parameters::numeric_payload_shape(value, "hidden input", function)?;
+            let format =
+                crate::builtins::deep_learning::model::host::dlarray_format(value, function)?;
+            if shape.len() != 2 || shape.contains(&0) || (!format.is_empty() && format != "CB") {
+                return Err(fail(
+                    function,
+                    "GRU hidden input must be a nonempty channels-by-batch matrix with CB axes",
+                ));
+            }
+            shapes.bind_hidden_input(index, shape);
+        }
         let (input_axes, axes, precision, input_payload_kind, steps) =
             admit_layers(layers.data(), first, first_kind, input, &shapes, function)?;
+        for &(index, value) in hidden_inputs {
+            let shape = parameters::numeric_payload_shape(value, "hidden input", function)?;
+            let batches = steps[index]
+                .input_axes
+                .axis_size(runmat_builtins::DeepLearningAxisLabel::Batch)
+                .unwrap_or(1);
+            if shape[1] != batches {
+                return Err(fail(
+                    function,
+                    "GRU hidden input and layer data must have the same batch size",
+                ));
+            }
+        }
         Ok(Self {
             network,
             input,
             parameters,
             state,
+            hidden_inputs: hidden_inputs.to_vec(),
             steps,
             input_axes,
             output_axes: axes,
@@ -186,6 +237,16 @@ pub(in crate::builtins::deep_learning) fn admit_training_geometry(
 ) -> BuiltinResult<TrainingGeometry> {
     let layers = layers_from_network_ref(source, function)?;
     validate_sequential_topology(layers, function)?;
+    if ports::from_layers(layers, function)?
+        .hidden_inputs()
+        .next()
+        .is_some()
+    {
+        return Err(fail(
+            function,
+            "training with explicit GRU hidden predictors is not supported",
+        ));
+    }
     let Some(Value::Object(first)) = layers.first() else {
         return Err(fail(function, "network must start with an input layer"));
     };
