@@ -17,18 +17,9 @@ fn check(runtime: Option<&RuntimeContext>) -> BuiltinResult<()> {
 fn bound_table(value: &Value) -> BuiltinResult<Option<&ObjectInstance>> {
     if let Value::Object(object) = value {
         if is_tabular_object(object) {
-            let vars = table_variables_ref(object)?
+            table_variables_ref(object)?
                 .ok_or_else(|| invalid_argument("clip: bound table has no variable storage"))?;
-            if !object.is_class(TABLE_CLASS)
-                || vars
-                    .fields
-                    .values()
-                    .next()
-                    .map(value_row_count)
-                    .transpose()?
-                    .unwrap_or(0)
-                    != 1
-            {
+            if !object.is_class(TABLE_CLASS) || table_height(object)? != 1 {
                 return Err(invalid_argument(
                     "clip: R2026a tabular bounds must be one-row tables",
                 ));
@@ -288,6 +279,35 @@ async fn replace_default(
     } else {
         lower_vars.or(upper_vars)
     };
+    let selected_count = match &selection {
+        Some(selection) => {
+            selection
+                .selected_count(runtime.expect("managed selection has runtime"))
+                .await?
+        }
+        None => selected_bounds.map_or(variables.fields.len(), |bounds| bounds.fields.len()),
+    };
+    check_owner()?;
+    let rows = table_height(object)?;
+    if selected_count == 0 {
+        // Validate the source just as the transforming loop does, then retain
+        // its exact record and metadata without constructing another output.
+        for input in variables.fields.values() {
+            if value_row_count(input)? != rows {
+                return Err(invalid_variable("clip: source table row counts disagree"));
+            }
+            if let Some(cooperation) = &mut cooperation {
+                cooperation
+                    .checkpoint(1)
+                    .await
+                    .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+            }
+            check_owner()?;
+        }
+        drop(selection);
+        check_owner()?;
+        return Ok(source);
+    }
     let mut replacement = if append {
         None
     } else {
@@ -301,18 +321,11 @@ async fn replace_default(
             RootedValue,
         )>(
             runtime.expect("managed append has runtime"),
-            variables.fields.len(),
+            selected_count,
         )?)
     } else {
         None
     };
-    let rows = variables
-        .fields
-        .values()
-        .next()
-        .map(value_row_count)
-        .transpose()?
-        .unwrap_or(0);
     for ordinal in 0..variables.fields.len() {
         let (name, input) = match &selection {
             Some(selection) => {
@@ -397,7 +410,9 @@ async fn replace_default(
         check_owner()?;
     }
     if let Some(additions) = additions {
-        let additions = additions.finish_initialized();
+        let additions = additions.try_finish().map_err(|_| {
+            invalid_variable("clip: append selection did not fill its admitted batch")
+        })?;
         check_owner()?;
         let output = super::structure::publish_variable_additions_owned(
             runtime.expect("managed append has runtime"),

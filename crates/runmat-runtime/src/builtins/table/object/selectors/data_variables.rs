@@ -87,6 +87,18 @@ impl DataVariableMask<'_> {
     pub(in crate::builtins::table) fn selected(&self, index: usize) -> bool {
         self.bits.as_slice()[index] != 0
     }
+    pub(in crate::builtins::table) async fn selected_count(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> BuiltinResult<usize> {
+        let mut count = 0;
+        let mut budget = runtime.cpu_cooperation();
+        for &selected in self.bits.as_slice() {
+            count += usize::from(selected != 0);
+            step(runtime, self, &mut budget).await?;
+        }
+        Ok(count)
+    }
     pub(in crate::builtins::table) fn checkpoint(
         &self,
         runtime: &RuntimeContext,

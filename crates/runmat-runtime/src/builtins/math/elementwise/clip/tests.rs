@@ -229,6 +229,102 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
         .with_service_ports(
             RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
         );
+    // Empty selections retain the original record and metadata. Neither
+    // replacement nor append needs a separately admitted output record.
+    for selector in [
+        Value::Bool(false),
+        Value::LogicalArray(LogicalArray::new(vec![], vec![0, 0]).unwrap()),
+        Value::StringArray(StringArray::new(vec![], vec![0, 0]).unwrap()),
+        Value::Tensor(Tensor::new_integer(IntegerStorage::U64(vec![]), vec![0, 0]).unwrap()),
+        Value::function_handle("ischar".into()),
+        crate::builtins::strings::core::compat::literal_pattern_in_context(
+            None,
+            crate::builtins::strings::common::TextInput::Borrowed("NoSuchVariable"),
+        )
+        .unwrap(),
+    ] {
+        for replace in [true, false] {
+            let options = [
+                Value::from("DataVariables"),
+                selector.clone(),
+                Value::from("ReplaceValues"),
+                Value::Bool(replace),
+            ];
+            let result = block_on(crate::builtins::table::clip_tabular(
+                Some(&runtime),
+                &x,
+                &Value::Num(2.),
+                &Value::Num(4.),
+                crate::call::FunctionArgumentView::from_slice(&options),
+            ))
+            .unwrap();
+            assert_eq!(result.value(), &x);
+            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+            drop(result);
+        }
+    }
+    let empty_table = |height| {
+        block_on(crate::builtins::table::builtins::array2table_builtin(
+            None,
+            Value::Tensor(Tensor::new(vec![], vec![height, 0]).unwrap()),
+            crate::builtins::common::test_support::builtin_arguments(vec![]),
+        ))
+        .unwrap()
+    };
+    let empty_bound = empty_table(1);
+    let empty_input = empty_table(4);
+    let unchanged = block_on(crate::builtins::table::clip_tabular(
+        Some(&runtime),
+        &empty_input,
+        &Value::Num(0.),
+        &Value::Num(1.),
+        crate::call::FunctionArgumentView::from_slice(&[]),
+    ))
+    .unwrap();
+    let Value::Object(empty_output) = unchanged.value() else {
+        panic!("empty-width table")
+    };
+    assert_eq!(
+        crate::builtins::table::table_height(empty_output).unwrap(),
+        4
+    );
+    assert_eq!(
+        crate::builtins::table::table_width(empty_output).unwrap(),
+        0
+    );
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    drop(unchanged);
+    for managed in [false, true] {
+        for append in [false, true] {
+            let options = if append {
+                vec![Value::from("ReplaceValues"), Value::Bool(false)]
+            } else {
+                vec![]
+            };
+            let result = block_on(crate::builtins::table::clip_tabular(
+                managed.then_some(&runtime),
+                &x,
+                &empty_bound,
+                &empty_bound,
+                crate::call::FunctionArgumentView::from_slice(&options),
+            ))
+            .unwrap();
+            assert_eq!(result.value(), &x);
+            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+            drop(result);
+        }
+    }
+    for height in [0, 2] {
+        assert!(block_on(crate::builtins::table::clip_tabular(
+            Some(&runtime),
+            &x,
+            &empty_table(height),
+            &Value::Num(4.),
+            crate::call::FunctionArgumentView::from_slice(&[]),
+        ))
+        .is_err());
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
     let literal_count = block_on(crate::builtins::strings::core::pattern::pattern_builtin(
         Some(runtime.clone()),
         Value::CharArray(CharArray::new_row("Count")),
