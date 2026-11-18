@@ -57,7 +57,9 @@ impl FigureScene {
 
     pub fn capture(figure: &Figure) -> Self {
         if let Some(scene) = figure.geometry_source() {
-            return Self::from_geometry_scene(scene);
+            let mut captured = Self::from_geometry_scene(scene);
+            captured.metadata.theme_mode = figure.theme_mode;
+            return captured;
         }
         let snapshot = FigureSnapshot::capture(figure);
         let plots = figure
@@ -94,7 +96,8 @@ impl FigureScene {
     ) -> Result<Self, SceneExportFailure> {
         let mut budget = SceneExportBudget::new(policy);
         if let Some(scene) = figure.geometry_source() {
-            let scene = Self::from_geometry_scene(scene);
+            let mut scene = Self::from_geometry_scene(scene);
+            scene.metadata.theme_mode = figure.theme_mode;
             for plot in &scene.plots {
                 budget.reserve_plot(plot)?;
             }
@@ -239,6 +242,7 @@ impl FigureScene {
         figure.name = self.metadata.name;
         figure.number_title = self.metadata.number_title;
         figure.visible = self.metadata.visible;
+        figure.theme_mode = self.metadata.theme_mode;
         if let Some(position) = self.metadata.position {
             validate_figure_position(position)?;
             figure.set_position(position);

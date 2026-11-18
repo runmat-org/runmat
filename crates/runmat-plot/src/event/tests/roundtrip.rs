@@ -9,6 +9,7 @@ fn figure_scene_roundtrip_reconstructs_supported_plots() {
     figure.set_number_title(false);
     figure.set_visible(false);
     figure.set_position([100.0, 100.0, 1000.0, 700.0]);
+    figure.theme_mode = crate::styling::FigureThemeMode::Dark;
     let mut line = LinePlot::new(vec![0.0, 1.0], vec![1.0, 2.0]).unwrap();
     line.label = Some("line".to_string());
     figure.add_line_plot_on_axes(line, 0);
@@ -17,6 +18,7 @@ fn figure_scene_roundtrip_reconstructs_supported_plots() {
     figure.add_scatter_plot_on_axes(scatter, 1);
 
     let scene = FigureScene::capture(&figure);
+    let scene: FigureScene = serde_json::from_slice(&serde_json::to_vec(&scene).unwrap()).unwrap();
     let rebuilt = scene.into_figure().expect("scene restore should succeed");
     assert_eq!(rebuilt.axes_grid(), (1, 2));
     assert_eq!(rebuilt.plots().count(), 2);
@@ -25,6 +27,7 @@ fn figure_scene_roundtrip_reconstructs_supported_plots() {
     assert!(!rebuilt.number_title);
     assert!(!rebuilt.visible);
     assert_eq!(rebuilt.position, [100.0, 100.0, 1000.0, 700.0]);
+    assert_eq!(rebuilt.theme_mode, crate::styling::FigureThemeMode::Dark);
 }
 
 #[test]

@@ -552,6 +552,8 @@ export interface FigureMetadata {
   colorbarEnabled: boolean;
   axisEqual: boolean;
   backgroundRgba: [number, number, number, number];
+  /** Omitted when the figure follows the active host palette. */
+  themeMode?: "light" | "dark";
   colormap?: string;
   colorLimits?: [number, number];
   legendEntries: FigureLegendEntry[];

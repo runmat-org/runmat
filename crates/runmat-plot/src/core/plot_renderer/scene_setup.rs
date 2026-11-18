@@ -12,9 +12,14 @@ impl PlotRenderer {
         // A figure imported from a saved field result or model draws as that geometry scene,
         // with its legend, color bar and outlines.
         if let Some(scene) = figure.geometry_source() {
-            self.set_geometry_scene(scene.clone());
+            self.set_geometry_scene_with_theme(
+                scene.clone(),
+                self.geometry_presentation.clone(),
+                figure.theme_mode,
+            );
             return;
         }
+        self.select_figure_theme(figure.theme_mode);
         self.last_geometry_scene_key = None;
         self.last_geometry_scene = None;
         self.geometry_overlay = None;
@@ -127,8 +132,24 @@ impl PlotRenderer {
     pub fn set_geometry_scene_with_presentation(
         &mut self,
         geometry_scene: GeometryScene,
-        mut presentation: GeometryScenePresentation,
+        presentation: GeometryScenePresentation,
     ) {
+        self.set_geometry_scene_with_theme(
+            geometry_scene,
+            presentation,
+            crate::styling::FigureThemeMode::Auto,
+        );
+    }
+
+    fn set_geometry_scene_with_theme(
+        &mut self,
+        geometry_scene: GeometryScene,
+        mut presentation: GeometryScenePresentation,
+        mode: crate::styling::FigureThemeMode,
+    ) {
+        let was_light = self.theme_background_is_light();
+        self.select_figure_theme(mode);
+        let recolor = was_light != self.theme_background_is_light();
         self.figure_camera_fit.fill(FigureCameraFitState::Inactive);
         let cache_key = geometry_scene.cache_key();
         let same_scene_identity = self
@@ -152,13 +173,11 @@ impl PlotRenderer {
                 self.figure_show_grid = show_grid;
                 self.needs_update = true;
             }
-            if self.geometry_presentation != presentation {
-                let mut previous = self.geometry_presentation.clone();
-                previous.show_grid = presentation.show_grid;
-                self.geometry_presentation = presentation;
-                if previous != self.geometry_presentation {
-                    self.refresh_geometry_scene_render_data(&geometry_scene);
-                }
+            let mut previous = self.geometry_presentation.clone();
+            previous.show_grid = presentation.show_grid;
+            self.geometry_presentation = presentation;
+            if recolor || previous != self.geometry_presentation {
+                self.refresh_geometry_scene_render_data(&geometry_scene);
             }
             return;
         }

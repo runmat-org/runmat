@@ -368,7 +368,10 @@ impl<'window> PlotWindow<'window> {
     ) -> Result<(), runmat_accelerate_api::WgpuAccessError> {
         // Use the unified plot renderer
         let access = self.plot_renderer.wgpu_renderer.access.clone();
-        access.with_shared(|emission| self.plot_renderer.set_figure(emission, figure))
+        access.with_shared(|emission| self.plot_renderer.set_figure(emission, figure))?;
+        self.plot_overlay.set_theme_config(self.plot_renderer.theme.clone());
+        self.plot_overlay.apply_theme(&self.egui_ctx);
+        Ok(())
     }
 
     /// Attach a signal that lets external callers request the window to close.

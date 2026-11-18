@@ -276,12 +276,18 @@ impl PlotRenderer {
     /// loaded geometry scene is rebuilt when that changes.
     pub fn set_theme(&mut self, theme: crate::styling::PlotThemeConfig) {
         let was_light = self.theme_background_is_light();
-        self.theme = theme;
+        self.host_theme = theme;
+        self.theme = self.host_theme.for_figure(self.figure_theme_mode);
         if was_light != self.theme_background_is_light() {
             if let Some(scene) = self.last_geometry_scene.clone() {
                 self.rebuild_geometry_scene_nodes(&scene);
             }
         }
+    }
+
+    pub(super) fn select_figure_theme(&mut self, mode: crate::styling::FigureThemeMode) {
+        self.figure_theme_mode = mode;
+        self.theme = self.host_theme.for_figure(mode);
     }
 
     pub(super) fn theme_background_is_light(&self) -> bool {

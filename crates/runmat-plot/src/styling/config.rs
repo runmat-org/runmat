@@ -28,6 +28,22 @@ impl Default for ThemeVariant {
     }
 }
 
+/// A figure inherits its presenting host's palette until explicitly set.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FigureThemeMode {
+    #[default]
+    Auto,
+    Light,
+    Dark,
+}
+
+impl FigureThemeMode {
+    pub fn is_auto(&self) -> bool {
+        *self == Self::Auto
+    }
+}
+
 /// Complete plotting theme configuration
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PlotThemeConfig {
@@ -251,6 +267,19 @@ impl Default for InteractionConfig {
 }
 
 impl PlotThemeConfig {
+    /// Override only the figure palette. The host still owns typography,
+    /// layout, grid and interaction settings.
+    pub fn for_figure(&self, mode: FigureThemeMode) -> Self {
+        let mut result = self.clone();
+        result.variant = match mode {
+            FigureThemeMode::Auto => return result,
+            FigureThemeMode::Light => ThemeVariant::ClassicLight,
+            FigureThemeMode::Dark => ThemeVariant::ModernDark,
+        };
+        result.custom_colors = None;
+        result
+    }
+
     /// Create a theme instance from this configuration
     pub fn build_theme(&self) -> Box<dyn PlotTheme> {
         match self.variant {
@@ -590,6 +619,32 @@ pub fn validate_theme_config(config: &PlotThemeConfig) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn figure_palette_override_keeps_host_layout_and_does_not_mutate_the_host() {
+        let host = PlotThemeConfig {
+            variant: ThemeVariant::HighContrast,
+            layout: LayoutConfig {
+                plot_padding: 17.0,
+                ..LayoutConfig::default()
+            },
+            ..PlotThemeConfig::default()
+        };
+        let light = host.for_figure(FigureThemeMode::Light);
+        let dark = host.for_figure(FigureThemeMode::Dark);
+        assert_eq!(light.variant, ThemeVariant::ClassicLight);
+        assert_eq!(dark.variant, ThemeVariant::ModernDark);
+        assert_ne!(
+            light.build_theme().get_background_color(),
+            dark.build_theme().get_background_color()
+        );
+        assert_eq!(light.layout.plot_padding, 17.0);
+        assert_eq!(
+            host.for_figure(FigureThemeMode::Auto).variant,
+            ThemeVariant::HighContrast
+        );
+        assert_eq!(host.variant, ThemeVariant::HighContrast);
+    }
 
     #[test]
     fn test_default_config_is_valid() {

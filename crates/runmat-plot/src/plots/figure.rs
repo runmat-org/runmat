@@ -70,6 +70,7 @@ pub struct Figure {
     pub minor_grid_enabled: bool,
     pub box_enabled: bool,
     pub background_color: Vec4,
+    pub theme_mode: crate::styling::FigureThemeMode,
 
     /// Axis limits (None = auto-scale)
     pub x_limits: Option<(f64, f64)>,
@@ -555,6 +556,7 @@ impl Figure {
             minor_grid_enabled: false,
             box_enabled: true,
             background_color: Vec4::new(1.0, 1.0, 1.0, 1.0), // White background
+            theme_mode: crate::styling::FigureThemeMode::Auto,
             x_limits: None,
             y_limits: None,
             z_limits: None,

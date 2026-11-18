@@ -1,6 +1,7 @@
 //! Figure layout and metadata, with their serialized text, legend and axes forms.
 
 use super::*;
+use crate::styling::FigureThemeMode;
 
 /// Layout metadata describing subplot arrangement.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -52,6 +53,8 @@ pub struct FigureMetadata {
     )]
     pub data_aspect_ratio_mode: String,
     pub background_rgba: [f32; 4],
+    #[serde(default, skip_serializing_if = "FigureThemeMode::is_auto")]
+    pub theme_mode: FigureThemeMode,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub colormap: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -81,6 +84,7 @@ impl FigureMetadata {
             name: figure.name.clone(),
             number_title: figure.number_title,
             visible: figure.visible,
+            theme_mode: figure.theme_mode,
             position: Some(figure.position),
             title: figure.title.clone(),
             sg_title: figure.sg_title.clone(),

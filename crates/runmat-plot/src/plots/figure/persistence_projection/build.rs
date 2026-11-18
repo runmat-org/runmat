@@ -103,6 +103,7 @@ pub(super) fn project(
         minor_grid_enabled: false,
         box_enabled: false,
         background_color: source.background_color,
+        theme_mode: source.theme_mode,
         x_limits: None,
         y_limits: None,
         z_limits: None,

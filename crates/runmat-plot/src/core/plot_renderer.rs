@@ -167,8 +167,10 @@ pub struct PlotRenderer {
     /// Current scene being rendered
     pub scene: Scene,
 
-    /// Current theme configuration  
+    /// Theme resolved for the presented figure or geometry scene.
     pub theme: crate::styling::PlotThemeConfig,
+    host_theme: crate::styling::PlotThemeConfig,
+    figure_theme_mode: crate::styling::FigureThemeMode,
 
     /// Cached rendering state
     data_bounds: Option<(f64, f64, f64, f64)>,
@@ -407,7 +409,9 @@ impl PlotRenderer {
         Ok(Self {
             wgpu_renderer,
             scene,
+            host_theme: theme.clone(),
             theme,
+            figure_theme_mode: crate::styling::FigureThemeMode::Auto,
             data_bounds: None,
             needs_update: true,
             figure_title: None,

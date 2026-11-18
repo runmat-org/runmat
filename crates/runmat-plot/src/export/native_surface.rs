@@ -343,8 +343,7 @@ impl NativeSurfaceRenderContext {
     }
 
     pub fn set_theme_config(&mut self, theme: PlotThemeConfig) {
-        self.renderer.set_theme(theme.clone());
-        self.config.theme = theme;
+        self.renderer.set_theme(theme);
         self.apply_background_policy();
     }
 
@@ -780,7 +779,6 @@ impl NativeSurfaceRenderContext {
         } else {
             BackgroundPolicy::Explicit(bg)
         };
-        self.apply_background_policy();
         self.config.show_grid = figure.grid_enabled
             || figure.minor_grid_enabled
             || figure
@@ -790,6 +788,7 @@ impl NativeSurfaceRenderContext {
         self.config.show_title = figure.has_any_titles();
 
         self.renderer.set_figure(emission, figure.clone());
+        self.apply_background_policy();
         if let Some(camera) = camera {
             *self.renderer.camera_mut() = camera.clone();
             self.renderer.cancel_figure_viewport_fit(0);
@@ -814,7 +813,6 @@ impl NativeSurfaceRenderContext {
         presentation: Option<&GeometryScenePresentation>,
     ) {
         self.background_policy = BackgroundPolicy::ThemeDriven;
-        self.apply_background_policy();
         self.config.show_grid = scene.show_grid;
         self.config.show_title = scene.title.is_some();
 
@@ -824,6 +822,7 @@ impl NativeSurfaceRenderContext {
         } else {
             self.renderer.set_geometry_scene(scene.clone());
         }
+        self.apply_background_policy();
         if let Some(camera) = camera {
             *self.renderer.camera_mut() = camera.clone();
         }
@@ -1244,6 +1243,7 @@ impl NativeSurfaceRenderContext {
     }
 
     fn apply_background_policy(&mut self) {
+        self.config.theme = self.renderer.theme.clone();
         self.config.background_color = match self.background_policy {
             BackgroundPolicy::ThemeDriven => {
                 self.renderer.theme.build_theme().get_background_color()

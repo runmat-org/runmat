@@ -1732,6 +1732,11 @@ pub async fn render_figure_rgba_bytes(
 ) -> Result<Vec<u8>, String> {
     let width = width.max(1);
     let height = height.max(1);
+    let theme = if figure.theme_mode.is_auto() {
+        theme
+    } else {
+        Some(theme.unwrap_or_default().for_figure(figure.theme_mode))
+    };
     let bg = if is_default_figure_bg(figure.background_color) {
         theme
             .as_ref()

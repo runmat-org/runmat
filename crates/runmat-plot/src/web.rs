@@ -648,8 +648,7 @@ impl WebRenderer {
     }
 
     pub fn set_theme_config(&mut self, theme: PlotThemeConfig) {
-        self.plot_renderer.set_theme(theme.clone());
-        self.render_config.theme = theme;
+        self.plot_renderer.set_theme(theme);
         self.apply_background_policy();
     }
 
@@ -661,10 +660,10 @@ impl WebRenderer {
         } else {
             BackgroundPolicy::Explicit(bg)
         };
-        self.apply_background_policy();
         self.has_active_figure = true;
         self.access
             .with_shared(|emission| self.plot_renderer.set_figure(emission, figure))?;
+        self.apply_background_policy();
         self.render_current_scene()
     }
 
@@ -682,7 +681,6 @@ impl WebRenderer {
         presentation: Option<GeometryScenePresentation>,
     ) -> Result<(), WebRendererError> {
         self.background_policy = BackgroundPolicy::ThemeDriven;
-        self.apply_background_policy();
         self.has_active_figure = true;
         if let Some(presentation) = presentation {
             self.plot_renderer
@@ -690,6 +688,7 @@ impl WebRenderer {
         } else {
             self.plot_renderer.set_geometry_scene(scene);
         }
+        self.apply_background_policy();
         self.render_current_scene()
     }
 
@@ -748,7 +747,6 @@ impl WebRenderer {
     /// Clear the canvas to the themed background and remove any bound plot scene.
     pub fn clear_surface(&mut self) -> Result<(), WebRendererError> {
         self.background_policy = BackgroundPolicy::ThemeDriven;
-        self.apply_background_policy();
         self.has_active_figure = false;
         self.last_axes_viewports_px = vec![(
             0,
@@ -760,6 +758,7 @@ impl WebRenderer {
             self.plot_renderer
                 .set_figure(emission, Figure::new().with_grid(false).with_legend(false))
         })?;
+        self.apply_background_policy();
         self.render_current_scene()
     }
 
@@ -1319,6 +1318,7 @@ impl WebRenderer {
     }
 
     fn apply_background_policy(&mut self) {
+        self.render_config.theme = self.plot_renderer.theme.clone();
         self.render_config.background_color = match self.background_policy {
             BackgroundPolicy::ThemeDriven => self
                 .plot_renderer
