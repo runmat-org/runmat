@@ -49,20 +49,20 @@ async fn grouped_arrays_and_graph_paths_execute_in_browser() {
         r#"
 g = digraph([1 2 1], [2 3 3], [3 -2 5]);
 [ids, d] = nearest(g, 3, Inf, 'Direction', 'incoming');
-assert(isequal(ids, [2;1]));
-assert(isequal(d, [-2;1]));
+assert(isequal(ids, [2;1]), 'Directed nearest node order');
+assert(isequal(d, [-2;1]), 'Directed nearest signed distances');
 group = [1;2;1;2];
 [sums, keys] = grouptransform([3;10;7;14], group, @sum);
-assert(isequal(sums, [10;24;10;24]));
-assert(isequal(keys, group));
+assert(isequal(sums, [10;24;10;24]), 'Grouped scalar callback result');
+assert(isequal(keys, group), 'Output grouping keys in input order');
 dates = datetime([2017 3 4; 2017 3 7; 2017 4 1; 2017 3 11]);
 profit = [3;1;4;2];
 T = table(dates, profit, 'VariableNames', {'Date', 'Profit'});
 R = grouptransform(T, 'Date', {'dayname', 'monthname'}, 'meancenter');
-assert(isequal(R.Date, dates));
-assert(isequal(R.Profit, [0.5;0;0;-0.5]));
-assert(iscategorical(R.dayname_Date));
-assert(iscategorical(R.monthname_Date));
+assert(isequal(R.Date, dates), 'Source datetime preserved');
+assert(isequal(R.Profit, [0.5;0;0;-0.5]), 'Centered combined month and day groups');
+assert(iscategorical(R.dayname_Date), 'Day bins are categorical');
+assert(iscategorical(R.monthname_Date), 'Month bins are categorical');
 "#,
     )
     .await;
