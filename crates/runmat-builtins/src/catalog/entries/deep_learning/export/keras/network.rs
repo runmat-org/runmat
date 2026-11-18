@@ -14,15 +14,28 @@ const FILE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::StringScalar,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Local legacy TensorFlow-Keras model file.",
+    description: "Local legacy TensorFlow-Keras JSON architecture file.",
+};
+const WEIGHTS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "WeightFile",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Separate local legacy Keras HDF5 weight file.",
+};
+const OUTPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "OutputLayerType",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Classification or regression output.",
 };
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Name,Value",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Variadic,
     default: None,
-    description:
-        "For JSON, specify WeightFile and OutputLayerType. Classes and ImageInputSize are optional.",
+    description: "Optional Classes and ImageInputSize settings.",
 };
 const NETWORK: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "net",
@@ -32,10 +45,11 @@ const NETWORK: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "Initialized SeriesNetwork for Sequential or DAGNetwork for Model.",
 };
 pub const IMPORT_KERAS_NETWORK_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[
-        BuiltinSignatureDescriptor {label:"net = importKerasNetwork(modelfile)",inputs:&[FILE],outputs:&[NETWORK]},
-        BuiltinSignatureDescriptor {label:"net = importKerasNetwork(modelfile,Name,Value)",inputs:&[FILE,OPTIONS],outputs:&[NETWORK]},
-    ],
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "net = importKerasNetwork(modelfile,WeightFile=weights,OutputLayerType=type,Name,Value)",
+        inputs: &[FILE, WEIGHTS, OUTPUT, OPTIONS],
+        outputs: &[NETWORK],
+    }],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[
@@ -65,7 +79,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some(NAME), slug: Some(NAME),
     summary: "Import a legacy Keras JSON model with its trained HDF5 weights.",
-    description: "Use `importKerasNetwork(modelfile,'WeightFile',weights,'OutputLayerType',type)` on a local JSON architecture and separate legacy HDF5 weight file. The result is an initialized SeriesNetwork for Sequential or DAGNetwork for Model.",
+    description: "Use `importKerasNetwork('model.json', WeightFile='weights.h5', OutputLayerType='classification')` on a local JSON architecture and separate HDF5 weight file. The result is an initialized SeriesNetwork for Sequential or DAGNetwork for Model.",
     keywords:&["Keras","TensorFlow","HDF5","pretrained","checkpoint"],
     related:&["importKerasLayers","classify","predict","layerGraph"],
     sections:&[
@@ -109,6 +123,7 @@ pub const IMPORT_KERAS_NETWORK_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatal
         workspace_effect: None,
         environment_effect: None,
         effects: &[
+            EffectKind::EnvironmentRead,
             EffectKind::FilesystemRead,
             EffectKind::MaySuspend,
             EffectKind::MayThrow,

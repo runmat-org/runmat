@@ -47,10 +47,9 @@ fn imports_legacy_keras_json_into_typed_layers_and_predicts_through_shared_model
     ] {
         let path = directory.path().join(filename);
         std::fs::write(&path, fixture).unwrap();
-        let imported = block_on(import_keras_layers_builtin(
-            None,
-            Some(1),
-            builtin_arguments(vec![Value::string(path.to_string_lossy().into_owned())]),
+        let imported = block_on(call_builtin_async(
+            "importKerasLayers",
+            &[Value::string(path.to_string_lossy().into_owned())],
         ))
         .expect("public layer import from legacy JSON");
         match imported.value() {
@@ -193,9 +192,7 @@ fn keras_image_size_fills_only_unknown_geometry_and_real_output_layers_are_typed
 #[cfg(not(target_arch = "wasm32"))]
 mod pretrained {
     use super::*;
-    use crate::builtins::{
-        deep_learning::model::import_keras_network_builtin, table::categorical_observation_labels,
-    };
+    use crate::builtins::table::categorical_observation_labels;
     use crate::dispatcher::call_builtin_async_with_outputs;
     use hdf5::{types::FixedAscii, File, Group, H5Type};
 
@@ -249,10 +246,9 @@ mod pretrained {
                 vec![1, 2],
             )
             .unwrap();
-            block_on(import_keras_network_builtin(
-                None,
-                Some(1),
-                builtin_arguments(vec![
+            block_on(call_builtin_async_with_outputs(
+                "importKerasNetwork",
+                &[
                     Value::string(model.to_string_lossy().into_owned()),
                     Value::string("WeightFile"),
                     Value::string(weights.to_string_lossy().into_owned()),
@@ -260,7 +256,8 @@ mod pretrained {
                     Value::string("classification"),
                     Value::string("Classes"),
                     Value::StringArray(labels),
-                ]),
+                ],
+                1,
             ))
         };
         std::fs::write(&model, BRANCH).unwrap();
