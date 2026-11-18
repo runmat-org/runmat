@@ -1,0 +1,248 @@
+use super::*;
+use futures::executor::block_on;
+use runmat_value::{IntValue, IntegerStorage, NumericDType, Tensor};
+
+#[test]
+fn host_clip_preserves_missing_values_and_broadcasts_bounds_without_expansion() {
+    let x =
+        Value::Tensor(Tensor::new(vec![1.0, 3.0, 7.0, 1.0, f64::NAN, 7.0], vec![3, 2]).unwrap());
+    let lower = Value::Tensor(Tensor::new(vec![2.0, 4.0], vec![1, 2]).unwrap());
+    let output = block_on(numeric::evaluate(None, &x, &lower, &Value::Num(6.0))).unwrap();
+    let Value::Tensor(output) = output else {
+        panic!("matrix")
+    };
+    assert_eq!(output.shape(), &[3, 2]);
+    let values = output.materialize_f64();
+    assert_eq!(&values[..4], &[2.0, 3.0, 6.0, 4.0]);
+    assert!(values[4].is_nan());
+    assert_eq!(values[5], 6.0);
+    assert!(block_on(numeric::evaluate(
+        None,
+        &Value::Num(1.0),
+        &lower,
+        &Value::Num(6.0)
+    ))
+    .is_err());
+    for (lo, hi) in [(2.0, 1.0), (f64::NAN, 1.0), (0.0, f64::NAN)] {
+        assert!(block_on(numeric::evaluate(
+            None,
+            &x,
+            &Value::Num(lo),
+            &Value::Num(hi)
+        ))
+        .is_err());
+    }
+}
+
+#[test]
+fn clipping_keeps_wide_integer_values_and_native_single_and_logical_classes() {
+    let base = (1u64 << 53) + 1;
+    let input = Value::Tensor(
+        Tensor::new_integer(IntegerStorage::U64(vec![base, u64::MAX]), vec![2, 1]).unwrap(),
+    );
+    let result = block_on(numeric::evaluate(
+        None,
+        &input,
+        &Value::Int(IntValue::U64(base + 1)),
+        &Value::Int(IntValue::U64(u64::MAX - 1)),
+    ))
+    .unwrap();
+    let Value::Tensor(result) = result else {
+        panic!("uint64 tensor")
+    };
+    assert_eq!(
+        result.integer_storage(),
+        Some(&IntegerStorage::U64(vec![base + 1, u64::MAX - 1]))
+    );
+    let x = Value::Tensor(Tensor::from_f32(vec![-1.0, 2.0], vec![1, 2]).unwrap());
+    let Value::Tensor(output) = block_on(numeric::evaluate(
+        None,
+        &x,
+        &Value::Num(0.0),
+        &Value::Num(1.0),
+    ))
+    .unwrap() else {
+        panic!("single")
+    };
+    assert_eq!(output.numeric_dtype(), NumericDType::F32);
+    assert_eq!(output.materialize_f64(), vec![0.0, 1.0]);
+    assert_eq!(
+        block_on(numeric::evaluate(
+            None,
+            &Value::Bool(true),
+            &Value::Bool(false),
+            &Value::Bool(false)
+        ))
+        .unwrap(),
+        Value::Bool(false)
+    );
+    let empty = Value::Tensor(Tensor::from_f32(vec![], vec![0, 3]).unwrap());
+    let Value::Tensor(output) = block_on(numeric::evaluate(
+        None,
+        &empty,
+        &Value::Num(f64::NEG_INFINITY),
+        &Value::Num(f64::INFINITY),
+    ))
+    .unwrap() else {
+        panic!("empty")
+    };
+    assert_eq!(output.shape(), &[0, 3]);
+    assert_eq!(output.numeric_dtype(), NumericDType::F32);
+}
+
+#[test]
+fn clipping_preserves_each_native_integer_class_without_float_payload_conversion() {
+    for (input, expected) in [
+        (
+            IntegerStorage::I8(vec![-3, 2, 9]),
+            IntegerStorage::I8(vec![1, 2, 5]),
+        ),
+        (
+            IntegerStorage::I16(vec![-3, 2, 9]),
+            IntegerStorage::I16(vec![1, 2, 5]),
+        ),
+        (
+            IntegerStorage::I32(vec![-3, 2, 9]),
+            IntegerStorage::I32(vec![1, 2, 5]),
+        ),
+        (
+            IntegerStorage::I64(vec![-3, 2, 9]),
+            IntegerStorage::I64(vec![1, 2, 5]),
+        ),
+        (
+            IntegerStorage::U8(vec![0, 2, 9]),
+            IntegerStorage::U8(vec![1, 2, 5]),
+        ),
+        (
+            IntegerStorage::U16(vec![0, 2, 9]),
+            IntegerStorage::U16(vec![1, 2, 5]),
+        ),
+        (
+            IntegerStorage::U32(vec![0, 2, 9]),
+            IntegerStorage::U32(vec![1, 2, 5]),
+        ),
+        (
+            IntegerStorage::U64(vec![0, 2, 9]),
+            IntegerStorage::U64(vec![1, 2, 5]),
+        ),
+    ] {
+        let x = Value::Tensor(Tensor::new_integer(input, vec![1, 3]).unwrap());
+        let Value::Tensor(output) = block_on(numeric::evaluate(
+            None,
+            &x,
+            &Value::Num(1.0),
+            &Value::Num(5.0),
+        ))
+        .unwrap() else {
+            panic!("native integer")
+        };
+        assert_eq!(output.integer_storage(), Some(&expected));
+        assert_eq!(output.shape(), &[1, 3]);
+    }
+}
+
+struct Finite(crate::context::host_effect::ManagedHostEffectLedger);
+impl crate::context::RuntimeParallelService for Finite {
+    fn supports(&self, _: crate::context::ParallelCapability) -> bool {
+        false
+    }
+    fn placement_resources(&self) -> crate::context::RuntimeParallelResources {
+        let s = self.0.snapshot();
+        crate::context::RuntimeParallelResources {
+            memory_available_bytes: Some(s.free_bytes()),
+            epoch: s.epoch,
+            ..Default::default()
+        }
+    }
+    fn managed_host_effect_ledger(
+        &self,
+    ) -> Option<crate::context::host_effect::ManagedHostEffectLedger> {
+        Some(self.0.clone())
+    }
+}
+
+#[test]
+fn managed_clip_retains_final_native_storage_and_releases_workspace_and_results() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+    };
+    use std::rc::Rc;
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let input = Value::Tensor(
+        Tensor::new_integer(IntegerStorage::I64(vec![-9, 3, 7, 99]), vec![2, 2]).unwrap(),
+    );
+    let before = ledger.snapshot().free_bytes();
+    let result = block_on(numeric::evaluate(
+        Some(&runtime),
+        &input,
+        &Value::Int(IntValue::I64(0)),
+        &Value::Int(IntValue::I64(8)),
+    ))
+    .unwrap();
+    let Value::Tensor(result_tensor) = &result else {
+        panic!("int64")
+    };
+    assert_eq!(
+        result_tensor.integer_storage(),
+        Some(&IntegerStorage::I64(vec![0, 3, 7, 8]))
+    );
+    let quote = crate::context::host_allocation::HostAllocationPlan::retained_tensor_bytes(
+        NumericDType::I64,
+        &[2, 2],
+    )
+    .unwrap();
+    assert_eq!(before - ledger.snapshot().free_bytes(), quote);
+    let alias = result.clone();
+    drop(result);
+    assert_eq!(before - ledger.snapshot().free_bytes(), quote);
+    drop(alias);
+    assert_eq!(before, ledger.snapshot().free_bytes());
+}
+
+#[test]
+fn managed_clip_capacity_and_turn_cancellation_release_partial_storage() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+    };
+    use crate::execution::{CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService};
+    use std::{num::NonZeroU64, rc::Rc};
+    fn cancelled_turn() -> crate::context::RuntimeServiceFuture<Result<(), ExecutionServiceError>> {
+        Box::pin(async { Err(ExecutionServiceError::Cancelled) })
+    }
+    for cancel in [false, true] {
+        let ledger = ManagedHostEffectLedger::new(if cancel { 1024 * 1024 } else { 1 });
+        let execution = if cancel {
+            RuntimeExecutionService::new().with_cpu_task_turn(
+                CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
+                cancelled_turn,
+            )
+        } else {
+            RuntimeExecutionService::new()
+        };
+        let runtime = RuntimeContext::new(Rc::new(execution)).with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+        runtime.set_error_namespace("ClipScope");
+        let input = Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![2, 1]).unwrap());
+        let error = block_on(numeric::evaluate(
+            Some(&runtime),
+            &input,
+            &Value::Num(0.0),
+            &Value::Num(3.0),
+        ))
+        .unwrap_err();
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        if cancel {
+            assert_eq!(error.identifier(), Some("ClipScope:Cancelled"));
+            assert!(crate::runtime_error::error_has_control_cancellation_origin(
+                &error
+            ));
+        } else {
+            assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+        }
+    }
+}

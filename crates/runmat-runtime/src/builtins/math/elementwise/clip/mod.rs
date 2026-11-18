@@ -1,0 +1,36 @@
+//! Class-preserving clipping; host selection uses canonical exact comparisons.
+mod numeric;
+#[cfg(test)]
+mod tests;
+
+use crate::{BuiltinResult, RuntimeError};
+use runmat_value::Value;
+
+fn invalid(message: impl std::fmt::Display) -> RuntimeError {
+    crate::build_runtime_error(format!("clip: {message}"))
+        .with_builtin("clip")
+        .with_identifier("RunMat:clip:InvalidInput")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "clip",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::math::elementwise::clip"
+)]
+async fn clip_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    if args.len() != 3 {
+        return Err(invalid(
+            "expected X, lower and upper; tabular option handling is unfinished",
+        ));
+    }
+    if crate::output_count::current_output_count().is_some_and(|count| count > 1) {
+        return Err(invalid("expected at most one output"));
+    }
+    numeric::evaluate(runtime.as_ref(), &args[0], &args[1], &args[2]).await
+}
