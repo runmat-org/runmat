@@ -255,6 +255,32 @@ await session.setInputHandler(async (request) => {
 
 `session.cancelExecution()` requests cooperative cancellation for a running request.
 
+Browser applications present `inputdlg` through a separate session handler.
+Register your application's form presenter (`presentInputForm` in this example):
+
+```ts
+await session.setInputDialogHandler!(async (request, signal) => {
+  // The application owns this form. Close it when the supplied signal aborts.
+  return presentInputForm(request, signal);
+});
+```
+
+The request contains `title`, `fields`, `defaults_provided`, `resize`,
+`window_style` (`"modal"` or `"normal"`) and `interpreter` (`"plain"` or `"tex"`).
+Each field has `prompt`, positive `rows`, optional `columns` and `default_value`.
+Return `{ kind: "submitted", values: [...] }` with one string per field,
+`{ kind: "default" }` to let Runtime apply the supplied defaults, or
+`{ kind: "dismissed" }` for cancellation by the user. Do not add response fields.
+
+The supplied `AbortSignal` belongs to the Runtime request. Use it to retire the
+form; do not create a second cancellation lifecycle. Runtime cancellation and
+disposal abort a pending presenter, and a late resolution cannot resume the
+retired execution. Input and question presenters remain separate, survive
+session reset and filesystem-provider replacement, and can be changed only
+while the session is idle. Pass `null` to clear a handler. A missing presenter
+or older Wasm module reports an explicit error; this browser hook does not
+establish native or worker dialog support.
+
 ## Browser Worker Execution
 
 An embedding host supplies isolated browser workers through `initRunMat({ executionHost })`. The host transports requests and responses; the Rust runtime owns task scheduling, callable selection, resource admission, and result validation. Without a worker host, a session does not advertise isolated worker execution.

@@ -3,8 +3,8 @@ use runmat_filesystem::{
     OpenFileDialogSelection, SaveFileDialogRequest, SaveFileDialogSelection,
 };
 use runmat_runtime::context::{
-    HostInteraction, QuestionDialogRequest, QuestionDialogResponse, RuntimeHostService,
-    RuntimeServiceFuture,
+    HostInteraction, InputDialogRequest, InputDialogResponse, QuestionDialogRequest,
+    QuestionDialogResponse, RuntimeHostService, RuntimeServiceFuture,
 };
 use runmat_runtime::{interaction::InteractionResponse, RuntimeError};
 use std::cell::RefCell;
@@ -28,6 +28,7 @@ pub(crate) fn install_js_fs_provider(bindings: &JsValue) -> Result<Rc<JsDialogHo
 pub(crate) struct JsDialogHost {
     provider: Option<Arc<JsFsProvider>>,
     question: RefCell<Option<js_sys::Function>>,
+    input: RefCell<Option<js_sys::Function>>,
 }
 
 impl JsDialogHost {
@@ -37,6 +38,14 @@ impl JsDialogHost {
 
     pub(crate) fn question_handler(&self) -> Option<js_sys::Function> {
         self.question.borrow().clone()
+    }
+
+    pub(crate) fn set_input_handler(&self, handler: Option<js_sys::Function>) {
+        self.input.replace(handler);
+    }
+
+    pub(crate) fn input_handler(&self) -> Option<js_sys::Function> {
+        self.input.borrow().clone()
     }
 }
 
@@ -109,56 +118,94 @@ impl RuntimeHostService for JsDialogHost {
         &self,
         request: Rc<QuestionDialogRequest>,
     ) -> RuntimeServiceFuture<Result<QuestionDialogResponse, RuntimeError>> {
-        let handler = self.question_handler();
-        Box::pin(async move {
-            let handler = handler.ok_or_else(|| {
-                runmat_runtime::build_runtime_error(
-                    "The active host does not provide question dialogs",
-                )
-                .with_identifier("RunMat:host:QuestionDialogUnavailable")
-                .build()
-            })?;
-            let request = serde_wasm_bindgen::to_value(request.as_ref())
-                .map_err(|_| question_error("Could not encode the question dialog request"))?;
-            let controller = web_sys::AbortController::new().map_err(|_| {
-                question_error("The browser cannot retire question dialog requests")
-            })?;
-            let mut retirement = QuestionRetirement(Some(controller));
-            let signal = retirement.0.as_ref().expect("new request").signal();
-            let pending = handler
-                .call2(&JsValue::UNDEFINED, &request, signal.as_ref())
-                .map_err(|_| {
-                    question_error("The browser host could not open the question dialog")
-                })?;
-            let response = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&pending))
-                .await
-                .map_err(|_| {
-                    question_error("The browser host could not complete the question dialog")
-                })?;
-            // The host resolved the request; do not dispatch a second terminal
-            // action. Drop before resolution instead aborts the host's request.
-            retirement.0.take();
-            serde_wasm_bindgen::from_value(response).map_err(|_| {
-                question_error("The browser host returned an invalid question dialog response")
-            })
-        })
+        present_dialog(self.question_handler(), request, DialogKind::Question)
+    }
+
+    fn request_input(
+        &self,
+        request: Rc<InputDialogRequest>,
+    ) -> RuntimeServiceFuture<Result<InputDialogResponse, RuntimeError>> {
+        present_dialog(self.input_handler(), request, DialogKind::Input)
     }
 }
 
-struct QuestionRetirement(Option<web_sys::AbortController>);
+#[derive(Clone, Copy)]
+enum DialogKind {
+    Question,
+    Input,
+}
 
-impl Drop for QuestionRetirement {
+impl DialogKind {
+    fn unavailable(self) -> RuntimeError {
+        let (message, identifier) = match self {
+            Self::Question => (
+                "The active host does not provide question dialogs",
+                "RunMat:host:QuestionDialogUnavailable",
+            ),
+            Self::Input => (
+                "The active host does not provide input dialogs",
+                "RunMat:host:InputDialogUnavailable",
+            ),
+        };
+        runmat_runtime::build_runtime_error(message)
+            .with_identifier(identifier)
+            .build()
+    }
+    fn failed(self, message: &str) -> RuntimeError {
+        match self {
+            Self::Question => runmat_runtime::build_runtime_error(message)
+                .with_identifier("RunMat:host:QuestionDialogFailed")
+                .build(),
+            Self::Input => {
+                runmat_runtime::build_runtime_error(message.replace("question", "input"))
+                    .with_identifier("RunMat:host:InputDialogFailed")
+                    .build()
+            }
+        }
+    }
+}
+
+/// Both presenters share the one browser request/retirement owner. An input
+/// handler must not install a second cancellation listener or controller.
+fn present_dialog<
+    Request: serde::Serialize + 'static,
+    Response: serde::de::DeserializeOwned + 'static,
+>(
+    handler: Option<js_sys::Function>,
+    request: Rc<Request>,
+    kind: DialogKind,
+) -> RuntimeServiceFuture<Result<Response, RuntimeError>> {
+    Box::pin(async move {
+        let handler = handler.ok_or_else(|| kind.unavailable())?;
+        let request = serde_wasm_bindgen::to_value(request.as_ref())
+            .map_err(|_| kind.failed("Could not encode the question dialog request"))?;
+        let controller = web_sys::AbortController::new()
+            .map_err(|_| kind.failed("The browser cannot retire question dialog requests"))?;
+        let mut retirement = DialogRetirement(Some(controller));
+        let signal = retirement.0.as_ref().expect("new request").signal();
+        let pending = handler
+            .call2(&JsValue::UNDEFINED, &request, signal.as_ref())
+            .map_err(|_| kind.failed("The browser host could not open the question dialog"))?;
+        let response = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&pending))
+            .await
+            .map_err(|_| kind.failed("The browser host could not complete the question dialog"))?;
+        // The host resolved the request; do not dispatch a second terminal
+        // action. Drop before resolution instead aborts the host's request.
+        retirement.0.take();
+        serde_wasm_bindgen::from_value(response).map_err(|_| {
+            kind.failed("The browser host returned an invalid question dialog response")
+        })
+    })
+}
+
+struct DialogRetirement(Option<web_sys::AbortController>);
+
+impl Drop for DialogRetirement {
     fn drop(&mut self) {
         if let Some(controller) = &self.0 {
             controller.abort();
         }
     }
-}
-
-fn question_error(message: &str) -> RuntimeError {
-    runmat_runtime::build_runtime_error(message)
-        .with_identifier("RunMat:host:QuestionDialogFailed")
-        .build()
 }
 
 fn dialog_error(source: io::Error) -> RuntimeError {

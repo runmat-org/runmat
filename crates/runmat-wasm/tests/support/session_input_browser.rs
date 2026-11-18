@@ -62,7 +62,9 @@ async fn input_handlers_remain_with_their_session_when_peers_clear_dispose_and_r
 
 #[wasm_bindgen_test(async)]
 async fn question_dialogs_use_the_selected_host_after_filesystem_replacement_and_reset() {
-    use runmat_runtime::context::{QuestionDialogRequest, QuestionDialogResponse};
+    use runmat_runtime::context::{
+        InputDialogRequest, InputDialogResponse, QuestionDialogRequest, QuestionDialogResponse,
+    };
 
     let options = js_sys::Object::new();
     js_sys::Reflect::set(&options, &"enableGpu".into(), &JsValue::FALSE).unwrap();
@@ -90,6 +92,57 @@ async fn question_dialogs_use_the_selected_host_after_filesystem_replacement_and
     runtime
         .set_question_dialog_handler(handler.as_ref().clone())
         .unwrap();
+    let input_calls = Rc::new(Cell::new(0));
+    let observed = Rc::clone(&input_calls);
+    let input_handler = Closure::<dyn FnMut(JsValue, web_sys::AbortSignal) -> JsValue>::new(
+        move |request: JsValue, signal: web_sys::AbortSignal| {
+            assert_eq!(
+                js_sys::Reflect::get(&request, &"window_style".into())
+                    .unwrap()
+                    .as_string()
+                    .as_deref(),
+                Some("modal")
+            );
+            assert_eq!(
+                js_sys::Reflect::get(&request, &"interpreter".into())
+                    .unwrap()
+                    .as_string()
+                    .as_deref(),
+                Some("plain")
+            );
+            let request: InputDialogRequest = serde_wasm_bindgen::from_value(request).unwrap();
+            assert_eq!(request.title, "Inputs");
+            assert_eq!(request.fields.len(), 2);
+            assert_eq!(request.fields[0].prompt, "Name");
+            assert_eq!(request.fields[0].rows, 2);
+            assert_eq!(request.fields[0].columns, Some(12));
+            assert_eq!(request.fields[0].default_value, "alpha");
+            assert_eq!(request.fields[1].default_value, "42");
+            assert!(request.defaults_provided);
+            assert!(!request.resize);
+            assert!(!signal.aborted());
+            let response = match observed.get() {
+                0 => serde_wasm_bindgen::to_value(&InputDialogResponse::Submitted {
+                    values: vec!["edited".into(), "43".into()],
+                })
+                .unwrap(),
+                1 => serde_wasm_bindgen::to_value(&InputDialogResponse::Default).unwrap(),
+                2 => serde_wasm_bindgen::to_value(&InputDialogResponse::Dismissed).unwrap(),
+                _ => {
+                    let invalid = js_sys::Object::new();
+                    js_sys::Reflect::set(&invalid, &"kind".into(), &"default".into()).unwrap();
+                    js_sys::Reflect::set(&invalid, &"values".into(), &js_sys::Array::new())
+                        .unwrap();
+                    invalid.into()
+                }
+            };
+            observed.set(observed.get() + 1);
+            js_sys::Promise::resolve(&response).into()
+        },
+    );
+    runtime
+        .set_input_dialog_handler(input_handler.as_ref().clone())
+        .unwrap();
     runtime.set_fs_provider(shared::test_fs_provider()).unwrap();
     let chosen = shared::execute_script_with_runtime(
         &runtime,
@@ -97,54 +150,96 @@ async fn question_dialogs_use_the_selected_host_after_filesystem_replacement_and
     )
     .await;
     assert!(chosen.error.is_none(), "{:?}", chosen.error);
+    let submitted = shared::execute_script_with_runtime(&runtime,
+        "answer=inputdlg({'Name','Code'},'Inputs',[2 12;1 8],{'alpha','42'}); assert(iscell(answer) && isequal(size(answer),[2 1])); assert(strcmp(answer{1},'edited') && strcmp(answer{2},'43'));").await;
+    assert!(submitted.error.is_none(), "{:?}", submitted.error);
 
     runtime.reset_session().unwrap();
     let dismiss = shared::execute_script_with_runtime(&runtime,
         "result=questdlg('Proceed?','Results','Start','Later','Later'); assert(ischar(result) && isempty(result));").await;
     assert!(dismiss.error.is_none(), "{:?}", dismiss.error);
     assert_eq!(calls.get(), 2);
-    // Cancel an actual suspended script, then retire the browser request.
-    let (started, wait_for_dialog) = futures::channel::oneshot::channel();
-    let mut started = Some(started);
-    let pending = Closure::<dyn FnMut(JsValue, web_sys::AbortSignal) -> JsValue>::new(
-        move |_, signal: web_sys::AbortSignal| {
-            let promise = js_sys::Promise::new(&mut |resolve, _| {
-                started
-                    .take()
-                    .unwrap()
-                    .send((signal.clone(), resolve))
-                    .unwrap();
-            });
-            promise.into()
-        },
-    );
-    runtime
-        .set_question_dialog_handler(pending.as_ref().clone())
-        .unwrap();
-    use futures::future::{select, Either};
-    let run = Box::pin(shared::execute_script_with_runtime(
+    let defaults = shared::execute_script_with_runtime(&runtime,
+        "answer=inputdlg({'Name','Code'},'Inputs',[2 12;1 8],{'alpha','42'}); assert(strcmp(answer{1},'alpha') && strcmp(answer{2},'42'));").await;
+    assert!(defaults.error.is_none(), "{:?}", defaults.error);
+    let dismissed = shared::execute_script_with_runtime(&runtime,
+        "answer=inputdlg({'Name','Code'},'Inputs',[2 12;1 8],{'alpha','42'}); assert(iscell(answer) && isempty(answer));").await;
+    assert!(dismissed.error.is_none(), "{:?}", dismissed.error);
+    let invalid = shared::execute_script_with_runtime(
         &runtime,
-        "questdlg('Wait');",
-    ));
-    let (signal, resolve, run) = match select(run, wait_for_dialog).await {
-        Either::Left((result, _)) => {
-            panic!("question completed before presentation: {:?}", result.error)
+        "inputdlg({'Name','Code'},'Inputs',[2 12;1 8],{'alpha','42'});",
+    )
+    .await;
+    assert!(
+        invalid.error.is_some(),
+        "unknown response fields must be rejected"
+    );
+    assert_eq!(input_calls.get(), 4);
+    // Cancel an actual suspended script, then retire the browser request.
+    for input_dialog in [false, true] {
+        let (started, wait_for_dialog) = futures::channel::oneshot::channel();
+        let mut started = Some(started);
+        let pending = Closure::<dyn FnMut(JsValue, web_sys::AbortSignal) -> JsValue>::new(
+            move |_, signal: web_sys::AbortSignal| {
+                let promise = js_sys::Promise::new(&mut |resolve, _| {
+                    started
+                        .take()
+                        .unwrap()
+                        .send((signal.clone(), resolve))
+                        .unwrap();
+                });
+                promise.into()
+            },
+        );
+        if input_dialog {
+            runtime
+                .set_input_dialog_handler(pending.as_ref().clone())
+                .unwrap();
+        } else {
+            runtime
+                .set_question_dialog_handler(pending.as_ref().clone())
+                .unwrap();
         }
-        Either::Right((Ok((signal, resolve)), run)) => (signal, resolve, run),
-        Either::Right((Err(error), _)) => panic!("presenter never started: {error}"),
-    };
-    runtime.cancel_execution();
-    assert!(run.await.error.is_some());
-    assert!(signal.aborted());
-    resolve
-        .call1(
-            &JsValue::UNDEFINED,
-            &serde_wasm_bindgen::to_value(&QuestionDialogResponse::Dismissed).unwrap(),
-        )
-        .unwrap();
+        use futures::future::{select, Either};
+        let run = Box::pin(shared::execute_script_with_runtime(
+            &runtime,
+            if input_dialog {
+                "inputdlg('Wait');"
+            } else {
+                "questdlg('Wait');"
+            },
+        ));
+        let (signal, resolve, run) = match select(run, wait_for_dialog).await {
+            Either::Left((result, _)) => {
+                panic!("question completed before presentation: {:?}", result.error)
+            }
+            Either::Right((Ok((signal, resolve)), run)) => (signal, resolve, run),
+            Either::Right((Err(error), _)) => panic!("presenter never started: {error}"),
+        };
+        assert!(runtime.set_input_dialog_handler(JsValue::NULL).is_err());
+        assert!(runtime.set_question_dialog_handler(JsValue::NULL).is_err());
+        runtime.cancel_execution();
+        assert!(run.await.error.is_some());
+        assert!(signal.aborted());
+        resolve
+            .call1(
+                &JsValue::UNDEFINED,
+                &serde_wasm_bindgen::to_value(&QuestionDialogResponse::Dismissed).unwrap(),
+            )
+            .unwrap();
+        if input_dialog {
+            runtime.set_input_dialog_handler(JsValue::NULL).unwrap();
+        } else {
+            runtime.set_question_dialog_handler(JsValue::NULL).unwrap();
+        }
+    }
 
     runtime.set_question_dialog_handler(JsValue::NULL).unwrap();
+    runtime.set_input_dialog_handler(JsValue::NULL).unwrap();
     let refuse = shared::execute_script_with_runtime(&runtime, "questdlg('No presenter');").await;
     assert!(refuse.error.is_some());
+    let refuse_input =
+        shared::execute_script_with_runtime(&runtime, "inputdlg('No presenter');").await;
+    assert!(refuse_input.error.is_some());
     runtime.dispose();
 }
