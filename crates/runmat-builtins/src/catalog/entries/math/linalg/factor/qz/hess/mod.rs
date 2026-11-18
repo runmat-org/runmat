@@ -5,7 +5,7 @@ mod inference;
 pub use contract::*;
 
 pub const HESS_CATALOG_ENTRY: crate::BuiltinCatalogEntry =
-    super::entry::owned_host_cpu_factor_entry(super::entry::FactorEntrySpec {
+    super::super::entry::owned_host_cpu_factor_entry(super::super::entry::FactorEntrySpec {
         name: "hess",
         provenance: crate::BuiltinCatalogProvenance::new(file!(), module_path!()),
         documentation: documentation::DOCUMENTATION,
@@ -16,5 +16,3 @@ pub const HESS_CATALOG_ENTRY: crate::BuiltinCatalogEntry =
         residency: crate::BuiltinResidencyPolicy::Host,
         maturity: crate::BuiltinContractMaturity::Incomplete,
     });
-
-pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[&HESS_CATALOG_ENTRY];

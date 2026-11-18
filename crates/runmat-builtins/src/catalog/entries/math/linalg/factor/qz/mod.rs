@@ -1,8 +1,10 @@
 mod contract;
 mod documentation;
+mod hess;
 mod inference;
 
 pub use contract::*;
+pub use hess::{HESS_CATALOG_ENTRY, HESS_DESCRIPTOR};
 
 pub const QZ_CATALOG_ENTRY: crate::BuiltinCatalogEntry =
     super::entry::owned_host_cpu_factor_entry(super::entry::FactorEntrySpec {
@@ -17,4 +19,5 @@ pub const QZ_CATALOG_ENTRY: crate::BuiltinCatalogEntry =
         maturity: crate::BuiltinContractMaturity::Incomplete,
     });
 
-pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[&QZ_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] =
+    &[&QZ_CATALOG_ENTRY, &HESS_CATALOG_ENTRY];
