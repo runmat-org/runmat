@@ -1,6 +1,8 @@
 //! Typed controls for the admitted deployment operators; this is not an executor.
 use super::text::{error, unsupported, Message, Result, Value};
 
+mod spatial;
+
 #[derive(Debug, PartialEq)]
 pub(super) enum Op {
     Input {
@@ -276,7 +278,7 @@ pub(super) fn operation(
                     "Convolution output count must be divisible by group",
                 ));
             }
-            if optional(config, "axis", axis)?.unwrap_or(1) != 1 {
+            if !matches!(optional(config, "axis", axis)?.unwrap_or(1), 1 | -3) {
                 return Err(unsupported(
                     at,
                     "Convolution requires the NCHW channel axis",
@@ -355,6 +357,9 @@ pub(super) fn operation(
                     at,
                     "Pooling requires either a local kernel or valid global pooling geometry",
                 ));
+            }
+            if kernel.is_some_and(|[height, width]| pad[0] >= height || pad[1] >= width) {
+                return Err(error(at, "Pooling padding must be smaller than its kernel"));
             }
             Op::Pooling {
                 average,

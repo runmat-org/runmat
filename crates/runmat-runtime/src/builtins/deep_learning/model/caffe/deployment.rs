@@ -25,6 +25,9 @@ pub(super) struct Node<'a> {
     pub operation: Op,
     pub inputs: Vec<Producer>,
     pub outputs: Vec<Cow<'a, str>>,
+    // Shapes follow producer ports, including earlier generations of an
+    // in-place blob. Unknown and non-image outputs have no NCHW shape yet.
+    image_shapes: Vec<Option<ops::ImageShape>>,
 }
 
 #[derive(Debug)]
@@ -85,6 +88,17 @@ impl<'a> Graph<'a> {
             source.used = true;
             inputs.push(source.producer);
         }
+        let image_shapes = match (&operation, inputs.as_slice(), top.len()) {
+            (Op::Input { shapes }, _, _) => shapes.clone(),
+            (_, [source], 1) => {
+                let shape = self.nodes[source.node].image_shapes[source.port];
+                vec![match shape {
+                    Some(shape) => operation.image_output(shape, at)?,
+                    None => None,
+                }]
+            }
+            _ => vec![None; top.len()],
+        };
         let mut this_layer = BTreeSet::new();
         for (port, name) in top.iter().enumerate() {
             if !this_layer.insert(name.as_ref()) {
@@ -113,6 +127,7 @@ impl<'a> Graph<'a> {
             operation,
             inputs,
             outputs: top,
+            image_shapes,
         });
         Ok(())
     }

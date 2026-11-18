@@ -66,10 +66,10 @@ fn caffe_deploy_filters_to_test_without_rewriting_earlier_blob_producers() {
 fn caffe_deploy_retains_sequential_image_and_parameter_controls() {
     let plan = deploy(
         br#"
-        input:"x" input_dim:[1,3,12,12]
+        input:"x" input_dim:[1,4,12,12]
         layer {name:"conv" type:"Convolution" bottom:"x" top:"features"
           convolution_param {num_output:0x4 kernel_h:3 kernel_w:5 stride:[2,3]
-          pad:1 dilation:[2,1] group:2 bias_term:false}}
+          pad:1 dilation:[2,1] group:2 bias_term:false axis:-3}}
         layer {name:"pool" type:"Pooling" bottom:"features" top:"pool"
           pooling_param <pool:AVE kernel_size:2 stride:2 pad:0>}
         layer {name:"drop" type:"Dropout" bottom:"pool" top:"pool"
@@ -81,7 +81,7 @@ fn caffe_deploy_retains_sequential_image_and_parameter_controls() {
     .unwrap();
     assert!(plan.is_sequential());
     assert!(matches!(&plan.nodes[0].operation, Op::Input { shapes }
-        if shapes.as_slice() == [Some(ops::ImageShape([1,3,12,12]))]));
+        if shapes.as_slice() == [Some(ops::ImageShape([1,4,12,12]))]));
     assert!(matches!(
         plan.nodes[1].operation,
         Op::Convolution {
@@ -103,6 +103,17 @@ fn caffe_deploy_retains_sequential_image_and_parameter_controls() {
             pad: [0, 0]
         }
     ));
+    // The dilated 3x5 kernel has a 5x5 extent. Convolution floors its
+    // stride quotient, while Caffe Pooling rounds up a partial H window.
+    assert_eq!(
+        plan.nodes[1].image_shapes,
+        [Some(ops::ImageShape([1, 4, 5, 4]))]
+    );
+    assert_eq!(
+        plan.nodes[2].image_shapes,
+        [Some(ops::ImageShape([1, 4, 3, 2]))]
+    );
+    assert_eq!(plan.nodes[3].image_shapes, plan.nodes[2].image_shapes);
     assert!(matches!(
         plan.nodes[3].operation,
         Op::Dropout { probability: 0.25 }
@@ -150,6 +161,10 @@ fn caffe_deploy_rejects_malformed_or_unsupported_graphs_without_publication() {
             "Pooling requires either a local kernel or valid global pooling geometry",
         ),
         (
+            r#"layer { name:"n" type:"Pooling" bottom:"x" top:"y" pooling_param {kernel_size:3 pad:3} }"#,
+            "Pooling padding must be smaller than its kernel",
+        ),
+        (
             r#"layer { name:"n" type:"Data" include {phase:TRAIN} example: 1broken }"#,
             "invalid or oversized numeric token",
         ),
@@ -181,4 +196,40 @@ fn caffe_deploy_rejects_malformed_or_unsupported_graphs_without_publication() {
     let unknown =
         deploy(br#"input:"x" layer {name:"python" type:"Python" bottom:"x" top:"y"}"#).unwrap_err();
     assert_eq!(unknown.kind, text::ErrorKind::Unsupported);
+}
+
+#[test]
+fn caffe_deploy_checks_groups_and_clips_pool_windows_at_known_image_extents() {
+    let bad_groups = deploy(
+        br#"
+        input:"x" input_dim:[1,3,4,4]
+        layer {name:"n" type:"Convolution" bottom:"x" top:"y"
+          convolution_param {num_output:4 group:2 kernel_size:1}}
+    "#,
+    )
+    .unwrap_err();
+    assert_eq!(
+        bad_groups.detail,
+        "Convolution input channels must be divisible by group"
+    );
+    let pooling = deploy(
+        br#"
+        input:"x" input_dim:[1,1,3,3]
+        layer {name:"local" type:"Pooling" bottom:"x" top:"y"
+          pooling_param {kernel_size:2 pad:1 stride:4}}
+        layer {name:"global" type:"Pooling" bottom:"y" top:"z"
+          pooling_param {pool:AVE global_pooling:true}}
+    "#,
+    )
+    .unwrap();
+    // With stride four, the second window starts wholly outside real data
+    // (offset 4 - pad 1 == height); the Caffe padded clip removes it.
+    assert_eq!(
+        pooling.nodes[1].image_shapes,
+        [Some(ops::ImageShape([1, 1, 1, 1]))]
+    );
+    assert_eq!(
+        pooling.nodes[2].image_shapes,
+        [Some(ops::ImageShape([1, 1, 1, 1]))]
+    );
 }
