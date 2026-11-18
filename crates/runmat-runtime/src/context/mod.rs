@@ -113,8 +113,8 @@ pub mod preparation;
 
 pub use source_analyzer::{
     AnalyzedSource, AnalyzerBody, AnalyzerComplexity, AnalyzerConfiguration, AnalyzerDiagnostic,
-    AnalyzerLocation, AnalyzerPathMode, AnalyzerReplacement, AnalyzerSeverity, AnalyzerSuppression,
-    AnalyzerSuppressionScope, RuntimeSourceAnalyzer,
+    AnalyzerLocation, AnalyzerPathMode, AnalyzerReplacement, AnalyzerSeverity, AnalyzerSourceEdits,
+    AnalyzerSuppression, AnalyzerSuppressionScope, RuntimeSourceAnalyzer,
 };
 
 pub use arity::RuntimeInvocationArity;

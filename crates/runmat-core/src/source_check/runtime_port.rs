@@ -1,4 +1,4 @@
-//! The session's read-only adapter to the ordinary Core project checker.
+//! The session adapter to the ordinary Core project checker and edit owner.
 use super::{
     host::check_source_for_policy,
     policy::{permits_automatic_replacement, AnalyzerPolicyLoader},
@@ -10,9 +10,9 @@ use runmat_filesystem::CapturedReadScope;
 use runmat_runtime::{
     context::{
         AnalyzedSource, AnalyzerConfiguration, AnalyzerDiagnostic, AnalyzerLocation,
-        AnalyzerReplacement, AnalyzerSeverity, AnalyzerSuppression, AnalyzerSuppressionScope,
-        RuntimeContext, RuntimeContextLocalId, RuntimeLanguageMode, RuntimeServiceFuture,
-        RuntimeSourceAnalyzer,
+        AnalyzerReplacement, AnalyzerSeverity, AnalyzerSourceEdits, AnalyzerSuppression,
+        AnalyzerSuppressionScope, RuntimeContext, RuntimeContextLocalId, RuntimeLanguageMode,
+        RuntimeServiceFuture, RuntimeSourceAnalyzer,
     },
     RuntimeError,
 };
@@ -63,6 +63,30 @@ impl RuntimeSourceAnalyzer for CoreSourceAnalyzer {
                 Either::Left((result, _)) if !token.is_cancelled() => result,
                 _ => Err(cancelled()),
             }
+        })
+    }
+
+    fn apply_source_edits(
+        &self,
+        runtime: RuntimeContext,
+        request: AnalyzerSourceEdits,
+    ) -> RuntimeServiceFuture<Result<(), RuntimeError>> {
+        let original = self.0;
+        Box::pin(async move {
+            if runtime.local_identity() != original {
+                return Err(failure(
+                    "RunMat:CodeAnalyzer:SelectedSessionMismatch",
+                    "source edits belong to another Runtime session",
+                ));
+            }
+            runmat_runtime::context::host_allocation::require_unbounded_workspace(
+                Some(&runtime),
+                "fix",
+                "source edit publication has no finite workspace bound",
+            )?;
+            runtime
+                .scope(super::replacements::apply(request, runtime.cancellation()))
+                .await
         })
     }
 }

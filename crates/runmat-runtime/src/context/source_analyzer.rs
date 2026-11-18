@@ -82,6 +82,14 @@ pub struct AnalyzerReplacement {
     pub text: String,
 }
 
+/// A batch of reviewed edits to the same version of one analyzed source.
+#[derive(Debug)]
+pub struct AnalyzerSourceEdits {
+    pub path: PathBuf,
+    pub source_revision: runmat_execution::Digest,
+    pub edits: Vec<AnalyzerReplacement>,
+}
+
 #[derive(Debug)]
 pub enum AnalyzerBody {
     Script,
@@ -117,4 +125,12 @@ pub trait RuntimeSourceAnalyzer {
         search_paths: Vec<PathBuf>,
         configuration: AnalyzerConfiguration,
     ) -> RuntimeServiceFuture<Result<Vec<AnalyzedSource>, RuntimeError>>;
+
+    /// Apply all edits to a single file or leave it unchanged. Offsets remain
+    /// relative to the original source, including when the edits are reordered.
+    fn apply_source_edits(
+        &self,
+        runtime: RuntimeContext,
+        request: AnalyzerSourceEdits,
+    ) -> RuntimeServiceFuture<Result<(), RuntimeError>>;
 }

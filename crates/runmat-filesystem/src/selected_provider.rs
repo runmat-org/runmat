@@ -67,10 +67,42 @@ impl SelectedFsProvider {
     fn require_workspace_paths(&self, root: &Path, excluded: &[PathBuf]) -> io::Result<()> {
         self.require_absolute(root)?;
         for path in excluded {
-            self.require_absolute(path)?;
+            require_workspace_relative(path)?;
         }
         Ok(())
     }
+
+    fn require_publication_paths(
+        &self,
+        request: &workspace::WorkspacePublicationRequest,
+    ) -> io::Result<()> {
+        self.require_workspace_paths(&request.root, &request.excluded_subtrees)?;
+        for edit in &request.edits {
+            match edit {
+                workspace::WorkspaceEdit::Write { path, .. }
+                | workspace::WorkspaceEdit::Remove { path } => require_workspace_relative(path)?,
+                workspace::WorkspaceEdit::Rename { from, to } => {
+                    require_workspace_relative(from)?;
+                    require_workspace_relative(to)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn require_workspace_relative(path: &Path) -> io::Result<()> {
+    if path.as_os_str().is_empty()
+        || path
+            .components()
+            .any(|part| !matches!(part, std::path::Component::Normal(_)))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "workspace edit or exclusion must remain relative to its admitted root",
+        ));
+    }
+    Ok(())
 }
 
 fn denied() -> io::Error {
@@ -82,6 +114,10 @@ fn denied() -> io::Error {
 
 #[async_trait(?Send)]
 impl FsProvider for SelectedFsProvider {
+    fn supports_workspace_transactions(&self) -> bool {
+        self.read && self.write && self.inner.supports_workspace_transactions()
+    }
+
     fn path_namespace(&self) -> FsPathNamespace {
         self.inner.path_namespace()
     }
@@ -124,7 +160,7 @@ impl FsProvider for SelectedFsProvider {
         request: &workspace::WorkspacePublicationRequest,
     ) -> io::Result<Option<workspace::WorkspacePublicationOutcome>> {
         self.require_read()?;
-        self.require_workspace_paths(&request.root, &request.excluded_subtrees)?;
+        self.require_publication_paths(request)?;
         self.inner.lookup_workspace_publication(request).await
     }
     async fn publish_workspace(
@@ -132,17 +168,7 @@ impl FsProvider for SelectedFsProvider {
         request: workspace::WorkspacePublicationRequest,
     ) -> io::Result<workspace::WorkspacePublicationOutcome> {
         self.require_write()?;
-        self.require_workspace_paths(&request.root, &request.excluded_subtrees)?;
-        for edit in &request.edits {
-            match edit {
-                workspace::WorkspaceEdit::Write { path, .. }
-                | workspace::WorkspaceEdit::Remove { path } => self.require_absolute(path)?,
-                workspace::WorkspaceEdit::Rename { from, to } => {
-                    self.require_absolute(from)?;
-                    self.require_absolute(to)?;
-                }
-            }
-        }
+        self.require_publication_paths(&request)?;
         self.inner.publish_workspace(request).await
     }
     async fn transition_execution(
@@ -159,17 +185,7 @@ impl FsProvider for SelectedFsProvider {
         lease: &execution::ExecutionLease,
     ) -> io::Result<execution::FencedWorkspacePublicationOutcome> {
         self.require_write()?;
-        self.require_workspace_paths(&request.root, &request.excluded_subtrees)?;
-        for edit in &request.edits {
-            match edit {
-                workspace::WorkspaceEdit::Write { path, .. }
-                | workspace::WorkspaceEdit::Remove { path } => self.require_absolute(path)?,
-                workspace::WorkspaceEdit::Rename { from, to } => {
-                    self.require_absolute(from)?;
-                    self.require_absolute(to)?;
-                }
-            }
-        }
+        self.require_publication_paths(&request)?;
         self.inner.publish_workspace_fenced(request, lease).await
     }
     async fn open_mapped_backing(
@@ -471,6 +487,87 @@ mod tests {
             io::ErrorKind::PermissionDenied
         );
         assert_eq!(memory.read_project_path("/input").unwrap(), b"original");
+    }
+
+    #[test]
+    fn selected_workspace_transaction_preserves_relative_members_and_effect_rights() {
+        use workspace::{
+            WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationId,
+            WorkspacePublicationOutcome, WorkspacePublicationRequest,
+        };
+        let memory = crate::MemoryFsProvider::new();
+        memory
+            .write_project_path("/project/model.m", b"old")
+            .unwrap();
+        memory
+            .write_project_path("/project/build/cache", b"ignored")
+            .unwrap();
+        memory
+            .write_project_path("/unrelated.m", b"outside")
+            .unwrap();
+        let source: Arc<dyn FsProvider> = Arc::new(memory.clone());
+        let selected = SelectedFsProvider::new(Arc::clone(&source), true, true).unwrap();
+        let read_only = SelectedFsProvider::new(source, true, false).unwrap();
+        futures::executor::block_on(async {
+            let capture = WorkspaceCaptureRequest {
+                root: "/project".into(),
+                excluded_subtrees: vec!["build".into()],
+                max_files: 1,
+                max_bytes: 8,
+            };
+            let held = selected.capture_workspace(capture.clone()).await.unwrap();
+            assert_eq!(held.files[0].path, Path::new("model.m"));
+            let request = WorkspacePublicationRequest {
+                id: WorkspacePublicationId::new(),
+                root: capture.root,
+                excluded_subtrees: capture.excluded_subtrees,
+                expected_revision: held.revision,
+                edits: vec![WorkspaceEdit::Write {
+                    path: "model.m".into(),
+                    bytes: b"new".to_vec(),
+                }],
+            };
+            assert_eq!(
+                read_only
+                    .publish_workspace(request.clone())
+                    .await
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            for path in ["../unrelated.m", "/unrelated.m"] {
+                let mut invalid = request.clone();
+                invalid.edits = vec![WorkspaceEdit::Remove { path: path.into() }];
+                assert_eq!(
+                    selected
+                        .publish_workspace(invalid)
+                        .await
+                        .unwrap_err()
+                        .kind(),
+                    io::ErrorKind::PermissionDenied
+                );
+            }
+            let result = selected.publish_workspace(request.clone()).await.unwrap();
+            assert!(matches!(
+                result,
+                WorkspacePublicationOutcome::Published { .. }
+            ));
+            assert_eq!(
+                selected
+                    .lookup_workspace_publication(&request)
+                    .await
+                    .unwrap(),
+                Some(result)
+            );
+        });
+        assert_eq!(
+            memory.read_project_path("/project/model.m").unwrap(),
+            b"new"
+        );
+        assert_eq!(
+            memory.read_project_path("/unrelated.m").unwrap(),
+            b"outside"
+        );
     }
 
     #[test]

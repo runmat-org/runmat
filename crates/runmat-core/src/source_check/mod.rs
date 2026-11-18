@@ -2,6 +2,7 @@
 //! `runmat check`. No execution, JIT, collector or foreign runtime is started.
 mod host;
 mod policy;
+mod replacements;
 mod runtime_port;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
