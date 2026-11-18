@@ -1,4 +1,5 @@
 use crate::builtins::deep_learning::model::plan::axes::AxisPlan;
+use crate::builtins::deep_learning::model::topology::HostDag;
 use runmat_value::Tensor;
 
 use super::super::{activation, conv, dense, dropout, normalization, pooling, recurrent, softmax};
@@ -11,14 +12,32 @@ use crate::builtins::deep_learning::model::state::{StateRole, StateUpdate};
 
 /// Execute a previously admitted network. Only CPU-owned tensors may reach
 /// this entrypoint; the public wrapper handles device provenance and routing.
-pub(in crate::builtins::deep_learning) fn execute(
+#[cfg(test)]
+pub(super) fn execute(
     steps: &[HostStep<'_>],
     input: HostValue,
     input_axes: AxisPlan,
     capture: bool,
+    random: Option<&mut RandomTurn>,
+    function: &'static str,
+) -> Result<HostExecutionResult, HostError> {
+    execute_routed(steps, input, input_axes, None, capture, random, function)
+}
+
+pub(in crate::builtins::deep_learning) fn execute_routed(
+    steps: &[HostStep<'_>],
+    input: HostValue,
+    input_axes: AxisPlan,
+    dag: Option<&HostDag>,
+    capture: bool,
     mut random: Option<&mut RandomTurn>,
     function: &'static str,
 ) -> Result<HostExecutionResult, HostError> {
+    if dag.is_some() && capture {
+        return Err(HostError::Invalid(
+            "host DAG inference does not support differentiation",
+        ));
+    }
     if capture
         && steps.iter().any(|step| {
             matches!(
@@ -40,14 +59,46 @@ pub(in crate::builtins::deep_learning) fn execute(
     let mut axes = input_axes;
     let mut records = Vec::new();
     let mut next_state: Vec<StateUpdate> = Vec::new();
+    let mut live = dag.map(LiveStages::new);
     for (step_index, step) in steps.iter().enumerate() {
+        if let Some(live) = live.as_mut().filter(|_| step_index > 0) {
+            let sources = &dag.expect("routed live stages").inputs[step_index];
+            let Some((&first, remaining)) = sources.split_first() else {
+                return Err(HostError::Invalid(
+                    "DAG execution is missing an admitted producer",
+                ));
+            };
+            (value, axes) = live.consume(first)?;
+            if matches!(step, HostStep::Addition) {
+                let mut inputs = Vec::with_capacity(sources.len());
+                inputs.push(value);
+                for &source in remaining {
+                    let (input, input_axes) = live.consume(source)?;
+                    if input_axes != axes {
+                        return Err(HostError::Invalid(
+                            "DAG addition input axes changed after admission",
+                        ));
+                    }
+                    inputs.push(input);
+                }
+                value = addition(&inputs, &axes)?;
+                live.record(step_index, &value, &axes);
+                continue;
+            }
+        }
         if matches!(
             step,
             HostStep::Input | HostStep::ClassificationOutput | HostStep::RegressionOutput
         ) {
+            if let Some(live) = &mut live {
+                live.record(step_index, &value, &axes);
+            }
             continue;
         }
         if matches!(step, HostStep::Dropout { probability } if *probability == 0.0) {
+            if let Some(live) = &mut live {
+                live.record(step_index, &value, &axes);
+            }
             continue;
         }
         let connected_hidden = match step {
@@ -94,6 +145,9 @@ pub(in crate::builtins::deep_learning) fn execute(
         }));
         value = output;
         axes = output_axes;
+        if let Some(live) = &mut live {
+            live.record(step_index, &value, &axes);
+        }
     }
     Ok(HostExecutionResult {
         value,
@@ -105,6 +159,97 @@ pub(in crate::builtins::deep_learning) fn execute(
         }),
         next_state,
     })
+}
+
+struct LiveStages {
+    values: Vec<Option<(HostValue, AxisPlan)>>,
+    remaining: Vec<usize>,
+}
+
+impl LiveStages {
+    fn new(dag: &HostDag) -> Self {
+        Self {
+            values: vec![None; dag.users.len()],
+            remaining: dag.users.clone(),
+        }
+    }
+
+    fn record(&mut self, step: usize, value: &HostValue, axes: &AxisPlan) {
+        if self.remaining[step] != 0 {
+            self.values[step] = Some((value.clone(), axes.clone()));
+        }
+    }
+
+    fn consume(&mut self, source: usize) -> Result<(HostValue, AxisPlan), HostError> {
+        let missing = HostError::Invalid("DAG stage payload is not live for the admitted consumer");
+        let Some(remaining) = self.remaining[source].checked_sub(1) else {
+            return Err(missing);
+        };
+        self.remaining[source] = remaining;
+        let slot = &mut self.values[source];
+        if remaining == 0 {
+            slot.take().ok_or(missing)
+        } else {
+            slot.clone().ok_or(missing)
+        }
+    }
+}
+
+fn addition(inputs: &[HostValue], axes: &AxisPlan) -> Result<HostValue, HostError> {
+    use runmat_value::NumericDType;
+    if inputs.len() < 2
+        || inputs
+            .iter()
+            .any(|input| !matches_payload_axes(input, axes))
+    {
+        return Err(HostError::Invalid(
+            "DAG addition requires matching admitted tensor operands",
+        ));
+    }
+    let HostValue::Real(first) = &inputs[0] else {
+        return Err(HostError::Invalid("DAG addition requires real tensors"));
+    };
+    fn sum<T: Copy + std::ops::AddAssign>(
+        inputs: &[HostValue],
+        data: fn(&Tensor) -> Option<&[T]>,
+    ) -> Result<Vec<T>, HostError> {
+        fn read<'a, T>(
+            value: &'a HostValue,
+            data: fn(&Tensor) -> Option<&[T]>,
+        ) -> Result<&'a [T], HostError> {
+            match value {
+                HostValue::Real(tensor) => data(tensor).ok_or(HostError::Invalid(
+                    "DAG addition operands must use matching precision",
+                )),
+                HostValue::Complex(_) => {
+                    Err(HostError::Invalid("DAG addition requires real tensors"))
+                }
+            }
+        }
+        let first = read(&inputs[0], data)?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(first.len())
+            .map_err(|error| HostError::Storage(error.to_string()))?;
+        out.extend_from_slice(first);
+        for input in &inputs[1..] {
+            for (destination, &source) in out.iter_mut().zip(read(input, data)?) {
+                *destination += source;
+            }
+        }
+        Ok(out)
+    }
+    let shape = axes.shape().to_vec();
+    match first.numeric_dtype() {
+        NumericDType::F32 => Tensor::from_f32(sum(inputs, Tensor::as_f32_slice)?, shape),
+        NumericDType::F64 => Tensor::new(sum(inputs, Tensor::as_f64_slice)?, shape),
+        _ => {
+            return Err(HostError::Invalid(
+                "DAG addition requires single or double tensors",
+            ))
+        }
+    }
+    .map(HostValue::Real)
+    .map_err(HostError::Storage)
 }
 
 fn matches_payload_axes(value: &HostValue, axes: &AxisPlan) -> bool {
@@ -299,9 +444,15 @@ fn apply(
             }
             Ok((HostValue::Real(output.tensor), output.axes, cache, state))
         }
-        (HostStep::Input | HostStep::ClassificationOutput | HostStep::RegressionOutput, _) => Err(
-            HostError::Invalid("identity steps do not invoke numerical execution"),
-        ),
+        (
+            HostStep::Input
+            | HostStep::Addition
+            | HostStep::ClassificationOutput
+            | HostStep::RegressionOutput,
+            _,
+        ) => Err(HostError::Invalid(
+            "identity steps do not invoke numerical execution",
+        )),
         (_, HostValue::Complex(_)) => Err(HostError::Invalid(
             "this layer has no admitted complex host kernel",
         )),

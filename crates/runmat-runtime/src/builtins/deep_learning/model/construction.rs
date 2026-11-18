@@ -114,7 +114,14 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
     )?;
     let layers_data = layers.data();
     let names = layer_names(layers_data, function)?;
-    let topology = super::topology::Topology::admit(layers_data, connections.as_ref(), function)?;
+    let (topology, dag) = if class_name == super::DAG_NETWORK_CLASS {
+        super::topology::Topology::for_inference(layers_data, connections.as_ref(), function)?
+    } else {
+        (
+            super::topology::Topology::admit(layers_data, connections.as_ref(), function)?,
+            None,
+        )
+    };
     let ports = super::ports::from_layers(layers_data, function)?.with_topology(&topology);
     let mut unnamed_typed_layers = Vec::new();
     for (index, value) in layers_data.iter().enumerate() {
@@ -207,7 +214,11 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
         ("Initialized".to_string(), Value::Bool(true)),
         (
             "SupportedExecution".to_string(),
-            Value::String("sequential-feedforward".into()),
+            Value::string(if dag.is_some() {
+                "host-dag-feedforward"
+            } else {
+                "sequential-feedforward"
+            }),
         ),
     ];
     if let Some(initialize) = requested_initialize {

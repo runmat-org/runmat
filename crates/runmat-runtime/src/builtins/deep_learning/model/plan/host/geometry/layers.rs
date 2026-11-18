@@ -158,6 +158,6 @@ pub(super) fn admit(
             softmax::admit(axes, precision).map_err(|error| fail(function, error))?;
             Ok(axes.clone())
         }
-        Controls::Dropout { .. } | Controls::Output => Ok(axes.clone()),
+        Controls::Dropout { .. } | Controls::Output | Controls::Addition => Ok(axes.clone()),
     }
 }

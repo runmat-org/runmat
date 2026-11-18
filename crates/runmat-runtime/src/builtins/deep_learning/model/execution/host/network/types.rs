@@ -5,6 +5,7 @@ use crate::builtins::deep_learning::model::state::StateUpdate;
 
 use super::super::{activation, conv, dense, normalization, pooling, recurrent, softmax};
 
+#[derive(Clone)]
 pub(in crate::builtins::deep_learning) enum HostValue {
     Real(Tensor),
     Complex(ComplexTensor),
@@ -12,6 +13,7 @@ pub(in crate::builtins::deep_learning) enum HostValue {
 
 pub(in crate::builtins::deep_learning) enum HostStep<'a> {
     Input,
+    Addition,
     FullyConnected {
         weights: &'a Tensor,
         bias: &'a Tensor,
@@ -130,6 +132,7 @@ impl PinnedStep {
     pub fn capture(step: &HostStep<'_>, connected_hidden: Option<&Tensor>) -> Option<Self> {
         Some(match step {
             HostStep::Input
+            | HostStep::Addition
             | HostStep::ClassificationOutput
             | HostStep::RegressionOutput
             | HostStep::Convolution2d { .. }

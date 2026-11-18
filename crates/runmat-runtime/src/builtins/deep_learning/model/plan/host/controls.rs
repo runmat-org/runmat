@@ -26,6 +26,7 @@ pub(in crate::builtins::deep_learning) enum Controls {
     ImageZscore,
     ImageRescale { symmetric: bool },
     Dense,
+    Addition,
     Convolution(conv::ConvOptions),
     SpatialConvolution(conv::spatial::Spec),
     SpatialPooling(pooling::spatial::Spec),
@@ -197,7 +198,8 @@ pub(super) fn decode(
                 layer, reduction, function,
             )?)
         }
-        K::Addition | K::DepthConcatenation => {
+        K::Addition => Controls::Addition,
+        K::DepthConcatenation => {
             return Err(crate::builtins::deep_learning::unsupported_error(
                 function,
                 "multi-input data layers require the DAG execution planner",

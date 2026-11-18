@@ -38,6 +38,14 @@ pub(in crate::builtins::deep_learning) struct Topology {
     data_sources: Option<Vec<Vec<Option<DataPort>>>>,
 }
 
+/// An inference-only, forward-indexed, single-result data program. Every
+/// producer has at least one consumer except the last result, which owns its
+/// output directly. Sources are retained in destination port order.
+pub(in crate::builtins::deep_learning) struct HostDag {
+    pub(super) inputs: Vec<Vec<usize>>,
+    pub(super) users: Vec<usize>,
+}
+
 impl Topology {
     pub(super) fn source_for_hidden(&self, target: usize) -> Option<usize> {
         self.hidden_edges.get(&target).copied()
@@ -67,6 +75,93 @@ impl Topology {
         let graph = Self::inspect(layers, value, function)?;
         graph.require_linear(layers, function)?;
         Ok(graph)
+    }
+
+    pub(super) fn inference_from_object(
+        network: &ObjectInstance,
+        function: &'static str,
+    ) -> BuiltinResult<(Self, Option<HostDag>)> {
+        if !network.class_name().is(DAG_NETWORK_CLASS) {
+            return Self::from_object(network, function).map(|topology| (topology, None));
+        }
+        let layers = super::layer_collection::stored_layers(network, function)?;
+        Self::for_inference(layers, network.property("Connections"), function)
+    }
+
+    pub(super) fn for_inference(
+        layers: &[Value],
+        connections: Option<&Value>,
+        function: &'static str,
+    ) -> BuiltinResult<(Self, Option<HostDag>)> {
+        let graph = Self::inspect(layers, connections, function)?;
+        if graph.require_linear(layers, function).is_ok() {
+            return Ok((graph, None));
+        }
+        let routes = graph.host_dag(layers, function)?;
+        Ok((graph, Some(routes)))
+    }
+
+    fn host_dag(&self, layers: &[Value], function: &'static str) -> BuiltinResult<HostDag> {
+        let fail = |detail| connection_error(function, detail);
+        let data = self
+            .data_sources
+            .as_ref()
+            .ok_or_else(|| fail("host DAG inference requires explicit data connections"))?;
+        if !self.hidden_edges.is_empty() || data.len() < 3 {
+            return Err(fail(
+                "host DAG inference requires a single data input and result, with no hidden edges",
+            ));
+        }
+        let mut users = vec![0usize; data.len()];
+        let mut inputs = Vec::with_capacity(data.len());
+        for (index, (layer, slots)) in layers.iter().zip(data).enumerate() {
+            let Value::Object(layer) = layer else {
+                unreachable!("inspected layers")
+            };
+            let kind = ForwardLayerKind::from_identity(layer.class_name());
+            use ForwardLayerKind as K;
+            if !(matches!(kind, Some(K::FeatureInput | K::ImageInput)) && index == 0
+                || matches!(kind, Some(K::ClassificationOutput | K::RegressionOutput))
+                    && index + 1 == data.len()
+                || matches!(
+                    kind,
+                    Some(
+                        K::Addition
+                            | K::Relu
+                            | K::Elu
+                            | K::Softmax
+                            | K::FullyConnected
+                            | K::Convolution2D
+                            | K::MaxPooling2D
+                            | K::AveragePooling2D
+                    )
+                ) && index > 0)
+            {
+                return Err(fail(
+                    "layer is not supported by the host DAG inference profile",
+                ));
+            }
+            let mut sources = Vec::with_capacity(slots.len());
+            for slot in slots {
+                let Some(source) = slot else {
+                    return Err(fail(
+                        "host DAG inference requires every data input port to be bound",
+                    ));
+                };
+                if source.port != 0 || source.layer >= index {
+                    return Err(fail("host DAG data producers must precede their consumers"));
+                }
+                users[source.layer] += 1;
+                sources.push(source.layer);
+            }
+            inputs.push(sources);
+        }
+        if !inputs[0].is_empty() || users[..users.len() - 1].contains(&0) {
+            return Err(fail(
+                "host DAG inference requires exactly one input layer and one result",
+            ));
+        }
+        Ok(HostDag { inputs, users })
     }
 
     pub(in crate::builtins::deep_learning) fn inspect(

@@ -226,6 +226,7 @@ impl PreparedHostNetwork<'_> {
                         weights: self.parameter(index, ParameterRole::Weights),
                         bias: self.parameter(index, ParameterRole::Bias),
                     },
+                    Controls::Addition => HostStep::Addition,
                     Controls::Convolution(options) => HostStep::Convolution1d {
                         weights: self.parameter(index, ParameterRole::Weights),
                         bias: self.parameter(index, ParameterRole::Bias),
@@ -327,10 +328,11 @@ impl PreparedHostNetwork<'_> {
         } else {
             None
         };
-        let mut result = network::execute(
+        let mut result = network::execute_routed(
             &self.steps(),
             input,
             execution_axes.clone(),
+            self.plan.dag.as_ref(),
             capture,
             random.as_mut(),
             self.plan.function,

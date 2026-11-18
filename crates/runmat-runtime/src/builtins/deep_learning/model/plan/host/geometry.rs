@@ -25,7 +25,7 @@ use crate::builtins::deep_learning::model::{
     parameters::{self, ParameterView},
     ports,
     state::StateView,
-    topology::{self, validate_sequential_topology, Topology},
+    topology::{self, validate_sequential_topology, HostDag, Topology},
 };
 use crate::BuiltinResult;
 use input::ChannelPolicy;
@@ -50,6 +50,7 @@ pub(in crate::builtins::deep_learning) struct HostNetworkPlan<'a> {
     pub(super) state: Vec<StateView<'a>>,
     pub(super) hidden_inputs: Vec<(usize, &'a Value)>,
     pub(super) steps: Vec<StepDescriptor>,
+    pub(super) dag: Option<HostDag>,
     pub(super) input_axes: AxisPlan,
     pub(super) output_axes: AxisPlan,
     pub(super) precision: NumericDType,
@@ -105,6 +106,12 @@ impl<'a> HostNetworkPlan<'a> {
     }
 
     pub(in crate::builtins::deep_learning) fn require_adjoint(&self) -> BuiltinResult<()> {
+        if self.is_host_dag() {
+            return Err(crate::builtins::deep_learning::unsupported_error(
+                self.function,
+                "host DAG inference does not support differentiation",
+            ));
+        }
         if self.steps.iter().any(|step| host_inference_only(step.kind)) {
             return Err(crate::builtins::deep_learning::unsupported_error(
                 self.function,
@@ -112,6 +119,10 @@ impl<'a> HostNetworkPlan<'a> {
             ));
         }
         Ok(())
+    }
+
+    pub(in crate::builtins::deep_learning) fn is_host_dag(&self) -> bool {
+        self.dag.is_some()
     }
 
     pub(in crate::builtins::deep_learning) fn execution_precision(&self) -> NumericDType {
@@ -183,7 +194,7 @@ impl<'a> HostNetworkPlan<'a> {
         hidden_inputs: &[(usize, &'a Value)],
         function: &'static str,
     ) -> BuiltinResult<Self> {
-        let topology = Topology::from_object(network, function)?;
+        let (topology, dag) = Topology::inference_from_object(network, function)?;
         let layers = crate::builtins::deep_learning::model::layer_collection::stored_layers(
             network, function,
         )?;
@@ -203,6 +214,17 @@ impl<'a> HostNetworkPlan<'a> {
             ));
         }
         let (parameters, state) = resources::views(network, function)?;
+        if dag.is_some()
+            && parameters
+                .iter()
+                .filter_map(|row| row.value)
+                .any(crate::dispatcher::value_contains_gpu)
+        {
+            return Err(crate::builtins::deep_learning::unsupported_error(
+                function,
+                "host DAG inference requires host learnables",
+            ));
+        }
         let mut shapes = resources::ResourceShapes::filled(&parameters, &state, function)?;
         let ports = ports::from_layers(layers, function)?.with_topology(&topology);
         if !ports
@@ -221,7 +243,7 @@ impl<'a> HostNetworkPlan<'a> {
             first_kind,
             input,
             &mut shapes,
-            &topology,
+            (&topology, dag.as_ref()),
             function,
         )?;
         validate_hidden_batches(&steps, &batches, function)?;
@@ -253,6 +275,7 @@ impl<'a> HostNetworkPlan<'a> {
             state,
             hidden_inputs: hidden_inputs.to_vec(),
             steps,
+            dag,
             input_axes,
             output_axes: axes,
             precision,
@@ -360,7 +383,7 @@ fn admit_uninitialized_geometry(
         first_kind,
         input,
         &mut shapes,
-        &topology,
+        (&topology, None),
         function,
     )?;
     validate_hidden_batches(&steps, &batches, function)?;
@@ -542,7 +565,7 @@ fn admit_layers(
     first_kind: K,
     input: &Value,
     shapes: &mut resources::ResourceShapes,
-    topology: &Topology,
+    routing: (&Topology, Option<&HostDag>),
     function: &'static str,
 ) -> BuiltinResult<(
     AxisPlan,
@@ -551,9 +574,22 @@ fn admit_layers(
     InputPayloadKind,
     Vec<StepDescriptor>,
 )> {
+    let (topology, dag) = routing;
+    if dag.is_some() && crate::dispatcher::value_contains_gpu(input) {
+        return Err(crate::builtins::deep_learning::unsupported_error(
+            function,
+            "host DAG inference requires host predictors",
+        ));
+    }
     let options = LayerOperationalPlan::inspect(layers, function)?;
     options.require_consumed(function, options::consumed)?;
     let (shape, precision, format, input_payload_kind) = input::metadata(input, function)?;
+    if dag.is_some() && input_payload_kind == InputPayloadKind::Complex {
+        return Err(crate::builtins::deep_learning::unsupported_error(
+            function,
+            "host DAG inference requires real predictors",
+        ));
+    }
     let resident = matches!(forward_data(input), Value::GpuTensor(_));
     let resident_complex = input_payload_kind == InputPayloadKind::Complex && resident;
     let mut working_kind = input_payload_kind;
@@ -574,6 +610,18 @@ fn admit_layers(
         };
         let kind = K::from_identity(layer.class_name())
             .ok_or_else(|| fail(function, "unsupported layer"))?;
+        if let Some(dag) = dag.filter(|_| index != 0) {
+            let inputs = &dag.inputs[index];
+            let source_axes = &steps[inputs[0]].output_axes;
+            if inputs
+                .iter()
+                .skip(1)
+                .any(|&source| &steps[source].output_axes != source_axes)
+            {
+                return Err(fail(function, "addition input axes must match exactly"));
+            }
+            axes = source_axes.clone();
+        }
         if resident && host_inference_only(kind) {
             return Err(crate::builtins::deep_learning::unsupported_error(
                 function,

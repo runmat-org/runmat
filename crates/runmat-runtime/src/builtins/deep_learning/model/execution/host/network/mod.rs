@@ -1,4 +1,4 @@
-//! Sequential host execution over admitted typed layers.
+//! Host execution over admitted typed layers and their planned data routes.
 //!
 //! The caller owns whole-network control/geometry/parameter admission before
 //! invoking this pure CPU executor. This module has no provider callbacks,
@@ -11,7 +11,9 @@ mod types;
 pub(in crate::builtins::deep_learning) use backward::{
     backward, backward_in_runtime, HostBackwardResult,
 };
-pub(in crate::builtins::deep_learning) use forward::execute;
+#[cfg(test)]
+use forward::execute;
+pub(in crate::builtins::deep_learning) use forward::execute_routed;
 pub(in crate::builtins::deep_learning) use types::{
     HostError, HostExecutionResult, HostStep, HostTrace, HostValue, InputAdjoint,
 };

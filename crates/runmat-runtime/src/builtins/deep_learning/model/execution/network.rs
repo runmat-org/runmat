@@ -56,6 +56,10 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
     if active_tape {
         plan.require_adjoint()?;
     }
+    if plan.is_host_dag() {
+        let result = execute_prepared_host(plan, request.input, false, request.runtime).await?;
+        return present_host_result(result, output_axes, request.runtime, None, function);
+    }
     if hidden_inputs
         .iter()
         .any(|(_, value)| resident_input_handle(value).is_some())
@@ -344,6 +348,16 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
     };
 
     let result = execute_prepared_host(plan, request.input, active_tape, request.runtime).await?;
+    present_host_result(result, output_axes, request.runtime, pending, function)
+}
+
+fn present_host_result(
+    result: super::host::network::HostExecutionResult,
+    output_axes: crate::builtins::deep_learning::model::plan::axes::AxisPlan,
+    runtime: Option<&crate::context::RuntimeContext>,
+    pending: Option<placement::PendingWholeWorkObservation>,
+    function: &'static str,
+) -> BuiltinResult<NetworkExecutionOutcome> {
     let value = layout::present_host(result.value, &result.axes, &output_axes, function)?;
     let data = match value {
         HostValue::Real(tensor) => Value::Tensor(tensor),
@@ -357,7 +371,7 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
         // preserves those axes; `predict` currently returns raw scores and
         // does not publish an autodiff node for a reordered result.
         trace: result.trace.map(NetworkTrace::Host),
-        runtime: request.runtime.cloned(),
+        runtime: runtime.cloned(),
         placement: pending,
     })
 }
@@ -368,6 +382,32 @@ async fn execute_prepared_host(
     capture: bool,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<super::host::network::HostExecutionResult> {
+    if plan.is_host_dag() {
+        use crate::context::host_allocation::{HostAllocationPolicy, HostAllocationReceipt};
+        let policy = HostAllocationReceipt::policy(runtime).map_err(|source| {
+            let function = plan.function();
+            let namespace = runtime.map_or_else(
+                || "RunMat".to_owned(),
+                crate::context::RuntimeContext::error_namespace,
+            );
+            crate::build_runtime_error(format!(
+                "{function}: host allocation admission failed: {source}"
+            ))
+            .with_builtin(function)
+            .with_identifier(format!(
+                "{namespace}:{}",
+                source.runtime_identifier_suffix()
+            ))
+            .with_source(source)
+            .build()
+        })?;
+        if policy == HostAllocationPolicy::Managed {
+            return Err(unsupported_error(
+                plan.function(),
+                "host DAG inference does not support a managed host budget",
+            ));
+        }
+    }
     let prepared = plan.prepare().await?;
     let input = prepared.prepare_input(input).await?;
     prepared.execute(input, capture, runtime).await

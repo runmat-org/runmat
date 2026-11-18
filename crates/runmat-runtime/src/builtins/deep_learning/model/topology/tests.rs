@@ -221,6 +221,94 @@ fn layer_graph_retains_fan_out_and_ordered_merge_ports_without_executing_a_chain
 }
 
 #[test]
+fn initialized_legacy_dag_routes_branch_parameters_and_executes_addition() {
+    use crate::builtins::common::test_support::builtin_arguments as args;
+    use crate::builtins::deep_learning::{autodiff, tests::fully_connected_layer_builtin};
+    use runmat_builtins::DeepLearningLayerKind as K;
+
+    let input = block_on(layers::feature_input_layer_builtin(
+        Value::Num(3.0),
+        args(vec![Value::string("Name"), Value::string("x")]),
+    ))
+    .unwrap();
+    let dense = |name, data| {
+        block_on(fully_connected_layer_builtin(
+            None,
+            Value::Num(2.0),
+            vec![
+                Value::string("Name"),
+                Value::string(name),
+                Value::string("Weights"),
+                Value::Tensor(Tensor::from_f32(data, vec![2, 3]).unwrap()),
+                Value::string("Bias"),
+                Value::Tensor(Tensor::from_f32(vec![0.; 2], vec![2, 1]).unwrap()),
+            ],
+        ))
+        .unwrap()
+    };
+    let add = object_with_identity(
+        K::Addition.class(),
+        vec![
+            ("Name", Value::string("sum")),
+            ("NumInputs", Value::Num(2.0)),
+        ],
+    )
+    .unwrap();
+    let connections = connection_table(
+        &["right", "x", "left/out", "x/out"],
+        &["sum/in2", "right/in", "sum/in1", "left"],
+    );
+    let layers = CellArray::new(
+        vec![
+            input,
+            dense("left", vec![1., 0., 0., 2., 0., 0.]),
+            dense("right", vec![3., 0., 0., -1., 0., 0.]),
+            add,
+        ],
+        4,
+        1,
+    )
+    .unwrap();
+    let network = network_object_from_layer_graph(
+        DAG_NETWORK_CLASS,
+        layers,
+        Some(connections),
+        Default::default(),
+        "test",
+    )
+    .unwrap();
+    let Value::Object(network) = network else {
+        panic!("canonical DAG network")
+    };
+    assert_eq!(network.property("Initialized"), Some(&Value::Bool(true)));
+    let x = Value::Tensor(Tensor::from_f32(vec![2., 3., 4.], vec![1, 3]).unwrap());
+    let predict = |input| block_on(predict_deep_learning_object(network.clone(), input, vec![]));
+    let output = predict(x.clone()).unwrap();
+    let [Value::Tensor(scores)] = output.as_slice() else {
+        panic!("DAG prediction")
+    };
+    assert_eq!(scores.shape(), [1, 2]);
+    assert_eq!(scores.as_f32_slice(), Some(&[8., 3.][..]));
+
+    let allocation = TestAllocationOwner::new()
+        .allocate_zeroed(vec![1, 3], NumericElementType::F32, GpuTensorStorage::Real)
+        .unwrap();
+    let resident = predict(Value::GpuTensor(allocation.handle.clone())).unwrap_err();
+    assert_eq!(
+        resident.identifier(),
+        Some("RunMat:deepLearning:Unsupported")
+    );
+    assert!(resident.message().contains("host predictors"));
+    assert_eq!(allocation.probe.retirements(), 0);
+
+    autodiff::with_test_tape(|| {
+        let error = predict(x).unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
+        assert!(error.message().contains("does not support differentiation"));
+    });
+}
+
+#[test]
 fn connected_gru_hidden_edge_survives_construction_and_accumulates_its_adjoint() {
     use crate::builtins::common::test_support::builtin_arguments as args;
     use crate::builtins::deep_learning::{autodiff, graph::layer_graph_builtin};

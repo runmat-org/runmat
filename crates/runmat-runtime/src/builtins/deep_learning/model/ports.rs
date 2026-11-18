@@ -273,7 +273,7 @@ pub(super) fn for_call<'a>(
     function: &'static str,
 ) -> BuiltinResult<(Ports, Vec<(usize, &'a Value)>, FunctionArgumentView<'a>)> {
     let layers = super::layer_collection::stored_layers(network, function)?;
-    let topology = Topology::from_object(network, function)?;
+    let (topology, _) = Topology::inference_from_object(network, function)?;
     let ports = from_layers(layers, function)?.with_topology(&topology);
     let mut inputs = Vec::new();
     for (port, name) in &ports.inputs {

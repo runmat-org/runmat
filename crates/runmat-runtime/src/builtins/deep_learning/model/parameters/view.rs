@@ -5,12 +5,20 @@ use crate::builtins::deep_learning::arguments::DeepLearningObjectEdit as _;
 use runmat_builtins::DeepLearningLayerKind;
 use std::collections::HashSet;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum InputGeometry {
     Feature,
     VectorSequence,
     SpatialSequence,
     Image,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Geometry {
+    channels: Option<usize>,
+    spatial_elements: Option<usize>,
+    image_extents: Option<[usize; 2]>,
+    input_geometry: Option<InputGeometry>,
 }
 
 fn push_parameter<'a>(
@@ -91,13 +99,26 @@ pub(in crate::builtins::deep_learning) fn view<'a>(
         ));
     }
     let layers = layers(network, function)?;
-    view_layers(layers, function)
+    let graph = if network.class_name().is(super::super::DAG_NETWORK_CLASS) {
+        super::super::topology::Topology::inference_from_object(network, function)?.1
+    } else {
+        None
+    };
+    view_layers_with_dag(layers, graph.as_ref(), function)
 }
 
 /// Inspect layer payloads before a network object exists. Construction and
 /// execution share the same parameter geometry and storage admission.
 pub(in crate::builtins::deep_learning) fn view_layers<'a>(
     layers: &'a [Value],
+    function: &'static str,
+) -> BuiltinResult<Vec<ParameterView<'a>>> {
+    view_layers_with_dag(layers, None, function)
+}
+
+fn view_layers_with_dag<'a>(
+    layers: &'a [Value],
+    graph: Option<&super::super::topology::HostDag>,
     function: &'static str,
 ) -> BuiltinResult<Vec<ParameterView<'a>>> {
     validate_forward_layers(layers, function)?;
@@ -112,11 +133,32 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
     let mut spatial_elements = Some(1usize);
     let mut image_extents = None;
     let mut input_geometry = None;
+    let mut inferred: Vec<Geometry> = Vec::new();
     let mut out = Vec::new();
     for (index, layer) in layers.iter().enumerate() {
         let Value::Object(layer) = layer else {
             unreachable!("validated layers")
         };
+        if let Some(graph) = graph.filter(|_| index != 0) {
+            let inputs = &graph.inputs[index];
+            let first = inferred[inputs[0]];
+            if inputs
+                .iter()
+                .skip(1)
+                .any(|&source| inferred[source] != first)
+            {
+                return Err(deep_learning_error(
+                    function,
+                    "addition input geometries must match",
+                ));
+            }
+            Geometry {
+                channels,
+                spatial_elements,
+                image_extents,
+                input_geometry,
+            } = first;
+        }
         match DeepLearningLayerKind::from_identity(layer.class_name()) {
             Some(DeepLearningLayerKind::Input) => {
                 use runmat_builtins::DeepLearningAxisLabel as A;
@@ -420,6 +462,7 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
                 | DeepLearningLayerKind::ClassificationOutput
                 | DeepLearningLayerKind::RegressionOutput,
             ) => {}
+            Some(DeepLearningLayerKind::Addition) if graph.is_some() => {}
             Some(DeepLearningLayerKind::Addition | DeepLearningLayerKind::DepthConcatenation) => {
                 return Err(super::super::unsupported_error(
                     function,
@@ -435,6 +478,14 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
                     ),
                 ));
             }
+        }
+        if graph.is_some() {
+            inferred.push(Geometry {
+                channels,
+                spatial_elements,
+                image_extents,
+                input_geometry,
+            });
         }
     }
     Ok(out)

@@ -341,7 +341,7 @@ pub(in crate::builtins) async fn classify_legacy_network(
     if !last.class_name().is(K::ClassificationOutput.class()) {
         return Err(invalid("expected a terminal classification layer"));
     }
-    let topology = super::topology::Topology::from_object(network, FUNCTION)?;
+    let (topology, _) = super::topology::Topology::inference_from_object(network, FUNCTION)?;
     let ports = super::ports::from_layers(layers, FUNCTION)?.with_topology(&topology);
     if ports.input_names().len() != 1 || ports.output_names().len() != 1 {
         return Err(unsupported(

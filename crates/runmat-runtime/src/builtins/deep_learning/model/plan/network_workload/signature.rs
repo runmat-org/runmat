@@ -210,6 +210,7 @@ impl Encoder {
                 self.number(min_length);
             }
             Controls::Dense => self.tag(1),
+            Controls::Addition => self.tag(18),
             Controls::Convolution(options) => {
                 self.tag(2);
                 self.number(options.stride);
