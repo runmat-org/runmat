@@ -19,6 +19,7 @@ pub enum DeepLearningLayerKind {
     FullyConnected,
     Convolution1D,
     Convolution2D,
+    GroupedConvolution2D,
     MaxPooling2D,
     AveragePooling2D,
     Addition,
@@ -52,6 +53,10 @@ impl DeepLearningLayerKind {
         matches!(self, Self::MaxPooling2D | Self::AveragePooling2D)
     }
 
+    pub const fn is_spatial_convolution(self) -> bool {
+        matches!(self, Self::Convolution2D | Self::GroupedConvolution2D)
+    }
+
     /// Single-output layers that name their incoming data slots in1, in2, …
     pub const fn has_numbered_data_inputs(self) -> bool {
         matches!(self, Self::Addition | Self::DepthConcatenation)
@@ -66,7 +71,7 @@ impl DeepLearningLayerKind {
         }
     }
 
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Input,
         Self::FeatureInput,
         Self::SequenceInput,
@@ -74,6 +79,7 @@ impl DeepLearningLayerKind {
         Self::FullyConnected,
         Self::Convolution1D,
         Self::Convolution2D,
+        Self::GroupedConvolution2D,
         Self::MaxPooling2D,
         Self::AveragePooling2D,
         Self::Addition,
@@ -100,6 +106,9 @@ impl DeepLearningLayerKind {
             Self::FullyConnected => FULLY_CONNECTED_LAYER_CLASS,
             Self::Convolution1D => CONVOLUTION_1D_LAYER_CLASS,
             Self::Convolution2D => runmat_types::standard::CONVOLUTION_2D_LAYER_CLASS,
+            Self::GroupedConvolution2D => {
+                runmat_types::standard::GROUPED_CONVOLUTION_2D_LAYER_CLASS
+            }
             Self::MaxPooling2D => runmat_types::standard::MAX_POOLING_2D_LAYER_CLASS,
             Self::AveragePooling2D => runmat_types::standard::AVERAGE_POOLING_2D_LAYER_CLASS,
             Self::Addition => runmat_types::standard::ADDITION_LAYER_CLASS,

@@ -377,6 +377,7 @@ pub(super) fn admit_model<'a>(
                         pad: [pad[0], pad[0], pad[1], pad[1]],
                         filters: outputs,
                         has_bias: bias,
+                        groups: None,
                     },
                     channels,
                     bgr_input,

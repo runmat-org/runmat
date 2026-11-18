@@ -51,7 +51,7 @@ mod tests {
             "regressionLayer",
         ];
         let constructors = DeepLearningLayerKind::ALL.into_iter().filter(|kind| {
-            *kind != DeepLearningLayerKind::Convolution2D
+            !kind.is_spatial_convolution()
                 && !kind.is_spatial_pool()
                 && !kind.has_numbered_data_inputs()
         });
@@ -62,13 +62,24 @@ mod tests {
                 Some(kind)
             );
         }
-        let spatial = DeepLearningLayerKind::Convolution2D;
-        assert_eq!(
-            DeepLearningLayerKind::from_identity(&spatial.class().owned()),
-            Some(spatial)
-        );
+        for kind in [
+            DeepLearningLayerKind::Convolution2D,
+            DeepLearningLayerKind::GroupedConvolution2D,
+        ] {
+            assert_eq!(
+                DeepLearningLayerKind::from_identity(&kind.class().owned()),
+                Some(kind)
+            );
+            assert!(runmat_types::standard::is_layer_array_class(
+                &kind.class().owned()
+            ));
+        }
         assert_eq!(
             DeepLearningLayerKind::from_constructor("convolution2dLayer"),
+            None
+        );
+        assert_eq!(
+            DeepLearningLayerKind::from_constructor("groupedConvolution2dLayer"),
             None
         );
         for kind in [

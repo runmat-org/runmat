@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use runmat_value::Tensor;
 
+use crate::builtins::deep_learning::model::execution::host::conv::ConvError;
 use crate::{builtins::deep_learning::deep_learning_error, BuiltinResult};
 
 use super::super::layers::{Conv, Dense, Learnables, Plan};
@@ -39,14 +40,14 @@ impl Layout {
         }
     }
 
-    fn target_shapes(self) -> (Vec<usize>, Vec<usize>) {
-        match self {
+    fn target_shapes(self) -> Result<(Vec<usize>, Vec<usize>), ConvError> {
+        Ok(match self {
             Self::Dense { spec, inputs } => (vec![spec.outputs, inputs], vec![spec.outputs, 1]),
             Self::Convolution(conv) => (
-                conv.spec.weight_shape(conv.channels).to_vec(),
-                conv.spec.bias_shape().to_vec(),
+                conv.spec.weight_shape(conv.channels)?,
+                conv.spec.bias_shape(),
             ),
-        }
+        })
     }
 
     fn weight_source_index(self, destination: usize) -> usize {
@@ -192,7 +193,10 @@ impl Bound<'_> {
             .parameters
             .get(name)
             .ok_or_else(|| invalid(function, name, "missing checked binding"))?;
-        let (weight_shape, bias_shape) = binding.layout.target_shapes();
+        let (weight_shape, bias_shape) = binding
+            .layout
+            .target_shapes()
+            .map_err(|error| invalid(function, name, error))?;
         let convert_error = |detail| invalid(function, name, detail);
         match (binding.weights, binding.bias) {
             (Words::Single(weights), bias) => {

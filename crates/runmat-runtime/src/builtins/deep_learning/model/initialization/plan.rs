@@ -92,10 +92,7 @@ fn parse_initializer(
     };
     let supported = match role {
         ParameterRole::Weights
-            if matches!(
-                kind,
-                DeepLearningLayerKind::Convolution1D | DeepLearningLayerKind::Convolution2D
-            ) =>
+            if kind == DeepLearningLayerKind::Convolution1D || kind.is_spatial_convolution() =>
         {
             !matches!(
                 builtin,

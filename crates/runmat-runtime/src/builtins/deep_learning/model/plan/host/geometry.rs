@@ -75,7 +75,7 @@ fn fail(function: &'static str, detail: impl std::fmt::Display) -> crate::Runtim
 }
 
 fn host_inference_only(kind: K) -> bool {
-    kind == K::Convolution2D || kind.is_spatial_pool()
+    kind.is_spatial_convolution() || kind.is_spatial_pool()
 }
 
 impl<'a> HostNetworkPlan<'a> {
@@ -247,7 +247,10 @@ impl<'a> HostNetworkPlan<'a> {
             function,
         )?;
         validate_hidden_batches(&steps, &batches, function)?;
-        for step in steps.iter().filter(|step| step.kind == K::Convolution2D) {
+        for step in steps
+            .iter()
+            .filter(|step| step.kind.is_spatial_convolution())
+        {
             if parameters
                 .iter()
                 .filter(|row| row.key.layer_index == step.index)

@@ -28,7 +28,9 @@ pub(super) fn fans(shape: &[usize], function: &'static str) -> BuiltinResult<(us
                 )
             })
         }
-        [height, width, channels, filters] => {
+        // Each group is a separate receptive field; its fan counts do not
+        // include the other groups.
+        [height, width, channels, filters] | [height, width, channels, filters, _] => {
             let area = height.checked_mul(*width);
             area.and_then(|area| area.checked_mul(*channels).zip(area.checked_mul(*filters)))
                 .ok_or_else(|| {

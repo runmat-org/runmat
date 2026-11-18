@@ -200,6 +200,7 @@ impl Encoder {
             DeepLearningLayerKind::AveragePooling2D => 19,
             DeepLearningLayerKind::Addition => 20,
             DeepLearningLayerKind::DepthConcatenation => 21,
+            DeepLearningLayerKind::GroupedConvolution2D => 22,
         });
     }
 
@@ -240,7 +241,14 @@ impl Encoder {
                 }
             }
             Controls::SpatialConvolution(spec) => {
-                self.tag(if spec.has_bias { 16 } else { 19 });
+                if let Some(groups) = spec.groups {
+                    self.tag(20);
+                    self.tag(u8::from(spec.has_bias));
+                    self.number(groups.count.get());
+                    self.number(groups.channels_per_group.get());
+                } else {
+                    self.tag(if spec.has_bias { 16 } else { 19 });
+                }
                 for extent in spec
                     .kernel
                     .into_iter()

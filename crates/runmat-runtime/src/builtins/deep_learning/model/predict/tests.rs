@@ -154,6 +154,87 @@ fn image_convolution_prediction_uses_spatial_slots_and_cross_correlation() {
     );
 }
 
+#[test]
+fn grouped_image_convolution_has_distinct_compact_learnable_axes() {
+    use crate::builtins::{
+        common::test_support::builtin_arguments,
+        deep_learning::{
+            layers::spatial::convolution_2d,
+            model::{
+                execution::host::conv::spatial::{GroupSpec, Spec},
+                parameters::{view_layers, ParameterRole, ParameterShape},
+            },
+        },
+    };
+    use runmat_builtins::DeepLearningLayerKind as K;
+    use std::num::NonZeroUsize;
+
+    let image = |channels: f64| {
+        block_on(image_input_layer_builtin(
+            Value::Tensor(Tensor::new(vec![2., 3., channels], vec![1, 3]).unwrap()),
+            builtin_arguments(vec![Value::string("Normalization"), Value::string("none")]),
+        ))
+        .unwrap()
+    };
+    let make_grouped = |groups: usize| {
+        convolution_2d(
+            Spec {
+                kernel: [2, 1],
+                stride: [1, 1],
+                dilation: [1, 1],
+                pad: [0; 4],
+                filters: groups * 3,
+                has_bias: true,
+                groups: Some(GroupSpec {
+                    count: NonZeroUsize::new(groups).unwrap(),
+                    channels_per_group: NonZeroUsize::new(2).unwrap(),
+                }),
+            },
+            2 * groups,
+            "grouped",
+            Value::Tensor(
+                Tensor::from_f32(vec![1.; 12 * groups], vec![2, 1, 2, 3, groups]).unwrap(),
+            ),
+            Some(Value::Tensor(
+                Tensor::from_f32(vec![0.; 3 * groups], vec![1, 1, 3, groups]).unwrap(),
+            )),
+            "predict",
+        )
+        .unwrap()
+    };
+    for groups in [1, 2] {
+        let grouped = make_grouped(groups);
+        let Value::Object(layer) = &grouped else {
+            panic!("typed grouped layer")
+        };
+        assert!(layer.class_name().is(K::GroupedConvolution2D.class()));
+        assert_eq!(
+            layer.property("NumGroups"),
+            Some(&Value::Num(groups as f64))
+        );
+        assert_eq!(layer.property("NumFiltersPerGroup"), Some(&Value::Num(3.)));
+        assert_eq!(layer.property("NumChannelsPerGroup"), Some(&Value::Num(2.)));
+        assert!(layer.property("NumFilters").is_none());
+        let valid = [image((2 * groups) as f64), grouped.clone()];
+        let rows = view_layers(&valid, "predict").unwrap();
+        assert_eq!(rows.len(), 2);
+        for (row, role, dimensions) in [
+            (&rows[0], ParameterRole::Weights, vec![2, 1, 2, 3, groups]),
+            (&rows[1], ParameterRole::Bias, vec![1, 1, 3, groups]),
+        ] {
+            assert_eq!(row.key.role, role);
+            assert_eq!(
+                row.expected_shape,
+                ParameterShape::Dimensions(dimensions.into_iter().map(Some).collect())
+            );
+        }
+        let error = view_layers(&[image((2 * groups + 1) as f64), grouped], "predict")
+            .err()
+            .expect("groups cannot be inferred from mismatched input channels");
+        assert!(error.message().contains("must match its group geometry"));
+    }
+}
+
 fn split_image_layer(size: Vec<f64>) -> Value {
     let rank = size.len();
     block_on(image_input_layer_builtin(

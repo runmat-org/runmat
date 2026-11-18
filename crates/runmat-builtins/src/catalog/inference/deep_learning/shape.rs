@@ -121,7 +121,7 @@ pub(super) fn output_shape(
                     return ShapeFact::Unknown;
                 }
             }
-            DeepLearningLayerKind::Convolution2D => {
+            DeepLearningLayerKind::Convolution2D | DeepLearningLayerKind::GroupedConvolution2D => {
                 if kind != DeepLearningInputKind::Image2d {
                     return ShapeFact::Unknown;
                 }

@@ -100,14 +100,12 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
                 add(option.canonical_name(), MemberAccess::Public);
             }
         }
-        if kind == runmat_builtins::DeepLearningLayerKind::Convolution2D {
-            for option in [
-                O::NumChannels,
-                O::Stride,
-                O::DilationFactor,
-                O::PaddingValue,
-            ] {
+        if kind.is_spatial_convolution() {
+            for option in [O::Stride, O::DilationFactor, O::PaddingValue] {
                 add(option.canonical_name(), MemberAccess::Private);
+            }
+            if kind == runmat_builtins::DeepLearningLayerKind::Convolution2D {
+                add(O::NumChannels.canonical_name(), MemberAccess::Private);
             }
             for option in [O::Weights, O::Bias] {
                 add(option.canonical_name(), MemberAccess::Public);

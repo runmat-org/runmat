@@ -49,10 +49,10 @@ pub(super) fn publishes_fixed_ports(kind: DeepLearningLayerKind) -> bool {
         kind,
         DeepLearningLayerKind::Input
             | DeepLearningLayerKind::ImageInput
-            | DeepLearningLayerKind::Convolution2D
             | DeepLearningLayerKind::Dropout
             | DeepLearningLayerKind::Softmax
-    ) || kind.is_spatial_pool()
+    ) || kind.is_spatial_convolution()
+        || kind.is_spatial_pool()
 }
 
 pub(super) fn port_properties(

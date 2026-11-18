@@ -77,6 +77,7 @@ pub(super) fn known_channel_extent(
         DeepLearningLayerKind::FullyConnected
             | DeepLearningLayerKind::Convolution1D
             | DeepLearningLayerKind::Convolution2D
+            | DeepLearningLayerKind::GroupedConvolution2D
     ) {
         return None;
     }
@@ -85,6 +86,11 @@ pub(super) fn known_channel_extent(
         DeepLearningLayerKind::FullyConnected => dims.first().copied().flatten(),
         DeepLearningLayerKind::Convolution1D => dims.get(2).copied().flatten(),
         DeepLearningLayerKind::Convolution2D => dims.get(3).copied().flatten(),
+        DeepLearningLayerKind::GroupedConvolution2D => dims
+            .get(3)
+            .copied()
+            .flatten()?
+            .checked_mul(dims.get(4).copied().flatten()?),
         _ => None,
     }
 }

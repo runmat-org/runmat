@@ -255,6 +255,9 @@ impl DeepLearningLayerKind {
             K::FeatureInput | K::SequenceInput | K::ImageInput => input::supports(self, option),
             K::FullyConnected => dense::supports(option),
             K::Convolution1D | K::Convolution2D => convolution::supports(option),
+            K::GroupedConvolution2D => {
+                !matches!(option, O::NumChannels) && convolution::supports(option)
+            }
             K::MaxPooling2D => matches!(option, O::Stride | O::Padding),
             K::AveragePooling2D => matches!(option, O::Stride | O::Padding | O::PaddingValue),
             K::Lstm | K::Bilstm => recurrent::supports(option),

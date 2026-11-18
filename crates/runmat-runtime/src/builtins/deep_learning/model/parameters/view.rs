@@ -303,7 +303,9 @@ fn view_layers_with_dag<'a>(
                 spatial_elements = None;
                 image_extents = None;
             }
-            Some(DeepLearningLayerKind::Convolution2D) => {
+            Some(
+                DeepLearningLayerKind::Convolution2D | DeepLearningLayerKind::GroupedConvolution2D,
+            ) => {
                 use super::super::execution::host::conv::spatial::Spec;
                 let spec = Spec::from_layer(layer, function)?;
                 let input = image_extents.ok_or_else(|| {
@@ -312,11 +314,15 @@ fn view_layers_with_dag<'a>(
                 let [h, w] = spec
                     .output_spatial(input)
                     .map_err(|error| deep_learning_error(function, error.to_string()))?;
-                channels = width_option(layer, "NumChannels", channels, function)?;
+                if spec.groups.is_none() {
+                    channels = width_option(layer, "NumChannels", channels, function)?;
+                }
                 let channels_in = channels.ok_or_else(|| {
                     deep_learning_error(function, "2-D convolution requires known image channels")
                 })?;
-                let weights = spec.weight_shape(channels_in);
+                let weights = spec
+                    .weight_shape(channels_in)
+                    .map_err(|error| deep_learning_error(function, error.to_string()))?;
                 let bias = spec.bias_shape();
                 let slots = [(ParameterRole::Weights, weights.as_slice())]
                     .into_iter()

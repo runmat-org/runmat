@@ -185,7 +185,7 @@ pub(super) fn decode(
                 padding_value,
             })
         }
-        K::Convolution2D => {
+        K::Convolution2D | K::GroupedConvolution2D => {
             Controls::SpatialConvolution(conv::spatial::Spec::from_layer(layer, function)?)
         }
         K::MaxPooling2D | K::AveragePooling2D => {

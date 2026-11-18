@@ -35,10 +35,32 @@ pub(in crate::builtins::deep_learning) fn convolution_2d(
 ) -> BuiltinResult<Value> {
     let mut properties = vec![
         ("FilterSize", row(&spec.kernel, function)?),
-        ("NumFilters", Value::Num(spec.filters as f64)),
         ("PaddingMode", character_row("manual")),
         ("PaddingSize", row(&spec.pad, function)?),
     ];
+    let (kind, label) = if let Some(groups) = spec.groups {
+        spec.weight_shape(channels)
+            .map_err(|error| super::super::deep_learning_error(function, error.to_string()))?;
+        let count = groups.count.get();
+        properties.extend([
+            (P::NumGroups.canonical_name(), Value::Num(count as f64)),
+            (
+                P::NumChannelsPerGroup.canonical_name(),
+                Value::Num(groups.channels_per_group.get() as f64),
+            ),
+            (
+                P::NumFiltersPerGroup.canonical_name(),
+                Value::Num((spec.filters / count) as f64),
+            ),
+        ]);
+        (K::GroupedConvolution2D, "Grouped Convolution")
+    } else {
+        properties.push((
+            P::NumFilters.canonical_name(),
+            Value::Num(spec.filters as f64),
+        ));
+        (K::Convolution2D, "Convolution")
+    };
     if bias.is_some() != spec.has_bias {
         return Err(super::super::deep_learning_error(
             function,
@@ -54,21 +76,18 @@ pub(in crate::builtins::deep_learning) fn convolution_2d(
         // learnable and never reaches the numerical plan.
         None => tensor_value(Vec::new(), vec![0, 0], function)?,
     };
-    layer_object(
-        K::Convolution2D.class(),
-        "Convolution",
-        properties,
-        BTreeMap::from([
-            (O::Name, Value::string(name)),
-            (O::NumChannels, Value::Num(channels as f64)),
-            (O::Stride, row(&spec.stride, function)?),
-            (O::DilationFactor, row(&spec.dilation, function)?),
-            (O::PaddingValue, Value::Num(0.0)),
-            (O::Weights, weights),
-            (O::Bias, bias),
-        ]),
-        function,
-    )
+    let mut options = BTreeMap::from([
+        (O::Name, Value::string(name)),
+        (O::Stride, row(&spec.stride, function)?),
+        (O::DilationFactor, row(&spec.dilation, function)?),
+        (O::PaddingValue, Value::Num(0.0)),
+        (O::Weights, weights),
+        (O::Bias, bias),
+    ]);
+    if spec.groups.is_none() {
+        options.insert(O::NumChannels, Value::Num(channels as f64));
+    }
+    layer_object(kind.class(), label, properties, options, function)
 }
 
 pub(in crate::builtins::deep_learning) fn pooling_2d(

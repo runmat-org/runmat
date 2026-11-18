@@ -134,6 +134,7 @@ impl Topology {
                             | K::Softmax
                             | K::FullyConnected
                             | K::Convolution2D
+                            | K::GroupedConvolution2D
                             | K::MaxPooling2D
                             | K::AveragePooling2D
                     )

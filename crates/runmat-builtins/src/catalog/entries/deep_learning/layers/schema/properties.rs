@@ -10,6 +10,9 @@ pub enum DeepLearningLayerStructuralProperty {
     OutputSize,
     FilterSize,
     NumFilters,
+    NumGroups,
+    NumChannelsPerGroup,
+    NumFiltersPerGroup,
     ConvolutionHasBias,
     PaddingSize,
     PaddingMode,
@@ -34,6 +37,9 @@ impl DeepLearningLayerStructuralProperty {
         Self::OutputSize,
         Self::FilterSize,
         Self::NumFilters,
+        Self::NumGroups,
+        Self::NumChannelsPerGroup,
+        Self::NumFiltersPerGroup,
         Self::ConvolutionHasBias,
         Self::PaddingSize,
         Self::PaddingMode,
@@ -58,6 +64,9 @@ impl DeepLearningLayerStructuralProperty {
             Self::OutputSize => "OutputSize",
             Self::FilterSize => "FilterSize",
             Self::NumFilters => "NumFilters",
+            Self::NumGroups => "NumGroups",
+            Self::NumChannelsPerGroup => "NumChannelsPerGroup",
+            Self::NumFiltersPerGroup => "NumFiltersPerGroup",
             Self::ConvolutionHasBias => "_HasBias",
             Self::PaddingSize => "PaddingSize",
             Self::PaddingMode => "PaddingMode",
@@ -89,12 +98,16 @@ impl DeepLearningLayerStructuralProperty {
             Self::InputSize => kind.is_input(),
             Self::InputFormat => matches!(kind, K::Input),
             Self::OutputSize => matches!(kind, K::FullyConnected),
-            Self::FilterSize | Self::NumFilters => {
+            Self::FilterSize => matches!(kind, K::Convolution1D) || kind.is_spatial_convolution(),
+            Self::NumFilters => {
                 matches!(kind, K::Convolution1D | K::Convolution2D)
             }
-            Self::ConvolutionHasBias => matches!(kind, K::Convolution2D),
+            Self::NumGroups | Self::NumChannelsPerGroup | Self::NumFiltersPerGroup => {
+                matches!(kind, K::GroupedConvolution2D)
+            }
+            Self::ConvolutionHasBias => kind.is_spatial_convolution(),
             Self::PaddingSize | Self::PaddingMode => {
-                matches!(kind, K::Convolution2D) || kind.is_spatial_pool()
+                kind.is_spatial_convolution() || kind.is_spatial_pool()
             }
             Self::PoolSize | Self::WindowPolicy => kind.is_spatial_pool(),
             Self::AdditionAccumulator => matches!(kind, K::Addition),
@@ -105,8 +118,9 @@ impl DeepLearningLayerStructuralProperty {
             Self::NumInputs | Self::InputNames | Self::NumOutputs | Self::OutputNames => {
                 matches!(
                     kind,
-                    K::Input | K::ImageInput | K::Convolution2D | K::Dropout | K::Gru | K::Softmax
-                ) || kind.is_spatial_pool()
+                    K::Input | K::ImageInput | K::Dropout | K::Gru | K::Softmax
+                ) || kind.is_spatial_convolution()
+                    || kind.is_spatial_pool()
                     || kind.has_numbered_data_inputs()
             }
         }

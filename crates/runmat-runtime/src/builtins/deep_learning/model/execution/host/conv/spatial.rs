@@ -1,6 +1,11 @@
 //! Real 2-D cross-correlation for the canonical image convolution layer.
 
-use runmat_builtins::{DeepLearningAxisLabel as A, DeepLearningLayerStructuralProperty as P};
+use std::num::NonZeroUsize;
+
+use runmat_builtins::{
+    DeepLearningAxisLabel as A, DeepLearningLayerKind as K,
+    DeepLearningLayerStructuralProperty as P,
+};
 use runmat_value::{NumericDType, ObjectInstance, Tensor, Value};
 
 use crate::builtins::deep_learning::model::{
@@ -16,6 +21,12 @@ use crate::BuiltinResult;
 use super::ConvError;
 
 #[derive(Clone, Copy)]
+pub(in crate::builtins::deep_learning) struct GroupSpec {
+    pub count: NonZeroUsize,
+    pub channels_per_group: NonZeroUsize,
+}
+
+#[derive(Clone, Copy)]
 pub(in crate::builtins::deep_learning) struct Spec {
     pub kernel: [usize; 2],
     pub stride: [usize; 2],
@@ -24,6 +35,8 @@ pub(in crate::builtins::deep_learning) struct Spec {
     pub pad: [usize; 4],
     pub filters: usize,
     pub has_bias: bool,
+    /// A grouped layer retains its group axis even when its group count is one.
+    pub groups: Option<GroupSpec>,
 }
 
 impl Spec {
@@ -75,6 +88,41 @@ impl Spec {
                 "bias-free 2-D convolution cannot contain a Bias parameter",
             ));
         }
+        let positive = |property: P| {
+            let name = property.canonical_name();
+            positive_usize(required(name)?, function, name)
+        };
+        let (filters, groups) = if layer.class_name().is(K::GroupedConvolution2D.class()) {
+            if layer.property(P::NumFilters.canonical_name()).is_some()
+                || layer.property("NumChannels").is_some()
+            {
+                return Err(err("grouped 2-D convolution requires per-group extents"));
+            }
+            let count = positive(P::NumGroups)?;
+            let channels_per_group = positive(P::NumChannelsPerGroup)?;
+            count
+                .checked_mul(channels_per_group)
+                .ok_or_else(|| err("grouped 2-D convolution channel count overflows"))?;
+            let filters = positive(P::NumFiltersPerGroup)?
+                .checked_mul(count)
+                .ok_or_else(|| err("grouped 2-D convolution filter count overflows"))?;
+            let groups = GroupSpec {
+                count: NonZeroUsize::new(count).expect("positive group count"),
+                channels_per_group: NonZeroUsize::new(channels_per_group)
+                    .expect("positive input channels per group"),
+            };
+            (filters, Some(groups))
+        } else {
+            if [P::NumGroups, P::NumFiltersPerGroup, P::NumChannelsPerGroup]
+                .into_iter()
+                .any(|property| layer.property(property.canonical_name()).is_some())
+            {
+                return Err(err(
+                    "ungrouped 2-D convolution cannot declare group extents",
+                ));
+            }
+            (positive(P::NumFilters)?, None)
+        };
         Ok(Self {
             kernel: pair("FilterSize")?,
             stride: pair("Stride")?,
@@ -85,8 +133,9 @@ impl Spec {
                 extent(*left)?,
                 extent(*right)?,
             ],
-            filters: positive_usize(required("NumFilters")?, function, "NumFilters")?,
+            filters,
             has_bias,
+            groups,
         })
     }
 
@@ -116,12 +165,36 @@ impl Spec {
         ])
     }
 
-    pub fn weight_shape(self, channels: usize) -> [usize; 4] {
-        [self.kernel[0], self.kernel[1], channels, self.filters]
+    /// The kernel varies height first; input channel and filter are local
+    /// to a group. Store group as the last axis of the grouped class.
+    pub fn weight_shape(self, channels: usize) -> Result<Vec<usize>, ConvError> {
+        let [height, width] = self.kernel;
+        let Some(group) = self.groups else {
+            return Ok(vec![height, width, channels, self.filters]);
+        };
+        let count = group.count.get();
+        let channels_per_group = group.channels_per_group.get();
+        if !self.filters.is_multiple_of(count)
+            || channels_per_group.checked_mul(count) != Some(channels)
+        {
+            return Err(ConvError::Invalid(
+                "grouped 2-D convolution input channels and filters must match its group geometry",
+            ));
+        }
+        Ok(vec![
+            height,
+            width,
+            channels_per_group,
+            self.filters / count,
+            count,
+        ])
     }
 
-    pub fn bias_shape(self) -> [usize; 3] {
-        [1, 1, self.filters]
+    pub fn bias_shape(self) -> Vec<usize> {
+        match self.groups {
+            Some(group) => vec![1, 1, self.filters / group.count.get(), group.count.get()],
+            None => vec![1, 1, self.filters],
+        }
     }
 }
 
@@ -131,15 +204,20 @@ pub(in crate::builtins::deep_learning) fn admit(
     bias: Option<&[usize]>,
     spec: Spec,
 ) -> Result<AxisPlan, ConvError> {
+    if spec.groups.is_some() {
+        return Err(ConvError::Invalid(
+            "grouped 2-D convolution execution is not yet supported",
+        ));
+    }
     let image = ImageAxes::from_plan(axes).ok_or(ConvError::Invalid(
         "2-D convolution requires SS, SSC or SSCB image axes",
     ))?;
     if image.channels == 0
         || spec.filters == 0
         || image.batch == Some(0)
-        || weights != spec.weight_shape(image.channels)
+        || weights != spec.weight_shape(image.channels)?.as_slice()
         || !match bias {
-            Some(shape) => spec.has_bias && shape == spec.bias_shape(),
+            Some(shape) => spec.has_bias && shape == spec.bias_shape().as_slice(),
             None => !spec.has_bias,
         }
     {
