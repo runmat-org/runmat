@@ -38,11 +38,10 @@ pub(crate) async fn accumarray_builtin(
         .iter()
         .any(|signature| signature.inputs.len() == input_count)
     {
-        return Err(crate::runtime_descriptor_error(
-            "accumarray",
-            &ACCUMARRAY_ERROR_TOO_MANY_INPUTS,
-        )
-        .with_gpu_gather_retry(crate::GpuGatherRetry::Never));
+        let mut error =
+            crate::runtime_descriptor_error("accumarray", &ACCUMARRAY_ERROR_TOO_MANY_INPUTS);
+        error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+        return Err(error);
     }
     crate::output_count::validate_bounded_outputs_in(
         &ACCUMARRAY_DESCRIPTOR,
