@@ -117,6 +117,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         heading: "Lifetime and limits",
         paragraphs: &[
             "Closing an object retires its data. Clearing a figure keeps that figure's data and retires the data on children that it removes.",
+            "An overwrite or ordinary close performed with the originating Runtime context releases revoked values on that owner lane before returning. A contextless or different-thread retirement can revoke the graphics token but still needs a later originating-owner cleanup to release its retained value; that delivery path remains unfinished. Reading data is not required to complete an owner-lane overwrite.",
             "The current implementation accepts scalar supported handles in sessions without a finite host-memory limit. Handle arrays and graphics objects without an exact object owner are still unsupported.",
         ],
     },

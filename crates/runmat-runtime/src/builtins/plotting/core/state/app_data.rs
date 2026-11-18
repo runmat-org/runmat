@@ -94,7 +94,11 @@ pub(crate) fn store(
     value: Value,
 ) -> BuiltinResult<()> {
     const BUILTIN: &str = "setappdata";
+    // Declare before the new token: failed publication must also revoke and
+    // retire that unpublished root after the registry borrow has ended.
+    let mut retirement = super::callbacks::retire_revoked_values_on_exit(runtime);
     let token = retain_value_in_context(runtime, value, BUILTIN)?;
+    retirement.arm();
     let mut retired_entries = Vec::new();
     let replaced =
         {
@@ -119,6 +123,11 @@ pub(crate) fn store(
         };
     // Resolving or retiring a root can run a resource finalizer. The registry
     // guard must be gone before either operation.
+    if replaced.is_none() && retired_entries.is_empty() {
+        // Successful insertion displaced no token. Failed publication retains
+        // the armed unwind path for its unpublished root.
+        retirement.disarm();
+    }
     drop(replaced);
     drop(retired_entries);
     Ok(())
