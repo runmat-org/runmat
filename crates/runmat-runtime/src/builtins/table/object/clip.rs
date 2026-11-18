@@ -617,6 +617,16 @@ mod tests {
             block_on(parse_data_variable_selector(None, &pattern, object, &names)).unwrap(),
             ["Number"]
         );
+        let literal = block_on(crate::builtins::strings::core::pattern::pattern_builtin(
+            None,
+            Value::from("N.*"),
+        ))
+        .unwrap();
+        assert!(
+            block_on(parse_data_variable_selector(None, &literal, object, &names))
+                .unwrap()
+                .is_empty()
+        );
         let short = Value::LogicalArray(LogicalArray::new(vec![0, 1], vec![1, 2]).unwrap());
         assert_eq!(
             block_on(parse_data_variable_selector(None, &short, object, &names)).unwrap(),

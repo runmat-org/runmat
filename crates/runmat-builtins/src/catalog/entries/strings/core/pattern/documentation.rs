@@ -1,6 +1,6 @@
 use crate::*;
 const SECTIONS: &[BuiltinDocumentationSection] = &[
-    BuiltinDocumentationSection { heading: "Literal matching", paragraphs: &["`pattern(text)` creates a host pattern object whose text is escaped before matching. Metacharacters in the input are literal, not regular-expression operators. Text may be a string scalar or character vector; numeric and resident values reject without implicit conversion or provider access."] },
+    BuiltinDocumentationSection { heading: "Literal matching", paragraphs: &["`pattern(text)` treats every character in `text` literally, including punctuation such as `.` or `*`. Use a string scalar or character vector. To supply a regular expression instead, use `regexpPattern`."] },
     BuiltinDocumentationSection { heading: "Use and placement", paragraphs: &["Pattern-aware string operations including `matches`, `contains`, `startsWith`, `endsWith`, `erase`, and `replace` accept the result. Construction has no GPU kernel or fusion form; the object is host metadata. At most one output is available."] },
 ];
 const EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
@@ -18,7 +18,7 @@ const EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
 }];
 pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog, title: Some("pattern"), slug: Some("pattern"),
-    summary: "Create a literal string pattern.", description: "Create a pattern that matches literal text after escaping regular-expression metacharacters.",
+    summary: "Create a literal string pattern.", description: "Create a pattern that matches the supplied text literally.",
     keywords: &["pattern", "literal", "strings", "matlab", "compatibility"], related: &["string", "char", "regexpPattern"],
     sections: SECTIONS, examples: EXAMPLES, example_exemption: None, faqs: &[],
     links: &[BuiltinDocumentationLink { label: "string", target: BuiltinDocumentationLinkTarget::Builtin("string") }, BuiltinDocumentationLink { label: "char", target: BuiltinDocumentationLinkTarget::Builtin("char") }, BuiltinDocumentationLink { label: "Implementation", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/strings/core/pattern.rs") }], media: &[],

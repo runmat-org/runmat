@@ -463,18 +463,33 @@ pub(crate) fn scalar_text(value: &Value, fn_name: &str) -> BuiltinResult<String>
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum PatternSource<'a> {
+    Literal(&'a str),
+    Regex(&'a str),
+}
+
+pub(crate) fn pattern_source(object: &runmat_value::ObjectInstance) -> Option<PatternSource<'_>> {
+    if !object.is_class(runmat_types::standard::PATTERN) {
+        return None;
+    }
+    match (object.property("Literal"), object.property("Regex")) {
+        (Some(Value::String(text)), None) => text.as_str().map(PatternSource::Literal),
+        (None, Some(Value::String(text))) => text.as_str().map(PatternSource::Regex),
+        _ => None,
+    }
+}
+
 pub(crate) fn pattern_regex(value: &Value, fn_name: &str) -> BuiltinResult<String> {
     match value {
         Value::Object(object) if object.is_class(runmat_types::standard::PATTERN) => {
-            match object.properties().get("Regex") {
-                Some(Value::String(regex)) => regex.as_str().map(str::to_owned).ok_or_else(|| {
-                    compat_error(fn_name, format!("{fn_name}: pattern must not be missing"))
-                }),
-                _ => Err(compat_error(
-                    fn_name,
-                    format!("{fn_name}: invalid pattern object"),
-                )),
-            }
+            let source = pattern_source(object).ok_or_else(|| {
+                compat_error(fn_name, format!("{fn_name}: invalid pattern object"))
+            })?;
+            Ok(match source {
+                PatternSource::Literal(text) => regex::escape(text),
+                PatternSource::Regex(text) => text.to_owned(),
+            })
         }
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
             Ok(regex::escape(&scalar_text(value, fn_name)?))
@@ -490,10 +505,30 @@ pub(crate) fn pattern_object_in_context(
     runtime: Option<&crate::context::RuntimeContext>,
     regex: &str,
 ) -> BuiltinResult<Value> {
-    let fields = [(
+    pattern_object_with_source(
+        runtime,
         "Regex",
-        Value::String(crate::call::argument_text::copy_str(regex, runtime)?.into()),
-    )];
+        crate::call::argument_text::copy_str(regex, runtime)?,
+    )
+}
+
+pub(crate) fn literal_pattern_in_context(
+    runtime: Option<&crate::context::RuntimeContext>,
+    text: TextInput<'_>,
+) -> BuiltinResult<Value> {
+    let literal = match text {
+        TextInput::Borrowed(text) => crate::call::argument_text::copy_str(text, runtime)?,
+        TextInput::Owned(text) => text,
+    };
+    pattern_object_with_source(runtime, "Literal", literal)
+}
+
+fn pattern_object_with_source(
+    runtime: Option<&crate::context::RuntimeContext>,
+    property: &'static str,
+    source: Utf8Text,
+) -> BuiltinResult<Value> {
+    let fields = [(property, Value::String(source.into()))];
     crate::execution::object::construct_object_from_borrowed_fields(
         runtime,
         runmat_types::standard::PATTERN.display_name(),

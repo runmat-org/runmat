@@ -285,12 +285,24 @@ pub(in crate::builtins::table) async fn managed_data_variable_mask<'a>(
     }
     match selector {
         Value::Object(value) if value.is_class(runmat_types::standard::PATTERN) => {
-            crate::context::host_allocation::require_unbounded_workspace(
-                Some(runtime),
-                "DataVariables",
-                "pattern compilation has no exact finite workspace owner",
-            )?;
-            return Err(allocation(runtime, HostAllocationError::StaleAuthority));
+            match pattern_source(value) {
+                Some(PatternSource::Literal(text)) => {
+                    for index in 0..width {
+                        let selected = mask.name(index) == text;
+                        mask.bits.as_mut_slice()[index] = u8::from(selected);
+                        step(runtime, &mask, &mut budget).await?;
+                    }
+                }
+                Some(PatternSource::Regex(_)) => {
+                    crate::context::host_allocation::require_unbounded_workspace(
+                        Some(runtime),
+                        "DataVariables",
+                        "pattern compilation has no exact finite workspace owner",
+                    )?;
+                    return Err(allocation(runtime, HostAllocationError::StaleAuthority));
+                }
+                None => return Err(invalid_variable("DataVariables: invalid pattern object")),
+            }
         }
         Value::Object(value) if value.is_class(VARTYPE_CLASS) => {
             let kind = value.property("Type");

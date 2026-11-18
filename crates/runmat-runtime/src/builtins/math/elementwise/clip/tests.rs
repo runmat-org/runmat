@@ -224,6 +224,16 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
         "Type".into(),
         Value::CharArray(CharArray::new_row("uint64")),
     );
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let literal_count = block_on(crate::builtins::strings::core::pattern::pattern_builtin(
+        Some(runtime.clone()),
+        Value::CharArray(CharArray::new_row("Count")),
+    ))
+    .unwrap();
     let selectors = [
         Value::from("Count"),
         Value::CharArray(CharArray::new_row("Count")),
@@ -237,12 +247,8 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
         Value::Bool(true),
         Value::LogicalArray(LogicalArray::new(vec![1], vec![1, 1]).unwrap()),
         Value::Object(vartype.finish()),
+        literal_count,
     ];
-    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
-    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
-        .with_service_ports(
-            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
-        );
     for selector in selectors {
         let options = [
             Value::from("DataVariables"),

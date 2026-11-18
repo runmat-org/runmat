@@ -34,7 +34,8 @@ use crate::builtins::strings::common::{
     text_input_admission, TextInput,
 };
 use crate::builtins::strings::core::compat::{
-    broadcast_flat_index, broadcast_shape, logical_value, pattern_regex, scalar_text, text_items,
+    broadcast_flat_index, broadcast_shape, logical_value, pattern_regex, pattern_source,
+    scalar_text, text_items,
 };
 use crate::builtins::strings::text_analytics::documents::{
     erase_punctuation_tokenized_document, erase_urls_tokenized_document,
@@ -1055,9 +1056,7 @@ fn valid_raw_boundary_form(value: &Value) -> bool {
             _ => false,
         }),
         Value::Object(object) => {
-            object.is_class(runmat_types::standard::PATTERN)
-                && matches!(object.properties().get("Regex"), Some(Value::String(_)))
-                && !crate::dispatcher::value_contains_gpu(value)
+            pattern_source(object).is_some() && !crate::dispatcher::value_contains_gpu(value)
         }
         _ => false,
     }

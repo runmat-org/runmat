@@ -176,6 +176,19 @@ mod tests {
                 count(Value::from(text), Value::from(pattern), vec![]).unwrap(),
                 Value::Num(expected)
             );
+            let literal = block_on(crate::builtins::strings::core::pattern::pattern_builtin(
+                None,
+                Value::from(pattern),
+            ))
+            .unwrap();
+            assert!(matches!(
+                Matcher::new(NAME, &literal, false, None).unwrap(),
+                Matcher::Literal(Some(_))
+            ));
+            assert_eq!(
+                count(Value::from(text), literal, vec![]).unwrap(),
+                Value::Num(expected)
+            );
         }
     }
 

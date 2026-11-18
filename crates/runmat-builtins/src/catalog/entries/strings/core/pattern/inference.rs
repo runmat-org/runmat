@@ -5,7 +5,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     finish_fixed(
         entry,
         request,
-        super::facts::pattern_fact(),
+        super::facts::literal_pattern_fact(),
         super::facts::text_input_diagnostics(request, "pattern"),
     )
 }

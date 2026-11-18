@@ -8,7 +8,15 @@ use runmat_types::{
 use std::collections::BTreeMap;
 
 pub(crate) fn pattern_fact() -> ValueFact {
-    let properties = BTreeMap::from([("Regex".into(), ValueFact::scalar(ValueKindFact::String))]);
+    pattern_fact_with_source("Regex")
+}
+
+pub(super) fn literal_pattern_fact() -> ValueFact {
+    pattern_fact_with_source("Literal")
+}
+
+fn pattern_fact_with_source(property: &str) -> ValueFact {
+    let properties = BTreeMap::from([(property.into(), ValueFact::scalar(ValueKindFact::String))]);
     ValueFact::proven(
         ValueKindFact::Object(ObjectFact {
             class: None,
@@ -192,5 +200,12 @@ mod tests {
             object.runtime_class,
             Some(runmat_types::standard::PATTERN.owned())
         );
+        assert!(object.properties.contains_key("Regex"));
+        let ValueKindFact::Object(literal) = literal_pattern_fact().kind else {
+            panic!("literal pattern must share the pattern class");
+        };
+        assert_eq!(literal.runtime_class, object.runtime_class);
+        assert!(literal.properties.contains_key("Literal"));
+        assert!(!literal.properties.contains_key("Regex"));
     }
 }

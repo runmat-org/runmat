@@ -1,5 +1,6 @@
 use super::*;
 use crate::builtins::common::tensor as tensor_utils;
+use crate::builtins::strings::core::compat::{pattern_source, PatternSource};
 use runmat_value::NumericScalar;
 mod data_variables;
 pub(in crate::builtins::table) use data_variables::{
@@ -58,17 +59,27 @@ pub(crate) async fn parse_data_variable_selector(
             ));
         }
     }
-    if matches!(selector, Value::Object(value) if value.is_class(runmat_types::standard::PATTERN)) {
-        let source =
-            crate::builtins::strings::core::compat::pattern_regex(selector, "DataVariables")?;
-        let regex = regex::Regex::new(&format!("^(?:{source})$")).map_err(|error| {
-            invalid_variable(format!("DataVariables: invalid pattern: {error}"))
-        })?;
+    if let Some(pattern) = match selector {
+        Value::Object(value) if value.is_class(runmat_types::standard::PATTERN) => Some(value),
+        _ => None,
+    } {
+        let (literal, regex) = match pattern_source(pattern) {
+            Some(PatternSource::Literal(text)) => (Some(text), None),
+            Some(PatternSource::Regex(source)) => (
+                None,
+                Some(
+                    regex::Regex::new(&format!("^(?:{source})$")).map_err(|error| {
+                        invalid_variable(format!("DataVariables: invalid pattern: {error}"))
+                    })?,
+                ),
+            ),
+            None => return Err(invalid_variable("DataVariables: invalid pattern object")),
+        };
         let mut selected = Vec::new();
         let mut cooperation = runtime.map(crate::context::RuntimeContext::cpu_cooperation);
         for name in names {
             check()?;
-            if regex.is_match(name) {
+            if literal == Some(name.as_str()) || regex.as_ref().is_some_and(|r| r.is_match(name)) {
                 selected.push(name.clone());
             }
             if let Some(cooperation) = &mut cooperation {

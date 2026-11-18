@@ -1,7 +1,7 @@
 //! Borrowed text inputs and a shared non-overlapping match stream.
 
 use crate::builtins::common::shape::effective_rank;
-use crate::builtins::strings::core::compat::pattern_regex;
+use crate::builtins::strings::core::compat::{pattern_regex, pattern_source, PatternSource};
 use crate::context::host_allocation::{
     host_allocation_runtime_error, require_unbounded_workspace, HostAllocationError,
 };
@@ -103,7 +103,16 @@ impl<'a> Matcher<'a> {
         ignore_case: bool,
         runtime: Option<&RuntimeContext>,
     ) -> BuiltinResult<Self> {
-        let regular_pattern = matches!(pattern, Value::Object(object) if object.is_class(runmat_types::standard::PATTERN))
+        let source = match pattern {
+            Value::Object(object) if object.is_class(runmat_types::standard::PATTERN) => Some(
+                pattern_source(object).ok_or_else(|| invalid(name, "invalid pattern object"))?,
+            ),
+            _ => None,
+        };
+        if let (Some(PatternSource::Literal(text)), false) = (source, ignore_case) {
+            return Ok(Self::Literal(Some(TextInput::Borrowed(text))));
+        }
+        let regular_pattern = source.is_some()
             || matches!(pattern, Value::ObjectArray(array) if array.class_name().is(runmat_types::standard::PATTERN));
         let text = if regular_pattern {
             None
