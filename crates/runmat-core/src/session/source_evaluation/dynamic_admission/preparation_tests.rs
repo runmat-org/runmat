@@ -381,6 +381,45 @@ fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
             runtime.service_ports().foreign().unwrap(),
             &foreign
         ));
+        // The production host entry uses this same real file chooser and Core
+        // owner without publishing the Script's declarations or changing its
+        // session's generation and foreign-service authority.
+        let session = crate::RunMatSession::with_options(false, false).unwrap();
+        let host_path = directory.path().join("host-snapshot.m");
+        std::fs::write(&host_path, original).unwrap();
+        let mut seed = WorkspaceDelta::new();
+        seed.assign("input", runmat_value::Value::Num(7.)).unwrap();
+        session.base_workspace.apply(seed).unwrap();
+        let host_generation = session.source_evaluator.current_generation();
+        let host_epoch = host_generation.epoch();
+        let host_foreign = session.runtime_context.service_ports().foreign().cloned();
+        let capture = futures::executor::block_on(session.capture_script_for_selected_host(
+            &runmat_value::Value::from(host_path.to_string_lossy().as_ref()),
+        ))
+        .unwrap();
+        assert!(Rc::ptr_eq(
+            &host_generation,
+            &session.source_evaluator.current_generation()
+        ));
+        assert!(host_generation.matches_epoch(&host_epoch));
+        assert!(match (
+            host_foreign.as_ref(),
+            session.runtime_context.service_ports().foreign()
+        ) {
+            (Some(original), Some(current)) => Rc::ptr_eq(original, current),
+            (None, None) => true,
+            _ => false,
+        });
+        assert_eq!(
+            session.get_variables().unwrap().get("input"),
+            Some(&runmat_value::Value::Num(7.))
+        );
+        assert!(!session.get_variables().unwrap().contains_key("created"));
+        capture
+            .check_issuing_context(&session.selected_script_host_context().unwrap())
+            .unwrap();
+        drop(capture);
+        futures::executor::block_on(session.close_gracefully()).unwrap();
         assert_eq!(Rc::strong_count(&foreign), foreign_references);
         assert!(runtime.selected_graph_program().is_none());
         assert_eq!(workspace.revision().unwrap(), revision);

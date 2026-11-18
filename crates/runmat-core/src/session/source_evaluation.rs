@@ -9,6 +9,9 @@ use runmat_runtime::context::{
 use runmat_runtime::execution::RootedValueSequence;
 use runmat_runtime::{build_runtime_error, RuntimeError};
 
+#[path = "source_evaluation/selected_host.rs"]
+mod selected_host;
+
 #[cfg(test)]
 #[path = "source_evaluation/terminal_tests.rs"]
 mod terminal_tests;
