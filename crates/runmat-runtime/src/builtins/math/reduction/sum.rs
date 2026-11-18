@@ -87,9 +87,8 @@ mod preparation;
 mod omit;
 #[path = "sum/geometry.rs"]
 mod geometry;
-pub(in crate::builtins::math) use geometry::{
-    reduction_geometry, reduction_geometry_for_axes, ReductionGeometry,
-};
+pub(in crate::builtins::math) use geometry::reduction_geometry_for_axes;
+pub(crate) use geometry::{reduction_geometry, ReductionGeometry};
 
 #[cfg(test)]
 #[path = "sum/omit_tests.rs"]

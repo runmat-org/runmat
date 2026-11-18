@@ -169,6 +169,225 @@ fn optional_quantile_range_and_mode_use_their_existing_reducers() {
     assert_eq!(numbers(&fields.fields["Q3"]), [3.0]);
     assert_eq!(numbers(&fields.fields["Range"]), [3.0]);
     assert_eq!(numbers(&fields.fields["Mode"]), [2.0]);
+    let all = run(vec![
+        array(&[1., 2., 2., 4., f64::NAN], &[5, 1]),
+        Value::from("all"),
+        Value::from("Statistics"),
+        Value::from("mode"),
+    ])
+    .unwrap();
+    assert_eq!(numbers(&structure(&all).fields["Mode"]), [2.]);
+    let slices = run(vec![
+        array(&[1., 1., 2., 2., 3., 3., 2., 2.], &[2, 2, 2]),
+        array(&[1., 3.], &[1, 2]),
+        Value::from("Statistics"),
+        Value::from("mode"),
+    ])
+    .unwrap();
+    assert_eq!(numbers(&structure(&slices).fields["Mode"]), [1., 2.]);
+}
+
+#[test]
+fn counts_compose_exact_typed_slices_missingness_and_existing_reduction_geometry() {
+    let data = array(&[0., -0., f64::NAN, f64::INFINITY, 0., 2.], &[3, 2]);
+    for (axis, distinct, nonzero, shape) in [
+        (Value::Num(1.), vec![1., 3.], vec![0., 2.], vec![1, 2]),
+        (
+            Value::Num(2.),
+            vec![2., 1., 1.],
+            vec![1., 0., 1.],
+            vec![3, 1],
+        ),
+        (Value::from("all"), vec![3.], vec![2.], vec![1, 1]),
+    ] {
+        let unique = block_on(counting::unique(None, &data, &axis)).unwrap();
+        let count = block_on(counting::nonzero(None, &data, &axis)).unwrap();
+        assert_eq!(numbers(unique.value()), distinct);
+        assert_eq!(numbers(count.value()), nonzero);
+        assert_eq!(
+            crate::builtins::common::shape::value_dimensions_borrowed(unique.value())
+                .unwrap()
+                .as_slice(),
+            shape
+        );
+        assert_eq!(
+            crate::builtins::common::shape::value_dimensions_borrowed(count.value())
+                .unwrap()
+                .as_slice(),
+            shape
+        );
+    }
+    let data = array(&[1., 1., 2., f64::NAN, 3., 3., 3., 3.], &[2, 2, 2]);
+    let axes = array(&[3., 1.], &[1, 2]);
+    let unique = block_on(counting::unique(None, &data, &axes)).unwrap();
+    assert_eq!(numbers(unique.value()), [2., 2.]);
+    assert_eq!(
+        crate::builtins::common::shape::value_dimensions_borrowed(unique.value())
+            .unwrap()
+            .as_slice(),
+        [1, 2, 1]
+    );
+    assert_eq!(
+        numbers(
+            block_on(counting::nonzero(None, &data, &axes))
+                .unwrap()
+                .value()
+        ),
+        [4., 3.]
+    );
+    let exact = Value::Tensor(
+        Tensor::new_integer(
+            IntegerStorage::U64(vec![
+                9_007_199_254_740_992,
+                9_007_199_254_740_993,
+                9_007_199_254_740_992,
+                0,
+            ]),
+            vec![2, 2],
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        numbers(
+            block_on(counting::unique(None, &exact, &Value::from("all")))
+                .unwrap()
+                .value()
+        ),
+        [3.]
+    );
+    let empty = array(&[], &[0, 3]);
+    assert_eq!(
+        numbers(
+            block_on(counting::unique(None, &empty, &Value::Num(1.)))
+                .unwrap()
+                .value()
+        ),
+        [0., 0., 0.]
+    );
+    assert_eq!(
+        numbers(
+            block_on(counting::unique(
+                None,
+                &Value::Num(f64::NAN),
+                &Value::Num(1.)
+            ))
+            .unwrap()
+            .value()
+        ),
+        [0.]
+    );
+}
+
+#[test]
+fn documented_counts_display_without_guessing_structure_schema_and_strings_keep_missing_contract() {
+    for selector in ["numunique", "nnz", "allstats"] {
+        assert_eq!(
+            run(vec![
+                input(),
+                Value::from("Statistics"),
+                Value::from(selector)
+            ])
+            .unwrap_err()
+            .identifier(),
+            Some("RunMat:summary:UnsupportedForm")
+        );
+        crate::console::reset_thread_buffer();
+        let _outputs = crate::output_count::push_output_count(Some(0)).unwrap();
+        let result = run(vec![
+            input(),
+            Value::from("Statistics"),
+            Value::from(selector),
+        ])
+        .unwrap();
+        assert!(matches!(result.value(), Value::OutputList(values) if values.is_empty()));
+        let text = crate::console::take_thread_buffer()
+            .into_iter()
+            .map(|entry| entry.text.to_string())
+            .collect::<String>();
+        if selector == "allstats" {
+            for name in [
+                "NumMissing",
+                "Min",
+                "Median",
+                "Max",
+                "Q1",
+                "Q3",
+                "Mean",
+                "Std",
+                "Var",
+                "Mode",
+                "Range",
+                "Sum",
+                "numunique",
+                "nnz",
+            ] {
+                assert!(text.contains(name), "{name}");
+            }
+        } else {
+            assert!(text.contains(selector));
+        }
+    }
+    let text = Value::StringArray(
+        StringArray::from_elements_unbounded(
+            vec![
+                "Ada".into(),
+                runmat_value::StringElement::Missing,
+                "".into(),
+                "Ada".into(),
+            ],
+            vec![4, 1],
+        )
+        .unwrap(),
+    );
+    let result = run(vec![text.clone()]).unwrap();
+    assert_eq!(
+        structure(&result).field_names().collect::<Vec<_>>(),
+        ["Size", "Type", "NumMissing"]
+    );
+    assert_eq!(numbers(&structure(&result).fields["NumMissing"]), [1.]);
+    assert_eq!(
+        numbers(
+            block_on(counting::unique(None, &text, &Value::Num(1.)))
+                .unwrap()
+                .value()
+        ),
+        [2.]
+    );
+    crate::console::reset_thread_buffer();
+    let _outputs = crate::output_count::push_output_count(Some(0)).unwrap();
+    for source in [text, mixed_table()] {
+        run(vec![
+            source,
+            Value::from("Statistics"),
+            Value::from("numunique"),
+        ])
+        .unwrap();
+    }
+    let logical =
+        Value::LogicalArray(runmat_value::LogicalArray::new(vec![1, 0, 1, 1], vec![2, 2]).unwrap());
+    let counts = block_on(counting::logical(None, &logical, &Value::Num(1.))).unwrap();
+    assert_eq!(numbers(counts[0].1.value()), [1., 2.]);
+    assert_eq!(numbers(counts[1].1.value()), [1., 0.]);
+    let source =
+        crate::builtins::table::table_from_columns(vec!["Flag".into()], vec![logical.clone()])
+            .unwrap();
+    for source in [Value::Bool(true), logical, source] {
+        run(vec![source.clone()]).unwrap();
+        run(vec![source, Value::from("Statistics"), Value::from("nnz")]).unwrap();
+    }
+    let source = duration_timetable(&[0., 2., 4.]);
+    run(vec![
+        source,
+        Value::from("Statistics"),
+        Value::from("numunique"),
+    ])
+    .unwrap();
+    let text = crate::console::take_thread_buffer()
+        .into_iter()
+        .map(|entry| entry.text.to_string())
+        .collect::<String>();
+    assert!(text.contains("true"));
+    assert!(text.contains("false"));
 }
 
 #[test]
@@ -280,7 +499,13 @@ fn invalid_forms_and_unbounded_workspace_frontier_fail_without_partial_results()
         crate::context::RuntimeServicePorts::default()
             .with_parallel(std::rc::Rc::new(Finite(ledger.clone()))),
     );
-    for value in [input(), mixed_table(), duration_timetable(&[0., 2., 4.])] {
+    for value in [
+        input(),
+        mixed_table(),
+        duration_timetable(&[0., 2., 4.]),
+        list(&["one", "two"]),
+        Value::Bool(true),
+    ] {
         let args = crate::builtins::common::test_support::builtin_arguments(vec![value]);
         assert!(block_on(evaluate(Some(&runtime), args)).is_err());
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
@@ -824,7 +1049,13 @@ fn table_unready_axes_metadata_and_statistics_fail_before_display_without_swallo
     crate::console::reset_thread_buffer();
     let _outputs = crate::output_count::push_output_count(Some(0)).unwrap();
     assert_eq!(
-        run(vec![boolean]).unwrap_err().identifier(),
+        run(vec![
+            boolean,
+            Value::from("Statistics"),
+            Value::from("mean")
+        ])
+        .unwrap_err()
+        .identifier(),
         Some("RunMat:summary:UnsupportedForm")
     );
     assert_eq!(crate::console::take_thread_buffer().into_iter().count(), 0);

@@ -5,6 +5,7 @@ use crate::execution::RootedValue;
 use crate::{BuiltinResult, RuntimeError};
 use runmat_value::{CharArray, Tensor, Value};
 mod tabular;
+mod counting;
 
 #[runmat_macros::runtime_builtin(
     name = "summary",
@@ -58,6 +59,9 @@ enum Statistic {
     Q3,
     Range,
     Mode,
+    Unique,
+    Nonzero,
+    Counts,
 }
 impl Statistic {
     fn field(self) -> &'static str {
@@ -74,6 +78,11 @@ impl Statistic {
             Self::Q3 => "Q3",
             Self::Range => "Range",
             Self::Mode => "Mode",
+            // These are documented selector labels for display. Structured
+            // publication remains fenced until its field-schema oracle.
+            Self::Unique => "numunique",
+            Self::Nonzero => "nnz",
+            Self::Counts => "counts",
         }
     }
 }
@@ -85,10 +94,47 @@ const DEFAULT: &[Statistic] = &[
     Statistic::Mean,
     Statistic::Std,
 ];
+// Reference Statistics table order. Counts applies to categories/logicals,
+// not real numeric arrays; its schema is qualified separately.
+const NUMERIC_ALL: &[Statistic] = &[
+    Statistic::Missing,
+    Statistic::Min,
+    Statistic::Median,
+    Statistic::Max,
+    Statistic::Q1,
+    Statistic::Q3,
+    Statistic::Mean,
+    Statistic::Std,
+    Statistic::Var,
+    Statistic::Mode,
+    Statistic::Range,
+    Statistic::Sum,
+    Statistic::Unique,
+    Statistic::Nonzero,
+];
 
 struct Options {
     axis: Value,
     statistics: Vec<Statistic>,
+}
+fn defaults(value: &Value) -> &'static [Statistic] {
+    match value {
+        Value::String(_) | Value::StringArray(_) => &[Statistic::Missing],
+        Value::Bool(_) | Value::LogicalArray(_) => &[Statistic::Counts],
+        _ => DEFAULT,
+    }
+}
+fn check_publication(runtime: Option<&RuntimeContext>, options: &Options) -> BuiltinResult<()> {
+    if options.statistics.iter().any(|statistic| {
+        matches!(
+            statistic,
+            Statistic::Unique | Statistic::Nonzero | Statistic::Counts
+        )
+    }) && crate::output_count::current_output_count_in(runtime) != Some(0)
+    {
+        return Err(frontier("numunique, nnz and logical counts are currently display-only; their exact R2026a structure field names and order require an oracle"));
+    }
+    Ok(())
 }
 fn statistic_names(value: &Value) -> BuiltinResult<Vec<String>> {
     match value {
@@ -101,13 +147,11 @@ fn statistic_names(value: &Value) -> BuiltinResult<Vec<String>> {
 }
 fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinResult<Options> {
     let mut position = 1;
-    let mut multiple_axes = false;
     // Empty dimensions are nonsingleton too. Do not use the >1 heuristic.
     let mut axis = Value::Num((shape.iter().position(|&d| d != 1).unwrap_or(0) + 1) as f64);
     if let Some(value) = args.get(position) {
         if keyword(value)?.as_deref() == Some("all") {
             axis = Value::string("all");
-            multiple_axes = true;
             position += 1;
         } else if matches!(value, Value::Num(_) | Value::Int(_) | Value::Tensor(_)) {
             let raw: Vec<Value> = match value {
@@ -149,7 +193,6 @@ fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinRe
             if dimensions.iter().any(|&dim| (dim as u128) > (1u128 << 53)) {
                 return Err(frontier("dimensions above the exact double integer range require typed reduction controls"));
             }
-            multiple_axes = dimensions.len() > 1;
             axis = if dimensions.len() == 1 {
                 Value::Num(dimensions[0] as f64)
             } else {
@@ -164,11 +207,15 @@ fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinRe
             position += 1;
         }
     }
-    let mut statistics = DEFAULT
-        .iter()
-        .copied()
-        .filter(|stat| !integer || *stat != Statistic::Std)
-        .collect::<Vec<_>>();
+    let mut statistics = if position < args.len() {
+        Vec::new()
+    } else {
+        defaults(&args[0])
+            .iter()
+            .copied()
+            .filter(|stat| !integer || *stat != Statistic::Std)
+            .collect::<Vec<_>>()
+    };
     if position < args.len() {
         if args.len() - position != 2 || keyword(&args[position])?.as_deref() != Some("statistics")
         {
@@ -181,7 +228,7 @@ fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinRe
         statistics.clear();
         for name in &names {
             let additions: &[Statistic] = match name.as_str() {
-                "default" => DEFAULT,
+                "default" => defaults(&args[0]),
                 "none" if names.len() == 1 => &[],
                 "nummissing" => &[Statistic::Missing],
                 "min" => &[Statistic::Min],
@@ -200,11 +247,12 @@ fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinRe
                         "combining none with other statistics requires a reference oracle",
                     ))
                 }
-                "allstats" | "counts" | "numunique" | "nnz" => {
-                    return Err(frontier(format!(
-                        "{name} requires the remaining counting-summary owners"
-                    )))
-                }
+                "numunique" => &[Statistic::Unique],
+                "nnz" => &[Statistic::Nonzero],
+                "allstats" if matches!(&args[0], Value::Num(_) | Value::Int(_) | Value::Tensor(_)) => NUMERIC_ALL,
+                "allstats" => return Err(frontier("allstats requires every applicable result for this class; this host route implements only real floating numeric allstats display")),
+                "counts" if matches!(&args[0], Value::Bool(_) | Value::LogicalArray(_)) => &[Statistic::Counts],
+                "counts" => return Err(frontier("categorical Counts requires its dictionary and summary schema; this display route currently supports logical Counts")),
                 _ => return Err(invalid(format!("unknown statistic '{name}'"))),
             };
             for &stat in additions {
@@ -232,10 +280,18 @@ fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinRe
     {
         return Err(frontier("integer opt-in dispersion, quantile, range and mode summaries require applicability/error-omission qualification"));
     }
-    if multiple_axes && statistics.contains(&Statistic::Mode) {
-        return Err(frontier(
-            "mode summaries over all or multiple axes require the canonical axis-aware mode owner",
-        ));
+    if matches!(&args[0], Value::String(_) | Value::StringArray(_)) {
+        statistics.retain(|statistic| matches!(statistic, Statistic::Missing | Statistic::Unique));
+    }
+    if matches!(&args[0], Value::Bool(_) | Value::LogicalArray(_))
+        && statistics.iter().any(|statistic| {
+            !matches!(
+                statistic,
+                Statistic::Missing | Statistic::Unique | Statistic::Nonzero | Statistic::Counts
+            )
+        })
+    {
+        return Err(frontier("logical numeric-statistic applicability requires qualification; nummissing, counts, numunique and nnz are supported"));
     }
     Ok(Options { axis, statistics })
 }
@@ -262,6 +318,11 @@ async fn reduction(
     let omit = Value::string("omitmissing");
     let empty = Value::Tensor(Tensor::new(vec![], vec![0, 0]).map_err(invalid)?);
     match statistic {
+        Statistic::Counts => Err(frontier(
+            "logical Counts expands through the typed summary field owner",
+        )),
+        Statistic::Unique => counting::unique(runtime, value, axis).await,
+        Statistic::Nonzero => counting::nonzero(runtime, value, axis).await,
         Statistic::Missing => {
             let missing = call(runtime, "ismissing", &[value.clone()]).await?;
             call(runtime, "sum", &[missing.value().clone(), axis.clone()]).await
@@ -351,9 +412,11 @@ async fn evaluate(
         return tabular::evaluate(runtime, &args).await;
     }
     let shape = match value {
-        Value::Num(_) | Value::Int(_) => &[1, 1][..],
+        Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::String(_) => &[1, 1][..],
         Value::Tensor(tensor) => tensor.shape(),
-        _ => return Err(frontier("this host slice supports real dense numeric arrays; tabular, logical, categorical, text, temporal, enumeration, sparse and custom arrays require their summary owners")),
+        Value::LogicalArray(array) => &array.shape,
+        Value::StringArray(array) => array.shape(),
+        _ => return Err(frontier("this host route supports real dense numeric arrays, strings and selected logical statistics; categorical, character/cell text, standalone temporal, enumeration, sparse and custom arrays require their summary owners")),
     };
     let integer = matches!(value, Value::Int(_))
         || matches!(value, Value::Tensor(tensor) if tensor.integer_storage().is_some());
@@ -393,6 +456,7 @@ async fn summary_fields(
     shape: &[usize],
     options: &Options,
 ) -> BuiltinResult<Vec<(&'static str, RootedValue)>> {
+    check_publication(runtime, options)?;
     let rank = crate::builtins::common::shape::effective_rank(shape);
     let size = Value::Tensor(
         Tensor::new(
@@ -420,10 +484,14 @@ async fn summary_fields(
                 .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
         }
         workspace(runtime)?;
-        fields.push((
-            statistic.field(),
-            reduction(runtime, value, &options.axis, statistic).await?,
-        ));
+        if statistic == Statistic::Counts {
+            fields.extend(counting::logical(runtime, value, &options.axis).await?);
+        } else {
+            fields.push((
+                statistic.field(),
+                reduction(runtime, value, &options.axis, statistic).await?,
+            ));
+        }
     }
     workspace(runtime)?;
     Ok(fields)

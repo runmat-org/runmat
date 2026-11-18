@@ -199,9 +199,15 @@ pub(super) async fn evaluate(
             // This is a documented type decision, not caught-error omission.
             options
                 .statistics
-                .retain(|statistic| *statistic == Statistic::Missing);
-        } else if !matches!(value, Value::Num(_) | Value::Int(_) | Value::Tensor(_))
-            && !options.statistics.is_empty()
+                .retain(|statistic| matches!(statistic, Statistic::Missing | Statistic::Unique));
+        } else if !matches!(
+            value,
+            Value::Num(_)
+                | Value::Int(_)
+                | Value::Tensor(_)
+                | Value::Bool(_)
+                | Value::LogicalArray(_)
+        ) && !options.statistics.is_empty()
         {
             return Err(frontier(format!("variable '{name}' requires its {} summary statistics owner; select supported variables or request Statistics='none'", crate::builtins::introspection::class_identity::class_name_view(value))));
         }

@@ -1,7 +1,7 @@
 //! Metadata-only access to sum's same public grammar and index arithmetic.
 //! No numerical tensor or provider operand is synthesized.
 use super::*;
-pub(in crate::builtins::math) struct ReductionGeometry {
+pub(crate) struct ReductionGeometry {
     input: Vec<usize>,
     output: Vec<usize>,
     mask: Vec<bool>,
@@ -11,20 +11,28 @@ pub(in crate::builtins::math) struct ReductionGeometry {
     factor: usize,
 }
 impl ReductionGeometry {
-    pub(in crate::builtins::math) fn output_shape(&self) -> &[usize] {
+    pub(crate) fn output_shape(&self) -> &[usize] {
         &self.output
+    }
+    /// Construction has already checked the nonempty output product.
+    pub(crate) fn output_len(&self) -> usize {
+        if self.output.contains(&0) {
+            0
+        } else {
+            self.output.iter().product()
+        }
     }
     pub(in crate::builtins::math) fn is_identity(&self) -> bool {
         self.input == self.output
     }
-    pub(in crate::builtins::math) fn factor(&self) -> usize {
+    pub(crate) fn factor(&self) -> usize {
         self.factor
     }
     pub(in crate::builtins::math) fn rank(&self) -> usize {
         self.input.len()
     }
     /// Inverse of project: one original source row in this output's fiber.
-    pub(in crate::builtins::math) fn source(&self, output: usize, ordinal: usize) -> Option<usize> {
+    pub(crate) fn source(&self, output: usize, ordinal: usize) -> Option<usize> {
         if ordinal >= self.factor || self.count == 0 {
             return None;
         }
@@ -59,7 +67,7 @@ impl ReductionGeometry {
         Some(multi_to_linear(&self.output_coordinates, &self.output))
     }
 }
-pub(in crate::builtins::math) async fn reduction_geometry(
+pub(crate) async fn reduction_geometry(
     shape: &[usize],
     arguments: crate::call::FunctionArgumentView<'_>,
     runtime: Option<&RuntimeContext>,

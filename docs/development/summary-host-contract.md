@@ -58,12 +58,12 @@ reordered selection, a real numeric predicate, display modes and one-row data.
 | --- | --- | --- |
 | Remaining table variable metadata | `table/object/selectors.rs::parse_data_variable_selector`, canonical table geometry, Properties and variable storage | Nonempty typed continuity/custom-property projection, duplicate selections, and the remaining column statistic owners |
 | Remaining timetable row times | Canonical RowTimes column and shared exact-affine duration inspector | Pinned singleton, irregular, datetime/calendar and DST classification; do not invent cadence or reduce datetime serials |
-| Categorical and logical counts | Categorical dictionary/countcats and logical typed storage | Pinned Categories/Counts or logical count field layout, undefined counts, ordinal defaults and multidimensional shapes |
+| Categorical display and structured category/logical counts | Categorical dictionary and logical typed storage | Pinned Categories/Counts or logical count field layout, undefined counts, ordinal defaults and multidimensional shapes; preserve the existing dictionary owner |
 | R2026a enumeration counts | Canonical enumeration class/member registry and underlying values | `Members`/`Counts` shape, member order, underlying-type defaults and aliases; never reconstruct enum identity from display text |
 | Datetime, duration and calendarDuration | Existing component, missing-value, typed replacement and reduction owners | Exact statistic classes and metadata; preserve timezone and calendar semantics without reducing raw serial components as substitutes |
 | Character, string and cell text | Canonical missing-domain and shape owners | Per-container Size and NumMissing shape/class, especially multirow character arrays and empty/missing text |
 | Custom Statistics callables | `CallableDescriptor` selected callable and `RepeatableCallable::invoke_rooted` | Pre-first-poll selected source/receiver, callable field naming and duplicate names, output shape validation, argument/return roots and typed semantic-error omission |
-| numunique, nnz and allstats | Existing unique, comparison, missing masks and reduction owners | Axis-aware distinct nonmissing counts and nonzero/nonmissing counts; allstats requires every applicable result, not a truncated list |
+| Structured numunique/nnz and remaining allstats classes | Existing count producer described below | Exact returned field names/order and class applicability; allstats requires every applicable result, not a truncated list |
 | Sparse numeric arrays | Canonical sparse storage and reducer admission | Preserve implicit zeros and class without densification shortcuts; qualify each applicable reduction |
 | Tall/distributed tables | Existing partitioned table and execution-owned scheduling owners | Reference supports tables, not ordinary distributed numeric arrays; unsupported options and omitted expensive statistics must match the target |
 
@@ -74,6 +74,62 @@ failure as a missing statistic. Several existing numeric errors still have an
 unclassified failure origin. Complete omission needs a positive typed
 language-error contract at the selected callable/reduction boundary. Matching
 error messages or identifiers cannot grant that authority.
+
+## Display counts through existing reducers
+
+The archived R2024b Statistics table documents numunique as distinct nonmissing
+elements and nnz as nonzero nonmissing elements. Both selectors are available
+for display with real dense numeric and logical inputs. Strings support
+numunique and retain the known NumMissing default for both standalone arrays
+and table columns. Floating numeric allstats expands the entire applicable
+numeric list in the reference table, including both counts. Category Counts
+does not apply to real numeric arrays. Integer dispersion applicability and
+non-numeric allstats remain explicit unsupported forms.
+
+Logical default/counts display uses the existing Boolean sum and not/sum along
+the requested axes. Its private presentation labels are literal true/false,
+without inferring corresponding public structure fields. Logical nummissing
+retains the existing known numeric field. Other logical numeric statistics
+remain unsupported until their applicability is qualified.
+
+The sum owner supplies its existing checked output shape and inverse source
+mapping through a narrow crate-private read-only bridge. Each numunique fiber
+uses the canonical typed indexing plan, unique, ismissing, not and sum. No data
+mirror or duplicate uniqueness/axis calculator is introduced. NNZ uses ne,
+ismissing, not, and, and the same axis-aware sum. NaN is excluded; infinity is
+nonzero; empty strings remain distinct from missing strings. All intermediate
+values retain roots across awaits, and the existing finite workspace fence
+remains before planning and publication.
+
+The retrieved primary examples do not show the exact returned structure fields
+for either counting selector or logical Counts. Structured requests containing them fail before
+publication. Display uses the documented selector spellings through the existing
+console formatter, without claiming MATLAB's exact layout. The existing known
+statistics and their structured outputs stay unchanged. This is a real display
+consumer of the same count producer that can later publish verified fields.
+
+Request these minimal R2026a oracle results before removing the fence:
+
+```matlab
+A = [0 NaN; 1 1; 1 Inf];
+s = summary(A, Statistics=["numunique" "nnz"]); disp(fieldnames(s)); disp(s)
+s = summary(A, Statistics="allstats"); disp(fieldnames(s)); disp(s)
+s = summary(logical([1 0; 0 1; 1 1])); disp(fieldnames(s)); disp(s)
+C = categorical(["a" "b"; "b" ""; "a" "b"]);
+s = summary(C); disp(fieldnames(s)); disp(s)
+```
+
+Also request row/all/multiple-axis and empty counting shapes, category order,
+ordinal default extrema and missing-category counts. Dataset.summary belongs
+to a different type and does not establish this API's Values/Counts schema.
+
+Character/cell defaults have a separate shared-owner blocker. The current
+missing detector marks trim-empty character rows as missing and recursively
+uses that rule for cells. The official [ismissing release history](https://www.mathworks.com/help/matlab/ref/ismissing.html)
+says character
+arrays have no standard missing value since R2022b. Summary does not broaden
+these classes through the mismatched owner. Correct that canonical contract and
+its affected consumers before admitting them; do not add a summary-only mask.
 
 ## Summarize supported timetable axes
 
@@ -130,10 +186,15 @@ selection, a real numeric predicate, metadata-only results and both display
 detail modes. The timetable extension covers a renamed duration axis, default
 and selected statistics, numeric/string columns, axis-only selection, preserved
 duration metadata, display, empty metadata/NumMissing, and explicit cadence and
-managed-context boundaries. Run the existing paddata fixture as well to qualify
-the shared scan's unchanged finite and ordinary behavior. No builds or tests ran
+managed-context boundaries. Count fixtures exercise scalar/row/column/vector/all
+geometry, exact adjacent uint64 identity, NaN/zero/infinity, empty slices, string
+missingness, numeric allstats display, logical default display, table and
+duration-timetable counting display, and structured-publication fences. The
+existing mode fixture also covers all and multiple axes. Run the existing
+paddata fixture as well to qualify the shared scan's unchanged finite and
+ordinary behavior. No builds or tests ran
 for this source checkpoint. After central composition/catalog/Wasm registration,
-run the fixture through the normal Runtime harness and the two catalog examples
+run the fixture through the normal Runtime harness and the catalog examples
 through the existing compiled example harness. Keep actual hashes and results
 with the qualification record. Native source composition does not establish
 browser registration or live language behavior.

@@ -18,6 +18,7 @@ pub(super) async fn summarize_axis(
     }
     let arguments = BuiltinArguments::from_borrowed(&values, runtime)?;
     let options = options(&arguments, days.shape(), false)?;
+    check_publication(runtime, &options)?;
     if options.statistics.contains(&Statistic::Var) {
         return Err(frontier(
             "duration row-time variance requires a typed variance/unit oracle",
@@ -60,7 +61,10 @@ pub(super) async fn summarize_axis(
             statistic,
         )
         .await?;
-        let result = if statistic == Statistic::Missing {
+        let result = if matches!(
+            statistic,
+            Statistic::Missing | Statistic::Unique | Statistic::Nonzero
+        ) {
             result
         } else {
             axis.duration_result(runtime, result.value())?
