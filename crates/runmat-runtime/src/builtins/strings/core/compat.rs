@@ -1024,8 +1024,8 @@ mod tests {
         convert_strings_to_chars::convert_strings_to_chars_builtin,
         digits_pattern::digits_pattern_builtin, is_string_scalar::is_string_scalar_builtin,
         isletter::isletter_builtin, isspace::isspace_builtin, isstrprop::isstrprop_builtin,
-        letters_pattern::letters_pattern_builtin, newline::newline_builtin,
-        pattern::pattern_builtin, regexp_pattern::regexp_pattern_builtin,
+        letters_pattern::letters_pattern_builtin, pattern::pattern_builtin,
+        regexp_pattern::regexp_pattern_builtin,
         strncmpi::strncmpi_builtin as strncmpi_with_metadata, text_boundary::text_boundary_builtin,
         wildcard_pattern::wildcard_pattern_builtin,
     };
@@ -1474,7 +1474,10 @@ mod tests {
 
     #[test]
     fn basic_text_core_helpers_work() {
-        assert_eq!(newline_builtin().unwrap(), Value::String("\n".into()));
+        assert_eq!(
+            block(crate::dispatcher::call_builtin_async("newline", &[])).unwrap(),
+            Value::CharArray(CharArray::new_row("\n"))
+        );
         assert_eq!(
             block(blanks_builtin(Value::Num(3.0))).unwrap(),
             Value::CharArray(CharArray::new_row("   "))
