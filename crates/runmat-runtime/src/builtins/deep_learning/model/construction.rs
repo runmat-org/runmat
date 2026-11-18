@@ -215,9 +215,9 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
         (
             "SupportedExecution".to_string(),
             Value::string(if dag.is_some() {
-                "host-dag-feedforward"
+                super::topology::HOST_DAG_FEEDFORWARD
             } else {
-                "sequential-feedforward"
+                super::topology::SEQUENTIAL_FEEDFORWARD
             }),
         ),
     ];

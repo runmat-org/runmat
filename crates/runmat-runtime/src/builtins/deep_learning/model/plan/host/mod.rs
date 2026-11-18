@@ -9,6 +9,15 @@ pub(in crate::builtins::deep_learning) use geometry::{
     admit_initialization_examples, admit_training_geometry, HostNetworkPlan, StepDescriptor,
 };
 
+/// Decode persisted controls with the same validator used during inference.
+pub(in crate::builtins::deep_learning) fn validate_serialized_controls(
+    layer: &runmat_value::ObjectInstance,
+    kind: runmat_builtins::DeepLearningLayerKind,
+    function: &'static str,
+) -> crate::BuiltinResult<()> {
+    controls::decode(layer, kind, function).map(drop)
+}
+
 impl HostNetworkPlan<'_> {
     pub(in crate::builtins::deep_learning) fn output_axes(&self) -> &super::axes::AxisPlan {
         &self.output_axes

@@ -70,6 +70,22 @@ fn legacy_network_mat_cells_upgrade_without_creating_missing_metadata() {
         let value = block_on(fixture(class));
         let network = assert_layer_column(&value);
         let stored = stored_layers(network, "test").unwrap();
+        // A marker is metadata; it cannot turn sequential topology into a
+        // host DAG or merge away malformed connection columns.
+        let mut mislabeled = network.clone();
+        mislabeled
+            .replace_dl_property(
+                "Layers",
+                Value::Cell(CellArray::new(stored.to_vec(), 2, 1).unwrap()),
+            )
+            .unwrap();
+        mislabeled
+            .replace_dl_property(
+                "SupportedExecution",
+                Value::string(super::super::topology::HOST_DAG_FEEDFORWARD),
+            )
+            .unwrap();
+        assert!(reconcile_serialized_network(&mut mislabeled, None).is_err());
         let mut old = ObjectInstance::new(class.owned());
         old.replace_dl_property(
             "Layers",

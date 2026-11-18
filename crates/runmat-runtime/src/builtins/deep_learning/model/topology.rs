@@ -1,11 +1,13 @@
-//! Canonical producer-port bindings. Inference still admits a consecutive
-//! data path until its geometry and executor can consume a general DAG.
+//! Canonical producer-port bindings for sequential and supported DAG inference.
 use super::ports::DataInputs;
 use super::*;
 use std::collections::{HashMap, VecDeque};
 
 #[cfg(test)]
 mod tests;
+
+pub(super) const SEQUENTIAL_FEEDFORWARD: &str = "sequential-feedforward";
+pub(super) const HOST_DAG_FEEDFORWARD: &str = "host-dag-feedforward";
 
 pub(in crate::builtins) fn validate_sequential_connections(
     network: &ObjectInstance,

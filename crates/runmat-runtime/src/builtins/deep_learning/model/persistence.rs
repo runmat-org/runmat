@@ -40,12 +40,23 @@ pub(crate) fn reconcile_serialized_network(
     object: &mut ObjectInstance,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<()> {
+    use super::topology::{Topology, HOST_DAG_FEEDFORWARD, SEQUENTIAL_FEEDFORWARD};
     const FUNCTION: &str = "load";
     if !is_deep_learning_network_object(object) {
         return Ok(());
     }
     let legacy = !object.class_name().is(DLNETWORK_CLASS);
     let cell = matches!(object.property("Layers"), Some(Value::Cell(_)));
+    let profile = object
+        .property("SupportedExecution")
+        .and_then(|value| scalar_text(value, FUNCTION).ok());
+    let is_host_dag = profile.as_deref() == Some(HOST_DAG_FEEDFORWARD);
+    if is_host_dag && (!object.class_name().is(DAG_NETWORK_CLASS) || !cell) {
+        return Err(deep_learning_error(
+            FUNCTION,
+            "load: host DAG inference requires a DAGNetwork layer envelope",
+        ));
+    }
     if legacy && !cell {
         // The legacy RunMat MAT envelope always carries a cell. Preserve
         // unrelated pre-existing payloads instead of inferring a new schema.
@@ -55,16 +66,13 @@ pub(crate) fn reconcile_serialized_network(
     let _entry = runtime.map(crate::context::RuntimeContext::enter);
     let active = crate::context::legacy::active();
     let runtime = runtime.or(active.as_ref());
-    if legacy {
+    if legacy && !is_host_dag {
         let configured = layers.iter().any(|layer| {
             matches!(layer, Value::Object(layer) if
             layer.class_name().is(runmat_builtins::INPUT_LAYER_CLASS)
             || layer.class_name().is(runmat_builtins::DROPOUT_LAYER_CLASS))
         });
-        let canonical_metadata = object
-            .property("SupportedExecution")
-            .and_then(|value| scalar_text(value, FUNCTION).ok())
-            .is_some_and(|kind| kind == "sequential-feedforward")
+        let canonical_metadata = profile.as_deref() == Some(SEQUENTIAL_FEEDFORWARD)
             && [
                 "LayerNames",
                 "InputNames",
@@ -90,13 +98,21 @@ pub(crate) fn reconcile_serialized_network(
         }
     }
     let connections = restore_connections(object.property("Connections"), FUNCTION)?;
-    let topology = super::topology::Topology::admit(
-        layers,
-        connections
-            .as_ref()
-            .or_else(|| object.property("Connections")),
-        FUNCTION,
-    )?;
+    let stored_connections = connections
+        .as_ref()
+        .or_else(|| object.property("Connections"));
+    let topology = if is_host_dag {
+        let (topology, routes) = Topology::for_inference(layers, stored_connections, FUNCTION)?;
+        if routes.is_none() {
+            return Err(deep_learning_error(
+                FUNCTION,
+                "load: stored host DAG profile does not describe a branched inference graph",
+            ));
+        }
+        topology
+    } else {
+        Topology::admit(layers, stored_connections, FUNCTION)?
+    };
     let ports = super::ports::from_layers(layers, FUNCTION)?.with_topology(&topology);
     let layer_names = layer_names(layers, FUNCTION)?;
     let input_names = ports.input_names();
@@ -126,6 +142,12 @@ pub(crate) fn reconcile_serialized_network(
     };
     let output_shape = [1, count];
     let output_names = decode_text(output, output_shape, FUNCTION)?;
+    if is_host_dag && output_names != ports.output_names() {
+        return Err(deep_learning_error(
+            FUNCTION,
+            "load: stored host DAG output differs from its terminal port",
+        ));
+    }
     let outputs = string_array(output_names, output_shape.to_vec(), FUNCTION)?;
     ports.select(&outputs, FUNCTION)?;
     let state = super::state::reconcile_serialized_table(
@@ -135,6 +157,15 @@ pub(crate) fn reconcile_serialized_network(
     )?;
     let layer_names = string_array(layer_names, layer_shape.to_vec(), FUNCTION)?;
     let input_names = string_array(input_names, input_shape.to_vec(), FUNCTION)?;
+    let initialized = if is_host_dag {
+        Some(logical_scalar(
+            field("Initialized")?,
+            FUNCTION,
+            "Initialized",
+        )?)
+    } else {
+        None
+    };
     if cell {
         let published = super::layer_collection::layer_vector(runtime, layers, FUNCTION)?;
         published.with_owned(|value| object.replace_dl_property("Layers", value))?;
@@ -146,6 +177,10 @@ pub(crate) fn reconcile_serialized_network(
     object.replace_dl_property("InputNames", input_names)?;
     object.replace_dl_property("OutputNames", outputs)?;
     object.replace_dl_property(super::state::STORAGE_PROPERTY, state)?;
+    if let Some(initialized) = initialized {
+        object.replace_dl_property("Initialized", Value::Bool(initialized))?;
+        object.replace_dl_property("SupportedExecution", Value::string(HOST_DAG_FEEDFORWARD))?;
+    }
     Ok(())
 }
 

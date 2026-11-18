@@ -12,27 +12,14 @@ pub(in crate::builtins::deep_learning) fn addition_layer(
     function: &'static str,
 ) -> BuiltinResult<Value> {
     use super::model::execution::host::network::AdditionAccumulator;
-    use super::{layer_helpers::character_row, layer_object, model::ports::numbered_input_names};
+    use super::{layer_helpers::character_row, layer_object};
     use runmat_builtins::{
         DeepLearningLayerKind as K, DeepLearningLayerOption as O,
         DeepLearningLayerStructuralProperty as P,
     };
-    let input_names = numbered_input_names(count, function)?;
-    let ports = |names: Vec<Value>| {
-        let count = names.len();
-        CellArray::new(names, 1, count)
-            .map(Value::Cell)
-            .map_err(|error| graph_error(function, error))
-    };
-    let mut properties = vec![
-        ("NumInputs", Value::Num(count as f64)),
-        (
-            "InputNames",
-            ports(input_names.iter().map(|name| character_row(name)).collect())?,
-        ),
-        ("NumOutputs", Value::Num(1.0)),
-        ("OutputNames", ports(vec![character_row("out")])?),
-    ];
+    let mut properties = addition_ports(count, function)?
+        .into_iter()
+        .collect::<Vec<_>>();
     if accumulator == AdditionAccumulator::PositiveZero {
         properties.push((
             P::AdditionAccumulator.canonical_name(),
@@ -46,6 +33,29 @@ pub(in crate::builtins::deep_learning) fn addition_layer(
         std::collections::BTreeMap::from([(O::Name, Value::string(name))]),
         function,
     )
+}
+
+pub(super) fn addition_ports(
+    count: usize,
+    function: &'static str,
+) -> BuiltinResult<[(&'static str, Value); 4]> {
+    use super::{layer_helpers::character_row, model::ports::numbered_input_names};
+    let input_names = numbered_input_names(count, function)?;
+    let ports = |names: Vec<Value>| {
+        let count = names.len();
+        CellArray::new(names, 1, count)
+            .map(Value::Cell)
+            .map_err(|error| graph_error(function, error))
+    };
+    Ok([
+        ("NumInputs", Value::Num(count as f64)),
+        (
+            "InputNames",
+            ports(input_names.iter().map(|name| character_row(name)).collect())?,
+        ),
+        ("NumOutputs", Value::Num(1.0)),
+        ("OutputNames", ports(vec![character_row("out")])?),
+    ])
 }
 use super::{layer_names, layers_from_value, object, string_array};
 

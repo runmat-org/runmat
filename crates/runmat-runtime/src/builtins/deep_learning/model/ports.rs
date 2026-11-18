@@ -78,12 +78,20 @@ pub(super) fn data_inputs(layer: &Value, function: &'static str) -> BuiltinResul
     if !kind.has_numbered_data_inputs() {
         return Ok(DataInputs::Unary);
     }
+    Ok(DataInputs::Numbered(numbered_data_input_count(
+        layer, function,
+    )?))
+}
+
+pub(in crate::builtins::deep_learning) fn numbered_data_input_count(
+    layer: &ObjectInstance,
+    function: &'static str,
+) -> BuiltinResult<usize> {
     let count = layer
         .property("NumInputs")
         .ok_or_else(|| fail(function, "multi-input data layer is missing NumInputs"))?;
     let count = super::positive_usize(count, function, "NumInputs")?;
     let expected = numbered_input_names(count, function)?;
-    let ports = DataInputs::Numbered(count);
     if let Some(value) = layer.property("InputNames") {
         let names = selector_names(value, function)?;
         if names != expected {
@@ -93,7 +101,7 @@ pub(super) fn data_inputs(layer: &Value, function: &'static str) -> BuiltinResul
             ));
         }
     }
-    Ok(ports)
+    Ok(count)
 }
 
 #[derive(Default)]

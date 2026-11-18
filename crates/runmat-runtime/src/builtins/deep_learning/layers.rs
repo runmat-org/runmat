@@ -386,6 +386,16 @@ pub(crate) fn serialized_layer_kind(
                 | DeepLearningLayerKind::FeatureInput
                 | DeepLearningLayerKind::SequenceInput
                 | DeepLearningLayerKind::FullyConnected
+                | DeepLearningLayerKind::ImageInput
+                | DeepLearningLayerKind::Addition
+                | DeepLearningLayerKind::Relu
+                | DeepLearningLayerKind::Elu
+                | DeepLearningLayerKind::Softmax
+                | DeepLearningLayerKind::Convolution2D
+                | DeepLearningLayerKind::MaxPooling2D
+                | DeepLearningLayerKind::AveragePooling2D
+                | DeepLearningLayerKind::ClassificationOutput
+                | DeepLearningLayerKind::RegressionOutput
         )
     })
 }
@@ -456,6 +466,32 @@ pub(crate) fn reconcile_serialized_layer(
         }
         DeepLearningLayerKind::FullyConnected => {
             super::model::parameters::view_layers(&[Value::Object(object.clone())], FUNCTION)?;
+            return Ok(());
+        }
+        DeepLearningLayerKind::ImageInput => {
+            super::model::input_spec::ImageInputSize::from_layer(object, FUNCTION)?;
+            super::model::plan::host::validate_serialized_controls(object, kind, FUNCTION)?;
+            let name = object.property("Name").ok_or_else(|| {
+                deep_learning_error(FUNCTION, "load: imageInputLayer is missing Name")
+            })?;
+            let name = super::layer_helpers::layer_name(name, FUNCTION)?;
+            object.replace_dl_property("Name", super::layer_helpers::character_row(&name))?;
+            super::layer_helpers::port_properties(kind, FUNCTION)?
+        }
+        DeepLearningLayerKind::Addition => {
+            super::model::plan::host::validate_serialized_controls(object, kind, FUNCTION)?;
+            let count = super::model::ports::numbered_data_input_count(object, FUNCTION)?;
+            super::graph::addition_ports(count, FUNCTION)?
+        }
+        DeepLearningLayerKind::Relu
+        | DeepLearningLayerKind::Elu
+        | DeepLearningLayerKind::Softmax
+        | DeepLearningLayerKind::Convolution2D
+        | DeepLearningLayerKind::MaxPooling2D
+        | DeepLearningLayerKind::AveragePooling2D
+        | DeepLearningLayerKind::ClassificationOutput
+        | DeepLearningLayerKind::RegressionOutput => {
+            super::model::plan::host::validate_serialized_controls(object, kind, FUNCTION)?;
             return Ok(());
         }
         _ => unreachable!("serialized layer class admission"),

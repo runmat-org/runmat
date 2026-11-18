@@ -461,13 +461,23 @@ fn caffe_network_import_classifies_with_trained_weights_and_documented_classes()
 #[test]
 fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() {
     use crate::builtins::{
+        common::test_support::builtin_arguments,
         deep_learning::model::{
             caffe::network::from_files_with_dag, table_rows, DAG_NETWORK_CLASS,
         },
         table::categorical_observation_labels,
     };
-    use crate::call::FunctionArgumentView;
-    use crate::dispatcher::{call_builtin_async, call_builtin_async_with_outputs};
+    use crate::{
+        builtins::io::mat::matfile::{matfile_builtin, matfile_subsasgn},
+        call::FunctionArgumentView,
+        context::RuntimeContext,
+        dispatcher::{
+            call_builtin_async, call_builtin_async_with_outputs,
+            call_builtin_async_with_outputs_in_context,
+        },
+        execution::RuntimeExecutionService,
+        object::indexing::standard_substruct_fixture_from_parts,
+    };
     use futures::executor::block_on;
     use runmat_builtins::DeepLearningLayerKind as K;
 
@@ -481,6 +491,7 @@ fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() 
             eltwise_param { operation:SUM coeff:[1,1] }}
         layer {name:"prob" type:"Softmax" bottom:"sum" top:"prob"}
     "#;
+    let _provider = runmat_filesystem::provider_override_lock();
     let directory = tempfile::tempdir().unwrap();
     let prototxt = directory.path().join("branch.prototxt");
     let caffemodel = directory.path().join("branch.caffemodel");
@@ -557,7 +568,7 @@ fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() 
     let input = Value::Tensor(Tensor::from_f32(vec![2., 3., 4.], vec![1, 3]).unwrap());
     let prediction = block_on(call_builtin_async_with_outputs(
         "classify",
-        &[result.value().clone(), input],
+        &[result.value().clone(), input.clone()],
         2,
     ))
     .unwrap();
@@ -574,6 +585,101 @@ fn caffe_gated_dag_import_binds_both_branches_and_classifies_with_ordered_sum() 
     assert_eq!(scores.shape(), [1, 2]);
     // right=[6,-3], left=[2,6], sum=[8,3].
     assert!((scores.as_f32_slice().unwrap()[0] - 0.993_307_2).abs() <= 1e-6);
+
+    let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
+    let saved = Value::string(
+        directory
+            .path()
+            .join("branch.mat")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    {
+        let writer = runtime();
+        block_on(writer.scope(async {
+            let handle = matfile_builtin(
+                Some(writer.clone()),
+                saved.clone(),
+                builtin_arguments(vec![Value::string("Writable"), Value::Bool(true)]),
+            )
+            .await
+            .unwrap();
+            let member =
+                standard_substruct_fixture_from_parts(".", Value::string("network")).unwrap();
+            matfile_subsasgn(
+                Some(writer.clone()),
+                handle.value().clone(),
+                member,
+                result.value().clone(),
+            )
+            .await
+            .unwrap();
+        }));
+    }
+    let reader = runtime();
+    let loaded = block_on(call_builtin_async_with_outputs_in_context(
+        &reader,
+        "load",
+        &[saved],
+        1,
+    ))
+    .expect("fresh-session branched MAT load");
+    let Value::Struct(fields) = loaded.value() else {
+        panic!("MAT variables")
+    };
+    let restored = fields.fields.get("network").expect("network variable");
+    let Value::Object(restored_net) = restored else {
+        panic!("restored network")
+    };
+    assert!(restored_net.class_name().is(DAG_NETWORK_CLASS));
+    let Some(Value::ObjectArray(restored_layers)) = restored_net.property("Layers") else {
+        panic!("restored typed layers")
+    };
+    assert_eq!(restored_layers.shape(), [6, 1]);
+    let Value::Object(restored_add) = &restored_layers.data()[3] else {
+        panic!("restored Addition layer")
+    };
+    assert!(restored_add.class_name().is(K::Addition.class()));
+    assert_eq!(restored_add.property("NumInputs"), Some(&Value::Num(2.0)));
+    assert_eq!(
+        restored_add.property("InputNames"),
+        add.property("InputNames")
+    );
+    assert_eq!(
+        restored_add.property("_AccumulatorPolicy"),
+        add.property("_AccumulatorPolicy")
+    );
+    let Some(Value::Object(restored_connections)) = restored_net.property("Connections") else {
+        panic!("restored typed Connections")
+    };
+    for name in ["Source", "Destination"] {
+        assert_eq!(
+            table_rows::text(restored_connections, "Connections", name, NETWORK).unwrap(),
+            table_rows::text(connections, "Connections", name, NETWORK).unwrap()
+        );
+    }
+    let roundtrip = block_on(call_builtin_async_with_outputs_in_context(
+        &reader,
+        "classify",
+        &[restored.clone(), input],
+        2,
+    ))
+    .expect("classify restored branch");
+    let Value::OutputList(outputs) = roundtrip.value() else {
+        panic!("restored classification outputs")
+    };
+    let [Value::Object(restored_labels), Value::Tensor(restored_scores)] = outputs.as_slice()
+    else {
+        panic!("restored labels and scores")
+    };
+    assert_eq!(
+        categorical_observation_labels(restored_labels).unwrap(),
+        categorical_observation_labels(labels).unwrap()
+    );
+    assert_eq!(
+        restored_scores.as_f32_slice().unwrap(),
+        scores.as_f32_slice().unwrap()
+    );
 
     let gated = block_on(call_builtin_async(NETWORK, &files)).unwrap_err();
     assert_eq!(gated.identifier(), Some("RunMat:deepLearning:Unsupported"));
