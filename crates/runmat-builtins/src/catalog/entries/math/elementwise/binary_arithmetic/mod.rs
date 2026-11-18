@@ -62,4 +62,8 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     times::times_entry(),
     &unary::UPLUS_CATALOG_ENTRY,
     &unary::UMINUS_CATALOG_ENTRY,
+    &unary::DURATION_UPLUS_CATALOG_ENTRY,
+    &unary::DURATION_UMINUS_CATALOG_ENTRY,
+    &unary::CALENDAR_DURATION_UPLUS_CATALOG_ENTRY,
+    &unary::CALENDAR_DURATION_UMINUS_CATALOG_ENTRY,
 ];

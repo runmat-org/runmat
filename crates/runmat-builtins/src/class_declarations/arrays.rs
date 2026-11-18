@@ -50,7 +50,11 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
             standard::DURATION,
             real_property(DURATION_DAYS_PROPERTY),
             vec!["Format"],
-            elapsed_methods(),
+            {
+                let mut methods = elapsed_methods();
+                methods.extend(["uplus", "uminus"]);
+                methods
+            },
         )
     } else if identity.is(standard::DATETIME) {
         (
@@ -68,7 +72,7 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
                 payload: ClassArrayPayload::RealNumeric,
             },
             Vec::new(),
-            vec!["plus", "minus", "eq", "ne"],
+            vec!["plus", "minus", "uplus", "uminus", "eq", "ne"],
         )
     } else if identity.is(standard::DL_ARRAY) {
         (
@@ -132,6 +136,14 @@ mod tests {
             let declaration = declaration(&class.owned()).unwrap();
             assert!(declaration.array_shape.is_some());
             assert!(!declaration.methods.is_empty());
+            if class == standard::DURATION || class == standard::CALENDAR_DURATION {
+                for unary in ["uplus", "uminus"] {
+                    assert!(declaration
+                        .methods
+                        .iter()
+                        .any(|method| method.name.0 == unary));
+                }
+            }
             for method in declaration.methods {
                 assert_eq!(
                     method.callable.display_name().unwrap(),

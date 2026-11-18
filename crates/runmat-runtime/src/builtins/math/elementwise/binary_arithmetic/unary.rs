@@ -51,6 +51,82 @@ async fn unary(
     evaluate_in_context(runtime, operation, value).await
 }
 
+#[runmat_macros::runtime_builtin(
+    name = "duration.uplus",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::math::elementwise::binary_arithmetic::unary"
+)]
+async fn duration_uplus(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<RootedValue> {
+    crate::unary_arithmetic::temporal::evaluate(
+        runtime.as_ref(),
+        UnaryArithmeticOperation::Plus,
+        value,
+        false,
+    )
+    .await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "duration.uminus",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::math::elementwise::binary_arithmetic::unary"
+)]
+async fn duration_uminus(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<RootedValue> {
+    crate::unary_arithmetic::temporal::evaluate(
+        runtime.as_ref(),
+        UnaryArithmeticOperation::Minus,
+        value,
+        false,
+    )
+    .await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "calendarDuration.uplus",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::math::elementwise::binary_arithmetic::unary"
+)]
+async fn calendar_duration_uplus(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<RootedValue> {
+    crate::unary_arithmetic::temporal::evaluate(
+        runtime.as_ref(),
+        UnaryArithmeticOperation::Plus,
+        value,
+        true,
+    )
+    .await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "calendarDuration.uminus",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::math::elementwise::binary_arithmetic::unary"
+)]
+async fn calendar_duration_uminus(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<RootedValue> {
+    crate::unary_arithmetic::temporal::evaluate(
+        runtime.as_ref(),
+        UnaryArithmeticOperation::Minus,
+        value,
+        true,
+    )
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -118,7 +118,7 @@ const fn documentation(name: &'static str, minus: bool) -> BuiltinDocumentation 
         keywords: &["uplus", "uminus", "unary", "operator"], related: &["uplus", "uminus", "plus", "minus"],
         sections: &[
             BuiltinDocumentationSection { heading: "Integer and object behavior", paragraphs: &["All eight integer classes retain exact native storage. Unary minus saturates at class bounds: the signed minimum negates to the signed maximum, and unsigned values negate to zero. Complex integer inputs are rejected.", "Registered object and handle methods run before numeric fallback. Method errors propagate once. Objects without a corresponding unary method and string, cell or structure inputs report an unsupported-input error."] },
-            BuiltinDocumentationSection { heading: "Execution and remaining compatibility work", paragraphs: &["Unary plus reuses numeric storage; unary minus and logical or character promotion use the canonical scalar multiplication path. Host resource and provider ownership rules of that path apply.", "The required R2026a built-in table, timetable, duration and calendarDuration unary behavior is unfinished. These values require their registered unary methods; this entry does not claim complete compatibility. Distributed unary execution is also unfinished."] },
+            BuiltinDocumentationSection { heading: "Execution and remaining compatibility work", paragraphs: &["Unary plus reuses numeric storage; unary minus and logical or character promotion use the canonical scalar multiplication path. Host resource and provider ownership rules of that path apply.", "Duration and calendarDuration arrays retain their class, shape and metadata. Unary minus negates each stored temporal component through typed numeric arithmetic and uses exact object replacement; unary plus retains the existing value.", "The required R2026a built-in table and timetable unary behavior and distributed unary execution remain unfinished. The datetime unary-minus reference behavior still requires separate qualification. This entry does not claim complete compatibility."] },
         ],
         examples: &[BuiltinExample { id: "integer-and-logical", title: "Apply callable unary operations", program: "x = int8([-128 2]); p = uplus(x); n = uminus(x); codes = uplus('AZ');", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(p, x)); assert(isequal(n, int8([127 -2]))); assert(isequal(codes, [65 90])); assert(isequal(uplus(true), 1)); assert(isequal(uminus(true), -1));" } }],
         example_exemption: None, faqs: &[],
@@ -126,7 +126,7 @@ const fn documentation(name: &'static str, minus: bool) -> BuiltinDocumentation 
             BuiltinDocumentationLink { label: "MathWorks uplus reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/double.uplus.html") },
             BuiltinDocumentationLink { label: "MathWorks uminus reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/double.uminus.html") },
         ],
-        evidence: BuiltinDocumentationEvidence { implementation: &[BuiltinDocumentationLink { label: "Shared unary operator implementation", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/unary_arithmetic.rs") }], verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Callable unary and shared operator regressions", location: "crates/runmat-runtime/src/builtins/math/elementwise/binary_arithmetic/unary.rs" }, BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Operator class and overload behavior", location: "crates/runmat-runtime/src/unary_arithmetic/tests.rs" }], notes: &["Temporal, tabular and distributed required behaviors remain unfinished."] },
+        evidence: BuiltinDocumentationEvidence { implementation: &[BuiltinDocumentationLink { label: "Shared unary operator implementation", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/unary_arithmetic.rs") }], verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Callable unary and shared operator regressions", location: "crates/runmat-runtime/src/builtins/math/elementwise/binary_arithmetic/unary.rs" }, BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Operator class and overload behavior", location: "crates/runmat-runtime/src/unary_arithmetic/tests.rs" }], notes: &["Tabular and distributed required behaviors and datetime unary-minus qualification remain unfinished."] },
         ..super::TIMES_CATALOG_ENTRY.documentation
     }
 }
@@ -170,6 +170,105 @@ const fn entry(
 }
 pub const UPLUS_CATALOG_ENTRY: BuiltinCatalogEntry = entry("uplus", &UPLUS_DESCRIPTOR, false);
 pub const UMINUS_CATALOG_ENTRY: BuiltinCatalogEntry = entry("uminus", &UMINUS_DESCRIPTOR, true);
+
+fn temporal_infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let output = request
+        .arguments
+        .first()
+        .cloned()
+        .unwrap_or_else(|| ValueFact::unknown(DynamicReason::RuntimeValue));
+    let mut contract = CallContract::fixed(vec![output]);
+    contract.effects = entry.contract.effect_set();
+    let mut result = infer_call(&contract, request);
+    if request.arguments.len() != 1 {
+        result
+            .diagnostics
+            .push(crate::catalog::inference::argument_error(
+                "RM.TEMPORAL_UNARY.ARITY",
+                "expected one temporal receiver",
+                0,
+            ));
+    }
+    if let Some(input) = request.arguments.first() {
+        let expected = entry
+            .identity
+            .name
+            .split('.')
+            .next()
+            .expect("method class name");
+        let invalid = match &input.kind {
+            ValueKindFact::Unknown => false,
+            ValueKindFact::Object(object) => object
+                .runtime_class
+                .as_ref()
+                .is_some_and(|class| class.display_name() != expected),
+            _ => true,
+        };
+        if invalid {
+            result
+                .diagnostics
+                .push(crate::catalog::inference::argument_error(
+                    "RM.TEMPORAL_UNARY.CLASS",
+                    "incorrect temporal receiver class",
+                    0,
+                ));
+        }
+    }
+    result
+}
+
+macro_rules! temporal_entry {
+    ($entry:ident, $descriptor:ident, $name:literal, $label:literal, $minus:literal) => {
+        pub const $descriptor: BuiltinDescriptor = BuiltinDescriptor {
+            signatures: &[BuiltinSignatureDescriptor { label: $label, inputs: INPUTS, outputs: OUTPUTS }],
+            output_mode: BuiltinOutputMode::Fixed,
+            completion_policy: BuiltinCompletionPolicy::MethodOnly,
+            errors: &[BuiltinErrorDescriptor { code: "RM.TEMPORAL_UNARY.INVALID_INPUT", identifier: Some("RunMat:UnaryTemporal:InvalidInput"), when: "Receiver class or real temporal component storage is invalid.", message: "unary temporal operation: invalid receiver or component storage" }],
+        };
+        pub const $entry: BuiltinCatalogEntry = BuiltinCatalogEntry {
+            identity: BuiltinCatalogIdentity { name: $name },
+            descriptor: &$descriptor,
+            documentation: BuiltinDocumentation {
+                title: Some($name), slug: Some($name), summary: "Apply unary arithmetic to a temporal array.",
+                description: "Unary plus preserves the temporal value. Unary minus negates every stored temporal component while preserving shape, class, Format and other metadata. Exact replacement retains the existing class declaration and managed allocation ownership.",
+                sections: &[],
+                ..documentation($name, $minus)
+            },
+            contract: BuiltinContractDeclaration { maturity: BuiltinContractMaturity::Complete, inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(temporal_infer)), ..UPLUS_CATALOG_ENTRY.contract },
+            integer_capabilities: &[],
+            integer_audit: Some(&BuiltinIntegerAuditDescriptor { kind: BuiltinIntegerAuditKind::NotApplicable, canonical_builtin: None, notes: "The unary receiver is a duration or calendarDuration object with real floating temporal component storage. Native integer inputs are not temporal aliases." }),
+            ..UPLUS_CATALOG_ENTRY
+        };
+    };
+}
+temporal_entry!(
+    DURATION_UPLUS_CATALOG_ENTRY,
+    DURATION_UPLUS_DESCRIPTOR,
+    "duration.uplus",
+    "C = uplus(durationArray)",
+    false
+);
+temporal_entry!(
+    DURATION_UMINUS_CATALOG_ENTRY,
+    DURATION_UMINUS_DESCRIPTOR,
+    "duration.uminus",
+    "C = uminus(durationArray)",
+    true
+);
+temporal_entry!(
+    CALENDAR_DURATION_UPLUS_CATALOG_ENTRY,
+    CALENDAR_DURATION_UPLUS_DESCRIPTOR,
+    "calendarDuration.uplus",
+    "C = uplus(calendarDurationArray)",
+    false
+);
+temporal_entry!(
+    CALENDAR_DURATION_UMINUS_CATALOG_ENTRY,
+    CALENDAR_DURATION_UMINUS_DESCRIPTOR,
+    "calendarDuration.uminus",
+    "C = uminus(calendarDurationArray)",
+    true
+);
 
 #[cfg(test)]
 mod tests {
