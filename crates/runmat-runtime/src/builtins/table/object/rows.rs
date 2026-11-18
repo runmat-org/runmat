@@ -1,6 +1,8 @@
 use super::*;
 
 use crate::builtins::common::integer_conversion::{IntegerClass, IntegerClassExt};
+use crate::builtins::common::shape::stored_dimensions_borrowed;
+use crate::indexing::{plan, value as indexing};
 
 pub(crate) fn selected_row_names(
     object: &ObjectInstance,
@@ -35,6 +37,7 @@ pub(super) fn selected_row_times(
 pub(crate) fn value_row_count(value: &Value) -> BuiltinResult<usize> {
     match value {
         Value::Tensor(tensor) => Ok(tensor.rows()),
+        Value::SparseTensor(tensor) => Ok(tensor.rows),
         Value::GpuTensor(handle) => Ok(handle.shape().first().copied().unwrap_or(1)),
         Value::ComplexTensor(tensor) => Ok(tensor.rows()),
         Value::StringArray(array) => Ok(array.rows()),
@@ -42,6 +45,7 @@ pub(crate) fn value_row_count(value: &Value) -> BuiltinResult<usize> {
         Value::Cell(cell) => Ok(cell.rows),
         Value::CharArray(array) => Ok(array.rows),
         Value::StructArray(array) => Ok(array.shape().first().copied().unwrap_or(1)),
+        Value::ObjectArray(array) => Ok(array.shape().first().copied().unwrap_or(1)),
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
             temporal_component_rows(obj.property(runmat_builtins::DATETIME_SERIAL_PROPERTY))
         }
@@ -81,7 +85,18 @@ pub(crate) fn select_rows_in_context(
     value: &Value,
     rows: &[usize],
 ) -> BuiltinResult<Value> {
+    if let Some(fields) = temporal_row_fields(value) {
+        return select_temporal_rows(runtime, value, rows, fields);
+    }
     match value {
+        Value::SparseTensor(_)
+        | Value::StructArray(_)
+        | Value::ObjectArray(_)
+        | Value::GpuTensor(_) => {
+            let source = stored_dimensions_borrowed(value);
+            let plan = plan::build_row_selection_plan(runtime, source.as_slice(), rows)?;
+            indexing::read_with_plan_in_context(runtime, value.clone(), &plan)
+        }
         Value::Tensor(tensor) => {
             let source_rows = tensor.shape().first().copied().unwrap_or(1);
             let lanes = tensor.len().checked_div(source_rows).unwrap_or(0);
@@ -258,34 +273,6 @@ pub(crate) fn select_rows_in_context(
                 .map(Value::Cell)
                 .map_err(invalid_variable)
         }
-        Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
-            let tensor = crate::builtins::datetime::serials_from_datetime_value(value)?;
-            let selected = select_rows_in_context(runtime, &Value::Tensor(tensor), rows)?;
-            match selected {
-                Value::Tensor(tensor) => {
-                    crate::builtins::datetime::datetime_object_from_serial_tensor(
-                        runtime,
-                        tensor,
-                        crate::builtins::datetime::datetime_format_from_value(value)?,
-                    )
-                }
-                _ => unreachable!("select_rows tensor branch returns tensor"),
-            }
-        }
-        Value::Object(obj) if obj.is_class(runmat_types::standard::DURATION) => {
-            let tensor = crate::builtins::duration::duration_tensor_from_duration_value(value)?;
-            let selected = select_rows_in_context(runtime, &Value::Tensor(tensor), rows)?;
-            match selected {
-                Value::Tensor(tensor) => {
-                    crate::builtins::duration::duration_object_from_days_tensor(
-                        runtime,
-                        tensor,
-                        crate::builtins::duration::duration_format_from_value(value)?,
-                    )
-                }
-                _ => unreachable!("select_rows tensor branch returns tensor"),
-            }
-        }
         Value::Object(obj) if obj.is_class(CATEGORICAL_CLASS) => {
             let codes = obj
                 .properties()
@@ -312,6 +299,88 @@ pub(crate) fn select_rows_in_context(
             "table: row selection unsupported for variable {other:?}"
         ))),
     }
+}
+
+pub(in crate::builtins::table) fn temporal_row_fields(
+    value: &Value,
+) -> Option<&'static [&'static str]> {
+    use runmat_types::standard;
+    let Value::Object(object) = value else {
+        return None;
+    };
+    if object.is_class(standard::DATETIME) {
+        Some(&[runmat_builtins::DATETIME_SERIAL_PROPERTY])
+    } else if object.is_class(standard::DURATION) {
+        Some(&[runmat_builtins::DURATION_DAYS_PROPERTY])
+    } else if object.is_class(standard::CALENDAR_DURATION) {
+        Some(&[
+            runmat_builtins::CALENDAR_MONTHS_PROPERTY,
+            runmat_builtins::CALENDAR_DAYS_PROPERTY,
+        ])
+    } else {
+        None
+    }
+}
+
+/// Slice all declared temporal components against one admitted plan, then
+/// publish their values together while retaining the receiver's metadata.
+fn select_temporal_rows(
+    runtime: Option<&crate::context::RuntimeContext>,
+    value: &Value,
+    rows: &[usize],
+    fields: &[&str],
+) -> BuiltinResult<Value> {
+    use crate::execution::RootedValue;
+    let owner = plan::admission::Owner::new(runtime)?;
+    let source = RootedValue::in_optional_context(value.clone(), runtime)?;
+    let Value::Object(object) = source.value() else {
+        unreachable!("temporal object selected by its declared class")
+    };
+    let component = |name: &str| match object.property(name) {
+        Some(value @ Value::Num(_)) => Ok(value),
+        Some(value @ Value::Tensor(tensor)) if tensor.integer_storage().is_none() => Ok(value),
+        _ => Err(invalid_variable(format!(
+            "table: invalid temporal component '{name}'"
+        ))),
+    };
+    let shape = stored_dimensions_borrowed(component(fields[0])?);
+    for &field in fields {
+        if stored_dimensions_borrowed(component(field)?).as_slice() != shape.as_slice() {
+            return Err(invalid_variable(
+                "table: temporal components have different shapes",
+            ));
+        }
+    }
+    let plan = plan::build_row_selection_plan(runtime, shape.as_slice(), rows)?;
+    let mut values: [Option<RootedValue>; 2] = [None, None];
+    for (index, &field) in fields.iter().enumerate() {
+        let selected =
+            indexing::read_with_plan_in_context(runtime, component(field)?.clone(), &plan)?;
+        values[index] = Some(RootedValue::in_optional_context(selected, runtime)?);
+        owner.check()?;
+    }
+    let mut destination = object.clone();
+    crate::execution::object::replacement::replace_properties(
+        runtime,
+        &mut destination,
+        fields.iter().enumerate().map(|(index, field)| {
+            (
+                *field,
+                values[index].as_ref().expect("selected component").value(),
+            )
+        }),
+        |message, cause| {
+            crate::context::host_allocation::host_allocation_runtime_error(
+                runtime,
+                "RunMat:table:HostAllocation",
+                message,
+                cause,
+            )
+        },
+        invalid_variable,
+    )?;
+    owner.check()?;
+    Ok(Value::Object(destination))
 }
 
 pub(super) fn assign_rows(mut current: Value, rows: &[usize], rhs: Value) -> BuiltinResult<Value> {

@@ -64,7 +64,8 @@ pub const TAIL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             paragraphs: &[
                 "Call `tail(A)` or `tail(A, k)` without an output to display the selected rows in the console. The call leaves `ans` unchanged.",
                 "The result retains the input class, row order, and trailing dimensions. Tables retain variable metadata and selected row names or times. A GPU array uses its owning provider's indexed read.",
-                "Display and selection that rebuilds table, timetable, datetime, duration, or categorical metadata require an unrestricted workspace. Tall and distributed inputs are outside this implementation.",
+                "Sparse variables stay sparse. For datetime, duration, and calendar duration values, the same row selection applies to every component and keeps the original metadata.",
+                "Display and selection that rebuilds table, timetable, or categorical metadata require an unrestricted workspace. Tall and distributed inputs are outside this implementation.",
             ],
         }],
         examples: &[BuiltinExample {

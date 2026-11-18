@@ -2333,9 +2333,12 @@ fn compiled_tail_preserves_rows_classes_and_the_existing_ans() {
         assert(isequal(tail({1, 'a'; 2, 'b'}, 1), {2, 'b'}));
         S = tail(sparse([0, 1; 0, 2; 3, 4]), 2);
         assert(issparse(S) && isequal(full(S), [0, 2; 3, 4]));
-        T = table([1; 2; 3], 'VariableNames', {'Measurement'});
+        T = table([1; 2; 3], sparse([0; 4; 0]), 'VariableNames', {'Measurement', 'Reading'});
         R = tail(T, 2);
         assert(istable(R) && isequal(R.Measurement, [2; 3]));
+        assert(issparse(R.Reading) && isequal(full(R.Reading), [4; 0]));
+        assert(isequal(calmonths(tail(calmonths([1; 2; 3]), 2)), [2; 3]));
+        assert(isequal(caldays(tail(caldays([7; 8; 9]), 2)), [8; 9]));
         ans = 73;
         printed = evalc("tail([11; 21; 31], 1);");
         assert(contains(printed, "31") && ~contains(printed, "21") && ans == 73);

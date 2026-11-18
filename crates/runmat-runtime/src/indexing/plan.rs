@@ -500,6 +500,39 @@ pub(crate) fn build_row_span_plan(
             Ok(rows.start + index + 1)
         })?)
     };
+    let plan = build_leading_row_plan(context, shape, selector)?;
+    owner.check()?;
+    Ok(plan)
+}
+
+/// Select zero-based rows, keeping all trailing axes and the caller's order.
+pub(crate) fn build_row_selection_plan(
+    context: Option<&crate::context::RuntimeContext>,
+    shape: &[usize],
+    rows: &[usize],
+) -> VmResult<IndexPlan> {
+    let owner = admission::Owner::new(context)?;
+    let extent = shape.first().copied().unwrap_or(1);
+    let indices = admission::array(context, rows.len(), |index| {
+        let row = rows[index];
+        if row >= extent {
+            return Err(mex(
+                "IndexOutOfBounds",
+                "Row selection exceeds array dimensions",
+            ));
+        }
+        Ok(row + 1)
+    })?;
+    let plan = build_leading_row_plan(context, shape, SliceSelector::Indices(indices))?;
+    owner.check()?;
+    Ok(plan)
+}
+
+fn build_leading_row_plan(
+    context: Option<&crate::context::RuntimeContext>,
+    shape: &[usize],
+    selector: SliceSelector,
+) -> VmResult<IndexPlan> {
     let rank = shape.len().max(2);
     let selectors = admission::array(context, rank, |axis| {
         Ok(if axis == 0 {
@@ -508,15 +541,13 @@ pub(crate) fn build_row_span_plan(
             SliceSelector::Colon
         })
     })?;
-    let plan = build_index_plan_with_context(
+    build_index_plan_with_context(
         context,
         selectors.as_slice(),
         rank,
         shape,
         LinearShapePolicy::Read,
-    )?;
-    owner.check()?;
-    Ok(plan)
+    )
 }
 
 fn selector_len(selector: Option<&SliceSelector>, extent: usize) -> usize {
