@@ -41,7 +41,7 @@ const LAYERS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Row vector of typed Layer objects from the TEST-phase chain.",
+    description: "Typed Layer row for a TEST-phase chain, or LayerGraph for a supported branch.",
 };
 const SOURCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
     label: "Caffe deployment import",
@@ -51,6 +51,11 @@ const VERIFIED: BuiltinEvidenceReference = BuiltinEvidenceReference {
     kind: BuiltinEvidenceKind::UnitTest,
     label: "Caffe file import and typed image-layer prediction",
     location: "crates/runmat-runtime/src/builtins/deep_learning/model/caffe/import_tests.rs",
+};
+const BRANCH_VERIFIED: BuiltinEvidenceReference = BuiltinEvidenceReference {
+    kind: BuiltinEvidenceKind::UnitTest,
+    label: "Public Caffe LayerGraph import, initialization, and host prediction",
+    location: "crates/runmat-runtime/src/builtins/deep_learning/model/caffe/tests.rs",
 };
 const INVALID: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DEEP_LEARNING.INVALID_INPUT",
@@ -105,15 +110,16 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some(NAME),
     slug: Some(NAME),
-    summary: "Read a supported Caffe deployment as a row of layers.",
-    description: "Use `importCaffeLayers(protofile)` to read a local Caffe network architecture. Supply InputSize when the deployment omits its dimensions: [height width] or [height width 1] for grayscale, or [height width 3] for RGB. Pass the returned layer vector to `dlnetwork`.",
+    summary: "Read layers or a branched layer graph from a Caffe deployment.",
+    description: "Use `importCaffeLayers(protofile)` to read a local Caffe network architecture. Supply InputSize when the deployment omits its dimensions: [height width] or [height width 1] for grayscale, or [height width 3] for RGB. Pass the returned Layer row or LayerGraph to `dlnetwork` to initialize its learnables.",
     keywords: &["deep learning", "Caffe", "prototxt", "image input", "model import"],
     related: &["imageInputLayer", "dropoutLayer", "reluLayer", "softmaxLayer", "dlnetwork"],
     sections: &[
         BuiltinDocumentationSection {
             heading: "Supported deployments",
             paragraphs: &[
-                "Start with one grayscale or RGB image input, followed by a single chain of Convolution, Pooling, ReLU, Dropout, channel-wise Softmax, or InnerProduct layers. Convolution supports explicit zero padding, stride, dilation, grouping, and bias_term:false. Each group must contain the same number of input channels and the same number of output filters as the other groups. ReLU requires a zero negative slope. InnerProduct requires bias, the channel axis, and the default non-transposed layout.",
+                "Start with one grayscale or RGB image input. Sequential deployments return a Layer row. A supported branch returns a LayerGraph with a typed Layers column and a Connections table. A branch needs one result and fully wired Eltwise SUM joins with unit coefficients and matching input geometries. The importer preserves the order of SUM inputs in numbered Addition ports.",
+                "Supported layers include Convolution, Pooling, ReLU, channel-wise Softmax, and InnerProduct. Dropout is supported in a chain. Convolution supports explicit zero padding, stride, dilation, grouping, and bias_term:false. Each group must contain the same number of input channels and output filters as the other groups. ReLU requires a zero negative slope. InnerProduct requires bias, the channel axis, and the default non-transposed layout.",
                 "Pooling accepts single-output MAX and AVE with a local or global window. It preserves the Caffe stride, declared padding, and clipped final windows. Spatial layers run on real host images.",
                 "Convolution and InnerProduct return typed layers with empty learnables. The shared network initializer uses the declared image geometry. When bias_term is false, the convolution has no Bias learnable and its Bias property stays empty.",
                 "Softmax uses Caffe axis 1 or its negative equivalent (-3 for images, -1 after InnerProduct). If Softmax operates directly on images, supply an explicit channel axis when you run the network. The image layer uses no normalization. Imported Dropout keeps the declared probability and is inactive during prediction.",
@@ -123,7 +129,8 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Limits",
             paragraphs: &[
-                "An RGB chain requires a Convolution or InnerProduct before any Softmax. Import rejects branches, transforms, stochastic or mask-output pooling, classification output, and conflicting overrides of declared dimensions. This profile requires an unmanaged host context. It does not read weights or referenced resources, install add-ons, or download models.",
+                "An RGB deployment requires a Convolution or InnerProduct before any Softmax. Import rejects unsupported layers, transforms, stochastic or mask-output pooling, source losses, and conflicting overrides of declared dimensions. Branches with multiple inputs or results, Concat, nonunit SUM coefficients, Dropout, or spatial Softmax are outside the branch profile. Branch prediction uses real host data and does not support training or differentiation.",
+                "This profile requires an unmanaged host context. It reads architecture only. Use `importCaffeNetwork` with a checkpoint file for supported trained classifiers and their class metadata.",
             ],
         },
     ],
@@ -134,7 +141,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     media: &[],
     evidence: BuiltinDocumentationEvidence {
         implementation: &[SOURCE],
-        verification: &[VERIFIED],
+        verification: &[VERIFIED, BRANCH_VERIFIED],
         notes: &[],
     },
     introduced: None,
@@ -241,7 +248,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let result = ValueFact::proven(
         ValueKindFact::Object(ObjectFact {
             class: None,
-            runtime_class: None, // The number and concrete classes depend on the file.
+            runtime_class: None, // The file selects a Layer row or a scalar LayerGraph.
             properties: Default::default(),
             properties_complete: false,
             handle_semantics: Some(false),

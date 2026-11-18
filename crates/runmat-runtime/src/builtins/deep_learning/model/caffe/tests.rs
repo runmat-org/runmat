@@ -1006,14 +1006,93 @@ fn caffe_public_dag_import_binds_both_branches_and_classifies_with_ordered_sum()
     assert!(matches!(analysis.value(), Value::Object(report)
         if report.property("NumLayers") == Some(&Value::Num(6.0))));
 
-    let layers_error = block_on(call_builtin_async("importCaffeLayers", &files[..1])).unwrap_err();
-    assert_eq!(
-        layers_error.identifier(),
-        Some("RunMat:deepLearning:Unsupported")
-    );
-    assert!(layers_error
-        .message()
-        .contains("not a single image-input chain"));
+    let architecture = block_on(call_builtin_async("importCaffeLayers", &files[..1]))
+        .expect("public layer-only import returns a branched LayerGraph");
+    let Value::Object(graph) = architecture.value() else {
+        panic!("branched import returns a graph")
+    };
+    assert!(graph.class_name().is(runmat_types::standard::LAYER_GRAPH));
+    let Some(Value::ObjectArray(layers)) = graph.property("Layers") else {
+        panic!("typed imported Layers")
+    };
+    assert!(layers.class_name().is(runmat_types::standard::LAYER_CLASS));
+    assert_eq!(layers.shape(), [5, 1]);
+    assert!(matches!(layers.data().last(), Some(Value::Object(last))
+        if last.class_name().is(K::Softmax.class())));
+    for branch in &layers.data()[1..3] {
+        let Value::Object(branch) = branch else {
+            panic!("imported dense layer")
+        };
+        for property in ["Weights", "Bias"] {
+            assert!(
+                matches!(branch.property(property), Some(Value::Tensor(value))
+                if value.len() == 0)
+            );
+        }
+    }
+    let Some(Value::Object(graph_connections)) = graph.property("Connections") else {
+        panic!("imported branch Connections")
+    };
+    for name in ["Source", "Destination"] {
+        let original = table_rows::text(connections, "Connections", name, NETWORK).unwrap();
+        assert_eq!(
+            table_rows::text(graph_connections, "Connections", name, "importCaffeLayers")
+                .unwrap()
+                .as_slice(),
+            &original[..5]
+        );
+    }
+    let initialized = block_on(call_builtin_async(
+        "dlnetwork",
+        &[architecture.value().clone()],
+    ))
+    .expect("ordinary assembly initializes both imported branches");
+    let Value::Object(assembled) = initialized.value() else {
+        panic!("assembled dlnetwork")
+    };
+    assert_eq!(assembled.property("Initialized"), Some(&Value::Bool(true)));
+    let Some(Value::ObjectArray(layers)) = assembled.property("Layers") else {
+        panic!("assembled Layers")
+    };
+    let features = [2.0_f64, 3.0, 4.0];
+    let mut logits = [0.0; 2];
+    for &index in &[2, 1] {
+        let Value::Object(branch) = &layers.data()[index] else {
+            panic!("initialized dense layer")
+        };
+        let Some(Value::Tensor(weights)) = branch.property("Weights") else {
+            panic!("initializer must fill weights")
+        };
+        let Some(Value::Tensor(bias)) = branch.property("Bias") else {
+            panic!("initializer must fill bias")
+        };
+        assert_eq!(weights.shape(), [2, 3]);
+        assert_eq!(bias.as_f64_slice().unwrap(), &[0.0, 0.0]);
+        let weights = weights.as_f64_slice().unwrap();
+        for (channel, sum) in logits.iter_mut().enumerate() {
+            *sum += features
+                .iter()
+                .enumerate()
+                .map(|(feature, &x)| weights[2 * feature + channel] * x)
+                .sum::<f64>();
+        }
+    }
+    let expected = 1.0 / (1.0 + (logits[1] - logits[0]).exp());
+    let scores = block_on(call_builtin_async(
+        "predict",
+        &[
+            initialized.value().clone(),
+            Value::Tensor(Tensor::new(features.to_vec(), vec![1, 3]).unwrap()),
+        ],
+    ))
+    .expect("host prediction from the layer-only import");
+    let Value::Tensor(scores) = scores.value() else {
+        panic!("numeric prediction")
+    };
+    let scores = scores.as_f64_slice().unwrap();
+    assert_eq!(scores.len(), 2);
+    assert!((scores[0] - expected).abs() < 1e-12);
+    assert!((scores[1] - (1.0 - expected)).abs() < 1e-12);
 
     std::fs::write(
         &caffemodel,
@@ -1067,6 +1146,15 @@ fn caffe_public_dag_import_binds_both_branches_and_classifies_with_ordered_sum()
     std::fs::write(&prototxt, SOURCE.replace("coeff:[1,1]", "coeff:[1,.5]")).unwrap();
     let coefficient = import().unwrap_err();
     assert!(coefficient
+        .message()
+        .contains("unit Eltwise SUM coefficients"));
+    let layer_coefficient =
+        block_on(call_builtin_async("importCaffeLayers", &files[..1])).unwrap_err();
+    assert_eq!(
+        layer_coefficient.identifier(),
+        Some("RunMat:deepLearning:Unsupported")
+    );
+    assert!(layer_coefficient
         .message()
         .contains("unit Eltwise SUM coefficients"));
     std::fs::write(

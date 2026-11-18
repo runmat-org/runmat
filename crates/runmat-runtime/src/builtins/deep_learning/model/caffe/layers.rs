@@ -9,7 +9,7 @@ use runmat_value::{Tensor, Value};
 
 use crate::{
     builtins::deep_learning::{
-        graph::addition_layer,
+        graph::{addition_layer, layer_graph_from_layers},
         layer_helpers::character_row,
         layer_object,
         layers::{
@@ -29,7 +29,7 @@ use super::super::{
         pooling::spatial as pool,
     },
     input_spec::ImageInputSize,
-    layer_collection,
+    layer_collection, parameters,
     ports::numbered_input_names,
     topology,
 };
@@ -230,36 +230,12 @@ enum Step {
     Sum(usize),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum TopologyProfile {
-    LayerRow,
-    HostClassifier,
-}
-
 pub(super) fn admit<'a>(
     graph: &'a Deployment<'_>,
     supplied: Option<InputSize>,
     function: &'static str,
 ) -> BuiltinResult<Plan<'a>> {
-    admit_model(graph, supplied, TopologyProfile::LayerRow, function)
-}
-
-pub(super) fn admit_model<'a>(
-    graph: &'a Deployment<'_>,
-    supplied: Option<InputSize>,
-    profile: TopologyProfile,
-    function: &'static str,
-) -> BuiltinResult<Plan<'a>> {
     let is_dag = !graph.is_sequential();
-    if is_dag && profile == TopologyProfile::LayerRow {
-        return Err(unsupported(
-            function,
-            match &graph.name {
-                Some(name) => format!("deployment '{name}' is not a single image-input chain"),
-                None => "deployment is not a single image-input chain".into(),
-            },
-        ));
-    }
     let Some((image, rest)) = graph.nodes.split_first() else {
         return Err(invalid(function, "the deployment contains no layers"));
     };
@@ -278,7 +254,13 @@ pub(super) fn admit_model<'a>(
     {
         return Err(unsupported(
             function,
-            "the host Caffe DAG requires one image source and one terminal data output",
+            match &graph.name {
+                Some(name) => format!(
+                    "host Caffe DAG '{name}' requires one image source and one terminal data output"
+                ),
+                None => "the host Caffe DAG requires one image source and one terminal data output"
+                    .into(),
+            },
         ));
     }
     let input = InputSize::resolve(shapes[0], supplied, function)?;
@@ -529,23 +511,26 @@ impl Plan<'_> {
         [size.height, size.width, size.channels]
     }
 
-    pub(super) fn classification_connections(
+    pub(super) fn connections(
         &self,
-        output_name: &str,
+        classification_output: Option<&str>,
         function: &'static str,
     ) -> BuiltinResult<Option<Value>> {
         let Some(edges) = &self.connections else {
             return Ok(None);
         };
-        let (last, _) = self.steps.last().expect("classification requires Softmax");
-        let mut sources = Vec::with_capacity(edges.len() + 1);
-        let mut destinations = Vec::with_capacity(edges.len() + 1);
+        let count = edges.len() + usize::from(classification_output.is_some());
+        let mut sources = Vec::with_capacity(count);
+        let mut destinations = Vec::with_capacity(count);
         for (source, dest) in edges {
             sources.push((*source).to_string());
             destinations.push(dest.clone());
         }
-        sources.push((*last).to_string());
-        destinations.push(output_name.to_string());
+        if let Some(name) = classification_output {
+            let (last, _) = self.steps.last().expect("classification requires Softmax");
+            sources.push((*last).to_string());
+            destinations.push(name.to_string());
+        }
         topology::connection_rows(sources, destinations, function).map(Some)
     }
 
@@ -580,11 +565,28 @@ pub(super) fn publish(
     plan: Plan<'_>,
     runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<RootedValue> {
+    let _entry = runtime.map(RuntimeContext::enter);
+    let connections = plan.connections(None, FUNCTION)?;
     let values = materialize(plan, None, FUNCTION, |_, has_bias| {
         let empty = Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).expect("empty weights"));
         Ok((empty.clone(), has_bias.then_some(empty)))
     })?;
-    layer_collection::layer_row(runtime, &values, FUNCTION)
+    let Some(connections) = connections else {
+        return layer_collection::layer_row(runtime, &values, FUNCTION);
+    };
+    // Prove that the ordinary host consumer can bind this graph's input
+    // ports and parameter geometry. Import only publishes blank learnables;
+    // any initialization effects belong to the subsequent dlnetwork call.
+    let (_, Some(dag)) = topology::Topology::for_dlnetwork(&values, Some(&connections), FUNCTION)?
+    else {
+        return Err(unsupported(
+            FUNCTION,
+            "expected a fully wired host Caffe DAG",
+        ));
+    };
+    parameters::view_layers_with_dag(&values, Some(&dag), FUNCTION)?;
+    let graph = layer_graph_from_layers(runtime, &values, Some(&connections), FUNCTION)?;
+    RootedValue::in_optional_context(graph, runtime)
 }
 
 /// Both import paths materialize exactly the same admitted layer metadata.

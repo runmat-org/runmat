@@ -145,10 +145,7 @@ fn caffe_layer_import_admits_only_real_sequential_layer_mappings() {
         );
     }
     for (source, expected) in [
-        (
-            format!("{IMAGE_CHAIN}{branch}"),
-            "not a single image-input chain",
-        ),
+        (format!("{IMAGE_CHAIN}{branch}"), "one terminal data output"),
         (format!("{IMAGE_CHAIN}{bad_axis}"), "Softmax with axis=-1"),
         (
             format!("{IMAGE_CHAIN}{conv}"),

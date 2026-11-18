@@ -119,12 +119,7 @@ pub(in crate::builtins::deep_learning::model) async fn from_files(
     let proto = read_file(&protofile, text::MAX_BYTES, runtime, FUNCTION).await?;
     cancellation(runtime, FUNCTION)?;
     let graph = deploy(&proto, FUNCTION)?;
-    let plan = layers::admit_model(
-        &graph,
-        input_size,
-        layers::TopologyProfile::HostClassifier,
-        FUNCTION,
-    )?;
+    let plan = layers::admit(&graph, input_size, FUNCTION)?;
     let count = plan.classification_channels(OUTPUT_NAME, FUNCTION)?;
     if count > MAX_CLASSES {
         return Err(unsupported(
@@ -134,7 +129,7 @@ pub(in crate::builtins::deep_learning::model) async fn from_files(
     }
     let mean = average_image(mean, plan.image_geometry())?;
     let classes = super::super::classification::imported_classes(classes, count, FUNCTION)?;
-    let connections = plan.classification_connections(OUTPUT_NAME, FUNCTION)?;
+    let connections = plan.connections(Some(OUTPUT_NAME), FUNCTION)?;
     cancellation(runtime, FUNCTION)?;
     let data = read_file(
         &datafile,
