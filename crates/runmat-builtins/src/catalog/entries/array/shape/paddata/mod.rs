@@ -78,6 +78,20 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         structure.elements.clear();
         structure.elements_complete = false;
     }
+    if let ValueKindFact::Object(object) = &mut output.kind {
+        for name in [
+            crate::DATETIME_SERIAL_PROPERTY,
+            crate::DURATION_DAYS_PROPERTY,
+            crate::CALENDAR_MONTHS_PROPERTY,
+            crate::CALENDAR_DAYS_PROPERTY,
+            "Codes",
+            "Categories",
+        ] {
+            if let Some(value) = object.properties.get_mut(name) {
+                *value = ValueFact::unknown(DynamicReason::RuntimeValue);
+            }
+        }
+    }
     let mut diagnostics = Vec::new();
     if request.arguments.len() < 2 || request.arguments.len() % 2 != 0 {
         diagnostics.push(crate::catalog::inference::argument_error(
@@ -99,7 +113,9 @@ pub const PADDATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             BuiltinDocumentationSection { heading:"Choose padding values", paragraphs:&["Pattern accepts constant, edge, circular, flip or reflect. Flip repeats endpoints; reflect omits repeated endpoints. FillValue supplies a scalar instead and cannot be combined with Pattern. The default numeric fill is zero. Native integer, single and logical storage are retained. Floating complex input keeps both components; complex fill promotes floating real output to complex."] },
             BuiltinDocumentationSection { heading:"Pad text and cell arrays", paragraphs:&["Character padding operates on raw UTF-16 code units and uses a zero code unit by default. String padding adds missing strings, preserving empty strings and literal text separately. Cell padding adds 0-by-0 double arrays and copies whole cell contents without resizing them. All dimensions and patterns retain the original page layout.","Character FillValue uses the scalar char conversion rules. String FillValue currently accepts a string scalar or character row vector. Cell FillValue currently accepts a scalar cell and uses its contents for new cells. Other string and cell fill conversions remain unqualified."] },
             BuiltinDocumentationSection { heading:"Pad structures by element", paragraphs:&["Structure padding preserves field names and copies whole field values. New elements have empty double arrays in every field by default. A custom FillValue must be a scalar structure with the same field names and count; its field order may differ. Patterns repeat complete structure elements rather than resize arrays stored inside fields."] },
-            BuiltinDocumentationSection { heading:"Check available data owners", paragraphs:&["Numeric, logical, character, string, cell and structure host arrays have managed output and shape-workspace admission. String byte backing is retained through the scalar text owner. Cell and structure source and fill handles remain rooted through publication. Complex fill for integer or logical arrays, complex integer storage, temporal, categorical, tabular, sparse, GPU and distributed routes remain unfinished or unqualified."] },
+            BuiltinDocumentationSection { heading:"Pad date and time arrays", paragraphs:&["Datetime padding adds NaT values by default. Duration and calendarDuration padding add zero-length intervals. A custom FillValue currently must be a scalar of the input class. Padding preserves the input display format and other metadata, and patterns repeat complete temporal elements. The runtime's existing timezone limitations also apply here."] },
+            BuiltinDocumentationSection { heading:"Pad categorical arrays", paragraphs:&["Categorical padding adds undefined values by default and preserves category order, ordinal status and protection. Patterns repeat observations, including undefined observations. Custom scalar categorical or text fills can select an existing category. A new text category is appended for unprotected input; protected input rejects new categories. Empty and missing text produce undefined observations. Categorical fills currently require the same category set and ordinal status as the input; ordinal fills also require the same category order.","Categorical fills with different category sets remain unqualified. The current route accepts the canonical floating code storage used by categorical construction; native integer code storage remains unsupported."] },
+            BuiltinDocumentationSection { heading:"Check supported input classes", paragraphs:&["Numeric, logical, character, string, cell, structure, datetime, duration, calendarDuration and categorical host arrays support managed allocation. Complex fill for integer or logical arrays, complex integer storage, tabular, sparse, GPU and distributed routes remain unfinished or unqualified."] },
         ],
         examples:&[BuiltinExample { id:"pad-row", title:"Extend a row vector", program:"B = paddata([2 4 6 8],6);", display_output:None, compatibility:BuiltinExampleCompatibility::Matlab, harness:BuiltinExampleHarness::Portable, fixture:BuiltinExampleFixture::None, requirements:BuiltinExampleRequirements::NONE, verification:BuiltinExampleVerification::Assertions { source:"assert(isequal(B,[2 4 6 8 0 0]));" } }],
         links:&[BuiltinDocumentationLink { label:"MathWorks paddata reference", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/paddata.html") },BuiltinDocumentationLink { label:"MathWorks cell-array expansion defaults", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/matlab_prog/add-cells-to-a-cell-array.html") },BuiltinDocumentationLink { label:"MathWorks string-array expansion defaults", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/matlab_prog/create-string-arrays.html") },BuiltinDocumentationLink { label:"MathWorks structure-array fields and expansion", target:BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/matlab_prog/create-a-structure-array.html") }],
@@ -206,5 +222,39 @@ mod tests {
         assert_eq!(structure.fields["Count"].kind, ValueKindFact::Unknown);
         assert!(structure.elements.is_empty());
         assert!(!structure.elements_complete);
+    }
+    #[test]
+    fn padding_inference_widens_temporal_components_and_retains_metadata() {
+        let metadata = ValueFact::scalar(ValueKindFact::String);
+        let source = ValueFact::scalar(ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(runmat_types::standard::DATETIME.into()),
+            properties: std::collections::BTreeMap::from([
+                (
+                    crate::DATETIME_SERIAL_PROPERTY.into(),
+                    ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+                        class: NumericClass::Double,
+                        domain: NumericDomain::Real,
+                    })),
+                ),
+                ("Format".into(), metadata.clone()),
+            ]),
+            properties_complete: true,
+            handle_semantics: Some(false),
+        }));
+        let request = CallRequest {
+            arguments: vec![source, ValueFact::unknown(DynamicReason::RuntimeValue)],
+            literals: LiteralContext::default(),
+            outputs: OutputSelection::new(RequestedOutputCount::One),
+        };
+        let result = infer(&request, &PADDATA_CATALOG_ENTRY);
+        let ValueKindFact::Object(object) = &result.outputs[0].kind else {
+            panic!("object fact")
+        };
+        assert_eq!(
+            object.properties[crate::DATETIME_SERIAL_PROPERTY].kind,
+            ValueKindFact::Unknown
+        );
+        assert_eq!(object.properties["Format"], metadata);
     }
 }

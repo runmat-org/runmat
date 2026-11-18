@@ -1,6 +1,6 @@
 use super::*;
 use runmat_builtins::{DeepLearningLayerKind, DeepLearningLayerOption};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 pub(in crate::builtins::deep_learning) mod options;
 
@@ -175,15 +175,18 @@ pub(in crate::builtins) fn layer_names(
     function: &'static str,
 ) -> BuiltinResult<Vec<String>> {
     let mut names = Vec::with_capacity(layers.len());
-    for (idx, layer) in layers.iter().enumerate() {
+    let mut reserved = HashSet::new();
+    for layer in layers {
         match layer {
             Value::Object(object) => {
                 let name = object
                     .properties()
                     .get("Name")
                     .and_then(|value| layer_name(value, function).ok())
-                    .filter(|name| !name.is_empty())
-                    .unwrap_or_else(|| format!("layer_{}", idx + 1));
+                    .filter(|name| !name.is_empty());
+                if let Some(name) = &name {
+                    reserved.insert(name.clone());
+                }
                 names.push(name);
             }
             other => {
@@ -194,5 +197,23 @@ pub(in crate::builtins) fn layer_names(
             }
         }
     }
-    Ok(names)
+    Ok(names
+        .into_iter()
+        .enumerate()
+        .map(|(idx, name)| {
+            name.unwrap_or_else(|| {
+                let base = format!("layer_{}", idx + 1);
+                if reserved.insert(base.clone()) {
+                    return base;
+                }
+                for suffix in 2..=layers.len() {
+                    let candidate = format!("{base}_{suffix}");
+                    if reserved.insert(candidate.clone()) {
+                        return candidate;
+                    }
+                }
+                unreachable!("at most Layers.len() - 1 other names can be reserved")
+            })
+        })
+        .collect())
 }

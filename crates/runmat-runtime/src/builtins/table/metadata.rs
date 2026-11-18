@@ -3,6 +3,7 @@ use runmat_builtins::TABLE_ERRORS;
 /// Canonical variable payload slot for identity-preserving table transforms.
 pub(crate) const TABLE_VARIABLES_PROPERTY: &str = super::prelude::TABLE_VARIABLES_FIELD;
 
+pub(crate) use super::containers::append_categorical_category;
 pub(crate) use super::containers::clip_categorical;
 pub(crate) use super::object::clip_tabular;
 

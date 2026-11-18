@@ -169,3 +169,97 @@ fn public_complex_device_input_rejects_before_effects_even_for_host_compatible_t
         }
     });
 }
+
+#[test]
+fn dropout_identity_prediction_preserves_complex_resident_view_and_axes() {
+    use crate::builtins::common::test_support::{builtin_arguments, with_test_provider};
+
+    let input = block_on(input_layer_builtin(
+        Value::Tensor(runmat_value::Tensor::new(vec![2.0, 1.0, 2.0], vec![1, 3]).unwrap()),
+        builtin_arguments(vec![Value::string("CBT")]),
+    ))
+    .unwrap();
+    let drop = block_on(dropout_layer_builtin(builtin_arguments(vec![]))).unwrap();
+    let network = block_on(dlnetwork_builtin(vec![Value::Cell(
+        CellArray::new(vec![input, drop], 2, 1).unwrap(),
+    )]))
+    .unwrap();
+    with_test_provider(|provider| {
+        let handle = provider
+            .upload_numeric(&HostNumericTensorView {
+                data: HostNumericDataView::F32(&[1.0, 10.0, 2.0, 20.0, 3.0, 30.0, 4.0, 40.0]),
+                shape: &[2, 1, 2],
+                storage: GpuTensorStorage::ComplexInterleaved,
+            })
+            .unwrap()
+            .with_provenance(GpuHandleProvenance::Explicit)
+            .unwrap();
+        for wrapping in [false, true] {
+            let input = Value::GpuTensor(handle.clone());
+            let input = if wrapping { formatted(input) } else { input };
+            provider.reset_telemetry();
+            let result = block_on(crate::builtins::stats::ml::linear_model::predict_builtin(
+                network.value().clone(),
+                input,
+                vec![],
+            ))
+            .unwrap();
+            let output = match &result {
+                Value::Object(value) if wrapping => {
+                    assert_eq!(value.property("Format"), Some(&Value::string("CBT")));
+                    value.property("Data").unwrap()
+                }
+                raw if !wrapping => raw,
+                _ => panic!("unexpected prediction presentation"),
+            };
+            let Value::GpuTensor(output) = output else {
+                panic!("prediction must stay resident")
+            };
+            assert_eq!(output.view_identity(), handle.view_identity());
+            assert!(runmat_accelerate_api::handle_is_explicit(output));
+            let telemetry = provider.telemetry_snapshot();
+            assert_eq!(telemetry.upload_bytes, 0);
+            assert_eq!(telemetry.download_bytes, 0);
+            assert!(telemetry.kernel_launches.is_empty());
+        }
+    });
+}
+
+#[test]
+fn dropout_preserves_the_native_complex_scalar_payload() {
+    use crate::builtins::common::test_support::builtin_arguments;
+
+    let input = block_on(input_layer_builtin(
+        Value::Tensor(runmat_value::Tensor::new(vec![1.0, 1.0], vec![1, 2]).unwrap()),
+        builtin_arguments(vec![Value::string("CB")]),
+    ))
+    .unwrap();
+    let drop = block_on(dropout_layer_builtin(builtin_arguments(vec![Value::Num(
+        0.0,
+    )])))
+    .unwrap();
+    let network = block_on(dlnetwork_builtin(vec![Value::Cell(
+        CellArray::new(vec![input, drop], 2, 1).unwrap(),
+    )]))
+    .unwrap();
+    let data = Value::Complex(3.0, -2.0);
+    let forward = block_on(forward_builtin(
+        network.value().clone(),
+        data.clone(),
+        builtin_arguments(vec![]),
+    ))
+    .unwrap();
+    let predicted = block_on(crate::builtins::stats::ml::linear_model::predict_builtin(
+        network.value().clone(),
+        data,
+        vec![],
+    ))
+    .unwrap();
+    for value in [forward, predicted] {
+        let Value::ComplexTensor(data) = value else {
+            panic!("expected complex network output");
+        };
+        assert_eq!(data.shape(), &[1, 1]);
+        assert_eq!(data.as_f64_slice().unwrap(), &[ComplexElement(3.0, -2.0)]);
+    }
+}

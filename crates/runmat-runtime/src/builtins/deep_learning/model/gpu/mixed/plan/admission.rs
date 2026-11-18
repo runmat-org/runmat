@@ -419,9 +419,6 @@ fn admit_for_purpose(
             "resident input differs from admitted axes",
         ));
     }
-    if runmat_accelerate_api::handle_storage(input) != GpuTensorStorage::Real {
-        return Ok(Some(Err(GpuCapabilityReason::InputStorage)));
-    }
     if runmat_accelerate_api::handle_precision(input).is_none()
         || runmat_accelerate_api::handle_is_logical(input)
         || runmat_accelerate_api::handle_integer_type(input).is_some()
@@ -444,6 +441,16 @@ fn admit_for_purpose(
         Ok(plan) => plan,
         Err(reason) => return Ok(Some(Err(reason))),
     };
+    if runmat_accelerate_api::handle_storage(input) == GpuTensorStorage::ComplexInterleaved {
+        // A dropout prediction with unchanged presentation is an exact
+        // passthrough of the original allocation. No real-only compute or
+        // reverse route may be used to implement a complex stage.
+        return if purpose == RoutePurpose::ExistingMixedForward && plan.stages.is_empty() {
+            Ok(Some(Ok(plan)))
+        } else {
+            Ok(Some(Err(GpuCapabilityReason::InputStorage)))
+        };
+    }
     if let Err(reason) = admit_stages(network, host, input, &plan, provider, purpose, function)? {
         return Ok(Some(Err(reason)));
     }

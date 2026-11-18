@@ -105,15 +105,39 @@ fn input_and_dropout_layer_metadata_and_validation() {
         assert(input.NumInputs == 0 && isempty(input.InputNames) && strcmp(input.OutputNames{1}, 'out'));
         assert(drop.Probability == 0.5 && isempty(drop.Name) && strcmp(class(drop.Name), 'char'));
         assert(drop.NumInputs == 1 && drop.NumOutputs == 1 && strcmp(drop.InputNames{1}, 'in'));
-        drop.Probability = 0.25;
-        assert(drop.Probability == 0.25);
+        assert(iscell(drop.OutputNames) && strcmp(drop.OutputNames{1}, 'out'));
+        unnamed = dropoutLayer;
+        assert(unnamed.Probability == 0.5 && isempty(unnamed.Name));
+        zero = dropoutLayer(0);
+        assert(zero.Probability == 0);
+        named = dropoutLayer(0.75, 'Name', "skip");
+        assert(named.Probability == 0.75 && strcmp(named.Name, 'skip') && ischar(named.Name));
+        drop.Probability = single(0.25);
+        assert(isa(drop.Probability, 'double') && drop.Probability == 0.25);
+        drop.Name = "renamed";
+        assert(ischar(drop.Name) && strcmp(drop.Name, 'renamed'));
+        original = unnamed;
+        net = dlnetwork({inputLayer([NaN 2], 'BC', 'Name', 'layer_2'); unnamed});
+        assert(isempty(original.Name) && ~isempty(net.Layers{2}.Name));
+        assert(strcmp(net.LayerNames(2), net.Layers{2}.Name));
+        assert(~strcmp(net.Layers{2}.Name, 'layer_2'));
         "#,
     ).expect("canonical typed properties and both name-value forms");
     for source in [
         "dropoutLayer(1);",
         "dropoutLayer(-0.01);",
         "dropoutLayer(NaN);",
+        "dropoutLayer(Inf);",
         "dropoutLayer([0.1 0.2]);",
+        "dropoutLayer('Name', [1 2]);",
+        "dropoutLayer('Name', 'first', 'Name', 'second');",
+        "drop = dropoutLayer; drop.Probability = 1;",
+        "drop = dropoutLayer; drop.Probability = [0.1 0.2];",
+        "drop = dropoutLayer; drop.Name = [1 2];",
+        "drop = dropoutLayer; drop.NumInputs = 2;",
+        "drop = dropoutLayer; drop.InputNames = {'override'};",
+        "drop = dropoutLayer; drop.NumOutputs = 0;",
+        "drop = dropoutLayer; drop.OutputNames = {'override'};",
         "inputLayer([2; 3]);",
         "inputLayer([2 3], 'CC');",
         "inputLayer([2 3], 'C');",
@@ -125,22 +149,22 @@ fn input_and_dropout_layer_metadata_and_validation() {
 }
 
 #[test]
-fn input_and_dropout_layers_restore_in_a_fresh_mat_session() {
+fn input_and_dropout_layers_and_network_restore_in_a_fresh_mat_session() {
     use runmat_runtime::{context::RuntimeContext, execution::RuntimeExecutionService};
     use test_helpers::{compile_source, interpret_in_context};
     let path = std::env::temp_dir().join(format!("runmat_dl_layer_mat_{}.mat", std::process::id()));
     let quoted = path.to_string_lossy().replace('\'', "''");
     let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
     let save = compile_source(&format!(
-        "x = inputLayer([2 NaN], 'CB', 'Name', 'input'); d = dropoutLayer(0.25, 'Name', 'mask'); g = gruLayer(2, 'ResetGateMode', 'before-multiplication', 'HasStateOutputs', true); save('{quoted}', 'x', 'd', 'g');"
+        "x = inputLayer([2 NaN], 'CB', 'Name', 'input'); d = dropoutLayer(0.25, 'Name', 'mask'); g = gruLayer(2, 'ResetGateMode', 'before-multiplication', 'HasStateOutputs', true); dense = fullyConnectedLayer(1, 'Weights', [2 3], 'Bias', 1, 'Name', 'proj'); n = dlnetwork({{featureInputLayer(2, 'Normalization', 'none', 'Name', 'features'); dropoutLayer; dense}}); save('{quoted}', 'x', 'd', 'g', 'n');"
     )).unwrap();
     let load = compile_source(&format!(
-        "S = load('{quoted}'); x = S.x; d = S.d; g = S.g; assert(iscell(x.InputNames) && isempty(x.InputNames)); assert(iscell(d.InputNames)); assert(strcmp(d.InputNames{{1}}, 'in')); assert(strcmp(d.Name, 'mask') && d.Probability == 0.25); assert(strcmp(g.ResetGateMode, 'before-multiplication') && strcmp(g.OutputNames{{2}}, 'hidden')); net = dlnetwork({{x; d}}); assert(isequal(predict(net, [1 2 3; 4 5 6]), [1 2 3; 4 5 6]));"
+        "S = load('{quoted}'); x = S.x; d = S.d; g = S.g; assert(iscell(x.InputNames) && isempty(x.InputNames)); assert(iscell(d.InputNames)); assert(strcmp(d.InputNames{{1}}, 'in')); assert(strcmp(d.Name, 'mask') && d.Probability == 0.25); assert(strcmp(g.ResetGateMode, 'before-multiplication') && strcmp(g.OutputNames{{2}}, 'hidden')); n = S.n; assert(isa(n, 'dlnetwork') && n.Initialized); assert(isa(n.InputNames, 'string') && isa(n.OutputNames, 'string')); assert(strcmp(n.InputNames(1), 'features') && strcmp(n.OutputNames(1), 'proj')); assert(isequal(predict(n, [1 4; 2 5; 3 6]), [15; 20; 25])); assert(strcmp(n.Layers{{2}}.Name, n.LayerNames(2)) && n.Layers{{2}}.Probability == 0.5); assert(istable(n.State) && iscell(n.State.Value) && isempty(n.State.Value)); assert(height(n.Learnables) == 2); net = dlnetwork({{x; d}}); assert(isequal(predict(net, [1 2 3; 4 5 6]), [1 2 3; 4 5 6]));"
     )).unwrap();
-    interpret_in_context(&save, runtime()).expect("save canonical layers");
+    interpret_in_context(&save, runtime()).expect("save canonical layers and network");
     let restored = interpret_in_context(&load, runtime());
     let _ = std::fs::remove_file(path);
-    restored.expect("restore fresh-session canonical layers and execute them");
+    restored.expect("restore fresh-session canonical layers and network and execute them");
 }
 
 #[test]

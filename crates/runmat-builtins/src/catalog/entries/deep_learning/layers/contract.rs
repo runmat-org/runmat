@@ -44,15 +44,28 @@ const OPTIONAL_ALPHA: [BuiltinParamDescriptor; 2] = [
     OPTIONS,
 ];
 
-const DROPOUT_INPUTS: [BuiltinParamDescriptor; 2] = [
+const DROPOUT_PROBABILITY: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "probability",
+    ty: BuiltinParamType::NumericScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Finite real dropout probability in [0, 1). The layer defaults to 0.5 when this argument is omitted.",
+};
+const DROPOUT_NAME: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {
-        name: "probability",
-        ty: BuiltinParamType::NumericScalar,
-        arity: BuiltinParamArity::Optional,
-        default: Some("0.5"),
-        description: "Finite real dropout probability in the interval [0, 1).",
+        name: "'Name'",
+        ty: BuiltinParamType::PropertyName,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Set the layer name.",
     },
-    OPTIONS,
+    BuiltinParamDescriptor {
+        name: "name",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Character vector or string scalar, stored as a character vector.",
+    },
 ];
 const GENERAL_INPUTS: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
@@ -243,12 +256,33 @@ layer_descriptor!(
     "layer = inputLayer(inputSize, inputFormat, Name, Value)",
     GENERAL_INPUTS
 );
-layer_descriptor!(
-    DROPOUT_SIGNATURES,
-    DROPOUT_DESCRIPTOR,
-    "layer = dropoutLayer(probability, Name, Value)",
-    DROPOUT_INPUTS
-);
+pub const DROPOUT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "layer = dropoutLayer",
+            inputs: &[],
+            outputs: &OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "layer = dropoutLayer(probability)",
+            inputs: &[DROPOUT_PROBABILITY],
+            outputs: &OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "layer = dropoutLayer('Name', name)",
+            inputs: &DROPOUT_NAME,
+            outputs: &OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "layer = dropoutLayer(probability, 'Name', name)",
+            inputs: &[DROPOUT_PROBABILITY, DROPOUT_NAME[0], DROPOUT_NAME[1]],
+            outputs: &OUT,
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &ERRORS,
+};
 layer_descriptor!(
     RELU_SIGNATURES,
     RELU_DESCRIPTOR,

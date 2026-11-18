@@ -20,6 +20,45 @@ pub(in crate::builtins::deep_learning) use tape_values::{
 
 pub(super) const STORAGE_PROPERTY: &str = "_State";
 
+pub(super) fn reconcile_serialized_table(
+    layers: &[Value],
+    stored: &Value,
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    let invalid = || deep_learning_error(function, "load: malformed canonical State table");
+    let Value::Object(stored) = stored else {
+        return Err(invalid());
+    };
+    super::table_rows::require_columns(stored, "State", function)?;
+    let variables = crate::builtins::table::table_variables_ref(stored)
+        .map_err(|error| deep_learning_error(function, error.to_string()))?
+        .ok_or_else(invalid)?;
+    let keys = schema::keys(layers, function)?;
+    let shape = [keys.len(), 1];
+    let column = |name| variables.fields.get(name).ok_or_else(invalid);
+    let names = super::persistence::decode_text(column("Layer")?, shape, function)?;
+    let roles = super::persistence::decode_text(column("Parameter")?, shape, function)?;
+    let values = match column("Value")? {
+        Value::Cell(values) if values.shape == shape => values.data().to_vec(),
+        // The MAT reader decodes an empty cell as an empty string array.
+        Value::StringArray(values) if keys.is_empty() && values.shape == shape => Vec::new(),
+        _ => return Err(invalid()),
+    };
+    if names.len() != keys.len()
+        || roles.len() != keys.len()
+        || values.len() != keys.len()
+        || keys
+            .iter()
+            .zip(names.iter().zip(&roles))
+            .any(|(key, (name, role))| key.layer_name != *name || key.role.name() != role)
+    {
+        return Err(invalid());
+    }
+    let result = table::table(&keys, values, function)?;
+    table::validate_canonical(layers, &result, function)?;
+    Ok(result)
+}
+
 #[cfg(test)]
 pub(super) use table::initial;
 pub(super) use table::initial_with_defaults;

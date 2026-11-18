@@ -52,6 +52,7 @@ fn every_layer_has_its_own_runtime_class_and_catalog_documentation() {
         (&RELU_CATALOG_ENTRY, 0, "nnet.cnn.layer.ReLULayer"),
         (&ELU_CATALOG_ENTRY, 0, "nnet.cnn.layer.ELULayer"),
         (&SOFTMAX_CATALOG_ENTRY, 0, "nnet.cnn.layer.SoftmaxLayer"),
+        (&DROPOUT_CATALOG_ENTRY, 0, "nnet.cnn.layer.DropoutLayer"),
         (
             &CLASSIFICATION_CATALOG_ENTRY,
             0,
@@ -109,6 +110,43 @@ fn every_layer_has_its_own_runtime_class_and_catalog_documentation() {
             Some("RunMat:deepLearning:InvalidInput")
         );
     }
+}
+
+#[test]
+fn dropout_has_all_constructor_forms_and_exact_port_shapes() {
+    for form in DROPOUT_DESCRIPTOR.signatures {
+        let arguments = form
+            .inputs
+            .iter()
+            .map(|arg| {
+                if arg.name == "probability" {
+                    numeric()
+                } else {
+                    character()
+                }
+            })
+            .collect();
+        let inferred = infer(&DROPOUT_CATALOG_ENTRY, arguments, vec![]);
+        assert!(inferred.diagnostics.is_empty(), "{}", form.label);
+        let ValueKindFact::Object(layer) = &inferred.outputs[0].kind else {
+            panic!("dropout class")
+        };
+        for (property, length) in [("InputNames", 2), ("OutputNames", 3)] {
+            let names = &layer.properties[property];
+            let ValueKindFact::Cell(cell) = &names.kind else {
+                panic!("port names must be cells");
+            };
+            assert_eq!(names.shape, ShapeFact::Scalar);
+            assert!(cell.elements_complete);
+            assert_eq!(cell.elements.len(), 1);
+            assert_eq!(cell.elements[0].kind, ValueKindFact::Character);
+            assert_eq!(
+                cell.elements[0].shape,
+                ShapeFact::from(vec![Some(1), Some(length)])
+            );
+        }
+    }
+    assert_eq!(DROPOUT_DESCRIPTOR.signatures.len(), 4);
 }
 
 #[test]

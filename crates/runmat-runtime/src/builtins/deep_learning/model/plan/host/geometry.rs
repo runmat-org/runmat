@@ -13,6 +13,7 @@ use super::controls::{self, Controls};
 use crate::builtins::deep_learning::deep_learning_error;
 use crate::builtins::deep_learning::model::plan::{axes::AxisPlan, options::LayerOperationalPlan};
 use crate::builtins::deep_learning::model::{
+    admission::forward_data,
     is_deep_learning_network_object, layers_from_network_ref,
     parameters::{self, ParameterView},
     ports,
@@ -348,6 +349,8 @@ fn admit_layers(
     let options = LayerOperationalPlan::inspect(layers, function)?;
     options.require_consumed(function, options::consumed)?;
     let (shape, precision, format, input_payload_kind) = input::metadata(input, function)?;
+    let resident_complex = input_payload_kind == InputPayloadKind::Complex
+        && matches!(forward_data(input), Value::GpuTensor(_));
     let channel_policy = ChannelPolicy::for_layers(layers);
     let input_axes = if first_kind == K::Input {
         input::configured_axes(first, &format, shape, function)?
@@ -370,10 +373,30 @@ fn admit_layers(
         {
             return Err(fail(
                 function,
-                format!("layer {} does not support complex host input", index + 1),
+                format!("layer {} does not support complex input", index + 1),
             ));
         }
         let controls = controls::decode(layer, kind, function)?;
+        if resident_complex
+            && !matches!(
+                controls,
+                Controls::Input { .. }
+                    | Controls::ConfiguredInput
+                    | Controls::Output
+                    | Controls::Dropout {
+                        training: false,
+                        ..
+                    }
+            )
+        {
+            return Err(fail(
+                function,
+                format!(
+                    "layer {} has no resident complex numerical stage",
+                    index + 1
+                ),
+            ));
+        }
         let hidden_source = topology.source_for_hidden(index);
         if let Some(source) = hidden_source {
             let source = &steps[source];
