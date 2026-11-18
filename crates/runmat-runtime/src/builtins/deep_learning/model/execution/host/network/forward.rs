@@ -2,7 +2,9 @@ use crate::builtins::deep_learning::model::plan::axes::AxisPlan;
 use crate::builtins::deep_learning::model::topology::HostDag;
 use runmat_value::Tensor;
 
-use super::super::{activation, conv, dense, dropout, normalization, pooling, recurrent, softmax};
+use super::super::{
+    activation, conv, dense, dropout, normalization, pooling, recurrent, softmax, spatial,
+};
 use super::types::{
     AdditionAccumulator, HostError, HostExecutionResult, HostStep, HostTrace, HostValue,
     PinnedStep, StepCache, StepRecord,
@@ -42,12 +44,12 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
         && steps.iter().any(|step| {
             matches!(
                 step,
-                HostStep::Convolution2d { .. } | HostStep::Pooling2d(_)
+                HostStep::Convolution2d { .. } | HostStep::Pooling2d(_) | HostStep::FlattenImage
             )
         })
     {
         return Err(HostError::Invalid(
-            "2-D convolution and pooling do not yet support network differentiation",
+            "2-D convolution, pooling, and ONNX Flatten do not yet support network differentiation",
         ));
     }
     if !matches_payload_axes(&input, &input_axes) {
@@ -363,6 +365,15 @@ fn apply(
         (HostStep::Pooling2d(spec), HostValue::Real(input)) => {
             let (tensor, output_axes) =
                 pooling::spatial::forward(input, axes, *spec).map_err(HostError::SpatialPooling)?;
+            Ok((
+                HostValue::Real(tensor),
+                output_axes,
+                StepCache::None,
+                Vec::new(),
+            ))
+        }
+        (HostStep::FlattenImage, HostValue::Real(input)) => {
+            let (tensor, output_axes) = spatial::flatten_chw(input, axes)?;
             Ok((
                 HostValue::Real(tensor),
                 output_axes,

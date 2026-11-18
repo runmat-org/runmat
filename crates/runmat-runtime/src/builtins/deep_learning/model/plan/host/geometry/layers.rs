@@ -5,7 +5,9 @@ use runmat_value::{NumericDType, ObjectInstance};
 
 use super::{input::ChannelPolicy, resources::ResourceShapes};
 use crate::builtins::deep_learning::model::{
-    execution::host::{conv, dense, normalization, pooling, recurrent, softmax, Activation},
+    execution::host::{
+        conv, dense, normalization, pooling, recurrent, softmax, spatial, Activation,
+    },
     parameters::ParameterRole,
     plan::axes::AxisPlan,
     state::StateRole,
@@ -114,6 +116,9 @@ pub(super) fn admit(
         )
         .map_err(|error| fail(function, error)),
         Controls::SpatialPooling(spec) => spec.admit(axes).map_err(|error| fail(function, error)),
+        Controls::FlattenImage => {
+            spatial::admit_chw_flatten(axes).map_err(|error| fail(function, error))
+        }
         Controls::Recurrent(options) => recurrent::admit(
             axes,
             recurrent::RecurrentParameterShapes {

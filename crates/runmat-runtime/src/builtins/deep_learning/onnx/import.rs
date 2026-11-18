@@ -15,7 +15,7 @@ use crate::{
         layers::{image_input, spatial as spatial_layers},
         model::{
             self,
-            execution::host::{conv, pooling},
+            execution::host::{conv, pooling, spatial::chw_feature_count},
             input_spec::ImageInputSize,
         },
         unsupported_error,
@@ -371,6 +371,7 @@ enum Layer {
         bias: Option<Tensor>,
     },
     Pooling(pooling::spatial::Spec),
+    FlattenImage,
     Dense {
         weights: Tensor,
         bias: Tensor,
@@ -383,7 +384,10 @@ enum Layer {
     Relu,
     Elu(f64),
     Softmax,
-    Output(OutputLayer),
+    Output {
+        kind: OutputLayer,
+        classes: Option<Value>,
+    },
 }
 
 struct NamedLayer {
@@ -464,10 +468,7 @@ fn admit_graph(
     let mut geometry =
         Geometry::from_input(input_shape, options.image_input_size.as_ref(), function)?;
     geometry.check_format(options.input_format, "InputDataFormats", function)?;
-    if geometry.format() == Format::Bcss && options.target != Target::Dl {
-        return Err(unsupported(function,
-            "BCSS image import requires TargetNetwork='dlnetwork'; legacy pixel output layers are unsupported"));
-    }
+    let image_input = geometry.format() == Format::Bcss;
     let mut used = BTreeSet::new();
     let mut layers = vec![NamedLayer {
         name: normalize_name(input.name, "input", &mut used),
@@ -563,6 +564,33 @@ fn admit_graph(
                 geometry = Geometry::Feature(weights.shape()[0]);
                 Layer::Dense { weights, bias }
             }
+            "Flatten" => {
+                if node.inputs.len() != 1 {
+                    return Err(fail(function, "Flatten requires one data input"));
+                }
+                let Geometry::Image([height, width, channels]) = geometry else {
+                    return Err(unsupported(
+                        function,
+                        "Flatten requires a rank-four BCSS image",
+                    ));
+                };
+                let mut attrs = node.attributes.clone();
+                let axis = integer(&mut attrs, "axis", 1, function)?;
+                if axis != 1 && !(graph.opset >= 11 && axis == -3) {
+                    return Err(unsupported(
+                        function,
+                        "only Flatten along the batch boundary (axis=1) is supported",
+                    ));
+                }
+                no_attributes(attrs, node, function)?;
+                let features = chw_feature_count([height, width], channels)
+                    .filter(|features| *features <= 1_000_000)
+                    .ok_or_else(|| {
+                        fail(function, "Flatten feature width exceeds the reader limit")
+                    })?;
+                geometry = Geometry::Feature(features);
+                Layer::FlattenImage
+            }
             "Conv" | "MaxPool" | "AveragePool" | "GlobalMaxPool" | "GlobalAveragePool" => {
                 let (layer, output) = spatial::admit(
                     node,
@@ -644,18 +672,34 @@ fn admit_graph(
         ));
     }
     if options.target == Target::Dag {
-        let inferred = if matches!(
-            layers.last().map(|entry| &entry.layer),
-            Some(Layer::Softmax)
-        ) {
+        let Geometry::Feature(width) = geometry else {
+            return Err(unsupported(function,
+                "BCSS output requires TargetNetwork='dlnetwork'; legacy pixel output layers are unsupported"));
+        };
+        let inferred = if image_input
+            || matches!(
+                layers.last().map(|entry| &entry.layer),
+                Some(Layer::Softmax)
+            ) {
             OutputLayer::Classification
         } else {
             OutputLayer::Regression
         };
         let kind = options.output.unwrap_or(inferred);
+        let classes = if image_input && kind == OutputLayer::Classification {
+            if width > 4_096 {
+                return Err(unsupported(
+                    function,
+                    "legacy classification supports at most 4096 output channels",
+                ));
+            }
+            Some(model::imported_classes(None, width, function)?)
+        } else {
+            None
+        };
         layers.push(NamedLayer {
             name: normalize_name(output.name, "output", &mut used),
-            layer: Layer::Output(kind),
+            layer: Layer::Output { kind, classes },
         });
     }
     Ok(layers)
@@ -1066,6 +1110,7 @@ fn publish(
                     );
                 }
                 Layer::Pooling(spec) => return spatial_layers::pooling_2d(spec, &name, function),
+                Layer::FlattenImage => (K::OnnxFlatten, "Flatten", vec![]),
                 Layer::Dense { weights, bias } => (
                     K::FullyConnected,
                     "Fully Connected",
@@ -1098,15 +1143,22 @@ fn publish(
                 Layer::Relu => (K::Relu, "ReLU", vec![]),
                 Layer::Elu(alpha) => (K::Elu, "ELU", vec![("Alpha", Value::Num(alpha))]),
                 Layer::Softmax => (K::Softmax, "Softmax", vec![]),
-                Layer::Output(OutputLayer::Classification) => (
+                Layer::Output {
+                    kind: OutputLayer::Classification,
+                    classes,
+                } => (
                     K::ClassificationOutput,
                     "Classification Output",
-                    vec![("Classes", Value::string("auto"))],
+                    vec![("Classes", classes.unwrap_or_else(|| Value::string("auto")))],
                 ),
-                Layer::Output(OutputLayer::Regression) => {
-                    (K::RegressionOutput, "Regression Output", vec![])
-                }
-                Layer::Output(OutputLayer::PixelClassification) => {
+                Layer::Output {
+                    kind: OutputLayer::Regression,
+                    ..
+                } => (K::RegressionOutput, "Regression Output", vec![]),
+                Layer::Output {
+                    kind: OutputLayer::PixelClassification,
+                    ..
+                } => {
                     unreachable!("preflight rejects pixel-classification")
                 }
             };

@@ -393,6 +393,7 @@ pub(crate) fn serialized_layer_kind(
                 | DeepLearningLayerKind::Softmax
                 | DeepLearningLayerKind::Convolution2D
                 | DeepLearningLayerKind::GroupedConvolution2D
+                | DeepLearningLayerKind::OnnxFlatten
                 | DeepLearningLayerKind::MaxPooling2D
                 | DeepLearningLayerKind::AveragePooling2D
                 | DeepLearningLayerKind::ClassificationOutput
@@ -489,6 +490,7 @@ pub(crate) fn reconcile_serialized_layer(
         | DeepLearningLayerKind::Softmax
         | DeepLearningLayerKind::Convolution2D
         | DeepLearningLayerKind::GroupedConvolution2D
+        | DeepLearningLayerKind::OnnxFlatten
         | DeepLearningLayerKind::MaxPooling2D
         | DeepLearningLayerKind::AveragePooling2D
         | DeepLearningLayerKind::ClassificationOutput

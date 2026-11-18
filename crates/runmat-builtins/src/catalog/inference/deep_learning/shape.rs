@@ -56,7 +56,7 @@ pub(super) fn output_shape(
     let Some((first_kind, first_layer)) = layers.first().copied() else {
         return ShapeFact::Unknown;
     };
-    let Some(kind) = input_kind(first_layer, first_kind) else {
+    let Some(mut kind) = input_kind(first_layer, first_kind) else {
         return ShapeFact::Unknown;
     };
     let Some(mut dims) = input.shape.known_dims() else {
@@ -144,6 +144,21 @@ pub(super) fn output_shape(
                         *dimension = None;
                     }
                 }
+            }
+            DeepLearningLayerKind::OnnxFlatten => {
+                if kind != DeepLearningInputKind::Image2d {
+                    return ShapeFact::Unknown;
+                }
+                let batch = axes.index(Axis::Batch).map_or(Some(1), |axis| dims[axis]);
+                let width = dims
+                    .iter()
+                    .zip(axes.axes())
+                    .filter(|(_, axis)| matches!(axis, Axis::Spatial | Axis::Channel))
+                    .try_fold(1usize, |size, (extent, _)| size.checked_mul((*extent)?));
+                dims = vec![width, batch];
+                axes = DeepLearningAxisLayout::from_axes(&[Axis::Channel, Axis::Batch])
+                    .expect("ONNX flattened feature axes");
+                kind = DeepLearningInputKind::Feature;
             }
             DeepLearningLayerKind::Lstm
             | DeepLearningLayerKind::Bilstm

@@ -30,6 +30,7 @@ pub(in crate::builtins::deep_learning) enum Controls {
     Convolution(conv::ConvOptions),
     SpatialConvolution(conv::spatial::Spec),
     SpatialPooling(pooling::spatial::Spec),
+    FlattenImage,
     Recurrent(recurrent::RecurrentOptions),
     Normalization(normalization::NormalizationOptions),
     Pooling,
@@ -188,6 +189,7 @@ pub(super) fn decode(
         K::Convolution2D | K::GroupedConvolution2D => {
             Controls::SpatialConvolution(conv::spatial::Spec::from_layer(layer, function)?)
         }
+        K::OnnxFlatten => Controls::FlattenImage,
         K::MaxPooling2D | K::AveragePooling2D => {
             let reduction = if kind == K::AveragePooling2D {
                 pooling::spatial::Reduction::Average

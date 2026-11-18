@@ -54,6 +54,7 @@ mod tests {
             !kind.is_spatial_convolution()
                 && !kind.is_spatial_pool()
                 && !kind.has_numbered_data_inputs()
+                && *kind != DeepLearningLayerKind::OnnxFlatten
         });
         for (name, kind) in names.into_iter().zip(constructors) {
             assert_eq!(DeepLearningLayerKind::from_constructor(name), Some(kind));

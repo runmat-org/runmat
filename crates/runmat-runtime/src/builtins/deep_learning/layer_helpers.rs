@@ -51,6 +51,7 @@ pub(super) fn publishes_fixed_ports(kind: DeepLearningLayerKind) -> bool {
             | DeepLearningLayerKind::ImageInput
             | DeepLearningLayerKind::Dropout
             | DeepLearningLayerKind::Softmax
+            | DeepLearningLayerKind::OnnxFlatten
     ) || kind.is_spatial_convolution()
         || kind.is_spatial_pool()
 }

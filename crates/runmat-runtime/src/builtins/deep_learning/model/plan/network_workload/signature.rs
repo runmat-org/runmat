@@ -203,6 +203,7 @@ impl Encoder {
             DeepLearningLayerKind::Addition => 20,
             DeepLearningLayerKind::DepthConcatenation => 21,
             DeepLearningLayerKind::GroupedConvolution2D => 22,
+            DeepLearningLayerKind::OnnxFlatten => 23,
         });
     }
 
@@ -281,6 +282,7 @@ impl Encoder {
                     WindowPolicy::FullExcludePadding => 2,
                 });
             }
+            Controls::FlattenImage => self.tag(21),
             Controls::Recurrent(options) => {
                 self.tag(3);
                 self.number(options.hidden_size);

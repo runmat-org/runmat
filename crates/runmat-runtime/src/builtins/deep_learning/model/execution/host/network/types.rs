@@ -47,6 +47,7 @@ pub(in crate::builtins::deep_learning) enum HostStep<'a> {
         spec: conv::spatial::Spec,
     },
     Pooling2d(pooling::spatial::Spec),
+    FlattenImage,
     LayerNormalization {
         scale: &'a Tensor,
         offset: &'a Tensor,
@@ -146,7 +147,8 @@ impl PinnedStep {
             | HostStep::ClassificationOutput
             | HostStep::RegressionOutput
             | HostStep::Convolution2d { .. }
-            | HostStep::Pooling2d(_) => return None,
+            | HostStep::Pooling2d(_)
+            | HostStep::FlattenImage => return None,
             HostStep::FullyConnected { weights, bias } => Self::FullyConnected {
                 weights: (**weights).clone(),
                 bias: (**bias).clone(),

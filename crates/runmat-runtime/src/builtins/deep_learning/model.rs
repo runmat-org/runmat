@@ -40,6 +40,7 @@ mod table_rows;
 pub(super) mod topology;
 
 use admission::require_network_object;
+pub(super) use classification::imported_classes;
 pub(in crate::builtins) use classification::{
     classify_legacy_network, is_legacy_classification_network,
 };

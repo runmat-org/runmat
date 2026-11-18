@@ -245,7 +245,7 @@ impl Classes {
 
 /// Importers bind score channels to either caller-supplied labels or a
 /// documented numbered dictionary. Ordinary classify never invents classes.
-pub(super) fn imported_classes(
+pub(in crate::builtins::deep_learning) fn imported_classes(
     value: Option<&Value>,
     count: usize,
     function: &'static str,

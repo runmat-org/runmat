@@ -347,6 +347,22 @@ fn view_layers_with_dag<'a>(
                     deep_learning_error(function, "2-D convolution output size overflows")
                 })?);
             }
+            Some(DeepLearningLayerKind::OnnxFlatten) => {
+                use super::super::execution::host::spatial::chw_feature_count;
+                let (Some(spatial), Some(input_channels)) = (image_extents, channels) else {
+                    return Err(deep_learning_error(
+                        function,
+                        "ONNX Flatten requires known 2-D image geometry",
+                    ));
+                };
+                let width = chw_feature_count(spatial, input_channels).ok_or_else(|| {
+                    deep_learning_error(function, "ONNX flattened feature width overflows")
+                })?;
+                channels = Some(width);
+                spatial_elements = Some(1);
+                input_geometry = Some(InputGeometry::Feature);
+                image_extents = None;
+            }
             Some(
                 kind @ (DeepLearningLayerKind::MaxPooling2D
                 | DeepLearningLayerKind::AveragePooling2D),

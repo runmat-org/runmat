@@ -5,7 +5,7 @@ use futures::executor::block_on;
 use runmat_builtins::DeepLearningLayerKind as K;
 use runmat_value::{NumericDType, NumericStorage, Tensor, Value};
 
-use crate::dispatcher::call_builtin_async;
+use crate::dispatcher::{call_builtin_async, call_builtin_async_with_outputs};
 
 use super::super::{
     encode::{encode_initializer, put_varint},
@@ -128,11 +128,155 @@ fn model(input: [Option<u64>; 3], output_width: u64, count_pad: bool, left_pad: 
         12,
         &info("y", &[Some(3), Some(1), Some(output_width)]),
     );
+    encode_model(graph)
+}
+
+fn encode_model(graph: Vec<u8>) -> Vec<u8> {
     let mut model = Vec::new();
     number(&mut model, 1, 10);
     bytes(&mut model, 7, &graph);
     bytes(&mut model, 8, b"\x10\x11"); // Standard opset 17.
     model
+}
+
+fn flatten_model(axis: i64, with_head: bool) -> Vec<u8> {
+    let mut graph = Vec::new();
+    bytes(&mut graph, 2, b"FlattenWitness");
+    let output = if with_head { "features" } else { "y" };
+    bytes(
+        &mut graph,
+        1,
+        &node(
+            "Flatten",
+            &["x"],
+            output,
+            &[attribute("axis", 2, |attr| number(attr, 3, axis as u64))],
+        ),
+    );
+    let features = if with_head {
+        bytes(
+            &mut graph,
+            1,
+            &node("Gemm", &["features", "w"], "scores", &[]),
+        );
+        bytes(&mut graph, 1, &node("Softmax", &["scores"], "y", &[]));
+        let data = (0..12usize)
+            .flat_map(|index| {
+                [
+                    if matches!(index, 1 | 8) { 1. } else { 0. },
+                    if matches!(index, 3 | 9) { 1. } else { 0. },
+                ]
+            })
+            .collect();
+        bytes(
+            &mut graph,
+            5,
+            &encode_initializer(
+                &Initializer {
+                    name: "w".into(),
+                    dims: vec![12, 2],
+                    data: NumericStorage::F64(data),
+                },
+                NumericDType::F64,
+            ),
+        );
+        2
+    } else {
+        12
+    };
+    bytes(&mut graph, 11, &info("x", &[Some(2), Some(2), Some(3)]));
+    bytes(&mut graph, 12, &info("y", &[Some(features)]));
+    encode_model(graph)
+}
+
+#[test]
+fn imports_onnx_flatten_in_chw_order_and_feeds_a_legacy_dense_classifier() {
+    use crate::builtins::table::categorical_observation_labels;
+
+    let _provider = runmat_filesystem::provider_override_lock();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("flatten.onnx");
+    let file = Value::string(path.to_string_lossy().into_owned());
+    let args = [
+        file.clone(),
+        Value::string("TargetNetwork"),
+        Value::string("dlnetwork"),
+        Value::string("InputDataFormats"),
+        Value::string("BCSS"),
+        Value::string("OutputDataFormats"),
+        Value::string("BC"),
+    ];
+    std::fs::write(&path, flatten_model(2, false)).unwrap();
+    let error = block_on(call_builtin_async("importONNXNetwork", &args)).unwrap_err();
+    assert!(error.message().contains("Flatten along the batch boundary"));
+    std::fs::write(&path, flatten_model(1, false)).unwrap();
+    let layers = block_on(call_builtin_async("importONNXLayers", &args)).unwrap();
+    let network = block_on(call_builtin_async("dlnetwork", &[layers.value().clone()])).unwrap();
+    let Value::Object(network) = network.value() else {
+        panic!("typed dlnetwork")
+    };
+    let Some(Value::ObjectArray(layers)) = network.property("Layers") else {
+        panic!("typed layer column")
+    };
+    assert!(matches!(&layers.data()[1], Value::Object(layer)
+        if layer.class_name().is(K::OnnxFlatten.class())));
+    let first = [1., 4., 2., 5., 3., 6., 101., 104., 102., 105., 103., 106.];
+    let data = first
+        .into_iter()
+        .chain(first.into_iter().map(|number| -number))
+        .collect();
+    let image = Value::Tensor(Tensor::new(data, vec![2, 3, 2, 2]).unwrap());
+    let prediction = block_on(
+        crate::builtins::deep_learning::model::predict_deep_learning_object(
+            network.clone(),
+            image.clone(),
+            vec![],
+        ),
+    )
+    .unwrap();
+    let [Value::Tensor(flat)] = prediction.as_slice() else {
+        panic!("flattened features")
+    };
+    let first = [1., 2., 3., 4., 5., 6., 101., 102., 103., 104., 105., 106.];
+    let expected = first
+        .into_iter()
+        .chain(first.into_iter().map(|number| -number))
+        .collect::<Vec<_>>();
+    assert_eq!(flat.shape(), [12, 2]);
+    assert_eq!(flat.as_f64_slice().unwrap(), expected);
+
+    // -3 is the same boundary for a rank-four tensor in opset 17.
+    std::fs::write(&path, flatten_model(-3, true)).unwrap();
+    let dag = block_on(call_builtin_async("importONNXNetwork", &[file])).unwrap();
+    assert!(matches!(dag.value(), Value::Object(network)
+        if network.class_name().is(runmat_types::standard::DAG_NETWORK)));
+    let prediction = block_on(call_builtin_async_with_outputs(
+        "classify",
+        &[dag.value().clone(), image],
+        2,
+    ))
+    .unwrap();
+    let Value::OutputList(outputs) = prediction.value() else {
+        panic!("classification outputs")
+    };
+    let [Value::Object(labels), Value::Tensor(scores)] = outputs.as_slice() else {
+        panic!("categorical labels and native scores")
+    };
+    assert_eq!(
+        categorical_observation_labels(labels).unwrap(),
+        [Some("2".into()), Some("1".into())]
+    );
+    assert_eq!(scores.shape(), [2, 2]);
+    // The C/H/W sequence feeds paired dense weights with logits [105,108]
+    // in the first sample and their negatives in the second sample.
+    for (&actual, expected) in scores.as_f32_slice().unwrap().iter().zip([
+        0.047_425_87,
+        0.952_574_13,
+        0.952_574_13,
+        0.047_425_87,
+    ]) {
+        assert!((actual - expected).abs() < 1e-6, "{actual} != {expected}");
+    }
 }
 
 #[test]

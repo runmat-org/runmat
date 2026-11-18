@@ -20,6 +20,7 @@ pub enum DeepLearningLayerKind {
     Convolution1D,
     Convolution2D,
     GroupedConvolution2D,
+    OnnxFlatten,
     MaxPooling2D,
     AveragePooling2D,
     Addition,
@@ -71,7 +72,7 @@ impl DeepLearningLayerKind {
         }
     }
 
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Input,
         Self::FeatureInput,
         Self::SequenceInput,
@@ -80,6 +81,7 @@ impl DeepLearningLayerKind {
         Self::Convolution1D,
         Self::Convolution2D,
         Self::GroupedConvolution2D,
+        Self::OnnxFlatten,
         Self::MaxPooling2D,
         Self::AveragePooling2D,
         Self::Addition,
@@ -109,6 +111,7 @@ impl DeepLearningLayerKind {
             Self::GroupedConvolution2D => {
                 runmat_types::standard::GROUPED_CONVOLUTION_2D_LAYER_CLASS
             }
+            Self::OnnxFlatten => runmat_types::standard::ONNX_FLATTEN_LAYER_CLASS,
             Self::MaxPooling2D => runmat_types::standard::MAX_POOLING_2D_LAYER_CLASS,
             Self::AveragePooling2D => runmat_types::standard::AVERAGE_POOLING_2D_LAYER_CLASS,
             Self::Addition => runmat_types::standard::ADDITION_LAYER_CLASS,
