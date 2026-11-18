@@ -107,14 +107,6 @@ impl FrozenScriptWorkspace {
     pub(in crate::session) fn graph(&self) -> &PayloadGraph {
         &self.code.graph
     }
-
-    pub(in crate::session) fn primary_unit(&self) -> &[u8] {
-        &self.code.primary_unit
-    }
-
-    pub(in crate::session) fn roots(&self) -> &runmat_execution::value::GraphInvocationRoots {
-        &self.roots
-    }
 }
 
 impl SelectedGraphSnapshot {
