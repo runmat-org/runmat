@@ -110,6 +110,7 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
     }
     let mut channels = None;
     let mut spatial_elements = Some(1usize);
+    let mut image_extents = None;
     let mut input_geometry = None;
     let mut out = Vec::new();
     for (index, layer) in layers.iter().enumerate() {
@@ -184,6 +185,7 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
                     )
                 })?);
                 input_geometry = Some(InputGeometry::Image);
+                image_extents = Some([size.height, size.width]);
             }
             Some(DeepLearningLayerKind::FullyConnected) => {
                 let output_width = positive_property_usize(layer, "OutputSize", function)?;
@@ -228,6 +230,7 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
                 if image {
                     spatial_elements = Some(1);
                     input_geometry = Some(InputGeometry::Feature);
+                    image_extents = None;
                 }
             }
             Some(DeepLearningLayerKind::Convolution1D) => {
@@ -256,6 +259,43 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
                 // Convolution output geometry is dynamic here. Its actual
                 // spatial extent is checked by the shared execution plan.
                 spatial_elements = None;
+                image_extents = None;
+            }
+            Some(DeepLearningLayerKind::Convolution2D) => {
+                use super::super::execution::host::conv::spatial::Spec;
+                let spec = Spec::from_layer(layer, function)?;
+                let input = image_extents.ok_or_else(|| {
+                    deep_learning_error(function, "2-D convolution requires image input geometry")
+                })?;
+                let [h, w] = spec
+                    .output_spatial(input)
+                    .map_err(|error| deep_learning_error(function, error.to_string()))?;
+                channels = width_option(layer, "NumChannels", channels, function)?;
+                let channels_in = channels.ok_or_else(|| {
+                    deep_learning_error(function, "2-D convolution requires known image channels")
+                })?;
+                for (role, dimensions) in [
+                    (
+                        ParameterRole::Weights,
+                        spec.weight_shape(channels_in).to_vec(),
+                    ),
+                    (ParameterRole::Bias, spec.bias_shape().to_vec()),
+                ] {
+                    push_parameter(
+                        &mut out,
+                        layer,
+                        index,
+                        &names[index],
+                        role,
+                        ParameterShape::Dimensions(dimensions.into_iter().map(Some).collect()),
+                        function,
+                    )?;
+                }
+                channels = Some(spec.filters);
+                image_extents = Some([h, w]);
+                spatial_elements = Some(h.checked_mul(w).ok_or_else(|| {
+                    deep_learning_error(function, "2-D convolution output size overflows")
+                })?);
             }
             Some(
                 kind @ (DeepLearningLayerKind::Lstm
@@ -322,6 +362,7 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
                 }
                 channels = units.checked_mul(if bidirectional { 2 } else { 1 });
                 spatial_elements = Some(1);
+                image_extents = None;
             }
             Some(DeepLearningLayerKind::LayerNormalization) => {
                 channels = width_option(layer, "NumChannels", channels, function)?;
@@ -343,6 +384,7 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
             }
             Some(DeepLearningLayerKind::GlobalAveragePooling1D) => {
                 spatial_elements = Some(1);
+                image_extents = None;
                 input_geometry = match input_geometry {
                     Some(InputGeometry::SpatialSequence) => Some(InputGeometry::VectorSequence),
                     _ => Some(InputGeometry::Feature),

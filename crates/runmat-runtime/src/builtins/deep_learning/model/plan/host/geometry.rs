@@ -100,6 +100,16 @@ impl<'a> HostNetworkPlan<'a> {
             .any(|step| matches!(step.controls, Controls::Dropout { training: true, .. }))
     }
 
+    pub(in crate::builtins::deep_learning) fn require_adjoint(&self) -> BuiltinResult<()> {
+        if self.steps.iter().any(|step| step.kind == K::Convolution2D) {
+            return Err(crate::builtins::deep_learning::unsupported_error(
+                self.function,
+                "2-D convolution does not yet support network differentiation",
+            ));
+        }
+        Ok(())
+    }
+
     pub(in crate::builtins::deep_learning) fn execution_precision(&self) -> NumericDType {
         self.precision
     }
@@ -211,6 +221,19 @@ impl<'a> HostNetworkPlan<'a> {
             function,
         )?;
         validate_hidden_batches(&steps, &batches, function)?;
+        for step in steps.iter().filter(|step| step.kind == K::Convolution2D) {
+            if parameters
+                .iter()
+                .filter(|row| row.key.layer_index == step.index)
+                .filter_map(|row| row.value)
+                .any(|value| matches!(forward_data(value), Value::GpuTensor(_)))
+            {
+                return Err(crate::builtins::deep_learning::unsupported_error(
+                    function,
+                    "2-D convolution requires host parameters",
+                ));
+            }
+        }
         let image_normalization = admit_image_normalization(
             first,
             &input_axes,
@@ -337,6 +360,14 @@ fn admit_uninitialized_geometry(
         function,
     )?;
     validate_hidden_batches(&steps, &batches, function)?;
+    if matches!(invocation, UninitializedInput::Training { .. })
+        && steps.iter().any(|step| step.kind == K::Convolution2D)
+    {
+        return Err(crate::builtins::deep_learning::unsupported_error(
+            function,
+            "2-D convolution does not yet support training",
+        ));
+    }
     if matches!(invocation, UninitializedInput::Training { .. })
         && input_payload_kind == InputPayloadKind::Complex
         && !steps
@@ -539,6 +570,12 @@ fn admit_layers(
         };
         let kind = K::from_identity(layer.class_name())
             .ok_or_else(|| fail(function, "unsupported layer"))?;
+        if resident && kind == K::Convolution2D {
+            return Err(crate::builtins::deep_learning::unsupported_error(
+                function,
+                "2-D convolution requires host predictors",
+            ));
+        }
         if first_kind == K::ImageInput
             && matches!(kind, K::Convolution1D | K::GlobalAveragePooling1D)
         {

@@ -36,6 +36,8 @@ pub const BILSTM_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.BiLSTMLayer");
 pub const CONVOLUTION_1D_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.Convolution1DLayer");
+pub const CONVOLUTION_2D_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.cnn.layer.Convolution2DLayer");
 
 pub const LAYER_CLASS: StaticClassIdentity = StaticClassIdentity::new("nnet.cnn.layer.Layer");
 
@@ -63,6 +65,7 @@ pub fn layer_array_leaf(identity: &ClassIdentity) -> Option<StaticClassIdentity>
         GRU_LAYER_CLASS,
         BILSTM_LAYER_CLASS,
         CONVOLUTION_1D_LAYER_CLASS,
+        CONVOLUTION_2D_LAYER_CLASS,
     ]
     .into_iter()
     .find(|leaf| identity.is(*leaf))

@@ -28,6 +28,16 @@ pub(super) fn fans(shape: &[usize], function: &'static str) -> BuiltinResult<(us
                 )
             })
         }
+        [height, width, channels, filters] => {
+            let area = height.checked_mul(*width);
+            area.and_then(|area| area.checked_mul(*channels).zip(area.checked_mul(*filters)))
+                .ok_or_else(|| {
+                    deep_learning_error(
+                        function,
+                        format!("{function}: initializer fan geometry overflows"),
+                    )
+                })
+        }
         _ => Err(deep_learning_error(
             function,
             format!("{function}: random initializer requires a matrix or convolution kernel"),

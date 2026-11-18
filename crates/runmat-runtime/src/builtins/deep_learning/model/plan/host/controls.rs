@@ -25,6 +25,7 @@ pub(in crate::builtins::deep_learning) enum Controls {
     ImageRescale { symmetric: bool },
     Dense,
     Convolution(conv::ConvOptions),
+    SpatialConvolution(conv::spatial::Spec),
     Recurrent(recurrent::RecurrentOptions),
     Normalization(normalization::NormalizationOptions),
     Pooling,
@@ -179,6 +180,9 @@ pub(super) fn decode(
                 padding,
                 padding_value,
             })
+        }
+        K::Convolution2D => {
+            Controls::SpatialConvolution(conv::spatial::Spec::from_layer(layer, function)?)
         }
         K::Lstm | K::Bilstm | K::Gru => {
             for option in [O::HasStateInputs, O::HasStateOutputs] {

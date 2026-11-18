@@ -231,6 +231,11 @@ impl PreparedHostNetwork<'_> {
                         bias: self.parameter(index, ParameterRole::Bias),
                         options,
                     },
+                    Controls::SpatialConvolution(spec) => HostStep::Convolution2d {
+                        weights: self.parameter(index, ParameterRole::Weights),
+                        bias: self.parameter(index, ParameterRole::Bias),
+                        spec,
+                    },
                     Controls::Recurrent(options) => HostStep::Recurrent {
                         input_weights: self.parameter(index, ParameterRole::InputWeights),
                         recurrent_weights: self.parameter(index, ParameterRole::RecurrentWeights),
@@ -272,6 +277,9 @@ impl PreparedHostNetwork<'_> {
         capture: bool,
         runtime: Option<&crate::context::RuntimeContext>,
     ) -> BuiltinResult<HostExecutionResult> {
+        if capture {
+            self.plan.require_adjoint()?;
+        }
         // Normalize the admitted input exactly once per execution, including each
         // minibatch. Downstream tape inputs pin the normalized predictor.
         let mut input_adjoint = None;

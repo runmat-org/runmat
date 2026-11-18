@@ -19,6 +19,15 @@ pub(in crate::builtins::deep_learning) fn execute(
     mut random: Option<&mut RandomTurn>,
     function: &'static str,
 ) -> Result<HostExecutionResult, HostError> {
+    if capture
+        && steps
+            .iter()
+            .any(|step| matches!(step, HostStep::Convolution2d { .. }))
+    {
+        return Err(HostError::Invalid(
+            "2-D convolution does not yet support network differentiation",
+        ));
+    }
     if !matches_payload_axes(&input, &input_axes) {
         return Err(HostError::Invalid(
             "host input payload does not match its admitted axes",
@@ -146,6 +155,22 @@ fn apply(
             Ok((
                 HostValue::Real(output.tensor),
                 output.axes,
+                StepCache::None,
+                Vec::new(),
+            ))
+        }
+        (
+            HostStep::Convolution2d {
+                weights,
+                bias,
+                spec,
+            },
+            HostValue::Real(input),
+        ) => {
+            let (tensor, output_axes) = conv::spatial::forward(input, weights, bias, axes, *spec)?;
+            Ok((
+                HostValue::Real(tensor),
+                output_axes,
                 StepCache::None,
                 Vec::new(),
             ))

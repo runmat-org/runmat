@@ -254,7 +254,7 @@ impl DeepLearningLayerKind {
         match self {
             K::FeatureInput | K::SequenceInput | K::ImageInput => input::supports(self, option),
             K::FullyConnected => dense::supports(option),
-            K::Convolution1D => convolution::supports(option),
+            K::Convolution1D | K::Convolution2D => convolution::supports(option),
             K::Lstm | K::Bilstm => recurrent::supports(option),
             K::Gru => {
                 matches!(option, O::ResetGateMode)

@@ -121,6 +121,20 @@ pub(super) fn output_shape(
                     return ShapeFact::Unknown;
                 }
             }
+            DeepLearningLayerKind::Convolution2D => {
+                if kind != DeepLearningInputKind::Image2d {
+                    return ShapeFact::Unknown;
+                }
+                let Some(channel_axis) = axes.index(Axis::Channel) else {
+                    return ShapeFact::Unknown;
+                };
+                for (dimension, label) in dims.iter_mut().zip(axes.axes()) {
+                    if *label == Axis::Spatial {
+                        *dimension = None;
+                    }
+                }
+                dims[channel_axis] = known_channel_extent(*layer_kind, layer);
+            }
             DeepLearningLayerKind::Lstm
             | DeepLearningLayerKind::Bilstm
             | DeepLearningLayerKind::Gru => {

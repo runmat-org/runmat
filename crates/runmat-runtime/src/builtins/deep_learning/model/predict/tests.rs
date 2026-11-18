@@ -84,6 +84,76 @@ fn image_input_prediction_preserves_single_images_and_sscb_batches() {
     }
 }
 
+#[test]
+fn image_convolution_prediction_uses_spatial_slots_and_cross_correlation() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    use crate::builtins::deep_learning::layer_object;
+    use runmat_builtins::{DeepLearningLayerKind as K, DeepLearningLayerOption as O};
+    use std::collections::BTreeMap;
+
+    let row = |values: Vec<f64>| {
+        let width = values.len();
+        Value::Tensor(Tensor::new(values, vec![1, width]).unwrap())
+    };
+    let layer = block_on(image_input_layer_builtin(
+        row(vec![3., 4.]),
+        builtin_arguments(vec![Value::string("Normalization"), Value::string("none")]),
+    ))
+    .unwrap();
+    let conv = layer_object(
+        K::Convolution2D.class(),
+        "Convolution",
+        vec![
+            ("FilterSize", row(vec![2., 2.])),
+            ("NumFilters", Value::Num(2.)),
+            ("PaddingMode", Value::string("manual")),
+            ("PaddingSize", row(vec![1., 0., 0., 0.])),
+        ],
+        BTreeMap::from([
+            (O::Name, Value::string("conv")),
+            (O::NumChannels, Value::Num(1.)),
+            (O::Stride, row(vec![1., 2.])),
+            (O::DilationFactor, row(vec![2., 1.])),
+            (O::PaddingValue, Value::Num(0.)),
+            (
+                O::Weights,
+                Value::Tensor(
+                    Tensor::from_f32(vec![1., 2., 3., 4., 1., 0., 0., 0.], vec![2, 2, 1, 2])
+                        .unwrap(),
+                ),
+            ),
+            (
+                O::Bias,
+                Value::Tensor(Tensor::from_f32(vec![0.5, -1.], vec![1, 1, 2]).unwrap()),
+            ),
+        ]),
+        "predict",
+    )
+    .unwrap();
+    let network = block_on(dlnetwork_builtin(vec![Value::Cell(
+        CellArray::new(vec![layer, conv], 2, 1).unwrap(),
+    )]))
+    .unwrap();
+    let Value::Object(network) = network.value() else {
+        panic!("image convolution network")
+    };
+    let x = Tensor::from_f32((1..=12).map(|n| n as f32).collect(), vec![3, 4]).unwrap();
+    let output = block_on(predict_deep_learning_object(
+        network,
+        Value::Tensor(x),
+        vec![],
+    ))
+    .unwrap();
+    let [Value::Tensor(output)] = output.as_slice() else {
+        panic!("numeric convolution output")
+    };
+    assert_eq!(output.shape(), [2, 2, 2]);
+    assert_eq!(
+        output.as_f32_slice().unwrap(),
+        [24.5, 43.5, 60.5, 103.5, -1., 0., -1., 6.]
+    );
+}
+
 fn split_image_layer(size: Vec<f64>) -> Value {
     let rank = size.len();
     block_on(image_input_layer_builtin(

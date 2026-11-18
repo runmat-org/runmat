@@ -1,0 +1,232 @@
+//! Real 2-D cross-correlation for the canonical image convolution layer.
+
+use runmat_builtins::{DeepLearningAxisLabel as A, DeepLearningAxisLayout};
+use runmat_value::{ObjectInstance, Tensor};
+
+use crate::builtins::deep_learning::model::{execution::host::numeric::Real, plan::axes::AxisPlan};
+use crate::builtins::deep_learning::{
+    deep_learning_error, numeric_scalar, numeric_values, numeric_vector, positive_usize,
+    scalar_text,
+};
+use crate::BuiltinResult;
+
+use super::ConvError;
+
+#[derive(Clone, Copy)]
+pub(in crate::builtins::deep_learning) struct Spec {
+    pub kernel: [usize; 2],
+    pub stride: [usize; 2],
+    pub dilation: [usize; 2],
+    /// Top, bottom, left, right.
+    pub pad: [usize; 4],
+    pub filters: usize,
+}
+
+impl Spec {
+    pub fn from_layer(layer: &ObjectInstance, function: &'static str) -> BuiltinResult<Self> {
+        let err = |detail: &str| deep_learning_error(function, format!("{function}: {detail}"));
+        let required = |name| {
+            layer
+                .property(name)
+                .ok_or_else(|| err("2-D convolution is missing a geometry property"))
+        };
+        let pair = |name| -> BuiltinResult<[usize; 2]> {
+            let values = numeric_vector(required(name)?, function, name)?;
+            values
+                .try_into()
+                .map_err(|_| err("2-D convolution expects height and width geometry"))
+        };
+        if layer.property("Padding").is_some()
+            || !scalar_text(required("PaddingMode")?, function)?.eq_ignore_ascii_case("manual")
+            || numeric_scalar(required("PaddingValue")?, function, "PaddingValue")? != 0.0
+        {
+            return Err(err("2-D convolution supports only explicit zero padding"));
+        }
+        let extents = numeric_values(required("PaddingSize")?, function, "PaddingSize")?;
+        let [top, bottom, left, right] = extents.as_slice() else {
+            return Err(err(
+                "PaddingSize must contain top, bottom, left and right extents",
+            ));
+        };
+        let extent = |size: f64| -> BuiltinResult<usize> {
+            if (0.0..=f64::from(u32::MAX)).contains(&size) && size.fract() == 0.0 {
+                Ok(size as usize)
+            } else {
+                Err(err("PaddingSize must contain nonnegative integer extents"))
+            }
+        };
+        Ok(Self {
+            kernel: pair("FilterSize")?,
+            stride: pair("Stride")?,
+            dilation: pair("DilationFactor")?,
+            pad: [
+                extent(*top)?,
+                extent(*bottom)?,
+                extent(*left)?,
+                extent(*right)?,
+            ],
+            filters: positive_usize(required("NumFilters")?, function, "NumFilters")?,
+        })
+    }
+
+    pub fn output_spatial(self, [height, width]: [usize; 2]) -> Result<[usize; 2], ConvError> {
+        let axis = |input: usize, n: usize, before: usize, after: usize| {
+            if input == 0 || self.kernel[n] == 0 || self.dilation[n] == 0 || self.stride[n] == 0 {
+                return Err(ConvError::Invalid(
+                    "2-D convolution requires nonzero spatial extents",
+                ));
+            }
+            let padded = input
+                .checked_add(before)
+                .and_then(|size| size.checked_add(after))
+                .ok_or(ConvError::ShapeOverflow)?;
+            let effective = (self.kernel[n] - 1)
+                .checked_mul(self.dilation[n])
+                .and_then(|size| size.checked_add(1))
+                .ok_or(ConvError::ShapeOverflow)?;
+            let delta = padded.checked_sub(effective).ok_or(ConvError::Invalid(
+                "2-D convolution kernel exceeds the padded input",
+            ))?;
+            Ok(delta / self.stride[n] + 1)
+        };
+        Ok([
+            axis(height, 0, self.pad[0], self.pad[1])?,
+            axis(width, 1, self.pad[2], self.pad[3])?,
+        ])
+    }
+
+    pub fn weight_shape(self, channels: usize) -> [usize; 4] {
+        [self.kernel[0], self.kernel[1], channels, self.filters]
+    }
+
+    pub fn bias_shape(self) -> [usize; 3] {
+        [1, 1, self.filters]
+    }
+}
+
+pub(in crate::builtins::deep_learning) fn admit(
+    axes: &AxisPlan,
+    weights: &[usize],
+    bias: &[usize],
+    spec: Spec,
+) -> Result<AxisPlan, ConvError> {
+    let (height, width, channels, batch) = match (axes.layout().axes(), axes.shape()) {
+        ([A::Spatial, A::Spatial], [h, w]) => (*h, *w, 1, None),
+        ([A::Spatial, A::Spatial, A::Channel], [h, w, c]) => (*h, *w, *c, None),
+        ([A::Spatial, A::Spatial, A::Channel, A::Batch], [h, w, c, b]) => (*h, *w, *c, Some(*b)),
+        _ => {
+            return Err(ConvError::Invalid(
+                "2-D convolution requires SS, SSC or SSCB image axes",
+            ))
+        }
+    };
+    if channels == 0
+        || spec.filters == 0
+        || batch == Some(0)
+        || weights != spec.weight_shape(channels)
+        || bias != spec.bias_shape()
+    {
+        return Err(ConvError::Invalid(
+            "2-D convolution Weights/Bias must match the image channels and filter geometry",
+        ));
+    }
+    let [height, width] = spec.output_spatial([height, width])?;
+    let mut shape = vec![height, width, spec.filters];
+    let mut labels = vec![A::Spatial, A::Spatial, A::Channel];
+    if let Some(batch) = batch {
+        shape.push(batch);
+        labels.push(A::Batch);
+    }
+    let layout = DeepLearningAxisLayout::from_axes(&labels)
+        .map_err(|error| ConvError::Axes(error.into()))?;
+    AxisPlan::new(layout, &shape).map_err(Into::into)
+}
+
+pub(in crate::builtins::deep_learning) fn forward(
+    input: &Tensor,
+    weights: &Tensor,
+    bias: &Tensor,
+    axes: &AxisPlan,
+    spec: Spec,
+) -> Result<(Tensor, AxisPlan), ConvError> {
+    let output = admit(axes, weights.shape(), bias.shape(), spec)?;
+    if input.shape() != axes.shape() {
+        return Err(ConvError::Invalid(
+            "2-D convolution input differs from admitted geometry",
+        ));
+    }
+    let shape = output.shape().to_vec();
+    let tensor = match (
+        input.as_f32_slice(),
+        weights.as_f32_slice(),
+        bias.as_f32_slice(),
+    ) {
+        (Some(x), Some(w), Some(b)) => {
+            Tensor::from_f32(correlate(x, w, b, axes, &output, spec)?, shape)
+        }
+        _ => match (
+            input.as_f64_slice(),
+            weights.as_f64_slice(),
+            bias.as_f64_slice(),
+        ) {
+            (Some(x), Some(w), Some(b)) => {
+                Tensor::new(correlate(x, w, b, axes, &output, spec)?, shape)
+            }
+            _ => return Err(ConvError::UnsupportedPrecision),
+        },
+    }
+    .map_err(ConvError::Storage)?;
+    Ok((tensor, output))
+}
+
+fn correlate<T: Real>(
+    input: &[T],
+    weights: &[T],
+    bias: &[T],
+    axes: &AxisPlan,
+    output: &AxisPlan,
+    spec: Spec,
+) -> Result<Vec<T>, ConvError> {
+    let [height, width] = [axes.shape()[0], axes.shape()[1]];
+    let [out_h, out_w] = [output.shape()[0], output.shape()[1]];
+    let channels = axes.axis_size(A::Channel).unwrap_or(1);
+    let batches = axes.axis_size(A::Batch).unwrap_or(1);
+    let [kh, kw] = spec.kernel;
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(output.element_count())
+        .map_err(|error| ConvError::Storage(error.to_string()))?;
+    for batch in 0..batches {
+        for (filter, &bias) in bias.iter().enumerate() {
+            for x in 0..out_w {
+                for y in 0..out_h {
+                    let mut total = T::zero();
+                    for channel in 0..channels {
+                        for ky in 0..kh {
+                            for kx in 0..kw {
+                                // Checked padded geometry bounds the origin
+                                // plus each dilated coordinate by its extent.
+                                let row = (y * spec.stride[0] + ky * spec.dilation[0])
+                                    .checked_sub(spec.pad[0]);
+                                let col = (x * spec.stride[1] + kx * spec.dilation[1])
+                                    .checked_sub(spec.pad[2]);
+                                let sample = match (row, col) {
+                                    (Some(row), Some(col)) if row < height && col < width => {
+                                        input[row
+                                            + height * (col + width * (channel + channels * batch))]
+                                    }
+                                    _ => T::zero(),
+                                };
+                                let weight =
+                                    weights[ky + kh * (kx + kw * (channel + channels * filter))];
+                                total += sample * weight;
+                            }
+                        }
+                    }
+                    values.push(total + bias);
+                }
+            }
+        }
+    }
+    Ok(values)
+}

@@ -10,6 +10,8 @@ pub enum DeepLearningLayerStructuralProperty {
     OutputSize,
     FilterSize,
     NumFilters,
+    PaddingSize,
+    PaddingMode,
     NumHiddenUnits,
     Alpha,
     Probability,
@@ -27,6 +29,8 @@ impl DeepLearningLayerStructuralProperty {
         Self::OutputSize,
         Self::FilterSize,
         Self::NumFilters,
+        Self::PaddingSize,
+        Self::PaddingMode,
         Self::NumHiddenUnits,
         Self::Alpha,
         Self::Probability,
@@ -44,6 +48,8 @@ impl DeepLearningLayerStructuralProperty {
             Self::OutputSize => "OutputSize",
             Self::FilterSize => "FilterSize",
             Self::NumFilters => "NumFilters",
+            Self::PaddingSize => "PaddingSize",
+            Self::PaddingMode => "PaddingMode",
             Self::NumHiddenUnits => "NumHiddenUnits",
             Self::Alpha => "Alpha",
             Self::Probability => "Probability",
@@ -68,14 +74,17 @@ impl DeepLearningLayerStructuralProperty {
             Self::InputSize => kind.is_input(),
             Self::InputFormat => matches!(kind, K::Input),
             Self::OutputSize => matches!(kind, K::FullyConnected),
-            Self::FilterSize | Self::NumFilters => matches!(kind, K::Convolution1D),
+            Self::FilterSize | Self::NumFilters => {
+                matches!(kind, K::Convolution1D | K::Convolution2D)
+            }
+            Self::PaddingSize | Self::PaddingMode => matches!(kind, K::Convolution2D),
             Self::NumHiddenUnits => matches!(kind, K::Lstm | K::Bilstm | K::Gru),
             Self::Alpha => matches!(kind, K::Elu),
             Self::Probability => matches!(kind, K::Dropout),
             Self::NumInputs | Self::InputNames | Self::NumOutputs | Self::OutputNames => {
                 matches!(
                     kind,
-                    K::Input | K::ImageInput | K::Dropout | K::Gru | K::Softmax
+                    K::Input | K::ImageInput | K::Convolution2D | K::Dropout | K::Gru | K::Softmax
                 )
             }
         }

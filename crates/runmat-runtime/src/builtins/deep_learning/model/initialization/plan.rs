@@ -91,10 +91,17 @@ fn parse_initializer(
         }
     };
     let supported = match role {
-        ParameterRole::Weights if kind == DeepLearningLayerKind::Convolution1D => !matches!(
-            builtin,
-            BuiltinInitializer::Orthogonal | BuiltinInitializer::UnitForget
-        ),
+        ParameterRole::Weights
+            if matches!(
+                kind,
+                DeepLearningLayerKind::Convolution1D | DeepLearningLayerKind::Convolution2D
+            ) =>
+        {
+            !matches!(
+                builtin,
+                BuiltinInitializer::Orthogonal | BuiltinInitializer::UnitForget
+            )
+        }
         ParameterRole::Weights | ParameterRole::InputWeights | ParameterRole::RecurrentWeights => {
             !matches!(builtin, BuiltinInitializer::UnitForget)
         }

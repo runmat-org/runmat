@@ -53,6 +53,9 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
         .build());
     }
     let active_tape = autodiff::tape_is_active();
+    if active_tape {
+        plan.require_adjoint()?;
+    }
     if hidden_inputs
         .iter()
         .any(|(_, value)| resident_input_handle(value).is_some())

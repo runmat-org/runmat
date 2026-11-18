@@ -50,13 +50,25 @@ mod tests {
             "classificationLayer",
             "regressionLayer",
         ];
-        for (name, kind) in names.into_iter().zip(DeepLearningLayerKind::ALL) {
+        let constructors = DeepLearningLayerKind::ALL
+            .into_iter()
+            .filter(|kind| *kind != DeepLearningLayerKind::Convolution2D);
+        for (name, kind) in names.into_iter().zip(constructors) {
             assert_eq!(DeepLearningLayerKind::from_constructor(name), Some(kind));
             assert_eq!(
                 DeepLearningLayerKind::from_identity(&kind.class().owned()),
                 Some(kind)
             );
         }
+        let spatial = DeepLearningLayerKind::Convolution2D;
+        assert_eq!(
+            DeepLearningLayerKind::from_identity(&spatial.class().owned()),
+            Some(spatial)
+        );
+        assert_eq!(
+            DeepLearningLayerKind::from_constructor("convolution2dLayer"),
+            None
+        );
     }
 
     #[test]

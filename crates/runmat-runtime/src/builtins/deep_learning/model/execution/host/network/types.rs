@@ -29,6 +29,11 @@ pub(in crate::builtins::deep_learning) enum HostStep<'a> {
         bias: &'a Tensor,
         options: conv::ConvOptions,
     },
+    Convolution2d {
+        weights: &'a Tensor,
+        bias: &'a Tensor,
+        spec: conv::spatial::Spec,
+    },
     LayerNormalization {
         scale: &'a Tensor,
         offset: &'a Tensor,
@@ -123,9 +128,10 @@ pub(super) enum PinnedStep {
 impl PinnedStep {
     pub fn capture(step: &HostStep<'_>, connected_hidden: Option<&Tensor>) -> Option<Self> {
         Some(match step {
-            HostStep::Input | HostStep::ClassificationOutput | HostStep::RegressionOutput => {
-                return None
-            }
+            HostStep::Input
+            | HostStep::ClassificationOutput
+            | HostStep::RegressionOutput
+            | HostStep::Convolution2d { .. } => return None,
             HostStep::FullyConnected { weights, bias } => Self::FullyConnected {
                 weights: (**weights).clone(),
                 bias: (**bias).clone(),

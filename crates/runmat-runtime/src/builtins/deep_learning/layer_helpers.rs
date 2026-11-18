@@ -31,6 +31,7 @@ pub(in crate::builtins) fn layer_object(
         kind,
         DeepLearningLayerKind::Input
             | DeepLearningLayerKind::ImageInput
+            | DeepLearningLayerKind::Convolution2D
             | DeepLearningLayerKind::Dropout
             | DeepLearningLayerKind::Softmax
     ) {

@@ -74,7 +74,9 @@ pub(super) fn known_channel_extent(
 ) -> Option<usize> {
     if !matches!(
         kind,
-        DeepLearningLayerKind::FullyConnected | DeepLearningLayerKind::Convolution1D
+        DeepLearningLayerKind::FullyConnected
+            | DeepLearningLayerKind::Convolution1D
+            | DeepLearningLayerKind::Convolution2D
     ) {
         return None;
     }
@@ -82,6 +84,7 @@ pub(super) fn known_channel_extent(
     match kind {
         DeepLearningLayerKind::FullyConnected => dims.first().copied().flatten(),
         DeepLearningLayerKind::Convolution1D => dims.get(2).copied().flatten(),
+        DeepLearningLayerKind::Convolution2D => dims.get(3).copied().flatten(),
         _ => None,
     }
 }

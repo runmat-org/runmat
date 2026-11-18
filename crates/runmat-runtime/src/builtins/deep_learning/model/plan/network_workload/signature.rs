@@ -195,6 +195,7 @@ impl Encoder {
             DeepLearningLayerKind::Dropout => 14,
             DeepLearningLayerKind::Gru => 15,
             DeepLearningLayerKind::ImageInput => 16,
+            DeepLearningLayerKind::Convolution2D => 17,
         });
     }
 
@@ -228,6 +229,19 @@ impl Encoder {
                     PaddingValue::SymmetricIncludeEdge => self.tag(2),
                     PaddingValue::SymmetricExcludeEdge => self.tag(3),
                 }
+            }
+            Controls::SpatialConvolution(spec) => {
+                self.tag(16);
+                for extent in spec
+                    .kernel
+                    .into_iter()
+                    .chain(spec.stride)
+                    .chain(spec.dilation)
+                    .chain(spec.pad)
+                {
+                    self.number(extent);
+                }
+                self.number(spec.filters);
             }
             Controls::Recurrent(options) => {
                 self.tag(3);

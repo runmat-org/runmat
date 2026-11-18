@@ -66,6 +66,7 @@ pub(super) fn keys(layers: &[Value], function: &'static str) -> BuiltinResult<Ve
                     | DeepLearningLayerKind::ImageInput
                     | DeepLearningLayerKind::FullyConnected
                     | DeepLearningLayerKind::Convolution1D
+                    | DeepLearningLayerKind::Convolution2D
                     | DeepLearningLayerKind::LayerNormalization
                     | DeepLearningLayerKind::GlobalAveragePooling1D
                     | DeepLearningLayerKind::Relu

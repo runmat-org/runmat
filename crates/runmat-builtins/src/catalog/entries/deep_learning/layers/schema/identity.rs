@@ -8,7 +8,7 @@ use crate::{
 };
 use runmat_types::{ClassIdentity, StaticClassIdentity};
 
-/// The complete finite set of public layer constructors exposed by RunMat.
+/// The finite set of canonical layer classes admitted by RunMat.
 /// This does not assert that every configured form is executable yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DeepLearningLayerKind {
@@ -18,6 +18,7 @@ pub enum DeepLearningLayerKind {
     ImageInput,
     FullyConnected,
     Convolution1D,
+    Convolution2D,
     Lstm,
     Bilstm,
     Gru,
@@ -52,13 +53,14 @@ impl DeepLearningLayerKind {
         }
     }
 
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Input,
         Self::FeatureInput,
         Self::SequenceInput,
         Self::ImageInput,
         Self::FullyConnected,
         Self::Convolution1D,
+        Self::Convolution2D,
         Self::Lstm,
         Self::Bilstm,
         Self::Gru,
@@ -80,6 +82,7 @@ impl DeepLearningLayerKind {
             Self::ImageInput => IMAGE_INPUT_LAYER_CLASS,
             Self::FullyConnected => FULLY_CONNECTED_LAYER_CLASS,
             Self::Convolution1D => CONVOLUTION_1D_LAYER_CLASS,
+            Self::Convolution2D => runmat_types::standard::CONVOLUTION_2D_LAYER_CLASS,
             Self::Lstm => LSTM_LAYER_CLASS,
             Self::Bilstm => BILSTM_LAYER_CLASS,
             Self::Gru => GRU_LAYER_CLASS,

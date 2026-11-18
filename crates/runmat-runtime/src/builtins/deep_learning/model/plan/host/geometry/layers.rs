@@ -104,6 +104,13 @@ pub(super) fn admit(
             options,
         )
         .map_err(|error| fail(function, error)),
+        Controls::SpatialConvolution(spec) => conv::spatial::admit(
+            axes,
+            resources.parameter_shape(index, ParameterRole::Weights, function)?,
+            resources.parameter_shape(index, ParameterRole::Bias, function)?,
+            spec,
+        )
+        .map_err(|error| fail(function, error)),
         Controls::Recurrent(options) => recurrent::admit(
             axes,
             recurrent::RecurrentParameterShapes {
