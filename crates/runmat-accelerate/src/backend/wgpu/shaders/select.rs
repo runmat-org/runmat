@@ -64,6 +64,81 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {{
     )
 }
 
+/// One invocation per logical element. The control is a native floating
+/// scalar encoded in the existing two trailing words of the dispatch params.
+pub(crate) fn mask_shader(
+    precision: NumericPrecision,
+    storage: GpuTensorStorage,
+    classify: bool,
+) -> String {
+    let ty = precision.as_str();
+    let (word, control, sign, inf) = match precision {
+        NumericPrecision::F32 => ("u32", "params.lo", "0x80000000u", "0x7f800000u"),
+        NumericPrecision::F64 => (
+            "u64",
+            "u64(params.lo) | (u64(params.hi) << 32u)",
+            "(u64(0x80000000u) << 32u)",
+            "(u64(0x7ff00000u) << 32u)",
+        ),
+    };
+    let header = format!(
+        r#"
+alias T = {ty};
+alias W = {word};
+struct Params {{ len: u32, offset: u32, lo: u32, hi: u32 }};
+struct Tensor {{ data: array<T> }};
+struct RawTensor {{ bits: array<W> }};
+"#
+    );
+    if classify {
+        return format!(
+            r#"{header}
+@group(0) @binding(0) var<storage, read> Uniform: Tensor;
+@group(0) @binding(1) var<storage, read_write> Keep: Tensor;
+@group(0) @binding(2) var<uniform> params: Params;
+@compute @workgroup_size(@WG@)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {{
+    if gid.x >= params.len {{ return; }}
+    let i = params.offset + gid.x;
+    let threshold = bitcast<T>({control});
+    Keep.data[i] = select(T(0.0), T(1.0), Uniform.data[i] >= threshold);
+}}"#
+        );
+    }
+    let lanes = if storage == GpuTensorStorage::ComplexInterleaved {
+        2
+    } else {
+        1
+    };
+    format!(
+        r#"{header}
+@group(0) @binding(0) var<storage, read> Input: RawTensor;
+@group(0) @binding(1) var<storage, read> Keep: Tensor;
+@group(0) @binding(2) var<storage, read_write> Out: RawTensor;
+@group(0) @binding(3) var<uniform> params: Params;
+@compute @workgroup_size(@WG@)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {{
+    if gid.x >= params.len {{ return; }}
+    let i = params.offset + gid.x;
+    let scale = bitcast<T>({control});
+    for (var component = 0u; component < {lanes}u; component = component + 1u) {{
+        let lane = i * {lanes}u + component;
+        if Keep.data[i] != T(0.0) {{
+            let bits = Input.bits[lane];
+            let magnitude = bits & ~{sign};
+            if magnitude == W(0u) || magnitude >= {inf} {{
+                Out.bits[lane] = bits;
+            }} else {{
+                Out.bits[lane] = bitcast<W>(bitcast<T>(bits) * scale);
+            }}
+        }} else {{
+            Out.bits[lane] = W(0u);
+        }}
+    }}
+}}"#
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,6 +163,31 @@ mod tests {
                 validate_generated(
                     &format!("select-{precision:?}-{storage:?}"),
                     &source,
+                    64,
+                    8,
+                    required,
+                );
+            }
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn resident_mask_shaders_validate_native_control_and_complex_components() {
+        for precision in [NumericPrecision::F32, NumericPrecision::F64] {
+            let required = match precision {
+                NumericPrecision::F32 => RequiredCaps::None,
+                NumericPrecision::F64 => RequiredCaps::Float64Int64,
+            };
+            for (storage, classify) in [
+                (GpuTensorStorage::Real, true),
+                (GpuTensorStorage::Real, false),
+                (GpuTensorStorage::ComplexInterleaved, false),
+            ] {
+                let name = format!("resident-mask-{precision:?}-{storage:?}-{classify}");
+                validate_generated(
+                    &name,
+                    &mask_shader(precision, storage, classify),
                     64,
                     8,
                     required,
