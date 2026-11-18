@@ -146,9 +146,17 @@ async fn initialized_network(
             }
         }
     };
-    let Value::Object(network) =
-        model::network_object_from_layer_cell(class, layers, BTreeMap::new(), function)?
-    else {
+    let network = match model::topology::connections_value(source) {
+        Some(connections) => model::network_object_from_layer_graph(
+            class,
+            layers,
+            Some(connections.clone()),
+            BTreeMap::new(),
+            function,
+        )?,
+        None => model::network_object_from_layer_cell(class, layers, BTreeMap::new(), function)?,
+    };
+    let Value::Object(network) = network else {
         unreachable!("network constructor produces an object")
     };
     let roots = crate::execution::RootedValueLease::for_traced(&network)

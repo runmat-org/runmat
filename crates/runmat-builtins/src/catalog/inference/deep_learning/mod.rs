@@ -8,6 +8,7 @@ mod output;
 mod shape;
 
 pub(in crate::catalog) use caller::NetworkInferenceCaller;
+use network::known_layers;
 pub(in crate::catalog) use output::infer_network_output;
 
 use runmat_types::{standard, ValueFact, ValueKindFact};
@@ -29,7 +30,7 @@ pub(in crate::catalog) fn network_possible(value: &ValueFact) -> bool {
 }
 
 pub(in crate::catalog) fn known_state_rows(network: Option<&ValueFact>) -> Option<usize> {
-    let layers = network::known_layers(network)?;
+    let layers = known_layers(network)?;
     layers
         .iter()
         .all(|(kind, _)| kind.recurrent_gate_count().is_none())
@@ -44,8 +45,13 @@ pub(in crate::catalog) fn known_default_output_count(network: Option<&ValueFact>
     if let Some(names) = object.properties.get("OutputNames") {
         return names.shape.element_count();
     }
-    known_layers(network)?
-        .iter()
-        .all(|(kind, _)| *kind != crate::DeepLearningLayerKind::Gru)
-        .then_some(1)
+    single_data_port_collection(object.properties.get("Layers")?).then_some(1)
+}
+
+pub(in crate::catalog) fn single_data_port_collection(layers: &ValueFact) -> bool {
+    network::layer_collection(layers).is_some_and(|layers| {
+        layers
+            .iter()
+            .all(|(kind, _)| *kind != crate::DeepLearningLayerKind::Gru)
+    })
 }

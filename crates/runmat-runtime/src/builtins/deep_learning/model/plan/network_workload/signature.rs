@@ -346,10 +346,26 @@ impl NetworkWorkload<'_> {
             encoder.payload(&resource.payload);
         }
         if !self.hidden_inputs.is_empty() {
+            encoder.tag(0xa1);
             encoder.number(self.hidden_inputs.len());
             for (layer, payload) in &self.hidden_inputs {
                 encoder.number(*layer);
                 encoder.payload(payload);
+            }
+        }
+        if self.steps.iter().any(|step| step.hidden_source.is_some()) {
+            encoder.tag(0xa2);
+            encoder.number(
+                self.steps
+                    .iter()
+                    .filter(|step| step.hidden_source.is_some())
+                    .count(),
+            );
+            for step in self.steps {
+                if let Some(source) = step.hidden_source {
+                    encoder.number(source);
+                    encoder.number(step.index);
+                }
             }
         }
         Digest::sha256(encoder.bytes)

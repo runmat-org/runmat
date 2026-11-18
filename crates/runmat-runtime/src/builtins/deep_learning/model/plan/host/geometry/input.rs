@@ -23,29 +23,29 @@ pub(in crate::builtins::deep_learning::model::plan::host) enum InputPayloadKind 
     Complex,
 }
 
-/// A missing channel axis represents exactly one channel only on a route
-/// containing global pooling. Other layer routes retain the input-layer C
+/// A missing channel axis represents exactly one channel on routes where
+/// an admitted recurrent or pooling kernel consumes it. Other routes retain the input-layer C
 /// requirement, independent of whether the data is real or complex.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ChannelPolicy {
     Required,
-    SingletonForGlobalPooling,
+    ImplicitSingleton,
 }
 
 impl ChannelPolicy {
     pub(super) fn for_layers(layers: &[Value]) -> Self {
         if layers.iter().skip(1).any(|layer| {
             matches!(layer, Value::Object(object)
-                if K::from_identity(object.class_name()) == Some(K::GlobalAveragePooling1D))
+                if matches!(K::from_identity(object.class_name()), Some(K::GlobalAveragePooling1D | K::Gru)))
         }) {
-            Self::SingletonForGlobalPooling
+            Self::ImplicitSingleton
         } else {
             Self::Required
         }
     }
 
     pub(super) const fn permits_missing_channel(self) -> bool {
-        matches!(self, Self::SingletonForGlobalPooling)
+        matches!(self, Self::ImplicitSingleton)
     }
 }
 

@@ -6,7 +6,7 @@ mod layers;
 mod options;
 mod resources;
 
-use runmat_builtins::DeepLearningLayerKind as K;
+use runmat_builtins::{DeepLearningAxisLabel, DeepLearningLayerKind as K};
 use runmat_value::{NumericDType, ObjectInstance, Value};
 
 use super::controls::{self, Controls};
@@ -17,7 +17,7 @@ use crate::builtins::deep_learning::model::{
     parameters::{self, ParameterView},
     ports,
     state::StateView,
-    topology::{validate_sequential_connections, validate_sequential_topology},
+    topology::{self, validate_sequential_topology, Topology},
 };
 use crate::BuiltinResult;
 use input::ChannelPolicy;
@@ -27,6 +27,7 @@ pub(in crate::builtins::deep_learning) struct StepDescriptor {
     pub index: usize,
     pub kind: K,
     pub controls: Controls,
+    pub hidden_source: Option<usize>,
     /// Geometry immediately before and after this admitted layer. Device
     /// lowering consumes these facts instead of reconstructing axes from a
     /// separate layer-specific shape solver.
@@ -146,7 +147,7 @@ impl<'a> HostNetworkPlan<'a> {
         hidden_inputs: &[(usize, &'a Value)],
         function: &'static str,
     ) -> BuiltinResult<Self> {
-        validate_sequential_connections(network, function)?;
+        let topology = Topology::from_object(network, function)?;
         let Some(Value::Cell(layers)) = network.properties().get("Layers") else {
             return Err(fail(function, "network is missing Layers"));
         };
@@ -167,7 +168,7 @@ impl<'a> HostNetworkPlan<'a> {
         }
         let (parameters, state) = resources::views(network, function)?;
         let mut shapes = resources::ResourceShapes::filled(&parameters, &state, function)?;
-        let ports = ports::from_layers(layers.data(), function)?;
+        let ports = ports::from_layers(layers.data(), function)?.with_topology(&topology);
         if !ports
             .hidden_inputs()
             .eq(hidden_inputs.iter().map(|(index, _)| *index))
@@ -177,33 +178,17 @@ impl<'a> HostNetworkPlan<'a> {
                 "explicit hidden input bindings do not match the network input ports",
             ));
         }
-        for &(index, value) in hidden_inputs {
-            let shape = parameters::numeric_payload_shape(value, "hidden input", function)?;
-            let format =
-                crate::builtins::deep_learning::model::host::dlarray_format(value, function)?;
-            if shape.len() != 2 || shape.contains(&0) || (!format.is_empty() && format != "CB") {
-                return Err(fail(
-                    function,
-                    "GRU hidden input must be a nonempty channels-by-batch matrix with CB axes",
-                ));
-            }
-            shapes.bind_hidden_input(index, shape);
-        }
-        let (input_axes, axes, precision, input_payload_kind, steps) =
-            admit_layers(layers.data(), first, first_kind, input, &shapes, function)?;
-        for &(index, value) in hidden_inputs {
-            let shape = parameters::numeric_payload_shape(value, "hidden input", function)?;
-            let batches = steps[index]
-                .input_axes
-                .axis_size(runmat_builtins::DeepLearningAxisLabel::Batch)
-                .unwrap_or(1);
-            if shape[1] != batches {
-                return Err(fail(
-                    function,
-                    "GRU hidden input and layer data must have the same batch size",
-                ));
-            }
-        }
+        let batches = bind_hidden_shapes(&mut shapes, hidden_inputs, function)?;
+        let (input_axes, axes, precision, input_payload_kind, steps) = admit_layers(
+            layers.data(),
+            first,
+            first_kind,
+            input,
+            &mut shapes,
+            &topology,
+            function,
+        )?;
+        validate_hidden_batches(&steps, &batches, function)?;
         Ok(Self {
             network,
             input,
@@ -235,17 +220,41 @@ pub(in crate::builtins::deep_learning) fn admit_training_geometry(
     input: &Value,
     function: &'static str,
 ) -> BuiltinResult<TrainingGeometry> {
+    admit_uninitialized_geometry(source, input, &[], false, function)
+}
+
+pub(in crate::builtins::deep_learning) fn admit_initialization_examples(
+    source: &Value,
+    examples: &[&Value],
+    function: &'static str,
+) -> BuiltinResult<()> {
+    let Some((&input, hidden_examples)) = examples.split_first() else {
+        return Ok(());
+    };
+    admit_uninitialized_geometry(source, input, hidden_examples, true, function).map(|_| ())
+}
+
+fn admit_uninitialized_geometry(
+    source: &Value,
+    input: &Value,
+    hidden_examples: &[&Value],
+    is_example: bool,
+    function: &'static str,
+) -> BuiltinResult<TrainingGeometry> {
     let layers = layers_from_network_ref(source, function)?;
     validate_sequential_topology(layers, function)?;
-    if ports::from_layers(layers, function)?
+    let topology = Topology::admit(layers, topology::connections_value(source), function)?;
+    let ports = ports::from_layers(layers, function)?
+        .with_topology(&topology)
         .hidden_inputs()
-        .next()
-        .is_some()
-    {
-        return Err(fail(
-            function,
-            "training with explicit GRU hidden predictors is not supported",
-        ));
+        .collect::<Vec<_>>();
+    if ports.len() != hidden_examples.len() {
+        let reason = if is_example {
+            "specify one example dlarray for each network input"
+        } else {
+            "training with explicit GRU hidden predictors is not supported"
+        };
+        return Err(fail(function, reason));
     }
     let Some(Value::Object(first)) = layers.first() else {
         return Err(fail(function, "network must start with an input layer"));
@@ -259,10 +268,23 @@ pub(in crate::builtins::deep_learning) fn admit_training_geometry(
         Value::Object(object) if is_deep_learning_network_object(object) => Some(object),
         _ => None,
     };
-    let shapes =
+    let mut shapes =
         resources::ResourceShapes::before_initialization(layers, canonical_network, function)?;
-    let (input_axes, output_axes, precision, _, _) =
-        admit_layers(layers, first, first_kind, input, &shapes, function)?;
+    let hidden_inputs = ports
+        .into_iter()
+        .zip(hidden_examples.iter().copied())
+        .collect::<Vec<_>>();
+    let batches = bind_hidden_shapes(&mut shapes, &hidden_inputs, function)?;
+    let (input_axes, output_axes, precision, _, steps) = admit_layers(
+        layers,
+        first,
+        first_kind,
+        input,
+        &mut shapes,
+        &topology,
+        function,
+    )?;
+    validate_hidden_batches(&steps, &batches, function)?;
     Ok(TrainingGeometry {
         input_axes,
         output_axes,
@@ -270,12 +292,51 @@ pub(in crate::builtins::deep_learning) fn admit_training_geometry(
     })
 }
 
+fn bind_hidden_shapes(
+    shapes: &mut resources::ResourceShapes,
+    hidden_inputs: &[(usize, &Value)],
+    function: &'static str,
+) -> BuiltinResult<Vec<(usize, usize)>> {
+    hidden_inputs.iter().map(|&(index, value)| {
+        let shape = parameters::numeric_payload_shape(value, "hidden input", function)?;
+        let format = crate::builtins::deep_learning::model::host::dlarray_format(value, function)?;
+        if shape.len() != 2 || shape.contains(&0) || (!format.is_empty() && format != "CB")
+            || !matches!(parameters::floating_precision(value), Some(NumericDType::F32 | NumericDType::F64))
+        {
+            return Err(fail(function, "GRU hidden input must be a nonempty single or double channels-by-batch matrix with CB axes"));
+        }
+        shapes.bind_hidden_input(index, shape);
+        Ok((index, shape[1]))
+    }).collect()
+}
+
+fn validate_hidden_batches(
+    steps: &[StepDescriptor],
+    inputs: &[(usize, usize)],
+    function: &'static str,
+) -> BuiltinResult<()> {
+    for &(index, batch) in inputs {
+        let batches = steps[index]
+            .input_axes
+            .axis_size(DeepLearningAxisLabel::Batch)
+            .unwrap_or(1);
+        if batch != batches {
+            return Err(fail(
+                function,
+                "GRU hidden input and layer data must have the same batch size",
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn admit_layers(
     layers: &[Value],
     first: &ObjectInstance,
     first_kind: K,
     input: &Value,
-    shapes: &resources::ResourceShapes,
+    shapes: &mut resources::ResourceShapes,
+    topology: &Topology,
     function: &'static str,
 ) -> BuiltinResult<(
     AxisPlan,
@@ -295,7 +356,7 @@ fn admit_layers(
         input::axes(&format, input_kind, shape, channel_policy, function)?
     };
     let mut axes = input_axes.clone();
-    let mut steps = Vec::with_capacity(layers.len());
+    let mut steps: Vec<StepDescriptor> = Vec::with_capacity(layers.len());
     for (index, value) in layers.iter().enumerate() {
         let Value::Object(layer) = value else {
             unreachable!("admitted layer")
@@ -313,10 +374,32 @@ fn admit_layers(
             ));
         }
         let controls = controls::decode(layer, kind, function)?;
+        let hidden_source = topology.source_for_hidden(index);
+        if let Some(source) = hidden_source {
+            let source = &steps[source];
+            let (Controls::Recurrent(from), Controls::Recurrent(to)) = (source.controls, controls)
+            else {
+                unreachable!("topology admitted GRU endpoints");
+            };
+            let source_batches = source
+                .input_axes
+                .axis_size(DeepLearningAxisLabel::Batch)
+                .unwrap_or(1);
+            if from.hidden_size != to.hidden_size
+                || source_batches != axes.axis_size(DeepLearningAxisLabel::Batch).unwrap_or(1)
+            {
+                return Err(fail(
+                    function,
+                    "connected GRU hidden ports must have the same width and batch size",
+                ));
+            }
+            shapes.bind_hidden_input(index, &[from.hidden_size, source_batches]);
+        }
         let output_axes = layers::admit(
             layer,
             index,
             controls,
+            hidden_source,
             &axes,
             shapes,
             precision,

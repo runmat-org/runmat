@@ -6,7 +6,7 @@ mod prepare;
 
 pub(in crate::builtins::deep_learning) use controls::Controls;
 pub(in crate::builtins::deep_learning) use geometry::{
-    admit_training_geometry, HostNetworkPlan, StepDescriptor,
+    admit_initialization_examples, admit_training_geometry, HostNetworkPlan, StepDescriptor,
 };
 
 impl HostNetworkPlan<'_> {

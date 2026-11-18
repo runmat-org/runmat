@@ -120,3 +120,127 @@ fn connected_graphs_are_not_silently_converted_to_sequential_networks() {
     assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
     assert!(error.to_string().contains("Connections"));
 }
+
+fn connection_table(sources: &[&str], destinations: &[&str]) -> Value {
+    let column = |names: &[&str]| {
+        string_array(
+            names.iter().map(|&name| name.to_owned()).collect(),
+            vec![names.len(), 1],
+            "test",
+        )
+        .unwrap()
+    };
+    crate::builtins::table::table_from_columns(
+        vec!["Source".into(), "Destination".into()],
+        vec![column(sources), column(destinations)],
+    )
+    .unwrap()
+}
+
+#[test]
+fn connected_gru_hidden_edge_survives_construction_and_accumulates_its_adjoint() {
+    use crate::builtins::common::test_support::builtin_arguments as args;
+    use crate::builtins::deep_learning::{autodiff, graph::layer_graph_builtin};
+
+    let input = block_on(layers::sequence_input_layer_builtin(
+        Value::Num(1.0),
+        args(vec![Value::string("Name"), Value::string("x")]),
+    ))
+    .unwrap();
+    let gru = |name, state_in, state_out, mode| {
+        let column = |values| Value::Tensor(Tensor::new(values, vec![3, 1]).unwrap());
+        block_on(layers::gru_layer_builtin(
+            Value::Num(1.0),
+            args(vec![
+                Value::string("Name"),
+                Value::string(name),
+                Value::string("HasStateInputs"),
+                Value::Bool(state_in),
+                Value::string("HasStateOutputs"),
+                Value::Bool(state_out),
+                Value::string("StateActivationFunction"),
+                Value::string("relu"),
+                Value::string("OutputMode"),
+                Value::string(mode),
+                Value::string("InputWeights"),
+                column(vec![0.0, 0.0, 1.0]),
+                Value::string("RecurrentWeights"),
+                column(vec![0.0; 3]),
+                Value::string("Bias"),
+                column(vec![0.0; 3]),
+            ]),
+        ))
+        .unwrap()
+    };
+    let connections = connection_table(
+        &["x", "first/out", "first/hidden"],
+        &["first/in", "second/in", "second/hidden"],
+    );
+    let graph = object_with_identity(
+        LAYER_GRAPH_CLASS,
+        vec![
+            (
+                "Layers",
+                collection(vec![
+                    input,
+                    gru("first", false, true, "sequence"),
+                    gru("second", true, false, "last"),
+                ]),
+            ),
+            ("Connections", connections.clone()),
+        ],
+    )
+    .unwrap();
+    let graph = block_on(layer_graph_builtin(args(vec![graph]))).unwrap();
+    let rooted = block_on(dlnetwork_builtin(vec![graph])).unwrap();
+    let net = rooted.value();
+    let Value::Object(network) = net else {
+        panic!("expected network")
+    };
+    assert_eq!(network.property("Connections"), Some(&connections));
+    let ports =
+        super::super::ports::from_layers(layers_from_network_ref(net, "test").unwrap(), "test")
+            .unwrap()
+            .with_topology(&Topology::from_object(network, "test").unwrap());
+    assert_eq!(ports.input_names(), ["x"]);
+    assert_eq!(ports.output_names(), ["second"]);
+    assert_eq!(state::view(network, "test").unwrap().len(), 1);
+
+    autodiff::with_test_tape(|| {
+        let x = block_on(training::dlarray_builtin(
+            Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![1, 1, 2]).unwrap()),
+            args(vec![Value::string("CBT")]),
+        ))
+        .unwrap();
+        let x = autodiff::annotate_dlarray_value(x).unwrap();
+        let outputs = string_array(
+            vec!["second".into(), "first/hidden".into()],
+            vec![1, 2],
+            "test",
+        )
+        .unwrap();
+        let result = block_on(forward_in_runtime(
+            None,
+            Some(2),
+            net.clone(),
+            x.clone(),
+            args(vec![Value::string("Outputs"), outputs]),
+        ))
+        .unwrap();
+        let Value::OutputList(outputs) = result else {
+            panic!("expected port results")
+        };
+        let outputs = outputs.as_slice();
+        let data = |value: &Value| {
+            let Value::Tensor(tensor) = admission::forward_data(value) else {
+                panic!("numeric dlarray")
+            };
+            tensor.materialize_f64()
+        };
+        assert_eq!(data(&outputs[0]), [1.0625]);
+        assert_eq!(data(&outputs[1]), [1.25]);
+        let loss = autodiff::dlarray_plus_builtin(outputs[0].clone(), outputs[1].clone()).unwrap();
+        let dx = block_on(autodiff::dlgradient_direct(loss, args(vec![x]))).unwrap();
+        assert_eq!(data(&dx), [0.5625, 0.875]);
+    });
+}

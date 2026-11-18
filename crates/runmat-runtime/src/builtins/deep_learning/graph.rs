@@ -38,6 +38,11 @@ pub(super) async fn layer_graph_builtin(
         ));
     };
     let names = layer_names(layers, "layerGraph")?;
+    let connections = args
+        .first()
+        .and_then(super::model::topology::connections_value)
+        .cloned()
+        .unwrap_or_else(|| Value::Struct(StructValue::new()));
     let layer_count = layers.len();
     let context = crate::context::legacy::active();
     let layers_cell = crate::execution::structure::cell::from_values(
@@ -54,7 +59,7 @@ pub(super) async fn layer_graph_builtin(
                     "LayerNames",
                     string_array(names, vec![layer_count, 1], "layerGraph")?,
                 ),
-                ("Connections", Value::Struct(StructValue::new())),
+                ("Connections", connections),
             ],
         )
     })

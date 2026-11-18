@@ -25,18 +25,32 @@ async fn clip_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    if args.len() != 3 {
-        return Err(invalid(
-            "expected X, lower and upper; tabular option handling is unfinished",
-        ));
+    if args.len() < 3 {
+        return Err(invalid("expected X, lower and upper"));
     }
     if crate::output_count::current_output_count().is_some_and(|count| count > 1) {
         return Err(invalid("expected at most one output"));
     }
+    if matches!(&args[0], Value::Object(object) if crate::builtins::table::is_tabular_object(object))
+    {
+        return crate::builtins::table::clip_tabular(
+            runtime.as_ref(),
+            &args[0],
+            &args[1],
+            &args[2],
+            &args.as_slice()[3..],
+        )
+        .await;
+    }
+    if args.len() > 3 {
+        return Err(invalid(
+            "name-value options require a table or timetable input",
+        ));
+    }
     evaluate(runtime.as_ref(), &args[0], &args[1], &args[2]).await
 }
 
-async fn evaluate(
+pub(crate) async fn evaluate(
     runtime: Option<&crate::context::RuntimeContext>,
     x: &Value,
     lower: &Value,

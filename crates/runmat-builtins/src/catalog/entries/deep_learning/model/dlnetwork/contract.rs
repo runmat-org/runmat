@@ -62,7 +62,24 @@ const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Value-backed dlnetwork with canonical Layers and a derived Learnables table.",
 }];
-const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
+const EXAMPLE_INPUTS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "layers",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "An admitted layer collection or graph beginning with an input layer.",
+    },
+    BuiltinParamDescriptor {
+        name: "examples",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description:
+            "One example dlarray per unconnected network input, followed by optional OutputNames.",
+    },
+];
+const SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
     BuiltinSignatureDescriptor {
         label: "net = dlnetwork(layers)",
         inputs: &LAYERS,
@@ -81,6 +98,11 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "net = dlnetwork(layers, 'OutputNames', names)",
         inputs: &OUTPUT_NAME_INPUTS,
+        outputs: &OUTPUTS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "net = dlnetwork(layers, X1, ..., XN, OutputNames=names)",
+        inputs: &EXAMPLE_INPUTS,
         outputs: &OUTPUTS,
     },
 ];

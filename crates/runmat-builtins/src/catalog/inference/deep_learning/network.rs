@@ -33,7 +33,12 @@ pub(super) fn known_layers(
     let ValueKindFact::Object(network) = &network?.kind else {
         return None;
     };
-    let layers_fact = network.properties.get("Layers")?;
+    layer_collection(network.properties.get("Layers")?)
+}
+
+pub(super) fn layer_collection(
+    layers_fact: &ValueFact,
+) -> Option<Vec<(DeepLearningLayerKind, &ObjectFact)>> {
     let ValueKindFact::Cell(layers) = &layers_fact.kind else {
         return None;
     };

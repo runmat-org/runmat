@@ -3,6 +3,7 @@
 use runmat_builtins::{DeepLearningLayerKind as K, DeepLearningLayerOption as O};
 use runmat_value::{ObjectInstance, Value};
 
+use super::topology::Topology;
 use super::{deep_learning_error, layer_names, logical_scalar, scalar_text, DLNETWORK_CLASS};
 use crate::{call::FunctionArgumentView, BuiltinResult};
 
@@ -17,10 +18,13 @@ pub(super) struct Ports {
     inputs: Vec<(Port, String)>,
     outputs: Vec<(Port, String)>,
     final_name: Option<String>,
+    connected_hidden: Vec<usize>,
+    explicit_hidden_layers: Vec<usize>,
 }
 
 pub(in crate::builtins::deep_learning) struct CallPorts<'a> {
     pub hidden_inputs: Vec<(usize, &'a Value)>,
+    pub explicit_hidden_layers: Vec<usize>,
     pub outputs: Vec<Port>,
     pub state: bool,
 }
@@ -57,6 +61,7 @@ pub(super) fn from_layers(layers: &[Value], function: &'static str) -> BuiltinRe
             continue;
         }
         if flag(layer, O::HasStateInputs, function)? {
+            ports.explicit_hidden_layers.push(index);
             ports
                 .inputs
                 .push((Port::Hidden(index), format!("{name}/hidden")));
@@ -74,6 +79,28 @@ pub(super) fn from_layers(layers: &[Value], function: &'static str) -> BuiltinRe
 }
 
 impl Ports {
+    pub(super) fn with_topology(mut self, topology: &Topology) -> Self {
+        self.connected_hidden = self
+            .outputs
+            .iter()
+            .filter_map(|(port, _)| match port {
+                Port::Hidden(index) if topology.consumes_hidden(*index) => Some(*index),
+                _ => None,
+            })
+            .collect();
+        self.inputs.retain(|(port, _)| match port {
+            Port::Hidden(index) => topology.source_for_hidden(*index).is_none(),
+            Port::Data => true,
+        });
+        self
+    }
+
+    pub(super) fn exposes_hidden(&self, layer: usize) -> bool {
+        self.outputs
+            .iter()
+            .any(|(port, _)| *port == Port::Hidden(layer))
+    }
+
     pub(super) fn hidden_inputs(&self) -> impl Iterator<Item = usize> + '_ {
         self.inputs.iter().filter_map(|(port, _)| match port {
             Port::Hidden(index) => Some(*index),
@@ -86,7 +113,16 @@ impl Ports {
     }
 
     pub(super) fn output_names(&self) -> Vec<String> {
-        self.outputs.iter().map(|(_, name)| name.clone()).collect()
+        self.default_outputs()
+            .map(|(_, name)| name.clone())
+            .collect()
+    }
+
+    fn default_outputs(&self) -> impl Iterator<Item = &(Port, String)> {
+        self.outputs.iter().filter(|(port, _)| match port {
+            Port::Hidden(index) => !self.connected_hidden.contains(index),
+            Port::Data => true,
+        })
     }
 
     fn lookup(&self, name: &str) -> Option<Port> {
@@ -159,7 +195,8 @@ pub(super) fn for_call<'a>(
     let Some(Value::Cell(layers)) = network.property("Layers") else {
         return Err(fail(function, "network is missing Layers"));
     };
-    let ports = from_layers(layers.data(), function)?;
+    let topology = Topology::from_object(network, function)?;
+    let ports = from_layers(layers.data(), function)?.with_topology(&topology);
     let mut inputs = Vec::new();
     for (port, name) in &ports.inputs {
         if let Port::Hidden(index) = port {
@@ -187,7 +224,7 @@ pub(super) fn bind<'a>(
         None => match network.property("OutputNames") {
             // Older programmatic network objects can omit public metadata.
             Some(value) if !ports.outputs.is_empty() => ports.select(value, function)?,
-            _ => ports.outputs,
+            _ => ports.default_outputs().cloned().collect(),
         },
     };
     let requested = requested.unwrap_or(1);
@@ -197,6 +234,7 @@ pub(super) fn bind<'a>(
     }
     Ok(CallPorts {
         hidden_inputs,
+        explicit_hidden_layers: ports.explicit_hidden_layers,
         outputs: outputs
             .into_iter()
             .map(|(port, _)| port)
