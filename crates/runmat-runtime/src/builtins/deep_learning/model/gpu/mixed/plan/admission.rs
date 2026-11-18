@@ -89,6 +89,9 @@ fn admit_stages(
                     function,
                 )? {
                     Ok(view) => view,
+                    Err(GpuCapabilityReason::ProviderOperation) if !*materialize => {
+                        return Ok(Err(GpuCapabilityReason::LazyTranspose));
+                    }
                     Err(reason) => return Ok(Err(reason)),
                 };
                 if view.shape() != output_axes.shape() || view.layout() != *output_layout {
@@ -437,7 +440,7 @@ fn admit_for_purpose(
     let Some(plan) = lowered else {
         return Ok(None);
     };
-    let plan = match plan {
+    let mut plan = match plan {
         Ok(plan) => plan,
         Err(reason) => return Ok(Some(Err(reason))),
     };
@@ -451,8 +454,31 @@ fn admit_for_purpose(
             Ok(Some(Err(GpuCapabilityReason::InputStorage)))
         };
     }
-    if let Err(reason) = admit_stages(network, host, input, &plan, provider, purpose, function)? {
-        return Ok(Some(Err(reason)));
+    match admit_stages(network, host, input, &plan, provider, purpose, function)? {
+        Ok(()) => {}
+        Err(GpuCapabilityReason::LazyTranspose) if purpose != RoutePurpose::HostPlacement => {
+            // Only a certified capability decline can choose a different
+            // physical layout. No provider work has run, and any validation,
+            // capacity, or numerical error propagates without retry.
+            let alternative = super::lowering::lower_materialized_transposes(
+                network,
+                host,
+                target_axes,
+                purpose,
+                function,
+            )?
+            .expect("the same semantic route is applicable");
+            plan = match alternative {
+                Ok(plan) => plan,
+                Err(reason) => return Ok(Some(Err(reason))),
+            };
+            if let Err(reason) =
+                admit_stages(network, host, input, &plan, provider, purpose, function)?
+            {
+                return Ok(Some(Err(reason)));
+            }
+        }
+        Err(reason) => return Ok(Some(Err(reason))),
     }
     let Some(route) = super::super::physical::from_plan(host, &plan, function)? else {
         return Ok(Some(Err(GpuCapabilityReason::ProviderOperation)));

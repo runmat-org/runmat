@@ -62,10 +62,19 @@ impl Trace for ChangingTrace {
 
 #[test]
 fn prepared_lease_is_atomic_deduplicated_and_shared() {
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::test_support::run_isolated_gc_test(concat!(
+        module_path!(),
+        "::prepared_lease_is_atomic_deduplicated_and_shared"
+    )) {
+        return;
+    }
     crate::gc_test_context(|| {
         let source_root = crate::gc_allocate_rooted(Value::Num(7.0)).expect("source root");
         let handle = source_root.handle();
-        let source = Handles(vec![handle, handle]);
+        // Four visits to the same handle force a registry growth quote before
+        // deduplication. The final lease still registers the handle only once.
+        let source = Handles(vec![handle; 4]);
         let plan = PreparedRootPlan::for_traced(&source).expect("root plan");
         assert!(plan.quote().retained_claims >= 1);
         let live = Arc::new(AtomicUsize::new(0));
@@ -80,9 +89,39 @@ fn prepared_lease_is_atomic_deduplicated_and_shared() {
         assert_eq!(crate::GC.root_ptrs.lock().get(&handle), Some(&2));
         drop(alias);
         assert_eq!(crate::GC.root_ptrs.lock().get(&handle), Some(&1));
+        // The remaining explicit root still needs the admitted generation.
+        assert!(live.load(Ordering::SeqCst) > 0);
+        let other = crate::gc_allocate_rooted(Value::Num(9.)).expect("distinct active root");
         drop(source_root);
         assert!(!crate::GC.root_ptrs.lock().contains_key(&handle));
+        // A distinct active entry retains the same physical map allocation.
+        assert_eq!(crate::GC.root_ptrs.lock().get(&other.handle()), Some(&1));
+        assert!(live.load(Ordering::SeqCst) > 0);
+        drop(other);
+        assert_eq!(crate::GC.root_ptrs.lock().capacity(), 0);
         assert_eq!(live.load(Ordering::SeqCst), 0);
+
+        // Reacquisition uses the ordinary generation planner, and releasing
+        // the final entry invalidates plans prepared against that generation.
+        for _ in 0..3 {
+            let root = crate::gc_allocate_rooted(Value::Num(8.)).expect("new explicit root");
+            let source = Handles(vec![root.handle(); 4]);
+            let plan = PreparedRootPlan::for_traced(&source).expect("reacquired root plan");
+            let lease = plan
+                .prepare(&source, &permit)
+                .expect("reacquired root lease");
+            drop(root);
+            assert!(live.load(Ordering::SeqCst) > 0);
+            let stale = PreparedRootPlan::for_traced(&source).expect("plan before final release");
+            drop(lease);
+            assert_eq!(crate::GC.root_ptrs.lock().capacity(), 0);
+            assert_eq!(live.load(Ordering::SeqCst), 0);
+            assert!(matches!(
+                stale.prepare(&source, &permit),
+                Err(RootAdmissionError::StalePlan)
+            ));
+            assert_eq!(live.load(Ordering::SeqCst), 0);
+        }
     });
 }
 

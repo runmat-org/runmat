@@ -738,11 +738,12 @@ impl GarbageCollector {
 
     /// Remove a root
     pub fn remove_root(&self, root: GcHandle) -> Result<()> {
-        {
+        let retired = {
             let _admission = ROOT_ADMISSION.write();
             let mut roots = self.root_ptrs.lock();
-            roots.remove(root);
-        }
+            roots.remove(root)
+        };
+        drop(retired);
         root_retirement::notify(RootRetirement::Explicit(root));
         Ok(())
     }
@@ -1391,10 +1392,11 @@ pub fn gc_reset_for_test() -> Result<()> {
         retired
     };
 
-    {
+    let retired_roots = {
         let mut roots = GC.root_ptrs.lock();
-        roots.clear();
-    }
+        roots.clear()
+    };
+    drop(retired_roots);
     ACTIVE_ROOT_THREADS.lock().clear();
 
     // Ensure collection is not in progress

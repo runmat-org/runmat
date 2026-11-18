@@ -3627,10 +3627,18 @@ pub trait AccelProvider: AcceleratorThreadBound {
     ) -> ProviderExecutionFuture<'a, GpuTensorHandle> {
         unsupported_execution_future("elem_max not supported by provider")
     }
-    /// Select between resident real tensors using a resident logical mask.
-    /// Selection does not perform arithmetic blending, so an unselected NaN or
-    /// infinity cannot contaminate the result. Providers must not download
-    /// operands to the host to implement this hook.
+    /// Read-only opt-in for planned native selection. No execution, upload,
+    /// download, or random-state change may happen in this query. This does not
+    /// authenticate actual operand leases; `select` still validates them.
+    fn resident_select_supported(&self, _plan: &ResidentSelectPlan) -> bool {
+        false
+    }
+
+    /// Select between matching real floating tensors using a resident logical
+    /// mask. Providers may opt into matching interleaved complex branches via
+    /// `resident_select_supported`; callers must query before using that form.
+    /// The chosen branch supplies the exact element bits. Selection does not
+    /// blend arithmetic or download operands to the host.
     fn select<'a>(
         &'a self,
         _mask: &'a GpuTensorHandle,

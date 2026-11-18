@@ -9,7 +9,12 @@ impl InProcessProvider {
         then_value: &GpuTensorHandle,
         else_value: &GpuTensorHandle,
     ) -> Result<GpuTensorHandle> {
-        let plan = ResidentSelectPlan::new(mask, then_value, else_value)?;
+        let plan = ResidentSelectPlan::matching_float(mask, then_value, else_value)?;
+        let lanes = if plan.storage() == GpuTensorStorage::ComplexInterleaved {
+            2
+        } else {
+            1
+        };
         let output = {
             let guard = numeric_registry()
                 .lock_for(self.device_id)
@@ -32,88 +37,39 @@ impl InProcessProvider {
                 (then_value, then_data),
                 (else_value, else_data),
             ] {
-                let count = handle
-                    .shape()
-                    .iter()
-                    .try_fold(1usize, |n, &extent| n.checked_mul(extent))
-                    .ok_or_else(|| anyhow!("select input size overflow"))?;
-                ensure!(data.len() == count, "select input payload size mismatch");
+                let count = usize::try_from(handle.view().checked_element_count()?)?;
+                let input_lanes =
+                    if handle.physical().storage() == GpuTensorStorage::ComplexInterleaved {
+                        2
+                    } else {
+                        1
+                    };
+                ensure!(
+                    count.checked_mul(input_lanes) == Some(data.len()),
+                    "select input payload size mismatch"
+                );
             }
-            let mask_stride = runtime_compute_strides(mask.shape());
-            let then_stride = runtime_compute_strides(then_value.shape());
-            let else_stride = runtime_compute_strides(else_value.shape());
+            let inputs = [mask, then_value, else_value];
             match (then_data, else_data) {
                 (InProcessNumericData::F32(then_data), InProcessNumericData::F32(else_data)) => {
-                    let mut result = Vec::new();
-                    result.try_reserve_exact(plan.len())?;
-                    for index in 0..plan.len() {
-                        let choice = runtime_broadcast_index(
-                            index,
-                            plan.shape(),
-                            mask.shape(),
-                            &mask_stride,
-                        );
-                        let chosen = if nonzero_mask(mask_data, choice)? {
-                            let source = runtime_broadcast_index(
-                                index,
-                                plan.shape(),
-                                then_value.shape(),
-                                &then_stride,
-                            );
-                            then_data[source]
-                        } else {
-                            let source = runtime_broadcast_index(
-                                index,
-                                plan.shape(),
-                                else_value.shape(),
-                                &else_stride,
-                            );
-                            else_data[source]
-                        };
-                        result.push(chosen);
-                    }
-                    InProcessNumericData::F32(result)
+                    InProcessNumericData::F32(select_data(
+                        &plan, inputs, mask_data, then_data, else_data, lanes,
+                    )?)
                 }
                 (InProcessNumericData::F64(then_data), InProcessNumericData::F64(else_data)) => {
-                    let mut result = Vec::new();
-                    result.try_reserve_exact(plan.len())?;
-                    for index in 0..plan.len() {
-                        let choice = runtime_broadcast_index(
-                            index,
-                            plan.shape(),
-                            mask.shape(),
-                            &mask_stride,
-                        );
-                        let chosen = if nonzero_mask(mask_data, choice)? {
-                            let source = runtime_broadcast_index(
-                                index,
-                                plan.shape(),
-                                then_value.shape(),
-                                &then_stride,
-                            );
-                            then_data[source]
-                        } else {
-                            let source = runtime_broadcast_index(
-                                index,
-                                plan.shape(),
-                                else_value.shape(),
-                                &else_stride,
-                            );
-                            else_data[source]
-                        };
-                        result.push(chosen);
-                    }
-                    InProcessNumericData::F64(result)
+                    InProcessNumericData::F64(select_data(
+                        &plan, inputs, mask_data, then_data, else_data, lanes,
+                    )?)
                 }
                 _ => {
                     return Err(runmat_accelerate_api::unsupported_provider_operation(
-                        "select requires matching native real floating branches",
+                        "select requires matching native floating branches",
                     ))
                 }
             }
         };
-        let result =
-            self.allocate_numeric_data(output, plan.into_shape(), GpuTensorStorage::Real)?;
+        let storage = plan.storage();
+        let result = self.allocate_numeric_data(output, plan.into_shape(), storage)?;
         ensure!(
             ![mask, then_value, else_value]
                 .iter()
@@ -122,6 +78,45 @@ impl InProcessProvider {
         );
         Ok(result)
     }
+}
+
+fn select_data<T: Copy>(
+    plan: &ResidentSelectPlan,
+    inputs: [&GpuTensorHandle; 3],
+    mask: &InProcessNumericData,
+    then_value: &[T],
+    else_value: &[T],
+    lanes: usize,
+) -> Result<Vec<T>> {
+    let mut result = Vec::new();
+    result.try_reserve_exact(plan.output_lanes())?;
+    if plan.is_empty() {
+        return Ok(result);
+    }
+    let strides = inputs.map(|handle| {
+        if let Some(info) = runmat_accelerate_api::handle_transpose_info(handle) {
+            vec![info.base_rows, 1]
+        } else {
+            runtime_compute_strides(handle.shape())
+        }
+    });
+    for index in 0..plan.len() {
+        let offset = |operand: usize| {
+            runtime_broadcast_index(
+                index,
+                plan.shape(),
+                inputs[operand].shape(),
+                &strides[operand],
+            )
+        };
+        let (data, start) = if nonzero_mask(mask, offset(0))? {
+            (then_value, offset(1) * lanes)
+        } else {
+            (else_value, offset(2) * lanes)
+        };
+        result.extend_from_slice(&data[start..start + lanes]);
+    }
+    Ok(result)
 }
 
 fn nonzero_mask(data: &InProcessNumericData, index: usize) -> Result<bool> {
@@ -228,6 +223,71 @@ mod tests {
             })
             .unwrap();
         assert!(block_on(provider.select(&mask, &f64_values, &foreign)).is_err());
+    }
+
+    #[test]
+    fn selects_complex_pairs_bit_exactly_without_operand_transfer() {
+        let provider = InProcessProvider::new();
+        let complex = |shape: &[usize], data: &[f32]| {
+            provider
+                .upload_numeric(&HostNumericTensorView {
+                    data: HostNumericDataView::F32(data),
+                    shape,
+                    storage: GpuTensorStorage::ComplexInterleaved,
+                })
+                .unwrap()
+        };
+        let mask = provider
+            .upload_logical(&HostLogicalTensorView {
+                data: &[1, 0],
+                shape: &[2, 1],
+            })
+            .unwrap();
+        let payload = f32::from_bits(0x7fc0_0021);
+        let then_value = complex(&[1, 2], &[payload, -0.0, f32::INFINITY, -f32::INFINITY]);
+        let zero = complex(&[1, 1], &[0.0, 0.0]);
+        let real = provider
+            .upload_numeric(&HostNumericTensorView {
+                data: HostNumericDataView::F32(&[0.0]),
+                shape: &[1, 1],
+                storage: GpuTensorStorage::Real,
+            })
+            .unwrap();
+        assert!(ResidentSelectPlan::new(&mask, &then_value, &zero).is_err());
+        let plan = ResidentSelectPlan::matching_float(&mask, &then_value, &zero).unwrap();
+        assert!(provider.resident_select_supported(&plan));
+        assert!(ResidentSelectPlan::matching_float(&mask, &then_value, &mask).is_err());
+        assert!(ResidentSelectPlan::matching_float(&mask, &then_value, &real).is_err());
+        provider.reset_telemetry();
+        let output = block_on(provider.select(&mask, &then_value, &zero)).unwrap();
+        assert_eq!(provider.telemetry_snapshot().download_bytes, 0);
+        assert_eq!(provider.telemetry_snapshot().upload_bytes, 0);
+        assert_eq!(output.shape(), &[2, 2]);
+        assert_eq!(
+            output.physical().storage(),
+            GpuTensorStorage::ComplexInterleaved
+        );
+        assert_eq!(output.physical().element_type(), NumericElementType::F32);
+        assert!(!output.shares_allocation_with(&then_value));
+        let HostNumericDataOwned::F32(result) =
+            block_on(provider.download_numeric(&output)).unwrap().data
+        else {
+            panic!("complex select changed the floating class");
+        };
+        assert_eq!(
+            result.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+            [
+                payload,
+                -0.0,
+                0.0,
+                0.0,
+                f32::INFINITY,
+                -f32::INFINITY,
+                0.0,
+                0.0
+            ]
+            .map(f32::to_bits)
+        );
     }
 
     #[test]

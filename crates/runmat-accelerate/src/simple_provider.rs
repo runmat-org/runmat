@@ -25,6 +25,7 @@ mod power;
 mod random_child;
 mod remainder;
 mod select;
+mod view_plan;
 mod structural_move;
 mod unary;
 use crate::sortrows_host::{sort_rows_host, SortRowsHostOutputs};
@@ -3811,6 +3812,14 @@ fn simple_trapezoid(
 }
 
 impl AccelProvider for InProcessProvider {
+    fn provider_view_chain_capability(
+        &self,
+        anchor: &GpuTensorHandle,
+        chain: &runmat_accelerate_api::ProviderViewChain,
+    ) -> Result<runmat_accelerate_api::ProviderViewCapability> {
+        self.admit_view_chain(anchor, chain)
+    }
+
     fn resident_network_adjoint_supported(
         &self,
         stages: &[runmat_accelerate_api::ProviderResidentAdjointStage],
@@ -6021,6 +6030,13 @@ impl AccelProvider for InProcessProvider {
             self.native_binary(a, b, arithmetic::Operation::Add)
                 .map_err(runmat_accelerate_api::ProviderExecutionError::from)
         })
+    }
+
+    fn resident_select_supported(&self, plan: &runmat_accelerate_api::ResidentSelectPlan) -> bool {
+        matches!(
+            plan.element_type(),
+            NumericElementType::F32 | NumericElementType::F64
+        )
     }
 
     fn select<'a>(

@@ -165,6 +165,7 @@ pub(in crate::builtins::deep_learning::model::gpu::mixed) fn lower(
         host,
         target_axes,
         RoutePurpose::ExistingMixedForward,
+        false,
         function,
     )
 }
@@ -180,6 +181,7 @@ pub(in crate::builtins::deep_learning::model::gpu::mixed) fn lower_for_tape(
         host,
         target_axes,
         RoutePurpose::ResidentTape,
+        false,
         function,
     )
 }
@@ -195,8 +197,19 @@ pub(in crate::builtins::deep_learning::model::gpu::mixed) fn lower_for_host_plac
         host,
         target_axes,
         RoutePurpose::HostPlacement,
+        false,
         function,
     )
+}
+
+pub(super) fn lower_materialized_transposes(
+    network: &ObjectInstance,
+    host: &HostNetworkPlan<'_>,
+    target_axes: &AxisPlan,
+    purpose: RoutePurpose,
+    function: &'static str,
+) -> BuiltinResult<Option<Result<Plan, GpuCapabilityReason>>> {
+    lower_for_purpose(network, host, target_axes, purpose, true, function)
 }
 
 fn lower_for_purpose(
@@ -204,6 +217,7 @@ fn lower_for_purpose(
     host: &HostNetworkPlan<'_>,
     target_axes: &AxisPlan,
     purpose: RoutePurpose,
+    materialize_transposes: bool,
     function: &'static str,
 ) -> BuiltinResult<Option<Result<Plan, GpuCapabilityReason>>> {
     if !applicable(host, purpose) {
@@ -244,7 +258,7 @@ fn lower_for_purpose(
                     &mut view,
                     &mut stages,
                     element,
-                    false,
+                    materialize_transposes,
                     function,
                 )? {
                     Ok(axes) => axes,
@@ -405,7 +419,12 @@ fn lower_for_purpose(
         if physical.shape().len() != 2 || lowering.target_to_source() != [1, 0] {
             return Ok(Some(Err(GpuCapabilityReason::AxisLayout)));
         }
-        view = match transition(&view, ProviderViewStep::Transpose2D, element) {
+        let operation = if materialize_transposes {
+            ProviderViewStep::Permute2D
+        } else {
+            ProviderViewStep::Transpose2D
+        };
+        view = match transition(&view, operation, element) {
             Ok(view) => view,
             Err(reason) => return Ok(Some(Err(reason))),
         };
@@ -418,7 +437,7 @@ fn lower_for_purpose(
         stages.push(Stage::Transpose {
             output_axes: target_axes.clone(),
             output_layout: view.layout(),
-            materialize: false,
+            materialize: materialize_transposes,
         });
         physical = target_axes.clone();
     }

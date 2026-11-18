@@ -183,6 +183,7 @@ pub(in crate::builtins::deep_learning) enum GpuCapabilityReason {
     ParameterPrecision(ParameterRole),
     Layer(ClassIdentity),
     NoSupportedTransform,
+    LazyTranspose,
     ProviderOperation,
     ResourceLimit,
 }
@@ -220,6 +221,9 @@ impl fmt::Display for GpuCapabilityReason {
                 formatter,
                 "provider-resident forward requires a supported transform layer"
             ),
+            Self::LazyTranspose => {
+                write!(formatter, "provider cannot plan a lazy resident transpose")
+            }
             Self::ProviderOperation => write!(
                 formatter,
                 "provider does not implement a required resident operation"
