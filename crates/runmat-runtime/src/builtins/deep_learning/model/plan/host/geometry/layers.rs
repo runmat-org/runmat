@@ -30,6 +30,11 @@ pub(super) fn admit(
     function: &'static str,
 ) -> BuiltinResult<AxisPlan> {
     match controls {
+        Controls::ImageSplit if index == 0 => {
+            use crate::builtins::deep_learning::model::execution::host::normalization::split::SplitPlan;
+            SplitPlan::admit(axes, function).map(|plan| plan.output_axes().clone())
+        }
+        Controls::ImageSplit => Err(fail(function, "input layer must be first")),
         Controls::ConfiguredInput
         | Controls::ImageZeroCenter
         | Controls::ImageZscore

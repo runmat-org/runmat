@@ -14,6 +14,11 @@ pub(super) fn complex_layer_support(
     let Some(layers) = layers.filter(|layers| !layers.is_empty()) else {
         return ComplexLayerSupport::Unknown;
     };
+    if layers[0].0 == DeepLearningLayerKind::ImageInput {
+        // Image input can convert complex predictors into a real output,
+        // enabling real-only downstream layers. Its flag is runtime metadata.
+        return ComplexLayerSupport::Unknown;
+    }
     if layers.iter().all(|(kind, _)| {
         kind.is_input()
             || *kind == DeepLearningLayerKind::GlobalAveragePooling1D

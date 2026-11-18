@@ -5,9 +5,16 @@
 //! under the shared axis plan's authority.
 
 use runmat_builtins::DeepLearningAxisLabel;
-use runmat_value::{NumericDType, NumericStorage, Tensor};
+use runmat_value::{
+    ComplexStorage, ComplexTensor, ExactHostComplexTensorAllocation, NumericDType, NumericStorage,
+    Tensor,
+};
 
 use crate::builtins::deep_learning::{deep_learning_error, model::plan::axes::AxisPlan};
+use crate::context::{
+    host_allocation::{host_allocation_runtime_error, HostAllocationPlan, HostAllocationReceipt},
+    RuntimeContext,
+};
 use crate::BuiltinResult;
 
 fn fail(function: &'static str, detail: impl std::fmt::Display) -> crate::RuntimeError {
@@ -92,6 +99,121 @@ impl<'a> BatchSelection<'a> {
             _ => unreachable!("admitted precision"),
         };
         Tensor::from_numeric_storage(storage, shape).map_err(|error| fail(function, error))
+    }
+
+    pub(super) fn select_complex(
+        &self,
+        data: &ComplexTensor,
+        runtime: Option<&RuntimeContext>,
+        function: &'static str,
+    ) -> BuiltinResult<ComplexTensor> {
+        if data.shape() != self.source.shape() || data.len() != self.source.element_count() {
+            return Err(fail(
+                function,
+                "training tensor differs from admitted geometry",
+            ));
+        }
+        let dtype = data.numeric_dtype();
+        if !matches!(dtype, NumericDType::F32 | NumericDType::F64) {
+            return Err(fail(
+                function,
+                "complex training predictors must be single or double",
+            ));
+        }
+        let batch = self.source.shape()[self.batch_axis];
+        if self.indices.len() == batch && self.indices.iter().copied().eq(0..batch) {
+            return Ok(data.clone());
+        }
+        let axes = self.axes(function)?;
+        let shape = axes.shape();
+        let active = crate::context::legacy::active();
+        let runtime = runtime.or(active.as_ref());
+        let allocation = |source| {
+            host_allocation_runtime_error(
+                runtime,
+                "RunMat:deepLearning:TrainingBatch",
+                format!("{function}: could not allocate complex training predictors"),
+                source,
+            )
+        };
+        let retained =
+            HostAllocationPlan::retained_complex_tensor_bytes(dtype, shape).map_err(allocation)?;
+        let receipt = HostAllocationReceipt::admit(
+            runtime,
+            HostAllocationPlan::new(0, retained).map_err(allocation)?,
+        )
+        .map_err(allocation)?;
+        let owner = receipt.as_ref().zip(runtime);
+        let check = || {
+            if let Some((receipt, runtime)) = owner {
+                receipt.checkpoint(runtime).map_err(allocation)?;
+            } else if let Some(runtime) = runtime.filter(|runtime| runtime.is_cancelled()) {
+                return Err(crate::execution::ExecutionServiceError::Cancelled
+                    .into_runtime_error_in_context(Some(runtime)));
+            }
+            Ok(())
+        };
+        macro_rules! copy {
+            ($read:ident, $write:ident, $class:ident) => {{
+                let source = data.$read().expect("admitted complex class");
+                if let Some((receipt, runtime)) = owner {
+                    let mut output = receipt
+                        .with_output_allocation(runtime, |permit| {
+                            ExactHostComplexTensorAllocation::new(dtype, shape, permit)
+                        })
+                        .map_err(allocation)?;
+                    let destination = output.$write().expect("admitted complex class");
+                    let mut offset = 0;
+                    self.visit(source, batch, check, |chunk| {
+                        let end = offset + chunk.len();
+                        destination[offset..end].copy_from_slice(chunk);
+                        offset = end;
+                    })?;
+                    output
+                        .into_tensor()
+                        .map_err(|source| allocation(source.into()))
+                } else {
+                    let mut values = Vec::new();
+                    values
+                        .try_reserve_exact(axes.element_count())
+                        .map_err(|_| {
+                            fail(function, "could not reserve complex training predictors")
+                        })?;
+                    self.visit(source, batch, check, |chunk| {
+                        values.extend_from_slice(chunk)
+                    })?;
+                    ComplexTensor::from_complex_storage(
+                        ComplexStorage::$class(values.into()),
+                        shape.to_vec(),
+                    )
+                    .map_err(|source| fail(function, source))
+                }
+            }};
+        }
+        match dtype {
+            NumericDType::F32 => copy!(as_f32_slice, as_complex_f32_slice_mut, F32),
+            NumericDType::F64 => copy!(as_f64_slice, as_complex_f64_slice_mut, F64),
+            _ => unreachable!("admitted complex class"),
+        }
+    }
+
+    fn visit<T>(
+        &self,
+        source: &[T],
+        batch: usize,
+        check: impl Fn() -> BuiltinResult<()>,
+        mut consume: impl FnMut(&[T]),
+    ) -> BuiltinResult<()> {
+        for outer in 0..self.outer {
+            for &observation in self.indices {
+                let start = (outer * batch + observation) * self.inner;
+                for chunk in source[start..start + self.inner].chunks(4096) {
+                    check()?;
+                    consume(chunk);
+                }
+            }
+        }
+        check()
     }
 
     fn copy<T: Copy>(&self, values: &[T], batch: usize) -> Vec<T> {

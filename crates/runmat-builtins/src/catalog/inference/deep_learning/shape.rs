@@ -65,6 +65,14 @@ pub(super) fn output_shape(
     let Ok(mut axes) = DeepLearningAxisLayout::for_input("", kind, dims.len()) else {
         return ShapeFact::Unknown;
     };
+    if kind == DeepLearningInputKind::Image2d {
+        // ObjectFact does not retain the split flag's literal. Splitting
+        // doubles an existing channel axis or adds one to a grayscale image.
+        let Some(channel) = axes.index(Axis::Channel) else {
+            return ShapeFact::Unknown;
+        };
+        dims[channel] = None;
+    }
     let rank_one_feature = kind == DeepLearningInputKind::Feature && dims.len() == 1;
     for (layer_kind, layer) in layers.iter().skip(1) {
         match layer_kind {

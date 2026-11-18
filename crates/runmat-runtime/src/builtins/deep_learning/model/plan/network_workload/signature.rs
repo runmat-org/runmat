@@ -273,6 +273,7 @@ impl Encoder {
             Controls::Softmax => self.tag(8),
             Controls::Output => self.tag(9),
             Controls::ConfiguredInput => self.tag(10),
+            Controls::ImageSplit => self.tag(15),
             Controls::ImageZeroCenter => self.tag(12),
             Controls::ImageZscore => self.tag(13),
             Controls::ImageRescale { symmetric } => {

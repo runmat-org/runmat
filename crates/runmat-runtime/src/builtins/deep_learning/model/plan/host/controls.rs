@@ -19,6 +19,7 @@ use crate::BuiltinResult;
 pub(in crate::builtins::deep_learning) enum Controls {
     Input { min_length: usize },
     ConfiguredInput,
+    ImageSplit,
     ImageZeroCenter,
     ImageZscore,
     ImageRescale { symmetric: bool },
@@ -86,10 +87,17 @@ pub(super) fn decode(
         K::Input => Controls::ConfiguredInput,
         K::ImageInput => {
             use crate::builtins::deep_learning::model::input_spec::{
-                empty_image_statistic, ImageNormalization as Mode,
+                empty_image_statistic, image_split_complex_inputs, ImageNormalization as Mode,
             };
             let mode = Mode::from_layer(layer, function)
                 .ok_or_else(|| invalid(function, O::Normalization))?;
+            let split = image_split_complex_inputs(layer, function)?;
+            if split && mode != Mode::None {
+                return Err(deep_learning_error(
+                    function,
+                    "image SplitComplexInputs currently requires Normalization='none'",
+                ));
+            }
             for option in [O::Mean, O::StandardDeviation, O::Min, O::Max] {
                 let uses = match option {
                     O::Mean => matches!(mode, Mode::ZeroCenter | Mode::Zscore),
@@ -104,6 +112,7 @@ pub(super) fn decode(
                 }
             }
             match mode {
+                Mode::None if split => Controls::ImageSplit,
                 Mode::None => Controls::ConfiguredInput,
                 Mode::ZeroCenter => Controls::ImageZeroCenter,
                 Mode::Zscore => Controls::ImageZscore,

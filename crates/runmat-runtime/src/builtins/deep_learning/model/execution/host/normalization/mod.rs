@@ -4,6 +4,7 @@ mod kernel;
 mod backward;
 pub(in crate::builtins::deep_learning) mod center;
 pub(in crate::builtins::deep_learning) mod fit;
+pub(in crate::builtins::deep_learning) mod split;
 mod image_axes;
 
 pub(in crate::builtins::deep_learning) use backward::backward;

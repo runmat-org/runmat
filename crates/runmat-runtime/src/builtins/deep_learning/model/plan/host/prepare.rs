@@ -9,7 +9,10 @@ use super::controls::Controls;
 use super::geometry::{HostNetworkPlan, InputPayloadKind, TrainingGeometry};
 use crate::builtins::deep_learning::model::plan::axes::AxisPlan;
 use crate::builtins::deep_learning::model::{
-    execution::host::network::{self, HostError, HostExecutionResult, HostStep, HostValue},
+    execution::host::{
+        network::{self, HostError, HostExecutionResult, HostStep, HostValue, InputAdjoint},
+        normalization::split::SplitPlan,
+    },
     parameters::{ParameterKey, ParameterRole},
     precision::project_owned,
     state::StateRole,
@@ -215,6 +218,7 @@ impl PreparedHostNetwork<'_> {
                 match descriptor.controls {
                     Controls::Input { .. }
                     | Controls::ConfiguredInput
+                    | Controls::ImageSplit
                     | Controls::ImageZeroCenter
                     | Controls::ImageZscore
                     | Controls::ImageRescale { .. } => HostStep::Input,
@@ -270,7 +274,8 @@ impl PreparedHostNetwork<'_> {
     ) -> BuiltinResult<HostExecutionResult> {
         // Normalize the admitted input exactly once per execution, including each
         // minibatch. Downstream tape inputs pin the normalized predictor.
-        let mut input_scale = None;
+        let mut input_adjoint = None;
+        let mut execution_axes = &self.plan.input_axes;
         let input = if let Some(normalization) = self.plan.image_normalization {
             let (shape, dtype, complex) = match &input {
                 HostValue::Real(tensor) => (tensor.shape(), tensor.numeric_dtype(), false),
@@ -283,11 +288,28 @@ impl PreparedHostNetwork<'_> {
                 ));
             }
             if capture {
-                input_scale = normalization.adjoint(&self.plan.input_axes, dtype, complex);
+                input_adjoint = normalization
+                    .adjoint(&self.plan.input_axes, dtype, complex)
+                    .map(InputAdjoint::Scale);
             }
             normalization
                 .apply(input, runtime, self.plan.function)
                 .await?
+        } else if let Some(axes) = self.plan.split_output_axes() {
+            let split = SplitPlan::admit(&self.plan.input_axes, self.plan.function)?;
+            if split.output_axes() != axes {
+                return Err(fail(
+                    self.plan.function,
+                    "split image axes differ from admitted output",
+                ));
+            }
+            execution_axes = axes;
+            if capture {
+                input_adjoint = Some(InputAdjoint::Split(
+                    split.adjoint(self.plan.precision, matches!(input, HostValue::Complex(_))),
+                ));
+            }
+            split.forward(input, runtime, self.plan.function).await?
         } else {
             input
         };
@@ -299,7 +321,7 @@ impl PreparedHostNetwork<'_> {
         let mut result = network::execute(
             &self.steps(),
             input,
-            self.plan.input_axes.clone(),
+            execution_axes.clone(),
             capture,
             random.as_mut(),
             self.plan.function,
@@ -308,8 +330,8 @@ impl PreparedHostNetwork<'_> {
             HostError::Random(error) => error,
             other => fail(self.plan.function, other),
         })?;
-        if let (Some(scale), Some(trace)) = (input_scale, &mut result.trace) {
-            trace.bind_input_scale(scale);
+        if let (Some(adjoint), Some(trace)) = (input_adjoint, &mut result.trace) {
+            trace.bind_input_adjoint(adjoint);
         }
         if result.axes != self.plan.output_axes {
             return Err(fail(

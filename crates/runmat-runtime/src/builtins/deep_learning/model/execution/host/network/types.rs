@@ -58,7 +58,12 @@ pub(in crate::builtins::deep_learning) struct HostExecutionResult {
 pub(in crate::builtins::deep_learning) struct HostTrace {
     pub(super) records: Vec<StepRecord>,
     pub(super) output_axes: AxisPlan,
-    pub(super) input_scale: Option<normalization::center::ScaleAdjoint>,
+    pub(super) input_adjoint: Option<InputAdjoint>,
+}
+
+pub(in crate::builtins::deep_learning) enum InputAdjoint {
+    Scale(normalization::center::ScaleAdjoint),
+    Split(normalization::split::SplitAdjoint),
 }
 
 impl HostTrace {
@@ -66,11 +71,8 @@ impl HostTrace {
         &self.output_axes
     }
 
-    pub(in crate::builtins::deep_learning) fn bind_input_scale(
-        &mut self,
-        scale: normalization::center::ScaleAdjoint,
-    ) {
-        self.input_scale = Some(scale);
+    pub(in crate::builtins::deep_learning) fn bind_input_adjoint(&mut self, adjoint: InputAdjoint) {
+        self.input_adjoint = Some(adjoint);
     }
 }
 

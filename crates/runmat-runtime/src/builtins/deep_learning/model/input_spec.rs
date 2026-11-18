@@ -49,6 +49,30 @@ impl ImageInputSize {
             .ok_or_else(|| fail(function, "imageInputLayer is missing InputSize"))?;
         Self::parse(value, function).map(|(size, _)| size)
     }
+
+    pub fn output_channels(
+        &self,
+        layer: &ObjectInstance,
+        function: &'static str,
+    ) -> BuiltinResult<usize> {
+        let split = image_split_complex_inputs(layer, function)?;
+        self.channels
+            .checked_mul(if split { 2 } else { 1 })
+            .ok_or_else(|| fail(function, "split image channel count overflows"))
+    }
+}
+
+pub(in crate::builtins::deep_learning) fn image_split_complex_inputs(
+    layer: &ObjectInstance,
+    function: &'static str,
+) -> BuiltinResult<bool> {
+    layer
+        .property("SplitComplexInputs")
+        .map(|value| {
+            crate::builtins::deep_learning::logical_scalar(value, function, "SplitComplexInputs")
+        })
+        .transpose()
+        .map(|flag| flag.unwrap_or(false))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

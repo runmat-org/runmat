@@ -50,6 +50,7 @@ pub(super) fn consumed(requirement: &LayerOptionRequirement) -> bool {
         | Epsilon => true,
         OperationDimension => matches!(requirement.kind, K::LayerNormalization),
         HasStateInputs | HasStateOutputs => requirement.kind == K::Gru,
+        SplitComplexInputs => requirement.kind == K::ImageInput,
         Normalization | NormalizationDimension | Mean | StandardDeviation | Min | Max => {
             requirement.kind == K::ImageInput
         }

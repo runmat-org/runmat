@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use runmat_accelerate_api::handle_is_explicit;
 use runmat_builtins::DeepLearningAxisLabel;
-use runmat_value::{ObjectInstance, Tensor, Value};
+use runmat_value::{ObjectInstance, Value};
 
 use crate::builtins::deep_learning::{deep_learning_error, model, DLARRAY_CLASS};
 use crate::BuiltinResult;
@@ -85,14 +85,14 @@ fn admit_host_residency(
     Ok(())
 }
 
-fn batch_value(original: &Value, selected: Tensor) -> BuiltinResult<Value> {
+fn batch_value(original: &Value, selected: Value) -> BuiltinResult<Value> {
     match original {
         Value::Object(wrapper) if wrapper.class_name().is(DLARRAY_CLASS) => {
             let mut wrapper = wrapper.clone();
-            wrapper.replace_dl_property("Data", Value::Tensor(selected))?;
+            wrapper.replace_dl_property("Data", selected)?;
             Ok(Value::Object(wrapper))
         }
-        _ => Ok(Value::Tensor(selected)),
+        _ => Ok(selected),
     }
 }
 
@@ -318,13 +318,8 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
     let full_input = {
         let full_plan = HostNetworkPlan::admit(&network, input, function)?;
         match fitted {
-            Some((predictors, _, _)) => predictors,
-            None => {
-                let HostValue::Real(predictors) = full_plan.prepare_input(input).await? else {
-                    return Err(fail(function, "supervised training requires real input"));
-                };
-                predictors
-            }
+            Some((predictors, _, _)) => HostValue::Real(predictors),
+            None => full_plan.prepare_input(input).await?,
         }
     };
     let mut optimizer = NativeOptimizer::new(factors);
@@ -348,7 +343,13 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
                 .checked_add(1)
                 .ok_or_else(|| fail(function, "iteration count overflow"))?;
             let input_selection = BatchSelection::admit(&geometry.input_axes, indices, function)?;
-            let input_batch = batch_value(input, input_selection.select(&full_input, function)?)?;
+            let selected = match &full_input {
+                HostValue::Real(tensor) => Value::Tensor(input_selection.select(tensor, function)?),
+                HostValue::Complex(tensor) => {
+                    Value::ComplexTensor(input_selection.select_complex(tensor, runtime, function)?)
+                }
+            };
+            let input_batch = batch_value(input, selected)?;
             let target_selection = BatchSelection::admit(&geometry.output_axes, indices, function)?;
             let target_batch = target_selection.select(&full_target, function)?;
             let (mut execution, original_parameters) = {

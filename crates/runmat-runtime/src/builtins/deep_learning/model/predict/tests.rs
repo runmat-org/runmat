@@ -84,6 +84,221 @@ fn image_input_prediction_preserves_single_images_and_sscb_batches() {
     }
 }
 
+fn split_image_layer(size: Vec<f64>) -> Value {
+    let rank = size.len();
+    block_on(image_input_layer_builtin(
+        Value::Tensor(Tensor::new(size, vec![1, rank]).unwrap()),
+        crate::builtins::common::test_support::builtin_arguments(vec![
+            Value::string("Normalization"),
+            Value::string("none"),
+            Value::string("SplitComplexInputs"),
+            Value::Bool(true),
+        ]),
+    ))
+    .unwrap()
+}
+
+#[test]
+fn image_input_split_feeds_real_layers_and_packs_complex_gradients() {
+    use crate::builtins::deep_learning::{
+        layers::relu_layer_builtin,
+        model::{
+            execution::host::network::HostValue,
+            plan::host::{reverse, HostNetworkPlan},
+        },
+    };
+    use runmat_value::{ComplexElement, ComplexTensor};
+    let input_layer = split_image_layer(vec![2., 1., 2.]);
+    let relu = block_on(relu_layer_builtin(
+        crate::builtins::common::test_support::builtin_arguments(vec![]),
+    ))
+    .unwrap();
+    let network = block_on(dlnetwork_builtin(vec![Value::Cell(
+        CellArray::new(vec![input_layer, relu], 2, 1).unwrap(),
+    )]))
+    .unwrap();
+    let Value::Object(network) = network.value() else {
+        panic!("split image network")
+    };
+    let expected_shape = vec![2, 1, 4, 2];
+    let source_shape = vec![2, 1, 2, 2];
+    let input = Value::ComplexTensor(
+        ComplexTensor::from_f32(
+            vec![
+                (-1., 2.),
+                (3., -4.),
+                (-5., 6.),
+                (7., -8.),
+                (9., -10.),
+                (-11., 12.),
+                (13., -14.),
+                (-15., 16.),
+            ],
+            source_shape.clone(),
+        )
+        .unwrap(),
+    );
+    let expected = [
+        0., 3., 0., 7., 2., 0., 6., 0., 9., 0., 13., 0., 0., 12., 0., 16.,
+    ];
+    let prediction = block_on(predict_deep_learning_object(
+        network.clone(),
+        input.clone(),
+        vec![],
+    ))
+    .unwrap();
+    let [Value::Tensor(prediction)] = prediction.as_slice() else {
+        panic!("real image result")
+    };
+    assert_eq!(prediction.shape(), expected_shape);
+    assert_eq!(prediction.as_f32_slice().unwrap(), &expected);
+    let plan = HostNetworkPlan::admit(network, &input, "forward").unwrap();
+    let prepared = block_on(plan.prepare()).unwrap();
+    let x = block_on(prepared.prepare_input(&input)).unwrap();
+    let executed = block_on(prepared.execute(x, true, None)).unwrap();
+    assert_eq!(executed.axes.layout().labels(), "SSCB");
+    let seed = HostValue::Real(Tensor::from_f32(vec![1.; 16], expected_shape).unwrap());
+    let gradient = reverse(executed.trace.as_ref().unwrap(), seed, &[]).unwrap();
+    let HostValue::Complex(gradient) = gradient.input_gradient else {
+        panic!("complex input adjoint")
+    };
+    assert_eq!(gradient.shape(), source_shape);
+    assert_eq!(
+        gradient.as_f32_slice().unwrap(),
+        &[
+            ComplexElement(0., 1.),
+            ComplexElement(1., 0.),
+            ComplexElement(0., 1.),
+            ComplexElement(1., 0.),
+            ComplexElement(1., 0.),
+            ComplexElement(0., 1.),
+            ComplexElement(1., 0.),
+            ComplexElement(0., 1.),
+        ]
+    );
+}
+
+#[test]
+fn image_input_split_adds_implicit_grayscale_channel_and_exact_zeroes() {
+    use crate::builtins::deep_learning::model::{
+        execution::host::network::HostValue,
+        plan::host::{reverse, HostNetworkPlan},
+    };
+    let layer = split_image_layer(vec![1., 3.]);
+    let network = block_on(dlnetwork_builtin(vec![Value::Cell(
+        CellArray::new(vec![layer], 1, 1).unwrap(),
+    )]))
+    .unwrap();
+    let Value::Object(network) = network.value() else {
+        panic!("image network")
+    };
+    let nan = f64::from_bits(0x7ff8_0000_0000_0003);
+    let input = Value::Tensor(Tensor::new(vec![-0.0, f64::INFINITY, nan], vec![1, 3]).unwrap());
+    let plan = HostNetworkPlan::admit(network, &input, "forward").unwrap();
+    let prepared = block_on(plan.prepare()).unwrap();
+    let x = block_on(prepared.prepare_input(&input)).unwrap();
+    let executed = block_on(prepared.execute(x, true, None)).unwrap();
+    assert_eq!(executed.axes.layout().labels(), "SSC");
+    let HostValue::Real(output) = executed.value else {
+        panic!("real split result")
+    };
+    assert_eq!(output.shape(), &[1, 3, 2]);
+    let got = output
+        .as_f64_slice()
+        .unwrap()
+        .iter()
+        .map(|x| x.to_bits())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        got,
+        [-0.0, f64::INFINITY, nan, 0., 0., 0.].map(f64::to_bits)
+    );
+    let seed = HostValue::Real(Tensor::new(vec![1., 2., 3., 4., 5., 6.], vec![1, 3, 2]).unwrap());
+    let gradient = reverse(executed.trace.as_ref().unwrap(), seed, &[]).unwrap();
+    let HostValue::Real(gradient) = gradient.input_gradient else {
+        panic!("real input adjoint")
+    };
+    assert_eq!(gradient.shape(), &[1, 3]);
+    assert_eq!(gradient.as_f64_slice().unwrap(), &[1., 2., 3.]);
+
+    crate::builtins::common::test_support::with_test_provider(|provider| {
+        let handle = provider
+            .upload(&HostTensorView {
+                data: &[0.0, 1.0, 2.0],
+                shape: &[1, 3],
+            })
+            .unwrap()
+            .with_provenance(GpuHandleProvenance::Explicit)
+            .unwrap();
+        provider.reset_telemetry();
+        let error = block_on(predict_deep_learning_object(
+            network.clone(),
+            Value::GpuTensor(handle),
+            vec![],
+        ))
+        .unwrap_err();
+        assert!(error
+            .message()
+            .contains("SplitComplexInputs requires host predictors"));
+        let telemetry = provider.telemetry_snapshot();
+        assert_eq!(telemetry.download_bytes, 0);
+        assert!(telemetry.kernel_launches.is_empty());
+    });
+}
+
+#[test]
+fn image_input_split_selects_complex_training_minibatches() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    use crate::builtins::deep_learning::{
+        supervised::trainnet_builtin,
+        training::{dlarray_builtin, training_options_builtin},
+    };
+    let layer = split_image_layer(vec![2., 1., 1.]);
+    let input = Value::ComplexTensor(
+        runmat_value::ComplexTensor::from_f32(
+            vec![(1., 10.), (2., 20.), (3., 30.), (4., 40.)],
+            vec![2, 1, 1, 2],
+        )
+        .unwrap(),
+    );
+    let target = block_on(dlarray_builtin(
+        Value::Tensor(
+            Tensor::from_f32(vec![1., 2., 10., 20., 3., 4., 30., 40.], vec![2, 1, 2, 2]).unwrap(),
+        ),
+        builtin_arguments(vec![Value::string("SSCB")]),
+    ))
+    .unwrap();
+    let options = block_on(training_options_builtin(
+        Value::string("sgdm"),
+        builtin_arguments(vec![
+            Value::string("MaxEpochs"),
+            Value::Num(1.0),
+            Value::string("MiniBatchSize"),
+            Value::Num(1.0),
+        ]),
+    ))
+    .unwrap();
+    let trained = block_on(trainnet_builtin(vec![
+        input,
+        target,
+        Value::Cell(CellArray::new(vec![layer], 1, 1).unwrap()),
+        Value::string("mse"),
+        options,
+    ]))
+    .unwrap();
+    let Value::Object(trained) = trained.value() else {
+        panic!("trained split network")
+    };
+    let Some(Value::Struct(info)) = trained.property("TrainingInfo") else {
+        panic!("training info")
+    };
+    assert_eq!(info.fields.get("Iteration"), Some(&Value::Num(2.0)));
+    let Some(Value::Tensor(loss)) = info.fields.get("TrainingLoss") else {
+        panic!("loss history")
+    };
+    assert_eq!(loss.materialize_f64(), vec![0.0]);
+}
+
 #[test]
 fn image_input_default_mean_is_initialized_without_mutating_the_layer() {
     use crate::builtins::common::test_support::builtin_arguments;

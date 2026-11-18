@@ -89,7 +89,7 @@ pub(in crate::builtins::deep_learning) fn execute(
         trace: capture.then_some(HostTrace {
             records,
             output_axes: axes,
-            input_scale: None,
+            input_adjoint: None,
         }),
         next_state,
     })

@@ -173,7 +173,7 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
             }
             Some(DeepLearningLayerKind::ImageInput) => {
                 let size = super::super::input_spec::ImageInputSize::from_layer(layer, function)?;
-                channels = Some(size.channels);
+                channels = Some(size.output_channels(layer, function)?);
                 spatial_elements = size.height.checked_mul(size.width);
                 input_geometry = None;
             }

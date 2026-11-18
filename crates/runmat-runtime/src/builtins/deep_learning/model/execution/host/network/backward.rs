@@ -245,10 +245,12 @@ pub(in crate::builtins::deep_learning) fn backward_in_runtime(
     if !state_seeds.is_empty() {
         return Err(HostError::TraceMismatch);
     }
-    if let Some(scale) = &trace.input_scale {
-        gradient = scale
-            .apply(gradient, runtime, function)
-            .map_err(HostError::ImageNormalization)?;
+    if let Some(adjoint) = &trace.input_adjoint {
+        gradient = match adjoint {
+            super::InputAdjoint::Scale(scale) => scale.apply(gradient, runtime, function),
+            super::InputAdjoint::Split(split) => split.apply(gradient, runtime, function),
+        }
+        .map_err(HostError::ImageNormalization)?;
     }
     parameter_gradients.reverse();
     Ok(HostBackwardResult {

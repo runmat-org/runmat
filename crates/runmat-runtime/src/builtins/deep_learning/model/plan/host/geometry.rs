@@ -116,6 +116,13 @@ impl<'a> HostNetworkPlan<'a> {
         self.image_normalization.is_some()
     }
 
+    pub(super) fn split_output_axes(&self) -> Option<&AxisPlan> {
+        self.steps
+            .first()
+            .filter(|step| matches!(step.controls, Controls::ImageSplit))
+            .map(|step| &step.output_axes)
+    }
+
     /// A bounded first resident route. The same admitted geometry is used by
     /// host execution; future composed device stages consume these steps.
     pub(in crate::builtins::deep_learning) fn standalone_normalization(
@@ -330,6 +337,17 @@ fn admit_uninitialized_geometry(
         function,
     )?;
     validate_hidden_batches(&steps, &batches, function)?;
+    if matches!(invocation, UninitializedInput::Training { .. })
+        && input_payload_kind == InputPayloadKind::Complex
+        && !steps
+            .first()
+            .is_some_and(|step| matches!(step.controls, Controls::ImageSplit))
+    {
+        return Err(fail(
+            function,
+            "supervised training requires real predictors or a real/imaginary image split",
+        ));
+    }
     let fit_kind = if matches!(
         invocation,
         UninitializedInput::Training {
@@ -501,8 +519,9 @@ fn admit_layers(
     let options = LayerOperationalPlan::inspect(layers, function)?;
     options.require_consumed(function, options::consumed)?;
     let (shape, precision, format, input_payload_kind) = input::metadata(input, function)?;
-    let resident_complex = input_payload_kind == InputPayloadKind::Complex
-        && matches!(forward_data(input), Value::GpuTensor(_));
+    let resident = matches!(forward_data(input), Value::GpuTensor(_));
+    let resident_complex = input_payload_kind == InputPayloadKind::Complex && resident;
+    let mut working_kind = input_payload_kind;
     let channel_policy = ChannelPolicy::for_layers(layers);
     let input_axes = match first_kind {
         K::Input => input::configured_axes(first, &format, shape, function)?,
@@ -528,7 +547,7 @@ fn admit_layers(
                 "a 1-D spatial layer cannot consume a 2-D image",
             ));
         }
-        if input_payload_kind == InputPayloadKind::Complex
+        if working_kind == InputPayloadKind::Complex
             && !(kind.is_input()
                 || matches!(kind, K::GlobalAveragePooling1D | K::Dropout)
                 || kind.is_output())
@@ -539,6 +558,12 @@ fn admit_layers(
             ));
         }
         let controls = controls::decode(layer, kind, function)?;
+        if matches!(controls, Controls::ImageSplit) && resident {
+            return Err(fail(
+                function,
+                "image SplitComplexInputs requires host predictors",
+            ));
+        }
         if resident_complex
             && !matches!(
                 controls,
@@ -599,6 +624,9 @@ fn admit_layers(
             output_axes: output_axes.clone(),
         });
         axes = output_axes;
+        if matches!(controls, Controls::ImageSplit) {
+            working_kind = InputPayloadKind::Real;
+        }
     }
     Ok((input_axes, axes, precision, input_payload_kind, steps))
 }
