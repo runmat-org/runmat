@@ -20,6 +20,7 @@ pub(super) const ENTRY_GROUPS: &[&[&BuiltinCatalogEntry]] = &[
     super::super::pcode::ENTRIES,
     super::super::preferences::ENTRIES,
     super::super::pwd::ENTRIES,
+    &[&super::super::file_dialog::QUESTDLG_CATALOG_ENTRY],
     super::super::rehash::ENTRIES,
     super::super::restoredefaultpath::ENTRIES,
     super::super::rmpath::ENTRIES,

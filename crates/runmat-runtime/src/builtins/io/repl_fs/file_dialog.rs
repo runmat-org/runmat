@@ -5,6 +5,9 @@ use runmat_value::{CellArray, Value};
 
 use crate::{BuiltinResult, RuntimeError};
 
+#[path = "questdlg.rs"]
+pub(crate) mod questdlg;
+
 #[cfg(test)]
 mod selected_context_tests;
 

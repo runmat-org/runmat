@@ -593,6 +593,15 @@ pub trait RuntimeHostService {
     > {
         Box::pin(async { Ok(None) })
     }
+
+    /// Present a modal question on this session's owning application. Hosts
+    /// should start presentation on first poll and dismiss it on future drop.
+    fn ask_question(
+        &self,
+        _request: Rc<super::QuestionDialogRequest>,
+    ) -> RuntimeServiceFuture<Result<super::QuestionDialogResponse, RuntimeError>> {
+        Box::pin(async { Err(super::host_dialog::question_unavailable()) })
+    }
 }
 
 /// Host-owned asynchronous HTTP authority. The returned future must not start

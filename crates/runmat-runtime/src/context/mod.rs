@@ -145,7 +145,10 @@ pub use graphics_presentation::{
 };
 #[cfg(feature = "plot-core")]
 pub use graphics_presentation::{RuntimeGraphicsScene, RuntimeGraphicsSceneProposal};
-pub(crate) use host_dialog::{select_directory, select_file_open, select_file_save};
+pub(crate) use host_dialog::{
+    ask_question, question_unavailable, select_directory, select_file_open, select_file_save,
+};
+pub use host_dialog::{QuestionDialogInterpreter, QuestionDialogRequest, QuestionDialogResponse};
 pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
 pub(crate) use local_task_admission::LocalTaskCommandOrigin;
