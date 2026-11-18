@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 pub struct SelectedScriptWorkerAdmission {
     context: RuntimeContextLocalId,
-    primary_digest: runmat_execution::Digest,
+    target: runmat_execution_artifact::ValidatedV15ScriptTarget,
     console: Option<Rc<PortableConsoleHost>>,
 }
 
@@ -40,7 +40,9 @@ impl SelectedScriptWorkerAdmission {
         }
         Ok(Self {
             context: runtime.local_identity(),
-            primary_digest: runmat_execution::Digest::sha256(&request.artifact.executable_bytes),
+            target: admitted
+                .v15_script_target()
+                .map_err(|error| graph_error(error.to_string()))?,
             console: None,
         })
     }
@@ -90,10 +92,7 @@ impl SelectedScriptWorkerAdmission {
         runtime: &RuntimeContext,
         admitted: &ArchiveAdmittedGraphExecutionRequest,
     ) -> Result<(), runmat_runtime::RuntimeError> {
-        if self.context != runtime.local_identity()
-            || self.primary_digest
-                != runmat_execution::Digest::sha256(&admitted.request().artifact.executable_bytes)
-        {
+        if self.context != runtime.local_identity() || self.target.validate_for(admitted).is_err() {
             return Err(graph_error(
                 "script worker admission differs from its selected Runtime or primary program",
             ));

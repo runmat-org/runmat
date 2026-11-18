@@ -24,7 +24,9 @@ pub enum ProgramCallable {
     SpmdRegion {
         region: ParallelRegionId,
     },
-    /// Scheduler identity for an exact graph callable root. V8 reconstructs
+    /// Opaque scheduler identity for an exact graph invocation root. Callable
+    /// graphs retain their callable digest; a validated V15 Script root uses
+    /// a role-separated primary-unit/artifact digest. The worker reconstructs
     /// and admits the target from its graph; this label never authorizes a
     /// semantic function or substitutes for the executable-unit entrypoint.
     GraphTarget {
@@ -161,6 +163,24 @@ mod tests {
             serde_json::to_value(callable).expect("serialize callable"),
             serde_json::json!({ "kind": "builtin", "name": "mean" })
         );
+    }
+
+    #[test]
+    fn opaque_graph_target_retains_existing_wire_and_identity_domain() {
+        let digest = crate::Digest::sha256(b"existing-graph-target");
+        let target = ProgramCallable::graph_target(digest);
+        assert_eq!(
+            serde_json::to_value(&target).unwrap(),
+            serde_json::json!({ "kind": "graph_target", "identity": digest })
+        );
+        assert_eq!(target.recipe_entrypoint(), format!("graph-target:{digest}"));
+        assert_eq!(
+            target.identity_digest(),
+            crate::Digest::sha256(
+                format!("runmat-program-callable-v1\0graph-target:{digest}").as_bytes()
+            )
+        );
+        assert_eq!(target.semantic_function(), None);
     }
 
     #[test]

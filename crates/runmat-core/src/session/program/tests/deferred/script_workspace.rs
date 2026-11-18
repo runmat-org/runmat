@@ -109,6 +109,58 @@ async fn script_workspace_artifact_roundtrip_binds_real_script_names_values_and_
         request.scheduler_callable().is_err(),
         "protocol admission is not scheduler readiness"
     );
+    let (admitted, _) = request
+        .clone()
+        .into_validated()
+        .unwrap()
+        .into_admitted_with_bundles();
+    let target = admitted.v15_script_target().unwrap();
+    target.validate_for(&admitted).unwrap();
+    let label = target.scheduler_label();
+    assert!(matches!(
+        label,
+        runmat_execution::ProgramCallable::GraphTarget { .. }
+    ));
+    assert_eq!(label.semantic_function(), None);
+    let direct = runmat_execution_artifact::ProgramExecutionDescriptor {
+        schema_version: runmat_execution_artifact::PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
+        recipe: request.recipe.clone(),
+        artifact: request.artifact.clone(),
+        callable: label,
+        requested_outputs: 0,
+        environment: Default::default(),
+        console: None,
+    };
+    assert!(
+        direct.validate().is_err(),
+        "an opaque label cannot authorize direct execution"
+    );
+    let (other, _) = request_with_source("created = snapshot + 2;")
+        .await
+        .into_validated()
+        .unwrap()
+        .into_admitted_with_bundles();
+    assert!(target.validate_for(&other).is_err());
+    assert_ne!(
+        target.scheduler_label(),
+        other.v15_script_target().unwrap().scheduler_label()
+    );
+    let mut legacy = request.clone();
+    legacy.schema_version = runmat_execution::value::GRAPH_REQUEST_SCHEMA_V12;
+    legacy.roots = GraphInvocationRoots::Builtin {
+        name: runmat_types::BuiltinId("disp".into()),
+        arguments: vec![GraphNodeRef(0)],
+    };
+    let (legacy, _) = legacy
+        .into_validated()
+        .unwrap()
+        .into_admitted_with_bundles();
+    assert!(legacy.v15_script_target().is_err());
+    assert!(target.validate_for(&legacy).is_err());
+    assert_eq!(
+        legacy.request().scheduler_callable().unwrap(),
+        runmat_execution::ProgramCallable::builtin("disp").unwrap()
+    );
     let bytes = serde_json::to_vec(&request).unwrap();
     runmat_execution_artifact::admit_remote_program_object_bytes(&bytes).unwrap();
     let cold: GraphExecutionRequest = serde_json::from_slice(&bytes).unwrap();
@@ -154,6 +206,16 @@ async fn script_workspace_artifact_roundtrip_binds_real_script_names_values_and_
 
     let mut changed = request.clone();
     changed.graph = workspace(9.);
+    let (same_target, _) = changed
+        .clone()
+        .into_validated()
+        .unwrap()
+        .into_admitted_with_bundles();
+    assert_eq!(
+        target,
+        same_target.v15_script_target().unwrap(),
+        "input content is bound by the original full request digest, not a scheduler label"
+    );
     assert_ne!(
         runmat_execution::Digest::sha256(&bytes),
         runmat_execution::Digest::sha256(serde_json::to_vec(&changed).unwrap())

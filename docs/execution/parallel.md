@@ -147,6 +147,14 @@ wire job IDs and placement fields alone do not issue that authority. Public
 submission, scheduler labels and default worker
 capability advertising remain closed pending integration and qualification.
 
+Archive admission can issue a `ValidatedV15ScriptTarget` for host-local
+validation. Its opaque `GraphTarget` label hashes the exact primary unit and
+artifact under a Script-role domain. It selects no semantic function or
+ordinal. Existing callable labels, serialization and identity domains remain
+unchanged; the full request digest still binds named inputs, controls and
+result role. This helper does not enable public scheduler selection or direct
+program execution.
+
 `parfeval` schedules one function invocation and returns a future:
 
 ```matlab
