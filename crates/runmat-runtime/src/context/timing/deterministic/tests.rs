@@ -45,6 +45,21 @@ fn replay_advances_monotonic_wall_calendar_and_explicit_cpu_without_host_samplin
         .physical_observation_clock(super::super::RuntimeObservationClockMode::Performance)
         .unwrap()
         .is_none());
+    let context = crate::context::RuntimeContext::new(Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ))
+    .with_service_ports(ports);
+    assert!(matches!(
+        context.prepare_profiler_collector(
+            crate::context::profiler::ProfilerCapacities {
+                invocations: 2,
+                history: 0
+            },
+            crate::context::profiler::ProfilerHistoryMode::None
+        ),
+        Err(crate::context::profiler::ProfilerCollectorError::UnavailableClock)
+    ));
+    assert!(context.profiler_collector_status().is_none());
     for clock in [&first, &second] {
         assert_eq!(clock.monotonic_elapsed(), Duration::from_nanos(5));
         let wall = clock.wall_time_since_epoch();

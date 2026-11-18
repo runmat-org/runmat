@@ -36,6 +36,56 @@ timing fixtures cover logical-clock refusal, mode selection, port removal,
 shared versus independent domains, and checked elapsed arithmetic. No tests or
 builds were run for this source checkpoint.
 
+## Review the private collector transition model
+
+`context/profiler.rs` now stores an inline collector slot in the existing
+`RuntimeContextState`. Context clones share it; new contexts and parallel-lab
+forks receive fresh state through the existing constructor. No global registry,
+serialized identity, language registration or VM producer is added.
+
+Preparation captures the physical clock and original allocation owner, then
+admits fixed invocation and history backing through `HostControlVec`. Commit
+checks session identity, control revision, clock domain, allocation authority
+and the absence of active invocations before replacing state. Failed preparation
+or a conflicting commit leaves the established collector and configuration
+unchanged. Retired backing drops outside the session borrow. Clear invalidates
+the generation and retires backing while preserving established configuration.
+Clear works after cancellation so failed collection can release its claims.
+
+The collector issues opaque session/generation/ordinal invocation tokens, with
+an optional active parent from the same generation. Entry and completion sample
+the sealed clock; completion records inclusive elapsed time. A parent cannot
+complete before its active children. Guards retain only a weak session owner.
+Clear fences a late completion or guard Drop from the next generation. An
+abandoned guard invalidates its own collector without inventing an exit stamp.
+Clock, cancellation and authority failures remain typed faults. Stop/resume
+are private transitions restricted to settled frames; the behavior of public
+controls inside live functions remains unqualified.
+
+History can be absent, sequence-only or timestamped. Filling history backing
+truncates additional history while invocation timing continues. Exhausting the
+invocation backing invalidates collection instead of silently dropping calls.
+This packet retains bounded invocation records; function aggregation, source
+metadata admission and line timing remain separate work. These records are not
+a MATLAB FunctionTable or public snapshot. Entry, completion and history
+storage never grow their backing implicitly.
+
+Managed backing retains its original host allocation grant. That owner's
+checkpoint also binds its original cancellation generation. A later command
+with a different generation currently invalidates collection explicitly, even
+when it shares the session and ledger. Do not weaken that check. Cross-command
+managed profiling needs a reviewed authority renewal/transfer contract for the
+already funded backing before public controls can be implemented. Unrestricted
+storage does not remove the current command's cancellation and clock checks.
+
+The collector fixture covers nesting, history saturation, failed preparation,
+conflicting commits, clear/restart fencing, independent sessions, abandoned
+guards, session teardown and invocation capacity. Existing managed allocation
+tests cover claims during preparation, allocation failure preservation, clear
+before stale-guard Drop, cancellation-generation refusal and final zero claims.
+The deterministic timing fixture refuses collector preparation without advancing
+logical time. These are source witnesses; no builds or tests were run.
+
 ## Follow the pinned reference
 
 The exact [R2026a profile reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/profile.html)

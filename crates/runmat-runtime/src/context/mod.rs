@@ -40,6 +40,7 @@ mod host_clipboard;
 mod host_dialog;
 mod host_document;
 pub mod host_effect;
+pub(crate) mod profiler;
 pub(crate) mod host_presentation;
 mod local_task_admission;
 mod local_tasks;

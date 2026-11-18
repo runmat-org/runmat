@@ -1176,6 +1176,96 @@ fn control_backing_keeps_exact_claim_through_iteration_and_owner_cancellation() 
 }
 
 #[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
+    use crate::context::profiler::{
+        ProfilerCapacities, ProfilerCollectorError, ProfilerFault, ProfilerHistoryMode,
+    };
+    let ledger = ManagedHostEffectLedger::new(65_536);
+    let cancellation = CancellationSource::new();
+    let context = runtime(
+        RuntimeServicePorts::default().with_parallel(Rc::new(ManagedParallel(ledger.clone()))),
+    )
+    .with_cancellation_token(cancellation.token());
+    let capacities = ProfilerCapacities {
+        invocations: 3,
+        history: 2,
+    };
+    let staged = context
+        .prepare_profiler_collector(capacities, ProfilerHistoryMode::Timestamp)
+        .unwrap();
+    assert!(ledger.snapshot().live_reserved_bytes > 0);
+    assert!(context.profiler_collector_status().is_none());
+    drop(staged);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let staged = context
+        .prepare_profiler_collector(capacities, ProfilerHistoryMode::Timestamp)
+        .unwrap();
+    context.commit_profiler_collector(staged).unwrap();
+    let funded = ledger.snapshot().live_reserved_bytes;
+    assert!(matches!(
+        context.prepare_profiler_collector(
+            ProfilerCapacities {
+                invocations: 100_000,
+                history: 2
+            },
+            ProfilerHistoryMode::Timestamp
+        ),
+        Err(ProfilerCollectorError::Allocation(_))
+    ));
+    assert_eq!(ledger.snapshot().live_reserved_bytes, funded);
+    let stale = context.begin_profiler_invocation(None).unwrap();
+    assert_eq!(
+        ledger.snapshot().live_reserved_bytes,
+        funded,
+        "entry cannot allocate beyond the admitted backing"
+    );
+    context.clear_profiler_collector().unwrap();
+    assert_eq!(
+        ledger.snapshot().live_reserved_bytes,
+        0,
+        "weak guard owns no retired collector backing"
+    );
+    drop(stale);
+    let staged = context
+        .prepare_profiler_collector(capacities, ProfilerHistoryMode::Sequence)
+        .unwrap();
+    context.commit_profiler_collector(staged).unwrap();
+    let next_command = context
+        .clone()
+        .with_cancellation_token(CancellationSource::new().token());
+    assert!(matches!(
+        next_command.begin_profiler_invocation(None),
+        Err(ProfilerCollectorError::Allocation(
+            HostAllocationError::StaleAuthority
+        ))
+    ));
+    assert_eq!(
+        next_command.profiler_collector_status().unwrap().fault,
+        Some(ProfilerFault::Authority)
+    );
+    next_command.clear_profiler_collector().unwrap();
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let staged = context
+        .prepare_profiler_collector(capacities, ProfilerHistoryMode::Sequence)
+        .unwrap();
+    context.commit_profiler_collector(staged).unwrap();
+    let active = context.begin_profiler_invocation(None).unwrap();
+    cancellation.cancel(CancellationReason::User);
+    assert!(matches!(
+        active.finish(&context),
+        Err(ProfilerCollectorError::Cancelled)
+    ));
+    assert_eq!(
+        context.profiler_collector_status().unwrap().fault,
+        Some(ProfilerFault::Cancelled)
+    );
+    context.clear_profiler_collector().unwrap();
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+}
+
+#[test]
 fn admitted_collection_blocks_survive_retirement_without_new_growth() {
     use allocator_api2::alloc::Allocator;
     use std::alloc::Layout;
