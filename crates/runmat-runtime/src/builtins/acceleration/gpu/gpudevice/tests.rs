@@ -688,6 +688,10 @@ mod native {
         let provider =
             wgpu_provider::register_wgpu_provider(wgpu_provider::WgpuProviderOptions::default())
                 .expect("required physical WGPU adapter");
+        assert!(
+            provider.gpu_compute_available(),
+            "this witness requires a physical GPU, not a CPU fallback"
+        );
         let owner = runtime();
         let peer = runtime();
         let host = tokio::runtime::Builder::new_current_thread()
@@ -711,6 +715,14 @@ mod native {
         let old = make(&owner);
         let still_live = make(&peer);
         let value = call(&owner, &supervisor, &host, vec![]).unwrap();
+        let available = |runtime: &RuntimeContext| {
+            availability::can_use_gpu_builtin(
+                Some(runtime.clone()),
+                test_support::builtin_arguments(vec![]),
+            )
+            .unwrap()
+        };
+        assert_eq!(available(&owner), Value::Bool(true));
         {
             let _selected = owner.enter();
             assert!(object::read(&owner, value.value(), GpuDeviceProperty::TotalMemory).is_err());
@@ -726,5 +738,7 @@ mod native {
             .unwrap();
         assert!(old.allocation_lease().validate_live().is_err());
         assert!(still_live.allocation_lease().validate_live().is_ok());
+        assert_eq!(available(&owner), Value::Bool(true));
+        assert_eq!(available(&peer), Value::Bool(true));
     }
 }

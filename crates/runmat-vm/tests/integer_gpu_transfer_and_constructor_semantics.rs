@@ -43,7 +43,14 @@ fn compiled_integer_gpuarray_intent_and_gather_roundtrip() {
     let provider = runmat_accelerate_api::provider().expect("test provider");
     let _provider = runmat_accelerate_api::ThreadProviderGuard::set(Some(provider));
     execute_source(
-        "x = uint64(9007199254740993); g = gpuArray(x); if ~isgpuarray(g); error('explicit integer gpuArray intent lost'); end; y = gather(g); if ~isa(y,'uint64') || y ~= x; error('integer gather roundtrip failed'); end; if isgpuarray(y); error('gathered host value reported resident'); end;",
+        "available = canUseGPU; explicit = canUseGPU(); \
+         assert(islogical(available) && isscalar(available) && ~available); \
+         assert(isequal(available, explicit)); \
+         x = uint64(9007199254740993); g = gpuArray(x); \
+         if ~isgpuarray(g); error('explicit integer gpuArray intent lost'); end; \
+         y = gather(g); \
+         if ~isa(y,'uint64') || y ~= x; error('integer gather roundtrip failed'); end; \
+         if isgpuarray(y); error('gathered host value reported resident'); end;",
     )
     .expect("compiled integer gpuArray transfer semantics");
 }

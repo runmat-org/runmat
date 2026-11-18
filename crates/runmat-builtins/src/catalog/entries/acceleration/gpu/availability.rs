@@ -29,7 +29,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("canUseGPU"),
     slug: Some("canUseGPU"),
     summary: "Check whether the current execution can use a GPU.",
-    description: "Use canUseGPU() before choosing a GPU code path. It returns true when a healthy GPU compute provider is available to the current session, and false otherwise.",
+    description: "Use `tf = canUseGPU` before choosing a GPU code path. `canUseGPU()` is equivalent. The result is a logical scalar: true when the current session can use a healthy GPU for computation, false otherwise.",
     keywords: &["gpu", "availability", "accelerator"],
     related: &["gpuArray", "gpuDevice", "gpuInfo"],
     sections: &[BuiltinDocumentationSection {
@@ -42,7 +42,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     examples: &[BuiltinExample {
         id: "can-use-gpu",
         title: "Check whether to use the GPU",
-        program: "tf = canUseGPU();",
+        program: "tf = canUseGPU;",
         display_output: None,
         compatibility: BuiltinExampleCompatibility::Matlab,
         harness: BuiltinExampleHarness::Portable,
