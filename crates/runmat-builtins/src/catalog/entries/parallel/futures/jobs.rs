@@ -2,7 +2,7 @@
 use super::*;
 use crate::*;
 use runmat_types::{
-    CallInference, CallRequest, DynamicReason, ExecutionFact, ValueFact, ValueKindFact,
+    CallInference, CallRequest, DynamicReason, EffectKind, ExecutionFact, ValueFact, ValueKindFact,
     ValueSequenceFact,
 };
 
