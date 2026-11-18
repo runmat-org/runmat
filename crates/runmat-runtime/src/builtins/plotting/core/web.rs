@@ -841,18 +841,14 @@ pub(crate) mod wasm {
         Err(web_error(ERR_PLOTTING_UNAVAILABLE))
     }
 
-    /// Native and headless renders use the dark theme unless `RUNMAT_PLOT_THEME` names another
-    /// (`classic_light` or `light`, `high_contrast`), so exported figures can match a light page.
     pub(super) fn current_theme_config_impl() -> runmat_plot::styling::PlotThemeConfig {
-        use runmat_plot::styling::{PlotThemeConfig, ThemeVariant};
-        let variant = match std::env::var("RUNMAT_PLOT_THEME").as_deref().map(str::trim) {
-            Ok("classic_light") | Ok("light") => ThemeVariant::ClassicLight,
-            Ok("high_contrast") => ThemeVariant::HighContrast,
-            _ => return PlotThemeConfig::default(),
-        };
-        PlotThemeConfig {
-            variant,
-            ..PlotThemeConfig::default()
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            runmat_plot::styling::current_native_plot_theme_config()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            runmat_plot::styling::PlotThemeConfig::default()
         }
     }
 

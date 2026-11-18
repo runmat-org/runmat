@@ -244,7 +244,9 @@ impl<'window> PlotWindow<'window> {
         })?;
 
         // Create unified plot renderer
-        let plot_renderer = crate::core::PlotRenderer::new(access.clone(), surface_config).await?;
+        let mut plot_renderer =
+            crate::core::PlotRenderer::new(access.clone(), surface_config).await?;
+        plot_renderer.set_theme(crate::styling::current_native_plot_theme_config());
         let plot_overlay = crate::gui::PlotOverlay::new();
 
         // Setup egui with modern dark theme
@@ -369,7 +371,8 @@ impl<'window> PlotWindow<'window> {
         // Use the unified plot renderer
         let access = self.plot_renderer.wgpu_renderer.access.clone();
         access.with_shared(|emission| self.plot_renderer.set_figure(emission, figure))?;
-        self.plot_overlay.set_theme_config(self.plot_renderer.theme.clone());
+        self.plot_overlay
+            .set_theme_config(self.plot_renderer.theme.clone());
         self.plot_overlay.apply_theme(&self.egui_ctx);
         Ok(())
     }

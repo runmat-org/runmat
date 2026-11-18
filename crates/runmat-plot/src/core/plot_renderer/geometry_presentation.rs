@@ -291,7 +291,7 @@ impl PlotRenderer {
     }
 
     pub(super) fn theme_background_is_light(&self) -> bool {
-        relative_luminance(self.theme.build_theme().get_background_color()) > 0.5
+        self.theme.base_figure_palette() == crate::styling::FigureThemeMode::Light
     }
 
     pub(super) fn rebuild_geometry_scene_nodes(&mut self, geometry_scene: &GeometryScene) {

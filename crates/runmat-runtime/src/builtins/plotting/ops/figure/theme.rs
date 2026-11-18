@@ -79,15 +79,7 @@ fn effective(mode: FigureThemeMode) -> FigureThemeMode {
     if !mode.is_auto() {
         return mode;
     }
-    let background = super::super::web::current_plot_theme_config()
-        .build_theme()
-        .get_background_color();
-    let luma = 0.2126 * background.x + 0.7152 * background.y + 0.0722 * background.z;
-    if luma >= 0.5 {
-        FigureThemeMode::Light
-    } else {
-        FigureThemeMode::Dark
-    }
+    super::super::web::current_plot_theme_config().base_figure_palette()
 }
 
 fn chars(text: &str) -> Value {
@@ -112,9 +104,10 @@ pub(crate) fn mode_value(mode: FigureThemeMode) -> Value {
 }
 
 pub(crate) fn admit_property_read(builtin: &'static str) -> BuiltinResult<()> {
-    crate::context::legacy::read_active(|runtime| {
-        require_unbounded_workspace(runtime, builtin, RESULT_WORKSPACE)
-    })
+    // The selected host's resource policy can call back into Runtime.
+    // Capture authority before invoking it, outside the poll-local borrow.
+    let runtime = crate::context::legacy::active();
+    require_unbounded_workspace(runtime.as_ref(), builtin, RESULT_WORKSPACE)
 }
 
 enum Target<'a> {

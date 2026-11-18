@@ -57,7 +57,7 @@ other = figure;
 theme(other, selected);
 ```
 
-`theme(f)` returns a `GraphicsTheme` with `Name` and `BaseColorStyle` properties. `get(f, 'ThemeMode')` reports `'auto'` or `'manual'`. An explicit palette changes the figure only; the application keeps its own appearance, fonts, and layout.
+`theme(f)` returns a `GraphicsTheme` with `Name` and `BaseColorStyle` properties. `get(f, 'ThemeMode')` reports `'auto'` or `'manual'`. In Desktop, automatic figures and image exports use the application's current palette. With the native CLI, set `RUNMAT_PLOT_THEME=light` before starting RunMat to use a light startup palette for figures and exports. An explicit figure palette leaves the application appearance, fonts, and layout unchanged.
 
 ## Handle Resolution
 

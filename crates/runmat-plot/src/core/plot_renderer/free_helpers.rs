@@ -18,9 +18,7 @@ pub(super) fn geometry_scene_view_preset_to_camera(
     }
 }
 
-pub(super) fn relative_luminance(color: Vec4) -> f32 {
-    0.2126 * color.x + 0.7152 * color.y + 0.0722 * color.z
-}
+pub(super) use crate::styling::config::relative_luminance;
 
 /// A scene opens in x-ray when every one of its surfaces is see-through (a scene authored as
 /// x-ray). One translucent part among opaque ones, such as glass in an assembly or a command

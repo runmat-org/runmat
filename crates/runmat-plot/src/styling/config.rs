@@ -280,6 +280,15 @@ impl PlotThemeConfig {
         result
     }
 
+    /// Classify this palette using the same background as the renderer.
+    pub fn base_figure_palette(&self) -> FigureThemeMode {
+        if relative_luminance(self.build_theme().get_background_color()) > 0.5 {
+            FigureThemeMode::Light
+        } else {
+            FigureThemeMode::Dark
+        }
+    }
+
     /// Create a theme instance from this configuration
     pub fn build_theme(&self) -> Box<dyn PlotTheme> {
         match self.variant {
@@ -558,6 +567,10 @@ impl PlotTheme for CustomTheme {
     }
 }
 
+pub(crate) fn relative_luminance(color: Vec4) -> f32 {
+    0.2126 * color.x + 0.7152 * color.y + 0.0722 * color.z
+}
+
 /// Convert hex color string to Vec4
 fn hex_to_vec4(hex: &str) -> Option<Vec4> {
     let hex = hex.trim_start_matches('#');
@@ -565,9 +578,9 @@ fn hex_to_vec4(hex: &str) -> Option<Vec4> {
         return None;
     }
 
-    let r = u8::from_str_radix(&hex[0..2], 16).ok()? as f32 / 255.0;
-    let g = u8::from_str_radix(&hex[2..4], 16).ok()? as f32 / 255.0;
-    let b = u8::from_str_radix(&hex[4..6], 16).ok()? as f32 / 255.0;
+    let r = u8::from_str_radix(hex.get(0..2)?, 16).ok()? as f32 / 255.0;
+    let g = u8::from_str_radix(hex.get(2..4)?, 16).ok()? as f32 / 255.0;
+    let b = u8::from_str_radix(hex.get(4..6)?, 16).ok()? as f32 / 255.0;
 
     Some(Vec4::new(r, g, b, 1.0))
 }
