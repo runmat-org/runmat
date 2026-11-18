@@ -176,48 +176,15 @@ pub(crate) async fn clip_tabular(
         }
         check(runtime)?;
     }
-    let replace = replace.unwrap_or(true);
-    let mut output_names = names.clone();
-    if !replace {
-        output_names.extend(selected.iter().map(|name| format!("{name}_clipped")));
-        output_names = make_unique_names(output_names);
-    }
-    let mut output_variables =
-        runmat_value::UnboundedStructValueBuilder::with_capacity(output_names.len());
-    for name in &names {
-        let value = if replace {
-            selected
-                .iter()
-                .position(|selected| selected == name)
-                .map(|index| results[index].value())
-        } else {
-            None
-        }
-        .unwrap_or_else(|| variables.fields.get(name).expect("validated source name"));
-        output_variables.insert(name.clone(), value.clone());
-    }
-    if !replace {
-        for (name, result) in output_names[names.len()..].iter().zip(&results) {
-            output_variables.insert(name.clone(), result.value().clone());
-        }
-    }
-    let output_variables =
-        RootedValue::in_optional_context(Value::Struct(output_variables.finish()), runtime)?;
-    let mut destination = object.clone();
-    crate::execution::object::replacement::replace_properties(
-        runtime,
-        &mut destination,
-        std::iter::once((TABLE_VARIABLES_FIELD, output_variables.value())),
-        |message, cause| invalid_variable(format!("clip: {message}: {cause}")),
-        invalid_variable,
-    )?;
-    if !replace {
-        let props = table_public_properties(object)?;
-        let (props, _roots) = updated_variable_metadata_names(runtime, &props, output_names)?;
-        sync_table_properties(runtime, &mut destination, props)?;
-    }
+    let append_names = (!replace.unwrap_or(true)).then(|| {
+        selected
+            .iter()
+            .map(|name| format!("{name}_clipped"))
+            .collect()
+    });
+    let transformed = selected.into_iter().zip(results).collect::<Vec<_>>();
     check(runtime)?;
-    RootedValue::in_optional_context(Value::Object(destination), runtime)
+    super::structure::publish_transformed_variables(runtime, object, &transformed, append_names)
 }
 
 /// Default replacement borrows source keys and bounds. It never builds a

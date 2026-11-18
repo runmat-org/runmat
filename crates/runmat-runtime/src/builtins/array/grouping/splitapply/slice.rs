@@ -44,7 +44,10 @@ fn column_count(value: &Value) -> BuiltinResult<usize> {
     }
 }
 
-fn select_columns(value: &Value, columns: &[usize]) -> BuiltinResult<Value> {
+pub(in crate::builtins::array::grouping) fn select_columns(
+    value: &Value,
+    columns: &[usize],
+) -> BuiltinResult<Value> {
     match value {
         Value::Tensor(value) => numeric_columns(value, columns),
         Value::ComplexTensor(value) => complex_columns(value, columns),

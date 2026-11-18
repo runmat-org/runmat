@@ -8,6 +8,7 @@ mod groups;
 mod input;
 mod invoke;
 mod slice;
+pub(super) use slice::select_columns;
 
 #[cfg(test)]
 mod tests;

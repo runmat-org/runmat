@@ -1559,6 +1559,22 @@ pub(crate) async fn call_retained_builtin_async(
     result
 }
 
+/// Forward an input owner to a builtin used as a single-result suboperation.
+pub(crate) async fn call_retained_builtin_single(
+    name: &str,
+    args: crate::call::BuiltinArguments,
+    context: Option<&crate::context::RuntimeContext>,
+) -> Result<crate::execution::RootedValue, RuntimeError> {
+    crate::context::check_active_host()?;
+    let result =
+        try_call_retained_builtin_sequence_async(name, args, Some(1), context.cloned(), None)
+            .await
+            .and_then(|result| result.ok_or_else(|| undefined_builtin_error(name)))
+            .and_then(crate::execution::RootedValueSequence::try_into_single);
+    crate::context::check_active_host()?;
+    result
+}
+
 /// Session-owned entrypoint. Binding selection, preparation and execution all
 /// receive this same authority; poll-local scope serves existing subordinate
 /// APIs without becoming the selection mechanism.

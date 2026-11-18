@@ -17,6 +17,19 @@ use runmat_value::Value;
 
 use crate::BuiltinResult;
 
+pub(super) fn apply_numeric_group_bins(
+    columns: &mut [super::variables::GroupColumn],
+    specification: &Value,
+    include_right: bool,
+) -> BuiltinResult<()> {
+    let edge = if include_right {
+        options::IncludedEdge::Right
+    } else {
+        options::IncludedEdge::Left
+    };
+    bins::apply(columns, std::slice::from_ref(specification), edge).map(|_| ())
+}
+
 #[runtime_builtin(
     name = "groupcounts",
     binding_variant = "default",

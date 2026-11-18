@@ -1,5 +1,81 @@
 use super::*;
 
+/// Publish transformed variables through the source table's existing rows and
+/// metadata. Results stay rooted until the complete table is ready.
+pub(crate) fn publish_transformed_variables(
+    runtime: Option<&crate::context::RuntimeContext>,
+    source: &ObjectInstance,
+    transformed: &[(String, crate::execution::RootedValue)],
+    append_names: Option<Vec<String>>,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    let names = table_variable_names_from_object(source)?;
+    let rows = table_height(source)?;
+    let variables = table_variables_ref(source)?
+        .ok_or_else(|| invalid_variable("table: missing source variable storage"))?;
+    let selected = transformed
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect::<Vec<_>>();
+    validate_unique_names(&selected)?;
+    for (name, result) in transformed {
+        if !names.contains(name) || value_row_count(result.value())? != rows {
+            return Err(invalid_variable(
+                "table: transformed variables must retain their source rows",
+            ));
+        }
+    }
+    let mut output_names = names.clone();
+    let replace = append_names.is_none();
+    if let Some(appended) = append_names {
+        if appended.len() != transformed.len() {
+            return Err(invalid_variable(
+                "table: transformed append names do not match results",
+            ));
+        }
+        output_names.extend(appended);
+        output_names = make_unique_names(output_names);
+    }
+    let mut output = runmat_value::UnboundedStructValueBuilder::with_capacity(output_names.len());
+    for name in &names {
+        let value = if replace {
+            transformed
+                .iter()
+                .find(|(selected, _)| selected == name)
+                .map(|(_, result)| result.value())
+        } else {
+            None
+        };
+        let value = value
+            .or_else(|| variables.fields.get(name))
+            .ok_or_else(|| invalid_variable("table: missing source variable"))?;
+        output.insert(name.clone(), value.clone());
+    }
+    if !replace {
+        for (name, (_, result)) in output_names[names.len()..].iter().zip(transformed) {
+            output.insert(name.clone(), result.value().clone());
+        }
+    }
+    let output = crate::execution::RootedValue::in_optional_context(
+        Value::Struct(output.finish()),
+        runtime,
+    )?;
+    let mut destination = source.clone();
+    crate::execution::object::replacement::replace_properties(
+        runtime,
+        &mut destination,
+        std::iter::once((TABLE_VARIABLES_FIELD, output.value())),
+        |message, cause| invalid_variable(format!("table: {message}: {cause}")),
+        invalid_variable,
+    )?;
+    if !replace {
+        let props = table_public_properties(source)?;
+        let (props, _roots) = updated_variable_metadata_names(runtime, &props, output_names)?;
+        sync_table_properties(runtime, &mut destination, props)?;
+    }
+    validate_tabular_geometry(&destination)?;
+    crate::execution::RootedValue::in_optional_context(Value::Object(destination), runtime)
+}
+
 pub fn table_from_columns(names: Vec<String>, columns: Vec<Value>) -> BuiltinResult<Value> {
     table_from_columns_with_properties(names, columns, None)
 }
