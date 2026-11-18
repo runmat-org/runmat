@@ -1,7 +1,6 @@
-use super::{diagnostic, Severity};
+use super::{diagnostic, Severity, ToggleSettings};
 use runmat_hir::{HirDiagnostic, Span};
 use runmat_static_analysis::source_metrics::UnsuppressedAssignment;
-use serde::Deserialize;
 
 const SCRIPT: &str = "NOPTS";
 const FUNCTION: &str = "NOPRT";
@@ -10,29 +9,11 @@ pub(super) fn is_check(id: &str) -> bool {
     matches!(id, SCRIPT | FUNCTION)
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Rule {
-    enabled: Option<bool>,
-    severity: Option<Severity>,
-    message_text: Option<String>,
-}
-
-impl Rule {
-    pub(super) fn overlay(self, inherited: Self) -> Self {
-        Self {
-            enabled: self.enabled.or(inherited.enabled),
-            severity: self.severity.or(inherited.severity),
-            message_text: self.message_text.or(inherited.message_text),
-        }
-    }
-}
-
 pub(super) fn append(
     text: &str,
     assignments: &[UnsuppressedAssignment],
-    script: &Rule,
-    function: &Rule,
+    script: &ToggleSettings,
+    function: &ToggleSettings,
     diagnostics: &mut Vec<HirDiagnostic>,
 ) {
     for assignment in assignments {

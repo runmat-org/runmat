@@ -94,6 +94,7 @@ pub const CODE_ISSUES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             BuiltinDocumentationSection { heading: "Apply automatic fixes", paragraphs: &[
                 "Use `[updated, results] = fix(report, 'NOPTS')` to apply the available fixes for a check. Pass a third argument to limit the fixes to files in `report.Files`, or pass selected rows from `report.Issues` instead of a check ID.",
                 "`updated` is a new report. `results` has one row per selected issue, including failures for findings without automatic fixes. If a file changed after analysis, run `codeIssues` again before trying to fix it. The selected filesystem must support conditional workspace publication.",
+                "`NOPTS` and `NOPRT` add missing semicolons. `STRQUOT` replaces a call such as `string('label')` with a double-quoted string literal when the call resolves to the builtin.",
             ] },
             BuiltinDocumentationSection { heading: "Supported inputs", paragraphs: &[
                 "The analyzer reads `.m` files. Live Scripts and MATLAB apps are not supported yet. Use `export(report, 'issues.sarif')` to write a report. Applying fixes through the report object is not available yet.",

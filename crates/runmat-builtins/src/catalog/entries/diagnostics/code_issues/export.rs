@@ -69,7 +69,9 @@ pub(super) const ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             program: "report = codeIssues('sample.m');\nexport(report, 'issues.json');",
             display_output: None,
             compatibility: BuiltinExampleCompatibility::Matlab,
-            filesystem: Some(BuiltinFilesystemFixture {
+            harness: BuiltinExampleHarness::NativeFilesystem,
+            fixture: BuiltinExampleFixture::Filesystem(BuiltinFilesystemFixture {
+                id: BuiltinExampleFixtureId { local_name: "export-source" },
                 root: BuiltinFilesystemRoot::IsolatedWorkspace,
                 entries: &[BuiltinFilesystemEntry::File {
                     relative_path: "sample.m",

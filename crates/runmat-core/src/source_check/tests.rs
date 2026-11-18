@@ -65,6 +65,10 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
             "/analyzer/support/outputs.m",
             "x = ('é'), y = 2;\nz = 3 %#ok<NOPTS>\nfunction result = local(x)\nresult = x\nend\n",
         ),
+        (
+            "/analyzer/support/labels.m",
+            "plain = string(('café ''quoted'' \"text\"'));\nalready = string(\"already\");\n",
+        ),
     ] {
         files.write_project_path(path, content.as_bytes()).unwrap();
     }
@@ -143,6 +147,11 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(~any(strcmp(finalReport.Issues.CheckID, 'NOPRT')));
         assert(any(strcmp(finalReport.SuppressedIssues.CheckID, 'NOPTS')));
         assert(fix(-2.75) == -2);
+        labels = codeIssues('support/labels.m', CodeAnalyzerConfiguration='factory');
+        assert(sum(strcmp(labels.Issues.CheckID, 'STRQUOT')) == 1);
+        [fixedLabels, labelResult] = fix(labels, 'STRQUOT');
+        assert(height(labelResult) == 1 && labelResult.Success(1));
+        assert(~any(strcmp(fixedLabels.Issues.CheckID, 'STRQUOT')));
         export(issues, 'report.json');
         issues.export('report', SourceRoot='/analyzer');
         export(issues, 'external', FileFormat='sonarqube');
@@ -191,6 +200,13 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         bytes,
         "x = ('é'); y = 2;\nz = 3 %#ok<NOPTS>\nfunction result = local(x)\nresult = x;\nend\n"
             .as_bytes()
+    );
+    let labels =
+        futures::executor::block_on(files.read(std::path::Path::new("/analyzer/support/labels.m")))
+            .unwrap();
+    assert_eq!(
+        labels,
+        "plain = \"café 'quoted' \"\"text\"\"\";\nalready = string(\"already\");\n".as_bytes()
     );
     let original =
         "x = ('é'), y = 2;\nz = 3 %#ok<NOPTS>\nfunction result = local(x)\nresult = x\nend\n";
