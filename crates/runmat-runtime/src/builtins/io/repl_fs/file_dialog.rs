@@ -5,6 +5,8 @@ use runmat_value::{CellArray, Value};
 
 use crate::{BuiltinResult, RuntimeError};
 
+#[path = "inputdlg.rs"]
+pub(crate) mod inputdlg;
 #[path = "questdlg.rs"]
 pub(crate) mod questdlg;
 
@@ -12,6 +14,52 @@ pub(crate) mod questdlg;
 mod selected_context_tests;
 
 pub(crate) type ErrorMapper = fn(String) -> RuntimeError;
+
+fn dialog_text(value: &Value, role: &str, invalid: ErrorMapper) -> BuiltinResult<String> {
+    if let Value::CharArray(chars) = value {
+        chars.validate_layout().map_err(invalid)?;
+        if chars.rows == 0 && chars.cols == 0 {
+            return Ok(String::new());
+        }
+    }
+    scalar_text(value, role, invalid)
+}
+
+fn dialog_text_array(
+    value: &Value,
+    role: &str,
+    allow_char_vector: bool,
+    invalid: ErrorMapper,
+) -> BuiltinResult<Vec<String>> {
+    match value {
+        Value::StringArray(array) => {
+            array.validate_layout().map_err(invalid)?;
+            array
+                .data()
+                .iter()
+                .map(|item| {
+                    item.as_str()
+                        .map(str::to_owned)
+                        .ok_or_else(|| invalid(format!("{role} cannot contain missing strings")))
+                })
+                .collect()
+        }
+        Value::Cell(array) => {
+            array.validate_layout().map_err(invalid)?;
+            (0..array.data().len())
+                .map(|index| match array.get_column_major(index) {
+                    Some(item @ Value::CharArray(_)) => dialog_text(item, role, invalid),
+                    _ => Err(invalid(format!("{role} cells must contain character vectors"))),
+                })
+                .collect()
+        }
+        Value::String(_) => Ok(vec![dialog_text(value, role, invalid)?]),
+        _ if allow_char_vector => Ok(vec![dialog_text(value, role, invalid)?]),
+        _ => Err(invalid(format!(
+            "{role} must be a string array or a cell array of character vectors"
+        ))),
+    }
+}
 
 pub(crate) fn parse_filter_spec(
     value: &Value,

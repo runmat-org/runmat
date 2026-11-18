@@ -3,8 +3,13 @@ use runmat_types::{
     ValueKindFact,
 };
 
+mod inputdlg;
 mod questdlg;
-pub(super) use questdlg::QUESTDLG_CATALOG_ENTRY;
+
+pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
+    &inputdlg::INPUTDLG_CATALOG_ENTRY,
+    &questdlg::QUESTDLG_CATALOG_ENTRY,
+];
 
 pub(super) fn text(value: &ValueFact) -> bool {
     matches!(value.kind, ValueKindFact::Unknown) || super::text_input::scalar(value)

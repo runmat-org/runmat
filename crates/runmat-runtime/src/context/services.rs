@@ -602,6 +602,15 @@ pub trait RuntimeHostService {
     ) -> RuntimeServiceFuture<Result<super::QuestionDialogResponse, RuntimeError>> {
         Box::pin(async { Err(super::host_dialog::question_unavailable()) })
     }
+
+    /// Present a text input dialog on this session's owning application.
+    /// Start presentation on first poll and retire it on future drop.
+    fn request_input(
+        &self,
+        _request: Rc<super::InputDialogRequest>,
+    ) -> RuntimeServiceFuture<Result<super::InputDialogResponse, RuntimeError>> {
+        Box::pin(async { Err(super::host_dialog::input_unavailable()) })
+    }
 }
 
 /// Host-owned asynchronous HTTP authority. The returned future must not start

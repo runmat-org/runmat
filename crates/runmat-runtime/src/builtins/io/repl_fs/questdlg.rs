@@ -1,5 +1,5 @@
 //! Translate MATLAB question-dialog forms into a selected session host request.
-use super::scalar_text;
+use super::{dialog_text, dialog_text_array};
 use crate::call::BuiltinArguments;
 use crate::context::{
     ask_question, host_allocation::require_unbounded_workspace, question_unavailable,
@@ -62,38 +62,7 @@ fn parse(args: &BuiltinArguments) -> BuiltinResult<QuestionDialogRequest> {
         6 => 3,
         _ => return Err(invalid("expected a question, optional title, and optional two or three button labels followed by a default or options".into())),
     };
-    let lines = match &args[0] {
-        Value::StringArray(array) => {
-            array.validate_layout().map_err(invalid)?;
-            array
-                .data()
-                .iter()
-                .map(|element| {
-                    element
-                        .as_str()
-                        .map(str::to_owned)
-                        .ok_or_else(|| invalid("question lines cannot be missing".into()))
-                })
-                .collect::<BuiltinResult<_>>()?
-        }
-        Value::Cell(array) => {
-            array.validate_layout().map_err(invalid)?;
-            (0..array.data().len())
-                .map(|index| {
-                    let line = array
-                        .get_column_major(index)
-                        .ok_or_else(|| invalid("invalid question cell array".into()))?;
-                    if !matches!(line, Value::CharArray(_)) {
-                        return Err(invalid(
-                            "question cells must contain character vectors".into(),
-                        ));
-                    }
-                    text(line, "question line")
-                })
-                .collect::<BuiltinResult<_>>()?
-        }
-        value => vec![text(value, "question")?],
-    };
+    let lines = dialog_text_array(&args[0], "question", true, invalid)?;
     let title = match args.get(1) {
         Some(value) => text(value, "title")?,
         None => " ".into(),
@@ -143,11 +112,7 @@ fn parse(args: &BuiltinArguments) -> BuiltinResult<QuestionDialogRequest> {
 }
 
 fn text(value: &Value, role: &str) -> BuiltinResult<String> {
-    if matches!(value, Value::CharArray(array) if array.rows == 0 && array.cols == 0 && array.data().is_empty())
-    {
-        return Ok(String::new());
-    }
-    scalar_text(value, role, invalid)
+    dialog_text(value, role, invalid)
 }
 
 fn invalid(message: String) -> RuntimeError {

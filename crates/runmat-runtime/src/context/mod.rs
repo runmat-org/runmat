@@ -150,9 +150,13 @@ pub use graphics_presentation::{
 #[cfg(feature = "plot-core")]
 pub use graphics_presentation::{RuntimeGraphicsScene, RuntimeGraphicsSceneProposal};
 pub(crate) use host_dialog::{
-    ask_question, question_unavailable, select_directory, select_file_open, select_file_save,
+    ask_question, input_unavailable, question_unavailable, request_input, select_directory,
+    select_file_open, select_file_save,
 };
-pub use host_dialog::{QuestionDialogInterpreter, QuestionDialogRequest, QuestionDialogResponse};
+pub use host_dialog::{
+    InputDialogField, InputDialogRequest, InputDialogResponse, InputDialogWindowStyle,
+    QuestionDialogInterpreter, QuestionDialogRequest, QuestionDialogResponse,
+};
 pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
 pub(crate) use local_task_admission::LocalTaskCommandOrigin;

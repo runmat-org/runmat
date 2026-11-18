@@ -33,21 +33,109 @@ pub enum QuestionDialogResponse {
     Dismissed,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InputDialogWindowStyle {
+    Modal,
+    Normal,
+}
+
+#[derive(Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InputDialogField {
+    pub prompt: String,
+    pub rows: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub columns: Option<u32>,
+    pub default_value: String,
+}
+
+#[derive(Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InputDialogRequest {
+    pub title: String,
+    pub fields: Vec<InputDialogField>,
+    pub defaults_provided: bool,
+    pub resize: bool,
+    pub window_style: InputDialogWindowStyle,
+    pub interpreter: QuestionDialogInterpreter,
+}
+
+#[derive(Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    from = "InputDialogWireResponse"
+)]
+pub enum InputDialogResponse {
+    Submitted {
+        values: Vec<String>,
+    },
+    /// The presenter closed via Return. Runtime supplies the original defaults.
+    Default,
+    Dismissed,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum InputDialogWireResponse {
+    Submitted { values: Vec<String> },
+    Default {},
+    Dismissed {},
+}
+
+impl From<InputDialogWireResponse> for InputDialogResponse {
+    fn from(response: InputDialogWireResponse) -> Self {
+        match response {
+            InputDialogWireResponse::Submitted { values } => Self::Submitted { values },
+            InputDialogWireResponse::Default {} => Self::Default,
+            InputDialogWireResponse::Dismissed {} => Self::Dismissed,
+        }
+    }
+}
+
 pub(crate) async fn ask_question(
     runtime: &RuntimeContext,
     request: Rc<QuestionDialogRequest>,
 ) -> Result<QuestionDialogResponse, RuntimeError> {
-    let host = runtime
-        .service_ports()
-        .host()
-        .ok_or_else(question_unavailable)?;
+    present_dialog(runtime, question_unavailable, |host| {
+        host.ask_question(request)
+    })
+    .await
+}
+
+pub(crate) async fn request_input(
+    runtime: &RuntimeContext,
+    request: Rc<InputDialogRequest>,
+) -> Result<InputDialogResponse, RuntimeError> {
+    present_dialog(runtime, input_unavailable, |host| {
+        host.request_input(request)
+    })
+    .await
+}
+
+async fn present_dialog<T>(
+    runtime: &RuntimeContext,
+    unavailable: fn() -> RuntimeError,
+    present: impl FnOnce(
+        &dyn super::RuntimeHostService,
+    ) -> RuntimeServiceFuture<Result<T, RuntimeError>>,
+) -> Result<T, RuntimeError> {
+    let host = runtime.service_ports().host().ok_or_else(unavailable)?;
     // The host operation is lazy. A cancelled invocation drops the request's
     // future so the owning application can retire the pending modal.
     runtime
         .cpu_cooperation()
-        .await_cancellable(async { host.ask_question(request).await })
+        .await_cancellable(async { present(host.as_ref()).await })
         .await
         .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?
+}
+
+pub(crate) fn input_unavailable() -> RuntimeError {
+    crate::build_runtime_error("The active host does not provide text input dialogs")
+        .with_identifier("RunMat:host:InputDialogUnavailable")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
 }
 
 pub(crate) fn question_unavailable() -> RuntimeError {
