@@ -24,6 +24,46 @@ impl NumericalThreadLimit {
     }
 }
 
+fn automatic_maximum() -> Option<NumericalThreadLimit> {
+    #[cfg(all(
+        feature = "blas-lapack",
+        not(target_arch = "wasm32"),
+        not(target_os = "macos")
+    ))]
+    {
+        extern "C" {
+            fn openblas_get_num_threads() -> std::ffi::c_int;
+            fn openblas_get_parallel() -> std::ffi::c_int;
+        }
+        // SAFETY: blas-lapack links the selected system OpenBLAS on these
+        // targets. Its public getter takes no pointers and does not change
+        // the configured thread count. Never use a process-global setter.
+        // OpenMP can replace blas_cpu_number from the calling thread's OpenMP
+        // state on kernel entry. Its getter alone is not automatic authority.
+        let parallel = unsafe { openblas_get_parallel() };
+        if !matches!(parallel, 0 | 1) {
+            return None;
+        }
+        return u32::try_from(unsafe { openblas_get_num_threads() })
+            .ok()
+            .and_then(NumericalThreadLimit::new);
+    }
+    #[cfg(all(
+        feature = "blas-lapack",
+        not(target_arch = "wasm32"),
+        target_os = "macos"
+    ))]
+    {
+        // Accelerate exposes a threading model, not a numeric automatic
+        // maximum. A hardware estimate is not a backend readback.
+        None
+    }
+    #[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
+    {
+        NumericalThreadLimit::new(1)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct SessionThreadPolicy {
     initialized: bool,
@@ -37,14 +77,16 @@ impl SessionThreadPolicy {
             return;
         }
         self.initialized = true;
-        // The portable math owner is sequential. An unconfigured native BLAS
-        // route has no authoritative numeric readback and stays unavailable.
-        if !cfg!(all(feature = "blas-lapack", not(target_arch = "wasm32"))) {
-            self.automatic = NumericalThreadLimit::new(1);
-        }
+        self.automatic = automatic_maximum();
     }
     pub(super) fn current(self) -> Option<NumericalThreadLimit> {
-        self.requested.or(self.automatic)
+        self.requested.or_else(|| {
+            // Foreign code can change a process-global backend independently
+            // of this session. Refuse stale automatic authority rather than
+            // silently changing the captured default or overwriting it.
+            self.automatic
+                .filter(|&count| Some(count) == automatic_maximum())
+        })
     }
     pub(super) fn requested(self) -> Option<NumericalThreadLimit> {
         self.requested
@@ -54,7 +96,40 @@ impl SessionThreadPolicy {
         request: Option<NumericalThreadLimit>,
     ) -> Option<NumericalThreadLimit> {
         let previous = self.current()?;
+        if request.is_none() && self.automatic != automatic_maximum() {
+            return None;
+        }
         self.requested = request;
         Some(previous)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_automatic_readback_refuses_reset_without_mutation() {
+        let Some(actual) = automatic_maximum() else {
+            let mut unsupported = SessionThreadPolicy::default();
+            unsupported.initialize();
+            assert!(unsupported.current().is_none());
+            assert!(unsupported.select(NumericalThreadLimit::new(1)).is_none());
+            assert!(unsupported.requested.is_none());
+            return;
+        };
+        let different = NumericalThreadLimit::new(if actual.maximum() == 1 { 2 } else { 1 });
+        let mut policy = SessionThreadPolicy {
+            initialized: true,
+            automatic: different,
+            requested: None,
+        };
+        assert!(policy.current().is_none());
+        assert!(policy.select(NumericalThreadLimit::new(1)).is_none());
+        assert!(policy.requested.is_none());
+        policy.requested = NumericalThreadLimit::new(3);
+        assert_eq!(policy.current().unwrap().maximum(), 3);
+        assert!(policy.select(None).is_none());
+        assert_eq!(policy.requested.unwrap().maximum(), 3);
     }
 }

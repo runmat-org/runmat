@@ -137,7 +137,8 @@ mod tests {
                 crate::call::BuiltinArguments::from_borrowed(args, None).unwrap(),
             ))
         };
-        if cfg!(all(feature = "blas-lapack", not(target_arch = "wasm32"))) {
+        let initial = runtime.computational_thread_maximum();
+        if initial.is_none() {
             assert_eq!(
                 call(&runtime, &[], Some(1)).unwrap_err().identifier(),
                 Some("RunMat:maxNumCompThreads:UnsupportedBackend")
@@ -147,12 +148,24 @@ mod tests {
             assert!(runtime.dense_evd_thread_limit().is_none());
             return;
         }
-        assert_eq!(call(&runtime, &[], Some(1)).unwrap(), Value::Num(1.));
+        let initial = initial.unwrap();
+        assert_eq!(
+            call(&runtime, &[], Some(1)).unwrap(),
+            Value::Num(f64::from(initial))
+        );
         assert_eq!(
             call(&runtime, &[Value::Num(2.)], Some(0)).unwrap(),
-            Value::Num(1.)
+            Value::Num(f64::from(initial))
         );
         assert_eq!(call(&runtime, &[], Some(1)).unwrap(), Value::Num(2.));
+        let independent =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        independent.initialize_computational_thread_policy();
+        assert_eq!(
+            independent.computational_thread_maximum(),
+            Some(initial),
+            "a session ceiling must not change the linked backend's automatic maximum"
+        );
         for (args, outputs) in [
             (vec![Value::Num(0.)], 1),
             (vec![Value::Num(9.)], 2),
@@ -166,6 +179,25 @@ mod tests {
             .with_dense_evd_thread_limit(NumericalThreadLimit::new(2).unwrap());
         assert!(call(&host_limited, &[Value::Num(3.)], Some(1)).is_err());
         assert_eq!(runtime.computational_thread_maximum(), Some(2));
+        let host_single = runtime
+            .clone()
+            .with_dense_evd_thread_limit(NumericalThreadLimit::new(1).unwrap());
+        assert_eq!(host_single.computational_thread_maximum(), Some(1));
+        assert_eq!(
+            call(&host_single, &[Value::Num(1.)], Some(1)).unwrap(),
+            Value::Num(1.),
+            "previous readback describes the effective route, not its stored preference"
+        );
+        assert_eq!(
+            call(&host_single, &[Value::from("automatic")], Some(1)).unwrap(),
+            Value::Num(1.)
+        );
+        assert_eq!(host_single.computational_thread_maximum(), Some(1));
+        assert_eq!(runtime.computational_thread_maximum(), Some(initial));
+        assert_eq!(
+            call(&runtime, &[Value::Num(2.)], Some(1)).unwrap(),
+            Value::Num(f64::from(initial))
+        );
         let cancellation = runmat_execution::cancellation::CancellationSource::new();
         let cancelled = runtime
             .clone()
@@ -177,7 +209,7 @@ mod tests {
             call(&runtime, &[Value::from("automatic")], Some(1)).unwrap(),
             Value::Num(2.)
         );
-        assert_eq!(runtime.computational_thread_maximum(), Some(1));
+        assert_eq!(runtime.computational_thread_maximum(), Some(initial));
         assert!(
             runtime.dense_evd_thread_limit().is_none(),
             "automatic must restore the unconfigured default backend"
