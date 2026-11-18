@@ -53,8 +53,12 @@ fn endpoint(reference: &str, count: i64) -> Vec<u8> {
 }
 
 fn attr_dtype(out: &mut Vec<u8>, name: &str) {
+    typed_attr(out, name, 1);
+}
+
+fn typed_attr(out: &mut Vec<u8>, name: &str, dtype: u64) {
     let mut attr = Vec::new();
-    integer(&mut attr, 6, 1);
+    integer(&mut attr, 6, dtype);
     map(out, 5, name, attr);
 }
 
@@ -69,20 +73,38 @@ fn node(name: &str, op: &str, inputs: &[&str]) -> Vec<u8> {
 }
 
 fn call(name: &str, input: &str, callee: &str) -> Vec<u8> {
-    let mut out = node(name, "PartitionedCall", &[input]);
+    typed_call(name, false, &[input], callee, &[1], &[1])
+}
+
+fn typed_list(out: &mut Vec<u8>, key: &str, dtypes: &[u8]) {
+    let mut types = Vec::new();
+    bytes(&mut types, 6, dtypes);
+    let mut attr = Vec::new();
+    bytes(&mut attr, 1, types);
+    map(out, 5, key, attr);
+}
+
+fn typed_call(
+    name: &str,
+    stateful: bool,
+    inputs: &[&str],
+    callee: &str,
+    tin: &[u8],
+    tout: &[u8],
+) -> Vec<u8> {
+    let operation = if stateful {
+        "StatefulPartitionedCall"
+    } else {
+        "PartitionedCall"
+    };
+    let mut out = node(name, operation, inputs);
     let mut function = Vec::new();
     bytes(&mut function, 1, callee);
     let mut attr = Vec::new();
     bytes(&mut attr, 10, function);
     map(&mut out, 5, "f", attr);
-    // Tin/Tout are list-valued AttrValues. Both have one DT_FLOAT item.
-    let mut types = Vec::new();
-    bytes(&mut types, 6, [1]);
-    let mut attr = Vec::new();
-    bytes(&mut attr, 1, types);
-    for name in ["Tin", "Tout"] {
-        map(&mut out, 5, name, &attr);
-    }
+    typed_list(&mut out, "Tin", tin);
+    typed_list(&mut out, "Tout", tout);
     // ConfigProto.allow_soft_placement = true. The importer never loads
     // TensorFlow executor settings.
     let mut config = Vec::new();
@@ -115,20 +137,48 @@ fn unary(name: &str, op: &str, input: &str) -> Vec<u8> {
 }
 
 fn function(name: &str, output: &str, tail: &str, nodes: &[Vec<u8>]) -> Vec<u8> {
+    typed_function(name, &[("x", 1)], (output, 1), tail, nodes, None)
+}
+
+fn typed_function(
+    name: &str,
+    inputs: &[(&str, u64)],
+    output: (&str, u64),
+    tail: &str,
+    nodes: &[Vec<u8>],
+    controls: Option<&[&str]>,
+) -> Vec<u8> {
     let mut signature = Vec::new();
     bytes(&mut signature, 1, name);
-    for (field, name) in [(2, "x"), (3, output)] {
+    // OpDef ArgDef uses concrete TensorFlow dtype enum numbers.
+    for (field, (name, dtype)) in inputs
+        .iter()
+        .copied()
+        .map(|arg| (2, arg))
+        .chain(std::iter::once((3, output)))
+    {
         let mut arg = Vec::new();
         bytes(&mut arg, 1, name);
-        integer(&mut arg, 3, 1);
+        integer(&mut arg, 3, dtype);
         bytes(&mut signature, field, arg);
+    }
+    if let Some(controls) = controls {
+        integer(&mut signature, 17, 1);
+        for control in controls {
+            bytes(&mut signature, 20, *control);
+        }
     }
     let mut out = Vec::new();
     bytes(&mut out, 1, signature);
     for node in nodes {
         bytes(&mut out, 3, node);
     }
-    map(&mut out, 4, output, tail);
+    map(&mut out, 4, output.0, tail);
+    if let Some(controls) = controls {
+        for control in controls {
+            map(&mut out, 6, control, *control);
+        }
+    }
     out
 }
 
@@ -251,6 +301,229 @@ fn saved_model_fixture(
     model
 }
 
+fn placeholder(name: &str, dtype: u64, dims: &[i64]) -> Vec<u8> {
+    let mut value = node(name, "Placeholder", &[]);
+    typed_attr(&mut value, "dtype", dtype);
+    let mut attr = Vec::new();
+    shape(&mut attr, 7, dims);
+    map(&mut value, 5, "shape", attr);
+    value
+}
+
+fn handle(name: &str, shared: &str, dims: &[i64]) -> Vec<u8> {
+    let mut value = node(name, "VarHandleOp", &[]);
+    attr_dtype(&mut value, "dtype");
+    let mut attr = Vec::new();
+    shape(&mut attr, 7, dims);
+    map(&mut value, 5, "shape", attr);
+    let mut attr = Vec::new();
+    bytes(&mut attr, 2, shared);
+    map(&mut value, 5, "shared_name", attr);
+    value
+}
+
+fn strings(name: &str, values: &[&str]) -> Vec<u8> {
+    let mut value = node(name, "Const", &[]);
+    typed_attr(&mut value, "dtype", 7);
+    let mut tensor = Vec::new();
+    integer(&mut tensor, 1, 7);
+    shape(&mut tensor, 2, &[values.len() as i64]);
+    for &value in values {
+        bytes(&mut tensor, 8, value);
+    }
+    let mut attr = Vec::new();
+    bytes(&mut attr, 8, tensor);
+    map(&mut value, 5, "value", attr);
+    value
+}
+
+fn variable_model(bias_result: &str, serving_writes: bool) -> Vec<u8> {
+    use super::checkpoint::tests::{BIAS, KERNEL};
+    let mut graph = Vec::new();
+    for node in [
+        placeholder("serving_default_x", 1, &[-1, 3]),
+        placeholder("saver_filename", 7, &[]),
+        handle("graph_weight_7", "shared_weight_7", &[3, 2]),
+        handle("graph_offset_4", "shared_offset_4", &[2]),
+        typed_call(
+            "StatefulPartitionedCall",
+            true,
+            &["serving_default_x", "graph_weight_7", "graph_offset_4"],
+            "__inference_signature_wrapper_20",
+            &[1, 20, 20],
+            &[1],
+        ),
+        typed_call(
+            "StatefulPartitionedCall_2",
+            true,
+            &["saver_filename", "graph_weight_7", "graph_offset_4"],
+            "__inference__traced_restore_40",
+            &[7, 20, 20],
+            &[7],
+        ),
+        node("NoOp", "NoOp", &[]),
+    ] {
+        bytes(&mut graph, 1, node);
+    }
+    let mut restore = node(
+        "RestoreV2",
+        "RestoreV2",
+        &[
+            "prefix",
+            "tensor_names:output:0",
+            "shape_and_slices:output:0",
+        ],
+    );
+    typed_list(&mut restore, "dtypes", &[1, 1]);
+    let mut assign_kernel = node(
+        "assign_kernel",
+        "AssignVariableOp",
+        &["resource0", "kernel_value:output:0"],
+    );
+    attr_dtype(&mut assign_kernel, "dtype");
+    let mut assign_bias = node(
+        "assign_bias",
+        "AssignVariableOp",
+        &["resource1", "bias_value:output:0"],
+    );
+    attr_dtype(&mut assign_bias, "dtype");
+    let mut restore_tail = node(
+        "restore_tail",
+        "Identity",
+        &["prefix", "^assign_kernel", "^assign_bias", "^RestoreV2"],
+    );
+    typed_attr(&mut restore_tail, "T", 7);
+    let restore = typed_function(
+        "__inference__traced_restore_40",
+        &[("prefix", 7), ("resource0", 20), ("resource1", 20)],
+        ("identity", 7),
+        "restore_tail:output:0",
+        &[
+            strings("tensor_names", &[BIAS, KERNEL]),
+            strings("shape_and_slices", &["", ""]),
+            restore,
+            unary("kernel_value", "Identity", "RestoreV2:tensors:1"),
+            unary("bias_value", "Identity", bias_result),
+            assign_kernel,
+            assign_bias,
+            restore_tail,
+        ],
+        Some(&["RestoreV2", "assign_kernel", "assign_bias"]),
+    );
+    let mut read_kernel = node("read_kernel", "ReadVariableOp", &["captured0"]);
+    attr_dtype(&mut read_kernel, "dtype");
+    let mut read_bias = node("read_bias", "ReadVariableOp", &["captured1"]);
+    attr_dtype(&mut read_bias, "dtype");
+    let mut matmul = node("MatMul", "MatMul", &["x", "read_kernel:value:0"]);
+    attr_dtype(&mut matmul, "T");
+    let mut add = node(
+        "BiasAdd",
+        "BiasAdd",
+        &["MatMul:product:0", "read_bias:value:0"],
+    );
+    attr_dtype(&mut add, "T");
+    let mut prediction_nodes = vec![
+        read_kernel,
+        read_bias,
+        matmul,
+        add,
+        unary("relu", "Relu", "BiasAdd:output:0"),
+    ];
+    let mut prediction_tail = if serving_writes {
+        let mut bad = node(
+            "write",
+            "AssignVariableOp",
+            &["captured0", "read_kernel:value:0"],
+        );
+        attr_dtype(&mut bad, "dtype");
+        prediction_nodes.push(bad);
+        node(
+            "Identity",
+            "Identity",
+            &["relu:activations:0", "^read_kernel", "^read_bias", "^write"],
+        )
+    } else {
+        node(
+            "Identity",
+            "Identity",
+            &["relu:activations:0", "^read_kernel", "^read_bias"],
+        )
+    };
+    attr_dtype(&mut prediction_tail, "T");
+    prediction_nodes.push(prediction_tail);
+    let args = [("x", 1), ("captured0", 20), ("captured1", 20)];
+    let prediction = typed_function(
+        "__inference_predict_10",
+        &args,
+        ("identity", 1),
+        "Identity:output:0",
+        &prediction_nodes,
+        Some(&["read_kernel", "read_bias"]),
+    );
+    let mut wrapper_tail = node(
+        "Identity",
+        "Identity",
+        &[
+            "StatefulPartitionedCall:output:0",
+            "^StatefulPartitionedCall",
+        ],
+    );
+    attr_dtype(&mut wrapper_tail, "T");
+    let wrapper = typed_function(
+        "__inference_signature_wrapper_20",
+        &args,
+        ("identity", 1),
+        "Identity:output:0",
+        &[
+            typed_call(
+                "StatefulPartitionedCall",
+                true,
+                &["x", "captured0", "captured1"],
+                "__inference_predict_10",
+                &[1, 20, 20],
+                &[1],
+            ),
+            wrapper_tail,
+        ],
+        Some(&["StatefulPartitionedCall"]),
+    );
+    let mut library = Vec::new();
+    for function in [restore, prediction, wrapper] {
+        bytes(&mut library, 1, function);
+    }
+    bytes(&mut graph, 2, library);
+    let mut meta = Vec::new();
+    let mut info = Vec::new();
+    bytes(&mut info, 4, "serve");
+    bytes(&mut info, 5, "2.15.0");
+    bytes(&mut meta, 1, info);
+    bytes(&mut meta, 2, graph);
+    let mut saver = Vec::new();
+    bytes(&mut saver, 1, "saver_filename:0");
+    bytes(&mut saver, 3, "StatefulPartitionedCall_2");
+    integer(&mut saver, 7, 2);
+    bytes(&mut meta, 3, saver);
+    let mut init = Vec::new();
+    let mut init_op = Vec::new();
+    bytes(&mut init_op, 1, "NoOp");
+    map(&mut init, 2, "__saved_model_init_op", init_op);
+    map(&mut meta, 5, "__saved_model_init_op", init);
+    let mut signature = Vec::new();
+    map(&mut signature, 1, "x", endpoint("serving_default_x:0", 3));
+    map(
+        &mut signature,
+        2,
+        "scores",
+        endpoint("StatefulPartitionedCall:0", 2),
+    );
+    bytes(&mut signature, 3, "tensorflow/serving/predict");
+    map(&mut meta, 5, "serving_default", signature);
+    let mut model = Vec::new();
+    integer(&mut model, 1, 1);
+    bytes(&mut model, 2, meta);
+    model
+}
+
 #[test]
 fn tensor_flow_serving_binding_selects_meta_signature_and_nested_named_ports() {
     let bytes = saved_model(false, false);
@@ -276,7 +549,10 @@ fn tensor_flow_serving_binding_selects_meta_signature_and_nested_named_ports() {
         .function(call.callee().unwrap(), &mut quote)
         .unwrap();
     assert_eq!(wrapper.inputs[0].name, "x");
-    assert_eq!(wrapper.inputs[0].dtype, Float::Single);
+    assert_eq!(
+        wrapper.inputs[0].dtype,
+        super::proto::DType::Real(Float::Single)
+    );
     assert_eq!(wrapper.output.name, "identity");
     assert_eq!(
         Reference::decode(wrapper.tail, true).unwrap(),
@@ -350,6 +626,34 @@ fn tensor_flow_saved_model_rejects_missing_or_ambiguous_ports_and_constant_exten
     assert_eq!(budget, 8);
     assert!(Constant::from_node(&graph.nodes.get("truncated").unwrap(), &mut budget).is_err());
     assert_eq!(budget, 8);
+}
+
+#[test]
+fn tensor_flow_saver_proves_keys_without_resource_name_matching_or_serving_writes() {
+    use super::checkpoint::tests::{BIAS, KERNEL};
+    let graph = variable_model("RestoreV2:tensors:0", false);
+    let model = Model::decode(&graph).unwrap();
+    let bindings = super::restore::bind(&model, &mut (32 * 1024)).unwrap();
+    assert_eq!(bindings["graph_weight_7"].key, KERNEL);
+    assert_eq!(bindings["graph_weight_7"].shape, [3, 2]);
+    assert_eq!(bindings["graph_offset_4"].key, BIAS);
+    assert!(super::lower::admit(&model).unwrap().needs_checkpoint());
+    let bad_port = variable_model("RestoreV2:tensors:2", false);
+    let model = Model::decode(&bad_port).unwrap();
+    assert!(matches!(
+        super::lower::admit(&model),
+        Err(ReadError::Invalid(
+            "TensorFlow assignment has no matching RestoreV2 result"
+        ))
+    ));
+    let writer = variable_model("RestoreV2:tensors:0", true);
+    let model = Model::decode(&writer).unwrap();
+    assert!(matches!(
+        super::lower::admit(&model),
+        Err(ReadError::Unsupported(
+            "TensorFlow serving control dependency is not proven read-only"
+        ))
+    ));
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -483,4 +787,43 @@ fn tensor_flow_saved_model_folder_initializes_real_dense_for_dl_and_legacy_netwo
     // The first dot cancels to zero. Starting with bias loses the unit
     // at the first product instead, and incorrectly predicts zero.
     assert!(matches!(y.value(), Value::Tensor(y) if y.as_f32_slice() == Some(&[1., 3.][..])));
+
+    let (index, shard) = super::checkpoint::tests::feature_checkpoint(
+        [16_777_216., 0., -16_777_216., 1., 0., 0.],
+        [1., 2.],
+    );
+    for (member, bytes) in [
+        (
+            "saved_model.pb",
+            variable_model("RestoreV2:tensors:0", false),
+        ),
+        (super::checkpoint::INDEX, index),
+        (super::checkpoint::NUMERIC_SHARD, shard),
+    ] {
+        std::fs::write(directory.path().join(member), bytes).unwrap();
+    }
+    let restored = import(vec![
+        Value::string("TargetNetwork"),
+        Value::string("dlnetwork"),
+        Value::string("Verbose"),
+        Value::Bool(false),
+    ])
+    .unwrap();
+    let Value::Object(network) = restored.value() else {
+        panic!("checkpoint network")
+    };
+    assert_eq!(network.property("Initialized"), Some(&Value::Bool(true)));
+    let restored_slots = super::super::parameters::view(network, super::NAME).unwrap();
+    assert_eq!(restored_slots.len(), slots.len());
+    for (restored, frozen) in restored_slots.iter().zip(&slots) {
+        assert_eq!(restored.key.role, frozen.key.role);
+        assert_eq!(restored.value, frozen.value);
+    }
+    let x = Value::Tensor(Tensor::from_f32(vec![1.; 3], vec![1, 3]).unwrap());
+    let restored_y = block_on(call_builtin_async(
+        "predict",
+        &[restored.value().clone(), x],
+    ))
+    .unwrap();
+    assert_eq!(restored_y.value(), y.value());
 }

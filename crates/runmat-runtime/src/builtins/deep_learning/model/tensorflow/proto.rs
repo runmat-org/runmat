@@ -18,7 +18,7 @@ const MAX_AXIS: usize = 1_000_000;
 const MAX_RANK: usize = 8;
 const MAX_NAME: usize = 512;
 
-fn text(value: WireValue<'_>) -> Result<&str> {
+pub(super) fn text(value: WireValue<'_>) -> Result<&str> {
     let bytes = value.bytes()?;
     if bytes.is_empty() || bytes.len() > MAX_NAME {
         return Err(Invalid("TensorFlow name is empty or exceeds its bound"));
@@ -55,7 +55,7 @@ fn index<'a>(entries: &mut Fields<'a>, key: &'a str, body: &'a [u8], limit: usiz
     Ok(())
 }
 
-fn entry(bytes: &[u8]) -> Result<(&str, WireValue<'_>)> {
+pub(super) fn entry(bytes: &[u8]) -> Result<(&str, WireValue<'_>)> {
     let (mut key, mut member) = (None, None);
     let mut wire = Wire::new(bytes);
     while let Some((tag, value)) = wire.next()? {
@@ -84,6 +84,27 @@ fn definition_name(bytes: &[u8]) -> Result<&str> {
 pub(super) enum Float {
     Single,
     Double,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum DType {
+    Real(Float),
+    String,
+    Resource,
+}
+
+impl DType {
+    pub(super) fn decode(value: WireValue<'_>) -> Result<Self> {
+        match value.varint()? {
+            1 => Ok(Self::Real(Float::Single)),
+            2 => Ok(Self::Real(Float::Double)),
+            7 => Ok(Self::String),
+            20 => Ok(Self::Resource),
+            _ => Err(Unsupported(
+                "unsupported TensorFlow tensor or resource element type",
+            )),
+        }
+    }
 }
 
 impl Float {
@@ -230,6 +251,10 @@ pub(super) struct Model<'a> {
     pub input: Endpoint<'a>,
     pub output: Endpoint<'a>,
     pub graph: Graph<'a>,
+    pub saver: Option<&'a [u8]>,
+    pub initializer: Option<&'a [u8]>,
+    pub initializer_collections: [Option<&'a [u8]>; 2],
+    pub has_assets: bool,
 }
 
 impl<'a> Model<'a> {
@@ -268,13 +293,31 @@ impl<'a> Model<'a> {
     fn serving(bytes: &'a [u8]) -> Result<Self> {
         let mut signatures = BTreeMap::new();
         let mut graph = None;
+        let mut saver = None;
+        let mut has_assets = false;
+        let mut initializer_collections = [None; 2];
         let mut wire = Wire::new(bytes);
         while let Some((tag, value)) = wire.next()? {
             match tag {
                 2 => set(&mut graph, value.bytes()?)?,
+                3 => set(&mut saver, value.bytes()?)?,
+                4 => {
+                    let (key, value) = entry(value.bytes()?)?;
+                    match key {
+                        "saved_model_main_op" => {
+                            set(&mut initializer_collections[0], value.bytes()?)?
+                        }
+                        "legacy_init_op" => set(&mut initializer_collections[1], value.bytes()?)?,
+                        _ => {}
+                    }
+                }
                 5 => {
                     let (key, member) = entry(value.bytes()?)?;
                     index(&mut signatures, key, member.bytes()?, MAX_SIGNATURES)?;
+                }
+                6 => {
+                    value.bytes()?;
+                    has_assets = true;
                 }
                 // This importer reads the serving slice only. It does not
                 // run initializers, collections, assets or object restores.
@@ -290,6 +333,10 @@ impl<'a> Model<'a> {
             input: signature.input,
             output: signature.output,
             graph: Graph::decode(graph.ok_or(Invalid("serving MetaGraph has no GraphDef"))?)?,
+            saver,
+            initializer: signatures.get("__saved_model_init_op").copied(),
+            initializer_collections,
+            has_assets,
         })
     }
 }
@@ -394,6 +441,7 @@ pub(super) struct Node<'a> {
     pub name: &'a str,
     pub op: &'a str,
     pub inputs: Vec<&'a str>,
+    pub device: Option<&'a str>,
     attrs: Fields<'a>,
 }
 
@@ -442,7 +490,7 @@ impl<'a> Reference<'a> {
 
 impl<'a> Node<'a> {
     fn decode(bytes: &'a [u8]) -> Result<Self> {
-        let (mut name, mut op) = (None, None);
+        let (mut name, mut op, mut device) = (None, None, None);
         let mut inputs = Vec::new();
         let mut attrs = BTreeMap::new();
         let mut wire = Wire::new(bytes);
@@ -451,6 +499,13 @@ impl<'a> Node<'a> {
                 1 => set(&mut name, text(value)?)?,
                 2 => set(&mut op, text(value)?)?,
                 3 => push(&mut inputs, text(value)?, MAX_NODE_INPUTS)?,
+                4 => {
+                    let bytes = value.bytes()?;
+                    set(
+                        &mut device,
+                        if bytes.is_empty() { "" } else { text(value)? },
+                    )?;
+                }
                 5 => {
                     let (key, member) = entry(value.bytes()?)?;
                     index(&mut attrs, key, member.bytes()?, MAX_ATTRIBUTES)?;
@@ -462,6 +517,7 @@ impl<'a> Node<'a> {
             name: name.ok_or(Invalid("TensorFlow node has no name"))?,
             op: op.ok_or(Invalid("TensorFlow node has no operator"))?,
             inputs,
+            device,
             attrs,
         })
     }
@@ -511,7 +567,14 @@ impl<'a> Node<'a> {
         Ok(())
     }
 
-    pub(super) fn types(&self, key: &str) -> Result<Vec<Float>> {
+    pub(super) fn dtype(&self, key: &str) -> Result<DType> {
+        DType::decode(
+            self.attribute(key, 6)?
+                .ok_or(Invalid("TensorFlow operator lacks a dtype"))?,
+        )
+    }
+
+    pub(super) fn types(&self, key: &str) -> Result<Vec<DType>> {
         let bytes = self
             .attribute(key, 1)?
             .ok_or(Invalid("TensorFlow call lacks a type list"))?
@@ -525,15 +588,68 @@ impl<'a> Node<'a> {
             if let WireValue::Bytes(packed) = value {
                 let mut packed = Wire::new(packed);
                 while !packed.is_empty() {
-                    let dtype = Float::decode(WireValue::Varint(packed.varint()?))?;
+                    let dtype = DType::decode(WireValue::Varint(packed.varint()?))?;
                     push(&mut types, dtype, MAX_NODE_INPUTS)?;
                 }
             } else {
-                push(&mut types, Float::decode(value)?, MAX_NODE_INPUTS)?;
+                push(&mut types, DType::decode(value)?, MAX_NODE_INPUTS)?;
             }
         }
         Ok(types)
     }
+
+    pub(super) fn edges(&self) -> Result<(&[&'a str], &[&'a str])> {
+        let split = self
+            .inputs
+            .iter()
+            .position(|input| input.starts_with('^'))
+            .unwrap_or(self.inputs.len());
+        let (data, controls) = self.inputs.split_at(split);
+        for control in controls {
+            control_name(control)?;
+        }
+        Ok((data, controls))
+    }
+
+    pub(super) fn check_call(&self) -> Result<()> {
+        self.check_attributes(&[
+            "Tin",
+            "Tout",
+            "f",
+            "config",
+            "config_proto",
+            "executor_type",
+        ])?;
+        // Runtime hints are neither deserialized nor handed to an executor.
+        for key in ["config", "config_proto"] {
+            if self
+                .attribute(key, 2)?
+                .map(WireValue::bytes)
+                .transpose()?
+                .is_some_and(|value| value.len() > 64 * 1024)
+            {
+                return Err(Invalid(
+                    "TensorFlow execution metadata exceeds its byte limit",
+                ));
+            }
+        }
+        if self
+            .attribute("executor_type", 2)?
+            .map(WireValue::bytes)
+            .transpose()?
+            .is_some_and(|value| !value.is_empty())
+        {
+            return Err(Unsupported("custom TensorFlow executor type"));
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn control_name(reference: &str) -> Result<&str> {
+    reference
+        .strip_prefix('^')
+        .filter(|name| !name.is_empty() && !name.contains([':', '^']))
+        .ok_or(Invalid("invalid TensorFlow control dependency"))
 }
 
 pub(super) struct Function<'a> {
@@ -541,12 +657,14 @@ pub(super) struct Function<'a> {
     pub output: Argument<'a>,
     pub tail: &'a str,
     pub nodes: Nodes<'a>,
+    pub stateful: bool,
+    pub controls: Vec<&'a str>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Argument<'a> {
     pub name: &'a str,
-    pub dtype: Float,
+    pub dtype: DType,
 }
 
 impl<'a> Argument<'a> {
@@ -556,7 +674,7 @@ impl<'a> Argument<'a> {
         while let Some((tag, value)) = wire.next()? {
             match tag {
                 1 => set(&mut name, text(value)?)?,
-                3 => set(&mut dtype, Float::decode(value)?)?,
+                3 => set(&mut dtype, DType::decode(value)?)?,
                 4 | 5 | 6 => return Err(Unsupported("polymorphic or list TensorFlow argument")),
                 16 if boolean(value)? => return Err(Unsupported("TensorFlow reference argument")),
                 _ => {}
@@ -584,6 +702,8 @@ impl<'a> Function<'a> {
     fn decode(bytes: &'a [u8]) -> Result<Self> {
         let mut args = Vec::new();
         let mut output = None;
+        let mut stateful = None;
+        let mut control_outputs = std::collections::BTreeSet::new();
         let mut wire = Wire::new(Self::signature(bytes)?);
         while let Some((tag, value)) = wire.next()? {
             match tag {
@@ -600,13 +720,23 @@ impl<'a> Function<'a> {
                 3 if output.is_none() => set(&mut output, Argument::decode(value.bytes()?)?)?,
                 3 => return Err(Unsupported("expected one TensorFlow function result")),
                 4 => return Err(Unsupported("TensorFlow generic function attributes")),
-                17 if boolean(value)? => return Err(Unsupported("TensorFlow stateful function")),
+                17 => set(&mut stateful, boolean(value)?)?,
+                20 => {
+                    if control_outputs.len() == MAX_NODE_INPUTS
+                        || !control_outputs.insert(text(value)?)
+                    {
+                        return Err(Invalid(
+                            "TensorFlow control output is duplicate or exceeds its bound",
+                        ));
+                    }
+                }
                 _ => {}
             }
         }
         let output = output.ok_or(Invalid("TensorFlow function has no result argument"))?;
         let mut nodes = Nodes::default();
         let mut tail = None;
+        let mut controls = Vec::new();
         let mut wire = Wire::new(bytes);
         while let Some((tag, value)) = wire.next()? {
             match tag {
@@ -618,18 +748,33 @@ impl<'a> Function<'a> {
                     }
                     set(&mut tail, text(value)?)?;
                 }
-                6 => return Err(Unsupported("TensorFlow function has control returns")),
+                6 => {
+                    let (label, target) = entry(value.bytes()?)?;
+                    if !control_outputs.remove(label) {
+                        return Err(Invalid(
+                            "undeclared or duplicate TensorFlow function control return",
+                        ));
+                    }
+                    push(&mut controls, text(target)?, MAX_NODE_INPUTS)?;
+                }
                 _ => {}
             }
         }
         if args.iter().any(|arg| nodes.0.contains_key(arg.name)) {
             return Err(Invalid("TensorFlow arguments and nodes share a name"));
         }
+        if !control_outputs.is_empty() {
+            return Err(Invalid(
+                "TensorFlow function lacks a declared control return",
+            ));
+        }
         Ok(Self {
             inputs: args,
             output,
             tail: tail.ok_or(Invalid("TensorFlow function output is not wired"))?,
             nodes,
+            stateful: stateful.unwrap_or(false),
+            controls,
         })
     }
 }

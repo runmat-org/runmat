@@ -1,9 +1,9 @@
 //! Bounded TensorFlow 2 SavedModel serving-graph admission.
-#[cfg(test)]
 mod checkpoint;
 mod constants;
 mod lower;
 mod proto;
+mod restore;
 #[cfg(test)]
 mod tests;
 
@@ -199,11 +199,32 @@ pub(super) async fn from_folder(
     }
     .map_err(source_error)?;
     cancellation(runtime)?;
-    let _entry = runtime.map(RuntimeContext::enter);
     let model = proto::Model::decode(&bytes).map_err(model_error)?;
-    let plan = lower::admit(&model).map_err(model_error)?;
+    let mut plan = lower::admit(&model).map_err(model_error)?;
+    if plan.needs_checkpoint() {
+        let bind = async {
+            cancellation(runtime)?;
+            let index = source
+                .read(checkpoint::INDEX, checkpoint::MAX_INDEX)
+                .await
+                .map_err(source_error)?;
+            let index = checkpoint::Index::decode(&index).map_err(model_error)?;
+            cancellation(runtime)?;
+            let shard = source
+                .read(checkpoint::NUMERIC_SHARD, checkpoint::MAX_SHARD)
+                .await
+                .map_err(source_error)?;
+            cancellation(runtime)?;
+            plan.bind_checkpoint(&index, &shard).map_err(model_error)
+        };
+        match runtime {
+            Some(runtime) => runtime.scope(bind).await?,
+            None => bind.await?,
+        }
+    }
     let (input, output) = (plan.input.key, plan.output.key);
     cancellation(runtime)?;
+    let _entry = runtime.map(RuntimeContext::enter);
     let network = plan.publish(request.output, runtime, NAME)?;
     source.check().map_err(source_error)?;
     cancellation(runtime)?;

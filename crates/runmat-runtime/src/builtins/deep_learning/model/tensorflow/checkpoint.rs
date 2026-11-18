@@ -1,7 +1,8 @@
 //! Immutable TensorBundle v1 index and one-shard tensor lookup. Selecting a
 //! key from SavedModel resource metadata is a separate admission step.
 mod table;
-mod tests;
+#[cfg(test)]
+pub(super) mod tests;
 
 use super::super::protobuf::{ReadError, Wire, WireValue};
 use super::constants::Constant;
@@ -9,17 +10,15 @@ use super::proto::{set, shape, Float};
 use ReadError::{Invalid, Unsupported};
 
 type Result<T> = std::result::Result<T, ReadError>;
-const MAX_INDEX: usize = 8 * 1024 * 1024;
-const MAX_SHARD: usize = 64 * 1024 * 1024;
-#[cfg(not(target_arch = "wasm32"))]
-const NUMERIC_SHARD: &str = "variables/variables.data-00000-of-00001";
-#[cfg(not(target_arch = "wasm32"))]
-const INDEX: &str = "variables/variables.index";
+pub(super) const MAX_INDEX: usize = 8 * 1024 * 1024;
+pub(super) const MAX_SHARD: usize = 64 * 1024 * 1024;
+pub(super) const NUMERIC_SHARD: &str = "variables/variables.data-00000-of-00001";
+pub(super) const INDEX: &str = "variables/variables.index";
 
-struct Index<'a>(table::Entries<'a>);
+pub(super) struct Index<'a>(table::Entries<'a>);
 
 impl<'a> Index<'a> {
-    fn decode(index: &'a [u8]) -> Result<Self> {
+    pub(super) fn decode(index: &'a [u8]) -> Result<Self> {
         if index.len() > MAX_INDEX {
             return Err(Invalid("TensorBundle index exceeds its byte limit"));
         }
@@ -31,7 +30,7 @@ impl<'a> Index<'a> {
         Ok(Self(records))
     }
 
-    fn numeric(
+    pub(super) fn numeric(
         &self,
         shard: &[u8],
         key: &str,
@@ -39,25 +38,47 @@ impl<'a> Index<'a> {
         expected_shape: &[usize],
         budget: &mut usize,
     ) -> Result<Constant> {
-        if shard.len() > MAX_SHARD || key.is_empty() {
-            return Err(Invalid("invalid TensorBundle shard or tensor key"));
-        }
-        let entry = *self
-            .0
-            .get(key.as_bytes())
-            .ok_or(Invalid("TensorBundle is missing a required key"))?;
-        let entry = Entry::decode(entry, expected_dtype, expected_shape)?;
-        let end = entry
-            .offset
-            .checked_add(entry.size)
-            .ok_or(Invalid("TensorBundle tensor extent overflows"))?;
-        let data = shard
-            .get(entry.offset..end)
-            .ok_or(Invalid("TensorBundle tensor exceeds its shard"))?;
+        let (entry, span) = self.entry_span(key, expected_dtype, expected_shape, shard.len())?;
+        let data = &shard[span];
         if table::masked_crc32c(data) != entry.checksum {
             return Err(Invalid("TensorBundle tensor checksum disagrees"));
         }
         Constant::from_raw(expected_dtype, expected_shape.to_vec(), data, budget)
+    }
+
+    pub(super) fn span(
+        &self,
+        key: &str,
+        dtype: Float,
+        shape: &[usize],
+        shard_len: usize,
+    ) -> Result<std::ops::Range<usize>> {
+        self.entry_span(key, dtype, shape, shard_len)
+            .map(|(_, span)| span)
+    }
+
+    fn entry_span(
+        &self,
+        key: &str,
+        dtype: Float,
+        shape: &[usize],
+        shard_len: usize,
+    ) -> Result<(Entry, std::ops::Range<usize>)> {
+        if shard_len > MAX_SHARD || key.is_empty() {
+            return Err(Invalid("invalid TensorBundle shard or tensor key"));
+        }
+        let bytes = self
+            .0
+            .get(key.as_bytes())
+            .ok_or(Invalid("TensorBundle is missing a required key"))?;
+        let entry = Entry::decode(bytes, dtype, shape)?;
+        let end = entry
+            .offset
+            .checked_add(entry.size)
+            .filter(|&end| end <= shard_len)
+            .ok_or(Invalid("TensorBundle tensor exceeds its shard"))?;
+        let span = entry.offset..end;
+        Ok((entry, span))
     }
 }
 
