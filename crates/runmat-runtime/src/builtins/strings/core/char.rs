@@ -367,6 +367,55 @@ fn ensure_sparse_dense_conversion(sparse: &SparseTensor) -> BuiltinResult<()> {
     Ok(())
 }
 
+/// Apply the existing scalar char conversion without a row or character buffer.
+pub(crate) fn scalar_code_unit(value: &Value) -> BuiltinResult<Utf16CodeUnit> {
+    match value {
+        Value::Num(value) => number_to_char(*value),
+        Value::Int(value) => integer_value_to_char(value),
+        Value::Bool(value) => Ok(Utf16CodeUnit::from_raw(u16::from(u8::from(*value)))),
+        Value::Tensor(value) if value.len() == 1 => {
+            match value.numeric_value_at(0).expect("scalar numeric storage") {
+                NumericScalar::F64(value) => number_to_char(value),
+                NumericScalar::F32(value) => number_to_char(f64::from(value)),
+                value => integer_value_to_char(&value.into_int_value().expect("native integer")),
+            }
+        }
+        Value::CharArray(value) if value.data().len() == 1 => {
+            value
+                .validate_layout()
+                .map_err(|error| char_error_with_message(error, &CHAR_ERROR_INVALID_INPUT))?;
+            Ok(value.data()[0])
+        }
+        Value::String(value) => text_code_unit(value),
+        Value::StringArray(value) if value.data().len() == 1 => text_code_unit(&value.data()[0]),
+        _ => Err(char_error_with_message(
+            "char: expected one scalar code unit",
+            &CHAR_ERROR_INVALID_INPUT,
+        )),
+    }
+}
+fn text_code_unit(value: &runmat_value::StringElement) -> BuiltinResult<Utf16CodeUnit> {
+    let Some(value) = value.as_str() else {
+        return Err(char_error_with_message(
+            "char: a missing string has no scalar code unit",
+            &CHAR_ERROR_INVALID_INPUT,
+        ));
+    };
+    let mut units = value.encode_utf16();
+    let Some(unit) = units.next() else {
+        return Err(char_error_with_message(
+            "char: an empty string has no scalar code unit",
+            &CHAR_ERROR_INVALID_INPUT,
+        ));
+    };
+    if units.next().is_some() {
+        return Err(char_error_with_message(
+            "char: expected one UTF16 code unit",
+            &CHAR_ERROR_INVALID_INPUT,
+        ));
+    }
+    Ok(Utf16CodeUnit::from_raw(unit))
+}
 fn number_to_char(value: f64) -> BuiltinResult<Utf16CodeUnit> {
     if !value.is_finite() {
         return Err(char_error_with_message(

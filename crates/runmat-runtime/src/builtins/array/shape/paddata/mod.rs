@@ -1,5 +1,7 @@
 //! Grow arrays without trimming existing elements.
 mod controls;
+mod geometry;
+mod containers;
 mod numeric;
 #[cfg(test)]
 mod tests;
@@ -61,6 +63,21 @@ async fn paddata_builtin(
         return Err(invalid("expected at most one output"));
     }
     let options = controls::Options::parse(args.view().range(2..)?)?;
-    let result = numeric::evaluate(runtime.as_ref(), &args[0], &args[1], options).await?;
-    crate::execution::RootedValue::in_optional_context(result, runtime.as_ref())
+    evaluate(runtime.as_ref(), &args[0], &args[1], options).await
+}
+
+async fn evaluate(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+    target: &Value,
+    options: controls::Options<'_>,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    if matches!(
+        value,
+        Value::CharArray(_) | Value::String(_) | Value::StringArray(_) | Value::Cell(_)
+    ) {
+        return containers::evaluate(runtime, value, target, options).await;
+    }
+    let result = numeric::evaluate(runtime, value, target, options).await?;
+    crate::execution::RootedValue::in_optional_context(result, runtime)
 }
