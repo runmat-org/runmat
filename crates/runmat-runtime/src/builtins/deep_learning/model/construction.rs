@@ -4,9 +4,7 @@ use crate::builtins::deep_learning::arguments::DeepLearningObjectEdit as _;
 use runmat_builtins::DeepLearningNetworkOption;
 
 pub(crate) fn is_deep_learning_network_object(object: &ObjectInstance) -> bool {
-    object.class_name().is(DLNETWORK_CLASS)
-        || object.class_name().is(SERIES_NETWORK_CLASS)
-        || object.class_name().is(DAG_NETWORK_CLASS)
+    super::is_deep_learning_network_class(object.class_name())
 }
 
 pub(in crate::builtins) fn layers_from_network_value(

@@ -1,0 +1,95 @@
+//! Restore dropout models through the existing MAT class and model schemas.
+
+use super::*;
+use crate::builtins::deep_learning::{
+    arguments::DeepLearningObjectEdit as _, layer_helpers::layer_name,
+};
+
+pub(crate) fn reconcile_serialized_dropout_model(
+    object: &mut ObjectInstance,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<()> {
+    const FUNCTION: &str = "load";
+    let Some(Value::Cell(layers)) = object.property("Layers") else {
+        return Ok(());
+    };
+    let layers = layers.data();
+    if !layers.iter().any(|layer| {
+        matches!(layer, Value::Object(layer) if layer.class_name().is(runmat_builtins::DROPOUT_LAYER_CLASS))
+    }) {
+        return Ok(());
+    }
+    let _entry = runtime.map(crate::context::RuntimeContext::enter);
+    let topology = super::topology::Topology::from_object(object, FUNCTION)?;
+    let ports = super::ports::from_layers(layers, FUNCTION)?.with_topology(&topology);
+    let layer_names = layer_names(layers, FUNCTION)?;
+    let input_names = ports.input_names();
+    let field = |name| {
+        object.property(name).ok_or_else(|| {
+            deep_learning_error(FUNCTION, format!("load: dropout model is missing {name}"))
+        })
+    };
+    let layer_shape = [layer_names.len(), 1];
+    let input_shape = [1, input_names.len()];
+    if decode_text(field("LayerNames")?, layer_shape, FUNCTION)? != layer_names
+        || decode_text(field("InputNames")?, input_shape, FUNCTION)? != input_names
+    {
+        return Err(deep_learning_error(
+            FUNCTION,
+            "load: dropout model names differ from its Layers and input ports",
+        ));
+    }
+    let output = field("OutputNames")?;
+    let count = match output {
+        Value::StringArray(value) => value.data().len(),
+        Value::Cell(value) => value.data().len(),
+        _ => 1,
+    };
+    let output_shape = [1, count];
+    let output_names = decode_text(output, output_shape, FUNCTION)?;
+    let outputs = string_array(output_names, output_shape.to_vec(), FUNCTION)?;
+    ports.select(&outputs, FUNCTION)?;
+    let state = super::state::reconcile_serialized_table(
+        layers,
+        field(super::state::STORAGE_PROPERTY)?,
+        FUNCTION,
+    )?;
+    let layer_names = string_array(layer_names, layer_shape.to_vec(), FUNCTION)?;
+    let input_names = string_array(input_names, input_shape.to_vec(), FUNCTION)?;
+    object.replace_dl_property("LayerNames", layer_names)?;
+    object.replace_dl_property("InputNames", input_names)?;
+    object.replace_dl_property("OutputNames", outputs)?;
+    object.replace_dl_property(super::state::STORAGE_PROPERTY, state)?;
+    Ok(())
+}
+
+/// MAT encodes a scalar string as a character vector and an array of
+/// strings as a cell. Require the intended typed destination geometry.
+pub(super) fn decode_text(
+    value: &Value,
+    shape: [usize; 2],
+    function: &'static str,
+) -> BuiltinResult<Vec<String>> {
+    let invalid = || {
+        deep_learning_error(
+            function,
+            "load: model metadata must contain text in its declared shape",
+        )
+    };
+    match value {
+        Value::StringArray(value) if value.shape == shape => value
+            .data()
+            .iter()
+            .map(|text| text.as_str().map(str::to_owned).ok_or_else(invalid))
+            .collect(),
+        Value::Cell(value) if value.shape == shape => value
+            .data()
+            .iter()
+            .map(|text| layer_name(text, function))
+            .collect(),
+        Value::String(_) | Value::CharArray(_) if shape == [1, 1] => {
+            Ok(vec![layer_name(value, function)?])
+        }
+        _ => Err(invalid()),
+    }
+}

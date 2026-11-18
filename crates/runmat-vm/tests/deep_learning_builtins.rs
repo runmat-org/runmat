@@ -149,22 +149,22 @@ fn input_and_dropout_layer_metadata_and_validation() {
 }
 
 #[test]
-fn input_and_dropout_layers_restore_in_a_fresh_mat_session() {
+fn input_and_dropout_layers_and_network_restore_in_a_fresh_mat_session() {
     use runmat_runtime::{context::RuntimeContext, execution::RuntimeExecutionService};
     use test_helpers::{compile_source, interpret_in_context};
     let path = std::env::temp_dir().join(format!("runmat_dl_layer_mat_{}.mat", std::process::id()));
     let quoted = path.to_string_lossy().replace('\'', "''");
     let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
     let save = compile_source(&format!(
-        "x = inputLayer([2 NaN], 'CB', 'Name', 'input'); d = dropoutLayer(0.25, 'Name', 'mask'); g = gruLayer(2, 'ResetGateMode', 'before-multiplication', 'HasStateOutputs', true); save('{quoted}', 'x', 'd', 'g');"
+        "x = inputLayer([2 NaN], 'CB', 'Name', 'input'); d = dropoutLayer(0.25, 'Name', 'mask'); g = gruLayer(2, 'ResetGateMode', 'before-multiplication', 'HasStateOutputs', true); dense = fullyConnectedLayer(1, 'Weights', [2 3], 'Bias', 1, 'Name', 'proj'); n = dlnetwork({{featureInputLayer(2, 'Normalization', 'none', 'Name', 'features'); dropoutLayer; dense}}); save('{quoted}', 'x', 'd', 'g', 'n');"
     )).unwrap();
     let load = compile_source(&format!(
-        "S = load('{quoted}'); x = S.x; d = S.d; g = S.g; assert(iscell(x.InputNames) && isempty(x.InputNames)); assert(iscell(d.InputNames)); assert(strcmp(d.InputNames{{1}}, 'in')); assert(strcmp(d.Name, 'mask') && d.Probability == 0.25); assert(strcmp(g.ResetGateMode, 'before-multiplication') && strcmp(g.OutputNames{{2}}, 'hidden')); net = dlnetwork({{x; d}}); assert(isequal(predict(net, [1 2 3; 4 5 6]), [1 2 3; 4 5 6]));"
+        "S = load('{quoted}'); x = S.x; d = S.d; g = S.g; assert(iscell(x.InputNames) && isempty(x.InputNames)); assert(iscell(d.InputNames)); assert(strcmp(d.InputNames{{1}}, 'in')); assert(strcmp(d.Name, 'mask') && d.Probability == 0.25); assert(strcmp(g.ResetGateMode, 'before-multiplication') && strcmp(g.OutputNames{{2}}, 'hidden')); n = S.n; assert(isa(n, 'dlnetwork') && n.Initialized); assert(isa(n.InputNames, 'string') && isa(n.OutputNames, 'string')); assert(strcmp(n.InputNames(1), 'features') && strcmp(n.OutputNames(1), 'proj')); assert(isequal(predict(n, [1 4; 2 5; 3 6]), [15; 20; 25])); assert(strcmp(n.Layers{{2}}.Name, n.LayerNames(2)) && n.Layers{{2}}.Probability == 0.5); assert(istable(n.State) && iscell(n.State.Value) && isempty(n.State.Value)); assert(height(n.Learnables) == 2); net = dlnetwork({{x; d}}); assert(isequal(predict(net, [1 2 3; 4 5 6]), [1 2 3; 4 5 6]));"
     )).unwrap();
-    interpret_in_context(&save, runtime()).expect("save canonical layers");
+    interpret_in_context(&save, runtime()).expect("save canonical layers and network");
     let restored = interpret_in_context(&load, runtime());
     let _ = std::fs::remove_file(path);
-    restored.expect("restore fresh-session canonical layers and execute them");
+    restored.expect("restore fresh-session canonical layers and network and execute them");
 }
 
 #[test]

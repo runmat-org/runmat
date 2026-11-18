@@ -482,6 +482,14 @@ pub(crate) async fn resolve_mat_object_class(
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::builtins::math::optim::integer_constraint::ensure_registered();
     }
+    if class.is(runmat_types::standard::TABLE) {
+        let _entry = runtime.map(crate::context::RuntimeContext::enter);
+        crate::builtins::table::ensure_table_class_registered();
+    }
+    if crate::builtins::deep_learning::model::is_deep_learning_network_class(&class) {
+        let _entry = runtime.map(crate::context::RuntimeContext::enter);
+        crate::builtins::deep_learning::model::ensure_network_classes_registered();
+    }
     if let Some(kind) = crate::builtins::deep_learning::layers::serialized_layer_kind(&class) {
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::builtins::deep_learning::layers::ensure_serialized_layer_class_registered(kind);
@@ -716,11 +724,16 @@ pub(crate) fn reconcile_mat_object_product(
     )
     .then(|| crate::builtins::deep_learning::layers::serialized_layer_kind(class))
     .flatten();
-    if handle && builtin_layer.is_some() {
+    let builtin_network = matches!(
+        product,
+        crate::context::CurrentClassProductResolution::RegisteredBuiltin(_)
+    )
+        && crate::builtins::deep_learning::model::is_deep_learning_network_class(class);
+    if handle && (builtin_layer.is_some() || builtin_network) {
         return Err(serialization_error(
             LOADOBJ_METHOD.display_name(),
             &SERIALIZATION_ERROR_ARGUMENT,
-            "this deep learning layer is a value class",
+            "this deep learning object is a value class",
         ));
     }
     if handle && builtin_domain {
@@ -768,6 +781,11 @@ pub(crate) fn reconcile_mat_object_product(
                 if let Some(kind) = builtin_layer {
                     crate::builtins::deep_learning::layers::reconcile_serialized_layer(
                         &mut object, kind, runtime,
+                    )?;
+                }
+                if builtin_network {
+                    crate::builtins::deep_learning::model::reconcile_serialized_dropout_model(
+                        &mut object, runtime,
                     )?;
                 }
                 Ok(Value::Object(object))

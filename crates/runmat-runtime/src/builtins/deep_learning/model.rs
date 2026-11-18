@@ -23,6 +23,7 @@ mod host;
 mod initialization;
 pub(super) mod input_spec;
 mod output;
+mod persistence;
 pub(in crate::builtins::deep_learning) mod parameters;
 pub(in crate::builtins::deep_learning) mod plan;
 pub(in crate::builtins::deep_learning) mod precision;
@@ -53,6 +54,7 @@ pub(in crate::builtins) use initialization::initialise_layers_in_runtime;
 pub(in crate::builtins) use parameters::{
     apply as apply_learnables, project as project_learnables, validate_matching_networks,
 };
+pub(crate) use persistence::reconcile_serialized_dropout_model;
 pub(in crate::builtins) use state::{apply as apply_state, project as project_state};
 
 pub(crate) const fn state_storage_property() -> &'static str {
@@ -159,6 +161,12 @@ pub(crate) const SERIES_NETWORK_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::standard::SERIES_NETWORK;
 pub(crate) const DAG_NETWORK_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::standard::DAG_NETWORK;
+
+pub(crate) fn is_deep_learning_network_class(class: &runmat_types::ClassIdentity) -> bool {
+    [DLNETWORK_CLASS, SERIES_NETWORK_CLASS, DAG_NETWORK_CLASS]
+        .into_iter()
+        .any(|known| class.is(known))
+}
 
 /// Install network property protocols in the active session, including when
 /// a value was restored rather than constructed in this invocation.

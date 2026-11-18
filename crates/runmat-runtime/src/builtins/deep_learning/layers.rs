@@ -343,6 +343,9 @@ pub(crate) fn serialized_layer_kind(
             DeepLearningLayerKind::Input
                 | DeepLearningLayerKind::Dropout
                 | DeepLearningLayerKind::Gru
+                | DeepLearningLayerKind::FeatureInput
+                | DeepLearningLayerKind::SequenceInput
+                | DeepLearningLayerKind::FullyConnected
         )
     })
 }
@@ -368,7 +371,13 @@ pub(crate) fn reconcile_serialized_layer(
             let probability = object.property("Probability").ok_or_else(|| {
                 deep_learning_error(FUNCTION, "load: dropoutLayer is missing Probability")
             })?;
-            dropout_probability(probability, FUNCTION)?;
+            let probability = dropout_probability(probability, FUNCTION)?;
+            let name = object.property("Name").ok_or_else(|| {
+                deep_learning_error(FUNCTION, "load: dropoutLayer is missing Name")
+            })?;
+            let name = super::layer_helpers::layer_name(name, FUNCTION)?;
+            object.replace_dl_property("Probability", Value::Num(probability))?;
+            object.replace_dl_property("Name", super::layer_helpers::character_row(&name))?;
             super::layer_helpers::port_properties(kind, FUNCTION)?
         }
         DeepLearningLayerKind::Gru => {
@@ -386,6 +395,23 @@ pub(crate) fn reconcile_serialized_layer(
                 flag("HasStateOutputs")?,
                 FUNCTION,
             )?
+        }
+        DeepLearningLayerKind::FeatureInput | DeepLearningLayerKind::SequenceInput => {
+            let input_size = object.property("InputSize").ok_or_else(|| {
+                deep_learning_error(FUNCTION, "load: input layer is missing InputSize")
+            })?;
+            let extents = super::numeric_vector(input_size, FUNCTION, "InputSize")?;
+            if extents.is_empty() {
+                return Err(deep_learning_error(
+                    FUNCTION,
+                    "load: InputSize may not be empty",
+                ));
+            }
+            return Ok(());
+        }
+        DeepLearningLayerKind::FullyConnected => {
+            super::model::parameters::view_layers(&[Value::Object(object.clone())], FUNCTION)?;
+            return Ok(());
         }
         _ => unreachable!("serialized layer class admission"),
     };
