@@ -81,10 +81,10 @@ impl InputSize {
                 "the deployment omits the image shape; specify InputSize",
             )
         })?;
-        if size.geometry.channels != 1 {
+        if !matches!(size.geometry.channels, 1 | 3) {
             return Err(unsupported(
                 function,
-                "this profile requires grayscale input; Caffe color conversion is unavailable",
+                "this profile supports one grayscale or three RGB input channels",
             ));
         }
         Ok(size)
@@ -120,12 +120,18 @@ impl DenseInput {
     }
 
     /// Locate a MATLAB H/W/C flattened feature in the Caffe C/H/W stream.
-    pub(super) fn caffe_index(self, feature: usize) -> usize {
+    fn caffe_index(self, feature: usize, bgr_input: bool) -> usize {
         match self {
             Self::Image { height, width, .. } => {
                 let row = feature % height;
                 let column = (feature / height) % width;
-                let channel = (feature / height) / width;
+                let mut channel = (feature / height) / width;
+                if bgr_input {
+                    // MATLAB's external RGB input maps to the Caffe BGR
+                    // weights. Only a projection of the source image does
+                    // this; three learned features do not mean RGB.
+                    channel = 2 - channel;
+                }
                 (channel * height + row) * width + column
             }
             Self::Vector(_) => feature,
@@ -137,6 +143,13 @@ impl DenseInput {
 pub(super) struct Dense {
     pub(super) input: DenseInput,
     pub(super) outputs: usize,
+    bgr_input: bool,
+}
+
+impl Dense {
+    pub(super) fn caffe_index(self, feature: usize) -> usize {
+        self.input.caffe_index(feature, self.bgr_input)
+    }
 }
 
 enum Step {
@@ -171,6 +184,7 @@ pub(super) fn admit<'a>(
         width: input.geometry.width,
         channels: input.geometry.channels,
     };
+    let mut bgr_input = input.geometry.channels == 3;
     for node in rest {
         let source_rank = if matches!(geometry, DenseInput::Image { .. }) {
             4
@@ -182,7 +196,9 @@ pub(super) fn admit<'a>(
             Op::Relu { negative_slope } if negative_slope == 0.0 => Step::Relu,
             Op::Dropout { probability } => Step::Dropout(f64::from(probability)),
             // SoftmaxLayer uses the channel label after H/W/C mapping.
-            Op::Softmax { axis } if axis == 1 || axis == 1 - source_rank => Step::Softmax,
+            Op::Softmax { axis } if !bgr_input && (axis == 1 || axis == 1 - source_rank) => {
+                Step::Softmax
+            }
             Op::InnerProduct {
                 outputs,
                 bias: true,
@@ -192,7 +208,9 @@ pub(super) fn admit<'a>(
                 let dense = Dense {
                     input: geometry,
                     outputs,
+                    bgr_input,
                 };
+                bgr_input = false;
                 geometry = DenseInput::Vector(outputs); // Caffe preserves only N and the output width.
                 Step::Dense(dense)
             }
@@ -207,6 +225,12 @@ pub(super) fn admit<'a>(
             }
         };
         steps.push((node.name.as_ref(), step));
+    }
+    if bgr_input {
+        return Err(unsupported(
+            function,
+            "an RGB deployment requires an InnerProduct to map Caffe's BGR channels",
+        ));
     }
     Ok(Plan {
         input,
@@ -309,7 +333,7 @@ fn materialize(
                 vec![("Probability", Value::Num(probability))],
             ),
             Step::Softmax => (K::Softmax, "Softmax", vec![]),
-            Step::Dense(Dense { input, outputs }) => {
+            Step::Dense(Dense { input, outputs, .. }) => {
                 // Admit the feature extent without assigning any parameter.
                 input
                     .width()

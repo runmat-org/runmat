@@ -106,14 +106,14 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some(NAME),
     slug: Some(NAME),
     summary: "Read a supported Caffe deployment as a row of layers.",
-    description: "Use `importCaffeLayers(protofile)` to read a local Caffe network architecture. Supply `'InputSize', [height width]` or `'InputSize', [height width 1]` when the deployment omits the image dimensions. Pass the returned layer vector to `dlnetwork`.",
+    description: "Use `importCaffeLayers(protofile)` to read a local Caffe network architecture. Supply InputSize when the deployment omits its dimensions: [height width] or [height width 1] for grayscale, or [height width 3] for RGB. Pass the returned layer vector to `dlnetwork`.",
     keywords: &["deep learning", "Caffe", "prototxt", "image input", "model import"],
     related: &["imageInputLayer", "dropoutLayer", "reluLayer", "softmaxLayer", "dlnetwork"],
     sections: &[
         BuiltinDocumentationSection {
             heading: "Supported deployments",
             paragraphs: &[
-                "Start with one grayscale image input, followed by a single chain of ReLU, Dropout, channel-wise Softmax, or InnerProduct layers. ReLU requires a zero negative slope. InnerProduct requires bias, the channel axis, and the default non-transposed layout. It becomes an uninitialized FullyConnectedLayer; dlnetwork initializes it using the flattened image or preceding dense width.",
+                "Start with one grayscale or RGB image input, followed by a single chain of ReLU, Dropout, channel-wise Softmax, or InnerProduct layers. ReLU requires a zero negative slope. InnerProduct requires bias, the channel axis, and the default non-transposed layout. It becomes an uninitialized FullyConnectedLayer; dlnetwork initializes it using the flattened image or preceding dense width.",
                 "Softmax uses Caffe axis 1 or its negative equivalent (-3 for images, -1 after InnerProduct). If Softmax operates directly on images, supply an explicit channel axis when you run the network. The image layer uses no normalization. Imported Dropout keeps the declared probability and is inactive during prediction.",
                 "The importer reads UTF-8 Caffe 1.0 deployment text up to 8 MiB. It selects the TEST phase and preserves layer names and in-place blob connections. A relative or absolute path selects a file directly; a bare filename searches the current directory and then the MATLAB search path.",
             ],
@@ -121,7 +121,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Limits",
             paragraphs: &[
-                "Import rejects branches, color input, transforms, convolution, pooling, classification output, and conflicting overrides of declared dimensions. This profile requires an unmanaged host context. It does not read weights or referenced resources, install add-ons, or download models.",
+                "An RGB chain requires an InnerProduct before any Softmax. Import rejects branches, transforms, convolution, pooling, classification output, and conflicting overrides of declared dimensions. This profile requires an unmanaged host context. It does not read weights or referenced resources, install add-ons, or download models.",
             ],
         },
     ],

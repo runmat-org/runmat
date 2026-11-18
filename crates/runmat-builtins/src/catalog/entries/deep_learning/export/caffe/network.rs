@@ -110,21 +110,22 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Deployment and weights",
             paragraphs: &[
-                "Use one TEST-phase grayscale image input and a sequential chain of supported ReLU, Dropout, and bias-enabled non-transposed InnerProduct layers. The chain must end in channel-wise Softmax after at least one InnerProduct. RunMat adds a classification output and publishes a typed Layer column.",
+                "Use one TEST-phase grayscale or RGB image input and a sequential chain of supported ReLU, Dropout, and bias-enabled non-transposed InnerProduct layers. The chain must end in channel-wise Softmax after at least one InnerProduct. RunMat adds a classification output and publishes a typed Layer column.",
+                "Supply color observations and AverageImage in RGB order. The importer adapts the first InnerProduct weights from Caffe's BGR order. In an RGB chain, Softmax requires a preceding InnerProduct.",
                 "The importer reads UTF-8 .prototxt up to 8 MiB and binary Caffe V2 .caffemodel up to 64 MiB from the active filesystem. A bare name searches the current directory and then the MATLAB search path. Every trained layer must have a matching name, type, and parameter shape. The importer preserves stored floating-point parameter words and does not fill missing blobs.",
             ],
         },
         BuiltinDocumentationSection {
             heading: "Options",
             paragraphs: &[
-                "Use InputSize = [height width] or [height width 1] if the deployment omits its shape. AverageImage must be a real image of the same size with finite values representable in single precision. It enables zero-center normalization. Without AverageImage, the supported input uses no normalization.",
+                "Use InputSize = [height width], [height width 1], or [height width 3] if the deployment omits its shape. AverageImage must be a real image of the same size with finite values representable in single precision. It enables zero-center normalization. Without AverageImage, the supported input uses no normalization.",
                 "Classes assigns a categorical, string, or cell array of character vectors in score-channel order, with one distinct label per channel. The default 'auto' assigns the documented categorical labels 1 through the output count. This profile supports up to 4,096 classes.",
             ],
         },
         BuiltinDocumentationSection {
             heading: "Limits",
             paragraphs: &[
-                "This profile requires an unmanaged host context. Branches and DAGNetwork results, color input, convolution and pooling, source transforms, output losses, and the deprecated ClassNames option are outside the profile. The importer does not read external mean files, install add-ons, or download models.",
+                "This profile requires an unmanaged host context. Branches and DAGNetwork results, convolution and pooling, source transforms, output losses, and the deprecated ClassNames option are outside the profile. The importer does not read external mean files, install add-ons, or download models.",
             ],
         },
     ],

@@ -245,7 +245,7 @@ fn caffe_network_import_classifies_with_trained_weights_and_documented_classes()
         Value::string(caffemodel.to_string_lossy().into_owned()),
     ];
     let x = Value::Tensor(Tensor::new(vec![0., 2., 3., 0., 0., 0.], vec![2, 3]).unwrap());
-    let infer = |net: &Value, label: &str, probability: f32| {
+    let infer = |net: &Value, x: &Value, count: usize, label: &str, probability: f32| {
         let Value::Object(net_obj) = net else {
             panic!("canonical network")
         };
@@ -254,8 +254,8 @@ fn caffe_network_import_classifies_with_trained_weights_and_documented_classes()
         let Some(Value::ObjectArray(layers)) = net_obj.property("Layers") else {
             panic!("typed layers")
         };
-        assert_eq!(layers.shape(), [4, 1]);
-        assert!(matches!(&layers.data()[3], Value::Object(layer)
+        assert_eq!(layers.shape(), [count, 1]);
+        assert!(matches!(&layers.data()[count - 1], Value::Object(layer)
             if layer.class_name().is(K::ClassificationOutput.class())));
         let result = block_on(call_builtin_async_with_outputs(
             "classify",
@@ -277,7 +277,7 @@ fn caffe_network_import_classifies_with_trained_weights_and_documented_classes()
         assert!((scores.as_f32_slice().unwrap()[0] - probability).abs() <= 1e-6);
     };
     let default = block_on(call_builtin_async(NETWORK, &files)).unwrap();
-    infer(default.value(), "2", 0.268_941_43);
+    infer(default.value(), &x, 4, "2", 0.268_941_43);
 
     std::fs::write(
         &prototxt,
@@ -300,7 +300,7 @@ fn caffe_network_import_classifies_with_trained_weights_and_documented_classes()
         image_size,
     ];
     let explicit = block_on(call_builtin_async(NETWORK, &args)).unwrap();
-    infer(explicit.value(), "zebra", 0.880_797_1);
+    infer(explicit.value(), &x, 4, "zebra", 0.880_797_1);
 
     let mut bad_shape = args.clone();
     bad_shape[5] = Value::Num(1.);
@@ -317,6 +317,49 @@ fn caffe_network_import_classifies_with_trained_weights_and_documented_classes()
         .unwrap_err()
         .message()
         .contains("missing trained parameters"));
+
+    std::fs::write(
+        &prototxt,
+        r#"
+        layer { name:"images" type:"Input" top:"x" input_param { shape { dim:[1,3,1,1] } } }
+        layer { name:"projection" type:"InnerProduct" bottom:"x" top:"features"
+          inner_product_param { num_output:3 } }
+        layer { name:"dense" type:"InnerProduct" bottom:"features" top:"scores"
+          inner_product_param { num_output:2 } }
+        layer { name:"prob" type:"Softmax" bottom:"scores" top:"prob" }
+        "#,
+    )
+    .unwrap();
+    std::fs::write(
+        &caffemodel,
+        [
+            single_layer(
+                b"projection",
+                3,
+                3,
+                &[1., 0., 0., 0., 1., 0., 0., 0., 1.],
+                &[0.; 3],
+            ),
+            single_layer(b"dense", 3, 2, &[1., 0., 0., 0., 0., 1.], &[0.; 2]),
+        ]
+        .concat(),
+    )
+    .unwrap();
+    let rgb = Value::Tensor(Tensor::new(vec![9., 5., 3.], vec![1, 1, 3]).unwrap());
+    let rgb_mean = Value::Tensor(Tensor::new(vec![4., 3., 2.], vec![1, 1, 3]).unwrap());
+    let network = block_on(call_builtin_async(
+        NETWORK,
+        &[
+            files[0].clone(),
+            files[1].clone(),
+            Value::string("AverageImage"),
+            rgb_mean,
+        ],
+    ))
+    .unwrap();
+    // Center in RGB order, map the first projection to BGR [1 2 5], and
+    // preserve that learned order through the second projection: [1 5].
+    infer(network.value(), &rgb, 5, "2", 0.017_986_21);
 }
 
 #[test]

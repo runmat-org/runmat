@@ -188,7 +188,7 @@ impl DenseBinding<'_> {
             // Destination row index is the output channel; each canonical
             // input feature is one column. Source rows are contiguous.
             for feature in 0..self.inputs {
-                let input = self.spec.input.caffe_index(feature);
+                let input = self.spec.caffe_index(feature);
                 for output in 0..self.spec.outputs {
                     let first = (output * self.inputs + input) * N;
                     result.push(decode(
