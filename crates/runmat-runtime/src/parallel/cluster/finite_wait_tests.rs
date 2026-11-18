@@ -12,7 +12,11 @@ use runmat_execution::{
     CancellationReason, ExecutionHandleSnapshot, ExecutionScopeId, FutureHandle, JobHandle, JobId,
     OutputContract, PoolHandle, PoolRequest, PoolSnapshot, RunId, TaskHandle, TaskResultClaim,
 };
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
 
 struct ManagedParallel(ManagedHostEffectLedger);
 impl RuntimeParallelService for ManagedParallel {
@@ -46,6 +50,8 @@ struct Jobs {
     cancel_on_inspection: Cell<bool>,
     cancellation: runmat_execution::cancellation::CancellationSource,
     ledger: ManagedHostEffectLedger,
+    owner: Cell<Option<crate::context::RuntimeContextLocalId>>,
+    progress_failure: RefCell<Option<ExecutionServiceError>>,
 }
 impl Jobs {
     fn new(ledger: ManagedHostEffectLedger) -> Self {
@@ -69,6 +75,8 @@ impl Jobs {
             cancel_on_inspection: Cell::new(false),
             cancellation: runmat_execution::cancellation::CancellationSource::new(),
             ledger,
+            owner: Cell::new(None),
+            progress_failure: RefCell::new(None),
         }
     }
 }
@@ -170,6 +178,9 @@ impl RuntimeExecutionServices for Jobs {
         >,
         ExecutionServiceError,
     > {
+        if self.owner.get() != Some(runtime.local_identity()) {
+            return Err(ExecutionServiceError::ForeignScope);
+        }
         struct Retired<'a>(&'a Jobs);
         impl Drop for Retired<'_> {
             fn drop(&mut self) {
@@ -192,13 +203,26 @@ impl RuntimeExecutionServices for Jobs {
     }
     fn wait_pending<'a>(
         &'a self,
-        _value: &Value,
-        _runtime: &'a RuntimeContext,
+        value: &Value,
+        runtime: &'a RuntimeContext,
     ) -> Result<
         Option<crate::execution::AdmittedExecutionSupervisor<'a, (), ExecutionServiceError>>,
         ExecutionServiceError,
     > {
-        panic!("zero-timeout observation must never start a progress waiter")
+        if self.owner.get() != Some(runtime.local_identity()) {
+            return Err(ExecutionServiceError::ForeignScope);
+        }
+        assert!(matches!(value, Value::Job(job) if job == &self.job));
+        let failure = self
+            .progress_failure
+            .borrow_mut()
+            .take()
+            .expect("zero-timeout observation must never start a progress waiter");
+        crate::execution::admit_execution_supervisor_with(runtime, || async move {
+            self.state.set(ExecutionHandleState::Failed);
+            Err(failure)
+        })
+        .map(Some)
     }
 }
 
@@ -211,7 +235,65 @@ fn fixture(capacity: u64) -> (RuntimeContext, Rc<Jobs>, ManagedHostEffectLedger)
                 .without_timing()
                 .with_parallel(Rc::new(ManagedParallel(ledger.clone()))),
         );
+    jobs.owner.set(Some(context.local_identity()));
     (context, jobs, ledger)
+}
+
+#[test]
+fn finished_wait_preserves_issuing_progress_detail_and_refuses_a_foreign_context() {
+    #[derive(Debug)]
+    struct OriginalDiagnostic;
+    impl std::fmt::Display for OriginalDiagnostic {
+        fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            fmt.write_str("original selected scheduler diagnostic source")
+        }
+    }
+    impl std::error::Error for OriginalDiagnostic {}
+    let (runtime, jobs, ledger) = fixture(1 << 20);
+    let job = Value::Job(jobs.job.clone());
+    *jobs.progress_failure.borrow_mut() = Some(
+        crate::build_runtime_error("original selected scheduler diagnostic")
+            .with_identifier("Cluster:OriginalSchedulerFailure")
+            .with_source(OriginalDiagnostic)
+            .build()
+            .into(),
+    );
+    let foreign = RuntimeContext::new(jobs.clone());
+    let failure = futures::executor::block_on(wait_finished(&foreign, &job, None)).unwrap_err();
+    assert_eq!(failure.identifier(), Some("RunMat:parallel:ForeignScope"));
+    assert!(!failure
+        .to_string()
+        .contains("original selected scheduler diagnostic"));
+    assert_eq!(jobs.inspected.get(), 0);
+    let failure = futures::executor::block_on(wait_finished(&runtime, &job, None)).unwrap_err();
+    assert_eq!(
+        failure.identifier(),
+        Some("Cluster:OriginalSchedulerFailure")
+    );
+    assert_eq!(failure.message, "original selected scheduler diagnostic");
+    let mut source = std::error::Error::source(&failure);
+    let mut found_original = false;
+    while let Some(cause) = source {
+        found_original |= cause.is::<OriginalDiagnostic>();
+        source = cause.source();
+    }
+    assert!(
+        found_original,
+        "the original typed diagnostic source must remain owned"
+    );
+    assert_eq!(jobs.inspected.get(), 2);
+    assert_eq!(jobs.cancelled.get(), 0);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    // A snapshot-only failure still uses the ordinary generic contract, and
+    // plain wait still returns for terminal scheduler failure without fetch.
+    assert_eq!(
+        futures::executor::block_on(wait_finished(&runtime, &job, None))
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:wait:JobFailed")
+    );
+    drop(futures::executor::block_on(wait(&runtime, job)).unwrap());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 
 #[test]

@@ -43,6 +43,7 @@ impl GraphResultReceipt for IssuingReceipt {
 struct Transport {
     calls: Cell<u32>,
     refuse_next_read: Cell<bool>,
+    terminal_failure: Cell<bool>,
 }
 impl RemoteJobTransport for Transport {
     fn install_project_policy(
@@ -98,16 +99,19 @@ impl RemoteJobTransport for Transport {
                     "transient read failure".into(),
                 ));
             }
-            ProgramExecutionOutputs::new(
+            let response = if self.terminal_failure.get() {
+                ProgramExecutionResponse::Failure {
+                    message: "original selected run scheduler detail".into(),
+                }
+            } else {
                 ProgramExecutionResponse::GraphSuccess {
                     graph: runmat_execution::value::PayloadGraph {
                         roots: vec![],
                         nodes: vec![],
                     },
-                },
-                vec![],
-            )
-            .map_err(protocol)
+                }
+            };
+            ProgramExecutionOutputs::new(response, vec![]).map_err(protocol)
         })
     }
     fn cancel<'a>(
@@ -190,5 +194,36 @@ fn a_transport_read_failure_does_not_invent_a_failed_scheduler_state() {
         jobs.wait(record.clone(), &runtime).unwrap().await.unwrap();
         assert_eq!(transport.calls.get(), 2);
         assert_eq!(record.snapshot().state, ExecutionHandleState::Finished);
+
+        // A real terminal error from the transport remains on its issuing
+        // result receipt; neither another context nor a repeat fetch owns a
+        // new read or permission to disclose it.
+        let record = self::record(&runtime);
+        transport.terminal_failure.set(true);
+        let original = jobs
+            .wait(record.clone(), &runtime)
+            .unwrap()
+            .await
+            .unwrap_err();
+        assert_eq!(
+            original,
+            ExecutionServiceError::Failed("original selected run scheduler detail".into())
+        );
+        assert_eq!(record.snapshot().state, ExecutionHandleState::Failed);
+        let reads = transport.calls.get();
+        let foreign = self::runtime();
+        assert!(matches!(
+            jobs.wait(record.clone(), &foreign),
+            Err(ExecutionServiceError::ForeignScope)
+        ));
+        for _ in 0..2 {
+            let value = Value::Job(record.handle.clone().into());
+            assert!(matches!(
+                record.begin_await(&foreign, value.clone()),
+                Err(ExecutionServiceError::ForeignScope)
+            ));
+            assert_eq!(record.begin_await(&runtime, value).unwrap_err(), original);
+        }
+        assert_eq!(transport.calls.get(), reads);
     });
 }

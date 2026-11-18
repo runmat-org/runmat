@@ -291,6 +291,13 @@ async fn wait_terminal(
                 .await
                 .map_err(|error| error.into_runtime_error())?
                 .state;
+            // The issuing progress owner may already have returned the exact
+            // scheduler/transport failure, including its selected source.
+            // A coarse failed snapshot must not replace that specific error
+            // with JobFailed. Plain waits keep their terminal-state behavior.
+            if require_finished && state == ExecutionHandleState::Failed {
+                return Err(failure);
+            }
             if !terminal_for_wait(state, require_finished)? {
                 return Err(failure);
             }
