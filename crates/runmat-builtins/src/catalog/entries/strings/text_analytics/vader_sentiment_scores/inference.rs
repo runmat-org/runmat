@@ -9,12 +9,28 @@ use runmat_types::{
 };
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    infer_sentiment(
+        request,
+        entry,
+        4,
+        "RM-CATALOG-VADER-ARITY",
+        &["SentimentLexicon", "Boosters", "Dampeners", "Negations"],
+    )
+}
+
+pub(super) fn infer_sentiment(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+    outputs: usize,
+    arity_code: &'static str,
+    options: &[&str],
+) -> CallInference {
     let mut diagnostics = Vec::new();
     let count = request.arguments.len();
     if count == 0 || count.is_multiple_of(2) {
         diagnostics.push(argument_error(
-            "RM-CATALOG-VADER-ARITY",
-            "vaderSentimentScores requires documents and name-value pairs",
+            arity_code,
+            "Expected tokenized documents followed by name-value pairs",
             count.min(1),
         ));
     }
@@ -26,8 +42,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ValueKindFact::Object(object) if object.runtime_class.is_none() => {}
             ValueKindFact::Unknown => {}
             _ => diagnostics.push(argument_error(
-                "RM-CATALOG-VADER-DOCUMENT",
-                "vaderSentimentScores requires tokenizedDocument",
+                "RM-CATALOG-SENTIMENT-DOCUMENT",
+                "Expected a tokenizedDocument array",
                 0,
             )),
         }
@@ -40,7 +56,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             )
         }) {
             diagnostics.push(argument_error(
-                "RM-CATALOG-VADER-OPTION-TEXT",
+                "RM-CATALOG-SENTIMENT-OPTION-TEXT",
                 "option name must be text",
                 index,
             ));
@@ -51,7 +67,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             .is_some_and(known_invalid_scalar_text_shape)
         {
             diagnostics.push(argument_error(
-                "RM-CATALOG-VADER-OPTION-TEXT",
+                "RM-CATALOG-SENTIMENT-OPTION-TEXT",
                 "option name must be scalar text",
                 index,
             ));
@@ -60,14 +76,14 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             .literals
             .literal_string_at(index)
             .is_some_and(|name| {
-                !["SentimentLexicon", "Boosters", "Dampeners", "Negations"]
+                !options
                     .iter()
                     .any(|option| name.eq_ignore_ascii_case(option))
             })
         {
             diagnostics.push(argument_error(
-                "RM-CATALOG-VADER-OPTION",
-                "unsupported vaderSentimentScores option",
+                "RM-CATALOG-SENTIMENT-OPTION",
+                "Unsupported sentiment scoring option",
                 index,
             ));
         }
@@ -84,12 +100,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     } else {
         ValueFact::unknown(DynamicReason::RuntimeValue)
     };
-    finish_fixed_outputs(
-        entry,
-        request,
-        vec![score.clone(), score.clone(), score.clone(), score],
-        diagnostics,
-    )
+    finish_fixed_outputs(entry, request, vec![score; outputs], diagnostics)
 }
 
 #[cfg(test)]

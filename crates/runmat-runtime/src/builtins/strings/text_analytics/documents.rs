@@ -115,6 +115,7 @@ pub(in crate::builtins::strings::text_analytics) fn text_analytics_error(
         "addEntityDetails" => ERROR_ADD_ENTITY_DETAILS_INVALID_INPUT,
         "addDependencyDetails" => ERROR_ADD_DEPENDENCY_DETAILS_INVALID_INPUT,
         "vaderSentimentScores" => ERROR_VADER_SENTIMENT_SCORES_INVALID_INPUT,
+        "ratioSentimentScores" => runmat_builtins::RATIO_SENTIMENT_SCORES_ERROR_INVALID_INPUT,
         "bagOfWords" => ERROR_BAG_OF_WORDS_INVALID_INPUT,
         _ => ERROR_INVALID_INPUT,
     };

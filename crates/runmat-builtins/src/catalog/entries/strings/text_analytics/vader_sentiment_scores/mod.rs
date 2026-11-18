@@ -3,7 +3,9 @@ use crate::*;
 mod contract;
 mod documentation;
 mod inference;
+mod ratio;
 pub use contract::*;
+pub use ratio::RATIO_SENTIMENT_SCORES_ERROR_INVALID_INPUT;
 
 pub const VADER_SENTIMENT_SCORES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: BuiltinCatalogAudience::Public,
@@ -51,4 +53,5 @@ pub const VADER_SENTIMENT_SCORES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCat
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&VADER_SENTIMENT_SCORES_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&VADER_SENTIMENT_SCORES_CATALOG_ENTRY, &ratio::CATALOG_ENTRY];

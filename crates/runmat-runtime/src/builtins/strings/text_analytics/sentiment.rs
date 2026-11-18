@@ -16,6 +16,16 @@ use crate::builtins::strings::text_analytics::documents::{
 use crate::builtins::table::{table_variables_ref, TABLE_CLASS};
 use crate::{gather_if_needed_async, BuiltinResult};
 
+pub(crate) mod ratio;
+
+const VADER: &str = "vaderSentimentScores";
+const RATIO: &str = "ratioSentimentScores";
+
+#[derive(Clone, Copy)]
+enum LexiconUse {
+    Vader,
+    Ratio,
+}
 const BOOSTER_AMOUNT: f64 = 0.293;
 const CAPS_AMOUNT: f64 = 0.733;
 const NEGATION_SCALAR: f64 = -0.74;
@@ -83,7 +93,8 @@ async fn parse_args(
         })?
         .ok_or_else(|| sentiment_error("vaderSentimentScores: expected text option"))?;
         if name.as_str().eq_ignore_ascii_case("sentimentlexicon") {
-            options.lexicon = sentiment_lexicon_from_table(&option_value).await?;
+            options.lexicon =
+                sentiment_lexicon_from_table(&option_value, LexiconUse::Vader).await?;
         } else if name.as_str().eq_ignore_ascii_case("boosters") {
             options.boosters = modifier_ngrams_from_value(&option_value, "Boosters")?;
         } else if name.as_str().eq_ignore_ascii_case("dampeners") {
@@ -408,69 +419,110 @@ fn is_mixed_or_lower_word(token: &str) -> bool {
         .any(|ch| ch.is_alphabetic() && ch.is_lowercase())
 }
 
-async fn sentiment_lexicon_from_table(value: &Value) -> BuiltinResult<HashMap<String, f64>> {
+async fn sentiment_lexicon_from_table(
+    value: &Value,
+    usage: LexiconUse,
+) -> BuiltinResult<HashMap<String, f64>> {
+    let function = match usage {
+        LexiconUse::Vader => VADER,
+        LexiconUse::Ratio => RATIO,
+    };
+    let error = |message: String| text_analytics_error(function, format!("{function}: {message}"));
     let object = match value {
         Value::Object(object) if object.is_class(TABLE_CLASS) => object,
-        Value::Object(object) => {
-            return Err(sentiment_error(format!(
-                "vaderSentimentScores: SentimentLexicon must be a table, got {}",
-                object.class_name()
-            )));
-        }
-        other => {
-            return Err(sentiment_error(format!(
-                "vaderSentimentScores: SentimentLexicon must be a table, got {other:?}"
-            )));
-        }
+        _ => return Err(error("SentimentLexicon must be a table".into())),
     };
     let variables = table_variables_ref(object)
-        .map_err(|err| sentiment_error(format!("vaderSentimentScores: {err}")))?
-        .ok_or_else(|| {
-            sentiment_error("vaderSentimentScores: SentimentLexicon missing Token column")
-        })?;
-    let token_column = variables.fields.get("Token").ok_or_else(|| {
-        sentiment_error("vaderSentimentScores: SentimentLexicon missing Token column")
-    })?;
-    let score_column = variables.fields.get("SentimentScore").ok_or_else(|| {
-        sentiment_error("vaderSentimentScores: SentimentLexicon missing SentimentScore column")
-    })?;
-    let tokens = words_from_word_vector(token_column, "vaderSentimentScores")?;
+        .map_err(|err| error(err.to_string()))?
+        .ok_or_else(|| error("SentimentLexicon missing Token column".into()))?;
+    let token_column = variables
+        .fields
+        .get("Token")
+        .ok_or_else(|| error("SentimentLexicon missing Token column".into()))?;
+    let score_column = variables
+        .fields
+        .get("SentimentScore")
+        .ok_or_else(|| error("SentimentLexicon missing SentimentScore column".into()))?;
+    let tokens = words_from_word_vector(token_column, function)?;
     // Gather only the selected score column. A generic gather of the table would
     // duplicate its token/metadata forest before we even know which column is used.
     let gathered_scores = if crate::dispatcher::value_contains_gpu(score_column) {
-        Some(gather_if_needed_async(score_column).await.map_err(|err| {
-            sentiment_error(format!(
-                "vaderSentimentScores: failed to gather SentimentScore: {err}"
-            ))
-        })?)
+        Some(
+            gather_if_needed_async(score_column)
+                .await
+                .map_err(|err| error(format!("failed to gather SentimentScore: {err}")))?,
+        )
     } else {
         None
     };
-    let scores = numeric_vector(
-        gathered_scores.as_ref().unwrap_or(score_column),
-        "SentimentScore",
-    )?;
+    let scores = gathered_scores.as_ref().unwrap_or(score_column);
+    let scores = if matches!(usage, LexiconUse::Vader) {
+        numeric_vector(scores, "SentimentScore")?
+    } else {
+        let height = crate::builtins::table::table_height(object)?;
+        if !matches!(token_column, Value::String(_) | Value::StringArray(_))
+            || tokens.len() != height
+        {
+            return Err(error(
+                "SentimentLexicon Token must be a string column".into(),
+            ));
+        }
+        match scores {
+            Value::Tensor(scores) if scores.rows() == height && scores.len() == height => (0
+                ..height)
+                .map(|index| {
+                    scores
+                        .numeric_value_at(index)
+                        .map(NumericScalar::materialize_f64)
+                        .ok_or_else(|| {
+                            error("SentimentScore contains unsupported numeric storage".into())
+                        })
+                })
+                .collect::<BuiltinResult<Vec<_>>>()?,
+            scalar if height == 1 => vec![real_numeric_scalar(scalar)
+                .ok_or_else(|| error("SentimentScore must be a real numeric column".into()))?],
+            _ => return Err(error("SentimentScore must be a real numeric column".into())),
+        }
+    };
     if tokens.len() != scores.len() {
-        return Err(sentiment_error(
-            "vaderSentimentScores: SentimentLexicon Token and SentimentScore columns must have equal height",
+        return Err(error(
+            "SentimentLexicon Token and SentimentScore columns must have equal height".into(),
         ));
     }
     let mut lexicon = HashMap::with_capacity(tokens.len());
     for (token, score) in tokens.into_iter().zip(scores) {
-        let token = token.trim().to_string();
-        if token.is_empty() || token != token.to_ascii_lowercase() {
-            return Err(sentiment_error(
-                "vaderSentimentScores: SentimentLexicon tokens must be nonempty lowercase strings",
+        let token = token.trim().to_owned();
+        let lowercase = match usage {
+            LexiconUse::Vader => token.to_ascii_lowercase(),
+            LexiconUse::Ratio => token.to_lowercase(),
+        };
+        if token.is_empty() || token != lowercase {
+            return Err(error(
+                "SentimentLexicon tokens must be nonempty lowercase strings".into(),
             ));
         }
-        if !score.is_finite() || !(-4.0..=4.0).contains(&score) {
-            return Err(sentiment_error(
-                "vaderSentimentScores: SentimentScore values must be finite scalars in [-4, 4]",
+        if matches!(usage, LexiconUse::Vader) && !(-4.0..=4.0).contains(&score) {
+            return Err(error(
+                "SentimentScore values must be finite scalars in [-4, 4]".into(),
             ));
+        }
+        if !score.is_finite() {
+            return Err(error("SentimentScore values must be finite".into()));
         }
         lexicon.insert(token, score);
     }
     Ok(lexicon)
+}
+
+fn real_numeric_scalar(value: &Value) -> Option<f64> {
+    match value {
+        Value::Num(score) => Some(*score),
+        Value::Int(score) => Some(score.to_f64()),
+        Value::Tensor(tensor) if tensor_utils::is_scalar_tensor(tensor) => tensor
+            .numeric_value_at(0)
+            .map(NumericScalar::materialize_f64),
+        _ => None,
+    }
 }
 
 fn numeric_vector(value: &Value, column_name: &str) -> BuiltinResult<Vec<f64>> {
@@ -900,6 +952,77 @@ mod tests {
         assert!(positive_scores[0] > negative_scores[0]);
         assert!(negative_scores[1] > positive_scores[1]);
         assert_eq!(neutral_scores, vec![0.0, 0.0]);
+    }
+
+    #[test]
+    fn ratio_sentiment_scores_use_default_and_custom_lexicons_and_exact_thresholds() {
+        let input = documents(vec![
+            vec!["DELICIOUS", "awful"],
+            vec!["heartbreaking"],
+            vec!["unlistedword"],
+            vec!["delicious"],
+        ]);
+        let run_ratio = |args: Vec<Value>| {
+            futures::executor::block_on(ratio::ratio_sentiment_scores_builtin(
+                None,
+                crate::builtins::common::test_support::builtin_arguments(args),
+            ))
+            .map(|result| result.value().clone())
+        };
+        assert_eq!(
+            compound(run_ratio(vec![input.clone()]).unwrap()),
+            [1.0, -1.0, 0.0, 1.0]
+        );
+        let guard = crate::output_count::push_output_count(Some(3)).unwrap();
+        let out =
+            outputs(run_ratio(vec![input, Value::string("Threshold"), Value::Num(1.35)]).unwrap());
+        assert_eq!(compound(out[0].clone()), [0.0, -1.0, 0.0, 1.0]);
+        assert_eq!(compound(out[1].clone()), [2.7, 0.0, 0.0, 2.7]);
+        assert_eq!(compound(out[2].clone()), [-2.0, -2.0, 0.0, 0.0]);
+        drop(guard);
+
+        let custom = table_value(
+            vec!["Token".into(), "SentimentScore".into()],
+            vec![
+                Value::StringArray(
+                    StringArray::new(vec!["pass".into(), "fail".into()], vec![2, 1]).unwrap(),
+                ),
+                Value::Tensor(
+                    Tensor::new_integer(IntegerStorage::I16(vec![2, -2]), vec![2, 1]).unwrap(),
+                ),
+            ],
+        );
+        let args = vec![
+            documents(vec![vec!["pass", "fail"], vec!["fail", "delicious"]]),
+            Value::string("SentimentLexicon"),
+            custom,
+        ];
+        let guard = crate::output_count::push_output_count(Some(2)).unwrap();
+        let out = outputs(run_ratio(args.clone()).unwrap());
+        assert_eq!(out.len(), 2);
+        assert_eq!(compound(out[0].clone()), [0.0, -1.0]);
+        assert_eq!(compound(out[1].clone()), [2.0, 0.0]);
+        drop(guard);
+        let guard = crate::output_count::push_output_count(Some(0)).unwrap();
+        assert!(outputs(run_ratio(args.clone()).unwrap()).is_empty());
+        drop(guard);
+        let guard = crate::output_count::push_output_count(Some(4)).unwrap();
+        let failure = run_ratio(args).expect_err("an extra output is invalid");
+        assert_eq!(
+            failure.identifier(),
+            Some("RunMat:ratioSentimentScores:InvalidInput")
+        );
+        drop(guard);
+        let failure = run_ratio(vec![
+            documents(vec![vec!["pass"]]),
+            Value::string("Threshold"),
+            Value::Num(-1.0),
+        ])
+        .expect_err("a negative threshold is invalid");
+        assert_eq!(
+            failure.identifier(),
+            Some("RunMat:ratioSentimentScores:InvalidInput")
+        );
     }
 
     #[test]
