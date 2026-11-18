@@ -61,6 +61,13 @@ fn unsupported(function: &'static str, message: impl std::fmt::Display) -> crate
     unsupported_error(function, format!("{function}: {message}"))
 }
 
+fn decode_error(function: &'static str, error: read::ReadError) -> crate::RuntimeError {
+    match error {
+        read::ReadError::Invalid(message) => fail(function, message),
+        read::ReadError::Unsupported(message) => unsupported(function, message),
+    }
+}
+
 fn parse_options(
     mut args: FunctionArgumentView<'_>,
     function: &'static str,
@@ -176,10 +183,7 @@ pub(super) async fn from_file(
         .build()
     })?;
     cancellation(runtime, function)?;
-    let graph = read::model(&bytes).map_err(|error| match error {
-        read::ReadError::Invalid(message) => fail(function, message),
-        read::ReadError::Unsupported(message) => unsupported(function, message),
-    })?;
+    let graph = read::model(&bytes).map_err(|error| decode_error(function, error))?;
     let plan = admit_graph(&graph, &options, function)?;
     cancellation(runtime, function)?;
     let result = publish(plan, kind, options.target, runtime, function)?;
@@ -368,6 +372,10 @@ fn admit_graph(
     let mut produced = BTreeSet::from([data]);
     let mut remaining_bytes = read::MODEL_BYTES;
     let mut follows_matmul = false;
+    let mut tensors = Tensors {
+        inline: &graph.initializers,
+        constants: BTreeMap::new(),
+    };
     for node in &graph.nodes {
         let [result] = node.outputs.as_slice() else {
             return Err(unsupported(
@@ -381,6 +389,24 @@ fn admit_graph(
                 function,
                 "ONNX graph must assign each tensor name exactly once",
             ));
+        }
+        if node.op == "Constant" {
+            let Some(read::Attribute::Tensor(payload)) = node.attributes.get("value") else {
+                return Err(unsupported(
+                    function,
+                    "Constant requires an inline FLOAT or DOUBLE tensor value",
+                ));
+            };
+            if !node.inputs.is_empty() || node.attributes.len() != 1 {
+                return Err(fail(
+                    function,
+                    "Constant requires no inputs and exactly one value attribute",
+                ));
+            }
+            let tensor =
+                read::constant_tensor(payload).map_err(|error| decode_error(function, error))?;
+            tensors.constants.insert(*result, tensor);
+            continue;
         }
         if node.op == "Add" {
             if !follows_matmul || graph.opset < 7 || !node.attributes.is_empty() {
@@ -399,7 +425,7 @@ fn admit_graph(
                     ))
                 }
             };
-            let constant = initializer(graph, node.op, constant_name, input.dtype, function)?;
+            let constant = initializer(&tensors, node.op, constant_name, input.dtype, function)?;
             charge(&mut remaining_bytes, Some(width), input.dtype, function)?;
             let Some(Layer::Dense { bias, .. }) = layers.last_mut().map(|layer| &mut layer.layer)
             else {
@@ -422,7 +448,7 @@ fn admit_graph(
             "Gemm" | "MatMul" => {
                 let (weights, bias) = dense(
                     node,
-                    graph,
+                    &tensors,
                     width,
                     input.dtype,
                     &mut remaining_bytes,
@@ -433,7 +459,8 @@ fn admit_graph(
             }
             "LayerNormalization" => normalization(
                 node,
-                graph,
+                graph.opset,
+                &tensors,
                 width,
                 input.dtype,
                 &mut remaining_bytes,
@@ -533,7 +560,8 @@ mod tests {
             dtype: 1,
             dims: vec![None, Some(2)],
         };
-        let graph = read::Graph {
+        let bias = [0x0a, 1, 2, 0x10, 1, 0x4a, 8, 0, 0, 128, 63, 0, 0, 0, 0];
+        let mut graph = read::Graph {
             opset: 17,
             nodes: vec![
                 node(
@@ -542,6 +570,13 @@ mod tests {
                     vec!["x", "weights"],
                     "product",
                     BTreeMap::new(),
+                ),
+                node(
+                    "constant",
+                    "Constant",
+                    vec![],
+                    "bias",
+                    BTreeMap::from([("value", read::Attribute::Tensor(&bias))]),
                 ),
                 node(
                     "add",
@@ -560,7 +595,6 @@ mod tests {
             ],
             initializers: BTreeMap::from([
                 ("weights", data(vec![2, 2], vec![1.0, 0.0, 0.0, 1.0])),
-                ("bias", data(vec![2], vec![1.0, 0.0])),
                 ("scale", data(vec![1, 2], vec![2.0, 4.0])),
             ]),
             inputs: vec![info("x")],
@@ -586,6 +620,11 @@ mod tests {
             panic!("a numeric prediction")
         };
         assert_eq!(result.as_f32_slice().unwrap(), &[1.5, -3.0]);
+        graph.nodes.swap(1, 2);
+        let error = admit_graph(&graph, &options, "test")
+            .err()
+            .expect("forward references must fail");
+        assert!(error.message().contains("constant initializer 'bias'"));
     }
 }
 
@@ -596,19 +635,28 @@ fn matches_storage(dtype: u64, data: &NumericStorage) -> bool {
     )
 }
 
+struct Tensors<'model, 'wire> {
+    inline: &'model BTreeMap<&'wire str, read::Initializer>,
+    constants: BTreeMap<&'wire str, read::Initializer>,
+}
+
 fn initializer<'a>(
-    graph: &'a read::Graph<'_>,
+    tensors: &'a Tensors<'_, '_>,
     operator: &str,
     name: &str,
     dtype: u64,
     function: &'static str,
 ) -> BuiltinResult<&'a read::Initializer> {
-    let value = graph.initializers.get(name).ok_or_else(|| {
-        unsupported(
-            function,
-            format!("{operator} requires a constant initializer '{name}'"),
-        )
-    })?;
+    let value = tensors
+        .inline
+        .get(name)
+        .or_else(|| tensors.constants.get(name))
+        .ok_or_else(|| {
+            unsupported(
+                function,
+                format!("{operator} requires a constant initializer '{name}'"),
+            )
+        })?;
     if !matches_storage(dtype, &value.data) {
         return Err(fail(
             function,
@@ -659,13 +707,14 @@ fn charge(
 
 fn normalization(
     node: &read::Node<'_>,
-    graph: &read::Graph<'_>,
+    opset: i64,
+    tensors: &Tensors<'_, '_>,
     width: usize,
     dtype: u64,
     remaining: &mut usize,
     function: &'static str,
 ) -> BuiltinResult<Layer> {
-    if graph.opset < 17 || dtype != ONNX_FLOAT as u64 || !matches!(node.inputs.len(), 2 | 3) {
+    if opset < 17 || dtype != ONNX_FLOAT as u64 || !matches!(node.inputs.len(), 2 | 3) {
         return Err(unsupported(function, "LayerNormalization requires opset 17 or later and FLOAT data with constant scale and optional bias"));
     }
     let mut attrs = node.attributes.clone();
@@ -678,13 +727,13 @@ fn normalization(
     }
     charge(remaining, width.checked_mul(2), dtype, function)?;
     let scale = feature_vector(
-        initializer(graph, node.op, node.inputs[1], dtype, function)?,
+        initializer(tensors, node.op, node.inputs[1], dtype, function)?,
         width,
         function,
     )?;
     let offset = match node.inputs.get(2).filter(|name| !name.is_empty()) {
         Some(name) => feature_vector(
-            initializer(graph, node.op, name, dtype, function)?,
+            initializer(tensors, node.op, name, dtype, function)?,
             width,
             function,
         )?,
@@ -701,7 +750,7 @@ fn normalization(
 }
 
 fn integer(
-    attrs: &mut BTreeMap<&str, read::Attribute>,
+    attrs: &mut BTreeMap<&str, read::Attribute<'_>>,
     name: &str,
     default: i64,
     function: &'static str,
@@ -717,7 +766,7 @@ fn integer(
 }
 
 fn float(
-    attrs: &mut BTreeMap<&str, read::Attribute>,
+    attrs: &mut BTreeMap<&str, read::Attribute<'_>>,
     name: &str,
     default: f32,
     function: &'static str,
@@ -733,7 +782,7 @@ fn float(
 }
 
 fn no_attributes(
-    attrs: BTreeMap<&str, read::Attribute>,
+    attrs: BTreeMap<&str, read::Attribute<'_>>,
     node: &read::Node<'_>,
     function: &'static str,
 ) -> BuiltinResult<()> {
@@ -748,7 +797,7 @@ fn no_attributes(
 
 fn dense(
     node: &read::Node<'_>,
-    graph: &read::Graph<'_>,
+    tensors: &Tensors<'_, '_>,
     input: usize,
     dtype: u64,
     remaining_bytes: &mut usize,
@@ -777,7 +826,7 @@ fn dense(
         false
     };
     no_attributes(attrs, node, function)?;
-    let weights = initializer(graph, node.op, node.inputs[1], dtype, function)?;
+    let weights = initializer(tensors, node.op, node.inputs[1], dtype, function)?;
     let [rows, columns] = weights.dims.as_slice() else {
         return Err(fail(function, "ONNX dense weights must be a matrix"));
     };
@@ -823,7 +872,7 @@ fn dense(
         .map_err(|error| fail(function, error))?;
     let bias = match node.inputs.get(2).filter(|name| !name.is_empty()) {
         Some(name) => feature_vector(
-            initializer(graph, node.op, name, dtype, function)?,
+            initializer(tensors, node.op, name, dtype, function)?,
             output,
             function,
         )?,
