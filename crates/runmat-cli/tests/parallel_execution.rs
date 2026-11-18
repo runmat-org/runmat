@@ -50,6 +50,23 @@ assert(isempty(gcp('nocreate')));
 j = batch(c,@plus,1,{2,3});
 wait(j);
 assert(strcmp(j.State,'finished'));
+wait(j,'finished'); assert(wait(j,'finished',0));
+for invalid_timeout = [-1 0.5 Inf]
+  caught = false;
+  try
+    wait(j,'finished',invalid_timeout);
+  catch err
+    caught = strcmp(err.identifier,'RunMat:wait:InvalidTimeout');
+  end
+  assert(caught);
+end
+caught = false;
+try
+  wait(j,'running',0);
+catch err
+  caught = strcmp(err.identifier,'RunMat:wait:UnsupportedState');
+end
+assert(caught);
 data = fetchOutputs(j);
 assert(iscell(data)); assert(isequal(size(data),[1 1])); assert(data{1} == 5);
 assert(isequal(data,fetchOutputs(j)));
@@ -79,6 +96,7 @@ catch err
 end
 assert(caught);
 j = batch(@pause,0,{10});
+assert(~wait(j,'finished',0));
 caught = false;
 try
   fetchOutputs(j);
@@ -87,6 +105,7 @@ catch err
 end
 assert(caught);
 cancel(j); wait(j); assert(strcmp(j.State,'finished'));
+assert(wait(j,'finished',0));
 assert(isempty(gcp('nocreate')));
 fprintf('BATCH_LIFECYCLE_OK\n');
 

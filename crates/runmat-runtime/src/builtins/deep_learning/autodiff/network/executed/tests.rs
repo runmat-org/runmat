@@ -1,7 +1,9 @@
 use super::*;
 use crate::builtins::deep_learning::arguments::DeepLearningObjectEdit as _;
 use crate::builtins::deep_learning::autodiff::{
-    array_methods::{dlarray_plus_builtin, dlarray_sum_builtin, dlarray_times_builtin},
+    array_methods::{
+        dlarray_plus_builtin, dlarray_sum_host as dlarray_sum_builtin, dlarray_times_builtin,
+    },
     gradient::dlgradient_direct,
     tape::{Tape, TapeActivation},
 };

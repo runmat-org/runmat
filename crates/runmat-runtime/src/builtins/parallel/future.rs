@@ -64,14 +64,92 @@ async fn wait_builtin(
     job: Value,
     options: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    if !options.view().is_empty() {
+    if options.len() > 2 {
         return Err(crate::runtime_error::semantic_error(
             "RunMat:wait:UnsupportedOptions",
-            "wait(job) does not yet support state or timeout options",
+            "wait accepts a scalar job, optional state and optional timeout",
         ));
     }
     let context = crate::context::legacy::active().ok_or_else(|| lowering_error("wait"))?;
-    crate::parallel::cluster::wait(&context, job).await
+    let output_count = crate::output_count::current_output_count_in(Some(&context)).unwrap_or(0);
+    if output_count > usize::from(options.len() == 2) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:wait:TooManyOutputs",
+            "only wait(job,state,timeout) returns one logical output",
+        ));
+    }
+    if options.is_empty() {
+        return crate::parallel::cluster::wait(&context, job).await;
+    }
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(&context),
+        "wait",
+        "job state/timeout option metadata does not yet have a finite allocation plan",
+    )?;
+    let state = options.first().expect("state option");
+    if !matches!(
+        state,
+        Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
+    ) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:wait:InvalidState",
+            "job state must be scalar text",
+        ));
+    }
+    let state = String::try_from(state).map_err(|_| {
+        crate::runtime_error::semantic_error(
+            "RunMat:wait:InvalidState",
+            "job state must be nonmissing scalar text",
+        )
+    })?;
+    match state.as_str() {
+        "finished" => {},
+        "queued" | "running" => return Err(crate::runtime_error::semantic_error("RunMat:wait:UnsupportedState", "queued/running waits require scheduler state history; current-only snapshots cannot prove a state was previously reached")),
+        _ => return Err(crate::runtime_error::semantic_error("RunMat:wait:InvalidState", "job state must be queued, running or finished")),
+    }
+    let timeout = options
+        .get(1)
+        .map(|value| {
+            if !matches!(value, Value::Int(_) | Value::Num(_) | Value::Tensor(_)) {
+                return Err(crate::runtime_error::semantic_error(
+                    "RunMat:wait:InvalidTimeout",
+                    "timeout must be a nonnegative finite scalar integer in seconds",
+                ));
+            }
+            let seconds = f64::try_from(value).map_err(|_| {
+                crate::runtime_error::semantic_error(
+                    "RunMat:wait:InvalidTimeout",
+                    "timeout must be scalar numeric seconds",
+                )
+            })?;
+            if !seconds.is_finite() || seconds < 0.0 || seconds.fract() != 0.0 {
+                return Err(crate::runtime_error::semantic_error(
+                    "RunMat:wait:InvalidTimeout",
+                    "timeout must be a nonnegative finite scalar integer in seconds",
+                ));
+            }
+            let duration = std::time::Duration::try_from_secs_f64(seconds).map_err(|_| {
+                crate::runtime_error::semantic_error(
+                    "RunMat:wait:InvalidTimeout",
+                    "timeout exceeds this host's duration range",
+                )
+            })?;
+            #[cfg(not(target_arch = "wasm32"))]
+            if runmat_time::Instant::now().checked_add(duration).is_none() {
+                return Err(crate::runtime_error::semantic_error(
+                    "RunMat:wait:InvalidTimeout",
+                    "timeout exceeds this host's monotonic clock range",
+                ));
+            }
+            Ok(duration)
+        })
+        .transpose()?;
+    let finished = crate::parallel::cluster::wait_finished(&context, &job, timeout).await?;
+    if timeout.is_some() {
+        Ok(Value::Bool(finished))
+    } else {
+        Ok(Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])))
+    }
 }
 
 #[runtime_builtin(

@@ -22,14 +22,14 @@ const SUM_INPUTS: [BuiltinParamDescriptor; 2] = [
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Required,
         default: None,
-        description: "Host dlarray with double, single, or logical data; logical data convert to double for arithmetic.",
+        description: "Host or provider-resident real single or double dlarray. Host logical data convert to double.",
     },
     BuiltinParamDescriptor {
         name: "all",
         ty: BuiltinParamType::StringScalar,
         arity: BuiltinParamArity::Optional,
         default: None,
-        description: "Optional 'all' reduction selector; dimension-specific reductions are not implemented by this method.",
+        description: "Reduce every element. Required for provider-resident data with multiple nonsingleton dimensions.",
     },
 ];
 const OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
@@ -93,11 +93,29 @@ method_descriptor!(
     "Y = dlarray.mtimes(lhs, rhs)",
     &BINARY_INPUTS
 );
-method_descriptor!(
-    DLARRAY_SUM_DESCRIPTOR,
-    "Y = dlarray.sum(X, 'all')",
-    &SUM_INPUTS
-);
+pub const DLARRAY_SUM_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "Y = sum(X, 'all')",
+        inputs: &SUM_INPUTS,
+        outputs: &[BuiltinParamDescriptor {
+            name: "Y",
+            ty: BuiltinParamType::Any,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description: "Scalar dlarray retaining the real floating class and residency.",
+        }],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[
+        INVALID_INPUT,
+        BuiltinErrorDescriptor {
+            when: "The resident input requires 'all' or its provider does not support native reduction.",
+            message: "The resident dlarray does not support this reduction",
+            ..UNSUPPORTED
+        },
+    ],
+};
 
 const INTEGER_OPERAND: [BuiltinIntegerInputCapability; 1] = [BuiltinIntegerInputCapability {
     name: "operand",

@@ -201,6 +201,96 @@ fn standalone_softmax_is_differentiable_through_a_resident_scalar_network_loss()
 }
 
 #[test]
+fn resident_sum_all_supplies_a_native_scalar_loss_for_standalone_softmax() {
+    use crate::builtins::common::test_support::{builtin_arguments, gather, with_test_provider};
+    use crate::builtins::deep_learning::autodiff::array_methods::softmax::dlarray_softmax_builtin;
+
+    with_test_provider(|provider| {
+        let resident = provider
+            .upload_numeric(&HostNumericTensorView {
+                data: HostNumericDataView::F32(&[0.0; 6]),
+                shape: &[2, 3],
+                storage: runmat_accelerate_api::GpuTensorStorage::Real,
+            })
+            .unwrap()
+            .with_provenance(GpuHandleProvenance::Explicit)
+            .unwrap();
+        let input = object(
+            "dlarray",
+            vec![
+                ("Data", Value::GpuTensor(resident)),
+                ("Format", Value::string("CB")),
+                ("Labels", Value::string("CB")),
+            ],
+        )
+        .unwrap();
+        let tape = Rc::new(RefCell::new(super::super::super::tape::Tape::new()));
+        let _activation = super::super::super::tape::TapeActivation::enter(tape);
+        let input = super::super::super::tape::annotate_tree(input).unwrap();
+        provider.reset_telemetry();
+        let probabilities = block_on(dlarray_softmax_builtin(
+            None,
+            input.clone(),
+            builtin_arguments(vec![]),
+        ))
+        .unwrap();
+        let bindings = crate::builtin::runtime_builtin_bindings_by_name("dlarray.sum");
+        assert_eq!(bindings.len(), 1);
+        let run_sum = bindings[0].implementation;
+        let before = provider.telemetry_snapshot();
+        let error = block_on(run_sum(crate::builtin::RuntimeBuiltinInvocation::new(
+            std::slice::from_ref(&probabilities),
+            None,
+            Some(1),
+        )))
+        .unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
+        assert_eq!(before, provider.telemetry_snapshot());
+
+        let sum_args = [probabilities.clone(), Value::string("all")];
+        let sum = block_on(run_sum(crate::builtin::RuntimeBuiltinInvocation::new(
+            &sum_args,
+            None,
+            Some(1),
+        )))
+        .unwrap();
+        let [loss] = sum.as_slice() else {
+            panic!("one scalar loss")
+        };
+        let _request = crate::output_count::push_output_count(Some(2)).unwrap();
+        let gradients = block_on(super::super::dlgradient_direct(
+            loss.clone(),
+            builtin_arguments(vec![input, probabilities]),
+        ))
+        .unwrap();
+        let Value::OutputList(gradients) = gradients else {
+            panic!("two gradients")
+        };
+        assert_eq!(provider.telemetry_snapshot().download_bytes, 0);
+        for (value, shape, expected) in [
+            (loss, &[1, 1][..], &[3.0][..]),
+            (&gradients.as_slice()[0], &[2, 3][..], &[0.0; 6][..]),
+            (&gradients.as_slice()[1], &[2, 3][..], &[1.0; 6][..]),
+        ] {
+            let Value::Object(value) = value else {
+                panic!("dlarray output")
+            };
+            let Some(Value::GpuTensor(handle)) = value.property("Data") else {
+                panic!("resident output");
+            };
+            assert_eq!(handle.shape(), shape);
+            assert_eq!(handle_precision(handle), Some(ProviderPrecision::F32));
+            assert_eq!(
+                handle_provenance(handle),
+                Some(GpuHandleProvenance::Explicit)
+            );
+            let tensor = gather(Value::GpuTensor(handle.clone())).unwrap();
+            assert_eq!(tensor.as_f32_slice().unwrap(), expected);
+        }
+    });
+}
+
+#[test]
 fn resident_reverse_traverses_two_networks_and_accumulates_reused_parameters() {
     crate::builtins::common::test_support::with_test_provider(|provider| {
         let raw = provider

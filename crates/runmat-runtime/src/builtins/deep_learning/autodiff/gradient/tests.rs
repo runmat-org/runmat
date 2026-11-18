@@ -1,6 +1,6 @@
 use super::*;
 use crate::builtins::deep_learning::arguments::DeepLearningObjectEdit as _;
-use crate::builtins::deep_learning::autodiff::array_methods::dlarray_sum_builtin;
+use crate::builtins::deep_learning::autodiff::array_methods::dlarray_sum_host as dlarray_sum_builtin;
 use crate::builtins::deep_learning::autodiff::tape::{annotate_tree, Tape, TapeActivation};
 use futures::executor::block_on;
 use runmat_builtins::DeepLearningLayerKind;

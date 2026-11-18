@@ -233,7 +233,7 @@ pub(super) fn sum(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInf
         if request
             .literals
             .literal_string_at(1)
-            .is_some_and(|literal| literal != "all")
+            .is_some_and(|literal| !literal.eq_ignore_ascii_case("all"))
         {
             diagnostics.push(argument_error(
                 "RM-DL-SUM-SELECTOR",

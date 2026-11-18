@@ -239,24 +239,58 @@ pub(crate) fn dlarray_mtimes_builtin(lhs: Value, rhs: Value) -> BuiltinResult<Va
 #[runtime_builtin(
     name = "dlarray.sum",
     binding_variant = "default",
+    context = true,
     builtin_path = "crate::builtins::deep_learning::autodiff::array_methods"
 )]
-pub(crate) fn dlarray_sum_builtin(
+pub(crate) async fn dlarray_sum_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
     input: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    if let Value::GpuTensor(handle) = model::admission::forward_data(&input) {
+        admit_sum(rest.view())?;
+        if rest.is_empty() && handle.shape().iter().filter(|&&extent| extent != 1).count() > 1 {
+            return Err(unsupported_error(
+                "sum",
+                "sum: resident dlarray matrices require the 'all' selector",
+            ));
+        }
+        let admission = super::network::admit_resident_unary_parent(&input, handle, "sum")?;
+        let execution =
+            model::gpu::sum_all_resident(handle, admission.is_some(), runtime.as_ref()).await?;
+        let layout = runmat_builtins::DeepLearningAxisLayout::parse("UU", 2)
+            .expect("scalar anonymous dimensions");
+        let axes = model::plan::axes::AxisPlan::new(layout, &[1, 1])
+            .expect("resident sum has scalar geometry");
+        return present_resident_unary(&input, execution, admission, axes, "sum");
+    }
+    dlarray_sum_host(input, rest)
+}
+
+fn admit_sum(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<()> {
     super::super::errors::admit_single_output(
         "sum",
         &runmat_builtins::DLARRAY_METHOD_INVALID_INPUT,
     )?;
-    if rest.iter().any(|value| {
-        !super::super::scalar_text(value, "sum").is_ok_and(|text| text.eq_ignore_ascii_case("all"))
-    }) {
+    if args.len() > 1
+        || args.iter().any(|value| {
+            !super::super::scalar_text(value, "sum")
+                .is_ok_and(|text| text.eq_ignore_ascii_case("all"))
+        })
+    {
         return Err(deep_learning_error(
             "sum",
             "sum: dlarray autodiff supports scalar reductions over all elements",
         ));
     }
+    Ok(())
+}
+
+pub(in crate::builtins::deep_learning) fn dlarray_sum_host(
+    input: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    admit_sum(rest.view())?;
     let payload = Payload::parse(input, "sum")?;
     let total = floating_tensor_values(&payload.tensor, "sum")?
         .iter()
@@ -279,4 +313,42 @@ pub(crate) fn dlarray_sum_builtin(
         None
     };
     wrap_result(&payload, out, node)
+}
+
+fn present_resident_unary(
+    metadata: &Value,
+    execution: model::gpu::mixed::ResidentExecution,
+    admission: Option<super::network::ResidentTapeAdmission>,
+    axes: model::plan::axes::AxisPlan,
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    let node = match (admission, execution.trace) {
+        (Some(admission), Some(trace)) => super::network::record_resident_output(
+            admission,
+            &execution.output,
+            trace,
+            axes,
+            function,
+        )?,
+        (None, None) => None,
+        _ => {
+            return Err(deep_learning_error(
+                function,
+                format!("{function}: resident execution omitted its admitted trace"),
+            ))
+        }
+    };
+    let output = crate::builtins::common::gpu_helpers::resident_gpu_value(execution.output)?;
+    let (format, labels) = dlarray_format_and_labels(metadata);
+    let Value::Object(mut output) = super::super::object_with_identity(
+        DLARRAY_CLASS,
+        [("Data", output), ("Format", format), ("Labels", labels)],
+    )?
+    else {
+        unreachable!("dlarray object constructor");
+    };
+    if let Some(node) = node {
+        attach_node_to_object(&mut output, node)?;
+    }
+    Ok(Value::Object(output))
 }

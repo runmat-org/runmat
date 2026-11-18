@@ -1,15 +1,16 @@
 //! Lower channel geometry to the same resident row operation as networks.
 
+use super::layout::{checked_contiguous, reshape};
 use super::mixed::{ResidentExecution, ResidentStage, ResidentStageKind, ResidentTrace};
 use super::{provider_failure, validate_unary_forward_result};
 use crate::builtins::{
-    common::gpu_helpers::{self, GpuOutputAliasPolicy, UnaryGpuOutputContract},
+    common::gpu_helpers::{self, GpuOutputAliasPolicy},
     deep_learning::{deep_learning_error, model::plan::axes::AxisPlan, unsupported_error},
 };
 use crate::{context::RuntimeContext, BuiltinResult};
 use runmat_accelerate_api::{
     handle_is_logical, handle_precision, handle_storage, AccelProvider, GpuTensorHandle,
-    GpuTensorLayout, GpuTensorStorage, ProviderExecutionError, ProviderResidentAdjointStage,
+    GpuTensorLayout, GpuTensorStorage, ProviderResidentAdjointStage,
 };
 use runmat_builtins::DeepLearningAxisLabel;
 
@@ -184,70 +185,6 @@ impl ChannelSoftmaxRecord {
     }
 }
 
-fn checked_layout(
-    provider: &'static dyn AccelProvider,
-    input: &GpuTensorHandle,
-    output: GpuTensorHandle,
-    shape: &[usize],
-    alias: GpuOutputAliasPolicy,
-    function: &'static str,
-) -> BuiltinResult<GpuTensorHandle> {
-    if output.view().layout() == GpuTensorLayout::Contiguous
-        && gpu_helpers::unary_gpu_output_matches_shape(
-            &output,
-            input,
-            provider,
-            shape,
-            UnaryGpuOutputContract {
-                storage: GpuTensorStorage::Real,
-                precision: handle_precision(input),
-                integer: None,
-                logical: false,
-                alias,
-            },
-        )
-    {
-        Ok(output)
-    } else {
-        Err(gpu_helpers::reject_gpu_output(
-            output,
-            crate::build_runtime_error(format!(
-                "{function}: provider returned an invalid resident softmax layout"
-            ))
-            .with_builtin(function)
-            .with_identifier("RunMat:gpu:ProviderPayloadMismatch")
-            .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
-            .build(),
-        ))
-    }
-}
-
-fn reshape(
-    provider: &'static dyn AccelProvider,
-    input: &GpuTensorHandle,
-    shape: &[usize],
-    function: &'static str,
-) -> BuiltinResult<GpuTensorHandle> {
-    if input.shape() == shape && input.view().layout() == GpuTensorLayout::Contiguous {
-        return Ok(input.clone());
-    }
-    let output = provider.reshape(input, shape).map_err(|error| {
-        provider_failure(
-            function,
-            "resident softmax reshape",
-            ProviderExecutionError::from(error).with_unproven_effects(),
-        )
-    })?;
-    let alias = if input.view().layout() != GpuTensorLayout::Contiguous
-        && input.shape().iter().filter(|&&extent| extent > 1).count() > 1
-    {
-        GpuOutputAliasPolicy::RequireDistinctAllocation
-    } else {
-        GpuOutputAliasPolicy::AllowInput
-    };
-    checked_layout(provider, input, output, shape, alias, function)
-}
-
 fn reorder(
     provider: &'static dyn AccelProvider,
     input: &GpuTensorHandle,
@@ -285,7 +222,7 @@ fn reorder(
         && input.shares_allocation_with(&output)
     {
         let output = super::validate_layout_transpose(output, input, provider, function)?;
-        return checked_layout(
+        return checked_contiguous(
             provider,
             input,
             output,
@@ -294,7 +231,7 @@ fn reorder(
             function,
         );
     }
-    checked_layout(
+    checked_contiguous(
         provider,
         input,
         output,

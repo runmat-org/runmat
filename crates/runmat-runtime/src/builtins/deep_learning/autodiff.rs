@@ -43,7 +43,7 @@ pub(crate) mod array_methods;
 #[cfg(test)]
 pub(super) use array_methods::{
     dlarray_minus_builtin, dlarray_mtimes_builtin, dlarray_plus_builtin, dlarray_rdivide_builtin,
-    dlarray_sum_builtin, dlarray_times_builtin,
+    dlarray_sum_host as dlarray_sum_builtin, dlarray_times_builtin,
 };
 
 mod network;

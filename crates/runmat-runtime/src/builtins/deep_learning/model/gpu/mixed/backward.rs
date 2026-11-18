@@ -377,6 +377,54 @@ pub(in crate::builtins::deep_learning) async fn reverse(
             ResidentStageKind::SoftmaxChannels { record } => {
                 record.reverse(provider, &gradient, cancel).await?
             }
+            ResidentStageKind::SumAll => {
+                if stage.input.shape().contains(&0) {
+                    stage.input.clone()
+                } else {
+                    use crate::builtins::common::gpu_helpers::{
+                        reject_gpu_output, unary_gpu_output_matches, GpuOutputAliasPolicy,
+                        UnaryGpuOutputContract,
+                    };
+                    let ones = provider
+                        .ones_like(&stage.input)
+                        .map_err(|error| {
+                            provider_failure("dlgradient", "resident sum adjoint ones", error)
+                        })?
+                        .ok_or_else(|| {
+                            unsupported_error(
+                                "dlgradient",
+                                "dlgradient: provider cannot create resident sum adjoint ones",
+                            )
+                        })?;
+                    if !unary_gpu_output_matches(
+                        &ones,
+                        &stage.input,
+                        provider,
+                        UnaryGpuOutputContract {
+                            storage: GpuTensorStorage::Real,
+                            precision: runmat_accelerate_api::handle_precision(&stage.input),
+                            logical: false,
+                            integer: None,
+                            alias: GpuOutputAliasPolicy::RequireDistinctAllocation,
+                        },
+                    ) {
+                        return Err(reject_gpu_output(
+                            ones,
+                            deep_learning_error(
+                                "dlgradient",
+                                "invalid resident sum-adjoint ones descriptor",
+                            ),
+                        ));
+                    }
+                    cancel()?;
+                    let result = provider_result(
+                        provider.elem_mul(&ones, &gradient).await,
+                        "resident sum adjoint broadcast",
+                    )?;
+                    cancel()?;
+                    checked_binary(result, &ones, &gradient, provider, stage.input.shape())?
+                }
+            }
             ResidentStageKind::Normalize { record } => {
                 let derivatives = normalization::adjoint(
                     provider,
