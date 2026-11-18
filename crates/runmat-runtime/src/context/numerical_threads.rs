@@ -23,3 +23,38 @@ impl NumericalThreadLimit {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct SessionThreadPolicy {
+    initialized: bool,
+    automatic: Option<NumericalThreadLimit>,
+    requested: Option<NumericalThreadLimit>,
+}
+
+impl SessionThreadPolicy {
+    pub(super) fn initialize(&mut self) {
+        if self.initialized {
+            return;
+        }
+        self.initialized = true;
+        // The portable math owner is sequential. An unconfigured native BLAS
+        // route has no authoritative numeric readback and stays unavailable.
+        if !cfg!(all(feature = "blas-lapack", not(target_arch = "wasm32"))) {
+            self.automatic = NumericalThreadLimit::new(1);
+        }
+    }
+    pub(super) fn current(self) -> Option<NumericalThreadLimit> {
+        self.requested.or(self.automatic)
+    }
+    pub(super) fn requested(self) -> Option<NumericalThreadLimit> {
+        self.requested
+    }
+    pub(super) fn select(
+        &mut self,
+        request: Option<NumericalThreadLimit>,
+    ) -> Option<NumericalThreadLimit> {
+        let previous = self.current()?;
+        self.requested = request;
+        Some(previous)
+    }
+}

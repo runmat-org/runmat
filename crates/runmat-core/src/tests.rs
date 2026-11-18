@@ -16029,6 +16029,56 @@ fn parallel_pool_and_future_surface_uses_the_session_execution_service() {
 }
 
 #[test]
+fn computational_threads_follow_the_canonical_session_context() {
+    let mut session = RunMatSession::with_options(false, false).unwrap();
+    if session
+        .runtime_context()
+        .computational_thread_maximum()
+        .is_none()
+    {
+        execute_text_request(&mut session,"caught=false; try; maxNumCompThreads(2); catch err; caught=strcmp(err.identifier,'RunMat:maxNumCompThreads:UnsupportedBackend'); end; assert(caught);").unwrap();
+        assert!(session.runtime_context().dense_evd_thread_limit().is_none());
+        return;
+    }
+    execute_text_request(&mut session,"initial=maxNumCompThreads(); previous=maxNumCompThreads(2); current=maxNumCompThreads(); probe=@() maxNumCompThreads(); nested=probe(); A=[1 2;0 3]; B=eye(2); [V,D]=eig(A,B); assert(norm(A*V-B*V*D)<1e-8);").unwrap();
+    let variables = session.get_variables().unwrap();
+    for name in ["initial", "previous"] {
+        assert_eq!(variables.get(name), Some(&runmat_value::Value::Num(1.)));
+    }
+    for name in ["current", "nested"] {
+        assert_eq!(variables.get(name), Some(&runmat_value::Value::Num(2.)));
+    }
+    assert_eq!(
+        session
+            .runtime_context()
+            .dense_evd_thread_limit()
+            .unwrap()
+            .maximum(),
+        2,
+        "language setter must reach the production numerical owner"
+    );
+    let mut other = RunMatSession::with_options(false, false).unwrap();
+    execute_text_request(&mut other, "initial=maxNumCompThreads();").unwrap();
+    assert_eq!(
+        other.get_variables().unwrap().get("initial"),
+        Some(&runmat_value::Value::Num(1.))
+    );
+    execute_text_request(&mut session,"later=maxNumCompThreads(); previous=maxNumCompThreads(3); current=maxNumCompThreads(); restored=maxNumCompThreads('automatic'); automatic=maxNumCompThreads();").unwrap();
+    let variables = session.get_variables().unwrap();
+    for name in ["later", "previous"] {
+        assert_eq!(variables.get(name), Some(&runmat_value::Value::Num(2.)));
+    }
+    for name in ["current", "restored"] {
+        assert_eq!(variables.get(name), Some(&runmat_value::Value::Num(3.)));
+    }
+    assert_eq!(
+        variables.get("automatic"),
+        Some(&runmat_value::Value::Num(1.))
+    );
+    assert!(session.runtime_context().dense_evd_thread_limit().is_none());
+}
+
+#[test]
 fn loose_source_parallel_submissions_keep_the_core_program_environment() {
     run_deep_semantic_test(|| {
         let mut session = RunMatSession::with_options(false, false).expect("session init");

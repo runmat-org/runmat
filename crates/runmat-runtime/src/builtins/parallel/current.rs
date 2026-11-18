@@ -1,5 +1,8 @@
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
+mod computational_threads;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use computational_threads::__runmat_wasm_register_builtin_max_num_comp_threads_builtin;
 
 fn active_context(operation: &str) -> crate::BuiltinResult<crate::context::RuntimeContext> {
     crate::context::legacy::active().ok_or_else(|| {

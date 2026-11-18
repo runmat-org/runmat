@@ -112,6 +112,7 @@ impl RunMatSession {
             cancellation.handle().token(),
         )
         .with_search_path(search_path);
+        runtime_context.initialize_computational_thread_policy();
         // A frozen environment replaces ambient variables before any path is derived.
         let startup_environment_path = match environment {
             Some(entries) => {

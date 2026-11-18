@@ -890,7 +890,47 @@ impl RuntimeContext {
     }
 
     pub fn dense_evd_thread_limit(&self) -> Option<super::NumericalThreadLimit> {
-        self.dense_evd_thread_limit
+        match (
+            self.dense_evd_thread_limit,
+            self.state.computational_threads.get().requested(),
+        ) {
+            (Some(host), Some(session)) => Some(host.restrict(session)),
+            (host, session) => host.or(session),
+        }
+    }
+
+    /// Install the current build's supported session numerical policy once.
+    /// Native automatic BLAS lacks numeric readback and remains unavailable.
+    /// This never changes the unconfigured numerical backend or grants.
+    pub fn initialize_computational_thread_policy(&self) {
+        let mut policy = self.state.computational_threads.get();
+        policy.initialize();
+        self.state.computational_threads.set(policy);
+    }
+
+    pub fn computational_thread_maximum(&self) -> Option<u32> {
+        self.state
+            .computational_threads
+            .get()
+            .current()
+            .map(super::NumericalThreadLimit::maximum)
+    }
+
+    /// `None` restores the supported automatic selection. A missing current
+    /// value refuses the entire update; no previous count is manufactured.
+    pub fn select_computational_threads(
+        &self,
+        request: Option<super::NumericalThreadLimit>,
+    ) -> Option<u32> {
+        if self.dense_evd_thread_limit.is_some_and(|host| {
+            request.is_some_and(|requested| requested.maximum() > host.maximum())
+        }) {
+            return None;
+        }
+        let mut policy = self.state.computational_threads.get();
+        let previous = policy.select(request)?;
+        self.state.computational_threads.set(policy);
+        Some(previous.maximum())
     }
     pub(crate) fn gpu_device_session_key(&self) -> u64 {
         self.state.local_identity.0
