@@ -40,13 +40,7 @@ pub(super) async fn evaluate(
     }
     let variables = crate::builtins::table::table_variables_ref(object)?
         .ok_or_else(|| invalid("table variable storage is missing"))?;
-    let rows = variables
-        .fields
-        .values()
-        .next()
-        .map(crate::builtins::table::value_row_count)
-        .transpose()?
-        .unwrap_or(0);
+    let rows = crate::builtins::table::table_height(object)?;
     let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
     for column in variables.fields.values() {
         if crate::builtins::table::value_row_count(column)? != rows {
@@ -84,11 +78,6 @@ pub(super) async fn evaluate(
     match props.fields.get("RowNames") {
         Some(Value::StringArray(names)) if names.data().is_empty() => {},
         _ => return Err(invalid("padding named table rows requires qualified default-name numbering and collision handling")),
-    }
-    if variables.fields.is_empty() {
-        return Err(invalid(
-            "padding a zero-variable table requires canonical nonzero-height geometry support",
-        ));
     }
     let row_times = if object.is_class(runmat_types::standard::TIMETABLE) {
         if options.side != controls::Side::Trailing {

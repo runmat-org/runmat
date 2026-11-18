@@ -23,7 +23,15 @@ pub(crate) async fn array2table_builtin(
     let value = gather_retained_value(&value, runtime.as_ref()).await?;
     let rest = gather_retained_values(&rest, runtime.as_ref()).await?;
     let mut options = parse_array2table_options(rest.view())?;
+    let height = value_row_count(&value)?;
     let columns = split_value_columns(value)?;
+    if columns.is_empty() && height != 0 {
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime.as_ref(),
+            "array2table",
+            "empty-width default table metadata requires an unrestricted workspace",
+        )?;
+    }
     let names = options
         .variable_names
         .unwrap_or_else(|| generated_variable_names(columns.len()));
@@ -32,7 +40,13 @@ pub(crate) async fn array2table_builtin(
         &mut options.row_names,
         options.dimension_names.as_deref(),
     )?;
-    let table = table_from_columns_with_properties(names, columns, options.row_names)?;
+    let table = table_from_columns_with_class_and_height(
+        TABLE_CLASS,
+        names,
+        columns,
+        options.row_names,
+        Some(height),
+    )?;
     apply_array2table_dimension_names(runtime.as_ref(), table, options.dimension_names)
 }
 
@@ -74,6 +88,13 @@ pub(crate) async fn cell2table_builtin(
             "cell2table: C must be a two-dimensional cell array",
         ));
     }
+    if cell.cols == 0 && cell.rows != 0 {
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime.as_ref(),
+            "cell2table",
+            "empty-width default table metadata requires an unrestricted workspace",
+        )?;
+    }
     let mut columns = Vec::with_capacity(cell.cols);
     for col in 0..cell.cols {
         let mut data = Vec::with_capacity(cell.rows);
@@ -92,7 +113,13 @@ pub(crate) async fn cell2table_builtin(
     let names = options
         .variable_names
         .unwrap_or_else(|| generated_variable_names(columns.len()));
-    table_from_columns_with_properties(names, columns, options.row_names)
+    table_from_columns_with_class_and_height(
+        TABLE_CLASS,
+        names,
+        columns,
+        options.row_names,
+        Some(cell.rows),
+    )
 }
 
 #[runtime_builtin(

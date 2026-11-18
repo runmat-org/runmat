@@ -61,6 +61,44 @@ pub(crate) async fn table2array_builtin(
     let host = gather_retained_value(&value, runtime.as_ref()).await?;
     let object = into_table_object(host, "table2array")?;
     let variables = table_variables(&object)?;
+    if variables.fields.is_empty() {
+        use crate::context::host_allocation::{
+            host_allocation_runtime_error, HostAllocationPlan, HostAllocationReceipt,
+        };
+        let shape = [table_height(&object)?, 0];
+        let error = |cause| {
+            host_allocation_runtime_error(
+                runtime.as_ref(),
+                "RunMat:table2array:AllocationFailed",
+                "empty-width array output admission failed",
+                cause,
+            )
+        };
+        let bytes =
+            HostAllocationPlan::retained_tensor_bytes(NumericDType::F64, &shape).map_err(error)?;
+        let receipt = HostAllocationReceipt::admit(
+            runtime.as_ref(),
+            HostAllocationPlan::new(0, bytes).map_err(error)?,
+        )
+        .map_err(error)?;
+        let tensor = if let Some(receipt) = &receipt {
+            let output = receipt
+                .exact_output_tensor(
+                    runtime.as_ref().expect("receipt has runtime"),
+                    NumericDType::F64,
+                    &shape,
+                )
+                .map_err(error)?;
+            let tensor = output.into_tensor().map_err(|cause| error(cause.into()))?;
+            receipt
+                .checkpoint(runtime.as_ref().expect("receipt has runtime"))
+                .map_err(error)?;
+            tensor
+        } else {
+            Tensor::new(Vec::new(), shape.to_vec()).map_err(invalid_variable)?
+        };
+        return Ok(Value::Tensor(tensor));
+    }
     if !variables.fields.is_empty()
         && variables
             .fields

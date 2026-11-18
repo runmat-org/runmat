@@ -79,6 +79,19 @@ mod tests {
             .with_service_ports(RuntimeServicePorts::default().with_parallel(policy.clone()));
         let work = UnboundedTabularWork::admit(Some(&runtime), "writetable").unwrap();
         assert_eq!(work.finish(Ok(7)).unwrap(), 7);
+        let runmat_value::Value::Object(mut empty_width) =
+            crate::builtins::table::object::table_from_columns_with_class_and_height(
+                crate::builtins::table::TABLE_CLASS,
+                vec![],
+                vec![],
+                None,
+                Some(3),
+            )
+            .unwrap()
+        else {
+            panic!("empty-width table")
+        };
+        let original = empty_width.clone();
         let free = ledger.snapshot().free_bytes();
         policy.finite.set(true);
         for error in [
@@ -93,6 +106,21 @@ mod tests {
                 "tabular metadata/serialization workspace requires unrestricted allocation;"
             ));
         }
+        assert_eq!(ledger.snapshot().free_bytes(), free);
+        let rhs = runmat_value::Value::Tensor(
+            runmat_value::Tensor::new(vec![1., 2., 3.], vec![3, 1]).unwrap(),
+        );
+        assert!(crate::builtins::table::object::table_member_set(
+            Some(&runtime),
+            &mut empty_width,
+            "X",
+            rhs
+        )
+        .is_err());
+        assert_eq!(
+            empty_width, original,
+            "metadata rejection does not publish an intermediate count removal"
+        );
         assert_eq!(ledger.snapshot().free_bytes(), free);
     }
 }

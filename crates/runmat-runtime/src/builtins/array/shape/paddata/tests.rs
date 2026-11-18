@@ -815,6 +815,55 @@ fn managed_table_padding_releases_new_columns_and_generation() {
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 #[test]
+fn managed_empty_width_padding_updates_only_canonical_geometry_and_time_axis() {
+    for timetable in [false, true] {
+        let source = if timetable {
+            timetable_padding_fixture(&[0., 1., 2.], &[3, 1])
+        } else {
+            table_padding_fixture()
+        };
+        let Value::Object(source) = source else {
+            unreachable!()
+        };
+        let rows = if timetable { vec![0, 1, 2] } else { vec![0] };
+        let source = crate::builtins::table::table_from_columns_like(
+            None,
+            &source,
+            vec![],
+            vec![],
+            None,
+            Some(&rows),
+        )
+        .unwrap();
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+        let result = block_on(evaluate(
+            Some(&runtime),
+            &source,
+            &Value::Num(5.),
+            controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&[])).unwrap(),
+        ))
+        .unwrap();
+        let Value::Object(output) = result.value() else {
+            panic!("empty-width output")
+        };
+        assert_eq!(crate::builtins::table::table_height(output).unwrap(), 5);
+        assert_eq!(crate::builtins::table::table_width(output).unwrap(), 0);
+        assert_eq!(
+            output.property("__table_empty_height"),
+            Some(&Value::Int(IntValue::U64(5)))
+        );
+        assert!(ledger.snapshot().live_reserved_bytes > 0);
+        drop(result);
+        drop(source);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+}
+#[test]
 fn observation_replacement_validates_explicit_axes_without_extrapolating() {
     let source = table_padding_fixture();
     let two = run_container(&source, &Value::Num(2.), &[]).unwrap();

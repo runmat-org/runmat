@@ -22,8 +22,12 @@ pub fn table_replace_variables_like(
         .iter()
         .filter_map(|name| variables.fields.get(name).cloned())
         .collect::<Vec<_>>();
-    let height = validate_column_heights(&names, &columns)?;
     let source_height = table_height(source)?;
+    let height = if columns.is_empty() {
+        source_height
+    } else {
+        validate_column_heights(&names, &columns)?
+    };
     if height != source_height {
         return Err(invalid_variable(format!(
             "table: replacement variables have {height} rows but expected {source_height}"
@@ -86,8 +90,28 @@ pub(crate) fn table_from_columns_like(
     row_names: Option<Vec<String>>,
     selected_rows: Option<&[usize]>,
 ) -> BuiltinResult<Value> {
-    let mut out =
-        table_from_columns_with_class(source.class_name().clone(), names, columns, row_names)?;
+    let height = if columns.is_empty() {
+        Some(match selected_rows {
+            Some(rows) => rows.len(),
+            None => table_height(source)?,
+        })
+    } else {
+        None
+    };
+    if height.is_some_and(|height| height != 0) {
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "table",
+            "empty-width subset metadata construction requires an unrestricted workspace",
+        )?;
+    }
+    let mut out = table_from_columns_with_class_and_height(
+        source.class_name().clone(),
+        names,
+        columns,
+        row_names,
+        height,
+    )?;
     if source.is_class(TIMETABLE_CLASS) {
         if let Value::Object(object) = &mut out {
             let row_times = if let Some(rows) = selected_rows {
@@ -107,6 +131,16 @@ pub(in crate::builtins::table) fn table_from_columns_with_class(
     columns: Vec<Value>,
     row_names: Option<Vec<String>>,
 ) -> BuiltinResult<Value> {
+    table_from_columns_with_class_and_height(class_name, names, columns, row_names, None)
+}
+
+pub(in crate::builtins::table) fn table_from_columns_with_class_and_height(
+    class_name: impl Into<runmat_types::ClassIdentity>,
+    names: Vec<String>,
+    columns: Vec<Value>,
+    row_names: Option<Vec<String>>,
+    requested_height: Option<usize>,
+) -> BuiltinResult<Value> {
     let class_name = class_name.into();
     ensure_table_class_registered();
     if names.len() != columns.len() {
@@ -115,7 +149,27 @@ pub(in crate::builtins::table) fn table_from_columns_with_class(
         ));
     }
     validate_unique_names(&names)?;
-    let height = validate_column_heights(&names, &columns)?;
+    let height = if columns.is_empty() {
+        requested_height
+            .or_else(|| row_names.as_ref().map(Vec::len))
+            .unwrap_or(0)
+    } else {
+        let height = validate_column_heights(&names, &columns)?;
+        if requested_height.is_some_and(|requested| requested != height) {
+            return Err(invalid_variable(
+                "requested table height disagrees with columns",
+            ));
+        }
+        height
+    };
+    let empty = columns.is_empty();
+    if empty && height != 0 {
+        crate::context::host_allocation::require_unbounded_workspace(
+            None,
+            "table",
+            "empty-width constructor metadata requires an unrestricted workspace",
+        )?;
+    }
     if let Some(row_names) = &row_names {
         if row_names.len() != height {
             return Err(invalid_variable(
@@ -128,7 +182,13 @@ pub(in crate::builtins::table) fn table_from_columns_with_class(
         variables.insert(name, value);
     }
     let props = default_properties_for_class(class_name.clone(), names, row_names);
-    let mut object = runmat_value::UnboundedObjectBuilder::with_property_capacity(class_name, 3);
+    let mut object = runmat_value::UnboundedObjectBuilder::with_property_capacity(
+        class_name,
+        3 + usize::from(empty && height != 0),
+    );
+    if empty && height != 0 {
+        object.insert(TABLE_EMPTY_HEIGHT_FIELD, empty_height(height)?);
+    }
     object.insert(
         TABLE_VARIABLES_FIELD.to_string(),
         Value::Struct(variables.finish()),
@@ -151,6 +211,22 @@ pub(in crate::builtins::table) fn table_from_retained_columns_with_class<'a, I>(
 where
     I: Iterator<Item = &'a Value> + Clone,
 {
+    table_from_retained_columns_with_class_and_height(
+        runtime, class_name, names, columns, row_names, None,
+    )
+}
+
+pub(in crate::builtins::table) fn table_from_retained_columns_with_class_and_height<'a, I>(
+    runtime: Option<&crate::context::RuntimeContext>,
+    class_name: runmat_types::StaticClassIdentity,
+    names: Vec<String>,
+    columns: I,
+    row_names: Option<Vec<String>>,
+    requested_height: Option<usize>,
+) -> BuiltinResult<Value>
+where
+    I: Iterator<Item = &'a Value> + Clone,
+{
     ensure_table_class_registered();
     if names.len() != columns.clone().count() {
         return Err(invalid_variable(
@@ -158,7 +234,27 @@ where
         ));
     }
     validate_unique_names(&names)?;
-    let height = validate_column_heights_iter(&names, columns.clone())?;
+    let empty = names.is_empty();
+    let height = if empty {
+        requested_height
+            .or_else(|| row_names.as_ref().map(Vec::len))
+            .unwrap_or(0)
+    } else {
+        let height = validate_column_heights_iter(&names, columns.clone())?;
+        if requested_height.is_some_and(|requested| requested != height) {
+            return Err(invalid_variable(
+                "requested table height disagrees with columns",
+            ));
+        }
+        height
+    };
+    if empty && height != 0 {
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "table",
+            "empty-width constructor metadata requires an unrestricted workspace",
+        )?;
+    }
     if row_names.as_ref().is_some_and(|rows| rows.len() != height) {
         return Err(invalid_variable(
             "table: number of row names must match table height",
@@ -177,10 +273,17 @@ where
         (TABLE_PROPERTIES_FIELD, &properties),
         (PROPERTIES_MEMBER, &properties),
     ];
+    let height = if empty && height != 0 {
+        Some(empty_height(height)?)
+    } else {
+        None
+    };
     let result = crate::execution::object::construct_object_from_borrowed_fields(
         runtime,
         class_name.display_name(),
-        fields.into_iter(),
+        fields
+            .into_iter()
+            .chain(height.iter().map(|value| (TABLE_EMPTY_HEIGHT_FIELD, value))),
     )?;
     Ok(result.into_value_and_lease().0)
 }
@@ -301,12 +404,7 @@ pub fn table_variable_names_from_object(object: &ObjectInstance) -> BuiltinResul
 }
 
 pub fn table_height(object: &ObjectInstance) -> BuiltinResult<usize> {
-    let variables = table_variables(object)?;
-    let height = match variables.fields.values().next() {
-        Some(value) => value_row_count(value),
-        None => Ok(0),
-    }?;
-    Ok(height)
+    geometry_height(object)
 }
 
 pub fn table_width(object: &ObjectInstance) -> BuiltinResult<usize> {

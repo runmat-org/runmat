@@ -102,6 +102,8 @@ pub(super) fn plain_object(
     runtime: Option<&dyn super::InlineSourceAuthority>,
     workspace: Option<&super::super::ValidationWorkspaceOwner>,
 ) -> Result<DurablePlainObject, ValueCodecError> {
+    crate::builtins::table::validate_persisted_tabular_geometry(value)
+        .map_err(|error| ValueCodecError::runtime(path, error))?;
     let decomposition = match value.persistence_payload_kind() {
         ObjectPersistencePayloadKind::PlainValue | ObjectPersistencePayloadKind::NumericFactor
             if value.is_class(runmat_types::standard::DECOMPOSITION) =>
