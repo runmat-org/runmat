@@ -27,9 +27,10 @@ whether an inherited property was abstract. The view describes declared
 properties only. It does not resolve inheritance, invoke getters, add dynamic
 properties, grant class authority or establish the availability of stored values.
 
-The VM compiler's existing class-registration projection now consumes this view.
-It emits the same BytecodeClassProperty fields, in the same order, as before.
-There is no artifact schema, wire, fingerprint or serialized object change.
+The VM compiler's existing class-registration projection consumes this view.
+It emits `BytecodeClassProperty::is_hidden = Some(declared_hidden)` in the
+definition-ordered property vector. The optional canonical field preserves these
+facts through script and function-registry artifacts.
 The existing HIR declaration fixtures exercise local/external definition order,
 hidden/public-get visibility, private-set visibility and borrowed identity.
 
@@ -39,7 +40,8 @@ The current executable path still loses facts after the new view:
 
 1. `compiler/core.rs::hir_class_registrations_for_source` has the original class
    declaration and now visits its typed display view.
-2. `BytecodeClassProperty` retains property order in a Vec but omits Hidden.
+2. `BytecodeClassProperty` retains property order and optional Hidden evidence.
+   Earlier same-revision payloads without that field retain unknown visibility.
 3. RuntimeProperty and SelectedReceiverPropertyDeclaration omit Hidden, and
    their HashMaps do not retain definition order.
 4. SelectedReceiverDeclarations is sealed to the issuing constructor definition,
@@ -48,18 +50,15 @@ The current executable path still loses facts after the new view:
 Do not recover missing facts from a current same-named registry class, storage
 field order, source-text guesses or an independently reparsed declaration.
 
-A local, non-wire bridge can freeze a separately admitted immutable display
-receipt while step 1 still owns the normalized declaration. Attach it to the
-same local executable/class-product owner and selected constructor lease used
-for SelectedReceiverDeclarations. Check source, class identity and owner at
-issuance and receiver projection. The receipt needs ordered names, complete
-visibility and abstract-property evidence; it must contain no Values, executable
-callbacks, RuntimeContext, registry or backedge to the product it describes.
-Quote its names and backing through the existing allocation owner before
-publication. Receivers from graph/artifact restoration without that receipt must
-remain explicitly unavailable for detailed object display. This option can
-support local compiled classes without changing the wire; portable hydration
-needs a separate design that proves the same source facts.
+The next Runtime bridge can consume the ordered class instruction held by the
+exact `SelectedClassProduct`, after canonical admission. Attach its immutable
+display receipt to the same selected constructor lease used for
+SelectedReceiverDeclarations. Check source, class occurrence and owner at
+issuance and receiver projection. Quote names and backing through the existing
+allocation owner before publication. The receipt must contain no Values,
+executable callbacks, RuntimeContext, registry or backedge to its product.
+Unknown visibility must make detailed object display unavailable. Abstract
+property evidence and superclass visibility still require source-owner work.
 
 ## Reuse the display and console owners
 
@@ -85,47 +84,46 @@ console does not support them.
 No Runtime details dispatch, object rendering, console output or compiled details
 witness is claimed here. No builds or tests were run in this source-only lane.
 
-## Selected-class admission requires a bridge decision
+## Preserve canonical compatibility and identity
 
-The follow-up audit reached an ABI boundary before exact Runtime retention could
-be implemented. `SelectedClassProduct::from_bound_units_with_receipts` and
+`SelectedClassProduct::from_bound_units_with_receipts` and
 `SelectedDeclarationProduct::admit_local` consume admitted canonical executable
 units. `invocation_projection` obtains class data through
 `checked_class_instruction` and `prepare_selected_class_projection`. None of
 these inputs retains the original normalized class declaration.
 
 The compiler fixture
-`selected_display_visibility_cannot_be_reconstructed_from_class_instructions`
-projects public and Hidden versions of the same class. Their source views require
-opposite visibility decisions, but their RegisterClass payloads are identical.
-Whole executable source hashes can differ; those hashes identify source and
-cannot supply the missing facts. The fixture establishes why copying from the
-current property HashMap cannot implement correct detailed object display.
+`selected_display_visibility_survives_class_instruction_projection` projects
+public and Hidden versions of the same class into distinct RegisterClass
+payloads. Their optional Hidden facts are respectively `Some(false)` and
+`Some(true)`. The artifact fixture
+`optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown`
+covers script and function-registry roundtrips, canonical omission, unknown
+visibility despite a same-named registry publication, and differing executable
+fingerprints.
 
 The selected foreign interop receipt does not solve this problem. Its authority
 covers archived foreign policy, and pure units generally have no such receipt.
 Do not attach class display facts to that unrelated capability.
 
-Choose one of these explicit producer/consumer extensions before adding Runtime
-retention:
+The bytecode component stays at revision 27 and the function registry at 19.
+This follows their existing optional-metadata convention: `serde(default)` plus
+omission of `None`. Earlier bytes at these same revisions decode with
+`is_hidden = None` and re-encode byte for byte. Absence never means public or
+nonhidden. Explicit JSON null is rejected by canonical normalization because
+the typed absent form serializes without the field. Prior component revisions
+remain rejected before body decoding. This change adds no upgrade of published
+0.7.2 artifacts or historical fixture bytes.
 
-1. Extend the canonical class payload and its artifact/graph codec. Carry Hidden,
-   abstract-property evidence and class visibility where superclass display needs
-   it. Preserve definition order from RegisterClass's property Vec. Legacy
-   absence must remain unknown, not silently mean visible. Update source
-   occurrence binding, serialization/fingerprint validation and ingress tests
-   together. This changes the persisted class representation and requires an
-   explicit compatibility decision.
-2. Add a compiler-issued local class-display receipt transfer API. Freeze facts
-   while the compiler still has its normalized view, then carry them through
-   admitted-unit binding, RuntimeBoundExecutableUnit, selected graph/class-product
-   construction and class-only products. Verify the same canonical unit and
-   selected source issuance at every transfer. A Bytecode-only sidecar cannot
-   reach the actual selected-class consumer. Portable restoration without the
-   receipt must remain explicitly unsupported for detailed object display.
+Known visibility enters canonical instruction serialization, so existing local
+bytecode and function fingerprints distinguish the products automatically.
+Canonical component bytes also differ; the executable component's existing
+SHA-256 identity therefore changes without a second identity mechanism. Source
+and constructor occurrence checks remain required. An earlier reader at these
+same revisions rejects a new known field through its typed canonical
+normalization rather than silently discarding it.
 
-For either option, use the existing managed allocation owner to quote the exact
-metadata backing and text before freezing it. Bind an occurrence to its exact
+For Runtime retention, bind each occurrence to its exact
 selected unit, declaration position/class and source issuance. Attach the receipt
 to the product and receiver declaration seal, with no backedge to an executable,
 context or registry. A later same-named registry publication must not replace an
@@ -136,5 +134,5 @@ or receiver alias, without a separate global cache or GC sweep.
 
 This checkpoint deliberately adds neither an incomplete Runtime display receipt
 nor an empty successful details command. The public route remains gated pending
-the selected-unit bridge and shared-renderer implementation. The focused compiler
-witness has not been run in this no-build lane.
+the selected-unit bridge and shared-renderer implementation. The focused fixtures
+have not been run in this no-build lane.

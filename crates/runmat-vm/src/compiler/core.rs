@@ -272,6 +272,7 @@ fn hir_class_registrations_for_source(
                         });
                     BytecodeClassProperty {
                         name: name.clone(),
+                        is_hidden: Some(attributes.is_hidden),
                         is_static: attributes.is_static,
                         is_constant: attributes.is_constant,
                         is_dependent: attributes.is_dependent,
@@ -5091,7 +5092,7 @@ mod tests {
     }
 
     #[test]
-    fn selected_display_visibility_cannot_be_reconstructed_from_class_instructions() {
+    fn selected_display_visibility_survives_class_instruction_projection() {
         let project = |source: &str| {
             let ast = runmat_parser::parse(source).unwrap();
             let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty())
@@ -5117,10 +5118,22 @@ mod tests {
             project("classdef VisibilitySource\n properties(Hidden)\n Value = 1\n end\n end");
         assert!(public);
         assert!(!hidden);
-        // The same projected payload needs opposite visibility decisions.
-        // A selected product cannot fill missing Hidden facts with false.
-        // A future explicit wire/receipt bridge must update this witness.
-        // This compares class instructions, not whole source-hashed units.
-        assert_eq!(public_instruction, hidden_instruction);
+        assert_ne!(public_instruction, hidden_instruction);
+        let Instr::RegisterClass {
+            properties: public_properties,
+            ..
+        } = public_instruction
+        else {
+            panic!("class")
+        };
+        let Instr::RegisterClass {
+            properties: hidden_properties,
+            ..
+        } = hidden_instruction
+        else {
+            panic!("class")
+        };
+        assert_eq!(public_properties[0].is_hidden, Some(false));
+        assert_eq!(hidden_properties[0].is_hidden, Some(true));
     }
 }

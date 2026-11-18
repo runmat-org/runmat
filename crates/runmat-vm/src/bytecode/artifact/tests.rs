@@ -9,6 +9,140 @@ use std::collections::{HashMap, HashSet};
 
 const SCRIPT_V2_PREAMBLE: &[u8] = b"runmat-interpreter-script-v2\n";
 
+#[test]
+fn optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown() {
+    let script = |hidden| {
+        Bytecode::with_instructions(
+            vec![
+                Instr::RegisterClass {
+                    name: "ClassDisplayWireFixture".into(),
+                    super_class: None,
+                    is_sealed: false,
+                    is_abstract: false,
+                    properties: vec![crate::bytecode::instr::BytecodeClassProperty {
+                        name: "Value".into(),
+                        is_hidden: hidden,
+                        is_static: false,
+                        is_constant: false,
+                        is_dependent: false,
+                        default_literal: None,
+                        get_access: runmat_types::MemberAccess::Public,
+                        set_access: runmat_types::MemberAccess::Public,
+                    }],
+                    methods: vec![],
+                    events: vec![],
+                    enumerations: vec![],
+                },
+                Instr::Return,
+            ],
+            0,
+        )
+    };
+    let visibility = |code: &Bytecode| match &code.instructions[0] {
+        Instr::RegisterClass { properties, .. } => properties[0].is_hidden,
+        _ => panic!("class instruction"),
+    };
+    let public = script(Some(false));
+    let hidden = script(Some(true));
+    let public_bytes = encode_interpreter_script_v2(&public).unwrap();
+    let hidden_bytes = encode_interpreter_script_v2(&hidden).unwrap();
+    assert_ne!(public_bytes, hidden_bytes);
+    assert_eq!(
+        visibility(&decode_interpreter_script_v2(&public_bytes).unwrap()),
+        Some(false)
+    );
+    assert_eq!(
+        visibility(&decode_interpreter_script_v2(&hidden_bytes).unwrap()),
+        Some(true)
+    );
+    assert_ne!(
+        crate::bytecode::program::local_bytecode_semantic_fingerprint(&public).unwrap(),
+        crate::bytecode::program::local_bytecode_semantic_fingerprint(&hidden).unwrap(),
+    );
+    // Function-registry artifacts carry the same canonical class instructions.
+    for expected in [Some(false), Some(true), None] {
+        let code = script(expected);
+        let registry = FunctionRegistry::new(HashMap::from([(
+            FunctionId(0),
+            FunctionBytecode {
+                instructions: code.instructions,
+                ..FunctionBytecode::default()
+            },
+        )]));
+        let encoded = encode_interpreter_program_v2(&registry).unwrap();
+        let decoded = decode_interpreter_program_v2(&encoded).unwrap();
+        let Instr::RegisterClass { properties, .. } =
+            &decoded.functions[&FunctionId(0)].instructions[0]
+        else {
+            panic!("class instruction")
+        };
+        assert_eq!(properties[0].is_hidden, expected);
+        assert_eq!(encode_interpreter_program_v2(&decoded).unwrap(), encoded);
+    }
+
+    // Earlier producer bytes at THIS component revision omit visibility.
+    // This is not a migration of older component versions or 0.7.2 data.
+    let earlier = script(None);
+    let earlier_value = serde_json::to_value(&earlier).unwrap();
+    assert!(
+        earlier_value["instructions"][0]["RegisterClass"]["properties"][0]
+            .get("is_hidden")
+            .is_none()
+    );
+    let earlier_bytes = super::envelope::encode_payload(
+        InterpreterPayloadForm::ScriptV2,
+        SCRIPT_V2_PREAMBLE,
+        &[("bytecode", BYTECODE_SCHEMA_VERSION)],
+        &earlier_value,
+    )
+    .unwrap();
+    let decoded = decode_interpreter_script_v2(&earlier_bytes).unwrap();
+    assert_eq!(visibility(&decoded), None);
+    assert_eq!(
+        encode_interpreter_script_v2(&decoded).unwrap(),
+        earlier_bytes
+    );
+
+    // Same class spelling, including a current registry publication, is not
+    // evidence that an earlier executable's absent visibility is false.
+    runmat_runtime::class_registry::register_class(runmat_runtime::class_registry::RuntimeClass {
+        name: "ClassDisplayWireFixture".into(),
+        parent: None,
+        properties: HashMap::new(),
+        methods: HashMap::new(),
+        events: HashMap::new(),
+    });
+    assert_eq!(
+        visibility(&decode_interpreter_script_v2(&earlier_bytes).unwrap()),
+        None
+    );
+    let previous_revision = super::envelope::encode_payload(
+        InterpreterPayloadForm::ScriptV2,
+        SCRIPT_V2_PREAMBLE,
+        &[("bytecode", BYTECODE_SCHEMA_VERSION - 1)],
+        &earlier_value,
+    )
+    .unwrap();
+    assert!(matches!(
+        decode_interpreter_script_v2(&previous_revision),
+        Err(InterpreterPayloadError::UnsupportedRevision {
+            field: InterpreterRevisionField::Bytecode,
+            ..
+        })
+    ));
+    let mut explicit_null = earlier_value;
+    explicit_null["instructions"][0]["RegisterClass"]["properties"][0]["is_hidden"] =
+        serde_json::Value::Null;
+    let noncanonical = super::envelope::encode_payload(
+        InterpreterPayloadForm::ScriptV2,
+        SCRIPT_V2_PREAMBLE,
+        &[("bytecode", BYTECODE_SCHEMA_VERSION)],
+        &explicit_null,
+    )
+    .unwrap();
+    assert!(decode_interpreter_script_v2(&noncanonical).is_err());
+}
+
 #[cfg(feature = "native-accel")]
 #[path = "tests/stage.rs"]
 mod stage;

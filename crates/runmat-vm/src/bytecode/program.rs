@@ -2780,6 +2780,7 @@ mod function_registry_tests {
                 is_abstract: false,
                 properties: vec![crate::bytecode::instr::BytecodeClassProperty {
                     name: "data".into(),
+                    is_hidden: None,
                     is_static: false,
                     is_constant: false,
                     is_dependent: false,

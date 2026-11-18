@@ -228,6 +228,10 @@ impl PartialEq for PropertyDefaultLiteral {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BytecodeClassProperty {
     pub name: runmat_types::MemberName,
+    /// Exact normalized declaration evidence. Earlier same-version payloads
+    /// omit this metadata; absence means Unknown, never visible by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_hidden: Option<bool>,
     pub is_static: bool,
     pub is_constant: bool,
     pub is_dependent: bool,

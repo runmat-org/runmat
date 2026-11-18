@@ -128,6 +128,7 @@ fn registry_capture_preserves_defaults_validation_bounds_and_class_defaults() {
                 .enumerate()
                 .map(|(index, bits)| BytecodeClassProperty {
                     name: runmat_types::MemberName(format!("value{index}")),
+                    is_hidden: None,
                     is_static: false,
                     is_constant: false,
                     is_dependent: false,
