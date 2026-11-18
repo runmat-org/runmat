@@ -224,3 +224,42 @@ fn dropout_identity_prediction_preserves_complex_resident_view_and_axes() {
         }
     });
 }
+
+#[test]
+fn dropout_preserves_the_native_complex_scalar_payload() {
+    use crate::builtins::common::test_support::builtin_arguments;
+
+    let input = block_on(input_layer_builtin(
+        Value::Tensor(runmat_value::Tensor::new(vec![1.0, 1.0], vec![1, 2]).unwrap()),
+        builtin_arguments(vec![Value::string("CB")]),
+    ))
+    .unwrap();
+    let drop = block_on(dropout_layer_builtin(builtin_arguments(vec![Value::Num(
+        0.0,
+    )])))
+    .unwrap();
+    let network = block_on(dlnetwork_builtin(vec![Value::Cell(
+        CellArray::new(vec![input, drop], 2, 1).unwrap(),
+    )]))
+    .unwrap();
+    let data = Value::Complex(3.0, -2.0);
+    let forward = block_on(forward_builtin(
+        network.value().clone(),
+        data.clone(),
+        builtin_arguments(vec![]),
+    ))
+    .unwrap();
+    let predicted = block_on(crate::builtins::stats::ml::linear_model::predict_builtin(
+        network.value().clone(),
+        data,
+        vec![],
+    ))
+    .unwrap();
+    for value in [forward, predicted] {
+        let Value::ComplexTensor(data) = value else {
+            panic!("expected complex network output");
+        };
+        assert_eq!(data.shape(), &[1, 1]);
+        assert_eq!(data.as_f64_slice().unwrap(), &[ComplexElement(3.0, -2.0)]);
+    }
+}

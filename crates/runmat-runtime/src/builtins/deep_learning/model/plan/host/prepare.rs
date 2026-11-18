@@ -266,11 +266,19 @@ impl PreparedHostNetwork<'_> {
 
 async fn prepare_input(plan: &HostNetworkPlan<'_>, input: &Value) -> BuiltinResult<HostValue> {
     if plan.input_payload_kind == InputPayloadKind::Complex {
-        let Value::ComplexTensor(tensor) = data(input) else {
-            return Err(fail(
-                plan.function,
-                "prepared input differs from admitted complex payload",
-            ));
+        let tensor = match data(input) {
+            // A tensor clone pins its host allocation without copying or demoting it.
+            Value::ComplexTensor(tensor) => tensor.clone(),
+            Value::Complex(re, im) => {
+                runmat_value::ComplexTensor::new(vec![(*re, *im)], vec![1, 1])
+                    .map_err(|error| fail(plan.function, error))?
+            }
+            _ => {
+                return Err(fail(
+                    plan.function,
+                    "prepared input differs from admitted complex payload",
+                ));
+            }
         };
         if tensor.shape() != plan.input_axes.shape()
             || tensor.numeric_dtype() != plan.precision
@@ -281,9 +289,7 @@ async fn prepare_input(plan: &HostNetworkPlan<'_>, input: &Value) -> BuiltinResu
                 "prepared complex input differs from admitted shape or precision",
             ));
         }
-        // ComplexTensor owns an Arc/CoW host allocation. This pins the
-        // admitted class and bytes without a host copy or demotion.
-        return Ok(HostValue::Complex(tensor.clone()));
+        return Ok(HostValue::Complex(tensor));
     }
     let tensor = project_owned(
         host_tensor(input, plan.function).await?,

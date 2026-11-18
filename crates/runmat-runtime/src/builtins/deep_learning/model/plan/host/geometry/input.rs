@@ -81,6 +81,11 @@ pub(super) fn metadata<'a>(
             tensor.numeric_dtype(),
             InputPayloadKind::Complex,
         ),
+        Value::Complex(_, _) => (
+            &[1usize, 1][..],
+            NumericDType::F64,
+            InputPayloadKind::Complex,
+        ),
         Value::GpuTensor(handle) if !runmat_accelerate_api::handle_is_logical(handle) => {
             handle
                 .allocation_lease()
