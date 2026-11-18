@@ -239,7 +239,7 @@ layer_descriptor!(
 );
 layer_descriptor!(
     INPUT_SIGNATURES,
-    INPUT_DESCRIPTOR,
+    INPUT_LAYER_DESCRIPTOR,
     "layer = inputLayer(inputSize, inputFormat, Name, Value)",
     GENERAL_INPUTS
 );
