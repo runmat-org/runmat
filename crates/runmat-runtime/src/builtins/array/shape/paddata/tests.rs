@@ -242,6 +242,267 @@ fn floating_complex_padding_retains_both_components_and_promotes_complex_fill() 
     .is_err());
 }
 
+fn run_container(
+    x: &Value,
+    size: &Value,
+    options: &[Value],
+) -> BuiltinResult<crate::execution::RootedValue> {
+    block_on(evaluate(
+        None,
+        x,
+        size,
+        controls::Options::parse(crate::call::FunctionArgumentView::from_slice(options))?,
+    ))
+}
+#[test]
+fn character_padding_keeps_raw_code_units_and_page_layout() {
+    use runmat_value::{CharArray, Utf16CodeUnit};
+    let units = |values: &[u16]| {
+        values
+            .iter()
+            .copied()
+            .map(Utf16CodeUnit::from_raw)
+            .collect::<Vec<_>>()
+    };
+    let x = Value::CharArray(CharArray::from_code_units(units(&[0x41, 0xD800]), 1, 2).unwrap());
+    let result = run_container(&x, &Value::Num(4.), &[]).unwrap();
+    let Value::CharArray(output) = result.value() else {
+        panic!("character")
+    };
+    assert_eq!(
+        output
+            .data()
+            .iter()
+            .map(|unit| unit.raw())
+            .collect::<Vec<_>>(),
+        [0x41, 0xD800, 0, 0]
+    );
+    let x = Value::CharArray(CharArray::from_code_units(units(&[65, 66, 67, 68]), 2, 2).unwrap());
+    let size = Value::Tensor(Tensor::new(vec![3., 4.], vec![1, 2]).unwrap());
+    let result = run_container(
+        &x,
+        &size,
+        &[
+            Value::from("FillValue"),
+            Value::CharArray(CharArray::new_row("_")),
+        ],
+    )
+    .unwrap();
+    let Value::CharArray(output) = result.value() else {
+        panic!("matrix character")
+    };
+    assert_eq!(output.shape(), &[3, 4]);
+    assert_eq!(
+        output
+            .data()
+            .iter()
+            .map(|unit| unit.raw())
+            .collect::<Vec<_>>(),
+        [65, 66, 95, 95, 67, 68, 95, 95, 95, 95, 95, 95]
+    );
+    let x = Value::CharArray(
+        CharArray::from_code_units_with_shape(units(&[65, 66, 67, 68]), vec![1, 2, 2]).unwrap(),
+    );
+    let result = run_container(
+        &x,
+        &Value::Num(3.),
+        &[
+            Value::from("Dimension"),
+            Value::Num(3.),
+            Value::from("Pattern"),
+            Value::from("circular"),
+        ],
+    )
+    .unwrap();
+    let Value::CharArray(output) = result.value() else {
+        panic!("character pages")
+    };
+    assert_eq!(output.shape(), &[1, 2, 3]);
+    assert_eq!(
+        output
+            .data()
+            .iter()
+            .map(|unit| unit.raw())
+            .collect::<Vec<_>>(),
+        [65, 66, 67, 68, 65, 66]
+    );
+    let x = Value::CharArray(
+        CharArray::from_code_units(vec![Utf16CodeUnit::from_raw(65)], 1, 1).unwrap(),
+    );
+    let result = run_container(
+        &x,
+        &Value::Num(2.),
+        &[
+            Value::from("FillValue"),
+            Value::Int(IntValue::U64(u64::MAX)),
+        ],
+    )
+    .unwrap();
+    let Value::CharArray(output) = result.value() else {
+        panic!("numeric character fill")
+    };
+    assert_eq!(
+        output
+            .data()
+            .iter()
+            .map(|unit| unit.raw())
+            .collect::<Vec<_>>(),
+        [65, u16::MAX]
+    );
+}
+#[test]
+fn string_padding_counts_elements_and_keeps_missing_distinct_from_empty() {
+    use runmat_value::{StringArray, StringElement};
+    let x = Value::StringArray(
+        StringArray::from_elements_unbounded(
+            vec![
+                "a".into(),
+                "".into(),
+                StringElement::Missing,
+                "<missing>".into(),
+            ],
+            vec![2, 2],
+        )
+        .unwrap(),
+    );
+    let result = run_container(&x, &Value::Num(3.), &[]).unwrap();
+    let Value::StringArray(output) = result.value() else {
+        panic!("strings")
+    };
+    assert_eq!(output.shape(), &[3, 2]);
+    assert_eq!(
+        output.data(),
+        &[
+            "a".into(),
+            "".into(),
+            StringElement::Missing,
+            StringElement::Missing,
+            "<missing>".into(),
+            StringElement::Missing
+        ]
+    );
+    let result = run_container(&Value::from("abc"), &Value::Num(3.), &[]).unwrap();
+    let Value::StringArray(output) = result.value() else {
+        panic!("string scalar")
+    };
+    assert_eq!(output.shape(), &[3, 1]);
+    assert_eq!(
+        output.data(),
+        &["abc".into(), StringElement::Missing, StringElement::Missing]
+    );
+    let x = Value::StringArray(
+        StringArray::new(vec!["red".into(), "blue".into()], vec![1, 2]).unwrap(),
+    );
+    let result = run_container(
+        &x,
+        &Value::Num(5.),
+        &[Value::from("Pattern"), Value::from("circular")],
+    )
+    .unwrap();
+    let Value::StringArray(output) = result.value() else {
+        panic!("repeated strings")
+    };
+    assert_eq!(
+        output.data(),
+        &[
+            StringElement::text("red"),
+            "blue".into(),
+            "red".into(),
+            "blue".into(),
+            "red".into()
+        ]
+    );
+    let Value::StringArray(source) = &x else {
+        unreachable!()
+    };
+    assert_eq!(
+        output.data()[2].shared_storage_identity(),
+        source.data()[0].shared_storage_identity()
+    );
+}
+#[test]
+fn cell_padding_moves_whole_values_and_retains_multidimensional_pages() {
+    use runmat_value::CellArray;
+    let inner = Value::Tensor(
+        Tensor::new_integer(
+            IntegerStorage::U64(vec![u64::MAX, u64::MAX - 1]),
+            vec![1, 2],
+        )
+        .unwrap(),
+    );
+    let x = Value::Cell(
+        CellArray::new(
+            vec![
+                Value::Num(1.),
+                inner.clone(),
+                Value::from("three"),
+                Value::Bool(true),
+            ],
+            2,
+            2,
+        )
+        .unwrap(),
+    );
+    let result = run_container(&x, &Value::Num(3.), &[]).unwrap();
+    let Value::Cell(output) = result.value() else {
+        panic!("cell")
+    };
+    assert_eq!(output.shape(), &[3, 2]);
+    assert_eq!(output.data()[1], inner);
+    for index in [4, 5] {
+        let Value::Tensor(empty) = &output.data()[index] else {
+            panic!("empty numeric cell")
+        };
+        assert_eq!(empty.shape(), &[0, 0]);
+        assert_eq!(empty.len(), 0);
+    }
+    let nested = Value::Cell(CellArray::new(vec![Value::Num(7.), Value::Num(8.)], 2, 1).unwrap());
+    let fill = Value::Cell(CellArray::new(vec![nested.clone()], 1, 1).unwrap());
+    let result = run_container(&x, &Value::Num(3.), &[Value::from("FillValue"), fill]).unwrap();
+    let Value::Cell(output) = result.value() else {
+        panic!("custom cell")
+    };
+    assert_eq!(output.data()[4], nested);
+    let x = Value::Cell(
+        CellArray::new_with_shape(
+            vec![
+                Value::Num(1.),
+                Value::Num(2.),
+                Value::Num(3.),
+                Value::Num(4.),
+            ],
+            vec![1, 2, 2],
+        )
+        .unwrap(),
+    );
+    let result = run_container(
+        &x,
+        &Value::Num(3.),
+        &[
+            Value::from("Dimension"),
+            Value::Num(3.),
+            Value::from("Pattern"),
+            Value::from("edge"),
+        ],
+    )
+    .unwrap();
+    let Value::Cell(output) = result.value() else {
+        panic!("cell pages")
+    };
+    assert_eq!(output.shape(), &[1, 2, 3]);
+    assert_eq!(
+        output.data(),
+        &[
+            Value::Num(1.),
+            Value::Num(2.),
+            Value::Num(3.),
+            Value::Num(4.),
+            Value::Num(3.),
+            Value::Num(4.)
+        ]
+    );
+}
+
 use crate::context::{
     host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeParallelResources,
     RuntimeParallelService, RuntimeServicePorts,
@@ -368,4 +629,178 @@ fn managed_padding_rolls_back_capacity_and_typed_turn_cancellation() {
             ));
         }
     }
+}
+
+#[test]
+fn managed_text_and_cell_padding_retain_exact_backing_and_source_text_owners() {
+    use runmat_value::{CellArray, CharArray, StringArray};
+    for input in [
+        Value::CharArray(CharArray::new_row("ab")),
+        Value::StringArray(
+            StringArray::new(vec!["alpha".into(), "beta".into()], vec![1, 2]).unwrap(),
+        ),
+        Value::Cell(
+            CellArray::new(
+                vec![Value::Int(IntValue::U64(u64::MAX)), Value::Num(2.)],
+                1,
+                2,
+            )
+            .unwrap(),
+        ),
+    ] {
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+        let options = [Value::from("Pattern"), Value::from("flip")];
+        let result = block_on(evaluate(
+            Some(&runtime),
+            &input,
+            &Value::Num(5.),
+            controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&options))
+                .unwrap(),
+        ))
+        .unwrap();
+        match result.value() {
+            Value::CharArray(value) => {
+                assert!(value.data_owner().is_exact());
+                assert!(value.shape.is_admitted());
+            }
+            Value::StringArray(value) => {
+                assert!(value.data_owner().is_exact());
+                assert!(value.shape.is_admitted());
+                assert!(value
+                    .data()
+                    .iter()
+                    .all(|text| text.capacity() == 0 || text.has_retained_claim()));
+            }
+            Value::Cell(value) => {
+                assert!(value.data_owner().is_exact());
+                assert!(value.shape.is_admitted());
+                assert_eq!(value.data()[0], Value::Int(IntValue::U64(u64::MAX)));
+            }
+            _ => panic!("container output"),
+        };
+        assert!(ledger.snapshot().live_reserved_bytes > 0);
+        let alias = result.value().clone();
+        drop(result);
+        assert!(ledger.snapshot().live_reserved_bytes > 0);
+        drop(alias);
+        drop(input);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+}
+#[test]
+fn managed_container_capacity_and_turn_cancellation_refund_unpublished_backing() {
+    use crate::execution::{CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService};
+    use std::num::NonZeroU64;
+    fn cancelled() -> crate::context::RuntimeServiceFuture<Result<(), ExecutionServiceError>> {
+        Box::pin(async { Err(ExecutionServiceError::Cancelled) })
+    }
+    for cancel in [false, true] {
+        for input in [
+            Value::CharArray(runmat_value::CharArray::new_row("ab")),
+            Value::StringArray(
+                runmat_value::StringArray::new(vec!["a".into(), "b".into()], vec![1, 2]).unwrap(),
+            ),
+            Value::Cell(
+                runmat_value::CellArray::new(vec![Value::Num(1.), Value::Num(2.)], 1, 2).unwrap(),
+            ),
+        ] {
+            let ledger = ManagedHostEffectLedger::new(if cancel { 1024 * 1024 } else { 1 });
+            let execution = if cancel {
+                RuntimeExecutionService::new().with_cpu_task_turn(
+                    CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
+                    cancelled,
+                )
+            } else {
+                RuntimeExecutionService::new()
+            };
+            let runtime = RuntimeContext::new(Rc::new(execution)).with_service_ports(
+                RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+            );
+            let result = block_on(evaluate(
+                Some(&runtime),
+                &input,
+                &Value::Num(5.),
+                controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&[]))
+                    .unwrap(),
+            ));
+            let error = result.unwrap_err();
+            if cancel {
+                assert!(crate::runtime_error::error_has_control_cancellation_origin(
+                    &error
+                ));
+            }
+            drop(input);
+            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        }
+    }
+}
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn managed_cell_padding_keeps_original_handles_live_across_collection_turns() {
+    use crate::execution::{CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService};
+    use std::num::NonZeroU64;
+    fn collect() -> crate::context::RuntimeServiceFuture<Result<(), ExecutionServiceError>> {
+        Box::pin(async {
+            runmat_gc::gc_collect_major().unwrap();
+            Ok(())
+        })
+    }
+    runmat_gc::gc_test_context(|| {
+        let root = runmat_gc::gc_allocate_rooted(Value::Num(42.)).unwrap();
+        let handle = root.handle();
+        let input = Value::Cell(
+            runmat_value::CellArray::new(
+                vec![Value::HandleObject(runmat_value::HandleRef {
+                    class_name: "PaddingHandle".into(),
+                    target: handle,
+                    valid: true,
+                })],
+                1,
+                1,
+            )
+            .unwrap(),
+        );
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let runtime =
+            RuntimeContext::new(Rc::new(RuntimeExecutionService::new().with_cpu_task_turn(
+                CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
+                collect,
+            )))
+            .with_service_ports(
+                RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+            );
+        root.unroot().unwrap();
+        let result = block_on(evaluate(
+            Some(&runtime),
+            &input,
+            &Value::Num(4.),
+            controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&[
+                Value::from("Pattern"),
+                Value::from("edge"),
+            ]))
+            .unwrap(),
+        ))
+        .unwrap();
+        drop(input);
+        runmat_gc::gc_collect_major().unwrap();
+        assert!(runmat_gc::gc_with_value(&handle, |_| ()).is_ok());
+        let Value::Cell(value) = result.value() else {
+            panic!("cell")
+        };
+        for value in value.data() {
+            let Value::HandleObject(value) = value else {
+                panic!("same handle")
+            };
+            assert_eq!(value.target, handle);
+        }
+        drop(result);
+        runmat_gc::gc_collect_major().unwrap();
+        assert!(runmat_gc::gc_with_value(&handle, |_| ()).is_err());
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    });
 }
