@@ -21,6 +21,8 @@ pub enum DeepLearningLayerKind {
     Convolution2D,
     MaxPooling2D,
     AveragePooling2D,
+    Addition,
+    DepthConcatenation,
     Lstm,
     Bilstm,
     Gru,
@@ -50,6 +52,11 @@ impl DeepLearningLayerKind {
         matches!(self, Self::MaxPooling2D | Self::AveragePooling2D)
     }
 
+    /// Single-output layers that name their incoming data slots in1, in2, …
+    pub const fn has_numbered_data_inputs(self) -> bool {
+        matches!(self, Self::Addition | Self::DepthConcatenation)
+    }
+
     pub const fn recurrent_gate_count(self) -> Option<usize> {
         match self {
             Self::Lstm => Some(4),
@@ -59,7 +66,7 @@ impl DeepLearningLayerKind {
         }
     }
 
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 22] = [
         Self::Input,
         Self::FeatureInput,
         Self::SequenceInput,
@@ -69,6 +76,8 @@ impl DeepLearningLayerKind {
         Self::Convolution2D,
         Self::MaxPooling2D,
         Self::AveragePooling2D,
+        Self::Addition,
+        Self::DepthConcatenation,
         Self::Lstm,
         Self::Bilstm,
         Self::Gru,
@@ -93,6 +102,8 @@ impl DeepLearningLayerKind {
             Self::Convolution2D => runmat_types::standard::CONVOLUTION_2D_LAYER_CLASS,
             Self::MaxPooling2D => runmat_types::standard::MAX_POOLING_2D_LAYER_CLASS,
             Self::AveragePooling2D => runmat_types::standard::AVERAGE_POOLING_2D_LAYER_CLASS,
+            Self::Addition => runmat_types::standard::ADDITION_LAYER_CLASS,
+            Self::DepthConcatenation => runmat_types::standard::DEPTH_CONCATENATION_LAYER_CLASS,
             Self::Lstm => LSTM_LAYER_CLASS,
             Self::Bilstm => BILSTM_LAYER_CLASS,
             Self::Gru => GRU_LAYER_CLASS,

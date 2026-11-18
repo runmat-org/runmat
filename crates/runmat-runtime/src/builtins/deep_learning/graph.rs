@@ -3,6 +3,7 @@ use runmat_value::{CellArray, StructValue, Value};
 
 use crate::{BuiltinResult, RuntimeError};
 
+use super::model::{layer_collection::stored_layers, topology::Topology};
 use super::{layer_names, layers_from_value, object, string_array};
 
 fn graph_error(function: &'static str, message: impl Into<String>) -> RuntimeError {
@@ -26,6 +27,16 @@ pub(super) async fn layer_graph_builtin(
     }
     let layers = if args.is_empty() {
         &[][..]
+    } else if let Some(Value::Object(graph)) = args.first().filter(|value| {
+        matches!(value, Value::Object(graph) if graph.class_name().is(super::LAYER_GRAPH_CLASS))
+    }) {
+        // A metadata copy preserves real fan-out and ordered fan-in even
+        // when no inference route can consume this graph yet.
+        if graph.property("Layers").is_some() {
+            stored_layers(graph, "layerGraph")?
+        } else {
+            &[][..]
+        }
     } else if matches!(
         args.first(),
         Some(Value::Object(_) | Value::Cell(_) | Value::OutputList(_))
@@ -63,6 +74,7 @@ pub(super) fn layer_graph_from_cell(
     function: &'static str,
 ) -> BuiltinResult<Value> {
     let names = layer_names(layers.data(), function)?;
+    Topology::inspect(layers.data(), Some(&connections), function)?;
     let count = names.len();
     object(
         "nnet.cnn.LayerGraph",

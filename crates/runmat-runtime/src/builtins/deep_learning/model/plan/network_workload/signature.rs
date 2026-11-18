@@ -198,6 +198,8 @@ impl Encoder {
             DeepLearningLayerKind::Convolution2D => 17,
             DeepLearningLayerKind::MaxPooling2D => 18,
             DeepLearningLayerKind::AveragePooling2D => 19,
+            DeepLearningLayerKind::Addition => 20,
+            DeepLearningLayerKind::DepthConcatenation => 21,
         });
     }
 

@@ -152,6 +152,9 @@ pub(super) fn output_shape(
                 // represented in ObjectFact. Neither rank nor width is proven.
                 return ShapeFact::Unknown;
             }
+            DeepLearningLayerKind::Addition | DeepLearningLayerKind::DepthConcatenation => {
+                return ShapeFact::Unknown;
+            }
             DeepLearningLayerKind::Input
             | DeepLearningLayerKind::FeatureInput
             | DeepLearningLayerKind::ImageInput

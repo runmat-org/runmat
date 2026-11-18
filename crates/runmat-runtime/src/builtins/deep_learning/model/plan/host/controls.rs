@@ -197,6 +197,12 @@ pub(super) fn decode(
                 layer, reduction, function,
             )?)
         }
+        K::Addition | K::DepthConcatenation => {
+            return Err(crate::builtins::deep_learning::unsupported_error(
+                function,
+                "multi-input data layers require the DAG execution planner",
+            ));
+        }
         K::Lstm | K::Bilstm | K::Gru => {
             for option in [O::HasStateInputs, O::HasStateOutputs] {
                 if kind != K::Gru

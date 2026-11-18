@@ -13,6 +13,86 @@ pub(in crate::builtins::deep_learning) enum Port {
     Hidden(usize),
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum DataInputs {
+    None,
+    Unary,
+    Numbered(usize),
+}
+
+impl DataInputs {
+    pub(super) fn len(self) -> usize {
+        match self {
+            Self::None => 0,
+            Self::Unary => 1,
+            Self::Numbered(count) => count,
+        }
+    }
+
+    pub(super) fn index(self, suffix: Option<&str>) -> Option<usize> {
+        match (self, suffix) {
+            (Self::Unary, None | Some("in")) => Some(0),
+            (Self::Numbered(count), Some(name)) => {
+                let digits = name.strip_prefix("in")?;
+                if !digits
+                    .as_bytes()
+                    .first()
+                    .is_some_and(|&byte| matches!(byte, b'1'..=b'9'))
+                    || !digits.bytes().all(|byte| byte.is_ascii_digit())
+                {
+                    return None;
+                }
+                let index = digits.parse::<usize>().ok()?;
+                (index <= count).then_some(index - 1)
+            }
+            _ => None,
+        }
+    }
+}
+
+const MAX_DATA_INPUTS: usize = 32;
+
+pub(super) fn data_inputs(layer: &Value, function: &'static str) -> BuiltinResult<DataInputs> {
+    let Value::Object(layer) = layer else {
+        return Err(fail(function, "network layers must be layer objects"));
+    };
+    let Some(kind) = K::from_identity(layer.class_name()) else {
+        return Ok(DataInputs::Unary);
+    };
+    if kind.is_input() {
+        return Ok(DataInputs::None);
+    }
+    if !kind.has_numbered_data_inputs() {
+        return Ok(DataInputs::Unary);
+    }
+    let count = layer
+        .property("NumInputs")
+        .ok_or_else(|| fail(function, "multi-input data layer is missing NumInputs"))?;
+    let count = super::positive_usize(count, function, "NumInputs")?;
+    if !(2..=MAX_DATA_INPUTS).contains(&count) {
+        return Err(fail(
+            function,
+            format!("multi-input data layer requires 2 through {MAX_DATA_INPUTS} ports"),
+        ));
+    }
+    let ports = DataInputs::Numbered(count);
+    if let Some(value) = layer.property("InputNames") {
+        let names = selector_names(value, function)?;
+        if names.len() != count
+            || names
+                .iter()
+                .enumerate()
+                .any(|(index, name)| ports.index(Some(name)) != Some(index))
+        {
+            return Err(fail(
+                function,
+                "multi-input data layer InputNames must be in1 through inN",
+            ));
+        }
+    }
+    Ok(ports)
+}
+
 #[derive(Default)]
 pub(super) struct Ports {
     inputs: Vec<(Port, String)>,

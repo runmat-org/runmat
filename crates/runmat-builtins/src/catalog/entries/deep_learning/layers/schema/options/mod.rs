@@ -264,9 +264,14 @@ impl DeepLearningLayerKind {
             }
             K::LayerNormalization => normalization::supports(option),
             K::ClassificationOutput | K::RegressionOutput => output::supports(self, option),
-            K::Input | K::Dropout | K::GlobalAveragePooling1D | K::Relu | K::Elu | K::Softmax => {
-                false
-            }
+            K::Input
+            | K::Dropout
+            | K::GlobalAveragePooling1D
+            | K::Relu
+            | K::Elu
+            | K::Softmax
+            | K::Addition
+            | K::DepthConcatenation => false,
         }
     }
 }

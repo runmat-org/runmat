@@ -99,6 +99,7 @@ impl DeepLearningLayerStructuralProperty {
                     kind,
                     K::Input | K::ImageInput | K::Convolution2D | K::Dropout | K::Gru | K::Softmax
                 ) || kind.is_spatial_pool()
+                    || kind.has_numbered_data_inputs()
             }
         }
     }

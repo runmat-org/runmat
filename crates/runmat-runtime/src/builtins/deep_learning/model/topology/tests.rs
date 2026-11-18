@@ -138,6 +138,89 @@ fn connection_table(sources: &[&str], destinations: &[&str]) -> Value {
 }
 
 #[test]
+fn layer_graph_retains_fan_out_and_ordered_merge_ports_without_executing_a_chain() {
+    use crate::builtins::common::test_support::builtin_arguments as args;
+    use crate::builtins::deep_learning::graph::layer_graph_builtin;
+    use runmat_builtins::DeepLearningLayerKind as K;
+
+    let named = |kind: K, name| {
+        object_with_identity(kind.class(), vec![("Name", Value::string(name))]).unwrap()
+    };
+    let merge = object_with_identity(
+        K::Addition.class(),
+        vec![
+            ("Name", Value::string("merge")),
+            ("NumInputs", Value::Num(2.0)),
+            (
+                "InputNames",
+                string_array(vec!["in1".into(), "in2".into()], vec![1, 2], "test").unwrap(),
+            ),
+        ],
+    )
+    .unwrap();
+    let layers = collection(vec![
+        named(K::FeatureInput, "x"),
+        named(K::Relu, "left"),
+        named(K::Relu, "right"),
+        merge,
+    ]);
+    let graph = |connections| {
+        object_with_identity(
+            LAYER_GRAPH_CLASS,
+            vec![("Layers", layers.clone()), ("Connections", connections)],
+        )
+        .unwrap()
+    };
+    let connections = connection_table(
+        &["x/out", "left", "x", "right/out"],
+        &["right/in", "merge/in2", "left", "merge/in1"],
+    );
+    let copied = block_on(layer_graph_builtin(args(vec![graph(connections.clone())]))).unwrap();
+    let Value::Object(object) = &copied else {
+        panic!("canonical graph copy")
+    };
+    assert_eq!(object.property("Connections"), Some(&connections));
+    let layer_data = super::super::layer_collection::stored_layers(object, "test").unwrap();
+    let ordered = Topology::inspect(layer_data, object.property("Connections"), "test")
+        .unwrap()
+        .data_sources
+        .unwrap();
+    let source = |layer| Some(DataPort { layer, port: 0 });
+    assert_eq!(
+        ordered,
+        [
+            vec![],
+            vec![source(0)],
+            vec![source(0)],
+            vec![source(2), source(1)]
+        ]
+    );
+    let error = block_on(dlnetwork_builtin(vec![copied])).unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
+    assert!(error
+        .to_string()
+        .contains("multi-input data layers require the DAG execution planner"));
+
+    for (edges, diagnostic) in [
+        (
+            connection_table(&["left", "right"], &["merge/in2", "merge/in2"]),
+            "duplicate data destination",
+        ),
+        (
+            connection_table(&["left"], &["merge/in03"]),
+            "invalid destination",
+        ),
+        (
+            connection_table(&["left", "right"], &["right", "left"]),
+            "connection cycle",
+        ),
+    ] {
+        let error = block_on(layer_graph_builtin(args(vec![graph(edges)]))).unwrap_err();
+        assert!(error.to_string().contains(diagnostic));
+    }
+}
+
+#[test]
 fn connected_gru_hidden_edge_survives_construction_and_accumulates_its_adjoint() {
     use crate::builtins::common::test_support::builtin_arguments as args;
     use crate::builtins::deep_learning::{autodiff, graph::layer_graph_builtin};

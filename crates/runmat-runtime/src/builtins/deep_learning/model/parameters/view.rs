@@ -420,6 +420,12 @@ pub(in crate::builtins::deep_learning) fn view_layers<'a>(
                 | DeepLearningLayerKind::ClassificationOutput
                 | DeepLearningLayerKind::RegressionOutput,
             ) => {}
+            Some(DeepLearningLayerKind::Addition | DeepLearningLayerKind::DepthConcatenation) => {
+                return Err(super::super::unsupported_error(
+                    function,
+                    "multi-input data layers require the DAG execution planner",
+                ));
+            }
             None => {
                 return Err(deep_learning_error(
                     function,

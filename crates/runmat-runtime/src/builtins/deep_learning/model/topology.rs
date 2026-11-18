@@ -1,6 +1,8 @@
-//! Canonical connections for the sequential data path and recurrent side edges.
+//! Canonical producer-port bindings. Inference still admits a consecutive
+//! data path until its geometry and executor can consume a general DAG.
+use super::ports::DataInputs;
 use super::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, VecDeque};
 
 #[cfg(test)]
 mod tests;
@@ -14,8 +16,14 @@ pub(in crate::builtins) fn validate_sequential_connections(
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Endpoint {
-    Data(usize),
+    Data(DataPort),
     Hidden(usize),
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct DataPort {
+    layer: usize,
+    port: usize,
 }
 
 pub(super) fn is_next_data_layer(from: usize, to: usize) -> bool {
@@ -23,8 +31,11 @@ pub(super) fn is_next_data_layer(from: usize, to: usize) -> bool {
 }
 
 #[derive(Default)]
-pub(super) struct Topology {
+pub(in crate::builtins::deep_learning) struct Topology {
     hidden_edges: HashMap<usize, usize>,
+    /// Index by destination layer, then canonical input port; table row
+    /// order is immaterial. Absent slots are valid graph metadata only.
+    data_sources: Option<Vec<Vec<Option<DataPort>>>>,
 }
 
 impl Topology {
@@ -41,7 +52,7 @@ impl Topology {
         function: &'static str,
     ) -> BuiltinResult<Self> {
         let value = network.property("Connections");
-        if implicit_connections(value) {
+        if implicit_connections(value) && network.property("Layers").is_none() {
             return Ok(Self::default());
         }
         let layers = super::layer_collection::stored_layers(network, function)?;
@@ -49,6 +60,16 @@ impl Topology {
     }
 
     pub(super) fn admit(
+        layers: &[Value],
+        value: Option<&Value>,
+        function: &'static str,
+    ) -> BuiltinResult<Self> {
+        let graph = Self::inspect(layers, value, function)?;
+        graph.require_linear(layers, function)?;
+        Ok(graph)
+    }
+
+    pub(in crate::builtins::deep_learning) fn inspect(
         layers: &[Value],
         value: Option<&Value>,
         function: &'static str,
@@ -87,17 +108,25 @@ impl Topology {
             return Err(connection_error(function, "layer names must be unique"));
         }
         let ports = super::ports::from_layers(layers, function)?;
-        let mut main_edges = HashSet::new();
+        let data_inputs = layers
+            .iter()
+            .map(|layer| super::ports::data_inputs(layer, function))
+            .collect::<BuiltinResult<Vec<_>>>()?;
+        let mut data_sources = data_inputs
+            .iter()
+            .map(|inputs| vec![None; inputs.len()])
+            .collect::<Vec<_>>();
         let mut graph = Self::default();
         for (source, destination) in source.into_iter().zip(destination) {
-            let from = parse_endpoint(&indices, &source, true)
+            let from = parse_endpoint(&indices, &data_inputs, &source, true)
                 .ok_or_else(|| connection_error(function, format!("invalid source '{source}'")))?;
-            let to = parse_endpoint(&indices, &destination, false).ok_or_else(|| {
-                connection_error(function, format!("invalid destination '{destination}'"))
-            })?;
+            let to =
+                parse_endpoint(&indices, &data_inputs, &destination, false).ok_or_else(|| {
+                    connection_error(function, format!("invalid destination '{destination}'"))
+                })?;
             match (from, to) {
-                (Endpoint::Data(from), Endpoint::Data(to)) if is_next_data_layer(from, to) => {
-                    if !main_edges.insert(to) {
+                (Endpoint::Data(from), Endpoint::Data(to)) => {
+                    if data_sources[to.layer][to.port].replace(from).is_some() {
                         return Err(connection_error(function, "duplicate data destination"));
                     }
                 }
@@ -133,14 +162,81 @@ impl Topology {
                 }
             }
         }
-        if main_edges.len() != layers.len().saturating_sub(1) {
+        require_acyclic(&data_sources, &graph.hidden_edges, function)?;
+        graph.data_sources = Some(data_sources);
+        Ok(graph)
+    }
+
+    fn require_linear(&self, layers: &[Value], function: &'static str) -> BuiltinResult<()> {
+        if layers.iter().any(|layer| {
+            matches!(layer, Value::Object(layer)
+            if ForwardLayerKind::from_identity(layer.class_name())
+                .is_some_and(ForwardLayerKind::has_numbered_data_inputs))
+        }) {
+            return Err(connection_error(
+                function,
+                "multi-input data layers require the DAG execution planner",
+            ));
+        }
+        let Some(data_sources) = &self.data_sources else {
+            return Ok(());
+        };
+        let linear = data_sources.iter().enumerate().all(|(target, sources)| {
+            if target == 0 {
+                sources.iter().all(Option::is_none)
+            } else {
+                matches!(sources.as_slice(), [Some(DataPort { layer, port: 0 })]
+                    if is_next_data_layer(*layer, target))
+            }
+        });
+        if !linear {
             return Err(connection_error(
                 function,
                 "the data path must connect every consecutive layer",
             ));
         }
-        Ok(graph)
+        Ok(())
     }
+}
+
+fn require_acyclic(
+    data: &[Vec<Option<DataPort>>],
+    hidden: &HashMap<usize, usize>,
+    function: &'static str,
+) -> BuiltinResult<()> {
+    let mut predecessors = vec![0usize; data.len()];
+    let mut consumers = vec![Vec::new(); data.len()];
+    let mut bind = |source: usize, target: usize| {
+        predecessors[target] += 1;
+        consumers[source].push(target);
+    };
+    for (target, inputs) in data.iter().enumerate() {
+        for source in inputs.iter().flatten() {
+            bind(source.layer, target);
+        }
+    }
+    for (&target, &source) in hidden {
+        bind(source, target);
+    }
+    let mut ready = predecessors
+        .iter()
+        .enumerate()
+        .filter_map(|(layer, &count)| (count == 0).then_some(layer))
+        .collect::<VecDeque<_>>();
+    let mut count = 0;
+    while let Some(layer) = ready.pop_front() {
+        count += 1;
+        for &target in &consumers[layer] {
+            predecessors[target] -= 1;
+            if predecessors[target] == 0 {
+                ready.push_back(target);
+            }
+        }
+    }
+    if count != data.len() {
+        return Err(connection_error(function, "connection cycle"));
+    }
+    Ok(())
 }
 
 fn implicit_connections(value: Option<&Value>) -> bool {
@@ -155,18 +251,27 @@ fn connection_error(function: &'static str, detail: impl std::fmt::Display) -> c
     )
 }
 
-fn parse_endpoint(indices: &HashMap<&str, usize>, name: &str, source: bool) -> Option<Endpoint> {
-    if let Some(&index) = indices.get(name) {
-        return Some(Endpoint::Data(index));
+fn parse_endpoint(
+    indices: &HashMap<&str, usize>,
+    inputs: &[DataInputs],
+    name: &str,
+    source: bool,
+) -> Option<Endpoint> {
+    let (layer, suffix) = if let Some(&layer) = indices.get(name) {
+        (layer, None)
+    } else {
+        let (layer, port) = name.rsplit_once('/')?;
+        (*indices.get(layer)?, Some(port))
+    };
+    if suffix == Some("hidden") {
+        return Some(Endpoint::Hidden(layer));
     }
-    let (layer, port) = name.rsplit_once('/')?;
-    let &index = indices.get(layer)?;
-    match port {
-        "hidden" => Some(Endpoint::Hidden(index)),
-        "out" if source => Some(Endpoint::Data(index)),
-        "in" if !source => Some(Endpoint::Data(index)),
-        _ => None,
-    }
+    let port = if source {
+        matches!(suffix, None | Some("out")).then_some(0)?
+    } else {
+        inputs[layer].index(suffix)?
+    };
+    Some(Endpoint::Data(DataPort { layer, port }))
 }
 
 pub(in crate::builtins::deep_learning) fn connections_value(source: &Value) -> Option<&Value> {
