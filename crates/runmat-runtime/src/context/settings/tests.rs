@@ -351,6 +351,13 @@ fn settings_temporary_validation_respects_readonly_and_cancelled_invocations() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn settings_mutation_roots_raw_inputs_before_the_first_poll() {
+    #[cfg(not(target_arch = "wasm32"))]
+    if runmat_gc::test_support::run_isolated_gc_test(concat!(
+        module_path!(),
+        "::settings_mutation_roots_raw_inputs_before_the_first_poll"
+    )) {
+        return;
+    }
     runmat_gc::gc_test_context(|| {
         block_on(async {
             let (runtime, host, _, setting) = fixture().await;
