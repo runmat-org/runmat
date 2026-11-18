@@ -75,7 +75,9 @@ pub use region::{BytecodeRegion, BytecodeRegionBoundary};
 pub use sequence_register::validate_sequence_register_flow;
 pub use source_ref::BytecodeSourceRef;
 pub use stack_geometry::{derive_stack_geometry, validate_stack_geometry, BytecodeStackGeometry};
-pub use statement_pc::{StatementPcProjectionError, StatementPcRange};
+pub use statement_pc::{
+    StatementPcProjection, StatementPcProjectionError, StatementPcRange, StatementPcRanges,
+};
 pub use subscript::{
     BytecodeDottedInvokeArgument, BytecodeSubscriptSelector, BytecodeSubscriptStep,
 };

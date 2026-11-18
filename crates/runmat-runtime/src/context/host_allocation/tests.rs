@@ -1190,6 +1190,7 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
     let capacities = ProfilerCapacities {
         invocations: 3,
         history: 2,
+        lines: 2,
     };
     let staged = context
         .prepare_profiler_collector(capacities, ProfilerHistoryMode::Timestamp)
@@ -1207,7 +1208,8 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         context.prepare_profiler_collector(
             ProfilerCapacities {
                 invocations: 100_000,
-                history: 2
+                history: 2,
+                lines: 0
             },
             ProfilerHistoryMode::Timestamp
         ),

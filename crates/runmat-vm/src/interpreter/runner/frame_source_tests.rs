@@ -5,10 +5,13 @@ use runmat_execution::{Digest, ExecutableSourceMapV2, ExecutableSourceRecordV2};
 use runmat_types::{ProgramFunctionId, ProgramSourceId};
 
 fn selected_runtime() -> runmat_runtime::context::RuntimeContext {
+    selected_runtime_for("value = 1;")
+}
+
+fn selected_runtime_for(text: &str) -> runmat_runtime::context::RuntimeContext {
     let runtime = runmat_runtime::context::RuntimeContext::new(Rc::new(
         runmat_runtime::execution::RuntimeExecutionService::new(),
     ));
-    let text = "value = 1;";
     let map = ExecutableSourceMapV2::new(vec![ExecutableSourceRecordV2 {
         source_id: ProgramSourceId(0),
         owner_identity: "fixture".into(),
@@ -163,6 +166,7 @@ fn semantic_profiler_records_selected_bodies_nested_parents_and_language_error_e
             ProfilerCapacities {
                 invocations: 8,
                 history: 16,
+                lines: 0,
             },
             ProfilerHistoryMode::Timestamp,
         )
@@ -242,4 +246,134 @@ fn inactive_semantic_profiler_needs_no_clock_and_retains_no_definition_lease() {
         runtime.service_ports().timing().is_err(),
         "the inactive observer cannot restore an absent clock"
     );
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn semantic_profiler_lines_use_compiler_statements_and_retained_definition_keys() {
+    use runmat_runtime::context::{ProfilerCapacities, ProfilerHistoryMode, ProfilerLineKind};
+    let text = "out=profile_lines(2);\nfunction y=profile_lines(x)\n tmp=x;\n y=tmp;\nend\n";
+    let ast = runmat_parser::parse(text).unwrap();
+    let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty()).unwrap();
+    let mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
+    let compiled =
+        crate::bytecode::compile(&hir.assembly, &mir, hir.assembly.entrypoints[0].id).unwrap();
+    let mut body = compiled
+        .bound_functions
+        .values()
+        .find(|body| body.display_name == "profile_lines")
+        .unwrap()
+        .clone();
+    let runtime = selected_runtime_for(text).with_acceleration_policy(
+        runmat_runtime::context::RuntimeAccelerationPolicy {
+            enabled: false,
+            provider: runmat_runtime::context::RuntimeProviderPreference::InProcess,
+            automatic_offload: false,
+            allow_host_fallback: true,
+            calibrate: false,
+        },
+    );
+    let source = runmat_runtime::source_context::SelectedProgramSourceOwner::capture(
+        &runtime,
+        runtime.portable_program_source_map().unwrap(),
+    )
+    .unwrap();
+    body.source_id = Some(crate::BytecodeSourceRef::Runtime(
+        runtime.program_source_ref(ProgramSourceId(0)).unwrap(),
+    ));
+    let program = Digest::sha256("profile compiled lines");
+    body.binding_origin = Some(runmat_execution::FunctionBindingOrigin {
+        program,
+        function: ProgramFunctionId(u32::try_from(body.function.0).unwrap()),
+    });
+    let function = body.function;
+    let owner = std::sync::Arc::clone(&body.definition_owner);
+    let mut registry = FunctionRegistry::new(HashMap::from([(function, body.clone())]));
+    registry
+        .attach_selected_program_source_owner([function], program, &source)
+        .unwrap();
+    let prepared = runtime
+        .prepare_profiler_collector(
+            ProfilerCapacities {
+                invocations: 4,
+                history: 0,
+                lines: 16,
+            },
+            ProfilerHistoryMode::None,
+        )
+        .unwrap();
+    runtime.commit_profiler_collector(prepared).unwrap();
+    for x in [2., 5.] {
+        let result = futures::executor::block_on(invoke_semantic_function_value_in_context(
+            function.0,
+            &[Value::Num(x)],
+            1,
+            &registry,
+            runtime.clone(),
+        ))
+        .unwrap();
+        assert_eq!(result.as_slice(), &[Value::Num(x)]);
+    }
+    body.definition_owner = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+    let new_owner = std::sync::Arc::clone(&body.definition_owner);
+    let mut replacement = FunctionRegistry::new(HashMap::from([(function, body)]));
+    replacement
+        .attach_selected_program_source_owner([function], program, &source)
+        .unwrap();
+    futures::executor::block_on(invoke_semantic_function_value_in_context(
+        function.0,
+        &[Value::Num(8.)],
+        1,
+        &replacement,
+        runtime.clone(),
+    ))
+    .unwrap();
+    let status = runtime.profiler_collector_status().unwrap();
+    assert_eq!(
+        (
+            status.completed,
+            status.line_sites,
+            status.open_lines,
+            status.abandoned_lines
+        ),
+        (3, 3, 0, 0)
+    );
+    let rows = (0..status.line_records)
+        .map(|index| runtime.profiler_line_observation(index).unwrap())
+        .collect::<Vec<_>>();
+    for line in [3, 4] {
+        let old = rows
+            .iter()
+            .find(|row| {
+                row.kind() == ProfilerLineKind::SourceLine(line) && row.matches_definition(&owner)
+            })
+            .unwrap();
+        let new = rows
+            .iter()
+            .find(|row| {
+                row.kind() == ProfilerLineKind::SourceLine(line)
+                    && row.matches_definition(&new_owner)
+            })
+            .unwrap();
+        assert_eq!(old.visits(), 2);
+        assert_eq!(new.visits(), 1);
+        let (started, completed, failed) = old.instructions().unwrap();
+        assert!(
+            started > old.visits(),
+            "multiple opcodes do not become multiple line visits"
+        );
+        assert_eq!((completed, failed), (started, 0));
+        assert!(old.completed_elapsed().is_some());
+        assert!(
+            old.same_source_as(new),
+            "equal source does not collapse distinct definition identity"
+        );
+    }
+    runtime.clear_profiler_collector().unwrap();
+    assert!(
+        owner.has_handles(),
+        "read observations retain immutable identity independently"
+    );
+    drop(rows);
+    assert!(!owner.has_handles());
 }

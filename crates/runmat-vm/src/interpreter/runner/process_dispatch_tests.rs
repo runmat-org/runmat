@@ -226,6 +226,7 @@ fn nested_process_stack_calls_retire_a_pending_leaf_on_drop() {
                     runmat_runtime::context::ProfilerCapacities {
                         invocations: NESTED_PROCESS_DEPTH + 2,
                         history: 0,
+                        lines: 0,
                     },
                     runmat_runtime::context::ProfilerHistoryMode::None,
                 )

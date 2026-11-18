@@ -29,47 +29,123 @@ impl std::fmt::Display for StatementPcProjectionError {
         write!(formatter, "invalid MIR statement PC authority: {self:?}")
     }
 }
+impl std::error::Error for StatementPcProjectionError {}
+
+/// Validated immutable statement authority without an ordinary Vec allocation.
+#[derive(Clone, Copy)]
+pub struct StatementPcProjection<'a> {
+    points: &'a BTreeMap<ProgramPointId, usize>,
+    instruction_count: usize,
+}
+impl<'a> StatementPcProjection<'a> {
+    pub fn new(
+        points: &'a BTreeMap<ProgramPointId, usize>,
+        instruction_count: usize,
+    ) -> Result<Self, StatementPcProjectionError> {
+        let projection = Self {
+            points,
+            instruction_count,
+        };
+        for range in projection.checked_iter() {
+            range?;
+        }
+        Ok(projection)
+    }
+    fn checked_iter(self) -> CheckedRanges<'a> {
+        CheckedRanges {
+            points: self.points.iter(),
+            instruction_count: self.instruction_count,
+            previous: None,
+            selected_function: None,
+            failed: false,
+        }
+    }
+    pub fn iter(self) -> StatementPcRanges<'a> {
+        StatementPcRanges {
+            inner: self.checked_iter(),
+        }
+    }
+}
+
+pub struct StatementPcRanges<'a> {
+    inner: CheckedRanges<'a>,
+}
+impl Iterator for StatementPcRanges<'_> {
+    type Item = StatementPcRange;
+    fn next(&mut self) -> Option<Self::Item> {
+        self.inner
+            .next()
+            .map(|range| range.expect("validated immutable statement projection"))
+    }
+}
+struct CheckedRanges<'a> {
+    points: std::collections::btree_map::Iter<'a, ProgramPointId, usize>,
+    instruction_count: usize,
+    previous: Option<(ProgramPointId, usize)>,
+    selected_function: Option<runmat_types::ProgramFunctionId>,
+    failed: bool,
+}
+impl Iterator for CheckedRanges<'_> {
+    type Item = Result<StatementPcRange, StatementPcProjectionError>;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.failed {
+            return None;
+        }
+        for (&point, &pc) in self.points.by_ref() {
+            let error = if self
+                .selected_function
+                .is_some_and(|function| function != point.function)
+            {
+                Some(StatementPcProjectionError::MixedFunctions(point))
+            } else if pc > self.instruction_count {
+                Some(StatementPcProjectionError::PcOutsideInstructions(point))
+            } else {
+                match self.previous {
+                    Some((start, _))
+                        if start.block == point.block
+                            && start.position.checked_add(1) != Some(point.position) =>
+                    {
+                        Some(StatementPcProjectionError::MissingStatementBoundary(point))
+                    }
+                    Some((_, start_pc)) if start_pc > pc => {
+                        Some(StatementPcProjectionError::NonMonotonicPc(point))
+                    }
+                    previous
+                        if previous.is_none_or(|(start, _)| start.block != point.block)
+                            && point.position != 0 =>
+                    {
+                        Some(StatementPcProjectionError::MissingBlockEntry(point))
+                    }
+                    _ => None,
+                }
+            };
+            if let Some(error) = error {
+                self.failed = true;
+                return Some(Err(error));
+            }
+            self.selected_function = Some(point.function);
+            let previous = self.previous.replace((point, pc));
+            if let Some((start, start_pc)) =
+                previous.filter(|(start, _)| start.block == point.block)
+            {
+                return Some(Ok(StatementPcRange {
+                    statement: start,
+                    start: start_pc,
+                    end: pc,
+                }));
+            }
+        }
+        None
+    }
+}
 
 pub(super) fn project_statement_pcs(
     resume_points: &BTreeMap<ProgramPointId, usize>,
     instruction_count: usize,
 ) -> Result<Vec<StatementPcRange>, StatementPcProjectionError> {
+    let projection = StatementPcProjection::new(resume_points, instruction_count)?;
     let mut ranges = Vec::with_capacity(resume_points.len());
-    let mut previous: Option<(ProgramPointId, usize)> = None;
-    let mut selected_function = None;
-
-    for (&point, &pc) in resume_points {
-        if selected_function.is_some_and(|function| function != point.function) {
-            return Err(StatementPcProjectionError::MixedFunctions(point));
-        }
-        selected_function = Some(point.function);
-        if pc > instruction_count {
-            return Err(StatementPcProjectionError::PcOutsideInstructions(point));
-        }
-        match previous {
-            Some((start_point, start_pc)) if start_point.block == point.block => {
-                if start_point.position.checked_add(1) != Some(point.position) {
-                    return Err(StatementPcProjectionError::MissingStatementBoundary(point));
-                }
-                if start_pc > pc {
-                    return Err(StatementPcProjectionError::NonMonotonicPc(point));
-                }
-                ranges.push(StatementPcRange {
-                    statement: start_point,
-                    start: start_pc,
-                    end: pc,
-                });
-            }
-            Some((_, start_pc)) if start_pc > pc => {
-                return Err(StatementPcProjectionError::NonMonotonicPc(point));
-            }
-            _ if point.position != 0 => {
-                return Err(StatementPcProjectionError::MissingBlockEntry(point));
-            }
-            _ => {}
-        }
-        previous = Some((point, pc));
-    }
+    ranges.extend(projection.iter());
     Ok(ranges)
 }
 
@@ -116,6 +192,13 @@ mod tests {
             ]
         );
         let ranges = project_statement_pcs(&points, 12).unwrap();
+        assert_eq!(
+            StatementPcProjection::new(&points, 12)
+                .unwrap()
+                .iter()
+                .collect::<Vec<_>>(),
+            ranges
+        );
         assert_eq!(ranges[0].start, ranges[0].end);
     }
 
@@ -148,6 +231,7 @@ mod tests {
             ),
         ] {
             assert_eq!(project_statement_pcs(&points, 3), Err(expected));
+            assert_eq!(StatementPcProjection::new(&points, 3).err(), Some(expected));
         }
     }
 }

@@ -1,0 +1,489 @@
+//! Bounded ordinary-dispatch intervals and explicit optimized coverage gaps.
+use super::*;
+use std::sync::Arc;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProfilerLineKind {
+    SourceLine(u64),
+    /// Half-open VM span with no per-instruction line measurements.
+    UnavailableVmSpan {
+        start: usize,
+        end: usize,
+    },
+}
+
+#[derive(Clone)]
+pub(super) struct LineRecord {
+    identity: SemanticIdentity,
+    kind: ProfilerLineKind,
+    visits: u64,
+    started: u64,
+    completed: u64,
+    failed: u64,
+    elapsed: Duration,
+}
+pub(super) struct OpenLine {
+    record: usize,
+    sequence: u64,
+    start: RuntimePhysicalClockObservation,
+}
+
+/// Retained Rust observation, not MATLAB ExecutedLines or execution authority.
+/// Duration includes only completed instruction intervals and may overlap
+/// child-call intervals. An unavailable span has no duration or instruction count.
+pub struct ProfilerLineObservation {
+    record: LineRecord,
+}
+impl ProfilerLineObservation {
+    pub fn kind(&self) -> ProfilerLineKind {
+        self.record.kind
+    }
+    pub fn visits(&self) -> u64 {
+        self.record.visits
+    }
+    pub fn instructions(&self) -> Option<(u64, u64, u64)> {
+        matches!(self.record.kind, ProfilerLineKind::SourceLine(_)).then_some((
+            self.record.started,
+            self.record.completed,
+            self.record.failed,
+        ))
+    }
+    pub fn completed_elapsed(&self) -> Option<Duration> {
+        matches!(self.record.kind, ProfilerLineKind::SourceLine(_)).then_some(self.record.elapsed)
+    }
+    pub fn matches_definition(
+        &self,
+        definition: &Arc<runmat_value::FunctionDefinitionOwner>,
+    ) -> bool {
+        self.record.identity._definition.matches(definition)
+    }
+    pub fn same_source_as(&self, other: &Self) -> bool {
+        same_source(&self.record.identity, &other.record.identity)
+    }
+}
+
+fn same_source(left: &SemanticIdentity, right: &SemanticIdentity) -> bool {
+    match (&left.source, &right.source) {
+        (Some((a, ar)), Some((b, br))) => ar == br && a.same_issuance(b),
+        (None, None) => false,
+        _ => false,
+    }
+}
+fn same_identity(left: &SemanticIdentity, right: &SemanticIdentity) -> bool {
+    left._definition == right._definition
+        && (same_source(left, right) || (left.source.is_none() && right.source.is_none()))
+}
+fn fault(
+    collector: &mut Collector,
+    cause: ProfilerFault,
+    error: ProfilerCollectorError,
+) -> crate::RuntimeError {
+    collector.fault.get_or_insert(cause);
+    collector.running = false;
+    collection_error(error)
+}
+
+impl RuntimeContext {
+    fn line_authority(&self, id: ProfilerInvocationId) -> Result<(), crate::RuntimeError> {
+        let owner = {
+            let state = self.state().profiler.borrow();
+            if state.generation != id.generation {
+                return Err(collection_error(ProfilerCollectorError::TransitionConflict));
+            }
+            state
+                .collector
+                .as_ref()
+                .ok_or_else(|| collection_error(ProfilerCollectorError::NotRunning))?
+                .allocation
+                .clone()
+        };
+        let check = if self.cancellation().is_cancelled() {
+            Err(ProfilerCollectorError::Cancelled)
+        } else {
+            owner.as_ref().map_or(Ok(()), |owner| {
+                owner
+                    .checkpoint(self)
+                    .map_err(ProfilerCollectorError::Allocation)
+            })
+        };
+        if let Err(error) = check {
+            let mut state = self.state().profiler.borrow_mut();
+            if state.generation == id.generation {
+                if let Some(collector) = &mut state.collector {
+                    collector.fault.get_or_insert(
+                        if matches!(&error, ProfilerCollectorError::Cancelled) {
+                            ProfilerFault::Cancelled
+                        } else {
+                            ProfilerFault::Authority
+                        },
+                    );
+                    collector.running = false;
+                }
+            }
+            return Err(collection_error(error));
+        }
+        Ok(())
+    }
+    fn line_frame(
+        &self,
+        definition: &Arc<runmat_value::FunctionDefinitionOwner>,
+    ) -> Option<ProfilerInvocationId> {
+        let id = self.profiler_parent?;
+        let state = self.state().profiler.borrow();
+        if id.generation != state.generation {
+            return None;
+        }
+        let collector = state.collector.as_ref()?;
+        if !collector.running || collector.lines.capacity() == 0 {
+            return None;
+        }
+        let entry = collector.invocations.get(id.ordinal)?;
+        (entry.id == id && entry.active && entry.semantic.as_ref()?._definition.matches(definition))
+            .then_some(id)
+    }
+    pub fn profiler_observes_lines_for_definition(
+        &self,
+        definition: &Arc<runmat_value::FunctionDefinitionOwner>,
+    ) -> bool {
+        self.line_frame(definition).is_some()
+    }
+    pub fn profiler_definition_has_line_source(
+        &self,
+        definition: &Arc<runmat_value::FunctionDefinitionOwner>,
+    ) -> bool {
+        let Some(id) = self.line_frame(definition) else {
+            return false;
+        };
+        self.state()
+            .profiler
+            .borrow()
+            .collector
+            .as_ref()
+            .unwrap()
+            .invocations[id.ordinal]
+            .semantic
+            .as_ref()
+            .unwrap()
+            .source
+            .is_some()
+    }
+    pub fn profiler_install_line_sites(
+        &self,
+        definition: &Arc<runmat_value::FunctionDefinitionOwner>,
+    ) {
+        if let Some(id) = self.line_frame(definition) {
+            self.state()
+                .profiler
+                .borrow_mut()
+                .collector
+                .as_mut()
+                .unwrap()
+                .invocations[id.ordinal]
+                .line_sites = true;
+        }
+    }
+    pub fn invalidate_profiler_line_metadata(&self) {
+        let Some(id) = self.profiler_parent else {
+            return;
+        };
+        let mut state = self.state().profiler.borrow_mut();
+        if id.generation != state.generation {
+            return;
+        }
+        if let Some(collector) = &mut state.collector {
+            collector.fault.get_or_insert(ProfilerFault::Metadata);
+            collector.running = false;
+        }
+    }
+
+    /// Called only at an ordinary dispatch site, after fast-path selection.
+    /// None is compiler control/prologue work, without a physical source line.
+    pub fn profiler_begin_line_instruction(
+        &self,
+        definition: &Arc<runmat_value::FunctionDefinitionOwner>,
+        pc: usize,
+        span: Option<(usize, usize)>,
+    ) -> Result<bool, crate::RuntimeError> {
+        let Some(id) = self.line_frame(definition) else {
+            return Ok(false);
+        };
+        let Some(span) = span else {
+            self.line_authority(id)?;
+            let mut state = self.state().profiler.borrow_mut();
+            if state.generation != id.generation {
+                return Err(collection_error(ProfilerCollectorError::TransitionConflict));
+            }
+            let collector = state.collector.as_mut().unwrap();
+            if !collector.running || collector.fault.is_some() {
+                return Err(collection_error(ProfilerCollectorError::Invalidated));
+            }
+            let entry = &mut collector.invocations[id.ordinal];
+            entry.last_line = None;
+            entry.last_pc = Some(pc);
+            return Ok(false);
+        };
+        let line = {
+            let state = self.state().profiler.borrow();
+            let identity = state.collector.as_ref().unwrap().invocations[id.ordinal]
+                .semantic
+                .as_ref()
+                .unwrap();
+            let info = identity.source.as_ref().and_then(|(owner, source)| {
+                owner
+                    .source_ordinal_for(*source)
+                    .and_then(|ordinal| owner.issued_source_info_for(ordinal))
+            });
+            info.filter(|info| {
+                span.0 < span.1
+                    && span.1 <= info.text.len()
+                    && info.text.is_char_boundary(span.0)
+                    && info.text.is_char_boundary(span.1)
+            })
+            .and_then(|info| {
+                crate::CallFrameDiagnosticSource::line_column_from_text(&info.text, Some(span))
+            })
+            .map(|(line, _)| line)
+        };
+        let Some(line) = line else {
+            self.invalidate_profiler_line_metadata();
+            return Err(collection_error(
+                ProfilerCollectorError::InvalidLineMetadata,
+            ));
+        };
+        // No collector borrow survives selected clock/service callbacks.
+        let start = self
+            .profiler_observation(id.generation)
+            .map_err(collection_error)?;
+        let mut state = self.state().profiler.borrow_mut();
+        if state.generation != id.generation {
+            return Err(collection_error(ProfilerCollectorError::TransitionConflict));
+        }
+        let collector = state
+            .collector
+            .as_mut()
+            .ok_or_else(|| collection_error(ProfilerCollectorError::NotRunning))?;
+        if !collector.running || collector.fault.is_some() {
+            return Err(collection_error(ProfilerCollectorError::Invalidated));
+        }
+        let entry = &collector.invocations[id.ordinal];
+        if entry.open_line.is_some() {
+            return Err(fault(
+                collector,
+                ProfilerFault::IncompleteLine,
+                ProfilerCollectorError::IncompleteLine,
+            ));
+        }
+        let identity = entry.semantic.as_ref().unwrap();
+        let kind = ProfilerLineKind::SourceLine(line);
+        let index = collector
+            .lines
+            .iter()
+            .position(|row| row.kind == kind && same_identity(&row.identity, identity));
+        let visit =
+            entry.last_line != Some(line) || entry.last_pc.is_none_or(|previous| pc <= previous);
+        let (old_visits, old_started) = index.map_or((0, 0), |index| {
+            (
+                collector.lines[index].visits,
+                collector.lines[index].started,
+            )
+        });
+        let Some(visits) = old_visits.checked_add(u64::from(visit)) else {
+            return Err(fault(
+                collector,
+                ProfilerFault::Arithmetic,
+                ProfilerCollectorError::ArithmeticOverflow,
+            ));
+        };
+        let Some(started) = old_started.checked_add(1) else {
+            return Err(fault(
+                collector,
+                ProfilerFault::Arithmetic,
+                ProfilerCollectorError::ArithmeticOverflow,
+            ));
+        };
+        let index = match index {
+            Some(index) => index,
+            None => {
+                let index = collector.lines.len();
+                let row = LineRecord {
+                    identity: identity.clone(),
+                    kind,
+                    visits: 0,
+                    started: 0,
+                    completed: 0,
+                    failed: 0,
+                    elapsed: Duration::ZERO,
+                };
+                if collector.lines.try_push(row).is_err() {
+                    return Err(fault(
+                        collector,
+                        ProfilerFault::Capacity,
+                        ProfilerCollectorError::CapacityExhausted,
+                    ));
+                }
+                index
+            }
+        };
+        collector.lines[index].visits = visits;
+        collector.lines[index].started = started;
+        let entry = &mut collector.invocations[id.ordinal];
+        entry.open_line = Some(OpenLine {
+            record: index,
+            sequence: started,
+            start,
+        });
+        entry.last_line = Some(line);
+        entry.last_pc = Some(pc);
+        Ok(true)
+    }
+
+    pub fn profiler_finish_line_instruction(
+        &self,
+        failed: bool,
+    ) -> Result<(), crate::RuntimeError> {
+        let id = self
+            .profiler_parent
+            .ok_or_else(|| collection_error(ProfilerCollectorError::TransitionConflict))?;
+        let expected = {
+            let state = self.state().profiler.borrow();
+            if state.generation != id.generation {
+                return Err(collection_error(ProfilerCollectorError::TransitionConflict));
+            }
+            state
+                .collector
+                .as_ref()
+                .and_then(|collector| collector.invocations.get(id.ordinal))
+                .and_then(|entry| entry.open_line.as_ref())
+                .map(|open| (open.record, open.sequence))
+        };
+        let Some(expected) = expected else {
+            return Ok(());
+        };
+        let end = self
+            .profiler_observation(id.generation)
+            .map_err(collection_error)?;
+        let mut state = self.state().profiler.borrow_mut();
+        if state.generation != id.generation {
+            return Err(collection_error(ProfilerCollectorError::TransitionConflict));
+        }
+        let collector = state
+            .collector
+            .as_mut()
+            .ok_or_else(|| collection_error(ProfilerCollectorError::NotRunning))?;
+        if !collector.running || collector.fault.is_some() {
+            return Err(collection_error(ProfilerCollectorError::Invalidated));
+        }
+        let open = collector.invocations[id.ordinal]
+            .open_line
+            .as_ref()
+            .ok_or_else(|| collection_error(ProfilerCollectorError::TransitionConflict))?;
+        if (open.record, open.sequence) != expected {
+            return Err(collection_error(ProfilerCollectorError::TransitionConflict));
+        }
+        let Ok(elapsed) = end.checked_elapsed_since(&open.start) else {
+            return Err(fault(
+                collector,
+                ProfilerFault::Clock,
+                ProfilerCollectorError::ObservationFailed,
+            ));
+        };
+        let row = &collector.lines[expected.0];
+        let values = row
+            .completed
+            .checked_add(1)
+            .zip(row.failed.checked_add(u64::from(failed)))
+            .zip(row.elapsed.checked_add(elapsed));
+        let Some(((completed, failed), elapsed)) = values else {
+            return Err(fault(
+                collector,
+                ProfilerFault::Arithmetic,
+                ProfilerCollectorError::ArithmeticOverflow,
+            ));
+        };
+        let row = &mut collector.lines[expected.0];
+        row.completed = completed;
+        row.failed = failed;
+        row.elapsed = elapsed;
+        collector.invocations[id.ordinal].open_line = None;
+        Ok(())
+    }
+
+    /// Existing region observation owners report actual skipped spans. This
+    /// records missing coverage without sampling or assigning region time.
+    pub fn profiler_unavailable_line_span(
+        &self,
+        definition: &Arc<runmat_value::FunctionDefinitionOwner>,
+        start: usize,
+        end: usize,
+    ) -> Result<(), crate::RuntimeError> {
+        let Some(id) = self.line_frame(definition) else {
+            return Ok(());
+        };
+        self.line_authority(id)?;
+        let mut state = self.state().profiler.borrow_mut();
+        if state.generation != id.generation {
+            return Err(collection_error(ProfilerCollectorError::TransitionConflict));
+        }
+        let collector = state.collector.as_mut().unwrap();
+        if !collector.running || collector.fault.is_some() {
+            return Err(collection_error(ProfilerCollectorError::Invalidated));
+        }
+        if start >= end || collector.invocations[id.ordinal].open_line.is_some() {
+            return Err(fault(
+                collector,
+                ProfilerFault::Metadata,
+                ProfilerCollectorError::InvalidLineMetadata,
+            ));
+        }
+        let identity = collector.invocations[id.ordinal].semantic.as_ref().unwrap();
+        let kind = ProfilerLineKind::UnavailableVmSpan { start, end };
+        if let Some(index) = collector
+            .lines
+            .iter()
+            .position(|row| row.kind == kind && same_identity(&row.identity, identity))
+        {
+            let Some(visits) = collector.lines[index].visits.checked_add(1) else {
+                return Err(fault(
+                    collector,
+                    ProfilerFault::Arithmetic,
+                    ProfilerCollectorError::ArithmeticOverflow,
+                ));
+            };
+            collector.lines[index].visits = visits;
+        } else {
+            let row = LineRecord {
+                identity: identity.clone(),
+                kind,
+                visits: 1,
+                started: 0,
+                completed: 0,
+                failed: 0,
+                elapsed: Duration::ZERO,
+            };
+            if collector.lines.try_push(row).is_err() {
+                return Err(fault(
+                    collector,
+                    ProfilerFault::Capacity,
+                    ProfilerCollectorError::CapacityExhausted,
+                ));
+            }
+        }
+        let entry = &mut collector.invocations[id.ordinal];
+        entry.last_line = None;
+        entry.last_pc = Some(end);
+        Ok(())
+    }
+    /// Clones only already-retained leases; no backing allocation or time read.
+    pub fn profiler_line_observation(&self, index: usize) -> Option<ProfilerLineObservation> {
+        self.state()
+            .profiler
+            .borrow()
+            .collector
+            .as_ref()?
+            .lines
+            .get(index)
+            .map(|record| ProfilerLineObservation {
+                record: record.clone(),
+            })
+    }
+}

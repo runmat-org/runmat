@@ -66,8 +66,8 @@ controls inside live functions remains unqualified.
 History can be absent, sequence-only or timestamped. Filling history backing
 truncates additional history while invocation timing continues. Exhausting the
 invocation backing invalidates collection instead of silently dropping calls.
-This packet retains bounded invocation records; function aggregation, source
-metadata admission and line timing remain separate work. These records are not
+This packet retains bounded invocation records; complete function aggregation
+and FunctionTable metadata admission remain separate work. These records are not
 a MATLAB FunctionTable or public snapshot. Entry, completion and history
 storage never grow their backing implicitly.
 
@@ -123,7 +123,7 @@ The guard is not installed at interpreter entry, so interpreter resume is not
 mistaken for another function call. A resume still enclosed by the same guarded
 future remains inside that elapsed interval. Direct workspace/script frames,
 direct interpret-function embeddings, standalone native/Core entries, native
-inlined callees, direct builtin/MEX calls and source-line events remain missing
+inlined callees and direct builtin/MEX calls remain missing
 sites. This packet supplies no all-route coverage or public profile output.
 
 Rust embedding preparation/status and an opaque VM-frame bridge are exported
@@ -134,6 +134,63 @@ definition leases through collector retirement, preserved language failures and
 inactive execution with Clock authority absent. Managed cross-command authority
 renewal remains fenced by the original allocation checkpoint; this wiring does
 not weaken it. No builds or tests were run.
+
+## Observe ordinary source dispatch without changing numerical routes
+
+`ProfilerCapacities.lines` now admits one bounded backing for source-line
+aggregates and unavailable VM spans. Zero disables the producer. Each aggregate
+retains the canonical definition lease, exact source issuance/reference and
+physical line. Equal source text or reused function numbers cannot merge a new
+definition. Read-only Rust observations clone those retained leases without
+copying source text or allocating backing, and can outlive collector clear.
+
+The VM borrows a validated `StatementPcProjection` from the existing statement
+PC owner. That owner's Vec API and borrowed iterator share the same validation.
+A forward cursor follows exact MIR statement ranges and resets on backedges.
+It creates no per-frame plan Vec. Compiler statement spans must agree across
+their emitted instructions; physical lines come from the existing diagnostic
+source mapper and the retained original source. Missing source or statement
+maps produce an unavailable-span observation rather than invented lines.
+
+Ordinary dispatch starts a physical interval before the instruction's cleanup
+owner and settles it after actual dispatch, cleanup and load substitution.
+Started, completed and exceptional instruction counts are separate from source
+line visits. Forward consecutive dispatch on one physical line is one visit;
+a line change, unmapped control instruction, unavailable span or backedge starts
+another. This is an internal dispatch-visit definition. Exact MATLAB line-count
+parity for multiline expressions and semicolon-separated statements still needs
+a pinned receipt; do not publish these counts as ExecutedLines yet.
+
+An interval stays open across an awaited instruction. It includes performance
+wall time during that wait and can overlap child-call measurements; it is not
+exclusive self time or device execution time. Scheduler cooperation before
+instruction entry, control/prologue work without a physical span, and region
+selection overhead are unassigned. Unmapped control/prologue instructions also
+produce unavailable-PC observations; branch/loop headers represented only by
+terminators need a canonical source-span bridge before MATLAB line parity.
+A normal or language-error instruction
+result settles its real interval. Drop leaves started work unsettled and
+invalidates collection; function completion cannot manufacture a missing
+instruction exit. Arithmetic overflow, backing exhaustion and metadata or clock
+failure remain explicit faults. No RefCell borrow survives service callbacks or
+awaits, and completion rechecks its interval incarnation after observation.
+
+Fusion and image execution paths remain unchanged. The existing region
+observation owner reports skipped ordinary-dispatch spans, with no elapsed time
+or instruction count. Native results follow their existing publication path;
+profiling does not select original-source execution to populate lines. Numerical
+or publication errors retain their primary failure if gap recording also fails.
+These gaps and incomplete/missing site maps prevent full line-coverage claims.
+
+The compiled source-frame fixture uses actual parser/HIR/MIR statement maps to
+check repeated line visits, multiple opcodes per visit and replacement definition
+identity. Existing statement-PC witnesses compare owned and borrowed validation.
+Collector lifecycle witnesses cover an actual pending interval, exceptional exit,
+bounded line capacity and retirement. The region observer witness confirms that
+unavailable spans create neither a numerical route nor placement timing. Managed
+allocation tests include the line backing in their final-zero gate. No builds
+or tests were run; public controls, complete function metadata/aggregates, native
+site coverage, clock metadata and cross-command managed renewal remain open.
 
 ## Follow the pinned reference
 
@@ -160,11 +217,11 @@ RunMat implementation or release qualification.
 
 | Required fact | Existing source owner | Missing contract |
 | --- | --- | --- |
-| Session state across commands | `runmat-runtime/src/context/state.rs::RuntimeContextState` and `context/runtime.rs::RuntimeContext` | One collector and its configuration, shared by context clones; explicit child-session policy |
+| Session state across commands | `runmat-runtime/src/context/state.rs::RuntimeContextState` and `context/runtime.rs::RuntimeContext` | Managed authority renewal, public option defaults and release-qualified child-session policy |
 | Exact selected callable and source generation | `runmat-vm/src/program_execution/callable_admission.rs`, `bytecode/program/source_facts.rs`, and `interpreter/runner.rs::selected_frame_source_basis` | Issued profiler frame admission after binding, retaining the selected body/source lease |
 | Invocation lifecycle | `interpreter/runner.rs::invoke_semantic_function_with_captures_inner`, `run_interpreter_owned`, and Core source/executable entrypoints | One logical frame across native entry, deoptimization, VM resume, pending polls and Drop |
-| Source execution sites | `bytecode/program.rs::Bytecode::instr_spans` and `interpreter/runner/instruction_loop.rs` coverage-site boundary | Compiler-owned executable line-entry sites and timed intervals, rather than counting every opcode mapped to a line |
-| Clock policy | `context/timing.rs::RuntimeTimingService` and `context/services/selected_timing.rs::RuntimeTimingPort` | Selected physical profiler observation capability, clock-domain identity and truthful precision/speed metadata |
+| Source execution sites | `bytecode/statement_pc.rs`, immutable statement spans and `interpreter/runner/instruction_loop.rs` | Control/terminator span bridge, native/fused site emission and release-qualified line-count semantics |
+| Clock policy | `context/timing.rs::RuntimeTimingService` and `context/services/selected_timing.rs::RuntimeTimingPort` | Remaining timer modes and truthful precision/speed metadata |
 | Bounded retained storage | `context/host_allocation/control_vec.rs::HostControlVec` and `HostControlAllocationOwner` | Exact admitted function/edge/line/history storage, including owned source labels and snapshot publication |
 | Report output | `runmat-filesystem::capture_provider_path`, captured resource leases and `FsStagedOutput`; cancellation helper in `execution/staged_file.rs` | Multi-file report planning, bounded escaping and explicit partial-publication failure behavior |
 
@@ -184,9 +241,9 @@ finite profiling or convert hits into elapsed time.
 
 ## Agree on the first shared production slice
 
-Implement a VM-owned performance-timer collector first only after its clock
-capability and route admission are agreed. This is a proposed causal sequence,
-not a set of callable placeholder APIs:
+The seams above implement parts of the following full-contract sequence. The
+remaining route, authority and publication requirements still need review;
+there are no callable placeholder APIs:
 
 1. Add a selected observation-clock capability to the existing timing port.
    It supplies a domain-checked monotonic physical stamp, a physical epoch

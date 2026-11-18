@@ -251,6 +251,12 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             Some(context.runtime.cpu_cooperation())
         }
     };
+    let mut profiler_lines =
+        super::profiler::LineSites::prepare(bytecode, catch_runtime).map_err(|error| {
+            #[cfg(feature = "native-accel")]
+            fusion_observations.abort();
+            error
+        })?;
     while *pc < bytecode.instructions.len() {
         #[cfg(feature = "wgpu")]
         if let Some(route) = fusion_observations.take_completed_original() {
@@ -346,10 +352,31 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                     interp_engine::check_cancelled(&context.runtime)?;
                 }
                 Ok(image_stages::ImageStageOutcome::Executed { next_pc }) => {
+                    if let Some(definition) = profiler_lines.definition() {
+                        fusion_observations
+                            .profiler_unavailable_span(catch_runtime, definition, *pc, next_pc)
+                            .map_err(|error| {
+                                fusion_observations.abort();
+                                error
+                            })?;
+                    }
                     *pc = next_pc;
                     continue;
                 }
                 Err(error) => {
+                    let coverage = profiler_lines.definition().map_or(Ok(()), |definition| {
+                        fusion_observations.profiler_unavailable_span(
+                            catch_runtime,
+                            definition,
+                            *pc,
+                            *pc + 1,
+                        )
+                    });
+                    let error = runmat_runtime::runtime_error::complete_with_cleanup::<()>(
+                        Err(error),
+                        coverage,
+                    )
+                    .expect_err("primary image attempt failed");
                     fusion_observations.abort();
                     sequence_register.clear(stack);
                     match interp_dispatch::redirect_exception_to_catch(
@@ -520,6 +547,15 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                         Ok(runmat_accelerate::fusion_exec::FusionExecutionOutcome::Executed(
                             mut result,
                         )) => {
+                            let line_coverage =
+                                profiler_lines.definition().map_or(Ok(()), |definition| {
+                                    fusion_observations.profiler_unavailable_span(
+                                        catch_runtime,
+                                        definition,
+                                        span.start,
+                                        span.end + 1,
+                                    )
+                                });
                             trace.submitted(
                                 PlacementVariant::ProviderFusion,
                                 Some(duration_ns_saturating(fusion_started.elapsed())),
@@ -536,6 +572,12 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                                     missing_input_slots,
                                 },
                             ) {
+                                let err =
+                                    runmat_runtime::runtime_error::complete_with_cleanup::<()>(
+                                        Err(err),
+                                        line_coverage,
+                                    )
+                                    .expect_err("primary publication failed");
                                 fusion_observations.abort();
                                 sequence_register.clear(stack);
                                 match interp_dispatch::redirect_exception_to_catch(
@@ -564,6 +606,10 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                                 );
                             }
                             fusion_observations.instruction_exit(executed_pc, *pc);
+                            line_coverage.map_err(|error| {
+                                fusion_observations.abort();
+                                error
+                            })?;
                             continue;
                         }
                         Ok(
@@ -585,6 +631,20 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                             interp_engine::check_cancelled(&context.runtime)?;
                         }
                         Err(accel_fusion::FusionAttemptError::Terminal(err)) => {
+                            let coverage =
+                                profiler_lines.definition().map_or(Ok(()), |definition| {
+                                    fusion_observations.profiler_unavailable_span(
+                                        catch_runtime,
+                                        definition,
+                                        span.start,
+                                        span.end + 1,
+                                    )
+                                });
+                            let err = runmat_runtime::runtime_error::complete_with_cleanup::<()>(
+                                Err(err),
+                                coverage,
+                            )
+                            .expect_err("primary fusion attempt failed");
                             fusion_observations.abort();
                             sequence_register.clear(stack);
                             match interp_dispatch::redirect_exception_to_catch(
@@ -735,6 +795,13 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         // Bracket actual slot/operand retirement, including temporary drops
         // inside a wholly-ready instruction. The registered frame follows the
         // original slot/stack owners, so surviving aliases remain visible.
+        let profiler_line_started = profiler_lines
+            .before_instruction(catch_runtime, *pc)
+            .map_err(|error| {
+                #[cfg(feature = "native-accel")]
+                fusion_observations.abort();
+                error
+            })?;
         let cleanup = context.runtime.function_cleanup_scope()?;
         let dispatch_future = interp_dispatch::dispatch_instruction(
             interp_dispatch::DispatchMeta {
@@ -829,6 +896,11 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             },
             Err(error) => Err(error),
         };
+        let dispatch_result = super::profiler::finish_instruction(
+            catch_runtime,
+            profiler_line_started,
+            dispatch_result,
+        );
         let dispatch_result = match dispatch_result {
             Ok(result) => result,
             Err(err) => {

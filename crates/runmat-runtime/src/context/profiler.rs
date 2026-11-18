@@ -5,6 +5,8 @@ use super::{
     RuntimePhysicalClockObservation, RuntimePhysicalObservationClock,
 };
 use std::{rc::Weak, time::Duration};
+mod lines;
+pub use lines::{ProfilerLineKind, ProfilerLineObservation};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProfilerHistoryMode {
@@ -17,6 +19,8 @@ pub enum ProfilerHistoryMode {
 pub struct ProfilerCapacities {
     pub invocations: usize,
     pub history: usize,
+    /// Zero disables line observation; positive backing bounds lines and gaps.
+    pub lines: usize,
 }
 
 #[derive(Debug)]
@@ -35,6 +39,9 @@ pub enum ProfilerCollectorError {
     Cancelled,
     IdentityExhausted,
     InvalidSemanticSource,
+    InvalidLineMetadata,
+    IncompleteLine,
+    ArithmeticOverflow,
 }
 impl std::fmt::Display for ProfilerCollectorError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -78,6 +85,9 @@ pub enum ProfilerFault {
     Clock,
     Authority,
     Cancelled,
+    Metadata,
+    IncompleteLine,
+    Arithmetic,
 }
 
 struct Invocation {
@@ -88,7 +98,12 @@ struct Invocation {
     active: bool,
     failed: bool,
     semantic: Option<SemanticIdentity>,
+    open_line: Option<lines::OpenLine>,
+    last_line: Option<u64>,
+    last_pc: Option<usize>,
+    line_sites: bool,
 }
+#[derive(Clone)]
 struct SemanticIdentity {
     _definition: runmat_value::FunctionDefinitionLease,
     source: Option<(
@@ -106,6 +121,7 @@ struct Collector {
     allocation: Option<HostControlAllocationOwner>,
     invocations: HostControlVec<Invocation>,
     history: HostControlVec<HistoryEvent>,
+    lines: HostControlVec<lines::LineRecord>,
     history_mode: ProfilerHistoryMode,
     history_truncated: bool,
     running: bool,
@@ -175,6 +191,10 @@ pub struct ProfilerCollectorStatus {
     pub semantic: usize,
     pub source_backed: usize,
     pub parented: usize,
+    pub line_records: usize,
+    pub line_sites: usize,
+    pub open_lines: usize,
+    pub abandoned_lines: usize,
 }
 
 /// One VM frame owns this guard through body execution and function cleanup.
@@ -238,6 +258,11 @@ impl ProfilerInvocationGuard {
             .ok_or(ProfilerCollectorError::NotRunning)?;
         if collector.fault.is_some() {
             return Err(ProfilerCollectorError::Invalidated);
+        }
+        if collector.invocations[self.id.ordinal].open_line.is_some() {
+            collector.fault = Some(ProfilerFault::IncompleteLine);
+            collector.running = false;
+            return Err(ProfilerCollectorError::IncompleteLine);
         }
         if collector
             .invocations
@@ -319,6 +344,7 @@ impl RuntimeContext {
         let invocations =
             HostControlVec::with_capacity(capacities.invocations, allocation.as_ref())?;
         let history = HostControlVec::with_capacity(capacities.history, allocation.as_ref())?;
+        let lines = HostControlVec::with_capacity(capacities.lines, allocation.as_ref())?;
         if let Some(owner) = &allocation {
             owner.checkpoint(self)?;
         }
@@ -331,6 +357,7 @@ impl RuntimeContext {
                 allocation,
                 invocations,
                 history,
+                lines,
                 history_mode,
                 history_truncated: false,
                 running: true,
@@ -484,6 +511,10 @@ impl RuntimeContext {
                 active: true,
                 failed: false,
                 semantic: None,
+                open_line: None,
+                last_line: None,
+                last_pc: None,
+                line_sites: false,
             })
             .is_err()
         {
@@ -541,6 +572,22 @@ impl RuntimeContext {
                     .invocations
                     .iter()
                     .filter(|entry| entry.parent.is_some())
+                    .count(),
+                line_records: collector.lines.len(),
+                line_sites: collector
+                    .invocations
+                    .iter()
+                    .filter(|entry| entry.line_sites)
+                    .count(),
+                open_lines: collector
+                    .invocations
+                    .iter()
+                    .filter(|entry| entry.active && entry.open_line.is_some())
+                    .count(),
+                abandoned_lines: collector
+                    .invocations
+                    .iter()
+                    .filter(|entry| !entry.active && entry.open_line.is_some())
                     .count(),
             })
     }

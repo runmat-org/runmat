@@ -50,6 +50,18 @@ fn region_exit(span: &InstrSpan, executed_pc: usize, next_pc: usize) -> RegionEx
 }
 
 impl FusionRegionObservations {
+    /// The selected region skipped ordinary VM dispatch. Keep its numerical
+    /// route unchanged and report missing source-line coverage, never timing.
+    pub(super) fn profiler_unavailable_span(
+        &self,
+        runtime: &runmat_runtime::context::RuntimeContext,
+        definition: &std::sync::Arc<runmat_value::FunctionDefinitionOwner>,
+        start: usize,
+        end: usize,
+    ) -> Result<(), runmat_runtime::RuntimeError> {
+        runtime.profiler_unavailable_line_span(definition, start, end)
+    }
+
     #[cfg(feature = "wgpu")]
     pub(super) fn route_audit_slot(
         &mut self,
@@ -360,6 +372,55 @@ impl FusionRegionObservations {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn skipped_span_reports_unavailable_lines_without_timing_or_route_substitution() {
+        use runmat_runtime::context::{
+            ProfilerCapacities, ProfilerHistoryMode, ProfilerLineKind, RuntimeContext,
+        };
+        let runtime = RuntimeContext::new(std::rc::Rc::new(
+            runmat_runtime::execution::RuntimeExecutionService::new(),
+        ));
+        let prepared = runtime
+            .prepare_profiler_collector(
+                ProfilerCapacities {
+                    invocations: 1,
+                    history: 0,
+                    lines: 1,
+                },
+                ProfilerHistoryMode::None,
+            )
+            .unwrap();
+        runtime.commit_profiler_collector(prepared).unwrap();
+        let definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+        let (runtime, frame) = runtime
+            .enter_semantic_profiler_frame(
+                runmat_value::FunctionDefinitionOwner::issue(&definition, 1),
+                None,
+            )
+            .unwrap();
+        let observations = FusionRegionObservations::default();
+        observations
+            .profiler_unavailable_span(&runtime, &definition, 4, 9)
+            .unwrap();
+        observations
+            .profiler_unavailable_span(&runtime, &definition, 4, 9)
+            .unwrap();
+        let row = runtime.profiler_line_observation(0).unwrap();
+        assert_eq!(
+            row.kind(),
+            ProfilerLineKind::UnavailableVmSpan { start: 4, end: 9 }
+        );
+        assert_eq!(row.visits(), 2);
+        assert_eq!(row.instructions(), None);
+        assert_eq!(row.completed_elapsed(), None);
+        assert!(
+            observations.0.is_empty(),
+            "coverage gaps create no numerical route or placement ticket"
+        );
+        frame.complete(&runtime, Ok(())).unwrap();
+    }
 
     #[test]
     fn only_execution_of_final_instruction_completes_a_region() {

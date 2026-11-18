@@ -10,6 +10,7 @@ fn start(runtime: &RuntimeContext, invocations: usize, history: usize, mode: Pro
             ProfilerCapacities {
                 invocations,
                 history,
+                lines: 0,
             },
             mode,
         )
@@ -34,6 +35,7 @@ fn nested_invocations_keep_parent_identity_and_history_saturation_keeps_timings(
             ProfilerCapacities {
                 invocations: 2,
                 history: 0,
+                lines: 0,
             },
             ProfilerHistoryMode::None,
         )
@@ -95,7 +97,8 @@ fn preparation_conflicts_and_clear_fence_old_guards_without_mutating_new_generat
         runtime.prepare_profiler_collector(
             ProfilerCapacities {
                 invocations: usize::MAX,
-                history: 0
+                history: 0,
+                lines: 0
             },
             ProfilerHistoryMode::None
         ),
@@ -107,6 +110,7 @@ fn preparation_conflicts_and_clear_fence_old_guards_without_mutating_new_generat
             ProfilerCapacities {
                 invocations: 2,
                 history: 2,
+                lines: 0,
             },
             ProfilerHistoryMode::Sequence,
         )
@@ -204,4 +208,99 @@ fn invocation_capacity_exhaustion_is_a_fault_not_silent_history_truncation() {
     let status = runtime.profiler_collector_status().unwrap();
     assert_eq!(status.fault, Some(ProfilerFault::Capacity));
     assert!(!status.history_truncated);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn line_frame(
+    capacity: usize,
+) -> (
+    RuntimeContext,
+    RuntimeProfilerFrame,
+    std::sync::Arc<runmat_value::FunctionDefinitionOwner>,
+) {
+    use runmat_execution::{Digest, ExecutableSourceMapV2, ExecutableSourceRecordV2};
+    use runmat_types::ProgramSourceId;
+    let text = "a=1;\nb=2;";
+    let map = ExecutableSourceMapV2::new(vec![ExecutableSourceRecordV2 {
+        source_id: ProgramSourceId(0),
+        owner_identity: "profiler fixture".into(),
+        relative_path: "line.m".into(),
+        content_revision: Digest::sha256(text.as_bytes()),
+        display_name: "line.m".into(),
+        text: text.into(),
+    }])
+    .unwrap();
+    let runtime = crate::source_context::bind_portable_source_map_v2(runtime(), &map).unwrap();
+    let owner = crate::source_context::SelectedProgramSourceOwner::capture(&runtime, &map).unwrap();
+    let reference = runtime.program_source_ref(ProgramSourceId(0)).unwrap();
+    let prepared = runtime
+        .prepare_profiler_collector(
+            ProfilerCapacities {
+                invocations: 2,
+                history: 0,
+                lines: capacity,
+            },
+            ProfilerHistoryMode::None,
+        )
+        .unwrap();
+    runtime.commit_profiler_collector(prepared).unwrap();
+    let definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+    let lease = runmat_value::FunctionDefinitionOwner::issue(&definition, 1);
+    let (runtime, frame) = runtime
+        .enter_semantic_profiler_frame(lease, Some((owner, reference)))
+        .unwrap();
+    (runtime, frame, definition)
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn pending_line_interval_is_unsettled_after_drop_not_a_zero_duration_exit() {
+    use std::future::Future;
+    let (runtime, frame, definition) = line_frame(2);
+    let observer = runtime.clone();
+    let mut pending = Box::pin(async move {
+        assert!(runtime
+            .profiler_begin_line_instruction(&definition, 0, Some((0, 4)))
+            .unwrap());
+        futures::future::pending::<()>().await;
+        runtime.profiler_finish_line_instruction(false).unwrap();
+        frame.complete(&runtime, Ok(()))
+    });
+    let mut context = std::task::Context::from_waker(futures::task::noop_waker_ref());
+    assert!(pending.as_mut().poll(&mut context).is_pending());
+    assert_eq!(observer.profiler_collector_status().unwrap().open_lines, 1);
+    drop(pending);
+    let status = observer.profiler_collector_status().unwrap();
+    assert_eq!(
+        (status.completed, status.open_lines, status.abandoned_lines),
+        (0, 0, 1)
+    );
+    assert_eq!(status.fault, Some(ProfilerFault::Abandoned));
+    let row = observer.profiler_line_observation(0).unwrap();
+    assert_eq!(row.instructions(), Some((1, 0, 0)));
+    observer.clear_profiler_collector().unwrap();
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn line_backing_does_not_grow_and_exceptional_instruction_exit_is_measured() {
+    let (runtime, frame, definition) = line_frame(1);
+    runtime
+        .profiler_begin_line_instruction(&definition, 0, Some((0, 4)))
+        .unwrap();
+    runtime.profiler_finish_line_instruction(true).unwrap();
+    assert_eq!(
+        runtime.profiler_line_observation(0).unwrap().instructions(),
+        Some((1, 1, 1))
+    );
+    assert!(runtime
+        .profiler_begin_line_instruction(&definition, 1, Some((5, 9)))
+        .is_err());
+    assert_eq!(runtime.profiler_collector_status().unwrap().line_records, 1);
+    assert_eq!(
+        runtime.profiler_collector_status().unwrap().fault,
+        Some(ProfilerFault::Capacity)
+    );
+    drop(frame);
+    runtime.clear_profiler_collector().unwrap();
 }

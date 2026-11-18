@@ -42,3 +42,149 @@ pub(super) fn enter(
     let (runtime, frame) = runtime.enter_semantic_profiler_frame(definition, source)?;
     Ok((runtime, Some(frame)))
 }
+
+/// A borrowed compiler projection follows forward PCs without a plan Vec.
+/// Backedges restart only this immutable cursor, not the invocation identity.
+pub(super) enum LineSites<'a> {
+    Disabled,
+    Active {
+        definition: &'a std::sync::Arc<runmat_value::FunctionDefinitionOwner>,
+        projection: crate::bytecode::StatementPcProjection<'a>,
+        cursor: crate::bytecode::StatementPcRanges<'a>,
+        current: Option<crate::bytecode::StatementPcRange>,
+        previous: Option<usize>,
+        spans: &'a [runmat_hir::Span],
+    },
+}
+impl<'a> LineSites<'a> {
+    pub(super) fn prepare(
+        bytecode: &'a Bytecode,
+        runtime: &RuntimeContext,
+    ) -> Result<Self, RuntimeError> {
+        if !runtime.profiler_observes_semantic_frames() {
+            return Ok(Self::Disabled);
+        }
+        let Some(body) = bytecode
+            .active_function
+            .and_then(|function| bytecode.function_registry.get(function))
+        else {
+            return Ok(Self::Disabled);
+        };
+        let definition = &body.definition_owner;
+        if !runtime.profiler_observes_lines_for_definition(definition) {
+            return Ok(Self::Disabled);
+        }
+        if !runtime.profiler_definition_has_line_source(definition)
+            || bytecode.resume_points.is_empty()
+        {
+            if !bytecode.instructions.is_empty() {
+                runtime.profiler_unavailable_line_span(
+                    definition,
+                    0,
+                    bytecode.instructions.len(),
+                )?;
+            }
+            return Ok(Self::Disabled);
+        }
+        let projection = crate::bytecode::StatementPcProjection::new(
+            &bytecode.resume_points,
+            bytecode.instructions.len(),
+        )
+        .map_err(|error| {
+            runtime.invalidate_profiler_line_metadata();
+            runmat_runtime::build_runtime_error(error.to_string())
+                .with_identifier("RunMat:Profiler:LineMetadata")
+                .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
+                .with_source(error)
+                .build()
+        })?;
+        // Compiler SpanGuard attaches the owning statement span to every
+        // emitted instruction. Do not derive a statement from its opcode.
+        for range in projection.iter().filter(|range| range.start < range.end) {
+            let spans = bytecode.instr_spans.get(range.start..range.end);
+            if spans.is_none_or(|spans| spans.iter().any(|span| Some(span) != spans.first())) {
+                runtime.invalidate_profiler_line_metadata();
+                return Err(runmat_runtime::build_runtime_error(
+                    "profiler statement spans disagree with compiler PC authority",
+                )
+                .with_identifier("RunMat:Profiler:LineMetadata")
+                .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
+                .build());
+            }
+        }
+        runtime.profiler_install_line_sites(definition);
+        Ok(Self::Active {
+            definition,
+            projection,
+            cursor: projection.iter(),
+            current: None,
+            previous: None,
+            spans: &bytecode.instr_spans,
+        })
+    }
+    pub(super) fn definition(
+        &self,
+    ) -> Option<&std::sync::Arc<runmat_value::FunctionDefinitionOwner>> {
+        match self {
+            Self::Disabled => None,
+            Self::Active { definition, .. } => Some(definition),
+        }
+    }
+    pub(super) fn before_instruction(
+        &mut self,
+        runtime: &RuntimeContext,
+        pc: usize,
+    ) -> Result<bool, RuntimeError> {
+        let Self::Active {
+            definition,
+            projection,
+            cursor,
+            current,
+            previous,
+            spans,
+        } = self
+        else {
+            return Ok(false);
+        };
+        if previous.is_some_and(|previous| pc < previous) {
+            *cursor = projection.iter();
+            *current = None;
+        }
+        *previous = Some(pc);
+        loop {
+            match current {
+                Some(range) if range.end > pc => break,
+                _ => {
+                    *current = cursor.next();
+                    if current.is_none() {
+                        break;
+                    }
+                }
+            }
+        }
+        let span = current
+            .as_ref()
+            .filter(|range| range.start <= pc && pc < range.end)
+            .and_then(|range| spans.get(range.start))
+            .filter(|span| span.start < span.end)
+            .map(|span| (span.start, span.end));
+        if span.is_none() {
+            // A dispatch outside a compiler statement has no qualified line.
+            // Retain that coverage gap instead of silently inventing line 1.
+            runtime.profiler_unavailable_line_span(definition, pc, pc + 1)?;
+        }
+        runtime.profiler_begin_line_instruction(definition, pc, span)
+    }
+}
+
+pub(super) fn finish_instruction<T>(
+    runtime: &RuntimeContext,
+    started: bool,
+    result: Result<T, RuntimeError>,
+) -> Result<T, RuntimeError> {
+    if !started {
+        return result;
+    }
+    let completion = runtime.profiler_finish_line_instruction(result.is_err());
+    runmat_runtime::runtime_error::complete_with_cleanup(result, completion)
+}

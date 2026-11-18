@@ -53,7 +53,8 @@ fn replay_advances_monotonic_wall_calendar_and_explicit_cpu_without_host_samplin
         context.prepare_profiler_collector(
             crate::context::profiler::ProfilerCapacities {
                 invocations: 2,
-                history: 0
+                history: 0,
+                lines: 0
             },
             crate::context::profiler::ProfilerHistoryMode::None
         ),

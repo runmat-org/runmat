@@ -43,7 +43,8 @@ pub mod host_effect;
 pub(crate) mod profiler;
 pub use profiler::{
     PreparedProfilerCollector, ProfilerCapacities, ProfilerCollectorError, ProfilerCollectorStatus,
-    ProfilerFault, ProfilerHistoryMode, RuntimeProfilerFrame,
+    ProfilerFault, ProfilerHistoryMode, ProfilerLineKind, ProfilerLineObservation,
+    RuntimeProfilerFrame,
 };
 pub(crate) mod host_presentation;
 mod local_task_admission;
