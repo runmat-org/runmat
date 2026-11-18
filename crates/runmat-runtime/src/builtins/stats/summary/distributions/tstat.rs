@@ -26,7 +26,7 @@ async fn evaluate(
     runtime: Option<&crate::context::RuntimeContext>,
     nu: Value,
 ) -> BuiltinResult<Value> {
-    let count = crate::output_count::current_output_count().unwrap_or(1);
+    let count = crate::output_count::current_output_count_in(runtime).unwrap_or(1);
     if count > 2 {
         return Err(normal_error("tstat", "tstat: expected at most two outputs"));
     }
@@ -55,16 +55,11 @@ async fn evaluate(
     cooperation.completed(0).await?;
     admit_workspace(runtime)?;
     numeric_inputs("tstat", &[&nu], NumericShapePolicy::Broadcast)?;
-    let mean_plan = NormalOutputPlan::inspect(
-        "tstat",
-        &nu,
-        crate::call::FunctionArgumentView::from_slice(&[]),
-    )?;
-    let variance_plan = NormalOutputPlan::inspect(
-        "tstat",
-        &nu,
-        crate::call::FunctionArgumentView::from_slice(&[]),
-    )?;
+    let rest = crate::call::FunctionArgumentView::from_slice(&[]);
+    let mean_plan = NormalOutputPlan::inspect("tstat", &nu, rest)?;
+    let variance_plan = (count == 2)
+        .then(|| NormalOutputPlan::inspect("tstat", &nu, rest))
+        .transpose()?;
     let nu = normal_value_to_tensor("tstat", "nu", nu).await?;
     admit_workspace(runtime)?;
     let shape = nu.shape().to_vec();
@@ -92,12 +87,12 @@ async fn evaluate(
     }
     cooperation.completed(0).await?;
     admit_workspace(runtime)?;
-    let mean = mean_plan.finish("tstat", shape.clone(), means)?;
-    if count == 2 {
+    if let Some(variance_plan) = variance_plan {
+        let mean = mean_plan.finish("tstat", shape.clone(), means)?;
         let variance = variance_plan.finish("tstat", shape, variances)?;
         Ok(Value::output_list(vec![mean, variance]))
     } else {
-        Ok(mean)
+        mean_plan.finish("tstat", shape, means)
     }
 }
 
@@ -212,7 +207,10 @@ mod tests {
                         )
                         .unwrap();
                     }
-                    let _count = crate::output_count::push_output_count(Some(count)).unwrap();
+                    let _count = {
+                        let _selected = runtime.enter();
+                        crate::output_count::push_output_count(Some(count)).unwrap()
+                    };
                     let before = ledger.snapshot().free_bytes();
                     let output = block_on(evaluate(Some(&runtime), Value::Tensor(input))).unwrap();
                     let values = match &output {
@@ -294,7 +292,11 @@ mod tests {
             RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
         );
         runtime.set_error_namespace("MomentsTurnScope");
-        let _count = crate::output_count::push_output_count(Some(2)).unwrap();
+        let _count = {
+            let _selected = runtime.enter();
+            crate::output_count::push_output_count(Some(2)).unwrap()
+        };
+        let baseline = ledger.snapshot();
         let error = block_on(evaluate(
             Some(&runtime),
             Value::Tensor(Tensor::new(vec![3.0; 4], vec![2, 2]).unwrap()),
@@ -304,8 +306,9 @@ mod tests {
         assert!(crate::runtime_error::error_has_control_cancellation_origin(
             &error
         ));
-        assert!(ledger.snapshot().peak_reserved_bytes > 0);
-        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        let after = ledger.snapshot();
+        assert!(after.peak_reserved_bytes > baseline.peak_reserved_bytes);
+        assert_eq!(after.live_reserved_bytes, baseline.live_reserved_bytes);
     }
 
     #[test]
@@ -364,6 +367,15 @@ mod tests {
         }
         let _count = crate::output_count::push_output_count(Some(3)).unwrap();
         assert!(block_on(tstat_builtin(Value::Num(3.0))).is_err());
+
+        let selected = crate::context::RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        assert_eq!(
+            block_on(evaluate(Some(&selected), Value::Num(3.0))).unwrap(),
+            Value::Num(0.0),
+            "an unscoped selected invocation must not inherit a foreign request"
+        );
     }
 
     #[test]

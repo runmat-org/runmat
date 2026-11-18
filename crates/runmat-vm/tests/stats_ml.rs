@@ -461,7 +461,13 @@ fn kmeans_surface_executes_from_scripts() {
 #[test]
 fn student_t_distribution_surface_executes_from_scripts() {
     let vars = execute_source(
-        "p = tcdf(0, 10); q = tcdf(10, 99, 'upper'); d = tpdf(0, 1); x = tinv(0.95, 50); r = trnd(5, 2, 3);",
+        "p = tcdf(0, 10); q = tcdf(10, 99, 'upper'); d = tpdf(0, 1); x = tinv(0.95, 50); r = trnd(5, 2, 3); \
+         m = tstat([3; 4]); \
+         assert(isequal(m, [0; 0])); \
+         [ms, vs] = tstat(single([1 1.5 2 3])); \
+         assert(isa(ms, 'single') && isa(vs, 'single') && isequal(size(vs), [1 4])); \
+         assert(isnan(ms(1)) && all(ms(2:end) == 0)); \
+         assert(all(isnan(vs(1:3))) && vs(4) == 3);",
     )
     .expect("student t distribution script");
     assert!(has_num(&vars, 0.5));
