@@ -150,6 +150,27 @@ fn timetable_conversion_surface_executes_from_scripts() {
 }
 
 #[test]
+fn istabular_classifies_values_through_compiled_calls() {
+    let _strict = runmat_runtime::compatibility::push_runmat_extensions_enabled(false);
+    execute_source(
+        r#"
+T = table(1);
+TT = timetable(seconds([1;2]), [10;20]);
+tf = istabular(T);
+assert(islogical(tf) && isscalar(tf) && tf);
+assert(isequal(istabular(TT), true));
+assert(isequal(istabular(table()), true));
+assert(isequal(istabular(TT([], :)), true));
+tf = istabular([]);
+assert(islogical(tf) && isscalar(tf) && ~tf);
+assert(isequal(istabular({T, TT}), false));
+istabular(T);
+"#,
+    )
+    .expect("compiled istabular calls in MATLAB compatibility mode");
+}
+
+#[test]
 fn categorical_dictionary_and_selector_surface_executes_from_scripts() {
     let _runmat = runmat_runtime::compatibility::push_runmat_extensions_enabled(true);
     let vars = execute_source(

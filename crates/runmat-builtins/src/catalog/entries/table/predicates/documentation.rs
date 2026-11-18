@@ -4,14 +4,14 @@ pub(super) const ISTABULAR_DOCUMENTATION: BuiltinDocumentation = BuiltinDocument
     title: Some("istabular"),
     slug: Some("istabular"),
     summary: "Determine whether a value is a table or timetable.",
-    description: "`istabular(A)` returns one logical scalar: true for tables and timetables, false for all other values. It is equivalent to `istable(A) || istimetable(A)`.",
+    description: "`tf = istabular(A)` returns logical true if `A` is a table or timetable, including an empty one. Other values return logical false. The result is a scalar and is equivalent to `istable(A) || istimetable(A)`.",
     keywords: &["istabular", "table", "timetable", "predicate"],
     related: &["table", "timetable", "istable", "istimetable"],
     sections: &[
         PLACEMENT,
         BuiltinDocumentationSection {
             heading: "Tall arrays",
-            paragraphs: &["MATLAB also accepts tall arrays. RunMat does not currently have a tall-array value type."],
+            paragraphs: &["MATLAB also supports tall arrays and classifies them by their underlying type. RunMat does not currently provide a tall-array value type. Passing a datastore does not test the type of the values it reads."],
         },
     ],
     examples: &[BuiltinExample {
@@ -23,10 +23,19 @@ pub(super) const ISTABULAR_DOCUMENTATION: BuiltinDocumentation = BuiltinDocument
         harness: BuiltinExampleHarness::Portable,
         fixture: BuiltinExampleFixture::None,
         requirements: BuiltinExampleRequirements::NONE,
-        verification: BuiltinExampleVerification::Assertions { source: "assert(istabular(T)); assert(istabular(TT)); assert(~istabular([1;2]));" },
+        verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(istabular(T), true)); assert(isequal(istabular(TT), true)); assert(isequal(istabular([1;2]), false));" },
     }],
-    links: &[BuiltinDocumentationLink { label: "MathWorks istabular reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/istabular.html") }],
-    evidence: BuiltinDocumentationEvidence { implementation: &[SOURCE], verification: &[TEST, INTEGRATION, BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Non-tabular and resident values", location: "crates/runmat-runtime/src/builtins/table/builtins/predicates.rs" }], notes: &[] },
+    links: &[BuiltinDocumentationLink { label: "MathWorks istabular reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/istabular.html") }],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[SOURCE],
+        verification: &[
+            TEST,
+            INTEGRATION,
+            BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Resident input and runtime output arity", location: "crates/runmat-runtime/src/builtins/table/builtins/predicates.rs" },
+            BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Browser table and timetable predicates", location: "crates/runmat-wasm/tests/symptom_browser_regressions.rs" },
+        ],
+        notes: &[],
+    },
     status: Some(BuiltinDocumentationStatus::Partial),
     ..ISTABLE_DOCUMENTATION
 };

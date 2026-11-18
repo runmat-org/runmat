@@ -7,11 +7,12 @@ use runmat_macros::runtime_builtin;
     builtin_path = "crate::builtins::table::builtins"
 )]
 pub(crate) async fn istabular_builtin(value: Value) -> BuiltinResult<Value> {
-    Ok(Value::Bool(matches!(
-        value,
-        Value::Object(ref object)
-            if object.is_class(TABLE_CLASS) || object.is_class(TIMETABLE_CLASS)
-    )))
+    crate::output_count::validate_fixed_outputs(
+        &runmat_builtins::ISTABULAR_DESCRIPTOR,
+        &runmat_builtins::ISTABULAR_TOO_MANY_OUTPUTS,
+        "istabular",
+    )?;
+    Ok(Value::Bool(is_table_value(&value)))
 }
 
 #[runtime_builtin(
@@ -115,9 +116,24 @@ mod tests {
             let handle = crate::builtins::common::gpu_helpers::upload_tensor(provider, &tensor)
                 .expect("upload integer");
             let value = Value::GpuTensor(handle);
+            let err = block_on(crate::call_builtin_async_with_outputs(
+                "istabular",
+                std::slice::from_ref(&value),
+                2,
+            ))
+            .expect_err("istabular has only one output");
             assert_eq!(
-                block_on(istabular_builtin(value.clone())).unwrap(),
-                Value::Bool(false)
+                err.identifier(),
+                runmat_builtins::ISTABULAR_TOO_MANY_OUTPUTS.identifier
+            );
+            assert_eq!(
+                block_on(crate::call_builtin_async(
+                    "istabular",
+                    std::slice::from_ref(&value),
+                ))
+                .unwrap()
+                .value(),
+                &Value::Bool(false)
             );
             assert_eq!(
                 block_on(istable_builtin(value.clone())).unwrap(),
