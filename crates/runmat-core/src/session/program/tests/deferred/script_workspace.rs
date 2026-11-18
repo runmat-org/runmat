@@ -33,6 +33,10 @@ fn workspace(value: f64) -> PayloadGraph {
 }
 
 async fn request() -> GraphExecutionRequest {
+    request_with_source("created = snapshot + 1;").await
+}
+
+async fn request_with_source(source: &str) -> GraphExecutionRequest {
     let mut session = RunMatSession::with_options(false, false).unwrap();
     // The frozen script reads caller inputs. Give the real compiler the
     // same names and values that the portable request carries below.
@@ -48,7 +52,7 @@ async fn request() -> GraphExecutionRequest {
                 "script-workspace-contract",
                 "script_workspace.m",
                 "script_workspace.m",
-                "created = snapshot + 1;",
+                source,
             ),
             None,
         )
@@ -225,6 +229,73 @@ async fn script_workspace_role_refuses_old_schemas_function_products_and_worker_
     let response = runmat_vm::execute_graph_request_with_context(request, runtime).await;
     assert!(
         matches!(response, ProgramExecutionResponse::Failure { message }
-        if message == "script workspace execution is not implemented by this worker")
+        if message == "script workspace execution requires explicit selected worker capability admission")
+    );
+}
+
+#[tokio::test]
+async fn script_worker_admission_requires_selected_capability_runtime_and_exact_program() {
+    use runmat_execution::resource::Capability;
+    use runmat_vm::{GraphFailureSourceRecorder, SelectedScriptWorkerAdmission};
+    let request = request().await;
+    let (admitted, _) = request
+        .clone()
+        .into_validated()
+        .unwrap()
+        .into_admitted_with_bundles();
+    let runtime =
+        runmat_runtime::context::RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let foreign =
+        runmat_runtime::context::RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    assert!(SelectedScriptWorkerAdmission::for_selected_host(
+        &runtime,
+        &admitted,
+        &Default::default()
+    )
+    .is_err());
+    let capabilities = [Capability::GraphScriptWorkspaceV15].into_iter().collect();
+    let admission =
+        SelectedScriptWorkerAdmission::for_selected_host(&runtime, &admitted, &capabilities)
+            .unwrap();
+    let (admitted, bundles) = request
+        .clone()
+        .into_validated()
+        .unwrap()
+        .into_admitted_with_bundles();
+    let rejected = runmat_vm::prepare_graph_request_with_worker_admission_recording(
+        admitted,
+        bundles,
+        foreign,
+        None,
+        admission,
+        &GraphFailureSourceRecorder::new(),
+    );
+    assert!(
+        matches!(rejected, Err(ProgramExecutionResponse::Failure { message })
+        if message.contains("selected Runtime or primary program"))
+    );
+    let (admitted, _) = request
+        .into_validated()
+        .unwrap()
+        .into_admitted_with_bundles();
+    let admission =
+        SelectedScriptWorkerAdmission::for_selected_host(&runtime, &admitted, &capabilities)
+            .unwrap();
+    let (changed, bundles) = request_with_source("created = snapshot + 2;")
+        .await
+        .into_validated()
+        .unwrap()
+        .into_admitted_with_bundles();
+    let rejected = runmat_vm::prepare_graph_request_with_worker_admission_recording(
+        changed,
+        bundles,
+        runtime,
+        None,
+        admission,
+        &GraphFailureSourceRecorder::new(),
+    );
+    assert!(
+        matches!(rejected, Err(ProgramExecutionResponse::Failure { message })
+        if message.contains("selected Runtime or primary program"))
     );
 }

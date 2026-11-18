@@ -69,6 +69,27 @@ pub fn prepare_graph_request_with_selected_foreign_ports_recording(
         bundles,
         runtime,
         Some(selected_foreign_ports),
+        None,
+        failure_sources,
+    )
+}
+
+/// Opt-in host boundary. Existing preparation entrypoints supply no Script
+/// admission and preserve their default refusal before selected host effects.
+pub fn prepare_graph_request_with_worker_admission_recording(
+    admitted: ArchiveAdmittedGraphExecutionRequest,
+    bundles: Vec<AdmittedGraphUnitBundle>,
+    runtime: RuntimeContext,
+    selected_foreign_ports: Option<SelectedGraphForeignPorts>,
+    worker_admission: SelectedScriptWorkerAdmission,
+    failure_sources: &GraphFailureSourceRecorder,
+) -> Result<(PreparedSelectedGraph, SelectedGraphCleanupContexts), ProgramExecutionResponse> {
+    prepare(
+        admitted,
+        bundles,
+        runtime,
+        selected_foreign_ports,
+        Some(worker_admission),
         failure_sources,
     )
 }
@@ -78,14 +99,28 @@ pub(super) fn prepare(
     bundles: Vec<AdmittedGraphUnitBundle>,
     runtime: RuntimeContext,
     selected_foreign_ports: Option<SelectedGraphForeignPorts>,
+    worker_admission: Option<SelectedScriptWorkerAdmission>,
     failure_sources: &GraphFailureSourceRecorder,
 ) -> Result<(PreparedSelectedGraph, SelectedGraphCleanupContexts), ProgramExecutionResponse> {
     if matches!(
         &admitted.request().roots,
         runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. }
     ) {
+        let admission = worker_admission.ok_or_else(|| {
+            failure(
+                "script workspace execution requires explicit selected worker capability admission",
+            )
+        })?;
+        admission.check(&runtime, &admitted)?;
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(&runtime),
+            "batch",
+            "script worker preparation requires admitted control storage",
+        )
+        .map_err(|error| runtime_failure_response(error, &runtime))?;
+    } else if worker_admission.is_some() {
         return Err(failure(
-            "script workspace execution is not implemented by this worker",
+            "script worker admission cannot authorize a callable request",
         ));
     }
     if !failure_sources.claim() {

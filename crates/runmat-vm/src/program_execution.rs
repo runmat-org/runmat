@@ -43,9 +43,10 @@ pub use graph_request::{
     compiled_graph_execution_capabilities, execute_graph_request,
     execute_graph_request_with_context, execute_graph_request_with_context_recording,
     execute_graph_request_with_selected_foreign_ports_recording, execute_prepared_graph_request,
-    prepare_graph_request_with_selected_foreign_ports_recording, GraphFailureSourceRecorder,
+    prepare_graph_request_with_selected_foreign_ports_recording,
+    prepare_graph_request_with_worker_admission_recording, GraphFailureSourceRecorder,
     PreparedSelectedGraph, RestoredSelectedGraph, SelectedGraphCleanupContexts,
-    SelectedGraphForeignPorts,
+    SelectedGraphForeignPorts, SelectedScriptWorkerAdmission,
 };
 pub use region_sources::encode_portable_region_sources_v1;
 pub use unit_admission::{

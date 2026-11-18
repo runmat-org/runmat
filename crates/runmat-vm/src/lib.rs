@@ -128,8 +128,9 @@ pub use program_execution::{
     execute_program_request, execute_program_request_with_context,
     execute_program_request_with_context_and_bundle, materialize_deferred_call,
     materialize_deferred_graph_call, prepare_graph_request_with_selected_foreign_ports_recording,
-    runtime_failure_response, GraphFailureSourceRecorder, PreparedSelectedGraph,
-    RestoredSelectedGraph, SelectedGraphCleanupContexts, SelectedGraphForeignPorts,
+    prepare_graph_request_with_worker_admission_recording, runtime_failure_response,
+    GraphFailureSourceRecorder, PreparedSelectedGraph, RestoredSelectedGraph,
+    SelectedGraphCleanupContexts, SelectedGraphForeignPorts, SelectedScriptWorkerAdmission,
 };
 pub use runtime::workspace::{
     take_updated_workspace_assigned_report, take_updated_workspace_state, workspace_admission,
