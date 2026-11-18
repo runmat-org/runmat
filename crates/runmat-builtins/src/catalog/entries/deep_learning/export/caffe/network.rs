@@ -84,12 +84,12 @@ const EXAMPLE: BuiltinExample = BuiltinExample {
         root: BuiltinFilesystemRoot::IsolatedWorkspace,
         entries: &[
             BuiltinFilesystemEntry::File {
-                relative_path: "image.prototxt",
-                content: BuiltinFixtureContent::Utf8(DEPLOYMENT),
-            },
-            BuiltinFilesystemEntry::File {
                 relative_path: "image.caffemodel",
                 content: BuiltinFixtureContent::Bytes(WEIGHTS),
+            },
+            BuiltinFilesystemEntry::File {
+                relative_path: "image.prototxt",
+                content: BuiltinFixtureContent::Utf8(DEPLOYMENT),
             },
         ],
     }),

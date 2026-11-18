@@ -262,17 +262,17 @@ macro_rules! queue_entry {
     };
 }
 const CALL: &[EffectKind] = &[
-    EffectKind::MaySuspend,
-    EffectKind::MayThrow,
     EffectKind::EnvironmentRead,
     EffectKind::EnvironmentWrite,
-];
-const SHUFFLE_EFFECTS: &[EffectKind] = &[
     EffectKind::MaySuspend,
     EffectKind::MayThrow,
+];
+const SHUFFLE_EFFECTS: &[EffectKind] = &[
     EffectKind::EnvironmentRead,
     EffectKind::EnvironmentWrite,
     EffectKind::Randomness,
+    EffectKind::MaySuspend,
+    EffectKind::MayThrow,
 ];
 queue_entry!(
     QUEUE,

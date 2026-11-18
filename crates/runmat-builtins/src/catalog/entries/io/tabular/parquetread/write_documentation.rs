@@ -25,11 +25,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         program: "T = table([1; 2; 3], 'VariableNames', {'sample'});\nparquetwrite('samples.parquet', T, RowGroupHeights=2);",
         display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
         harness: BuiltinExampleHarness::NativeFilesystem,
-        fixture: BuiltinExampleFixture::Filesystem(BuiltinFilesystemFixture {
-            id: BuiltinExampleFixtureId { local_name: "parquetwrite-table" },
-            root: BuiltinFilesystemRoot::IsolatedWorkspace,
-            entries: &[],
-        }),
+        fixture: BuiltinExampleFixture::None,
         requirements: BuiltinExampleRequirements::NONE,
         verification: BuiltinExampleVerification::Assertions { source: "R = parquetread('samples.parquet'); assert(isequal(R.sample, [1; 2; 3]));" },
     }],

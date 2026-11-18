@@ -27,11 +27,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         program: "S = struct('speed', 12, 'unitAttribute', 'm/s');\nwritestruct(S, 'config.xml', StructNodeName='config');",
         display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
         harness: BuiltinExampleHarness::NativeFilesystem,
-        fixture: BuiltinExampleFixture::Filesystem(BuiltinFilesystemFixture {
-            id: BuiltinExampleFixtureId { local_name: "writestruct-xml" },
-            root: BuiltinFilesystemRoot::IsolatedWorkspace,
-            entries: &[],
-        }),
+        fixture: BuiltinExampleFixture::None,
         requirements: BuiltinExampleRequirements::NONE,
         verification: BuiltinExampleVerification::Assertions { source: "doc = xmlread('config.xml'); assert(strcmp(doc.DocumentElement.TagName, 'config'));" },
     }],

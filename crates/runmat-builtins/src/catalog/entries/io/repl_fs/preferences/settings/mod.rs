@@ -381,9 +381,9 @@ const fn entry_with_callbacks(
                     EffectKind::EnvironmentRead,
                     EffectKind::EnvironmentWrite,
                     EffectKind::HostCallback,
-                    EffectKind::Unknown,
                     EffectKind::MaySuspend,
                     EffectKind::MayThrow,
+                    EffectKind::Unknown,
                 ]
             } else if mutates {
                 &[

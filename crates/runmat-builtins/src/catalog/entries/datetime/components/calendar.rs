@@ -113,7 +113,7 @@ pub const CALENDAR_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     },
     contract: BuiltinContractDeclaration {
         inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
-        effects: &[EffectKind::Clock, EffectKind::UserInterface, EffectKind::MayThrow],
+        effects: &[EffectKind::UserInterface, EffectKind::Clock, EffectKind::MayThrow],
         ..DATE_CATALOG_ENTRY.contract
     },
     suppress_auto_output: true,

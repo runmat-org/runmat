@@ -250,7 +250,12 @@ parallel_entry!(
     BuiltinContractMaturity::Incomplete,
     BuiltinAsyncBehavior::MaySuspend,
     BuiltinPurity::Impure,
-    &CURRENT_EFFECTS
+    &[
+        EffectKind::EnvironmentRead,
+        EffectKind::Network,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ]
 );
 parallel_entry!(
     WAIT_CATALOG_ENTRY,
