@@ -129,10 +129,24 @@ fn caffe_layer_import_admits_only_real_sequential_layer_mappings() {
             "not a single image-input chain",
         ),
         (format!("{IMAGE_CHAIN}{bad_axis}"), "Softmax with axis=-1"),
-        (format!("{IMAGE_CHAIN}{conv}"), "Convolution with 5 outputs"),
+        (
+            format!("{IMAGE_CHAIN}{conv}"),
+            "Convolution kernel exceeds the padded input",
+        ),
+        (
+            format!(
+                "{IMAGE_CHAIN}{}",
+                conv.replace("kernel_size:3", "kernel_size:1 bias_term:false")
+            ),
+            "bias=false",
+        ),
         (
             IMAGE_CHAIN.replace("7, 1, 2, 3", "7, 3, 2, 3"),
-            "requires grayscale",
+            "an RGB deployment requires a Convolution or InnerProduct",
+        ),
+        (
+            IMAGE_CHAIN.replace("7, 1, 2, 3", "7, 2, 2, 3"),
+            "one grayscale or three RGB input channels",
         ),
     ] {
         let error = from_bytes(source.as_bytes(), None, None).unwrap_err();

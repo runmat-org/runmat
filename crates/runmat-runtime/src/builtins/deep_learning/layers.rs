@@ -17,6 +17,7 @@ use super::{
 };
 
 pub(super) mod image_input;
+pub(super) mod spatial;
 
 // Structural layer dimensions are exposed as double-valued metadata. Admit
 // only integers that retain their value through that representation boundary.

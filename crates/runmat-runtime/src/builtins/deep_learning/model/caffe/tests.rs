@@ -194,7 +194,7 @@ fn caffe_checkpoint_binding_keeps_double_words_without_rounding() {
     );
     let source = checkpoint(&bytes).unwrap();
     let bound = bind(&plan, &source, NETWORK).unwrap();
-    let (weight, b) = bound.dense("ip", NETWORK).unwrap();
+    let (weight, b) = bound.parameters("ip", NETWORK).unwrap();
     assert_eq!(
         weight.as_f64_slice().unwrap()[0].to_bits(),
         precise.to_bits()
@@ -360,6 +360,77 @@ fn caffe_network_import_classifies_with_trained_weights_and_documented_classes()
     // Center in RGB order, map the first projection to BGR [1 2 5], and
     // preserve that learned order through the second projection: [1 5].
     infer(network.value(), &rgb, 5, "2", 0.017_986_21);
+
+    std::fs::write(
+        &prototxt,
+        r#"
+        layer { name:"images" type:"Input" top:"x" }
+        layer { name:"conv" type:"Convolution" bottom:"x" top:"map"
+          convolution_param { num_output:1 axis:-3 kernel_size:2 } }
+        layer { name:"dense" type:"InnerProduct" bottom:"map" top:"scores"
+          inner_product_param { num_output:2 } }
+        layer { name:"prob" type:"Softmax" bottom:"scores" top:"prob" }
+        "#,
+    )
+    .unwrap();
+    let input_size = Value::Tensor(Tensor::new(vec![2., 3., 3.], vec![1, 3]).unwrap());
+    let no_weights = block_on(call_builtin_async(
+        "importCaffeLayers",
+        &[
+            files[0].clone(),
+            Value::string("InputSize"),
+            input_size.clone(),
+        ],
+    ))
+    .unwrap();
+    let Value::ObjectArray(untrained) = no_weights.value() else {
+        panic!("typed layer row")
+    };
+    let Value::Object(conv) = &untrained.data()[1] else {
+        panic!("typed convolution layer")
+    };
+    assert!(conv.class_name().is(K::Convolution2D.class()));
+    assert!(matches!(conv.property("Weights"), Some(Value::Tensor(weights)) if weights.is_empty()));
+    let args = [
+        files[0].clone(),
+        files[1].clone(),
+        Value::string("InputSize"),
+        input_size,
+    ];
+    let packed = |shape: &[u64]| {
+        [
+            layer_record(
+                b"conv",
+                b"Convolution",
+                &[
+                    packed_single(shape, &[0., 1., 0., 0., 0., 0., 0., 0., 0., 0., 2., 0.]),
+                    packed_single(&[1], &[0.5]),
+                ],
+            ),
+            single_layer(b"dense", 2, 2, &[0., 1. / 16., 0., 0.], &[0., 3.]),
+        ]
+        .concat()
+    };
+    std::fs::write(&caffemodel, packed(&[1, 2, 3, 2])).unwrap();
+    assert!(block_on(call_builtin_async(NETWORK, &args))
+        .unwrap_err()
+        .message()
+        .contains("expected Weights [1, 3, 2, 2]"));
+
+    std::fs::write(&caffemodel, packed(&[1, 3, 2, 2])).unwrap();
+    let network = block_on(call_builtin_async(NETWORK, &args)).unwrap();
+    let image = Value::Tensor(
+        Tensor::from_f32(
+            vec![
+                1., 10., 2., 20., 3., 30., 9., 8., 7., 6., 5., 4., 4., 40., 5., 50., 6., 60.,
+            ],
+            vec![2, 3, 3],
+        )
+        .unwrap(),
+    );
+    // Caffe selects the top-right blue and twice the bottom-left red, then
+    // adds bias. The feature row is [25.5, 46.5]; the logits are [46.5/16, 3].
+    infer(network.value(), &image, 5, "2", 0.476_579_67);
 }
 
 #[test]

@@ -10,14 +10,16 @@ use crate::{
     builtins::deep_learning::{
         layer_helpers::character_row,
         layer_object,
-        layers::{fully_connected_object, image_input},
+        layers::{fully_connected_object, image_input, spatial::convolution_2d},
     },
     context::RuntimeContext,
     execution::RootedValue,
     BuiltinResult,
 };
 
-use super::super::{input_spec::ImageInputSize, layer_collection};
+use super::super::{
+    execution::host::conv::spatial::Spec, input_spec::ImageInputSize, layer_collection,
+};
 use super::{
     deployment::Deployment,
     invalid,
@@ -152,11 +154,40 @@ impl Dense {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Conv {
+    pub(super) spec: Spec,
+    pub(super) channels: usize,
+    bgr_input: bool,
+}
+
+impl Conv {
+    pub(super) fn caffe_index(self, feature: usize) -> usize {
+        let [kh, kw] = self.spec.kernel;
+        let row = feature % kh;
+        let col = (feature / kh) % kw;
+        let planes = (feature / kh) / kw;
+        let channel = planes % self.channels;
+        let output = planes / self.channels;
+        let channel = if self.bgr_input { 2 - channel } else { channel };
+        // Caffe's OIHW records vary width fastest. Cross-correlation uses
+        // the same filter orientation, so neither kernel axis is flipped.
+        ((output * self.channels + channel) * kh + row) * kw + col
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Learnables {
+    Dense(Dense),
+    Conv(Conv),
+}
+
 enum Step {
     Relu,
     Dropout(f64),
     Softmax,
     Dense(Dense),
+    Conv(Conv),
 }
 
 pub(super) fn admit<'a>(
@@ -214,6 +245,55 @@ pub(super) fn admit<'a>(
                 geometry = DenseInput::Vector(outputs); // Caffe preserves only N and the output width.
                 Step::Dense(dense)
             }
+            Op::Convolution {
+                outputs,
+                kernel,
+                stride,
+                pad,
+                dilation,
+                groups: 1,
+                bias: true,
+            } => {
+                let DenseInput::Image {
+                    height,
+                    width,
+                    channels,
+                } = geometry
+                else {
+                    return Err(unsupported(
+                        function,
+                        "Convolution requires a spatial image input",
+                    ));
+                };
+                let ImageShape([_, _, out_h, out_w]) = operation
+                    .image_output(ImageShape([1, channels, height, width]), node.at)
+                    .map_err(|source| {
+                        if source.kind == super::text::ErrorKind::Unsupported {
+                            unsupported(function, source)
+                        } else {
+                            invalid(function, source)
+                        }
+                    })?
+                    .expect("Convolution produces an NCHW image");
+                let conv = Conv {
+                    spec: Spec {
+                        kernel,
+                        stride,
+                        dilation,
+                        pad: [pad[0], pad[0], pad[1], pad[1]],
+                        filters: outputs,
+                    },
+                    channels,
+                    bgr_input,
+                };
+                bgr_input = false;
+                geometry = DenseInput::Image {
+                    height: out_h,
+                    width: out_w,
+                    channels: outputs,
+                };
+                Step::Conv(conv)
+            }
             _ => {
                 return Err(unsupported(
                     function,
@@ -229,7 +309,7 @@ pub(super) fn admit<'a>(
     if bgr_input {
         return Err(unsupported(
             function,
-            "an RGB deployment requires an InnerProduct to map Caffe's BGR channels",
+            "an RGB deployment requires a Convolution or InnerProduct to map Caffe's BGR channels",
         ));
     }
     Ok(Plan {
@@ -240,13 +320,14 @@ pub(super) fn admit<'a>(
 }
 
 impl Plan<'_> {
-    pub(super) fn sources(&self) -> impl Iterator<Item = (&str, &'static str, Option<Dense>)> {
+    pub(super) fn sources(&self) -> impl Iterator<Item = (&str, &'static str, Option<Learnables>)> {
         std::iter::once((self.name, "Input", None)).chain(self.steps.iter().map(|(name, step)| {
             let (kind, dense) = match *step {
                 Step::Relu => ("ReLU", None),
                 Step::Dropout(_) => ("Dropout", None),
                 Step::Softmax => ("Softmax", None),
-                Step::Dense(dense) => ("InnerProduct", Some(dense)),
+                Step::Dense(dense) => ("InnerProduct", Some(Learnables::Dense(dense))),
+                Step::Conv(conv) => ("Convolution", Some(Learnables::Conv(conv))),
             };
             (*name, kind, dense)
         }))
@@ -307,7 +388,7 @@ fn materialize(
     plan: Plan<'_>,
     mean: Option<Value>,
     function: &'static str,
-    mut dense_parameters: impl FnMut(&str) -> BuiltinResult<(Value, Value)>,
+    mut parameters: impl FnMut(&str) -> BuiltinResult<(Value, Value)>,
 ) -> BuiltinResult<Vec<Value>> {
     let options = |name: &str| BTreeMap::from([(O::Name, Value::string(name))]);
     let mut values = Vec::with_capacity(plan.steps.len() + 1);
@@ -338,7 +419,7 @@ fn materialize(
                 input
                     .width()
                     .ok_or_else(|| invalid(function, "InnerProduct input width overflows"))?;
-                let (weights, bias) = dense_parameters(name)?;
+                let (weights, bias) = parameters(name)?;
                 let mut options = options(name);
                 options.extend([
                     (O::Weights, weights),
@@ -352,6 +433,18 @@ fn materialize(
                     ),
                 ]);
                 values.push(fully_connected_object(outputs, options, function)?);
+                continue;
+            }
+            Step::Conv(conv) => {
+                let (weights, bias) = parameters(name)?;
+                values.push(convolution_2d(
+                    conv.spec,
+                    conv.channels,
+                    name,
+                    weights,
+                    bias,
+                    function,
+                )?);
                 continue;
             }
         };
@@ -383,7 +476,7 @@ pub(super) fn materialize_bound(
     function: &'static str,
 ) -> BuiltinResult<Vec<Value>> {
     materialize(plan, mean, function, |name| {
-        let (weights, bias) = bound.dense(name, function)?;
+        let (weights, bias) = bound.parameters(name, function)?;
         Ok((Value::Tensor(weights), Value::Tensor(bias)))
     })
 }

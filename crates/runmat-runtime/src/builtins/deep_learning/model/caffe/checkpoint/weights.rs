@@ -5,16 +5,57 @@ use runmat_value::Tensor;
 
 use crate::{builtins::deep_learning::deep_learning_error, BuiltinResult};
 
-use super::super::layers::{Dense, Plan};
+use super::super::layers::{Conv, Dense, Learnables, Plan};
 use super::{Checkpoint, Words};
 
 pub(in crate::builtins::deep_learning::model::caffe) struct Bound<'a> {
-    dense: BTreeMap<&'a str, DenseBinding<'a>>,
+    parameters: BTreeMap<&'a str, Binding<'a>>,
 }
 
-struct DenseBinding<'a> {
-    spec: Dense,
-    inputs: usize,
+#[derive(Clone, Copy)]
+enum Layout {
+    Dense { spec: Dense, inputs: usize },
+    Convolution(Conv),
+}
+
+impl Layout {
+    fn source_shapes(self) -> (Vec<usize>, [usize; 1]) {
+        match self {
+            Self::Dense { spec, inputs } => (vec![spec.outputs, inputs], [spec.outputs]),
+            Self::Convolution(conv) => {
+                let [height, width] = conv.spec.kernel;
+                (
+                    vec![conv.spec.filters, conv.channels, height, width],
+                    [conv.spec.filters],
+                )
+            }
+        }
+    }
+
+    fn target_shapes(self) -> (Vec<usize>, Vec<usize>) {
+        match self {
+            Self::Dense { spec, inputs } => (vec![spec.outputs, inputs], vec![spec.outputs, 1]),
+            Self::Convolution(conv) => (
+                conv.spec.weight_shape(conv.channels).to_vec(),
+                conv.spec.bias_shape().to_vec(),
+            ),
+        }
+    }
+
+    fn weight_source_index(self, destination: usize) -> usize {
+        match self {
+            Self::Dense { spec, inputs } => {
+                let output = destination % spec.outputs;
+                let feature = destination / spec.outputs;
+                output * inputs + spec.caffe_index(feature)
+            }
+            Self::Convolution(conv) => conv.caffe_index(destination),
+        }
+    }
+}
+
+struct Binding<'a> {
+    layout: Layout,
     weights: Words<'a>,
     bias: Words<'a>,
 }
@@ -37,7 +78,7 @@ pub(in crate::builtins::deep_learning::model::caffe) fn bind<'a>(
     source: &Checkpoint<'a>,
     function: &'static str,
 ) -> BuiltinResult<Bound<'a>> {
-    let mut dense = BTreeMap::new();
+    let mut parameters = BTreeMap::new();
     let mut seen = BTreeSet::new();
     for (name, kind, spec) in plan.sources() {
         let record = source.layers.get_key_value(name);
@@ -61,10 +102,16 @@ pub(in crate::builtins::deep_learning::model::caffe) fn bind<'a>(
             }
             continue;
         };
-        let inputs = spec
-            .input
-            .width()
-            .ok_or_else(|| invalid(function, name, "input width overflows"))?;
+        let layout = match spec {
+            Learnables::Dense(spec) => Layout::Dense {
+                spec,
+                inputs: spec
+                    .input
+                    .width()
+                    .ok_or_else(|| invalid(function, name, "input width overflows"))?,
+            },
+            Learnables::Conv(spec) => Layout::Convolution(spec),
+        };
         let [weights, bias] = record.blobs.as_slice() else {
             return Err(invalid(
                 function,
@@ -72,13 +119,14 @@ pub(in crate::builtins::deep_learning::model::caffe) fn bind<'a>(
                 "expected exactly two blobs in Weights/Bias order",
             ));
         };
-        if weights.shape != [spec.outputs, inputs] || bias.shape != [spec.outputs] {
+        let (w, b) = layout.source_shapes();
+        if weights.shape != w || bias.shape != b {
             return Err(invalid(
                 function,
                 name,
                 format!(
-                    "expected Weights [{}, {}] and Bias [{}], got {:?} and {:?}",
-                    spec.outputs, inputs, spec.outputs, weights.shape, bias.shape,
+                    "expected Weights {w:?} and Bias {b:?}, got {:?} and {:?}",
+                    weights.shape, bias.shape,
                 ),
             ));
         }
@@ -89,11 +137,10 @@ pub(in crate::builtins::deep_learning::model::caffe) fn bind<'a>(
                 "Weights and Bias must have the same precision",
             ));
         }
-        dense.insert(
+        parameters.insert(
             key,
-            DenseBinding {
-                spec,
-                inputs,
+            Binding {
+                layout,
                 weights: weights.data,
                 bias: bias.data,
             },
@@ -108,28 +155,26 @@ pub(in crate::builtins::deep_learning::model::caffe) fn bind<'a>(
             ));
         }
     }
-    if dense.is_empty() {
+    if parameters.is_empty() {
         return Err(deep_learning_error(
             function,
             format!("{function}: deployment has no supported trained parameters"),
         ));
     }
-    Ok(Bound { dense })
+    Ok(Bound { parameters })
 }
 
 impl Bound<'_> {
-    pub(in crate::builtins::deep_learning::model::caffe) fn dense(
+    pub(in crate::builtins::deep_learning::model::caffe) fn parameters(
         &self,
         name: &str,
         function: &'static str,
     ) -> BuiltinResult<(Tensor, Tensor)> {
         let binding = self
-            .dense
+            .parameters
             .get(name)
             .ok_or_else(|| invalid(function, name, "missing checked binding"))?;
-        let outputs = binding.spec.outputs;
-        let weight_shape = vec![outputs, binding.inputs];
-        let bias_shape = vec![outputs, 1];
+        let (weight_shape, bias_shape) = binding.layout.target_shapes();
         let convert_error = |detail| invalid(function, name, detail);
         match (binding.weights, binding.bias) {
             (Words::Single(weights), Words::Single(bias)) => Ok((
@@ -161,7 +206,7 @@ impl Bound<'_> {
     }
 }
 
-impl DenseBinding<'_> {
+impl Binding<'_> {
     fn convert<T, const N: usize>(
         &self,
         data: &[u8],
@@ -185,18 +230,13 @@ impl DenseBinding<'_> {
                     .map(|word| decode(word.try_into().expect("admitted word extent"))),
             );
         } else {
-            // Destination row index is the output channel; each canonical
-            // input feature is one column. Source rows are contiguous.
-            for feature in 0..self.inputs {
-                let input = self.spec.caffe_index(feature);
-                for output in 0..self.spec.outputs {
-                    let first = (output * self.inputs + input) * N;
-                    result.push(decode(
-                        data[first..first + N]
-                            .try_into()
-                            .expect("admitted word extent"),
-                    ));
-                }
+            for destination in 0..count {
+                let first = self.layout.weight_source_index(destination) * N;
+                result.push(decode(
+                    data[first..first + N]
+                        .try_into()
+                        .expect("admitted word extent"),
+                ));
             }
         }
         Ok(result)

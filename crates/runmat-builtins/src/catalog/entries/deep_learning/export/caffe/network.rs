@@ -110,8 +110,9 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Deployment and weights",
             paragraphs: &[
-                "Use one TEST-phase grayscale or RGB image input and a sequential chain of supported ReLU, Dropout, and bias-enabled non-transposed InnerProduct layers. The chain must end in channel-wise Softmax after at least one InnerProduct. RunMat adds a classification output and publishes a typed Layer column.",
-                "Supply color observations and AverageImage in RGB order. The importer adapts the first InnerProduct weights from Caffe's BGR order. In an RGB chain, Softmax requires a preceding InnerProduct.",
+                "Use one TEST-phase grayscale or RGB image input and a sequential chain of supported Convolution, ReLU, Dropout, and bias-enabled non-transposed InnerProduct layers. The chain must end in channel-wise Softmax after at least one InnerProduct. RunMat adds a classification output and publishes a typed Layer column.",
+                "Convolution uses bias, one group, and the Caffe NCHW channel axis. The importer keeps stride, dilation, and zero padding and reorders stored weights to height-by-width-by-input-channel-by-filter. The network evaluates cross-correlation on real host images.",
+                "Supply color observations and AverageImage in RGB order. The importer adapts the first Convolution or InnerProduct weights from Caffe's BGR order. In an RGB chain, Softmax requires a preceding Convolution or InnerProduct.",
                 "The importer reads UTF-8 .prototxt up to 8 MiB and binary Caffe V2 .caffemodel up to 64 MiB from the active filesystem. A bare name searches the current directory and then the MATLAB search path. Every trained layer must have a matching name, type, and parameter shape. The importer preserves stored floating-point parameter words and does not fill missing blobs.",
             ],
         },
@@ -125,7 +126,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Limits",
             paragraphs: &[
-                "This profile requires an unmanaged host context. Branches and DAGNetwork results, convolution and pooling, source transforms, output losses, and the deprecated ClassNames option are outside the profile. The importer does not read external mean files, install add-ons, or download models.",
+                "This profile requires an unmanaged host context. Branches and DAGNetwork results, grouping, bias-free convolution, pooling, source transforms, output losses, and the deprecated ClassNames option are outside the profile. Imported convolution does not yet support GPU execution or differentiation. The importer does not read external mean files, install add-ons, or download models.",
             ],
         },
     ],

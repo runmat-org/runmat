@@ -21,6 +21,7 @@ pub(super) struct Producer {
 
 #[derive(Debug)]
 pub(super) struct Node<'a> {
+    pub at: usize,
     pub name: Cow<'a, str>,
     pub operation: Op,
     pub inputs: Vec<Producer>,
@@ -123,6 +124,7 @@ impl<'a> Graph<'a> {
         }
         drop(this_layer);
         self.nodes.push(Node {
+            at,
             name,
             operation,
             inputs,
