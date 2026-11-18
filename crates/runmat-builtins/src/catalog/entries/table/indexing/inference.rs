@@ -93,6 +93,57 @@ pub(super) fn dictionary_subsref(
     infer(request, entry, standard::DICTIONARY, false)
 }
 
+pub(super) fn nominal_subsref(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    // Dotted paths can select getlabels, so retaining a nominal output fact
+    // for a general standard-substruct path would be unsound.
+    infer(request, entry, standard::NOMINAL, false)
+}
+
+pub(super) fn nominal_getlabels(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if request.arguments.len() != 1 {
+        diagnostics.push(argument_error(
+            "RM-NOMINAL-LABELS-ARITY",
+            "expected one nominal input",
+            0,
+        ));
+    }
+    if let Some(receiver) = request.arguments.first() {
+        let admissible = match &receiver.kind {
+            ValueKindFact::Unknown => true,
+            ValueKindFact::Object(object) => object
+                .runtime_class
+                .as_ref()
+                .is_none_or(|class| class == &standard::NOMINAL.owned()),
+            _ => false,
+        };
+        if !admissible {
+            diagnostics.push(argument_error(
+                "RM-NOMINAL-LABELS-RECEIVER",
+                "expected a nominal object",
+                0,
+            ));
+        }
+    }
+    let output = ValueFact::proven(
+        ValueKindFact::Cell(CellFact {
+            element: Box::new(ValueFact::proven(
+                ValueKindFact::Character,
+                ShapeFact::from(vec![Some(1), None]),
+                StorageFact::Dense,
+            )),
+            elements: Vec::new(),
+            elements_complete: false,
+        }),
+        ShapeFact::from(vec![Some(1), None]),
+        StorageFact::Dense,
+    );
+    finish_fixed(entry, request, output, diagnostics)
+}
+
 pub(super) fn dictionary_subsasgn(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,

@@ -1,0 +1,138 @@
+//! Legacy nominal read methods; these identities do not create global aliases.
+use crate::*;
+
+const A: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "A",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "A legacy nominal array.",
+};
+const S: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "S",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Standard subscript structure or structure array.",
+};
+const LABELS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "labels",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Row cell array of character-vector level labels.",
+};
+const OUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "out",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Selected nominal array or the result of a declared method path.",
+};
+const ERRORS: &[BuiltinErrorDescriptor] = &[
+    super::super::shared::TABLE_ERROR_INVALID_ARGUMENT,
+    super::super::shared::TABLE_ERROR_INVALID_INDEX,
+    super::super::shared::TABLE_ERROR_INVALID_VARIABLE,
+];
+const GETLABELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "labels = nominal.getlabels(A)",
+        inputs: &[A],
+        outputs: &[LABELS],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: ERRORS,
+};
+const SUBSREF_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "out = nominal.subsref(A, S)",
+        inputs: &[A, S],
+        outputs: &[OUT],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: ERRORS,
+};
+
+const IMPLEMENTATION: BuiltinDocumentationLink = BuiltinDocumentationLink {
+    label: "Runtime nominal read methods",
+    target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/table/builtins/indexing.rs"),
+};
+const EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidence {
+    implementation: &[IMPLEMENTATION],
+    verification: &[BuiltinEvidenceReference {
+        kind: BuiltinEvidenceKind::UnitTest, label: "Nominal class, read indexing and finite label output",
+        location: "crates/runmat-runtime/src/builtins/table/tests/indexing_methods.rs",
+    }],
+    notes: &["Current primary references describe legacy operations. Exact R2026a archive pages and an independent pinned runtime receipt remain unavailable; see docs/development/nominal-compatibility.md."],
+};
+
+const GETLABELS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("nominal.getlabels"), slug: Some("nominal.getlabels"),
+    summary: "Read the declared level labels of a nominal array.",
+    description: "`A.getlabels()` returns a row cell array of character vectors in dictionary order, including unused levels. This method belongs to nominal arrays, not categorical arrays.",
+    keywords: &["nominal", "getlabels", "labels", "levels"],
+    related: &["nominal", "nominal.subsref"],
+    sections: &[BuiltinDocumentationSection { heading: "Allocate the label result", paragraphs: &[
+        "Direct selected-method invocation supports finite managed host outputs through exact rooted slots, character storage and Cell shape admission. It copies labels without replacing the dictionary.",
+        "Dotted method syntax traverses the shared subscript decoder and currently requires unrestricted host workspace. Ordinal receivers and other legacy methods are not admitted by this nominal method.",
+    ]}],
+    examples: &[BuiltinExample {
+        id: "read-level-labels", title: "Read unused and observed levels",
+        program: "A = nominal([3 1], {'low','high','unused'}, [1 3 5]); labels = A.getlabels();",
+        display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(labels, {'low','high','unused'}));" },
+    }],
+    example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MathWorks getlabels reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/stats/nominal.getlabels.html") }, IMPLEMENTATION],
+    media: &[], evidence: EVIDENCE, introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+const SUBSREF_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("nominal.subsref"), slug: Some("nominal.subsref"),
+    summary: "Read a nominal array subset or invoke a declared read method.",
+    description: "`A(indices)` selects nominal observations using the ordinary typed array index planner. The selected array retains its nominal class and complete level dictionary, including unused levels.",
+    keywords: &["nominal", "subsref", "indexing"],
+    related: &["nominal", "nominal.getlabels", "subsref"],
+    sections: &[BuiltinDocumentationSection { heading: "Select observations", paragraphs: &[
+        "Numeric, logical, colon and multidimensional selectors use the existing array indexing rules. Undefined observations remain undefined. Scalar and empty selections retain the original dictionary.",
+        "Declared dotted method paths can return another type, including the cell label result. General path inference therefore leaves the output unknown.",
+        "Path decoding currently requires unrestricted host workspace and refuses finite managed contexts before ordinary control allocation. Brace indexing, private storage property access and assignment are not implemented by this method.",
+    ]}],
+    examples: &[BuiltinExample {
+        id: "select-nominal", title: "Keep levels when selecting observations",
+        program: "A = nominal([3 1 3], {'low','high','unused'}, [1 3 5]); B = A([3 1]);",
+        display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(strcmp(class(B),'nominal')); assert(isequal(B.getlabels(),A.getlabels()));" },
+    }],
+    example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MathWorks nominal reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/stats/nominal.html") }, IMPLEMENTATION],
+    media: &[], evidence: EVIDENCE, introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub(super) const GETLABELS_ENTRY: BuiltinCatalogEntry = super::entry(
+    BuiltinCatalogProvenance::new(file!(), module_path!()),
+    "nominal.getlabels",
+    GETLABELS_DOCUMENTATION,
+    &GETLABELS_DESCRIPTOR,
+    super::inference::nominal_getlabels,
+    false,
+    &[],
+);
+pub(super) const SUBSREF_ENTRY: BuiltinCatalogEntry = super::entry(
+    BuiltinCatalogProvenance::new(file!(), module_path!()),
+    "nominal.subsref",
+    SUBSREF_DOCUMENTATION,
+    &SUBSREF_DESCRIPTOR,
+    super::inference::nominal_subsref,
+    false,
+    &[],
+);

@@ -37,8 +37,8 @@ fn path() -> ValueFact {
 }
 
 #[test]
-fn four_methods_have_distinct_canonical_bindings_and_signatures() {
-    assert_eq!(ENTRIES.len(), 4);
+fn six_methods_have_distinct_canonical_bindings_and_signatures() {
+    assert_eq!(ENTRIES.len(), 6);
     for entry in ENTRIES {
         assert_eq!(entry.bindings, &REQUIRED_DEFAULT_BINDING);
         assert_eq!(
@@ -103,7 +103,11 @@ fn read_paths_remain_dynamic_and_assignment_keeps_only_known_class() {
 
 #[test]
 fn unknown_and_invalid_inputs_do_not_produce_invented_output_facts() {
-    for entry in ENTRIES {
+    for entry in ENTRIES
+        .iter()
+        .copied()
+        .filter(|entry| entry.identity.name != "nominal.getlabels")
+    {
         let assignment = entry.identity.name.ends_with("subsasgn");
         let mut unknown_args = vec![ValueFact::unknown(DynamicReason::RuntimeValue), path()];
         if assignment {
@@ -117,6 +121,8 @@ fn unknown_and_invalid_inputs_do_not_produce_invented_output_facts() {
 
         let class = if entry.identity.name.starts_with("table.") {
             standard::TABLE
+        } else if entry.identity.name.starts_with("nominal.") {
+            standard::NOMINAL
         } else {
             standard::DICTIONARY
         };
@@ -139,6 +145,48 @@ fn unknown_and_invalid_inputs_do_not_produce_invented_output_facts() {
             .diagnostics
             .is_empty());
     }
+}
+
+#[test]
+fn nominal_labels_are_cell_character_rows_and_general_paths_remain_unknown() {
+    let labels = infer_catalog_call(
+        &nominal::GETLABELS_ENTRY,
+        &call(vec![receiver(standard::NOMINAL)], 1),
+    );
+    assert!(labels.diagnostics.is_empty());
+    assert_eq!(
+        labels.outputs[0].shape,
+        ShapeFact::from(vec![Some(1), None])
+    );
+    let ValueKindFact::Cell(cell) = &labels.outputs[0].kind else {
+        panic!("cell labels")
+    };
+    assert_eq!(cell.element.kind, ValueKindFact::Character);
+    assert_eq!(cell.element.shape, ShapeFact::from(vec![Some(1), None]));
+    assert!(!cell.elements_complete);
+    assert!(!infer_catalog_call(
+        &nominal::GETLABELS_ENTRY,
+        &call(vec![receiver(standard::CATEGORICAL)], 1)
+    )
+    .diagnostics
+    .is_empty());
+    assert!(
+        !infer_catalog_call(&nominal::GETLABELS_ENTRY, &call(vec![], 1))
+            .diagnostics
+            .is_empty()
+    );
+    assert!(!infer_catalog_call(
+        &nominal::GETLABELS_ENTRY,
+        &call(vec![receiver(standard::NOMINAL)], 2)
+    )
+    .diagnostics
+    .is_empty());
+    let selected = infer_catalog_call(
+        &nominal::SUBSREF_ENTRY,
+        &call(vec![receiver(standard::NOMINAL), path()], 1),
+    );
+    assert!(selected.diagnostics.is_empty());
+    assert_eq!(selected.outputs[0].kind, ValueKindFact::Unknown);
 }
 
 #[test]

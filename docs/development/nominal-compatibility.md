@@ -12,6 +12,17 @@ callable `nominal.getlabels`. Managed output uses the existing rooted final slot
 character payload and Cell shape owners. It does not allocate a replacement
 dictionary or format category codes as labels.
 
+The authored table/indexing catalog includes `nominal.getlabels` and
+`nominal.subsref` with `MethodOnly` completion policy and required default
+bindings. The constructor calls the existing table class registration owner;
+its nominal registration obtains methods from the immutable class declaration.
+The ordinary Runtime dispatcher selects `getlabels(A)` from the first object's
+registered instance methods even when there is no global builtin named
+`getlabels`. It invokes the exact registered Runtime callable. No additional
+global name or dispatch path is introduced. The existing table VM fixture now
+contains unqualified/dotted calls, shape queries and contextual `end`; these
+source witnesses still require compiled qualification.
+
 `B(indices)` uses the shared object selector planner and numeric payload reader.
 Scalar selection remains a nominal array with a 1-by-1 codes component. Empty
 selection keeps the dictionary. This route currently refuses finite managed

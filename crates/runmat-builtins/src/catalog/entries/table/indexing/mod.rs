@@ -6,6 +6,7 @@ mod dictionary_subsasgn;
 mod dictionary_subsref;
 mod inference;
 mod integer;
+mod nominal;
 mod table_subsasgn;
 mod table_subsref;
 #[cfg(test)]
@@ -19,6 +20,8 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &dictionary_subsref::ENTRY,
     &table_subsasgn::ENTRY,
     &table_subsref::ENTRY,
+    &nominal::GETLABELS_ENTRY,
+    &nominal::SUBSREF_ENTRY,
 ];
 
 const fn entry(

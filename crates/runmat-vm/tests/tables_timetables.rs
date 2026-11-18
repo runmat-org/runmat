@@ -170,6 +170,13 @@ fn categorical_dictionary_and_selector_surface_executes_from_scripts() {
 }
 
 #[test]
+fn nominal_read_surface_uses_type_directed_and_dotted_methods() {
+    execute_source(
+        "A = nominal([3 1 NaN 3], {'low','high','unused'}, [1 3 5]); labels = getlabels(A); assert(isequal(labels, {'low','high','unused'})); assert(isequal(labels,A.getlabels())); B = A([4 3 1]); assert(strcmp(class(B),'nominal')); assert(~iscategorical(B)); assert(isequal(size(B),[1 3])); assert(isequal(getlabels(B),labels)); E = A([]); assert(isempty(E)); assert(isequal(getlabels(E),labels)); last = A(end); assert(isequal(size(last),[1 1])); assert(isequal(getlabels(last),labels));",
+    ).expect("compiled nominal method selection and read indexing");
+}
+
+#[test]
 fn dictionary_compiled_surface_preserves_wide_integer_keys_and_scalar_expansion() {
     let vars = execute_source(
         "base = uint64(9007199254740992); keys = base + uint64([1 2 1]); D = dictionary(keys, int16(7)); x = D(base + uint64(2)); column = D(base + uint64([2; 1])); D(base + uint64([1 2])) = int16(9); y = D(base + uint64(1)); D(base + uint64(2)) = [];",
