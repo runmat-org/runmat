@@ -166,6 +166,17 @@ pub fn prepare_payload_graph<'a>(
     snapshot::prepare(values, issuer, limits, workspace)
 }
 
+/// Prepare a detached named input from its original context-checked read view.
+/// This data producer grants no script execution or caller mutation authority.
+pub fn prepare_named_workspace_graph<'a>(
+    view: &'a crate::workspace::CapturedWorkspaceReadView,
+    runtime: &crate::context::RuntimeContext,
+    issuer: &'a GraphSourceIssuer,
+    limits: ValueLimits,
+) -> Result<(PreparedPayloadGraph<'a>, GraphInvocationRoots), ValueCodecError> {
+    snapshot::prepare_named_workspace(view, runtime, issuer, limits)
+}
+
 /// Prepare one typed deferred call, preserving its selected callable target
 /// and root roles without reconstructing a name-based Value handle.
 pub fn prepare_deferred_invocation_graph<'a>(

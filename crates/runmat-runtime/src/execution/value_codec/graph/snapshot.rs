@@ -64,6 +64,90 @@ pub(super) fn prepare<'a>(
     prepare_with_authority(values, issuer, limits, workspace)
 }
 
+/// Snapshot the issuing context's immutable named read generation through the
+/// same graph traversal. Values stay borrowed from their existing root/claim
+/// owners; only wire names and graph metadata are allocated. Complete `finish`
+/// before yielding to external source selection or submission.
+pub(super) fn prepare_named_workspace<'a>(
+    view: &'a crate::workspace::CapturedWorkspaceReadView,
+    runtime: &crate::context::RuntimeContext,
+    issuer: &'a super::GraphSourceIssuer,
+    limits: ValueLimits,
+) -> Result<(PreparedPayloadGraph<'a>, GraphInvocationRoots), ValueCodecError> {
+    use crate::context::host_allocation::{
+        HostAllocationError, HostAllocationPolicy, HostAllocationReceipt,
+    };
+    let check = || match HostAllocationReceipt::policy(Some(runtime))
+        .map_err(|error| ValueCodecError::allocation("$workspace", error))?
+    {
+        HostAllocationPolicy::Unbounded => Ok(()),
+        HostAllocationPolicy::Managed => Err(ValueCodecError::allocation(
+            "$workspace",
+            HostAllocationError::Resource(
+                crate::context::host_effect::HostEffectAllocationError::Unavailable,
+            ),
+        )),
+    };
+    // The canonical codec's control graph is not yet finitely admitted.
+    // Refuse before collecting references, names or any encoder backing.
+    check()?;
+    if !view.is_issued_in(runtime) || !issuer.is_issued_in(runtime) {
+        return Err(invalid(
+            "named workspace snapshot differs from its original context/source issuer",
+        ));
+    }
+    issuer.ensure_live()?;
+    let mut count = 0usize;
+    let mut text_bytes = 0u64;
+    let mut previous = None;
+    for (name, _) in view.iter() {
+        count = count
+            .checked_add(1)
+            .ok_or_else(|| invalid("workspace field count overflows"))?;
+        if count > limits.max_fields as usize {
+            return Err(invalid("named workspace exceeds its field/node bound"));
+        }
+        if name.is_empty() || name.contains('\0') || previous.is_some_and(|prior| prior >= name) {
+            return Err(invalid(
+                "workspace names must be nonempty, NUL-free, sorted and unique",
+            ));
+        }
+        previous = Some(name);
+        text_bytes = text_bytes
+            .checked_add(name.len() as u64)
+            .ok_or_else(|| invalid("workspace name bytes overflow"))?;
+        if text_bytes > limits.max_text_bytes {
+            return Err(invalid("workspace names exceed their text bound"));
+        }
+    }
+    if limits.max_nodes == 0 {
+        return Err(invalid("named workspace requires a Struct node"));
+    }
+    let inputs = view
+        .iter()
+        .map(|(_, value)| Input::Borrowed(value))
+        .collect();
+    let workspace = crate::execution::value_codec::ValidationWorkspaceOwner::capture(runtime);
+    let mut prepared = prepare_inputs(inputs, issuer, limits, Some(&workspace))?;
+    prepared.named_workspace = true;
+    let root = prepared.encoder.reserve()?;
+    let fields = view
+        .iter()
+        .zip(std::mem::take(&mut prepared.roots))
+        .map(|((name, _), value)| runmat_execution::value::GraphField {
+            name: name.to_owned(),
+            value,
+        })
+        .collect();
+    prepared.encoder.nodes[root.0 as usize] = Some(GraphNode::Struct { fields });
+    prepared.roots.push(root);
+    check()?;
+    Ok((
+        prepared,
+        GraphInvocationRoots::ScriptWorkspace { workspace: root },
+    ))
+}
+
 /// Prepare the actual deferred invocation as one rooted graph. A typed bound
 /// target does not become a textual FunctionHandle or acquire execution
 /// authority from its display name; its selected proof fills wire metadata
@@ -187,6 +271,7 @@ fn prepare_inputs<'a>(
         encoder,
         roots,
         _inputs: inputs_root,
+        named_workspace: false,
     })
 }
 
@@ -196,6 +281,7 @@ pub struct PreparedPayloadGraph<'a> {
     encoder: Encoder<'a>,
     roots: Vec<GraphNodeRef>,
     _inputs: crate::execution::RootedValueLease,
+    named_workspace: bool,
 }
 
 /// Whether an exception frame must name admitted code, or may be carried as
@@ -347,6 +433,14 @@ impl PreparedPayloadGraph<'_> {
         node_units: &HashMap<GraphNodeRef, GraphProgramUnitId>,
         selected_unit_count: usize,
     ) -> Result<PayloadGraph, ValueCodecError> {
+        if self.named_workspace {
+            self.encoder
+                .workspace
+                .as_ref()
+                .expect("named workspace retains its original allocation owner")
+                .check()
+                .map_err(|error| ValueCodecError::allocation("$workspace", error))?;
+        }
         if node_units.len() != self.encoder.bound_authorities.len() {
             return Err(invalid("selected graph unit mapping is incomplete"));
         }
@@ -473,6 +567,14 @@ impl PreparedPayloadGraph<'_> {
             )
             .map_err(|error| invalid(error.to_string()))?;
         validate_bound_callable_proofs(&graph, proofs)?;
+        if self.named_workspace {
+            self.encoder
+                .workspace
+                .as_ref()
+                .expect("named workspace retains its original allocation owner")
+                .check()
+                .map_err(|error| ValueCodecError::allocation("$workspace", error))?;
+        }
         Ok(graph)
     }
 }

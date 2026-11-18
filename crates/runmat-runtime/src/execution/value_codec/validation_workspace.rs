@@ -74,7 +74,7 @@ impl ValidationWorkspaceOwner {
         };
         token && generation && session && authority
     }
-    fn check(&self) -> Result<(), HostAllocationError> {
+    pub(super) fn check(&self) -> Result<(), HostAllocationError> {
         if self
             .cancellation
             .as_ref()

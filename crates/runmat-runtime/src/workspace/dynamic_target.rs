@@ -85,6 +85,7 @@ impl DynamicWorkspaceTargetCapture {
             context,
             identity,
             view: CapturedWorkspaceReadView::new(
+                context,
                 generation,
                 DynamicWorkspaceTargetOverlay::default(),
             ),
@@ -131,8 +132,9 @@ impl DynamicWorkspaceTargetCapture {
     }
 
     /// Retain only the immutable value and namespace view after execution.
-    /// A terminal result cannot issue another completion, so its context,
-    /// identity, and mutation service are released here.
+    /// A terminal result cannot issue another completion, so its completion
+    /// identity and mutation service are released here. The immutable view
+    /// keeps only a local context ID for checked snapshot serialization.
     pub fn into_read_view(self) -> CapturedWorkspaceReadView {
         self.view
     }

@@ -10,16 +10,21 @@ use crate::workspace::{GlobalBindingTarget, LogicalWorkspaceGeneration, Workspac
 
 #[derive(Clone, Debug)]
 pub struct CapturedWorkspaceReadView {
+    // Nonserialized admission identity only; no mutation issuer/completion
+    // service is retained by this immutable view.
+    context: crate::context::RuntimeContextLocalId,
     generation: LogicalWorkspaceGeneration,
     overlay: DynamicWorkspaceTargetOverlay,
 }
 
 impl CapturedWorkspaceReadView {
     pub(super) fn new(
+        context: crate::context::RuntimeContextLocalId,
         generation: LogicalWorkspaceGeneration,
         overlay: DynamicWorkspaceTargetOverlay,
     ) -> Self {
         Self {
+            context,
             generation,
             overlay,
         }
@@ -27,9 +32,14 @@ impl CapturedWorkspaceReadView {
 
     pub(super) fn with_overlay(self, overlay: DynamicWorkspaceTargetOverlay) -> Self {
         Self {
+            context: self.context,
             generation: self.generation,
             overlay,
         }
+    }
+
+    pub(crate) fn is_issued_in(&self, runtime: &crate::context::RuntimeContext) -> bool {
+        self.context == runtime.local_identity()
     }
 
     pub fn get(&self, name: &str) -> Option<&Value> {
