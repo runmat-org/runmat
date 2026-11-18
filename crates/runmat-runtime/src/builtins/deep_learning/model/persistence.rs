@@ -1,11 +1,11 @@
-//! Restore dropout models through the existing MAT class and model schemas.
+//! Restore configured-input and dropout models through the existing MAT schemas.
 
 use super::*;
 use crate::builtins::deep_learning::{
     arguments::DeepLearningObjectEdit as _, layer_helpers::layer_name,
 };
 
-pub(crate) fn reconcile_serialized_dropout_model(
+pub(crate) fn reconcile_serialized_configured_model(
     object: &mut ObjectInstance,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<()> {
@@ -15,7 +15,9 @@ pub(crate) fn reconcile_serialized_dropout_model(
     };
     let layers = layers.data();
     if !layers.iter().any(|layer| {
-        matches!(layer, Value::Object(layer) if layer.class_name().is(runmat_builtins::DROPOUT_LAYER_CLASS))
+        matches!(layer, Value::Object(layer) if
+            layer.class_name().is(runmat_builtins::INPUT_LAYER_CLASS)
+            || layer.class_name().is(runmat_builtins::DROPOUT_LAYER_CLASS))
     }) {
         return Ok(());
     }
@@ -26,7 +28,10 @@ pub(crate) fn reconcile_serialized_dropout_model(
     let input_names = ports.input_names();
     let field = |name| {
         object.property(name).ok_or_else(|| {
-            deep_learning_error(FUNCTION, format!("load: dropout model is missing {name}"))
+            deep_learning_error(
+                FUNCTION,
+                format!("load: configured model is missing {name}"),
+            )
         })
     };
     let layer_shape = [layer_names.len(), 1];
@@ -36,7 +41,7 @@ pub(crate) fn reconcile_serialized_dropout_model(
     {
         return Err(deep_learning_error(
             FUNCTION,
-            "load: dropout model names differ from its Layers and input ports",
+            "load: configured model names differ from its Layers and input ports",
         ));
     }
     let output = field("OutputNames")?;

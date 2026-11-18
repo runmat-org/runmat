@@ -65,24 +65,34 @@ const DROPOUT_NAME_VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Character vector or string scalar, stored as a character vector.",
 };
-const GENERAL_INPUTS: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "inputSize",
-        ty: BuiltinParamType::SizeArg,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Row vector of positive integer extents or NaN for variable extents.",
-    },
-    BuiltinParamDescriptor {
-        name: "inputFormat",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Optional,
-        default: None,
-        description:
-            "Dimension labels S, C, B, T, and U; omit or use empty text for unformatted input.",
-    },
-    OPTIONS,
-];
+const INPUT_LAYER_SIZE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "inputSize",
+    ty: BuiltinParamType::SizeArg,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Row vector of positive integer extents or NaN for variable extents.",
+};
+const INPUT_LAYER_FORMAT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "inputFormat",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Character vector or string scalar of dimension labels S, C, B, T, and U. Use empty text for unformatted input.",
+};
+const INPUT_LAYER_NAME_KEY: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "Name",
+    ty: BuiltinParamType::PropertyName,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Set the layer name.",
+};
+const INPUT_LAYER_NAME_VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "name",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Character vector or string scalar, stored as a character vector.",
+};
 
 pub const LAYER_INVALID_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DEEP_LEARNING.INVALID_INPUT",
@@ -248,12 +258,42 @@ layer_descriptor!(
     "layer = sequenceInputLayer(inputSize, Name, Value)",
     ONE_SIZE
 );
-layer_descriptor!(
-    INPUT_SIGNATURES,
-    INPUT_LAYER_DESCRIPTOR,
-    "layer = inputLayer(inputSize, inputFormat, Name, Value)",
-    GENERAL_INPUTS
-);
+pub const INPUT_LAYER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "layer = inputLayer(inputSize)",
+            inputs: &[INPUT_LAYER_SIZE],
+            outputs: &OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "layer = inputLayer(inputSize, inputFormat)",
+            inputs: &[INPUT_LAYER_SIZE, INPUT_LAYER_FORMAT],
+            outputs: &OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "layer = inputLayer(inputSize, Name=name)",
+            inputs: &[
+                INPUT_LAYER_SIZE,
+                INPUT_LAYER_NAME_KEY,
+                INPUT_LAYER_NAME_VALUE,
+            ],
+            outputs: &OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "layer = inputLayer(inputSize, inputFormat, Name=name)",
+            inputs: &[
+                INPUT_LAYER_SIZE,
+                INPUT_LAYER_FORMAT,
+                INPUT_LAYER_NAME_KEY,
+                INPUT_LAYER_NAME_VALUE,
+            ],
+            outputs: &OUT,
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &ERRORS,
+};
 pub const DROPOUT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
         BuiltinSignatureDescriptor {

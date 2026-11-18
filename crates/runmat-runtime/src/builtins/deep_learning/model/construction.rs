@@ -109,23 +109,24 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
     let names = layer_names(layers_data, function)?;
     let topology = super::topology::Topology::admit(layers_data, connections.as_ref(), function)?;
     let ports = super::ports::from_layers(layers_data, function)?.with_topology(&topology);
-    let mut unnamed_dropout = Vec::new();
+    let mut unnamed_typed_layers = Vec::new();
     for (index, value) in layers_data.iter().enumerate() {
         let Value::Object(layer) = value else {
             unreachable!("layer_names admitted layer objects");
         };
-        if layer.class_name().is(runmat_builtins::DROPOUT_LAYER_CLASS)
+        if (layer.class_name().is(runmat_builtins::INPUT_LAYER_CLASS)
+            || layer.class_name().is(runmat_builtins::DROPOUT_LAYER_CLASS))
             && layer
                 .property("Name")
                 .map(|value| super::super::layer_helpers::layer_name(value, function))
                 .transpose()?
                 .is_none_or(|name| name.is_empty())
         {
-            unnamed_dropout.push(index);
+            unnamed_typed_layers.push(index);
         }
     }
     let mut layers = layers;
-    let written_layer_roots = if unnamed_dropout.is_empty() {
+    let written_layer_roots = if unnamed_typed_layers.is_empty() {
         None
     } else {
         let prepared = crate::execution::structure::replacement::cell(&layers, context.as_ref())?;
@@ -136,7 +137,7 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
         let values = layers
             .try_data_mut_unique()
             .expect("private Layers destination");
-        for index in unnamed_dropout {
+        for index in unnamed_typed_layers {
             let Value::Object(layer) = &mut values[index] else {
                 unreachable!("layer_names admitted layer objects");
             };

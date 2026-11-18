@@ -136,7 +136,7 @@ pub(super) async fn store_value(
             require_single_rooted_sequence(outputs)
         }
         Store::Stored => {
-            let rhs = crate::builtins::deep_learning::layers::normalize_dropout_property_write(
+            let rhs = crate::builtins::deep_learning::layers::normalize_layer_property_write(
                 context, &obj, &field, rhs,
             )
             .await?;

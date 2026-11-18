@@ -787,7 +787,7 @@ pub(crate) fn reconcile_mat_object_product(
                     )?;
                 }
                 if builtin_network {
-                    crate::builtins::deep_learning::model::reconcile_serialized_dropout_model(
+                    crate::builtins::deep_learning::model::reconcile_serialized_configured_model(
                         &mut object, runtime,
                     )?;
                 }

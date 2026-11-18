@@ -313,21 +313,27 @@ async fn dropout_probability_control(
 
 /// Validate stored-property writes after the ordinary class/access admission.
 /// Value copies, nested writes, and MAT restoration retain the same layer types.
-pub(crate) async fn normalize_dropout_property_write(
+pub(crate) async fn normalize_layer_property_write(
     runtime: Option<&crate::context::RuntimeContext>,
     object: &ObjectInstance,
     property: &str,
     value: Value,
 ) -> BuiltinResult<Value> {
-    if !object.class_name().is(DROPOUT_LAYER_CLASS) || object.selected_class().is_some() {
+    if object.selected_class().is_some() {
         return Ok(value);
     }
-    const FUNCTION: &str = "dropoutLayer";
+    let (function, dropout) = if object.class_name().is(INPUT_LAYER_CLASS) {
+        ("inputLayer", false)
+    } else if object.class_name().is(DROPOUT_LAYER_CLASS) {
+        ("dropoutLayer", true)
+    } else {
+        return Ok(value);
+    };
     match property {
         "Name" => Ok(super::layer_helpers::character_row(
-            &super::layer_helpers::layer_name(&value, FUNCTION)?,
+            &super::layer_helpers::layer_name(&value, function)?,
         )),
-        "Probability" => dropout_probability_control(&value, runtime, FUNCTION)
+        "Probability" if dropout => dropout_probability_control(&value, runtime, function)
             .await
             .map(Value::Num),
         _ => Ok(value),
@@ -365,6 +371,11 @@ pub(crate) fn reconcile_serialized_layer(
     let ports = match kind {
         DeepLearningLayerKind::Input => {
             super::model::input_spec::InputSpec::from_layer(object, FUNCTION)?;
+            let name = object
+                .property("Name")
+                .ok_or_else(|| deep_learning_error(FUNCTION, "load: inputLayer is missing Name"))?;
+            let name = super::layer_helpers::layer_name(name, FUNCTION)?;
+            object.replace_dl_property("Name", super::layer_helpers::character_row(&name))?;
             super::layer_helpers::port_properties(kind, FUNCTION)?
         }
         DeepLearningLayerKind::Dropout => {

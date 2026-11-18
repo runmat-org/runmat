@@ -54,7 +54,7 @@ pub(in crate::builtins) use initialization::initialise_layers_in_runtime;
 pub(in crate::builtins) use parameters::{
     apply as apply_learnables, project as project_learnables, validate_matching_networks,
 };
-pub(crate) use persistence::reconcile_serialized_dropout_model;
+pub(crate) use persistence::reconcile_serialized_configured_model;
 pub(in crate::builtins) use state::{apply as apply_state, project as project_state};
 
 pub(crate) const fn state_storage_property() -> &'static str {
