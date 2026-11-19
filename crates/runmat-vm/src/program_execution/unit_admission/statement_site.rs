@@ -385,7 +385,7 @@ impl RuntimeBoundExecutableUnit {
         }
         check_unbounded(runtime)?;
         let sites = stream
-            .registered_sites(runtime, owner, revision)
+            .registered_sites(runtime, owner, Some(revision))
             .map_err(statement_stop_error)?;
         if sites.is_empty() {
             return Ok(None);
@@ -676,17 +676,58 @@ impl PreparedScriptStatementStop<'_> {
         source_name: Option<&str>,
         dynamic_admission: Option<DynamicEvalAdmissionPort>,
     ) -> WorkspaceInterpreterOutcome {
+        self.execute_with_workspace(initial_vars, source_name, None, dynamic_admission)
+            .await
+    }
+
+    /// Preserve the ordinary workspace admission and publication for a
+    /// source command that pauses in its own script frame.
+    pub async fn execute_with_workspace(
+        self,
+        initial_vars: InterpreterVars,
+        source_name: Option<&str>,
+        admission: Option<crate::PendingWorkspaceAdmission>,
+        dynamic_admission: Option<DynamicEvalAdmissionPort>,
+    ) -> WorkspaceInterpreterOutcome {
         crate::interpreter::runner::interpret_workspace_with_statement_stop(
             self.bytecode,
             initial_vars,
             source_name,
             self.runtime,
-            None,
+            admission,
             dynamic_admission,
             self.stop,
         )
         .await
     }
+}
+
+/// Select registered sites in the script about to enter the interactive
+/// interpreter. The compilation has already bound its primary source;
+/// execution will use the same workspace and source owner.
+pub fn prepare_active_script_stop<'a>(
+    runtime: &RuntimeContext,
+    owner: &SelectedProgramSourceOwner,
+    bytecode: &'a Bytecode,
+    origin: FunctionBindingOrigin,
+) -> Result<Option<PreparedScriptStatementStop<'a>>, runmat_runtime::RuntimeError> {
+    if !runtime.has_source_breakpoints_in(owner) {
+        return Ok(None);
+    }
+    let revision = runtime
+        .program_revision()
+        .ok_or_else(|| statement_stop_error(StatementSiteError::ForeignSource))?;
+    let stop = StatementStream::script(bytecode, origin).prepare_stop(
+        runtime,
+        owner,
+        revision,
+        StatementStopSites::Registered(StatementStopDelivery::SessionInput),
+    )?;
+    Ok(stop.map(|stop| PreparedScriptStatementStop {
+        bytecode,
+        runtime: runtime.clone(),
+        stop: Some(stop),
+    }))
 }
 
 /// A one-shot statement pause bound to one admitted function definition.
@@ -811,6 +852,28 @@ fn statement_source_text<'a>(
     Ok((source, &info.text))
 }
 
+pub(crate) fn prepare_active_function_stop(
+    runtime: &RuntimeContext,
+    body: &FunctionBytecode,
+) -> Result<Option<Box<StatementStop>>, runmat_runtime::RuntimeError> {
+    let Some(owner) = body.selected_source_owner.as_ref() else {
+        return Ok(None);
+    };
+    if body.source_role == FunctionSourceRole::Anonymous
+        || !runtime.has_source_breakpoints_in(owner)
+    {
+        return Ok(None);
+    }
+    let stream = StatementStream::function(body, owner).map_err(statement_stop_error)?;
+    let sites = stream
+        .registered_sites(runtime, owner, None)
+        .map_err(statement_stop_error)?;
+    if sites.is_empty() {
+        return Ok(None);
+    }
+    StatementStop::with_active_body_input(runtime, owner.clone(), sites).map(Some)
+}
+
 impl<'a> StatementStream<'a> {
     fn prepare_stop(
         &self,
@@ -830,7 +893,7 @@ impl<'a> StatementStream<'a> {
                     return Ok(None);
                 }
                 let sites = self
-                    .registered_sites(runtime, owner, revision)
+                    .registered_sites(runtime, owner, Some(revision))
                     .map_err(statement_stop_error)?;
                 if sites.is_empty() {
                     return Ok(None);
@@ -898,12 +961,15 @@ impl<'a> StatementStream<'a> {
         &self,
         runtime: &RuntimeContext,
         owner: &SelectedProgramSourceOwner,
-        revision: &ProgramRevision,
+        revision: Option<&ProgramRevision>,
     ) -> Result<BTreeMap<usize, StopCoordinates>, StatementSiteError> {
         let (source, text) = statement_source_text(runtime, owner, self.source)?;
-        let origin = FunctionBindingOrigin::from_revision(revision, self.origin.function)
-            .map_err(|_| StatementSiteError::ForeignFunction)?;
-        if origin != self.origin
+        let origin = self.origin;
+        if revision
+            .map(|revision| FunctionBindingOrigin::from_revision(revision, origin.function))
+            .transpose()
+            .map_err(|_| StatementSiteError::ForeignFunction)?
+            .is_some_and(|admitted| admitted != origin)
             || self
                 .points
                 .keys()
@@ -917,7 +983,10 @@ impl<'a> StatementStream<'a> {
             ));
         }
         let mut sites = BTreeMap::new();
-        for range in StatementPcProjection::new(self.points, self.instruction_count)?.iter() {
+        for range in StatementPcProjection::new(self.points, self.instruction_count)?
+            .iter()
+            .filter(|range| range.start < range.end)
+        {
             let span = self.spans[range.start];
             if validate_source_span(text, range.start, span)?
                 && runtime.source_breakpoint_at(owner, source, span).is_some()
@@ -928,9 +997,15 @@ impl<'a> StatementStream<'a> {
                 {
                     return Err(StatementSiteError::InvalidSpan(range.start));
                 }
-                let site = SourceBoundary::Statement { range, span }
-                    .into_site(text, revision, source, origin)?;
-                sites.insert(range.start, StopCoordinates::from(&site));
+                let (line, _) = runmat_runtime::CallFrameDiagnosticSource::line_column_from_text(
+                    text,
+                    Some((span.start, span.end)),
+                )
+                .ok_or(StatementSiteError::InvalidSpan(range.start))?;
+                sites.insert(
+                    range.start,
+                    StopCoordinates::projected(line, range, origin, source, span),
+                );
             }
         }
         Ok(sites)

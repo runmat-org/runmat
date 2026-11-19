@@ -501,6 +501,12 @@ async fn invoke_semantic_function_with_captures_inner(
         runtime
     };
     let runtime = runtime.with_selected_static_caller(func.binding_origin);
+    let statement_stop = match statement_stop {
+        None if runtime.has_source_breakpoints() => {
+            crate::program_execution::prepare_active_function_stop(&runtime, func)?
+        }
+        explicit => explicit,
+    };
     lexical_storage::validate_inherited_storage(func, function_registry)?;
     let has_callable = arguments.callable().is_some();
     if !has_callable && arguments.len() < func.capture_slots.len() {

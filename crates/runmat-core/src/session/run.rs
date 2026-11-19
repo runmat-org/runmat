@@ -548,19 +548,42 @@ impl RunMatSession {
     /// Interpret bytecode with persistent variable context
     async fn interpret_with_context(
         &mut self,
+        unit: &crate::ExecutableUnit,
         bytecode: &runmat_vm::Bytecode,
         variable_array: runmat_vm::InterpreterVars,
         runtime: runmat_runtime::context::RuntimeContext,
         admission: Option<runmat_vm::PendingWorkspaceAdmission>,
     ) -> runmat_vm::WorkspaceInterpreterOutcome {
         let source_name = self.current_source_name().to_string();
+        let dynamic_admission = Some(self.source_evaluator.dynamic_admission_port());
+        if runtime.has_source_breakpoints() && self.current_source_fullpath_name().is_some() {
+            match prepare_script_debugger(unit, bytecode, &runtime) {
+                Ok(Some(prepared)) => {
+                    return prepared
+                        .execute_with_workspace(
+                            variable_array,
+                            Some(&source_name),
+                            admission,
+                            dynamic_admission,
+                        )
+                        .await
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    return runmat_vm::WorkspaceInterpreterOutcome {
+                        outcome: Err(error),
+                        workspace: None,
+                    }
+                }
+            }
+        }
         runmat_vm::interpret_workspace(
             bytecode,
             variable_array,
             Some(source_name.as_str()),
             runtime,
             admission,
-            Some(self.source_evaluator.dynamic_admission_port()),
+            dynamic_admission,
         )
         .await
     }
@@ -623,6 +646,33 @@ impl RunMatSession {
             removed_names,
         ))
     }
+}
+
+fn prepare_script_debugger<'a>(
+    unit: &crate::ExecutableUnit,
+    bytecode: &'a runmat_vm::Bytecode,
+    runtime: &runmat_runtime::context::RuntimeContext,
+) -> Result<Option<runmat_vm::PreparedScriptStatementStop<'a>>, RuntimeError> {
+    let invalid = |message: String| {
+        build_runtime_error(message)
+            .with_identifier("RunMat:Debug:StatementStopUnavailable")
+            .build()
+    };
+    let owner = unit.selected_source_owner(runtime).map_err(invalid)?;
+    if !runtime.has_source_breakpoints_in(&owner) {
+        return Ok(None);
+    }
+    let (runmat_execution::ExecutableEntrypointKind::Script, Some(body)) =
+        unit.entrypoint_identity(None).map_err(invalid)?
+    else {
+        return Ok(None);
+    };
+    let origin = runmat_execution::FunctionBindingOrigin::from_revision(
+        &unit.revision().program_revision,
+        body,
+    )
+    .map_err(|error| invalid(error.to_string()))?;
+    runmat_vm::prepare_active_script_stop(runtime, &owner, bytecode, origin)
 }
 
 fn apply_requested_output_policy(

@@ -50,15 +50,16 @@ pub use graph_request::{
     SelectedGraphForeignPorts, SelectedScriptWorkerAdmission,
 };
 pub use region_sources::encode_portable_region_sources_v1;
+pub(crate) use unit_admission::prepare_active_function_stop;
 pub use unit_admission::{
-    admit_executable_unit, locate_projected_debugger_statement, selected_graph_callable_facts,
-    selected_graph_callable_facts_for_owner, AdmittedExecutableUnit, ExecutableUnitAdmissionError,
-    GraphCodecAdmission, PausedScriptStatement, PreparedFunctionStatementStop,
-    PreparedRegisteredStatementStop, PreparedScriptStatementStop, ProjectedDebuggerLocation,
-    RetainedExecutableSourceOwner, RuntimeBoundExecutableUnit, ScriptStatementReached,
-    ScriptStatementReleaseError, SelectedGraphCallableFacts, SelectedStatementBody,
-    SelectedStatementLine, SelectedStatementSite, SelectedUnitInteropReceipt, StatementSiteError,
-    StatementStopDelivery, StatementStopSites,
+    admit_executable_unit, locate_projected_debugger_statement, prepare_active_script_stop,
+    selected_graph_callable_facts, selected_graph_callable_facts_for_owner, AdmittedExecutableUnit,
+    ExecutableUnitAdmissionError, GraphCodecAdmission, PausedScriptStatement,
+    PreparedFunctionStatementStop, PreparedRegisteredStatementStop, PreparedScriptStatementStop,
+    ProjectedDebuggerLocation, RetainedExecutableSourceOwner, RuntimeBoundExecutableUnit,
+    ScriptStatementReached, ScriptStatementReleaseError, SelectedGraphCallableFacts,
+    SelectedStatementBody, SelectedStatementLine, SelectedStatementSite,
+    SelectedUnitInteropReceipt, StatementSiteError, StatementStopDelivery, StatementStopSites,
 };
 
 pub(crate) fn capture_region_sources(

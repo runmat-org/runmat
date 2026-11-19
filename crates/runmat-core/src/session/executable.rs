@@ -243,6 +243,9 @@ impl RunMatSession {
             log::debug!(target: "runmat_core::native_tiering", "native interactive admission skipped reason=tiering_disabled");
             return Ok(None);
         }
+        if runtime.has_source_breakpoints() {
+            return Ok(None);
+        }
         // Empty inputs and function-definition-only inputs intentionally have no
         // executable script entrypoint. They still update session state through
         // the interpreter path, but there is no native tier site to profile or

@@ -761,17 +761,27 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
             );
             async { Ok(crate::InputResponse::Line("dbcont".into())) }
         });
-        assert_eq!(
-            block_on(session.invoke_executable_with_debugger_input(&unit, invocation(), &control))
-                .unwrap()
-                .as_slice(),
-            &[runmat_value::Value::Num(42.)]
-        );
-        assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 2);
-        let output = take_console();
-        assert_eq!(output.len(), 2);
-        assert_eq!(output[0].text.trim(), "before-function-stop");
-        assert_eq!(output[1].text.trim(), "resumed-function");
+        for ordinary in [false, true] {
+            prompts.store(0, std::sync::atomic::Ordering::Relaxed);
+            let outcome = if ordinary {
+                block_on(session.invoke_executable(&unit, invocation(), &control))
+            } else {
+                block_on(session.invoke_executable_with_debugger_input(
+                    &unit,
+                    invocation(),
+                    &control,
+                ))
+            };
+            assert_eq!(
+                outcome.unwrap().as_slice(),
+                &[runmat_value::Value::Num(42.)]
+            );
+            assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 2);
+            let output = take_console();
+            assert_eq!(output.len(), 2);
+            assert_eq!(output[0].text.trim(), "before-function-stop");
+            assert_eq!(output[1].text.trim(), "resumed-function");
+        }
         assert!(session
             .runtime_context()
             .remove_source_breakpoint(location.source_site().unwrap()));
@@ -787,6 +797,43 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
             &[runmat_value::Value::Num(42.)]
         );
         assert_eq!(take_console().len(), 2);
+
+        let script = temp.path().join("pausedScript.m");
+        std::fs::write(&script, "debugValue = 41;\ndebugValue = debugValue + 1;\n").unwrap();
+        let script_path = script.to_str().unwrap();
+        let script_stop = block_on(session.record_file_breakpoint(
+            runmat_parser::debugger::DebugStopFile {
+                path: script_path,
+                function_path: None,
+            },
+            runmat_parser::debugger::DebugStopLocation::Line(
+                std::num::NonZeroUsize::new(2).unwrap(),
+            ),
+            Some("debugValue == 41"),
+        ))
+        .unwrap();
+        let requests = prompts.clone();
+        prompts.store(0, std::sync::atomic::Ordering::Relaxed);
+        session.install_async_input_handler(move |request| {
+            requests.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(request.prompt, "Paused at line 2\nK>> ");
+            async { Ok(crate::InputResponse::Line("dbcont".into())) }
+        });
+        let outcome = block_on(session.execute_request(crate::abi::ExecutionRequest {
+            source: crate::abi::SourceInput::Path(script_path.into()),
+            compatibility: crate::CompatMode::RunMat,
+            host_policy: crate::abi::HostExecutionPolicy::default(),
+            requested_outputs: runmat_hir::RequestedOutputCount::Zero,
+            workspace: crate::abi::WorkspaceHandle(uuid::Uuid::from_u128(96)),
+        }))
+        .result
+        .unwrap();
+        assert!(!outcome.has_errors(), "{outcome:?}");
+        assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(outcome.stdin_events.len(), 1);
+        assert!(session
+            .runtime_context()
+            .remove_source_breakpoint(script_stop.source_site().unwrap()));
     }
 }
 

@@ -116,16 +116,16 @@ pub use program_execution::callable_admission::{
     select_retained_worker_callable, select_worker_callable,
 };
 pub use program_execution::{
-    admit_executable_unit, locate_projected_debugger_statement, prepare_retained_callable_units,
-    selected_graph_callable_facts, selected_graph_callable_facts_for_owner, AdmittedExecutableUnit,
-    ExecutableUnitAdmissionError, GraphCodecAdmission, PausedScriptStatement,
-    PreparedFunctionStatementStop, PreparedRegisteredStatementStop, PreparedRetainedCallableUnits,
-    PreparedScriptStatementStop, ProjectedDebuggerLocation, RetainedCallableStageError,
-    RetainedCallableStageLimits, RetainedExecutableSourceOwner, RuntimeBoundExecutableUnit,
-    ScriptStatementReached, ScriptStatementReleaseError, SelectedFingerprintInvariant,
-    SelectedGraphCallableFacts, SelectedStatementBody, SelectedStatementLine,
-    SelectedStatementSite, SelectedUnitInteropReceipt, StatementSiteError, StatementStopDelivery,
-    StatementStopSites,
+    admit_executable_unit, locate_projected_debugger_statement, prepare_active_script_stop,
+    prepare_retained_callable_units, selected_graph_callable_facts,
+    selected_graph_callable_facts_for_owner, AdmittedExecutableUnit, ExecutableUnitAdmissionError,
+    GraphCodecAdmission, PausedScriptStatement, PreparedFunctionStatementStop,
+    PreparedRegisteredStatementStop, PreparedRetainedCallableUnits, PreparedScriptStatementStop,
+    ProjectedDebuggerLocation, RetainedCallableStageError, RetainedCallableStageLimits,
+    RetainedExecutableSourceOwner, RuntimeBoundExecutableUnit, ScriptStatementReached,
+    ScriptStatementReleaseError, SelectedFingerprintInvariant, SelectedGraphCallableFacts,
+    SelectedStatementBody, SelectedStatementLine, SelectedStatementSite,
+    SelectedUnitInteropReceipt, StatementSiteError, StatementStopDelivery, StatementStopSites,
 };
 pub use program_execution::{
     compiled_graph_execution_capabilities, encode_portable_region_sources_v1,

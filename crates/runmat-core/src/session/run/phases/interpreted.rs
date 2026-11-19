@@ -15,6 +15,7 @@ async fn run<'a>(mut active: Active<'a>) -> std::result::Result<Active<'a>, RunE
     let execution = active
         .session
         .interpret_with_context(
+            &workspace.unit,
             &execution_bytecode,
             workspace
                 .variable_array

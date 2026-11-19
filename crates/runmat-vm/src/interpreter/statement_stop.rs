@@ -79,6 +79,25 @@ impl From<&SelectedStatementSite<'_>> for StopCoordinates {
     }
 }
 
+impl StopCoordinates {
+    pub(crate) fn projected(
+        line: u64,
+        range: crate::bytecode::StatementPcRange,
+        origin: FunctionBindingOrigin,
+        source: RuntimeSourceRef,
+        span: Span,
+    ) -> Self {
+        Self {
+            line,
+            pc: range.start,
+            origin,
+            point: range.statement,
+            source,
+            span,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct PausedScriptStatement {
     line: u64,
@@ -182,14 +201,37 @@ impl StatementStop {
         sites: BTreeMap<usize, StopCoordinates>,
         delivery: impl Into<StatementStopDelivery>,
     ) -> Result<Box<Self>, RuntimeError> {
-        let runtime_id = runtime.local_identity();
-        let cancellation = runtime.cancellation();
-        check_authority(runtime, runtime_id, &cancellation)?;
         if !owner.is_bound_in(runtime) {
             return Err(changed_authority());
         }
+        Self::registered(runtime, owner, sites, delivery.into())
+    }
+
+    /// The interpreter has selected a semantic body with this exact source
+    /// owner. A retained body can use its own issuance while the enclosing
+    /// command still carries a different program's ambient sources.
+    pub(crate) fn with_active_body_input(
+        runtime: &RuntimeContext,
+        owner: SelectedProgramSourceOwner,
+        sites: BTreeMap<usize, StopCoordinates>,
+    ) -> Result<Box<Self>, RuntimeError> {
+        Self::registered(runtime, owner, sites, StatementStopDelivery::SessionInput)
+    }
+
+    fn registered(
+        runtime: &RuntimeContext,
+        owner: SelectedProgramSourceOwner,
+        sites: BTreeMap<usize, StopCoordinates>,
+        delivery: StatementStopDelivery,
+    ) -> Result<Box<Self>, RuntimeError> {
+        let runtime_id = runtime.local_identity();
+        let cancellation = runtime.cancellation();
+        check_authority(runtime, runtime_id, &cancellation)?;
+        if !owner.is_issued_in(runtime) {
+            return Err(changed_authority());
+        }
         Ok(Box::new(Self {
-            delivery: delivery.into(),
+            delivery,
             target: StopTarget::Registered { owner, sites },
             runtime: runtime_id,
             cancellation,

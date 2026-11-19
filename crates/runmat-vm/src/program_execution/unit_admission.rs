@@ -27,12 +27,13 @@ pub use graph_codec::{
 };
 pub use retained_source_owner::RetainedExecutableSourceOwner;
 pub use selected_interop::SelectedUnitInteropReceipt;
+pub(crate) use statement_site::prepare_active_function_stop;
 pub use statement_site::{
-    locate_projected_debugger_statement, PausedScriptStatement, PreparedFunctionStatementStop,
-    PreparedRegisteredStatementStop, PreparedScriptStatementStop, ProjectedDebuggerLocation,
-    ScriptStatementReached, ScriptStatementReleaseError, SelectedStatementBody,
-    SelectedStatementLine, SelectedStatementSite, StatementSiteError, StatementStopDelivery,
-    StatementStopSites,
+    locate_projected_debugger_statement, prepare_active_script_stop, PausedScriptStatement,
+    PreparedFunctionStatementStop, PreparedRegisteredStatementStop, PreparedScriptStatementStop,
+    ProjectedDebuggerLocation, ScriptStatementReached, ScriptStatementReleaseError,
+    SelectedStatementBody, SelectedStatementLine, SelectedStatementSite, StatementSiteError,
+    StatementStopDelivery, StatementStopSites,
 };
 
 /// Fully decoded executable unit whose component identities and revisions have
