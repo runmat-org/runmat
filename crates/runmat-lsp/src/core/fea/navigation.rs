@@ -1,8 +1,6 @@
 use lsp_types::{Location, Position, Range, SignatureHelp, SignatureInformation, Url};
-use runmat_analysis_language::{
-    CheckedCallableSignature, CheckedFeaCallable, FeaSymbolKey, FeaSymbolKind, FeaSymbolOrigin,
-    LogicalSourcePath,
-};
+use runmat_analysis_language::{CheckedCallableSignature, CheckedFeaCallable};
+use runmat_language::semantic::{FeaSymbolKey, FeaSymbolKind, FeaSymbolOrigin, LogicalSourcePath};
 use runmat_lexer::fea::{FeaToken, FeaTokenKind};
 use runmat_parser::fea::FeaSyntaxModule;
 use runmat_types::Span;

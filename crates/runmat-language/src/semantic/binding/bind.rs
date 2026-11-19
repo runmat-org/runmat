@@ -6,7 +6,7 @@ use crate::{
     resolve_logical_path, FeaDiagnostic, FeaDiagnosticLocation, FeaDiagnosticPhase, FeaModuleGraph,
     FeaRelatedDiagnostic, FunctionRequest, LogicalSourcePath, RunMatFunctionSource, SourceSymbol,
 };
-use runmat_language::{FeaDeclarationKind, FeaImportKind, FeaModuleItem};
+use crate::{FeaDeclarationKind, FeaImportKind, FeaModuleItem};
 use runmat_types::Span;
 use std::collections::BTreeMap;
 

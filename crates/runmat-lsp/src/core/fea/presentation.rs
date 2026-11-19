@@ -1,5 +1,5 @@
 use lsp_types::{CompletionItemKind, Range, SymbolKind};
-use runmat_analysis_language::FeaSymbolKind;
+use runmat_language::semantic::FeaSymbolKind;
 use runmat_parser::fea::{FeaDeclarationKind, FeaImportKind};
 use runmat_types::{OperationParameter, OperationParameterArity, OperationTypePattern, Span};
 

@@ -6,7 +6,8 @@ use lsp_types::{
     CompletionItem, CompletionItemKind, Diagnostic, DiagnosticSeverity, DocumentSymbol, Position,
     Range, SemanticToken, SemanticTokens, SymbolInformation, TextEdit, Url,
 };
-use runmat_analysis_language::{CheckedFeaProgram, FeaDiagnosticSeverity, LogicalSourcePath};
+use runmat_analysis_language::CheckedFeaProgram;
+use runmat_language::semantic::{FeaDiagnosticSeverity, LogicalSourcePath};
 use runmat_lexer::fea::FeaToken;
 #[cfg(target_arch = "wasm32")]
 use runmat_parser::fea::parse_fea;

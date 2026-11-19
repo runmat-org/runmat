@@ -1,3 +1,9 @@
+//! The RunMat language layer shared by every file type (`.part`, `.assembly`, `.drawing`,
+//! `.circuit`, `.fea`): the lexer, lossless syntax tree, dialects, document engine, formatter and
+//! structured edits, plus the general meaning layer in [`semantic`]. Domain crates (`runmat-cad`,
+//! `runmat-circuit`, the `.fea` compiler) depend on this crate and add their own meaning; it
+//! depends on no domain crate.
+
 pub mod ast;
 pub mod dialect;
 pub mod document;
@@ -6,6 +12,7 @@ pub mod json;
 pub mod lexical;
 pub mod m_calls;
 pub mod projection;
+pub mod semantic;
 pub mod tree;
 
 mod diagnostic;
@@ -18,6 +25,7 @@ pub use diagnostic::*;
 pub use dialect::{Dialect, GenericForm};
 pub use format::*;
 pub use parser::*;
+pub use semantic::{binding::*, diagnostic::*, module_graph::*, operations::*, source::*};
 pub use source::SourceSyntax;
 pub use syntax::*;
 

@@ -1,10 +1,8 @@
 use crate::{
     bind_program, build_module_graph, AnalysisOperationCatalog, BoundFeaProgram, CheckRequest,
-    ExecutionProfileSource, FeaDiagnostic, FeaModuleGraph, FeaModuleSource,
-    GeometryInspectionSource, ModuleGraphRequest, ParsedFeaModule, RunMatFunctionSource,
-    SourceModule,
+    ExecutionProfileSource, FeaModuleGraph, FeaModuleSource, GeometryInspectionSource,
+    ModuleGraphRequest, ParsedFeaModule, RunMatFunctionSource, SourceModule,
 };
-use runmat_language::parse_fea;
 
 pub trait FeaCompilerHost:
     FeaModuleSource
@@ -49,34 +47,5 @@ impl<'a, H: FeaCompilerHost + ?Sized> FeaCompiler<'a, H> {
     pub fn check(&self, request: CheckRequest) -> crate::CheckedFeaProgram {
         let bound = self.check_bindings(request);
         crate::check_program(self.host, bound)
-    }
-}
-
-impl ParsedFeaModule {
-    pub fn from_source(source: SourceModule) -> Self {
-        match String::from_utf8(source.source.clone()) {
-            Ok(text) => {
-                let syntax = parse_fea(text);
-                let diagnostics = crate::module_graph::syntax_diagnostics(
-                    &source.logical_path,
-                    &syntax.diagnostics,
-                );
-                Self {
-                    source,
-                    syntax: Some(syntax),
-                    diagnostics,
-                }
-            }
-            Err(error) => Self {
-                diagnostics: vec![FeaDiagnostic::error(
-                    "fea.source.encoding",
-                    format!("FEA source is not valid UTF-8: {error}"),
-                    crate::FeaDiagnosticPhase::Syntax,
-                    None,
-                )],
-                source,
-                syntax: None,
-            },
-        }
     }
 }

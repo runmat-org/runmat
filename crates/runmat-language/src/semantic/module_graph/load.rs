@@ -6,7 +6,7 @@ use crate::{
     AnalysisOperationCatalog, FeaDiagnostic, FeaDiagnosticLocation, FeaDiagnosticPhase,
     FeaModuleSource, FeaRelatedDiagnostic, LogicalSourcePath, ModuleRequest, SourceAvailability,
 };
-use runmat_language::{FeaImportKind, FeaModuleItem, FeaSyntaxDiagnostic};
+use crate::{FeaImportKind, FeaModuleItem, FeaSyntaxDiagnostic};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn build_module_graph<H>(host: &H, request: ModuleGraphRequest) -> FeaModuleGraph

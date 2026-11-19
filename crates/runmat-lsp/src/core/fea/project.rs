@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use runmat_analysis_language::{
-    operation_pattern_from_value_fact, remote_execution_profile_facts, ExecutionProfileFacts,
-    FunctionFacts, FunctionRequest, LogicalSourcePath,
+use runmat_analysis_language::{remote_execution_profile_facts, ExecutionProfileFacts};
+use runmat_language::semantic::{
+    operation_pattern_from_value_fact, FunctionFacts, FunctionRequest, LogicalSourcePath,
 };
 use runmat_types::{OperationParameter, OperationParameterArity};
 

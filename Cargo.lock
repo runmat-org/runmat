@@ -7909,7 +7909,6 @@ dependencies = [
  "runmat-language",
  "runmat-meshing-core",
  "runmat-types",
- "schemars",
  "serde",
  "serde_json",
  "sha2 0.11.0",
@@ -8696,10 +8695,12 @@ version = "0.7.2"
 dependencies = [
  "hex",
  "runmat-types",
+ "schemars",
  "serde",
  "serde_json",
  "serde_path_to_error",
  "sha2 0.11.0",
+ "thiserror 1.0.69",
 ]
 
 [[package]]

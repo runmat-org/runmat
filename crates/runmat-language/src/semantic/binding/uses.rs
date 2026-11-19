@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use runmat_language::{
+use crate::{
     FeaBlock, FeaCallArgument, FeaExpression, FeaExpressionKind, FeaModuleItem, FeaReference,
     FeaStatementKind,
 };

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use lsp_types::{Location, Position, Range, Url};
-use runmat_analysis_language::{
+use runmat_language::semantic::{
     BoundFeaSymbol, FeaSymbolKey, FeaSymbolKind, FeaSymbolOrigin, LogicalSourcePath,
 };
 use runmat_parser::fea::{FeaBlock, FeaImportKind, FeaModuleItem, FeaStatementKind};
