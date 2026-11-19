@@ -108,6 +108,27 @@ fn legacy_dist_size_is_a_row_and_does_not_allocate_the_requested_weight_matrix()
         assert!(weight_size(None, &Value::Num(bad), &Value::Num(2.), &fp).is_err());
     }
     assert!(weight_size(None, &Value::Num(3.), &Value::Num(2.), &Value::Num(0.)).is_err());
+
+    for control in DistControl::ALL
+        .into_iter()
+        .filter(|control| *control != DistControl::Size)
+    {
+        let command = Value::CharArray(runmat_value::CharArray::new_row(control.keyword()));
+        let values = if control == DistControl::WeightDerivative {
+            vec![
+                command,
+                Value::Num(1.),
+                Value::Num(2.),
+                Value::Num(1.),
+                fp.clone(),
+            ]
+        } else {
+            vec![command]
+        };
+        let args = crate::call::BuiltinArguments::from_borrowed(&values, None).unwrap();
+        let error = evaluate(None, args.view()).unwrap_err();
+        assert_eq!(error.identifier(), DIST_UNSUPPORTED_FORM.identifier);
+    }
 }
 
 struct Finite(ManagedHostEffectLedger);

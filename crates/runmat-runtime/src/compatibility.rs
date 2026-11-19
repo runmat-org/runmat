@@ -2786,6 +2786,7 @@ mod tests {
                 "deblank",
                 "diary",
                 "dir",
+                "dist",
                 "erasePunctuation",
                 "eraseURLs",
                 "exist",

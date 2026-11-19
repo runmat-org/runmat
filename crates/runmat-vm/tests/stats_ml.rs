@@ -67,6 +67,20 @@ fn disable_interactive_plots_for_test() -> runmat_runtime::builtins::plotting::P
 }
 
 #[test]
+fn legacy_dist_weight_geometry_executes_from_scripts() {
+    execute_source(
+        r#"
+        W = [0 0; 3 4];
+        P = [0 3 0; 0 4 4];
+        assert(isequal(dist(W,P), [0 5 4; 5 0 3]));
+        assert(isequal(dist(P), [0 5 4; 5 0 3; 4 3 0]));
+        assert(isequal(dist('size',3,2,struct()), [3 2]));
+        "#,
+    )
+    .expect("legacy dist weight, position and size commands");
+}
+
+#[test]
 fn lasso_surface_executes_from_scripts() {
     let vars = execute_source(
         "X = [0 1; 1 1; 2 1; 3 1; 4 1]; y = [1; 3; 5; 7; 9]; [B,FitInfo] = lasso(X, y, 'Lambda', 0, 'Standardize', false); slope = B(1); intercept = FitInfo.Intercept(1);",

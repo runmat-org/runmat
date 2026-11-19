@@ -1,4 +1,4 @@
-//! Pairwise distance and squareform helpers for Statistics and Machine Learning workflows.
+//! Pairwise distances for statistical workflows and legacy neural-network weights.
 
 use runmat_builtins::{BuiltinErrorDescriptor, BuiltinExtensionDescriptor};
 use runmat_builtins::{
@@ -28,9 +28,6 @@ const EPS: f64 = 1.0e-12;
 mod options;
 mod selection;
 mod squareform;
-// The legacy `dist` API remains outside the public catalog/dispatch until
-// the R2026a derivative cell and parameter contract is independently verified.
-#[cfg(test)]
 mod legacy_dist;
 #[cfg(test)]
 mod tests;
@@ -47,6 +44,24 @@ use options::{
 use options::{parse_logical_scalar, parse_positive_integer};
 use selection::{knnsearch_outputs, selected_distance_outputs};
 use squareform::{parse_squareform_force, squareform_compute};
+
+#[runtime_builtin(
+    name = "dist",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::stats::ml::distance"
+)]
+fn dist_builtin_registered(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    crate::output_count::validate_fixed_outputs(
+        &runmat_builtins::DIST_DESCRIPTOR,
+        &runmat_builtins::DIST_TOO_MANY_OUTPUTS,
+        "dist",
+    )?;
+    legacy_dist::evaluate(runtime.as_ref(), args.view())
+}
 
 fn distance_error(name: &'static str, message: impl Into<String>) -> RuntimeError {
     distance_descriptor_error(name, message, &DISTANCE_ERROR_INVALID_ARGUMENT)

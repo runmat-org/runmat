@@ -2,8 +2,8 @@
 
 use crate::context::{
     host_allocation::{
-        host_allocation_runtime_error, HostAllocationError, HostAllocationPlan,
-        HostAllocationPolicy, HostAllocationReceipt,
+        host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError,
+        HostAllocationPlan,
     },
     RuntimeContext,
 };
@@ -24,43 +24,30 @@ pub(super) fn double_matrix(
             source,
         )
     };
-    let cancellation = runtime.map(RuntimeContext::cancellation);
-    let check_token = || {
-        if let (Some(runtime), Some(token)) = (runtime, &cancellation) {
-            if token.is_cancelled() {
-                return Err(allocation(HostAllocationError::Cancelled));
-            }
-            if !token.same_generation(&runtime.cancellation()) {
-                return Err(allocation(HostAllocationError::StaleAuthority));
-            }
-        }
-        Ok(())
-    };
-    check_token()?;
+    let authority = runtime
+        .map(|runtime| {
+            CapturedHostAllocation::capture(runtime).map(|authority| (runtime, authority))
+        })
+        .transpose()
+        .map_err(allocation)?;
     let length = shape[0]
         .checked_mul(shape[1])
         .ok_or_else(|| allocation(HostAllocationError::Overflow))?;
     let bytes =
         HostAllocationPlan::retained_tensor_bytes(NumericDType::F64, &shape).map_err(allocation)?;
-    let receipt = HostAllocationReceipt::admit(
-        runtime,
-        HostAllocationPlan::new(0, bytes).map_err(allocation)?,
-    )
-    .map_err(allocation)?;
+    let plan = HostAllocationPlan::new(0, bytes).map_err(allocation)?;
+    let receipt = match &authority {
+        Some((runtime, authority)) => authority.admit(runtime, plan).map_err(allocation)?,
+        None => None,
+    };
     let checkpoint = || {
-        check_token()?;
-        match (&receipt, runtime) {
-            (Some(receipt), Some(runtime)) => receipt.checkpoint(runtime).map_err(allocation)?,
-            (None, _) => {
-                if HostAllocationReceipt::policy(runtime).map_err(allocation)?
-                    != HostAllocationPolicy::Unbounded
-                {
-                    return Err(allocation(HostAllocationError::StaleAuthority));
-                }
+        if let Some((runtime, authority)) = &authority {
+            authority.check(runtime).map_err(allocation)?;
+            if let Some(receipt) = &receipt {
+                receipt.checkpoint(runtime).map_err(allocation)?;
             }
-            _ => return Err(allocation(HostAllocationError::StaleAuthority)),
         }
-        check_token()
+        Ok(())
     };
     let mut evaluate = |index: usize| {
         if index.is_multiple_of(1024) {
@@ -100,7 +87,11 @@ pub(super) fn double_matrix(
         _ => return Err(allocation(HostAllocationError::StaleAuthority)),
     };
     checkpoint()?;
-    let result = RootedValue::in_optional_context(Value::Tensor(tensor), runtime)?;
+    let value = Value::Tensor(tensor);
+    let result = match &authority {
+        Some((runtime, authority)) => RootedValue::in_captured_context(value, runtime, authority)?,
+        None => RootedValue::in_optional_context(value, None)?,
+    };
     checkpoint()?;
     Ok(result)
 }

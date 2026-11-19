@@ -1,4 +1,4 @@
-//! Gated host `dist` execution for dense double matrices and weight geometry.
+//! Legacy neural-network weight geometry over dense host double matrices.
 
 mod output;
 #[cfg(test)]
@@ -6,10 +6,53 @@ mod tests;
 
 use crate::builtins::common::shape::effective_rank;
 use crate::builtins::stats::ml::pairwise_metric::try_scaled_lp_from_differences;
+use crate::call::FunctionArgumentView;
 use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
+use runmat_builtins::{DistControl, DIST_INVALID_INPUT, DIST_UNSUPPORTED_FORM};
 use runmat_value::Value;
+
+pub(super) fn evaluate(
+    runtime: Option<&RuntimeContext>,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    let first = args
+        .get(0)
+        .ok_or_else(|| invalid("expected positions, weights and inputs, or a command"))?;
+    if let Value::CharArray(command) = first {
+        if command.rows != 1
+            || effective_rank(command.shape()) != 2
+            || command.validate_layout().is_err()
+        {
+            return Err(invalid("expected a row character vector for the command"));
+        }
+        let control = DistControl::ALL.into_iter().find(|control| {
+            command.cols == control.keyword().len()
+                && command
+                    .data()
+                    .iter()
+                    .map(|unit| unit.raw())
+                    .eq(control.keyword().bytes().map(u16::from))
+        });
+        return match (control, args.len(), args.get(1), args.get(2), args.get(3)) {
+            (Some(DistControl::Size), 4, Some(s), Some(r), Some(fp)) => {
+                weight_size(runtime, s, r, fp)
+            }
+            (Some(DistControl::Size), ..) => Err(invalid("expected dist('size',S,R,FP)")),
+            (Some(_), ..) => Err(unsupported()),
+            (None, ..) => Err(invalid("unknown legacy neural-network dist command")),
+        };
+    }
+    match (args.len(), args.get(1)) {
+        (1, _) => positions(runtime, first),
+        (2, Some(inputs)) => weights(runtime, first, inputs),
+        (3, _) => Err(unsupported()),
+        _ => Err(invalid(
+            "expected dist(pos), dist(W,P), or dist('size',S,R,FP)",
+        )),
+    }
+}
 
 pub(super) fn weights(
     runtime: Option<&RuntimeContext>,
@@ -31,7 +74,7 @@ pub(super) fn positions(
     pairwise(runtime, columns, columns)
 }
 
-/// Only the empty-structure FP profile is admitted in this gated checkpoint.
+/// The documented size form accepts an empty parameter structure.
 /// Neither arbitrary FP validation nor alternative calling forms are inferred.
 pub(super) fn weight_size(
     runtime: Option<&RuntimeContext>,
@@ -110,6 +153,7 @@ impl<'a> Coordinates<'a> {
             Value::Tensor(tensor) if effective_rank(tensor.shape()) <= 2 => {
                 let data = tensor.as_f64_slice().ok_or_else(double_input)?;
                 let (rows, columns) = match tensor.shape() {
+                    [] if data.len() == 1 => (1, 1),
                     [] => (0, 0),
                     [columns] => (1, *columns),
                     [rows, columns, ..] => (*rows, *columns),
@@ -142,7 +186,24 @@ impl<'a> Coordinates<'a> {
 fn invalid(detail: &'static str) -> RuntimeError {
     let mut error = build_runtime_error(format!("dist: {detail}"))
         .with_builtin("dist")
-        .with_identifier("RunMat:dist:InvalidInput")
+        .with_identifier(
+            DIST_INVALID_INPUT
+                .identifier
+                .expect("dist input identifier"),
+        )
+        .build();
+    error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+    error
+}
+
+fn unsupported() -> RuntimeError {
+    let mut error = build_runtime_error(DIST_UNSUPPORTED_FORM.message)
+        .with_builtin("dist")
+        .with_identifier(
+            DIST_UNSUPPORTED_FORM
+                .identifier
+                .expect("dist form identifier"),
+        )
         .build();
     error.gpu_gather_retry = crate::GpuGatherRetry::Never;
     error
