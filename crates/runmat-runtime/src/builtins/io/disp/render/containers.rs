@@ -85,33 +85,39 @@ pub(super) fn format_struct(struct_value: &StructValue) -> Vec<String> {
     }
     let mut lines = Vec::new();
     for (name, field_value) in &struct_value.fields {
-        let rendered = render_value(field_value, RenderMode::Nested);
-        if let Some((first, rest)) = rendered.split_first() {
-            lines.push(format!(
-                "{:indent$}{}: {}",
-                "",
-                name,
-                first,
-                indent = STRUCT_FIELD_INDENT
-            ));
-            for continuation in rest {
-                lines.push(format!(
-                    "{:indent$}{}",
-                    "",
-                    continuation,
-                    indent = STRUCT_CONTINUATION_INDENT
-                ));
-            }
-        } else {
-            lines.push(format!(
-                "{:indent$}{}: []",
-                "",
-                name,
-                indent = STRUCT_FIELD_INDENT
-            ));
-        }
+        append_member_lines(&mut lines, name, field_value);
     }
     lines
+}
+
+/// Shared member-value layout for stored struct fields and admitted object
+/// properties. This formats an already-read value; it grants no member access.
+pub(super) fn append_member_lines(lines: &mut Vec<String>, name: &str, value: &Value) {
+    let rendered = render_value(value, RenderMode::Nested);
+    if let Some((first, rest)) = rendered.split_first() {
+        lines.push(format!(
+            "{:indent$}{}: {}",
+            "",
+            name,
+            first,
+            indent = STRUCT_FIELD_INDENT
+        ));
+        for continuation in rest {
+            lines.push(format!(
+                "{:indent$}{}",
+                "",
+                continuation,
+                indent = STRUCT_CONTINUATION_INDENT
+            ));
+        }
+    } else {
+        lines.push(format!(
+            "{:indent$}{}: []",
+            "",
+            name,
+            indent = STRUCT_FIELD_INDENT
+        ));
+    }
 }
 
 pub(super) fn format_cell(cell: &CellArray) -> Vec<String> {
@@ -185,7 +191,10 @@ pub(super) fn summarize_for_cell(value: &Value) -> String {
             if logical.data.is_empty() {
                 "[]".to_string()
             } else if logical.data.len() == 1 {
-                format!("[{}]", get_display_presentation().logical(logical.data[0] != 0))
+                format!(
+                    "[{}]",
+                    get_display_presentation().logical(logical.data[0] != 0)
+                )
             } else {
                 format!(
                     "[{} logical]",

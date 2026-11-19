@@ -198,5 +198,8 @@ use numeric::*;
 mod containers;
 use containers::*;
 
+#[cfg(test)]
+mod objects;
+
 mod utility;
 use utility::*;

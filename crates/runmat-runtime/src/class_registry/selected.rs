@@ -174,6 +174,91 @@ impl SelectedReceiverView {
     pub fn declarations(&self) -> &Arc<runmat_value::SelectedReceiverDeclarations> {
         &self.declarations
     }
+
+    /// Borrow display facts from this exact receiver receipt. The first
+    /// renderer handles local declarations only. Constructor declarations
+    /// remain in the selected class product, outside this receiver inventory.
+    #[cfg(test)]
+    pub(crate) fn display_layout(
+        &self,
+    ) -> Result<SelectedReceiverDisplayLayout<'_>, crate::RuntimeError> {
+        let declarations = self.declarations.as_ref();
+        if declarations.ancestry().len() != 1 {
+            return Err(display_metadata_unavailable(
+                "inherited declaration order is unavailable",
+            ));
+        }
+        let class = declarations
+            .class_declarations()
+            .get(declarations.class())
+            .ok_or_else(|| {
+                display_metadata_unavailable("receiver class declaration is unavailable")
+            })?;
+        let known = |facts: Option<runmat_types::DisplayAttributeFacts>| {
+            facts.is_some_and(|facts| facts.is_hidden.is_some() && facts.is_abstract.is_some())
+        };
+        if !known(class.display)
+            || class.properties.values().any(|property| {
+                property
+                    .display
+                    .is_none_or(|facts| facts.is_hidden.is_none() || facts.is_abstract.is_none())
+            })
+        {
+            return Err(display_metadata_unavailable(
+                "receiver display attributes are unknown",
+            ));
+        }
+        Ok(SelectedReceiverDisplayLayout {
+            declarations,
+            class,
+        })
+    }
+}
+
+/// Borrowed, port-free display facts. Use the checked property indices for
+/// ordering. The method inventory retains unknown facts and has no list order.
+#[cfg(test)]
+pub(crate) struct SelectedReceiverDisplayLayout<'a> {
+    declarations: &'a runmat_value::SelectedReceiverDeclarations,
+    class: &'a runmat_value::SelectedReceiverClassDeclaration,
+}
+
+#[cfg(test)]
+impl SelectedReceiverDisplayLayout<'_> {
+    pub(crate) fn class(&self) -> &ClassIdentity {
+        self.declarations.class()
+    }
+
+    pub(crate) fn attributes(&self) -> runmat_types::DisplayAttributeFacts {
+        self.class.display.expect("validated display attributes")
+    }
+
+    pub(crate) fn properties(
+        &self,
+    ) -> impl ExactSizeIterator<
+        Item = (
+            &MemberName,
+            &runmat_value::SelectedReceiverPropertyDeclaration,
+        ),
+    > {
+        self.class.properties.iter()
+    }
+
+    /// Exact Ordinary declarations only, including static/access/visibility
+    /// facts. Constructors have a separate executable binding and are not
+    /// silently manufactured as ordinary methods or a complete public list.
+    pub(crate) fn ordinary_methods(
+        &self,
+    ) -> impl Iterator<Item = &runmat_value::SelectedReceiverMethodDeclaration> {
+        self.declarations.owner_methods().values().map(Arc::as_ref)
+    }
+}
+
+#[cfg(test)]
+fn display_metadata_unavailable(detail: &'static str) -> crate::RuntimeError {
+    crate::build_runtime_error(detail)
+        .with_identifier("RunMat:ClassDisplayMetadataUnavailable")
+        .build()
 }
 
 #[derive(Debug)]

@@ -141,7 +141,7 @@ fn formatted_display_text_scopes_all_options_and_does_not_emit_console_output() 
     assert!(crate::console::take_thread_buffer().is_empty());
 }
 
-fn managed_display_context(
+pub(super) fn managed_display_context(
     capacity: u64,
 ) -> (
     crate::context::RuntimeContext,

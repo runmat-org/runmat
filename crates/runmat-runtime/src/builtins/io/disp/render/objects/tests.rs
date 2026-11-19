@@ -1,0 +1,244 @@
+use super::*;
+use crate::user_functions::test_support::{exact_fixture_runtime, rooted_single_value_sequence};
+use runmat_types::{
+    ClassIdentity, ClassMethodOwner, ClassMethodRole, DisplayAttributeFacts, MemberName,
+    PropertyDisplayFacts,
+};
+use runmat_value::{
+    BoundFunctionBinding, FunctionDefinitionOwner, LocalExport, ObjectInstance,
+    SelectedObjectClassFacts, SelectedReceiverClassDeclaration, SelectedReceiverDeclarationSeal,
+    SelectedReceiverDeclarations, SelectedReceiverMethodDeclaration,
+    SelectedReceiverPropertyDeclaration,
+};
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+const ORDINARY: DisplayAttributeFacts = DisplayAttributeFacts {
+    is_hidden: Some(false),
+    is_abstract: Some(false),
+};
+
+fn selected_receiver(
+    runtime: &RuntimeContext,
+    known_visibility: bool,
+) -> (ObjectInstance, BoundFunctionBinding) {
+    let class = ClassIdentity::new("example.DetailedObject").unwrap();
+    let fields = [
+        ("zeta", MemberAccess::Public, true, Some(false)),
+        ("hidden", MemberAccess::Public, false, Some(true)),
+        ("secret", MemberAccess::Private, false, Some(false)),
+        (
+            "alpha",
+            MemberAccess::Public,
+            false,
+            known_visibility.then_some(false),
+        ),
+    ];
+    let properties = fields
+        .into_iter()
+        .enumerate()
+        .map(
+            |(declaration_index, (name, get_access, is_dependent, is_hidden))| {
+                (
+                    MemberName::from(name),
+                    SelectedReceiverPropertyDeclaration {
+                        display: Some(PropertyDisplayFacts {
+                            declaration_index,
+                            is_hidden,
+                            is_abstract: Some(false),
+                        }),
+                        is_static: false,
+                        is_constant: false,
+                        is_dependent,
+                        get_access,
+                        set_access: MemberAccess::Private,
+                    },
+                )
+            },
+        )
+        .collect();
+    let definition = Arc::new(FunctionDefinitionOwner::default());
+    let bind = |function| {
+        BoundFunctionBinding::local(
+            function,
+            runtime.session_lease(),
+            FunctionDefinitionOwner::issue(&definition, function),
+            Vec::new(),
+            LocalExport::Ephemeral,
+        )
+    };
+    let mut methods = HashMap::new();
+    let mut bindings = HashMap::new();
+    for (index, (name, display)) in [
+        ("get.zeta", Some(ORDINARY)),
+        (
+            "subsref",
+            Some(DisplayAttributeFacts {
+                is_hidden: Some(true),
+                ..ORDINARY
+            }),
+        ),
+        ("disp", None),
+        ("display", Some(ORDINARY)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let owner = ClassMethodOwner {
+            declaring_class: class.clone(),
+            method: name.into(),
+            is_static: false,
+            role: ClassMethodRole::Ordinary,
+        };
+        methods.insert(
+            owner.clone(),
+            Arc::new(SelectedReceiverMethodDeclaration {
+                display,
+                owner: owner.clone(),
+                is_abstract: false,
+                access: MemberAccess::Public,
+                standard_substruct: name == "subsref",
+            }),
+        );
+        bindings.insert(owner, Some(bind(index + 1)));
+    }
+    let getter = bindings
+        .iter()
+        .find(|(owner, _)| owner.method.as_str() == "get.zeta")
+        .unwrap()
+        .1
+        .clone()
+        .unwrap();
+    let declarations = Arc::new(
+        SelectedReceiverDeclarations::new(
+            class.clone(),
+            false,
+            vec![class.clone()],
+            HashMap::from([(
+                class.clone(),
+                SelectedReceiverClassDeclaration {
+                    display: Some(ORDINARY),
+                    parent: None,
+                    properties,
+                    events: HashMap::new(),
+                },
+            )]),
+            methods,
+        )
+        .unwrap(),
+    );
+    let (seal, key) = SelectedReceiverDeclarationSeal::issue();
+    assert!(definition.admit_selected_receiver_seal(Arc::clone(&seal)));
+    assert!(seal.fill(&key, Arc::clone(&declarations)));
+    let selected = Rc::new(SelectedObjectClassFacts::new(declarations, bind(5), bindings).unwrap());
+    let mut object = ObjectInstance::new(class);
+    for (name, text) in [
+        ("alpha", "stored"),
+        ("zeta", "not the getter result"),
+        ("hidden", "hidden"),
+        ("secret", "private"),
+        ("undeclared", "storage only"),
+    ] {
+        object.replace_property_unbounded(name.into(), Value::string(text));
+    }
+    (object.with_selected_class(selected).unwrap(), getter)
+}
+
+#[test]
+fn selected_object_property_section_uses_exact_getter_without_overloads() {
+    let runtime = exact_fixture_runtime();
+    let _scope = runtime.enter();
+    let (object, getter) = selected_receiver(&runtime, true);
+    let receipt = crate::class_registry::checked_receiver_projection(&object)
+        .unwrap()
+        .unwrap();
+    let layout = receipt.display_layout().unwrap();
+    assert_eq!(layout.class().display_name(), "example.DetailedObject");
+    assert_eq!(layout.ordinary_methods().count(), 4);
+    let subscript = layout
+        .ordinary_methods()
+        .find(|method| method.owner.method.as_str() == "subsref")
+        .unwrap();
+    assert_eq!(subscript.display.unwrap().is_hidden, Some(true));
+    assert_eq!(subscript.access, MemberAccess::Public);
+    assert_eq!(subscript.owner.role, ClassMethodRole::Ordinary);
+    assert!(layout
+        .ordinary_methods()
+        .any(|method| method.owner.method.as_str() == "disp" && method.display.is_none()));
+
+    let calls = Rc::new(Cell::new(0));
+    let observed = Rc::clone(&calls);
+    let _port = crate::user_functions::install_local_bound_function_invoker(Rc::new(
+        move |runtime, binding, arguments, outputs, _| {
+            assert_eq!(
+                binding, getter,
+                "display and indexing overloads must not run"
+            );
+            assert_eq!(arguments.view().len(), 1);
+            assert_eq!(outputs, 1);
+            let call = observed.get();
+            observed.set(call + 1);
+            crate::execution::admit_executable_sequence_with(&runtime, move || async move {
+                if call == 0 {
+                    rooted_single_value_sequence(Value::string("computed"))
+                } else {
+                    Err(crate::runtime_error::semantic_error(
+                        "DetailFixtureGetterFailed",
+                        "fixture getter failed",
+                    ))
+                }
+            })
+        },
+    ))
+    .unwrap();
+
+    let value = Value::Object(object);
+    let work = selected_object_property_section(&runtime, value.clone()).unwrap();
+    let foreign = exact_fixture_runtime();
+    let _foreign = foreign.enter();
+    let lines = futures::executor::block_on(work).expect("read in the issuing scope");
+    assert_eq!(lines, ["    zeta: \"computed\"", "    alpha: \"stored\""]);
+    assert_eq!(calls.get(), 1);
+
+    let foreign_work = selected_object_property_section(&foreign, value.clone()).unwrap();
+    let error = futures::executor::block_on(foreign_work).unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:SelectedObjectInvalid"));
+    assert_eq!(calls.get(), 1);
+
+    let error =
+        futures::executor::block_on(selected_object_property_section(&runtime, value).unwrap())
+            .unwrap_err();
+    assert!(
+        error.to_string().contains("fixture getter failed"),
+        "{error}"
+    );
+    assert_eq!(calls.get(), 2);
+}
+
+#[test]
+fn selected_object_property_section_refuses_unknown_or_managed_layout_before_getters() {
+    let runtime = exact_fixture_runtime();
+    let _scope = runtime.enter();
+    let (object, _) = selected_receiver(&runtime, false);
+    let future = selected_object_property_section(&runtime, Value::Object(object)).unwrap();
+    assert_eq!(
+        futures::executor::block_on(future)
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:ClassDisplayMetadataUnavailable")
+    );
+
+    let (managed, ledger) = crate::builtins::io::disp::tests::managed_display_context(16_384);
+    let (object, _) = selected_receiver(&managed, true);
+    let error = selected_object_property_section(&managed, Value::Object(object))
+        .err()
+        .expect("finite workspace must refuse at preparation");
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:Placement:InsufficientResourceEvidence")
+    );
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}

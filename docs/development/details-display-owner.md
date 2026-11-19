@@ -139,6 +139,24 @@ Do not publish inert documentation or methods/events/superclasses links as
 working host capabilities. Plain text may omit hyperlinks when the selected
 console does not support them.
 
+## Exercise the scalar property section
+
+The test-only `io/disp/render/objects` path prepares the property lines for an
+issued scalar value object with complete local property declarations. It pins
+the issuing session and roots the receiver before any getter runs. It reads
+public, nonhidden properties in declaration order through the default member
+reader. A property with public GetAccess and private SetAccess still contributes a value.
+Stored fields without a declaration never appear. The renderer formats each
+result with the same member-value layout `disp` uses inside a struct.
+
+The staged operation propagates getter errors and refuses finite workspaces
+before rooting or reading the receiver. Inherited declarations, handle and
+dynamic properties, object arrays, static and abstract properties, and complete
+methods, events, and superclass sections remain open. The receiver's Ordinary
+method facts retain their original access, role and display attributes, including
+unknown attributes. That inventory does not include constructors. The property
+fixture emits no console output and does not register `details`.
+
 No Runtime details dispatch, object rendering, console output or compiled details
 witness is claimed here. No builds or tests were run in this source-only lane.
 
