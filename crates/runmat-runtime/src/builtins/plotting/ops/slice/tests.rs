@@ -239,8 +239,10 @@ fn general_surface_uses_explicit_axes_and_preserves_single_color_data() {
         let mut figure = Figure::new();
         figure.set_visible(false);
         figure.set_subplot_grid(1, 2);
-        figure.set_active_axes_index(1);
         let handle = state::import_figure(figure);
+        // Make the explicit target differ from Runtime's current axes.
+        state::select_axes_for_figure(handle, 1).unwrap();
+        assert_eq!(state::current_axes_state().active_index, 1);
         let axes = state::axes_graphics_receiver(handle, 0).unwrap().unwrap();
         let axes =
             RootedValue::new(state::graphics_receiver_object(axes).unwrap().unwrap()).unwrap();
