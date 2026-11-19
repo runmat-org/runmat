@@ -5,6 +5,7 @@ use super::*;
 #[test]
 fn app_controls_roundtrip_without_a_runtime_receiver() {
     use crate::plots::app_control::{AppControlFrame, AppControlKind, TabLocation};
+    use crate::plots::app_grid::GridCell;
     use crate::plots::figure::FigureKind;
 
     let mut figure = Figure::new_with_kind(FigureKind::Ui);
@@ -18,6 +19,11 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
     });
     let mut tab = AppControlFrame::defaults(4, AppControlKind::Tab);
     tab.parent_slot = Some(group.slot);
+    let grid = AppControlFrame::defaults(5, AppControlKind::GridLayout);
+    let mut placed = AppControlFrame::defaults(6, AppControlKind::Label);
+    placed.parent_slot = Some(grid.slot);
+    assert!(figure.replace_app_control_frames(vec![grid.clone(), placed.clone()]).is_err());
+    placed.grid_cell = Some(GridCell { row: [1, 2], column: [2, 2] });
     assert!(figure
         .replace_app_control_frames(vec![label.clone(), label.clone()])
         .is_err());
@@ -34,7 +40,10 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
     wrong_tab.parent_slot = Some(panel.slot);
     assert!(figure.replace_app_control_frames(vec![panel.clone(), wrong_tab]).is_err());
     figure
-        .replace_app_control_frames(vec![label.clone(), panel.clone(), button.clone(), group.clone(), tab.clone()])
+        .replace_app_control_frames(vec![
+            label.clone(), panel.clone(), button.clone(), group.clone(), tab.clone(),
+            grid.clone(), placed.clone(),
+        ])
         .unwrap();
     assert!(figure.retained_snapshot_bytes().unwrap() > before);
     let saved = FigureScene::capture(&figure);
@@ -46,7 +55,7 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
         .unwrap()
         .into_figure()
         .unwrap();
-    assert_eq!(restored.app_control_frames(), &[label, panel, button, group, tab]);
+    assert_eq!(restored.app_control_frames(), &[label, panel, button, group, tab, grid, placed]);
 }
 
 #[test]

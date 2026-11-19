@@ -64,6 +64,20 @@ pub async fn create_tab(
         .await
 }
 
+pub async fn create_grid_layout(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    runtime
+        .scope(construct(
+            runtime,
+            args,
+            AppControlKind::GridLayout,
+            "uigridlayout",
+        ))
+        .await
+}
+
 async fn construct(
     runtime: &RuntimeContext,
     mut args: FunctionArgumentView<'_>,
@@ -106,13 +120,23 @@ async fn construct(
         args = properties;
     }
     let mut frame = AppControlFrame::defaults(0, kind);
+    if let Some(spec) = frame.grid.as_mut() {
+        if !args.len().is_multiple_of(2) {
+            let (size, remaining) = args.split_first().expect("odd arguments");
+            grid::apply_size(spec, size, name)?;
+            args = remaining;
+        }
+    }
     let callback = edit(&mut frame, args, name)?;
+    let position_supplied = args
+        .chunks_exact(2)
+        .any(|pair| text(&pair[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("position")));
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
     let action = activation::prepare(runtime, kind, callback, name)?;
     work.check()?;
     if let Some(parent) = parent {
-        return create_with_action(runtime, parent, frame, action).await;
+        return create_with_action(runtime, parent, frame, action, position_supplied).await;
     }
 
     // Use the real uifigure owner. A host attached to a different Figure
@@ -136,7 +160,8 @@ async fn construct(
         name,
     };
     work.check()?;
-    let control = create_with_action(runtime, parent.value(), frame, action).await?;
+    let control =
+        create_with_action(runtime, parent.value(), frame, action, position_supplied).await?;
     let _ = cleanup.parent.take();
     Ok(control)
 }
@@ -219,19 +244,7 @@ pub(crate) async fn set(
         },
         defer,
     )?;
-    if let Some((service, scene)) = updated {
-        let mut correction = RepaintOnDrop {
-            runtime,
-            parent: Some(scene.receiver.clone()),
-        };
-        if !defer {
-            present(runtime, service.as_ref(), &scene).await?;
-            work.check()?;
-        }
-        let _ = correction.parent.take();
-        notify_current(&scene);
-    }
-    Ok(())
+    complete_update(runtime, &work, updated, defer).await
 }
 
 fn edit<'a>(
@@ -249,17 +262,29 @@ fn edit<'a>(
     for pair in args.chunks_exact(2) {
         let key = text(pair.get(0).expect("property pair"), 32, name)?;
         let value = pair.get(1).expect("property pair");
-        match key.to_ascii_lowercase().as_str() {
+        let key = key.to_ascii_lowercase();
+        if let Some(spec) = frame.grid.as_mut() {
+            if grid::edit(spec, &key, value, name)? {
+                continue;
+            }
+        }
+        match key.as_str() {
             "text" if !frame.kind.accepts_children() => {
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?
             }
             "title" if frame.kind.has_panel_title() => {
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?
             }
-            "position" if frame.kind != AppControlKind::Tab => {
+            "position"
+                if frame.grid_cell.is_none()
+                    && !matches!(frame.kind, AppControlKind::Tab | AppControlKind::GridLayout) =>
+            {
                 frame.position = numeric_row(value, name)?
             }
-            "fontsize" if !frame.kind.has_tab_header() && frame.kind != AppControlKind::Tab => {
+            "fontsize"
+                if !frame.kind.has_tab_header()
+                    && !matches!(frame.kind, AppControlKind::Tab | AppControlKind::GridLayout) =>
+            {
                 frame.points = number(value, name)?
             }
             "fontcolor" if !frame.kind.accepts_children() => {
@@ -365,7 +390,7 @@ pub(super) fn text(value: &Value, max: usize, name: &'static str) -> BuiltinResu
         .ok_or_else(|| failure(name, "expected bounded scalar text"))
 }
 
-fn number(value: &Value, name: &'static str) -> BuiltinResult<f64> {
+pub(super) fn number(value: &Value, name: &'static str) -> BuiltinResult<f64> {
     match value {
         Value::Num(value) => Some(*value),
         Value::Int(value) => Some(value.to_f64()),
@@ -378,7 +403,10 @@ fn number(value: &Value, name: &'static str) -> BuiltinResult<f64> {
     .ok_or_else(|| failure(name, "expected a finite numeric scalar"))
 }
 
-fn numeric_row<const N: usize>(value: &Value, name: &'static str) -> BuiltinResult<[f64; N]> {
+pub(super) fn numeric_row<const N: usize>(
+    value: &Value,
+    name: &'static str,
+) -> BuiltinResult<[f64; N]> {
     let Value::Tensor(tensor) = value else {
         return Err(failure(name, "expected a real numeric row vector"));
     };

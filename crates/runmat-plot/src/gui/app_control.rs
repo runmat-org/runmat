@@ -44,29 +44,79 @@ pub fn paint_tree(
             }
             let frames = self.frames;
             for frame in frames.iter().filter(|frame| frame.parent_slot == parent) {
-                if !frame.visible || !frame.is_valid() {
-                    continue;
+                let bounds = if frame.grid.is_some() {
+                    viewport
+                } else {
+                    rect_in(viewport, frame)
+                };
+                self.paint_child(ui, frame, bounds, clip, depth);
+            }
+        }
+
+        fn paint_child(
+            &mut self,
+            ui: &mut egui::Ui,
+            frame: &AppControlFrame,
+            bounds: Rect,
+            clip: Rect,
+            depth: usize,
+        ) {
+            if depth >= crate::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE
+                || !frame.visible
+                || !frame.is_valid()
+            {
+                return;
+            }
+            if let Some(grid) = &frame.grid {
+                let grid_clip = clip.intersect(bounds).intersect(ui.clip_rect());
+                if grid_clip.width() <= 0.0 || grid_clip.height() <= 0.0 {
+                    return;
                 }
-                if let AppControlKind::TabGroup {
-                    location,
-                    selected_slot,
-                } = frame.kind
+                let Some(layout) =
+                    grid.resolve(f64::from(bounds.width()), f64::from(bounds.height()))
+                else {
+                    return;
+                };
+                if let Some(color) = frame.background_color {
+                    ui.painter()
+                        .with_clip_rect(grid_clip)
+                        .rect_filled(bounds, 0.0, rgb(color));
+                }
+                let frames = self.frames;
+                for child in frames
+                    .iter()
+                    .filter(|item| item.parent_slot == Some(frame.slot))
                 {
-                    self.paint_tab_group(ui, frame, viewport, clip, location, selected_slot, depth);
-                    continue;
-                }
-                if let Some(input) =
-                    paint_clipped(ui, viewport, clip, self.layer, frame, self.interactive)
-                {
-                    (self.activation)(input);
-                }
-                if frame.kind.accepts_children() {
-                    let panel = rect_in(viewport, frame);
-                    let content = panel_content(panel, frame);
-                    let visible = clip.intersect(content);
-                    if visible.width() > 0.0 && visible.height() > 0.0 {
-                        self.paint(ui, Some(frame.slot), content, visible, depth + 1);
+                    if let Some(rect) = child.grid_cell.and_then(|cell| layout.rect(cell)) {
+                        self.paint_child(
+                            ui,
+                            child,
+                            relative_rect(bounds, rect),
+                            grid_clip,
+                            depth + 1,
+                        );
                     }
+                }
+                return;
+            }
+            if let AppControlKind::TabGroup {
+                location,
+                selected_slot,
+            } = frame.kind
+            {
+                self.paint_tab_group(ui, frame, bounds, clip, location, selected_slot, depth);
+                return;
+            }
+            if let Some(input) =
+                paint_clipped(ui, bounds, clip, self.layer, frame, self.interactive)
+            {
+                (self.activation)(input);
+            }
+            if frame.kind == AppControlKind::Panel {
+                let content = panel_content(bounds, frame);
+                let visible = clip.intersect(content);
+                if visible.width() > 0.0 && visible.height() > 0.0 {
+                    self.paint(ui, Some(frame.slot), content, visible, depth + 1);
                 }
             }
         }
@@ -81,7 +131,12 @@ pub fn paint_tree(
             selected_slot: Option<u32>,
             depth: usize,
         ) {
-            let regions = location.regions(group.position);
+            let regions = location.regions([
+                0.0,
+                0.0,
+                f64::from(viewport.width()),
+                f64::from(viewport.height()),
+            ]);
             let header = relative_rect(viewport, regions.header);
             let body = relative_rect(viewport, regions.body);
             let frames = self.frames;
@@ -184,16 +239,12 @@ fn panel_content(panel: Rect, frame: &AppControlFrame) -> Rect {
 
 fn paint_clipped(
     ui: &mut egui::Ui,
-    viewport: Rect,
+    rect: Rect,
     ancestor_clip: Rect,
     layer: Id,
     frame: &AppControlFrame,
     interactive: bool,
 ) -> Option<AppControlActivation> {
-    if !frame.visible || !frame.is_valid() {
-        return None;
-    }
-    let rect = rect_in(viewport, frame);
     // Keep the component anchored to the figure even when only part is on
     // screen. The exact clipped rectangle also bounds its hit target.
     let clip = rect.intersect(ancestor_clip).intersect(ui.clip_rect());
@@ -363,13 +414,59 @@ fn tab_headers_and_selected_body_share_hierarchy() {
 }
 
 #[cfg(test)]
+#[test]
+fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
+    use crate::plots::app_grid::{GridCell, GridSpec, GridTrack};
+
+    let mut grid = AppControlFrame::defaults(0, AppControlKind::GridLayout);
+    grid.grid = Some(GridSpec {
+        rows: vec![GridTrack::Weighted(1.0)],
+        columns: vec![
+            GridTrack::Fixed(100.0),
+            GridTrack::Weighted(2.0),
+            GridTrack::Weighted(1.0),
+        ],
+        row_spacing: 0.0,
+        column_spacing: 0.0,
+        padding: [0.0; 4],
+    });
+    let child = |slot: u8| {
+        let mut frame = AppControlFrame::defaults(u32::from(slot), AppControlKind::PushButton);
+        frame.parent_slot = Some(0);
+        frame.grid_cell = Some(GridCell {
+            row: [1, 1],
+            column: [slot, slot],
+        });
+        frame
+    };
+    let frames = [grid, child(1), child(2), child(3)];
+    let hit = |width, x| click_in_viewport(&frames, true, pos2(x, 80.0), vec2(width, 160.0));
+    assert_eq!(hit(300.0, 50.0), Some(AppControlActivation { slot: 1 }));
+    assert_eq!(hit(500.0, 50.0), Some(AppControlActivation { slot: 1 }));
+    assert_eq!(hit(300.0, 110.0), Some(AppControlActivation { slot: 2 }));
+    assert_eq!(hit(500.0, 110.0), Some(AppControlActivation { slot: 2 }));
+    assert_eq!(hit(300.0, 250.0), Some(AppControlActivation { slot: 3 }));
+    assert_eq!(hit(500.0, 250.0), Some(AppControlActivation { slot: 2 }));
+}
+
+#[cfg(test)]
 fn click_at(
     frames: &[AppControlFrame],
     interactive: bool,
     location: egui::Pos2,
 ) -> Option<AppControlActivation> {
+    click_in_viewport(frames, interactive, location, vec2(400.0, 300.0))
+}
+
+#[cfg(test)]
+fn click_in_viewport(
+    frames: &[AppControlFrame],
+    interactive: bool,
+    location: egui::Pos2,
+    dimensions: egui::Vec2,
+) -> Option<AppControlActivation> {
     use egui::{Event, Modifiers, PointerButton, RawInput};
-    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0));
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), dimensions);
     let context = egui::Context::default();
     let frame = |events| {
         let mut activation = None;

@@ -19,12 +19,17 @@ use runmat_value::Value;
 #[path = "app_control/language.rs"]
 mod language;
 pub(crate) use language::set;
-pub use language::{create_button, create_label, create_panel, create_tab, create_tab_group};
+pub use language::{
+    create_button, create_grid_layout, create_label, create_panel, create_tab, create_tab_group,
+};
 #[path = "app_control/activation.rs"]
 mod activation;
 pub use activation::request_activation;
 #[path = "app_control/tabs.rs"]
 mod tabs;
+#[path = "app_control/grid.rs"]
+mod grid;
+pub use grid::{assign_grid_layout_axes, grid_layout_cell};
 
 pub(super) struct Entry {
     pub(super) receiver: GraphicsReceiverRef,
@@ -39,6 +44,7 @@ pub(super) fn class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
         AppControlKind::Panel => UI_PANEL,
         AppControlKind::TabGroup { .. } => UI_TAB_GROUP,
         AppControlKind::Tab => UI_TAB,
+        AppControlKind::GridLayout => UI_GRID_LAYOUT,
         AppControlKind::Label => UI_LABEL,
         AppControlKind::PushButton => UI_PUSH_BUTTON,
         AppControlKind::StateButton { .. } => UI_STATE_BUTTON,
@@ -47,7 +53,10 @@ pub(super) fn class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
 
 fn action_role(kind: AppControlKind) -> Option<GraphicsCallbackKind> {
     match kind {
-        AppControlKind::Label | AppControlKind::Panel | AppControlKind::Tab => None,
+        AppControlKind::Label
+        | AppControlKind::Panel
+        | AppControlKind::Tab
+        | AppControlKind::GridLayout => None,
         AppControlKind::TabGroup { .. } => Some(GraphicsCallbackKind::AppTabSelectionChanged),
         AppControlKind::PushButton => Some(GraphicsCallbackKind::AppButtonPushed),
         AppControlKind::StateButton { .. } => Some(GraphicsCallbackKind::AppButtonValueChanged),
@@ -165,7 +174,7 @@ pub async fn create(
     parent: &Value,
     frame: AppControlFrame,
 ) -> BuiltinResult<RootedValue> {
-    create_with_action(runtime, parent, frame, None).await
+    create_with_action(runtime, parent, frame, None, false).await
 }
 
 async fn create_with_action(
@@ -173,6 +182,7 @@ async fn create_with_action(
     parent: &Value,
     mut frame: AppControlFrame,
     action: Option<activation::PreparedAction>,
+    position_supplied: bool,
 ) -> BuiltinResult<RootedValue> {
     const NAME: &str = "app control";
     let work = CoordinateWork::admit(Some(runtime), NAME)?;
@@ -187,6 +197,7 @@ async fn create_with_action(
         .ok_or_else(|| failure(NAME, "control limit reached"))?;
     frame.slot = slot;
     frame.parent_slot = parent.parent_slot();
+    grid::attach(&mut frames, &mut frame, position_supplied, NAME)?;
     if !frame.is_valid() {
         return Err(failure(
             NAME,
@@ -306,6 +317,16 @@ pub(crate) fn read(
         )
     };
     let name = name.ok_or_else(|| failure(builtin, "select one control property"))?;
+    if (frame.grid_cell.is_some() || frame.kind == AppControlKind::GridLayout)
+        && ["position", "innerposition", "outerposition"]
+            .iter()
+            .any(|property| name.eq_ignore_ascii_case(property))
+    {
+        return Err(failure(
+            builtin,
+            "grid-managed geometry needs a measured selected viewport",
+        ));
+    }
     let value = match name.to_ascii_lowercase().as_str() {
         "text" if !frame.kind.accepts_children() => Value::string(frame.text),
         "title" if frame.kind.has_panel_title() => Value::string(frame.text),
@@ -316,7 +337,10 @@ pub(crate) fn read(
             Tensor::new(frame.position.to_vec(), vec![1, 4])
                 .map_err(|_| failure(builtin, "control position cannot be materialized"))?,
         ),
-        "fontsize" if !frame.kind.has_tab_header() && frame.kind != AppControlKind::Tab => {
+        "fontsize"
+            if !matches!(frame.kind, AppControlKind::Tab | AppControlKind::GridLayout)
+                && !frame.kind.has_tab_header() =>
+        {
             Value::Num(frame.points)
         }
         "fontcolor" if !frame.kind.accepts_children() => color(frame.font_color, builtin)?,
@@ -354,6 +378,7 @@ pub(crate) fn read(
         "selectionchangedfcn" if frame.kind.has_tab_header() => {
             activation::read_action(runtime, action)?
         }
+        name if frame.kind == AppControlKind::GridLayout => grid::read(&frame, name, builtin)?,
         name if frame.kind.has_tab_header() || frame.kind == AppControlKind::Tab => {
             tabs::read(selection, &frame, name, builtin)?
         }
@@ -370,6 +395,27 @@ type UpdatedFrame = (
     std::rc::Rc<dyn RuntimeGraphicsPresentationService>,
     RuntimeGraphicsScene,
 );
+
+async fn complete_update(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    updated: Option<UpdatedFrame>,
+    defer: bool,
+) -> BuiltinResult<()> {
+    if let Some((service, scene)) = updated {
+        let mut correction = RepaintOnDrop {
+            runtime,
+            parent: Some(scene.receiver.clone()),
+        };
+        if !defer {
+            present(runtime, service.as_ref(), &scene).await?;
+            work.check()?;
+        }
+        let _ = correction.parent.take();
+        notify_current(&scene);
+    }
+    Ok(())
+}
 
 fn update_frame<T>(
     runtime: &RuntimeContext,
@@ -390,12 +436,15 @@ fn update_frame<T>(
         )
     };
     let mut frames = source.app_control_frames().to_vec();
-    let frame = frames
-        .iter_mut()
-        .find(|frame| frame.slot == slot)
+    let index = frames
+        .iter()
+        .position(|frame| frame.slot == slot)
         .ok_or_else(|| failure(name, "control retired"))?;
-    let original = frame.clone();
-    let result = prepare(frame)?;
+    let original = frames[index].clone();
+    let result = prepare(&mut frames[index])?;
+    grid::preserve_occupied_tracks(&mut frames, index, &original);
+    let frame = &frames[index];
+    grid::validate_placement(&frames, frame, name)?;
     if !frame.is_valid() {
         return Err(failure(
             name,

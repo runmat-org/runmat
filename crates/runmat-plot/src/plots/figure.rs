@@ -543,7 +543,7 @@ impl Figure {
             )?,
         )?;
         for control in &self.app_control_frames {
-            crate::plots::clone_budget::add(&mut total, control.retained_text_bytes())?;
+            crate::plots::clone_budget::add(&mut total, control.retained_payload_bytes()?)?;
         }
         crate::plots::clone_budget::add(&mut total, self.colormap.retained_snapshot_bytes()?)?;
         crate::plots::clone_budget::add(
@@ -693,7 +693,7 @@ impl Figure {
         let table_bytes = |frames: &[super::app_control::AppControlFrame], capacity| {
             let mut bytes = crate::plots::clone_budget::vec::<super::app_control::AppControlFrame>(capacity)?;
             for frame in frames {
-                crate::plots::clone_budget::add(&mut bytes, frame.retained_text_bytes())?;
+                crate::plots::clone_budget::add(&mut bytes, frame.retained_payload_bytes()?)?;
             }
             Some(bytes)
         };

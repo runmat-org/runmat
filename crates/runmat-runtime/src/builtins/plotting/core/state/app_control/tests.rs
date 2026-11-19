@@ -429,5 +429,83 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             2,
             "deleting a selected tab does not simulate user input"
         );
+
+        let grid = futures::executor::block_on(create_grid_layout(
+            &runtime,
+            FunctionArgumentView::from_slice(&[
+                parent.value().clone(),
+                Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap()),
+                Value::from("RowHeight"),
+                Value::Num(22.0),
+            ]),
+        ))
+        .unwrap();
+        let next_label = || {
+            futures::executor::block_on(create_label(
+                &runtime,
+                FunctionArgumentView::from_slice(std::slice::from_ref(grid.value())),
+            ))
+            .unwrap()
+        };
+        let left = next_label();
+        let right = next_label();
+        let below = next_label();
+        let cell = |control: &RootedValue| grid_layout_cell(&runtime, control.value()).unwrap();
+        assert_eq!((cell(&left).row, cell(&left).column), ([1, 1], [1, 1]));
+        assert_eq!((cell(&right).row, cell(&right).column), ([1, 1], [2, 2]));
+        assert_eq!((cell(&below).row, cell(&below).column), ([2, 2], [1, 1]));
+        let row_count = || {
+            let Value::Cell(tracks) = read(
+                Some(&runtime),
+                &selected(grid.value()),
+                Some("RowHeight"),
+                "test",
+            )
+            .unwrap() else {
+                panic!("expected cell track property");
+            };
+            tracks.data().len()
+        };
+        let shrink = || {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(grid.value()),
+                FunctionArgumentView::from_slice(&[Value::from("RowHeight"), Value::Num(35.0)]),
+                "set",
+            ))
+            .unwrap()
+        };
+        shrink();
+        assert_eq!(row_count(), 2, "the occupied second row remains");
+        assert!(futures::executor::block_on(assign_grid_layout_axes(
+            &runtime,
+            below.value(),
+            Some(&Value::Num(3.0)),
+            None,
+        ))
+        .is_err());
+        assert_eq!(cell(&below).row, [2, 2]);
+        futures::executor::block_on(assign_grid_layout_axes(
+            &runtime,
+            below.value(),
+            Some(&Value::Num(1.0)),
+            Some(&Value::Tensor(
+                Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap(),
+            )),
+        ))
+        .unwrap();
+        assert_eq!((cell(&below).row, cell(&below).column), ([1, 1], [1, 2]));
+        shrink();
+        assert_eq!(row_count(), 1);
+        assert!(read(
+            Some(&runtime),
+            &selected(left.value()),
+            Some("Position"),
+            "test"
+        )
+        .is_err());
+        let nested_receiver = selected(right.value()).receiver().clone();
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), grid.value())).unwrap());
+        assert!(!graphics_receiver_valid(&nested_receiver));
     });
 }

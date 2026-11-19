@@ -60,6 +60,12 @@ pub(super) fn read(
                         .find(|frame| frame.slot == slot)
                 })
                 .ok_or_else(|| failure(name, "tab group retired"))?;
+            if group.grid_cell.is_some() {
+                return Err(failure(
+                    name,
+                    "grid-managed geometry needs a measured selected viewport",
+                ));
+            }
             let AppControlKind::TabGroup { location, .. } = group.kind else {
                 return Err(failure(name, "tab parent is not a tab group"));
             };

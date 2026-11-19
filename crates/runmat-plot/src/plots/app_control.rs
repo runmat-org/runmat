@@ -3,6 +3,7 @@
 //! A frame is data, not a live receiver, callable root or input authority.
 //! The Figure/Runtime owners validate control and canvas identity at input.
 
+use super::app_grid::{GridCell, GridSpec};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_APP_CONTROL_TEXT_BYTES: usize = 4_096;
@@ -21,6 +22,7 @@ pub enum AppControlKind {
         selected_slot: Option<u32>,
     },
     Tab,
+    GridLayout,
     Label,
     PushButton,
     StateButton {
@@ -94,6 +96,12 @@ pub struct AppControlFrame {
     /// Slot of the direct container in this Figure. Roots omit the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_slot: Option<u32>,
+    /// Layout declaration only. The host resolves it against its real viewport.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<GridSpec>,
+    /// Position within a grid parent, in one-based inclusive tracks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_cell: Option<GridCell>,
     pub kind: AppControlKind,
     pub position: [f64; 4],
     pub text: String,
@@ -114,6 +122,7 @@ impl AppControlFrame {
                 ([20.0, 20.0, 260.0, 221.0], "", AppTextAlignment::Center)
             }
             AppControlKind::Tab => ([0.0, 0.0, 1.0, 1.0], "Tab", AppTextAlignment::Center),
+            AppControlKind::GridLayout => ([0.0, 0.0, 1.0, 1.0], "", AppTextAlignment::Center),
             AppControlKind::Label => ([100.0, 100.0, 31.0, 15.0], "Label", AppTextAlignment::Left),
             AppControlKind::PushButton => (
                 [100.0, 100.0, 100.0, 22.0],
@@ -129,6 +138,8 @@ impl AppControlFrame {
         Self {
             slot,
             parent_slot: None,
+            grid: (kind == AppControlKind::GridLayout).then(GridSpec::default),
+            grid_cell: None,
             kind,
             position,
             text: text.into(),
@@ -144,6 +155,12 @@ impl AppControlFrame {
 
     pub fn is_valid(&self) -> bool {
         self.slot < MAX_APP_CONTROLS_PER_FIGURE as u32
+            && match (&self.grid, self.kind) {
+                (Some(grid), AppControlKind::GridLayout) => grid.is_valid(),
+                (None, AppControlKind::GridLayout) | (Some(_), _) => false,
+                (None, _) => true,
+            }
+            && self.grid_cell.is_none_or(GridCell::is_valid)
             && self
                 .position
                 .iter()
@@ -161,14 +178,20 @@ impl AppControlFrame {
                 .all(|component| (0.0..=1.0).contains(component))
     }
 
-    pub fn retained_text_bytes(&self) -> usize {
-        self.text.capacity()
+    pub fn retained_payload_bytes(&self) -> Option<usize> {
+        self.text.capacity().checked_add(match &self.grid {
+            Some(grid) => grid.retained_bytes()?,
+            None => 0,
+        })
     }
 }
 
 impl AppControlKind {
     pub fn accepts_children(self) -> bool {
-        matches!(self, Self::Panel | Self::TabGroup { .. } | Self::Tab)
+        matches!(
+            self,
+            Self::Panel | Self::TabGroup { .. } | Self::Tab | Self::GridLayout
+        )
     }
 
     pub fn is_button(self) -> bool {
@@ -182,10 +205,14 @@ impl AppControlKind {
             Self::Tab => matches!(parent, Some(Self::TabGroup { .. })),
             Self::Panel
             | Self::TabGroup { .. }
+            | Self::GridLayout
             | Self::Label
             | Self::PushButton
             | Self::StateButton { .. } => {
-                matches!(parent, None | Some(Self::Panel | Self::Tab))
+                matches!(
+                    parent,
+                    None | Some(Self::Panel | Self::Tab | Self::GridLayout)
+                )
             }
         }
     }
@@ -213,7 +240,8 @@ pub(super) fn valid_tree(frames: &[AppControlFrame]) -> bool {
     if frames.len() > MAX_APP_CONTROLS_PER_FIGURE {
         return false;
     }
-    let mut slots = [None; MAX_APP_CONTROLS_PER_FIGURE];
+    let mut slots: [Option<&AppControlFrame>; MAX_APP_CONTROLS_PER_FIGURE] =
+        [None; MAX_APP_CONTROLS_PER_FIGURE];
     for frame in frames {
         if !frame.is_valid() || slots[frame.slot as usize].is_some() {
             return false;
@@ -227,10 +255,18 @@ pub(super) fn valid_tree(frames: &[AppControlFrame]) -> bool {
                 Some(parent)
             }
         };
-        if !frame.kind.accepts_parent(parent) {
+        if !frame.kind.accepts_parent(parent.map(|parent| parent.kind)) {
             return false;
         }
-        slots[frame.slot as usize] = Some(frame.kind);
+        match (
+            parent.and_then(|parent| parent.grid.as_ref()),
+            frame.grid_cell,
+        ) {
+            (Some(grid), Some(cell)) if grid.contains(cell) => {}
+            (None, None) => {}
+            _ => return false,
+        }
+        slots[frame.slot as usize] = Some(frame);
     }
     frames.iter().all(|group| {
         let AppControlKind::TabGroup { selected_slot, .. } = group.kind else {
