@@ -116,6 +116,8 @@ fn record_console_text(
         .checked_add(usize::from(needs_newline))
         .ok_or_else(|| console_admission(None, HostAllocationError::Overflow))?;
     let runtime = crate::context::legacy::active();
+    check_console_commit(commit_check)
+        .map_err(|error| console_admission(runtime.as_ref(), error))?;
     let text = if let Some(runtime) = runtime.as_ref() {
         if HostAllocationReceipt::policy(Some(runtime))
             .map_err(|error| console_admission(Some(runtime), error))?
@@ -127,6 +129,8 @@ fn record_console_text(
                 _ => text_len,
             })
             .map_err(|error| console_admission(Some(runtime), error))?;
+            check_console_commit(commit_check)
+                .map_err(|error| console_admission(Some(runtime), error))?;
             let receipt = HostAllocationReceipt::admit(
                 Some(runtime),
                 HostAllocationPlan::new(0, retained)
@@ -220,6 +224,10 @@ fn record_console_text(
             .map_err(|error| console_admission(runtime.as_ref(), error))?;
     }
     write_diary_entry(&entry);
+    // Diary filesystem callbacks can reenter the session. A subsequent live
+    // sink must still belong to the original rendering invocation.
+    check_console_commit(commit_check)
+        .map_err(|error| console_admission(runtime.as_ref(), error))?;
 
     if let Some(host) = host {
         host.console(entry.stream, entry.text);

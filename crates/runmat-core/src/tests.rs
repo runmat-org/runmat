@@ -2,6 +2,8 @@ use crate::*;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/executable_roots.rs"]
 mod executable_roots;
+#[path = "tests/distributed_preview.rs"]
+mod distributed_preview;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/genetic_solver.rs"]
 mod genetic_solver;
@@ -16088,6 +16090,7 @@ expectedCyclicSuffix = rows(4:5, :, :);
         before.generation + 1,
         "preview must not reserve a distributed record"
     );
+    distributed_preview::assert_pending_preview_fence(&runtime, by_block);
 
     let unsupported = execute_text_request(&mut session, "ignored = tail(onGrid, 2);")
         .expect("distributed tail diagnostic");

@@ -133,10 +133,17 @@ pub(super) async fn preview(
         ),
     };
     invocation.check_current()?;
-    let values = invocation
-        .runtime
-        .scope(super::materialize_parts(&shape, &scheme, Ok(parts)))
-        .await?;
+    let values = distribution::await_row_preview_stage(
+        invocation.runtime,
+        invocation.cancellation.clone(),
+        || {
+            invocation.check_admission(&source)?;
+            owner_store.borrow().handle(&source).map_err(super::error)?;
+            invocation.check_current()
+        },
+        super::materialize_parts(&shape, &scheme, Ok(parts)),
+    )
+    .await?;
     invocation.check_admission(&source)?;
     owner_store.borrow().handle(&source).map_err(super::error)?;
     invocation.check_current()?;

@@ -24,9 +24,11 @@ pub(super) fn append_buffer_entry(
             )
         });
     };
-    ensure_buffer_policy(runtime)?;
+    check_console_commit(commit_check).map_err(|error| console_admission(Some(runtime), error))?;
+    ensure_buffer_policy(runtime, commit_check)?;
     let snapshot = with_console_state(|state| state.buffer.snapshot_push())
         .map_err(|error| console_admission(Some(runtime), error))?;
+    check_console_commit(commit_check).map_err(|error| console_admission(Some(runtime), error))?;
     let prepared = AdmittedOverlayVec::<ConsoleEntry>::prepare_push(runtime, snapshot)
         .map_err(|error| console_admission(Some(runtime), error))?;
     let prepared = prepared
@@ -49,7 +51,9 @@ pub(super) fn append_buffer_entry(
 
 fn ensure_buffer_policy(
     runtime: &crate::context::RuntimeContext,
+    commit_check: ConsoleCommitCheck<'_>,
 ) -> Result<(), crate::RuntimeError> {
+    check_console_commit(commit_check).map_err(|error| console_admission(Some(runtime), error))?;
     let policy = HostAllocationReceipt::policy(Some(runtime))
         .map_err(|error| console_admission(Some(runtime), error))?;
     if policy != HostAllocationPolicy::Managed {
@@ -66,6 +70,7 @@ fn ensure_buffer_policy(
             HostAllocationError::MissingManagedOwner,
         ));
     }
+    check_console_commit(commit_check).map_err(|error| console_admission(Some(runtime), error))?;
     let receipt = HostAllocationReceipt::admit(
         Some(runtime),
         HostAllocationPlan::new(0, 0).map_err(|error| console_admission(Some(runtime), error))?,
@@ -77,6 +82,7 @@ fn ensure_buffer_policy(
     receipt
         .checkpoint(runtime)
         .map_err(|error| console_admission(Some(runtime), error))?;
+    check_console_commit(commit_check).map_err(|error| console_admission(Some(runtime), error))?;
     let mut managed = Some(managed);
     let retired = with_console_state(|state| {
         if matches!(&state.buffer, AdmittedOverlayVec::Unbounded { .. }) && state.buffer.is_empty()
@@ -140,7 +146,7 @@ pub fn append_thread_buffer(
         })?;
         return Ok(());
     };
-    ensure_buffer_policy(runtime)?;
+    ensure_buffer_policy(runtime, None)?;
     let policy = HostAllocationReceipt::policy(Some(runtime))
         .map_err(|error| console_admission(Some(runtime), error))?;
     let adoption_bytes = if policy == HostAllocationPolicy::Managed {

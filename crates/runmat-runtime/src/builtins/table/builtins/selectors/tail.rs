@@ -9,7 +9,9 @@ use crate::context::{
     RuntimeContext,
 };
 use crate::indexing::{plan, value as indexing};
-use crate::parallel::distribution::{check_row_preview_geometry, validate_row_preview};
+use crate::parallel::distribution::{
+    await_row_preview_stage, check_row_preview_geometry, validate_row_preview,
+};
 use runmat_value::NumericScalar;
 
 pub(super) async fn evaluate(
@@ -87,6 +89,7 @@ async fn select_distributed(
                 cause,
             )
         };
+        let original = runtime.cancellation();
         let authority = CapturedHostAllocation::capture(runtime).map_err(allocation)?;
         require_unbounded_workspace(
             Some(runtime),
@@ -121,9 +124,12 @@ async fn select_distributed(
         })?;
         let rows = (*extent).min(u64::try_from(limit).unwrap_or(u64::MAX));
         check_row_preview_geometry(rows, trailing)?;
-        let preview = service
-            .preview_row_suffix(runtime.clone(), handle.clone(), limit)
-            .await?;
+        let preview = await_row_preview_stage(runtime, original, check, async {
+            service
+                .preview_row_suffix(runtime.clone(), handle.clone(), limit)
+                .await
+        })
+        .await?;
         check()?;
         validate_row_preview(&preview, rows, trailing, &handle.value.kind)?;
         let _scope = runtime.enter();

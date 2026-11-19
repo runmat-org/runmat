@@ -140,6 +140,34 @@ pub fn check_row_preview_geometry(rows: u64, trailing: &[u64]) -> Result<(), Run
     Ok(())
 }
 
+/// Poll one stage of a distributed console preview under its selected
+/// invocation. No resumed provider/assembler poll may reacquire a grant.
+pub async fn await_row_preview_stage<T>(
+    runtime: &crate::context::RuntimeContext,
+    original: runmat_execution::CancellationToken,
+    check: impl Fn() -> Result<(), RuntimeError>,
+    stage: impl std::future::Future<Output = Result<T, RuntimeError>>,
+) -> Result<T, RuntimeError> {
+    use std::{future::Future, task::Poll};
+
+    let budget = crate::execution::CpuCooperationBudget::new(runtime.execution().clone(), original);
+    let mut stage = std::pin::pin!(runtime.scope(stage));
+    budget
+        .await_cancellable(std::future::poll_fn(|cx| {
+            let _scope = runtime.enter();
+            if let Err(error) = check() {
+                return Poll::Ready(Err(error));
+            }
+            let output = stage.as_mut().poll(cx);
+            match check() {
+                Ok(()) => output,
+                Err(error) => Poll::Ready(Err(error)),
+            }
+        }))
+        .await
+        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?
+}
+
 /// The preview service returns an ordinary, transient numeric or logical
 /// value, with the exact projected geometry and the source's class.
 pub(crate) fn validate_row_preview(
@@ -148,27 +176,44 @@ pub(crate) fn validate_row_preview(
     trailing: &[u64],
     source: &runmat_types::ValueKindFact,
 ) -> Result<(), RuntimeError> {
-    let valid = matches!(
-        value,
-        Value::Num(_)
-            | Value::Int(_)
-            | Value::Complex(..)
-            | Value::Bool(_)
-            | Value::Tensor(_)
-            | Value::ComplexTensor(_)
-            | Value::SparseTensor(_)
-            | Value::LogicalArray(_)
-    ) && distributable_shape(value).is_some_and(|shape| {
+    let valid = distributable_shape(value).is_some_and(|shape| {
         shape.len() == 1 + trailing.len()
             && shape
                 .into_iter()
                 .map(|dimension| u64::try_from(dimension).ok())
                 .eq(std::iter::once(Some(rows)).chain(trailing.iter().copied().map(Some)))
-    }) && &crate::value_fact::value_fact(value).kind == source;
+    }) && match value {
+        Value::Num(_) | Value::Int(_) | Value::Complex(..) | Value::Bool(_) => true,
+        Value::Tensor(array) => array.validate_shape().is_ok(),
+        Value::ComplexTensor(array) => array.validate_shape().is_ok(),
+        Value::LogicalArray(array) => {
+            array
+                .shape
+                .iter()
+                .try_fold(1usize, |len, &extent| len.checked_mul(extent))
+                == Some(array.data.len())
+        }
+        Value::SparseTensor(array) => {
+            array
+                .rows
+                .checked_mul(array.cols)
+                .is_some_and(|cells| cells >= array.nnz())
+                && runmat_value::SparseCscValidation::new(
+                    array.rows,
+                    array.cols,
+                    array.col_ptrs.clone(),
+                    array.row_indices.clone(),
+                    array.nnz(),
+                )
+                .and_then(runmat_value::SparseCscValidation::finish_synchronously)
+                .is_ok()
+        }
+        _ => false,
+    } && &crate::value_fact::value_fact(value).kind == source;
     if !valid {
         return Err(semantic_error(
             "RunMat:tail:DistributedDisplayUnavailable",
-            "tail: the distributed owner returned a preview with different geometry or class",
+            "tail: the distributed owner returned an invalid preview layout or class",
         ));
     }
     Ok(())
@@ -703,6 +748,23 @@ mod tests {
     use runmat_value::{IntegerStorage, Tensor};
 
     use super::*;
+
+    #[test]
+    fn row_preview_refuses_invalid_logical_and_sparse_payloads_before_formatting() {
+        let mut logical = LogicalArray::new(vec![0, 1], vec![2, 1]).unwrap();
+        logical.data = runmat_value::HostLogicalBuffer::new(vec![0]);
+        let mut sparse =
+            runmat_value::SparseTensor::new(2, 1, vec![0, 1], vec![0], vec![1.0]).unwrap();
+        sparse.row_indices = vec![2].into();
+        for value in [Value::LogicalArray(logical), Value::SparseTensor(sparse)] {
+            let kind = crate::value_fact::value_fact(&value).kind;
+            let error = validate_row_preview(&value, 2, &[1], &kind).unwrap_err();
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:tail:DistributedDisplayUnavailable")
+            );
+        }
+    }
 
     #[test]
     fn block_and_cyclic_round_trips_preserve_wide_integer_storage() {
