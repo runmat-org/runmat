@@ -1,5 +1,6 @@
 use super::bindings::JsFsFuncs;
 use super::handle::{JsFileHandle, JsFileState};
+use crate::pinned::{PinnedInputInventory, PinnedInputLookup, PinnedInputPage};
 use crate::{
     DirEntry, FileHandle, FsMetadata, FsProvider, OpenFileDialogRequest, OpenFileDialogSelection,
     OpenFlags, ReadManyEntry, SaveFileDialogRequest, SaveFileDialogSelection,
@@ -22,7 +23,29 @@ unsafe impl Send for JsFsProvider {}
 unsafe impl Sync for JsFsProvider {}
 
 #[async_trait(?Send)]
+impl PinnedInputInventory for JsFsProvider {
+    async fn lookup(&self, snapshot: &str, path: &str) -> io::Result<PinnedInputLookup> {
+        self.funcs.lookup_pinned_input(snapshot, path).await
+    }
+
+    async fn children(
+        &self,
+        snapshot: &str,
+        directory: &str,
+        after: Option<&str>,
+    ) -> io::Result<PinnedInputPage> {
+        self.funcs
+            .pinned_input_directory_page(snapshot, directory, after)
+            .await
+    }
+}
+
+#[async_trait(?Send)]
 impl FsProvider for JsFsProvider {
+    fn pinned_input_inventory(&self) -> Option<&dyn PinnedInputInventory> {
+        self.funcs.supports_pinned_inputs().then_some(self)
+    }
+
     fn supports_workspace_transactions(&self) -> bool {
         self.funcs.supports_workspace_transactions()
     }

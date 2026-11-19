@@ -17,12 +17,16 @@ use super::convert::{
 
 #[cfg(test)]
 mod replacement_tests;
+#[cfg(test)]
+mod pinned_tests;
 
 #[derive(Clone)]
 pub(super) struct JsFsFuncs {
     bindings: JsValue,
     read_file: Option<Function>,
     read_version: Option<Function>,
+    lookup_pinned_input: Option<Function>,
+    read_pinned_input_directory_page: Option<Function>,
     atomic_create_new: Option<Function>,
     capture_workspace: Option<Function>,
     lookup_workspace_publication: Option<Function>,
@@ -57,6 +61,12 @@ impl JsFsFuncs {
         self.read_file.is_some()
     }
 
+    pub(super) fn supports_pinned_inputs(&self) -> bool {
+        self.read_version.is_some()
+            && self.lookup_pinned_input.is_some()
+            && self.read_pinned_input_directory_page.is_some()
+    }
+
     pub(super) fn new(bindings: &JsValue) -> Result<Self, JsValue> {
         if !bindings.is_object() {
             return Err(js_error("fsProvider must be an object"));
@@ -65,6 +75,8 @@ impl JsFsFuncs {
             bindings: bindings.clone(),
             read_file: get_fn(bindings, "readFile")?,
             read_version: get_fn(bindings, "readVersion")?,
+            lookup_pinned_input: get_fn(bindings, "lookupPinnedInput")?,
+            read_pinned_input_directory_page: get_fn(bindings, "readPinnedInputDirectoryPage")?,
             atomic_create_new: get_fn(bindings, "atomicCreateNew")?,
             capture_workspace: get_fn(bindings, "captureWorkspace")?,
             lookup_workspace_publication: get_fn(bindings, "lookupWorkspacePublication")?,
@@ -190,6 +202,34 @@ impl JsFsFuncs {
             resolve_maybe_promise(value, "readVersion").await?,
             "readVersion",
         )
+    }
+
+    pub(super) async fn lookup_pinned_input(
+        &self,
+        snapshot: &str,
+        path: &str,
+    ) -> io::Result<crate::pinned::PinnedInputLookup> {
+        const OP: &str = "lookupPinnedInput";
+        let function = self.require_fn(&self.lookup_pinned_input, OP)?;
+        let response = function
+            .call2(&self.bindings, &snapshot.into(), &path.into())
+            .map_err(|error| map_js_error(OP, error))?;
+        decode_pinned_response(response, OP).await
+    }
+
+    pub(super) async fn pinned_input_directory_page(
+        &self,
+        snapshot: &str,
+        directory: &str,
+        after: Option<&str>,
+    ) -> io::Result<crate::pinned::PinnedInputPage> {
+        const OP: &str = "readPinnedInputDirectoryPage";
+        let function = self.require_fn(&self.read_pinned_input_directory_page, OP)?;
+        let after = after.map(JsValue::from_str).unwrap_or(JsValue::NULL);
+        let response = function
+            .call3(&self.bindings, &snapshot.into(), &directory.into(), &after)
+            .map_err(|error| map_js_error(OP, error))?;
+        decode_pinned_response(response, OP).await
     }
 
     pub(super) fn write_file(&self, path: &Path, data: &[u8]) -> io::Result<()> {
@@ -511,6 +551,14 @@ impl JsFsFuncs {
             )
         })
     }
+}
+
+async fn decode_pinned_response<T: serde::de::DeserializeOwned>(
+    response: JsValue,
+    operation: &'static str,
+) -> io::Result<T> {
+    serde_wasm_bindgen::from_value(resolve_maybe_promise(response, operation).await?)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))
 }
 
 async fn resolve_maybe_promise(value: JsValue, op: &'static str) -> io::Result<JsValue> {

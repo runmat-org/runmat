@@ -57,7 +57,9 @@ export {
 } from "./execution/remote-driver-resources.js";
 import type { InputManifest } from "./generated/collaboration-contracts.js";
 import type { AuthoredOutputDisplay, PublishedStudyAssessment } from "./fea-contracts.js";
-export type { InputManifest, AtomicCreateResult } from "./generated/collaboration-contracts.js";
+export type {
+  InputManifest, InputSnapshotReference, PinnedEntry, PinnedInputLookup, PinnedInputPage, AtomicCreateResult,
+} from "./generated/collaboration-contracts.js";
 export { MAX_WORKSPACE_PUBLICATION_EDITS, MAX_WORKSPACE_PUBLICATION_BYTES } from "./generated/fea-workspace-contracts.js";
 export {
   MAX_WORKSPACE_CONTROL_BYTES,
