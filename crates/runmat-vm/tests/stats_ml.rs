@@ -129,6 +129,39 @@ fn fitdist_surface_executes_from_scripts() {
 }
 
 #[test]
+fn mle_point_estimates_use_the_compiled_fitting_path() {
+    execute_source(
+        r#"
+        p = mle([1;2;3]);
+        assert(isequal(size(p), [1 2]) && isa(p, 'double'));
+        assert(abs(p(1)-2)<1e-12 && abs(p(2)-sqrt(2/3))<1e-12);
+        p = mle([1;3;NaN;6;10], Frequency=[1;3;11;NaN;0]);
+        assert(abs(p(1)-2.5)<1e-12 && abs(p(2)-sqrt(0.75))<1e-12);
+        p = mle([1 exp(2)], 'Distribution', "Lognormal", 'Alpha', 0.1);
+        assert(abs(p(1)-1)<1e-12 && abs(p(2)-1)<1e-12);
+        assert(mle([0 2 4], Distribution="Exponential") == 2);
+        assert(mle([0;1;5], Distribution="Poisson") == 2);
+        assert(mle([0;0], Distribution="Poisson") == 0);
+        bad = false;
+        try
+            mle([1;2], Distribution="Gamma");
+        catch err
+            bad = strcmp(err.identifier, 'RunMat:mle:UnsupportedForm');
+        end
+        assert(bad);
+        bad = false;
+        try
+            mle([1;2], Frequency=[1;1.5]);
+        catch err
+            bad = strcmp(err.identifier, 'RunMat:mle:InvalidArgument');
+        end
+        assert(bad);
+        "#,
+    )
+    .expect("compiled mle fits shared distributions and rejects unsupported forms");
+}
+
+#[test]
 fn mnrfit_surface_executes_from_scripts() {
     let vars = execute_source(
         "X = [0; 1; 2; 3; 4]; y = [1; 2; 1; 2; 2]; [B,dev,stats] = mnrfit(X, y, 'IterationLimit', 200, 'Tolerance', 1e-7); sz = size(B); rows = sz(1); cols = sz(2); se = stats.se; sesz = size(se); serows = sesz(1); secols = sesz(2); dfe = stats.dfe; cn = stats.classNames; c1 = cn(1); c2 = cn(2);",

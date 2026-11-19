@@ -11,62 +11,84 @@ pub(super) fn parse_sample(tensor: Tensor, options: FitOptions) -> BuiltinResult
     {
         return Err(invalid("fitdist: data must be a vector"));
     }
-    let sample_len = tensor::tensor_element_len(&tensor);
-    let frequency = options.frequency.unwrap_or_else(|| vec![1.0; sample_len]);
-    if frequency.len() != sample_len {
-        return Err(invalid(
-            "fitdist: Frequency must contain one value per observation",
-        ));
+    parse_weighted_sample(
+        &tensor::tensor_values_f64_cow(&tensor),
+        options.frequency.as_deref(),
+        FitPurpose::Fitdist,
+        || Ok(()),
+    )
+}
+
+pub(super) fn parse_weighted_sample(
+    data: &[f64],
+    frequency: Option<&[f64]>,
+    purpose: FitPurpose,
+    mut check_cancelled: impl FnMut() -> BuiltinResult<()>,
+) -> BuiltinResult<WeightedSample> {
+    if frequency.is_some_and(|frequency| frequency.len() != data.len()) {
+        return Err(purpose.invalid("Frequency must contain one value per observation"));
     }
     let mut values = Vec::new();
     let mut weights = Vec::new();
     let mut total_weight = 0.0;
-    let sample_values = tensor::tensor_values_f64(&tensor);
-    for (value, weight) in sample_values.into_iter().zip(frequency) {
-        if weight.is_nan() || weight < 0.0 || weight.fract() != 0.0 {
-            return Err(invalid(
-                "fitdist: Frequency values must be nonnegative finite integer counts",
-            ));
+    for (index, &value) in data.iter().enumerate() {
+        if index % 4096 == 0 {
+            check_cancelled()?;
         }
-        if !weight.is_finite() {
-            return Err(invalid(
-                "fitdist: Frequency values must be nonnegative finite integer counts",
-            ));
+        let weight = frequency.map_or(1.0, |frequency| frequency[index]);
+        // mle drops the entire row if either field is missing. fitdist
+        // retains its existing strict Frequency validation before omission.
+        if purpose == FitPurpose::Mle && (value.is_nan() || weight.is_nan()) {
+            continue;
+        }
+        if !weight.is_finite() || weight < 0.0 || weight.fract() != 0.0 {
+            return Err(
+                purpose.invalid("Frequency values must be nonnegative finite integer counts")
+            );
         }
         if value.is_nan() || weight == 0.0 {
             continue;
         }
         if !value.is_finite() {
-            return Err(invalid("fitdist: data must not contain Inf values"));
+            return Err(purpose.invalid("data must not contain Inf values"));
         }
         values.push(value);
         weights.push(weight);
         total_weight += weight;
     }
     if values.is_empty() || total_weight <= 0.0 {
-        return Err(invalid(
-            "fitdist: at least one finite observation is required",
-        ));
+        return Err(purpose.invalid("at least one finite observation is required"));
+    }
+    if purpose == FitPurpose::Mle && !total_weight.is_finite() {
+        return Err(purpose.numerical("total frequency exceeds the finite double range"));
     }
     Ok(WeightedSample {
         values,
         weights,
         total_weight,
+        purpose,
     })
+}
+
+pub(super) fn fit_parameters(
+    kind: DistributionKind,
+    sample: &WeightedSample,
+) -> BuiltinResult<Vec<f64>> {
+    match kind {
+        DistributionKind::Normal => fit_normal(sample),
+        DistributionKind::Exponential => fit_exponential(sample),
+        DistributionKind::Lognormal => fit_lognormal(sample),
+        DistributionKind::Gamma => fit_gamma(sample),
+        DistributionKind::Weibull => fit_weibull(sample),
+        DistributionKind::Poisson => fit_poisson(sample),
+    }
 }
 
 pub(super) fn fit_distribution(
     kind: DistributionKind,
     sample: &WeightedSample,
 ) -> BuiltinResult<FittedDistribution> {
-    let parameters = match kind {
-        DistributionKind::Normal => fit_normal(sample)?,
-        DistributionKind::Exponential => fit_exponential(sample)?,
-        DistributionKind::Lognormal => fit_lognormal(sample)?,
-        DistributionKind::Gamma => fit_gamma(sample)?,
-        DistributionKind::Weibull => fit_weibull(sample)?,
-        DistributionKind::Poisson => fit_poisson(sample)?,
-    };
+    let parameters = fit_parameters(kind, sample)?;
     let fit = FittedDistribution {
         kind,
         nlogl: sample
@@ -91,7 +113,7 @@ pub(super) fn fit_normal(sample: &WeightedSample) -> BuiltinResult<Vec<f64>> {
         .sum::<f64>()
         / sample.total_weight;
     if variance < 0.0 {
-        return Err(numerical("fitdist: normal variance is invalid"));
+        return Err(sample.purpose.numerical("normal variance is invalid"));
     }
     Ok(vec![mu, variance.sqrt()])
 }
@@ -100,7 +122,9 @@ pub(super) fn fit_exponential(sample: &WeightedSample) -> BuiltinResult<Vec<f64>
     require_range(sample, |value| value >= 0.0, "Exponential")?;
     let mu = weighted_mean(sample);
     if mu <= 0.0 {
-        return Err(invalid("fitdist: Exponential data must have positive mean"));
+        return Err(sample
+            .purpose
+            .invalid("Exponential data must have positive mean"));
     }
     Ok(vec![mu])
 }
@@ -210,8 +234,8 @@ pub(super) fn require_range(
     if sample.values.iter().copied().all(pred) {
         Ok(())
     } else {
-        Err(invalid(format!(
-            "fitdist: {name} distribution data are outside the supported range"
+        Err(sample.purpose.invalid(format_args!(
+            "{name} distribution data are outside the supported range"
         )))
     }
 }
@@ -224,6 +248,7 @@ pub(super) fn transformed_sample(
         values: sample.values.iter().copied().map(transform).collect(),
         weights: sample.weights.clone(),
         total_weight: sample.total_weight,
+        purpose: sample.purpose,
     }
 }
 

@@ -7,6 +7,7 @@ mod evaluation;
 mod fit;
 mod fitting;
 mod icdf;
+pub(crate) mod mle;
 mod object;
 mod pdf;
 mod sampling;
@@ -64,6 +65,34 @@ struct WeightedSample {
     values: Vec<f64>,
     weights: Vec<f64>,
     total_weight: f64,
+    purpose: FitPurpose,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FitPurpose {
+    Fitdist,
+    Mle,
+}
+
+impl FitPurpose {
+    fn builtin(self) -> &'static str {
+        match self {
+            Self::Fitdist => FITDIST_NAME,
+            Self::Mle => "mle",
+        }
+    }
+
+    fn invalid(self, message: impl std::fmt::Display) -> RuntimeError {
+        invalid_for(self.builtin(), format!("{}: {message}", self.builtin()))
+    }
+
+    fn numerical(self, message: impl std::fmt::Display) -> RuntimeError {
+        error_for(
+            self.builtin(),
+            FittedErrorKind::Numerical,
+            format!("{}: {message}", self.builtin()),
+        )
+    }
 }
 
 #[derive(Default)]
