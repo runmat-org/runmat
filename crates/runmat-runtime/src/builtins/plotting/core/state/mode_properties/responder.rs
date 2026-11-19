@@ -101,7 +101,7 @@ fn receiver_value(receiver: &GraphicsReceiverRef) -> BuiltinResult<Value> {
 
 fn arguments(payload: &GraphicsCallbackRolePayload) -> BuiltinResult<Vec<Value>> {
     match payload {
-        GraphicsCallbackRolePayload::AppButton { .. } => Err(crate::build_runtime_error(
+        GraphicsCallbackRolePayload::AppButton { .. } | GraphicsCallbackRolePayload::AppTabSelection { .. } => Err(crate::build_runtime_error(
             "app controls do not use Figure mode callback arguments",
         )
         .with_identifier("RunMat:graphics:CallbackSource")

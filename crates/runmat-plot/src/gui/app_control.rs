@@ -1,6 +1,8 @@
 //! RunMat-styled controls in the common native/browser overlay.
 
-use crate::plots::app_control::{AppControlFrame, AppControlKind, AppTextAlignment};
+use crate::plots::app_control::{
+    direct_tabs, AppControlFrame, AppControlKind, AppTextAlignment, TabLocation,
+};
 use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect, Sense};
 
 /// Describes a click in the painted frame. The host must resolve this slot
@@ -45,6 +47,14 @@ pub fn paint_tree(
                 if !frame.visible || !frame.is_valid() {
                     continue;
                 }
+                if let AppControlKind::TabGroup {
+                    location,
+                    selected_slot,
+                } = frame.kind
+                {
+                    self.paint_tab_group(ui, frame, viewport, clip, location, selected_slot, depth);
+                    continue;
+                }
                 if let Some(input) =
                     paint_clipped(ui, viewport, clip, self.layer, frame, self.interactive)
                 {
@@ -60,6 +70,82 @@ pub fn paint_tree(
                 }
             }
         }
+
+        fn paint_tab_group(
+            &mut self,
+            ui: &mut egui::Ui,
+            group: &AppControlFrame,
+            viewport: Rect,
+            clip: Rect,
+            location: TabLocation,
+            selected_slot: Option<u32>,
+            depth: usize,
+        ) {
+            let regions = location.regions(group.position);
+            let header = relative_rect(viewport, regions.header);
+            let body = relative_rect(viewport, regions.body);
+            let frames = self.frames;
+            let tabs = || direct_tabs(frames, group.slot).filter(|tab| tab.visible);
+            let count = tabs().count();
+            let header_clip = clip.intersect(header).intersect(ui.clip_rect());
+            if count != 0 && header_clip.width() > 0.0 && header_clip.height() > 0.0 {
+                for (index, tab) in tabs().enumerate() {
+                    let f = index as f32 / count as f32;
+                    let next = (index + 1) as f32 / count as f32;
+                    let cell = if location.horizontal() {
+                        Rect::from_min_max(
+                            pos2(header.left() + header.width() * f, header.top()),
+                            pos2(header.left() + header.width() * next, header.bottom()),
+                        )
+                    } else {
+                        Rect::from_min_max(
+                            pos2(header.left(), header.top() + header.height() * f),
+                            pos2(header.right(), header.top() + header.height() * next),
+                        )
+                    };
+                    let cell_clip = header_clip.intersect(cell);
+                    if cell_clip.width() <= 0.0 || cell_clip.height() <= 0.0 {
+                        continue;
+                    }
+                    let selected = selected_slot == Some(tab.slot);
+                    let response = (self.interactive && !selected)
+                        .then(|| ui.interact(cell_clip, self.layer.with(tab.slot), Sense::click()));
+                    let visuals = ui.visuals();
+                    let style = if selected {
+                        &visuals.widgets.active
+                    } else if response.as_ref().is_some_and(egui::Response::hovered) {
+                        &visuals.widgets.hovered
+                    } else {
+                        &visuals.widgets.inactive
+                    };
+                    let painter = ui.painter().with_clip_rect(cell_clip);
+                    painter.rect_filled(cell, 4.0, style.bg_fill);
+                    painter.text(
+                        cell.center(),
+                        Align2::CENTER_CENTER,
+                        &tab.text,
+                        FontId::proportional(tab.points as f32),
+                        tab.font_color.map_or(style.fg_stroke.color, rgb),
+                    );
+                    if response.is_some_and(|response| response.clicked()) {
+                        (self.activation)(AppControlActivation { slot: tab.slot });
+                    }
+                }
+            }
+            if let Some(tab) = tabs().find(|tab| Some(tab.slot) == selected_slot) {
+                let body_clip = clip.intersect(body).intersect(ui.clip_rect());
+                if body_clip.width() > 0.0 && body_clip.height() > 0.0 {
+                    let color = tab
+                        .background_color
+                        .or(group.background_color)
+                        .map_or(ui.visuals().faint_bg_color, rgb);
+                    ui.painter()
+                        .with_clip_rect(body_clip)
+                        .rect_filled(body, 0.0, color);
+                    self.paint(ui, Some(tab.slot), body, body_clip, depth + 2);
+                }
+            }
+        }
     }
 
     let mut paint = Layout {
@@ -72,7 +158,11 @@ pub fn paint_tree(
 }
 
 fn rect_in(viewport: Rect, frame: &AppControlFrame) -> Rect {
-    let [left, bottom, width, height] = frame.position.map(|value| value as f32);
+    relative_rect(viewport, frame.position)
+}
+
+fn relative_rect(viewport: Rect, position: [f64; 4]) -> Rect {
+    let [left, bottom, width, height] = position.map(|value| value as f32);
     Rect::from_min_size(
         pos2(viewport.left() + left, viewport.bottom() - bottom - height),
         vec2(width, height),
@@ -210,14 +300,11 @@ fn rgb([r, g, b]: [f64; 3]) -> Color32 {
 #[cfg(test)]
 #[test]
 fn button_click_is_only_an_intent_on_an_interactive_control() {
-    use egui::{Event, Modifiers, PointerButton, RawInput};
-
     let mut panel = AppControlFrame::defaults(3, AppControlKind::Panel);
     panel.position = [30.0, 50.0, 120.0, 120.0];
     let mut button = AppControlFrame::defaults(5, AppControlKind::StateButton { value: false });
     button.parent_slot = Some(3);
     button.position = [90.0, 10.0, 40.0, 20.0];
-    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0));
     for (interactive, visible, location, accepted) in [
         (false, true, pos2(136.0, 222.0), false),
         (true, true, pos2(136.0, 222.0), true),
@@ -226,44 +313,96 @@ fn button_click_is_only_an_intent_on_an_interactive_control() {
     ] {
         panel.visible = visible;
         let frames = [panel.clone(), button.clone()];
-        let context = egui::Context::default();
-        let frame = |events| {
-            let mut activation = None;
-            let _ = context.run(
-                RawInput {
-                    screen_rect: Some(screen),
-                    events,
-                    ..Default::default()
-                },
-                |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        paint_tree(
-                            ui,
-                            screen,
-                            Id::new("fixture"),
-                            &frames,
-                            interactive,
-                            |value| {
-                                assert!(activation.replace(value).is_none());
-                            },
-                        );
-                    });
-                },
-            );
-            activation
-        };
-        let event = |pressed| Event::PointerButton {
-            pos: location,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
-        assert!(frame(Vec::new()).is_none());
-        assert!(frame(vec![Event::PointerMoved(location), event(true)]).is_none());
         assert_eq!(
-            frame(vec![event(false)]),
+            click_at(&frames, interactive, location),
             accepted.then_some(AppControlActivation { slot: 5 })
         );
     }
     assert_eq!(button.kind, AppControlKind::StateButton { value: false });
+}
+
+#[cfg(test)]
+#[test]
+fn tab_headers_and_selected_body_share_hierarchy() {
+    let mut group = AppControlFrame::defaults(
+        0,
+        AppControlKind::TabGroup {
+            location: TabLocation::Top,
+            selected_slot: Some(1),
+        },
+    );
+    group.position = [10.0, 40.0, 200.0, 180.0];
+    let mut first = AppControlFrame::defaults(1, AppControlKind::Tab);
+    first.parent_slot = Some(0);
+    let mut second = AppControlFrame::defaults(2, AppControlKind::Tab);
+    second.parent_slot = Some(0);
+    let mut first_button = AppControlFrame::defaults(3, AppControlKind::PushButton);
+    first_button.parent_slot = Some(1);
+    first_button.position = [20.0, 20.0, 60.0, 20.0];
+    let mut second_button = AppControlFrame::defaults(4, AppControlKind::PushButton);
+    second_button.parent_slot = Some(2);
+    second_button.position = first_button.position;
+    let mut frames = [group, first, second, first_button, second_button];
+    assert_eq!(
+        click_at(&frames, true, pos2(150.0, 90.0)),
+        Some(AppControlActivation { slot: 2 })
+    );
+    assert_eq!(
+        click_at(&frames, true, pos2(45.0, 225.0)),
+        Some(AppControlActivation { slot: 3 })
+    );
+    frames[0].kind = AppControlKind::TabGroup {
+        location: TabLocation::Top,
+        selected_slot: Some(2),
+    };
+    assert_eq!(
+        click_at(&frames, true, pos2(45.0, 225.0)),
+        Some(AppControlActivation { slot: 4 })
+    );
+    assert!(click_at(&frames, false, pos2(45.0, 90.0)).is_none());
+}
+
+#[cfg(test)]
+fn click_at(
+    frames: &[AppControlFrame],
+    interactive: bool,
+    location: egui::Pos2,
+) -> Option<AppControlActivation> {
+    use egui::{Event, Modifiers, PointerButton, RawInput};
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0));
+    let context = egui::Context::default();
+    let frame = |events| {
+        let mut activation = None;
+        let _ = context.run(
+            RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    paint_tree(
+                        ui,
+                        screen,
+                        Id::new("fixture"),
+                        frames,
+                        interactive,
+                        |value| {
+                            assert!(activation.replace(value).is_none());
+                        },
+                    );
+                });
+            },
+        );
+        activation
+    };
+    let event = |pressed| Event::PointerButton {
+        pos: location,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    assert!(frame(Vec::new()).is_none());
+    assert!(frame(vec![Event::PointerMoved(location), event(true)]).is_none());
+    frame(vec![event(false)])
 }

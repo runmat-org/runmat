@@ -486,9 +486,9 @@ impl RuntimeGraphicsCallbackQueue {
         kind: GraphicsCallbackKind,
         callback: Rc<GraphicsCallbackResponder>,
     ) -> Result<(GraphicsCallbackRegistration, GraphicsCallbackIngress), RuntimeError> {
-        if kind.is_app_button() {
+        if kind.is_app_control() {
             return Err(
-                build_runtime_error("app button callbacks require an exact scene payload")
+                build_runtime_error("app control callbacks require an exact scene payload")
                     .with_identifier("RunMat:graphics:CallbackSource")
                     .build(),
             );
@@ -509,11 +509,11 @@ impl RuntimeGraphicsCallbackQueue {
                 .build());
         }
         let figure = match receiver.kind() {
-            GraphicsReceiverKind::Figure { figure } if !kind.is_app_button() => figure,
+            GraphicsReceiverKind::Figure { figure } if !kind.is_app_control() => figure,
             #[cfg(feature = "plot-core")]
             GraphicsReceiverKind::AppControl { figure, .. }
-                if kind.is_app_button()
-                    && crate::builtins::plotting::state::app_control::owns_button(
+                if kind.is_app_control()
+                    && crate::builtins::plotting::state::app_control::owns_action(
                         selected, receiver, kind,
                     ) =>
             {
@@ -978,7 +978,8 @@ impl RuntimeGraphicsCallbackQueue {
                                 | GraphicsCallbackKind::ZoomActionPre
                                 | GraphicsCallbackKind::ZoomActionPost
                                 | GraphicsCallbackKind::AppButtonPushed
-                                | GraphicsCallbackKind::AppButtonValueChanged,
+                                | GraphicsCallbackKind::AppButtonValueChanged
+                                | GraphicsCallbackKind::AppTabSelectionChanged,
                             GraphicsCallbackResult::Completed
                         )
                     );

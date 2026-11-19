@@ -11,17 +11,20 @@ use crate::context::{
 };
 use crate::execution::RootedValue;
 use runmat_plot::plots::app_control::{
-    is_in_subtree, visible_in_hierarchy, AppControlFrame, AppControlKind, AppTextAlignment,
+    is_in_subtree, reconcile_tab_selection, visible_in_hierarchy, AppControlFrame, AppControlKind,
+    AppTextAlignment,
 };
 use runmat_value::Value;
 
 #[path = "app_control/language.rs"]
 mod language;
 pub(crate) use language::set;
-pub use language::{create_button, create_label, create_panel};
+pub use language::{create_button, create_label, create_panel, create_tab, create_tab_group};
 #[path = "app_control/activation.rs"]
 mod activation;
 pub use activation::request_activation;
+#[path = "app_control/tabs.rs"]
+mod tabs;
 
 pub(super) struct Entry {
     pub(super) receiver: GraphicsReceiverRef,
@@ -34,21 +37,24 @@ pub(super) fn class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
     use runmat_types::standard::*;
     match kind {
         AppControlKind::Panel => UI_PANEL,
+        AppControlKind::TabGroup { .. } => UI_TAB_GROUP,
+        AppControlKind::Tab => UI_TAB,
         AppControlKind::Label => UI_LABEL,
         AppControlKind::PushButton => UI_PUSH_BUTTON,
         AppControlKind::StateButton { .. } => UI_STATE_BUTTON,
     }
 }
 
-fn button_role(kind: AppControlKind) -> Option<GraphicsCallbackKind> {
+fn action_role(kind: AppControlKind) -> Option<GraphicsCallbackKind> {
     match kind {
-        AppControlKind::Label | AppControlKind::Panel => None,
+        AppControlKind::Label | AppControlKind::Panel | AppControlKind::Tab => None,
+        AppControlKind::TabGroup { .. } => Some(GraphicsCallbackKind::AppTabSelectionChanged),
         AppControlKind::PushButton => Some(GraphicsCallbackKind::AppButtonPushed),
         AppControlKind::StateButton { .. } => Some(GraphicsCallbackKind::AppButtonValueChanged),
     }
 }
 
-pub(super) fn button_matches(
+pub(super) fn action_matches(
     state: &FigureState,
     parent: u32,
     control: &GraphicsReceiverRef,
@@ -65,14 +71,29 @@ pub(super) fn button_matches(
             .is_some_and(|entry| entry.receiver.shares_lease(control))
         && state.figure.app_control_frames().iter().any(|frame| {
             frame.slot == slot
-                && button_role(frame.kind) == Some(role)
+                && action_role(frame.kind) == Some(role)
                 && (!activating
                     || (frame.enabled
                         && visible_in_hierarchy(state.figure.app_control_frames(), slot)))
         })
 }
 
-pub(crate) fn owns_button(
+pub(super) fn tab_selection_matches(
+    state: &FigureState,
+    figure: u32,
+    group: &GraphicsReceiverRef,
+    tab: &GraphicsReceiverRef,
+    activating: bool,
+) -> bool {
+    tabs::pair(state, figure, group, tab).is_some_and(|(group, tab)| {
+        !activating
+            || (tab.visible
+                && visible_in_hierarchy(state.figure.app_control_frames(), group.slot)
+                && group.kind.selected_tab() != Some(tab.slot))
+    })
+}
+
+pub(crate) fn owns_action(
     runtime: &RuntimeContext,
     control: &GraphicsReceiverRef,
     role: GraphicsCallbackKind,
@@ -89,7 +110,7 @@ pub(crate) fn owns_button(
                 .app_controls
                 .get(&slot)
                 .is_some_and(|entry| entry.owner == runtime.local_identity())
-                && button_matches(state, figure, control, role, false)
+                && action_matches(state, figure, control, role, false)
         })
 }
 
@@ -115,7 +136,13 @@ pub fn attach_button_response(
             .app_control_frames()
             .iter()
             .find(|frame| frame.slot == slot)
-            .and_then(|frame| button_role(frame.kind))
+            .and_then(|frame| {
+                frame
+                    .kind
+                    .is_button()
+                    .then(|| action_role(frame.kind))
+                    .flatten()
+            })
             .ok_or_else(|| failure(NAME, "this child does not accept button gestures"))?
     };
     let queue = runtime
@@ -168,6 +195,7 @@ async fn create_with_action(
     }
     let identity = class(frame.kind);
     frames.push(frame);
+    reconcile_tab_selection(&mut frames);
     let (service, candidate) = admit(runtime, &work, parent.selection(), source, frames, NAME)?;
     let receiver = issue_graphics_receiver(GraphicsReceiverKind::AppControl {
         figure: figure.as_u32(),
@@ -279,25 +307,27 @@ pub(crate) fn read(
     };
     let name = name.ok_or_else(|| failure(builtin, "select one control property"))?;
     let value = match name.to_ascii_lowercase().as_str() {
-        "text" if frame.kind != AppControlKind::Panel => Value::string(frame.text),
-        "title" if frame.kind == AppControlKind::Panel => Value::string(frame.text),
+        "text" if !frame.kind.accepts_children() => Value::string(frame.text),
+        "title" if frame.kind.has_panel_title() => Value::string(frame.text),
         "parent" => graphics_receiver::graphics_receiver_object(parent)
             .map_err(|source| plotting_error_with_source(builtin, source.to_string(), source))?
             .ok_or_else(|| failure(builtin, "app parent retired"))?,
-        "position" | "outerposition" => Value::Tensor(
+        "position" | "outerposition" if frame.kind != AppControlKind::Tab => Value::Tensor(
             Tensor::new(frame.position.to_vec(), vec![1, 4])
                 .map_err(|_| failure(builtin, "control position cannot be materialized"))?,
         ),
-        "fontsize" => Value::Num(frame.points),
-        "fontcolor" if frame.kind != AppControlKind::Panel => color(frame.font_color, builtin)?,
-        "foregroundcolor" if frame.kind == AppControlKind::Panel => {
-            color(frame.font_color, builtin)?
+        "fontsize" if !frame.kind.has_tab_header() && frame.kind != AppControlKind::Tab => {
+            Value::Num(frame.points)
         }
-        "backgroundcolor" => color(frame.background_color, builtin)?,
-        "visible" => Value::Bool(frame.visible),
+        "fontcolor" if !frame.kind.accepts_children() => color(frame.font_color, builtin)?,
+        "foregroundcolor" if frame.kind.has_panel_title() => color(frame.font_color, builtin)?,
+        "backgroundcolor" if !frame.kind.has_tab_header() => {
+            color(frame.background_color, builtin)?
+        }
+        "visible" if frame.kind != AppControlKind::Tab => Value::Bool(frame.visible),
         "enable" if frame.kind.is_button() => Value::Bool(frame.enabled),
-        "wordwrap" if frame.kind != AppControlKind::Panel => Value::Bool(frame.wrap),
-        "horizontalalignment" if frame.kind != AppControlKind::Panel => {
+        "wordwrap" if !frame.kind.accepts_children() => Value::Bool(frame.wrap),
+        "horizontalalignment" if !frame.kind.accepts_children() => {
             Value::from(match frame.alignment {
                 AppTextAlignment::Left => "left",
                 AppTextAlignment::Center => "center",
@@ -320,6 +350,12 @@ pub(crate) fn read(
         }
         "valuechangedfcn" if matches!(frame.kind, AppControlKind::StateButton { .. }) => {
             activation::read_action(runtime, action)?
+        }
+        "selectionchangedfcn" if frame.kind.has_tab_header() => {
+            activation::read_action(runtime, action)?
+        }
+        name if frame.kind.has_tab_header() || frame.kind == AppControlKind::Tab => {
+            tabs::read(selection, &frame, name, builtin)?
         }
         _ => return Err(failure(builtin, "unsupported control property")),
     };
@@ -482,6 +518,7 @@ fn remove_subtree(frames: &[AppControlFrame], root: u32) -> (Vec<AppControlFrame
             kept.push(frame.clone());
         }
     }
+    reconcile_tab_selection(&mut kept);
     (kept, removed)
 }
 
@@ -504,6 +541,7 @@ fn release_entries(runtime: &RuntimeContext, entries: Vec<Entry>) {
             for role in [
                 GraphicsCallbackKind::AppButtonPushed,
                 GraphicsCallbackKind::AppButtonValueChanged,
+                GraphicsCallbackKind::AppTabSelectionChanged,
             ] {
                 queue.clear_graphics_property_response(&entry.receiver, role);
             }

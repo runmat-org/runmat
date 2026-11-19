@@ -38,6 +38,7 @@ fn validate(
     let (figure, _) = payload.figure_and_scene();
     let source = match payload {
         GraphicsCallbackRolePayload::AppButton { control, .. } => control,
+        GraphicsCallbackRolePayload::AppTabSelection { group, .. } => group,
         _ => figure,
     };
     if !source.shares_lease(registered) {
@@ -74,7 +75,10 @@ fn validate(
     match payload {
         GraphicsCallbackRolePayload::Action { axes, .. } => axes_index(axes).is_some(),
         GraphicsCallbackRolePayload::AppButton { control, .. } => {
-            super::app_control::button_matches(state, number, control, kind, activating)
+            super::app_control::action_matches(state, number, control, kind, activating)
+        }
+        GraphicsCallbackRolePayload::AppTabSelection { group, tab, .. } => {
+            super::app_control::tab_selection_matches(state, number, group, tab, activating)
         }
         GraphicsCallbackRolePayload::Filter { axes, target, .. } => {
             let Some(index) = axes_index(axes) else {

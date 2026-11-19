@@ -9,12 +9,74 @@ pub const MAX_APP_CONTROL_TEXT_BYTES: usize = 4_096;
 pub const MAX_APP_CONTROLS_PER_FIGURE: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum AppControlKind {
     Panel,
+    TabGroup {
+        location: TabLocation,
+        selected_slot: Option<u32>,
+    },
+    Tab,
     Label,
     PushButton,
-    StateButton { value: bool },
+    StateButton {
+        value: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TabLocation {
+    #[default]
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+impl TabLocation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+
+    pub fn horizontal(self) -> bool {
+        matches!(self, Self::Top | Self::Bottom)
+    }
+
+    /// Header and body of the RunMat tab skin in lower-left coordinates.
+    /// Readback and painting use the same logical layout.
+    pub fn regions(self, position: [f64; 4]) -> TabRegions {
+        let [x, y, w, h] = position;
+        let horizontal = 28.0_f64.min(h);
+        let vertical = 104.0_f64.min(w);
+        let (header, body) = match self {
+            Self::Top => (
+                [x, y + h - horizontal, w, horizontal],
+                [x, y, w, h - horizontal],
+            ),
+            Self::Bottom => (
+                [x, y, w, horizontal],
+                [x, y + horizontal, w, h - horizontal],
+            ),
+            Self::Left => ([x, y, vertical, h], [x + vertical, y, w - vertical, h]),
+            Self::Right => ([x + w - vertical, y, vertical, h], [x, y, w - vertical, h]),
+        };
+        TabRegions { header, body }
+    }
+}
+
+pub struct TabRegions {
+    pub header: [f64; 4],
+    pub body: [f64; 4],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +110,10 @@ impl AppControlFrame {
     pub fn defaults(slot: u32, kind: AppControlKind) -> Self {
         let (position, text, alignment) = match kind {
             AppControlKind::Panel => ([20.0, 20.0, 260.0, 221.0], "", AppTextAlignment::Left),
+            AppControlKind::TabGroup { .. } => {
+                ([20.0, 20.0, 260.0, 221.0], "", AppTextAlignment::Center)
+            }
+            AppControlKind::Tab => ([0.0, 0.0, 1.0, 1.0], "Tab", AppTextAlignment::Center),
             AppControlKind::Label => ([100.0, 100.0, 31.0, 15.0], "Label", AppTextAlignment::Left),
             AppControlKind::PushButton => (
                 [100.0, 100.0, 100.0, 22.0],
@@ -102,7 +168,7 @@ impl AppControlFrame {
 
 impl AppControlKind {
     pub fn accepts_children(self) -> bool {
-        matches!(self, Self::Panel)
+        matches!(self, Self::Panel | Self::TabGroup { .. } | Self::Tab)
     }
 
     pub fn is_button(self) -> bool {
@@ -113,10 +179,30 @@ impl AppControlKind {
     /// denotes an app Figure; a leaf can never be a parent.
     pub fn accepts_parent(self, parent: Option<Self>) -> bool {
         match self {
-            Self::Panel | Self::Label | Self::PushButton | Self::StateButton { .. } => {
-                matches!(parent, None | Some(Self::Panel))
+            Self::Tab => matches!(parent, Some(Self::TabGroup { .. })),
+            Self::Panel
+            | Self::TabGroup { .. }
+            | Self::Label
+            | Self::PushButton
+            | Self::StateButton { .. } => {
+                matches!(parent, None | Some(Self::Panel | Self::Tab))
             }
         }
+    }
+
+    pub fn selected_tab(self) -> Option<u32> {
+        match self {
+            Self::TabGroup { selected_slot, .. } => selected_slot,
+            _ => None,
+        }
+    }
+
+    pub fn has_tab_header(self) -> bool {
+        matches!(self, Self::TabGroup { .. })
+    }
+
+    pub fn has_panel_title(self) -> bool {
+        matches!(self, Self::Panel | Self::Tab)
     }
 }
 
@@ -146,7 +232,48 @@ pub(super) fn valid_tree(frames: &[AppControlFrame]) -> bool {
         }
         slots[frame.slot as usize] = Some(frame.kind);
     }
-    true
+    frames.iter().all(|group| {
+        let AppControlKind::TabGroup { selected_slot, .. } = group.kind else {
+            return true;
+        };
+        let mut tabs = direct_tabs(frames, group.slot);
+        match selected_slot {
+            None => tabs.next().is_none(),
+            Some(slot) => tabs.any(|tab| tab.slot == slot),
+        }
+    })
+}
+
+pub fn direct_tabs(
+    frames: &[AppControlFrame],
+    group: u32,
+) -> impl Iterator<Item = &AppControlFrame> {
+    frames
+        .iter()
+        .filter(move |frame| frame.parent_slot == Some(group) && frame.kind == AppControlKind::Tab)
+}
+
+/// Maintain a selected direct child after insertion or subtree deletion.
+/// A newly populated group selects its first tab. If that tab is removed,
+/// this skin keeps the list usable by selecting its first remaining tab.
+pub fn reconcile_tab_selection(frames: &mut [AppControlFrame]) {
+    for index in 0..frames.len() {
+        let AppControlKind::TabGroup {
+            location,
+            selected_slot,
+        } = frames[index].kind
+        else {
+            continue;
+        };
+        let group = frames[index].slot;
+        let valid =
+            selected_slot.filter(|slot| direct_tabs(frames, group).any(|tab| tab.slot == *slot));
+        let selected_slot = valid.or_else(|| direct_tabs(frames, group).next().map(|tab| tab.slot));
+        frames[index].kind = AppControlKind::TabGroup {
+            location,
+            selected_slot,
+        };
+    }
 }
 
 /// Hierarchy walks are bounded independently of input validation. This also
@@ -175,6 +302,17 @@ pub fn visible_in_hierarchy(frames: &[AppControlFrame], mut slot: u32) -> bool {
         };
         if !frame.visible {
             return false;
+        }
+        if frame.kind == AppControlKind::Tab {
+            let Some(group) = frame
+                .parent_slot
+                .and_then(|group| frames.iter().find(|item| item.slot == group))
+            else {
+                return false;
+            };
+            if group.kind.selected_tab() != Some(slot) {
+                return false;
+            }
         }
         match frame.parent_slot {
             Some(parent) => slot = parent,

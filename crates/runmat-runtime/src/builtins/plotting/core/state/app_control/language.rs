@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::call::FunctionArgumentView;
-use runmat_plot::plots::app_control::MAX_APP_CONTROL_TEXT_BYTES;
+use runmat_plot::plots::app_control::{TabLocation, MAX_APP_CONTROL_TEXT_BYTES};
 
 pub async fn create_label(
     runtime: &RuntimeContext,
@@ -38,6 +38,32 @@ pub async fn create_panel(
         .await
 }
 
+pub async fn create_tab_group(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    runtime
+        .scope(construct(
+            runtime,
+            args,
+            AppControlKind::TabGroup {
+                location: TabLocation::Top,
+                selected_slot: None,
+            },
+            "uitabgroup",
+        ))
+        .await
+}
+
+pub async fn create_tab(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    runtime
+        .scope(construct(runtime, args, AppControlKind::Tab, "uitab"))
+        .await
+}
+
 async fn construct(
     runtime: &RuntimeContext,
     mut args: FunctionArgumentView<'_>,
@@ -59,6 +85,15 @@ async fn construct(
         return Err(failure(
             name,
             "requires an explicit live app Figure or panel",
+        ));
+    }
+    if kind == AppControlKind::Tab && parent.is_none() {
+        return Err(failure(name, "requires an explicit live tab group"));
+    }
+    if kind.has_tab_header() && parent.is_none() {
+        return Err(failure(
+            name,
+            "requires an explicit live app Figure or container",
         ));
     }
     if kind == AppControlKind::PushButton && !args.len().is_multiple_of(2) {
@@ -129,6 +164,11 @@ pub(crate) async fn set(
 ) -> BuiltinResult<()> {
     let runtime = runtime.ok_or_else(|| failure(name, "requires the original runtime"))?;
     let work = CoordinateWork::admit(Some(runtime), name)?;
+    if args.len() == 2
+        && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("SelectedTab"))
+    {
+        return tabs::assign(runtime, &work, selection, &args[1], name).await;
+    }
     if args.len() == 2 && text(&args[0], 32, name).is_ok_and(|key| is_callback(&key)) {
         let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
         retirement.arm();
@@ -210,21 +250,25 @@ fn edit<'a>(
         let key = text(pair.get(0).expect("property pair"), 32, name)?;
         let value = pair.get(1).expect("property pair");
         match key.to_ascii_lowercase().as_str() {
-            "text" if frame.kind != AppControlKind::Panel => {
+            "text" if !frame.kind.accepts_children() => {
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?
             }
-            "title" if frame.kind == AppControlKind::Panel => {
+            "title" if frame.kind.has_panel_title() => {
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?
             }
-            "position" => frame.position = numeric_row(value, name)?,
-            "fontsize" => frame.points = number(value, name)?,
-            "fontcolor" if frame.kind != AppControlKind::Panel => {
+            "position" if frame.kind != AppControlKind::Tab => {
+                frame.position = numeric_row(value, name)?
+            }
+            "fontsize" if !frame.kind.has_tab_header() && frame.kind != AppControlKind::Tab => {
+                frame.points = number(value, name)?
+            }
+            "fontcolor" if !frame.kind.accepts_children() => {
                 frame.font_color = Some(parse_color(value, name)?)
             }
-            "foregroundcolor" if frame.kind == AppControlKind::Panel => {
+            "foregroundcolor" if frame.kind.has_panel_title() => {
                 frame.font_color = Some(parse_color(value, name)?)
             }
-            "backgroundcolor" => {
+            "backgroundcolor" if !frame.kind.has_tab_header() => {
                 frame.background_color = if text(value, 64, name)
                     .is_ok_and(|s| s.eq_ignore_ascii_case("none"))
                     && frame.kind == AppControlKind::Label
@@ -234,7 +278,7 @@ fn edit<'a>(
                     Some(parse_color(value, name)?)
                 };
             }
-            "horizontalalignment" if frame.kind != AppControlKind::Panel => {
+            "horizontalalignment" if !frame.kind.accepts_children() => {
                 frame.alignment = match text(value, 8, name)?.to_ascii_lowercase().as_str() {
                     "left" => AppTextAlignment::Left,
                     "center" => AppTextAlignment::Center,
@@ -255,12 +299,30 @@ fn edit<'a>(
                     _ => return Err(failure(name, "unsupported panel title position")),
                 };
             }
-            "wordwrap" if frame.kind != AppControlKind::Panel => frame.wrap = on_off(value, name)?,
-            "visible" => frame.visible = on_off(value, name)?,
+            "wordwrap" if !frame.kind.accepts_children() => frame.wrap = on_off(value, name)?,
+            "visible" if frame.kind != AppControlKind::Tab => frame.visible = on_off(value, name)?,
             "enable" if frame.kind.is_button() => frame.enabled = on_off(value, name)?,
             "value" if matches!(frame.kind, AppControlKind::StateButton { .. }) => {
                 frame.kind = AppControlKind::StateButton {
                     value: on_off(value, name)?,
+                };
+            }
+            "tablocation" if frame.kind.has_tab_header() => {
+                let location = match text(value, 6, name)?.to_ascii_lowercase().as_str() {
+                    "top" => TabLocation::Top,
+                    "bottom" => TabLocation::Bottom,
+                    "left" => TabLocation::Left,
+                    "right" => TabLocation::Right,
+                    _ => {
+                        return Err(failure(
+                            name,
+                            "TabLocation must be top, bottom, left or right",
+                        ))
+                    }
+                };
+                frame.kind = AppControlKind::TabGroup {
+                    location,
+                    selected_slot: frame.kind.selected_tab(),
                 };
             }
             key if callback_matches(key, frame.kind) => callback = Some(value),
@@ -277,13 +339,16 @@ fn edit<'a>(
 }
 
 fn is_callback(key: &str) -> bool {
-    key.eq_ignore_ascii_case("ButtonPushedFcn") || key.eq_ignore_ascii_case("ValueChangedFcn")
+    key.eq_ignore_ascii_case("ButtonPushedFcn")
+        || key.eq_ignore_ascii_case("ValueChangedFcn")
+        || key.eq_ignore_ascii_case("SelectionChangedFcn")
 }
 
 fn callback_matches(key: &str, kind: AppControlKind) -> bool {
     (key.eq_ignore_ascii_case("ButtonPushedFcn") && kind == AppControlKind::PushButton)
         || (key.eq_ignore_ascii_case("ValueChangedFcn")
             && matches!(kind, AppControlKind::StateButton { .. }))
+        || (key.eq_ignore_ascii_case("SelectionChangedFcn") && kind.has_tab_header())
 }
 
 pub(super) fn text(value: &Value, max: usize, name: &'static str) -> BuiltinResult<String> {

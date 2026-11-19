@@ -12,9 +12,9 @@ impl RuntimeGraphicsCallbackQueue {
         publish: impl FnOnce(GraphicsCallbackIngress) -> Result<T, RuntimeError>,
     ) -> Result<T, RuntimeError> {
         let representation = callback.representation();
-        if kind.is_app_button() && representation != IngressRepresentation::Bound {
+        if kind.is_app_control() && representation != IngressRepresentation::Bound {
             return Err(
-                build_runtime_error("app button callbacks require an exact scene payload")
+                build_runtime_error("app control callbacks require an exact scene payload")
                     .with_identifier("RunMat:graphics:CallbackSource")
                     .build(),
             );

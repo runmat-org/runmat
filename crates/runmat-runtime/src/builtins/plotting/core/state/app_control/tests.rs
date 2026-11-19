@@ -337,5 +337,97 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             futures::executor::block_on(queued),
             Err(GraphicsCallbackHostFailure::Retired)
         );
+
+        let group = futures::executor::block_on(create_tab_group(
+            &runtime,
+            FunctionArgumentView::from_slice(&[
+                parent.value().clone(),
+                Value::from("TabLocation"),
+                Value::from("left"),
+                Value::from("SelectionChangedFcn"),
+                Value::from("42"),
+            ]),
+        ))
+        .unwrap();
+        let selected_tab = || {
+            read(
+                Some(&runtime),
+                &selected(group.value()),
+                Some("SelectedTab"),
+                "test",
+            )
+            .unwrap()
+        };
+        assert!(matches!(selected_tab(), Value::Tensor(value) if value.is_empty()));
+        let tab = |parent: &Value, title: &str| {
+            futures::executor::block_on(create_tab(
+                &runtime,
+                FunctionArgumentView::from_slice(&[
+                    parent.clone(),
+                    Value::from("Title"),
+                    Value::from(title),
+                ]),
+            ))
+            .unwrap()
+        };
+        let first = tab(group.value(), "Overview");
+        let second = tab(group.value(), "Settings");
+        assert!(selected(&selected_tab())
+            .receiver()
+            .shares_lease(selected(first.value()).receiver()));
+        let inactive = futures::executor::block_on(create_button(
+            &runtime,
+            FunctionArgumentView::from_slice(&[second.value().clone(), Value::from("state")]),
+        ))
+        .unwrap();
+        let click = |value: &Value| {
+            let selection = selected(value);
+            let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind() else {
+                panic!("expected a live app child");
+            };
+            let scene = {
+                let guard = registry();
+                selection.validate(&guard).unwrap().scene_lease.clone()
+            };
+            request_activation(selection.figure_receiver(), &scene, slot).unwrap()
+        };
+        assert!(click(inactive.value()).is_none());
+        let assign = |tab: &Value| {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(group.value()),
+                FunctionArgumentView::from_slice(&[Value::from("SelectedTab"), tab.clone()]),
+                "set",
+            ))
+        };
+        assert!(assign(parent.value()).is_err());
+        assign(second.value()).unwrap();
+        assert!(selected(&selected_tab())
+            .receiver()
+            .shares_lease(selected(second.value()).receiver()));
+        assert_eq!(executions.get(), 1, "assigning SelectedTab is silent");
+        assert!(
+            click(second.value()).is_none(),
+            "the active header fires no change"
+        );
+        let activation = click(first.value()).unwrap();
+        futures::executor::block_on(queue.process()).unwrap();
+        assert_eq!(
+            futures::executor::block_on(activation),
+            Ok(GraphicsCallbackResult::Completed)
+        );
+        assert_eq!(executions.get(), 2);
+        assert!(selected(&selected_tab())
+            .receiver()
+            .shares_lease(selected(first.value()).receiver()));
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), first.value())).unwrap());
+        assert!(selected(&selected_tab())
+            .receiver()
+            .shares_lease(selected(second.value()).receiver()));
+        assert_eq!(
+            executions.get(),
+            2,
+            "deleting a selected tab does not simulate user input"
+        );
     });
 }

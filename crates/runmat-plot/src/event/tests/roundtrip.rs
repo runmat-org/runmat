@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn app_controls_roundtrip_without_a_runtime_receiver() {
-    use crate::plots::app_control::{AppControlFrame, AppControlKind};
+    use crate::plots::app_control::{AppControlFrame, AppControlKind, TabLocation};
     use crate::plots::figure::FigureKind;
 
     let mut figure = Figure::new_with_kind(FigureKind::Ui);
@@ -13,6 +13,11 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
     let panel = AppControlFrame::defaults(2, AppControlKind::Panel);
     let mut button = AppControlFrame::defaults(1, AppControlKind::StateButton { value: true });
     button.parent_slot = Some(panel.slot);
+    let group = AppControlFrame::defaults(3, AppControlKind::TabGroup {
+        location: TabLocation::Right, selected_slot: Some(4),
+    });
+    let mut tab = AppControlFrame::defaults(4, AppControlKind::Tab);
+    tab.parent_slot = Some(group.slot);
     assert!(figure
         .replace_app_control_frames(vec![label.clone(), label.clone()])
         .is_err());
@@ -24,8 +29,12 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
     let mut leaf_as_parent = button.clone();
     leaf_as_parent.parent_slot = Some(label.slot);
     assert!(figure.replace_app_control_frames(vec![label.clone(), leaf_as_parent]).is_err());
+    assert!(figure.replace_app_control_frames(vec![group.clone()]).is_err());
+    let mut wrong_tab = tab.clone();
+    wrong_tab.parent_slot = Some(panel.slot);
+    assert!(figure.replace_app_control_frames(vec![panel.clone(), wrong_tab]).is_err());
     figure
-        .replace_app_control_frames(vec![label.clone(), panel.clone(), button.clone()])
+        .replace_app_control_frames(vec![label.clone(), panel.clone(), button.clone(), group.clone(), tab.clone()])
         .unwrap();
     assert!(figure.retained_snapshot_bytes().unwrap() > before);
     let saved = FigureScene::capture(&figure);
@@ -37,7 +46,7 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
         .unwrap()
         .into_figure()
         .unwrap();
-    assert_eq!(restored.app_control_frames(), &[label, panel, button]);
+    assert_eq!(restored.app_control_frames(), &[label, panel, button, group, tab]);
 }
 
 #[test]

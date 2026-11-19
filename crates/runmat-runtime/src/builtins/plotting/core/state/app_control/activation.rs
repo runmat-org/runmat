@@ -27,7 +27,7 @@ pub(super) fn prepare(
     value: Option<&Value>,
     name: &'static str,
 ) -> BuiltinResult<Option<PreparedAction>> {
-    let Some(role) = button_role(kind) else {
+    let Some(role) = action_role(kind) else {
         return Ok(None);
     };
     let token = value
@@ -207,11 +207,11 @@ pub fn request_activation(
     scene: &GraphicsSceneLease,
     slot: u32,
 ) -> BuiltinResult<Option<GraphicsCallbackHostTicket>> {
-    const NAME: &str = "app button";
+    const NAME: &str = "app control";
     let GraphicsReceiverKind::Figure { figure: id } = figure.kind() else {
         return Err(failure(NAME, "input requires the presented Figure"));
     };
-    let (ingress, role, control) = {
+    let (ingress, role, payload) = {
         let guard = registry();
         let state = guard
             .figures
@@ -223,17 +223,57 @@ pub fn request_activation(
                         .as_ref()
                         .is_some_and(|owner| owner.shares_lease(figure))
             })
-            .ok_or_else(|| failure(NAME, "button input selected a retired scene"))?;
+            .ok_or_else(|| failure(NAME, "input selected a retired scene"))?;
         let Some(entry) = state.app_controls.get(&slot) else {
             return Ok(None);
         };
-        let Some(action) = &entry.action else {
-            return Ok(None);
-        };
-        if !button_matches(state, id, &entry.receiver, action.role, true) {
-            return Ok(None);
+        let tab_group = state
+            .figure
+            .app_control_frames()
+            .iter()
+            .find(|frame| frame.slot == slot && frame.kind == AppControlKind::Tab)
+            .and_then(|frame| frame.parent_slot);
+        if let Some(group_slot) = tab_group {
+            let Some(group) = state.app_controls.get(&group_slot) else {
+                return Ok(None);
+            };
+            let Some(action) = &group.action else {
+                return Ok(None);
+            };
+            if action.role != GraphicsCallbackKind::AppTabSelectionChanged
+                || !tab_selection_matches(state, id, &group.receiver, &entry.receiver, true)
+            {
+                return Ok(None);
+            }
+            (
+                action.ingress.clone(),
+                action.role,
+                GraphicsCallbackRolePayload::AppTabSelection {
+                    figure: figure.clone(),
+                    scene: scene.clone(),
+                    group: group.receiver.clone(),
+                    tab: entry.receiver.clone(),
+                },
+            )
+        } else {
+            let Some(action) = &entry.action else {
+                return Ok(None);
+            };
+            if action.role == GraphicsCallbackKind::AppTabSelectionChanged
+                || !action_matches(state, id, &entry.receiver, action.role, true)
+            {
+                return Ok(None);
+            }
+            (
+                action.ingress.clone(),
+                action.role,
+                GraphicsCallbackRolePayload::AppButton {
+                    figure: figure.clone(),
+                    scene: scene.clone(),
+                    control: entry.receiver.clone(),
+                },
+            )
         }
-        (action.ingress.clone(), action.role, entry.receiver.clone())
     };
     ingress
         .request_bound(
@@ -242,14 +282,16 @@ pub fn request_activation(
                 kind: role,
                 position: None,
             },
-            GraphicsCallbackRolePayload::AppButton {
-                figure: figure.clone(),
-                scene: scene.clone(),
-                control,
-            },
+            payload,
         )
         .map(Some)
-        .map_err(|_| failure(NAME, "the selected queue could not accept button input"))
+        .map_err(|_| failure(NAME, "the selected queue could not accept input"))
+}
+
+enum Change {
+    Push,
+    ButtonValue(bool, bool),
+    Tab(tabs::TabChange),
 }
 
 async fn invoke(
@@ -259,17 +301,26 @@ async fn invoke(
     token: Option<callbacks::PlotCallableToken>,
     source: Option<SessionSourceEvaluation>,
 ) -> BuiltinResult<GraphicsCallbackResult> {
-    const NAME: &str = "app button";
-    let GraphicsCallbackRolePayload::AppButton { control, .. } = &payload else {
-        return Err(failure(NAME, "expected exact selected button input"));
+    const NAME: &str = "app control";
+    let (control, tab) = match &payload {
+        GraphicsCallbackRolePayload::AppButton { control, .. } => (control, None),
+        GraphicsCallbackRolePayload::AppTabSelection { group, tab, .. } => (group, Some(tab)),
+        _ => return Err(failure(NAME, "expected exact selected control input")),
     };
     if !callback_payload_valid(control, event.kind, &payload) {
-        return Err(failure(NAME, "button input selected a retired scene"));
+        return Err(failure(NAME, "input selected a retired scene"));
     }
     let work = CoordinateWork::admit(Some(runtime), NAME)?;
     let selection = GraphicsPropertySelection::capture(control.clone())
         .map_err(|error| map_figure_error(NAME, error))?;
-    let changes = if event.kind == GraphicsCallbackKind::AppButtonValueChanged {
+    let changes = if let Some(tab) = tab {
+        let Some((change, (_, scene))) = tabs::select(runtime, &work, &selection, tab, true, NAME)?
+        else {
+            return Ok(GraphicsCallbackResult::Completed);
+        };
+        notify_current(&scene);
+        Change::Tab(change)
+    } else if event.kind == GraphicsCallbackKind::AppButtonValueChanged {
         let (values, update) = update_frame(
             runtime,
             &work,
@@ -288,9 +339,9 @@ async fn invoke(
         if let Some((_, scene)) = update {
             notify_current(&scene);
         }
-        Some(values)
+        Change::ButtonValue(values.0, values.1)
     } else {
-        None
+        Change::Push
     };
     work.check()?;
     let Some(token) = token else {
@@ -303,12 +354,10 @@ async fn invoke(
     }
     let source_object = graphics_receiver::graphics_receiver_object(control.clone())
         .map_err(|source| plotting_error_with_source(NAME, source.to_string(), source))?
-        .ok_or_else(|| failure(NAME, "button retired before callback"))?;
+        .ok_or_else(|| failure(NAME, "control retired before callback"))?;
     let rooted_source =
         RootedValue::new(source_object).map_err(|source| source.into_runtime_error())?;
-    let event_data = event_data(rooted_source.value(), changes);
-    let rooted_event =
-        RootedValue::new(event_data).map_err(|source| source.into_runtime_error())?;
+    let rooted_event = event_data(rooted_source.value(), changes, NAME)?;
     let value = token.resolve_in_context(runtime)?;
     let mut args = vec![rooted_source.value().clone(), rooted_event.value().clone()];
     let function = match value {
@@ -327,23 +376,47 @@ async fn invoke(
     Ok(GraphicsCallbackResult::Completed)
 }
 
-fn event_data(source: &Value, values: Option<(bool, bool)>) -> Value {
-    let (class, event) = match values {
-        Some(_) => ("matlab.ui.eventdata.ValueChangedData", "ValueChanged"),
-        None => ("matlab.ui.eventdata.ButtonPushedData", "ButtonPushed"),
+fn event_data(source: &Value, change: Change, name: &'static str) -> BuiltinResult<RootedValue> {
+    let (class, event) = match &change {
+        Change::ButtonValue(..) => ("matlab.ui.eventdata.ValueChangedData", "ValueChanged"),
+        Change::Push => ("matlab.ui.eventdata.ButtonPushedData", "ButtonPushed"),
+        Change::Tab(_) => (
+            "matlab.ui.eventdata.SelectionChangedData",
+            "SelectionChanged",
+        ),
     };
     let mut data = runmat_value::UnboundedObjectBuilder::with_property_capacity(
         class,
-        if values.is_some() { 4 } else { 2 },
+        if matches!(&change, Change::Push) {
+            2
+        } else {
+            4
+        },
     );
     data.insert("Source".into(), source.clone());
     data.insert(
         "EventName".into(),
         Value::CharArray(runmat_value::CharArray::new_row(event)),
     );
-    if let Some((previous, value)) = values {
-        data.insert("PreviousValue".into(), Value::Bool(previous));
-        data.insert("Value".into(), Value::Bool(value));
+    match change {
+        Change::Push => rooted_event(data),
+        Change::ButtonValue(previous, value) => {
+            data.insert("PreviousValue".into(), Value::Bool(previous));
+            data.insert("Value".into(), Value::Bool(value));
+            rooted_event(data)
+        }
+        Change::Tab(change) => {
+            let old = RootedValue::new(tabs::tab_value(change.old.as_ref(), name)?)
+                .map_err(|source| source.into_runtime_error())?;
+            let new = RootedValue::new(tabs::tab_value(Some(&change.new), name)?)
+                .map_err(|source| source.into_runtime_error())?;
+            data.insert("OldValue".into(), old.value().clone());
+            data.insert("NewValue".into(), new.value().clone());
+            rooted_event(data)
+        }
     }
-    Value::Object(data.finish())
+}
+
+fn rooted_event(data: runmat_value::UnboundedObjectBuilder) -> BuiltinResult<RootedValue> {
+    RootedValue::new(Value::Object(data.finish())).map_err(|source| source.into_runtime_error())
 }

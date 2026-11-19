@@ -16,11 +16,16 @@ pub enum GraphicsCallbackKind {
     ZoomActionPost,
     AppButtonPushed,
     AppButtonValueChanged,
+    AppTabSelectionChanged,
 }
 
 impl GraphicsCallbackKind {
     pub fn is_app_button(self) -> bool {
         matches!(self, Self::AppButtonPushed | Self::AppButtonValueChanged)
+    }
+
+    pub fn is_app_control(self) -> bool {
+        self.is_app_button() || self == Self::AppTabSelectionChanged
     }
 }
 
@@ -51,6 +56,12 @@ pub enum GraphicsCallbackRolePayload {
         scene: super::GraphicsSceneLease,
         control: super::GraphicsReceiverRef,
     },
+    AppTabSelection {
+        figure: super::GraphicsReceiverRef,
+        scene: super::GraphicsSceneLease,
+        group: super::GraphicsReceiverRef,
+        tab: super::GraphicsReceiverRef,
+    },
 }
 
 impl GraphicsCallbackRolePayload {
@@ -58,7 +69,8 @@ impl GraphicsCallbackRolePayload {
         match self {
             Self::Action { figure, scene, .. }
             | Self::Filter { figure, scene, .. }
-            | Self::AppButton { figure, scene, .. } => (figure, scene),
+            | Self::AppButton { figure, scene, .. }
+            | Self::AppTabSelection { figure, scene, .. } => (figure, scene),
         }
     }
 
@@ -78,6 +90,9 @@ impl GraphicsCallbackRolePayload {
             ) | (
                 Self::AppButton { .. },
                 GraphicsCallbackKind::AppButtonPushed | GraphicsCallbackKind::AppButtonValueChanged
+            ) | (
+                Self::AppTabSelection { .. },
+                GraphicsCallbackKind::AppTabSelectionChanged
             )
         )
     }
