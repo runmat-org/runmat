@@ -158,16 +158,10 @@ impl PreparedSurfaceBatch<'_> {
             .collect()
     }
 
-    /// Install the complete scene and native entries under the original axes
-    /// authority before one notification/presentation. Presentation failures
-    /// retain the committed scene, following the existing transaction contract.
-    pub(crate) fn render(self, options: PlotRenderOptions<'_>) -> BuiltinResult<RootedValue> {
-        self.render_checked(options, || Ok(()))
-    }
-
-    /// Async producers retain their own original work authority through
-    /// staging. Recheck it under the commit guard before any scene mutation.
-    /// This check must not reenter graphics or allocate GC objects.
+    /// Recheck the producer's original work authority under the commit guard,
+    /// then install the complete scene and native entries before presenting.
+    /// A presentation failure retains the committed scene. The producer's
+    /// check must not reenter graphics or allocate GC objects.
     pub(crate) fn render_checked(
         self,
         options: PlotRenderOptions<'_>,

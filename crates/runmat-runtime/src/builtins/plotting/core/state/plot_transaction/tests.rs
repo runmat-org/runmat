@@ -99,7 +99,9 @@ fn native_surface_batch_roots_outputs_and_installs_all_children_before_one_hando
             .all(|handle| runmat_gc::gc_with_value(handle, |_| ()).is_ok()));
         *host.children.borrow_mut() = receivers.clone();
         host.calls.set(0);
-        let output = batch.render(PlotRenderOptions::default()).unwrap();
+        let output = batch
+            .render_checked(PlotRenderOptions::default(), || Ok(()))
+            .unwrap();
         assert_eq!(host.calls.get(), 1);
         assert_eq!(
             current_figure_revision(handle),
@@ -173,7 +175,9 @@ fn native_surface_batch_cancellation_and_stale_axes_do_not_publish_pending_recei
         assert!(independently_staged
             .render_checked(PlotRenderOptions::default(), || original_work.check())
             .is_err());
-        assert!(cancelled.render(PlotRenderOptions::default()).is_err());
+        assert!(cancelled
+            .render_checked(PlotRenderOptions::default(), || Ok(()))
+            .is_err());
         assert_eq!(current_figure_revision(handle), before);
         assert_eq!(clone_figure(handle).unwrap().len(), 1);
         assert!(plot_child_handle_snapshot(old_child).is_ok());
@@ -193,7 +197,9 @@ fn native_surface_batch_cancellation_and_stale_axes_do_not_publish_pending_recei
         close_figure(Some(handle)).unwrap();
         let replacement = new_figure_handle();
         let before = current_figure_revision(replacement);
-        assert!(stale.render(PlotRenderOptions::default()).is_err());
+        assert!(stale
+            .render_checked(PlotRenderOptions::default(), || Ok(()))
+            .is_err());
         assert_eq!(current_figure_revision(replacement), before);
         assert_eq!(clone_figure(replacement).unwrap().len(), 0);
         assert!(receivers
