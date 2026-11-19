@@ -51,13 +51,17 @@ fn dispatch_registered_method<'a>(
     builtin: &'static str,
     selected_runtime: Option<&crate::context::RuntimeContext>,
     builtin_issuance: Option<crate::class_registry::BuiltinClassIssuance>,
+    retained_args: Option<&RootedValueLease>,
 ) -> crate::execution::RuntimeContinuationFuture<'a, ControlFlow<RootedValue, RootedValue>> {
     // The callback's inputs must remain rooted even if the admitted future is
     // retained unpolled, cancelled, or dropped by its caller.
     let runtime = selected_runtime
         .cloned()
         .or_else(crate::context::legacy::active);
-    let args_root = match RootedValueLease::for_values(args.iter()) {
+    let args_root = match retained_args
+        .map(|roots| Ok(roots.clone()))
+        .unwrap_or_else(|| RootedValueLease::for_values(args.iter()))
+    {
         Ok(root) => root,
         Err(error) => {
             return crate::execution::rooted_continuation::admit_rooted_future(
@@ -73,12 +77,11 @@ fn dispatch_registered_method<'a>(
         builtin,
         crate::builtin::builtin_control_error,
         move |runtime| async move {
-            let _args_root = args_root;
-            let mut arguments = match runtime.as_ref() {
-                Some(runtime) => crate::execution::RootedValues::in_context(args, runtime)?,
-                None => crate::execution::RootedValues::new(args)
-                    .map_err(|error| error.into_runtime_error())?,
-            };
+            let mut arguments = crate::execution::RootedValues::copy_leased_arguments(
+                &args,
+                &args_root,
+                runtime.as_ref(),
+            )?;
             if let Some(issuance) = builtin_issuance {
                 // A typed MAT class is an exact current registration, not a
                 // license to resolve a same-spelled callable later. Select
@@ -166,9 +169,9 @@ fn dispatch_registered_method<'a>(
                         "registered loadobj lacks an issued executable target",
                     ));
                 };
-                let sequence = crate::dispatcher::try_call_builtin_sequence_async_with_outputs(
+                let sequence = crate::dispatcher::try_call_retained_builtin_sequence_with_outputs(
                     &id.0,
-                    arguments.values(),
+                    arguments.into(),
                     1,
                     runtime.as_ref(),
                 )
@@ -228,9 +231,9 @@ fn dispatch_registered_method<'a>(
                     }
                     if runmat_builtins::builtin_name_is_known(&candidate) {
                         if let Some(sequence) =
-                            crate::dispatcher::try_call_builtin_sequence_async_with_outputs(
+                            crate::dispatcher::try_call_retained_builtin_sequence_with_outputs(
                                 &candidate,
-                                arguments.values(),
+                                arguments.fork().into(),
                                 1,
                                 runtime.as_ref(),
                             )
@@ -274,13 +277,18 @@ fn dispatch_registered_method<'a>(
                             )
                         })?;
                         let mut values = original.try_into_values()?;
-                        root_value(values.next().expect("one callback argument"))
-                            .map(ControlFlow::Continue)
+                        Ok(ControlFlow::Continue(RootedValue::from_source_lease(
+                            values.next().expect("one callback argument"),
+                            &args_root,
+                        )))
                     }
                 }
             } else {
                 let mut values = arguments.try_into_values()?;
-                root_value(values.next().expect("one callback argument")).map(ControlFlow::Continue)
+                Ok(ControlFlow::Continue(RootedValue::from_source_lease(
+                    values.next().expect("one callback argument"),
+                    &args_root,
+                )))
             }
         },
     )
@@ -289,9 +297,12 @@ fn dispatch_registered_method<'a>(
 async fn call_saveobj_if_available(
     value: Value,
     runtime: Option<&crate::context::RuntimeContext>,
+    roots: &RootedValueLease,
 ) -> crate::BuiltinResult<ControlFlow<RootedValue, RootedValue>> {
     let Some(class_name) = object_class_name(&value) else {
-        return root_value(value).map(ControlFlow::Continue);
+        return Ok(ControlFlow::Continue(RootedValue::from_source_lease(
+            value, roots,
+        )));
     };
     dispatch_registered_method(
         &class_name,
@@ -300,6 +311,7 @@ async fn call_saveobj_if_available(
         SAVEOBJ_METHOD.display_name(),
         runtime,
         None,
+        Some(roots),
     )
     .await
 }
@@ -311,33 +323,31 @@ pub(crate) fn prepare_mat_object_element(
     value: Value,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> impl std::future::Future<Output = crate::BuiltinResult<RootedValue>> + '_ {
-    let preflight = MatDeferredPreflight::capture(runtime);
-    let root = RootedValueLease::for_traced(&value).map_err(|error| error.into_runtime_error());
+    let input = MatDeferredPreflight::capture(runtime).and_then(|preflight| {
+        let roots = preflight.retain_batch(std::iter::once(&value))?;
+        Ok((preflight, roots))
+    });
     async move {
-        let _root = root?;
-        let preflight = preflight?;
+        let (preflight, roots) = input?;
         preflight.inspect(&value).await?;
-        let (saved, from_callback) = prepare_mat_preflighted_element(value, runtime, &preflight).await?;
-        if from_callback {
+        let (saved, needs_inspection) =
+            prepare_mat_preflighted_element(value, runtime, &preflight, &roots).await?;
+        if needs_inspection {
             preflight.inspect(saved.value()).await?;
         }
         Ok(saved)
     }
 }
 
-/// The workspace writer has already inspected the complete input tree. Only
-/// a callback result needs a new inspection before encoding its descendants.
+/// The workspace writer has already inspected the complete input tree.
+/// Callbacks and snapshots of mutable handle targets can introduce a new tree.
 pub(crate) fn prepare_mat_preflighted_element<'a>(
     value: Value,
     runtime: Option<&'a crate::context::RuntimeContext>,
     preflight: &'a MatDeferredPreflight,
+    roots: &'a RootedValueLease,
 ) -> impl std::future::Future<Output = crate::BuiltinResult<(RootedValue, bool)>> + 'a {
-    // A queued MAT conversion may outlive its caller before its first poll.
-    // Install the receiver's managed roots while constructing the request.
-    let input_root =
-        RootedValueLease::for_traced(&value).map_err(|error| error.into_runtime_error());
     async move {
-        let _input_root = input_root?;
         preflight.check_current()?;
         if let Value::Object(object) = &value {
             if object.deferred_tall().is_some() {
@@ -389,21 +399,29 @@ pub(crate) fn prepare_mat_preflighted_element<'a>(
                         method.owner.clone(),
                         binding.clone(),
                     );
+                let arguments = crate::execution::RootedValues::copy_leased_arguments(
+                    std::slice::from_ref(&value),
+                    roots,
+                    Some(&selected),
+                )?;
                 let descriptor = crate::call::descriptor::CallableDescriptor::bound(
                     binding,
-                    vec![value],
+                    Vec::new(),
                     1,
                     crate::call::descriptor::CallableCallKind::Direct,
-                );
-                return crate::call::descriptor::execute_callable_descriptor_in_context(
-                    &selected, descriptor,
+                )
+                .with_retained_arguments(arguments.into())?;
+                let saved = crate::call::descriptor::execute_retained_callable_descriptor(
+                    Some(&selected),
+                    descriptor,
                 )
                 .await
-                .and_then(crate::call::arguments::project_rooted_legacy_builtin_value_abi)
-                .map(|saved| (saved, true));
+                .and_then(crate::call::arguments::project_rooted_legacy_builtin_value_abi)?;
+                return preflight
+                    .admit_callback_value(saved)
+                    .map(|saved| (saved, true));
             }
-            return root_value(Value::Struct(into_object_properties_payload(value)?))
-                .map(|saved| (saved, false));
+            return prepare_mat_property_payload(value, preflight, roots);
         }
         let class = object_class_name(&value).ok_or_else(|| {
             serialization_error(
@@ -424,8 +442,10 @@ pub(crate) fn prepare_mat_preflighted_element<'a>(
             None => crate::class_registry::lookup_method(&class, &SAVEOBJ_METHOD.owned()).is_some(),
         };
         if has_saveobj {
-            return match call_saveobj_if_available(value, runtime).await? {
-                ControlFlow::Break(saved) => Ok((saved, true)),
+            return match call_saveobj_if_available(value, runtime, roots).await? {
+                ControlFlow::Break(saved) => preflight
+                    .admit_callback_value(saved)
+                    .map(|saved| (saved, true)),
                 ControlFlow::Continue(_) => Err(serialization_error(
                     SAVEOBJ_METHOD.display_name(),
                     &SERIALIZATION_ERROR_DISPATCH,
@@ -435,8 +455,10 @@ pub(crate) fn prepare_mat_preflighted_element<'a>(
         }
         // An external member can still supply saveobj without a registry entry.
         // Its Decline path requires a property fallback at this output boundary.
-        match call_saveobj_if_available(value, runtime).await? {
-            ControlFlow::Break(saved) => Ok((saved, true)),
+        match call_saveobj_if_available(value, runtime, roots).await? {
+            ControlFlow::Break(saved) => preflight
+                .admit_callback_value(saved)
+                .map(|saved| (saved, true)),
             ControlFlow::Continue(original) => {
                 if let Value::Object(object) = original.value() {
                     if let Some(payload) =
@@ -447,12 +469,28 @@ pub(crate) fn prepare_mat_preflighted_element<'a>(
                         return Ok((payload, false));
                     }
                 }
-                original.try_map_owned(
-                    |value| Ok(Value::Struct(into_object_properties_payload(value)?)),
-                    |error| error.into_runtime_error(),
-                ).map(|saved| (saved, false))
+                original.with_owned(|value| prepare_mat_property_payload(value, preflight, roots))
             }
         }
+    }
+}
+
+fn prepare_mat_property_payload(
+    value: Value,
+    preflight: &MatDeferredPreflight,
+    roots: &RootedValueLease,
+) -> crate::BuiltinResult<(RootedValue, bool)> {
+    let snapshot = matches!(&value, Value::HandleObject(_));
+    let payload = Value::Struct(into_object_properties_payload(value)?);
+    if snapshot {
+        // The receiver's root retains the live target, not a frozen snapshot
+        // of its properties. Admit the snapshot before another callback can
+        // mutate the target across a yield.
+        preflight
+            .admit_new_value(payload)
+            .map(|saved| (saved, true))
+    } else {
+        Ok((RootedValue::from_source_lease(payload, roots), false))
     }
 }
 
@@ -494,6 +532,7 @@ async fn call_loadobj_if_available(
         LOADOBJ_METHOD.display_name(),
         runtime,
         builtin_issuance.cloned(),
+        None,
     )
     .await?
     {
@@ -1010,10 +1049,6 @@ fn object_properties_payload(value: &Value) -> crate::BuiltinResult<StructValue>
     }
 }
 
-fn root_value(value: Value) -> crate::BuiltinResult<RootedValue> {
-    RootedValue::new(value).map_err(|error| error.into_runtime_error())
-}
-
 pub(crate) async fn restore_value_from_mat_load(value: Value) -> crate::BuiltinResult<RootedValue> {
     restore_value_from_mat_load_in_context(value, None).await
 }
@@ -1031,21 +1066,26 @@ pub(crate) async fn restore_value_from_mat_load_in_context(
     builtin_path = "crate::builtins::introspection::object_serialization"
 )]
 pub async fn saveobj_builtin(value: Value) -> crate::BuiltinResult<RootedValue> {
-    let _input_root =
-        RootedValueLease::for_traced(&value).map_err(|error| error.into_runtime_error())?;
     let preflight = MatDeferredPreflight::capture(None)?;
+    let roots = preflight.retain_batch(std::iter::once(&value))?;
     preflight.inspect(&value).await?;
     match value {
         receiver @ (Value::Object(_) | Value::HandleObject(_)) => {
-            match call_saveobj_if_available(receiver, None).await? {
+            match call_saveobj_if_available(receiver, preflight.runtime(), &roots).await? {
                 ControlFlow::Break(saved) => {
+                    let saved = preflight.admit_callback_value(saved)?;
                     preflight.inspect(saved.value()).await?;
                     Ok(saved)
                 }
-                ControlFlow::Continue(original) => original.try_map_owned(
-                    |value| Ok(Value::Struct(into_object_properties_payload(value)?)),
-                    |error| error.into_runtime_error(),
-                ),
+                ControlFlow::Continue(original) => {
+                    let (payload, needs_inspection) = original.with_owned(|value| {
+                        prepare_mat_property_payload(value, &preflight, &roots)
+                    })?;
+                    if needs_inspection {
+                        preflight.inspect(payload.value()).await?;
+                    }
+                    Ok(payload)
+                }
             }
         }
         other => Err(serialization_error(

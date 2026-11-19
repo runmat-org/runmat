@@ -53,12 +53,28 @@ fn install_pending_saveobj(
                 let Value::Object(object) = receiver else {
                     panic!("saveobj receiver must be the typed MAT object");
                 };
-                let object = object
+                let mut object = object
                     .into_unbounded_builder()
                     .expect("fixture receiver is ordinary");
-                crate::user_functions::test_support::rooted_single_value_sequence(Value::Struct(
-                    StructValue::from_fields_unbounded(object.into_properties_unbounded()),
-                ))
+                let fresh = runmat_gc::gc_allocate_rooted(Value::String("from callback".into()))
+                    .expect("allocate independent callback output child");
+                object.insert(
+                    "callbackChild".into(),
+                    Value::HandleObject(runmat_value::HandleRef {
+                        class_name: "PendingMatChild".into(),
+                        target: fresh.handle(),
+                        valid: true,
+                    }),
+                );
+                let result = crate::user_functions::test_support::rooted_single_value_sequence(
+                    Value::Struct(StructValue::from_fields_unbounded(
+                        object.into_properties_unbounded(),
+                    )),
+                );
+                fresh
+                    .unroot()
+                    .expect("transfer callback output publication roots");
+                result
             })
         },
     )))
@@ -136,9 +152,21 @@ fn typed_mat_object_preparation_retains_pending_callback_receiver_and_retires_on
             if complete {
                 release.send(()).expect("resume saveobj");
                 let saved = futures::executor::block_on(future).expect("saveobj result");
-                assert!(matches!(saved.value(), Value::Struct(payload)
-                    if matches!(payload.fields.get("child"), Some(Value::HandleObject(handle)) if handle.target == target)));
+                let Value::Struct(payload) = saved.value() else {
+                    panic!("expected saveobj property envelope");
+                };
+                assert!(matches!(payload.fields.get("child"),
+                    Some(Value::HandleObject(handle)) if handle.target == target));
+                let Some(Value::HandleObject(fresh)) = payload.fields.get("callbackChild") else {
+                    panic!("expected the new callback output child");
+                };
+                let fresh = fresh.target;
+                assert_ne!(fresh, target);
+                runmat_gc::gc_collect_major().unwrap();
+                assert!(runmat_gc::gc_clone_value(&fresh).is_ok());
                 drop(saved);
+                runmat_gc::gc_collect_major().unwrap();
+                assert!(runmat_gc::gc_clone_value(&fresh).is_err());
             } else {
                 drop(future);
                 assert!(

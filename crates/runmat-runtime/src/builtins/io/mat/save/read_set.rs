@@ -1,10 +1,12 @@
-use super::super::{save_error_with_source, save_workspace_flow, SAVE_ERROR_WORKSPACE};
+use super::super::{save_workspace_flow, MatDeferredPreflight};
+use crate::execution::{RootedValueChildren, RootedValueLease};
 use crate::{workspace, BuiltinResult};
 use runmat_value::Value;
 
 pub(in crate::builtins::io::mat::save) struct WorkspaceReadSet<'a> {
     target: WorkspaceReadTarget<'a>,
-    _roots: Vec<crate::execution::RootedValueHandles>,
+    preflight: &'a MatDeferredPreflight,
+    roots: RootedValueChildren<'a>,
 }
 
 enum WorkspaceReadTarget<'a> {
@@ -18,6 +20,7 @@ enum WorkspaceReadTarget<'a> {
 impl<'a> WorkspaceReadSet<'a> {
     pub(in crate::builtins::io::mat::save) fn capture(
         runtime: Option<&'a crate::context::RuntimeContext>,
+        preflight: &'a MatDeferredPreflight,
     ) -> BuiltinResult<Self> {
         let target = match runtime.and_then(|runtime| {
             runtime
@@ -38,7 +41,8 @@ impl<'a> WorkspaceReadSet<'a> {
         };
         Ok(Self {
             target,
-            _roots: Vec::new(),
+            preflight,
+            roots: preflight.root_group()?,
         })
     }
 
@@ -94,16 +98,16 @@ impl<'a> WorkspaceReadSet<'a> {
 
     pub(in crate::builtins::io::mat::save) fn retain_values<'value>(
         &mut self,
-        values: impl Iterator<Item = &'value Value>,
+        values: impl Iterator<Item = &'value Value> + Clone,
     ) -> BuiltinResult<()> {
-        let roots = crate::execution::RootedValueHandles::for_values(values).map_err(|error| {
-            save_error_with_source(
-                &SAVE_ERROR_WORKSPACE,
-                format!("save: could not retain workspace values: {error}"),
-                error,
-            )
-        })?;
-        self._roots.push(roots);
-        Ok(())
+        let roots = self.preflight.retain_batch(values)?;
+        self.retain_lease(roots)
+    }
+
+    pub(in crate::builtins::io::mat::save) fn retain_lease(
+        &mut self,
+        lease: RootedValueLease,
+    ) -> BuiltinResult<()> {
+        self.preflight.keep_lease(&mut self.roots, lease)
     }
 }

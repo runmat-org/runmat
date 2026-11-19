@@ -5,7 +5,8 @@ use super::format::{MatArray, MatClass, MatData};
 
 mod diagnostics;
 use crate::builtins::introspection::object_serialization::MatDeferredPreflight;
-use crate::{gather_if_needed_async, BuiltinResult};
+use crate::execution::RootedValueLease;
+use crate::BuiltinResult;
 use diagnostics::MatEncodingFailure;
 pub(crate) use diagnostics::MatEncodingOwner;
 use futures::future::LocalBoxFuture;
@@ -63,7 +64,7 @@ pub fn encode_workspace_to_mat_bytes(
         Ok((preflight, roots))
     });
     async move {
-        let (preflight, _roots) = prepared?;
+        let (preflight, roots) = prepared?;
         let encode = async {
             let mut cooperation = MatCodecCooperation::new(
                 preflight.runtime(),
@@ -77,6 +78,7 @@ pub fn encode_workspace_to_mat_bytes(
                 MatEncodingOwner::Save,
                 Some(&mut cooperation),
                 &preflight,
+                &roots,
             )
             .await
         };
@@ -92,11 +94,13 @@ pub(super) async fn encode_matfile_workspace_to_mat_bytes(
     cooperation: &mut MatCodecCooperation<'_>,
     preflight: &MatDeferredPreflight,
 ) -> BuiltinResult<Vec<u8>> {
+    let roots = entries.root_lease();
     encode_rooted_workspace(
         entries.value().as_slice(),
         MatEncodingOwner::MatFile,
         Some(cooperation),
         preflight,
+        &roots,
     )
     .await
 }
@@ -106,6 +110,7 @@ async fn encode_rooted_workspace(
     owner: MatEncodingOwner,
     mut cooperation: Option<&mut MatCodecCooperation<'_>>,
     preflight: &MatDeferredPreflight,
+    roots: &RootedValueLease,
 ) -> BuiltinResult<Vec<u8>> {
     for (_, value) in entries {
         inspect_deferred(preflight, value, &mut cooperation).await?;
@@ -113,9 +118,14 @@ async fn encode_rooted_workspace(
     let mut mat_vars = Vec::with_capacity(entries.len());
     for (name, value) in entries {
         completed(&mut cooperation, 0).await?;
-        let array =
-            convert_preflighted_value(value.clone(), owner, cooperation.as_deref_mut(), preflight)
-                .await?;
+        let array = convert_preflighted_value(
+            value.clone(),
+            owner,
+            cooperation.as_deref_mut(),
+            preflight,
+            roots,
+        )
+        .await?;
         mat_vars.push(MatVar {
             name: name.clone(),
             array,

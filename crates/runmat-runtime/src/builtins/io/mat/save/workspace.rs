@@ -64,8 +64,8 @@ pub(super) async fn append_existing_entries(
     workspace: &mut WorkspaceReadSet<'_>,
 ) -> BuiltinResult<Vec<(String, Value)>> {
     let entries = read_existing_entries_for_append(path, runtime, cooperation).await?;
+    workspace.retain_lease(entries.root_lease())?;
     entries.with_owned(|entries| {
-        workspace.retain_values(entries.0.iter().map(|(_, value)| value))?;
         let mut entries = entries.0;
         entries.extend(new_entries);
         Ok(deduplicate_entries(entries))
@@ -121,12 +121,14 @@ pub(super) async fn append_struct_fields(
     fields: &Option<Vec<String>>,
     out: &mut Vec<(String, Value)>,
     cooperation: &mut MatCodecCooperation<'_>,
+    workspace: &mut WorkspaceReadSet<'_>,
 ) -> BuiltinResult<()> {
     if let Some(ref names) = fields {
         for field in names {
             match value.fields.get(field) {
                 Some(val) => {
                     let gathered = cooperation.await_io(gather_if_needed_async(val)).await??;
+                    workspace.retain_values(std::iter::once(&gathered))?;
                     out.push((field.clone(), gathered));
                 }
                 None => {
@@ -143,6 +145,7 @@ pub(super) async fn append_struct_fields(
     } else {
         for (field, val) in &value.fields {
             let gathered = cooperation.await_io(gather_if_needed_async(val)).await??;
+            workspace.retain_values(std::iter::once(&gathered))?;
             out.push((field.to_owned(), gathered));
         }
     }

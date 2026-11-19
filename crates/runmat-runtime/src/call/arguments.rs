@@ -341,15 +341,12 @@ pub(crate) fn project_legacy_builtin_value_abi(sequence: ValueSequence) -> Value
     sequence.into_legacy_value()
 }
 
-/// Project an owning sequence at the legacy scalar ABI boundary without
-/// retiring its managed roots before the replacement value is registered.
+/// Project an owning sequence at the legacy scalar ABI boundary and transfer
+/// its existing managed roots to the new carrier.
 pub(crate) fn project_rooted_legacy_builtin_value_abi(
     sequence: RootedValueSequence,
 ) -> Result<RootedValue, RuntimeError> {
-    sequence.try_map_owned(
-        |sequence| Ok(project_legacy_builtin_value_abi(sequence)),
-        |error| error.into_runtime_error(),
-    )
+    Ok(sequence.into_legacy_value_with_roots())
 }
 
 async fn expand_composite_values(

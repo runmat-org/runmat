@@ -10,7 +10,9 @@ use crate::context::{
     host_allocation::{host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError},
     RuntimeContext,
 };
-use crate::execution::{RootedValueAdmissionError, RootedValueLease};
+use crate::execution::{
+    RootedValue, RootedValueAdmissionError, RootedValueChildren, RootedValueLease,
+};
 use crate::{BuiltinResult, RuntimeError};
 use runmat_gc_api::{GcHandle, Tracer};
 use runmat_value::{Value, ValueTraceProgress, ValueTraceVisit, ValueTraceWorkspace};
@@ -54,6 +56,29 @@ impl MatDeferredPreflight {
         self.runtime.as_ref()
     }
 
+    pub(crate) fn root_group(&self) -> BuiltinResult<RootedValueChildren<'_>> {
+        self.check_current()?;
+        let roots = match self.runtime() {
+            Some(runtime) => RootedValueChildren::in_context(runtime)
+                .map_err(|source| allocation_error(Some(runtime), source))?,
+            None => RootedValueChildren::new(),
+        };
+        self.check_current()?;
+        Ok(roots)
+    }
+
+    pub(crate) fn keep_lease(
+        &self,
+        roots: &mut RootedValueChildren<'_>,
+        lease: RootedValueLease,
+    ) -> BuiltinResult<()> {
+        self.check_current()?;
+        roots
+            .try_retain_handles(lease.shared_handles())
+            .map_err(|source| allocation_error(self.runtime(), source))?;
+        self.check_current()
+    }
+
     pub(crate) fn retain_batch<'a>(
         &self,
         values: impl Iterator<Item = &'a Value> + Clone,
@@ -77,6 +102,17 @@ impl MatDeferredPreflight {
                 RootedValueLease::for_values(values).map_err(|source| source.into_runtime_error())
             }
         }
+    }
+
+    /// A callback may supply identities that did not belong to the input.
+    /// Admit them under the original invocation before examining its output.
+    pub(crate) fn admit_callback_value(&self, output: RootedValue) -> BuiltinResult<RootedValue> {
+        output.with_owned(|value| self.admit_new_value(value))
+    }
+
+    pub(super) fn admit_new_value(&self, value: Value) -> BuiltinResult<RootedValue> {
+        let roots = self.retain_batch(std::iter::once(&value))?;
+        Ok(RootedValue::from_source_lease(value, &roots))
     }
 
     pub(crate) async fn inspect_with(

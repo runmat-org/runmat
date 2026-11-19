@@ -115,7 +115,7 @@ async fn save_builtin(
             MatEncodeOutput::Status
         },
     };
-    let mut workspace_read = WorkspaceReadSet::capture(runtime.as_ref())?;
+    let mut workspace_read = WorkspaceReadSet::capture(runtime.as_ref(), &deferred_preflight)?;
     let receipt = super::admission::select(runtime.as_ref(), &destination, BUILTIN_NAME, workload)?;
     let result = async {
         let mut cooperation = MatCodecCooperation::new(
@@ -140,12 +140,9 @@ async fn save_builtin(
             &mut cooperation,
         )
         .await?;
-        workspace_read.retain_values(entries.iter().map(|(_, value)| value))?;
         let mut unique_entries = deduplicate_entries(entries);
         if request.append {
-            let _append_roots =
-                preflight_deferred_values(&unique_entries, &mut cooperation, &deferred_preflight)
-                    .await?;
+            inspect_deferred_values(&unique_entries, &mut cooperation, &deferred_preflight).await?;
             unique_entries = append_existing_entries(
                 &destination,
                 unique_entries,
@@ -154,13 +151,11 @@ async fn save_builtin(
                 &mut workspace_read,
             )
             .await?;
-            workspace_read.retain_values(unique_entries.iter().map(|(_, value)| value))?;
         }
 
         encode_selected_entries(
             unique_entries,
             &destination,
-            &mut workspace_read,
             &mut cooperation,
             &deferred_preflight,
         )
@@ -226,7 +221,7 @@ async fn collect_selected_entries(
                     return Err(save_error_with(
                         &SAVE_ERROR_SELECTION,
                         format!("save: variable '{}' is not a struct", struct_req.source),
-                    ))
+                    ));
                 }
             };
             append_struct_fields(
@@ -235,6 +230,7 @@ async fn collect_selected_entries(
                 &struct_req.fields,
                 &mut entries,
                 cooperation,
+                workspace_read,
             )
             .await?;
         }
@@ -271,21 +267,20 @@ async fn collect_selected_entries(
 async fn encode_selected_entries(
     entries: Vec<(String, Value)>,
     destination: &MatFsPath,
-    workspace_read: &mut WorkspaceReadSet<'_>,
     cooperation: &mut MatCodecCooperation<'_>,
     preflight: &MatDeferredPreflight,
 ) -> BuiltinResult<()> {
-    let _roots = preflight_deferred_values(&entries, cooperation, preflight).await?;
+    let roots = preflight.retain_batch(entries.iter().map(|(_, value)| value))?;
+    inspect_deferred_values(&entries, cooperation, preflight).await?;
     let mut mat_vars = Vec::with_capacity(entries.len());
     for (name, value) in entries {
-        cooperation.completed(0).await?;
-        workspace_read.retain_values(std::iter::once(&value))?;
         cooperation.completed(0).await?;
         let array = convert_preflighted_value(
             value,
             MatEncodingOwner::Save,
             Some(&mut *cooperation),
             preflight,
+            &roots,
         )
         .await?;
         mat_vars.push(MatVar { name, array });
@@ -295,18 +290,17 @@ async fn encode_selected_entries(
     write_mat_file(destination, &mat_vars, MatEncodingOwner::Save, cooperation).await
 }
 
-async fn preflight_deferred_values(
+async fn inspect_deferred_values(
     entries: &[(String, Value)],
     cooperation: &mut MatCodecCooperation<'_>,
     preflight: &MatDeferredPreflight,
-) -> BuiltinResult<crate::execution::RootedValueLease> {
-    let roots = preflight.retain_batch(entries.iter().map(|(_, value)| value))?;
+) -> BuiltinResult<()> {
     for (_, value) in entries {
         preflight
             .inspect_with(value, async |work| cooperation.completed(work).await)
             .await?;
     }
-    Ok(roots)
+    Ok(())
 }
 
 mod controls;

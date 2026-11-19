@@ -168,8 +168,27 @@ pub(crate) async fn gather_if_needed_in_context_async(
     value: &Value,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> Result<Value, RuntimeError> {
+    gather_borrowed_with_source(value, runtime, None).await
+}
+
+/// Gather a projection of a source whose GC registration is already owned by
+/// the caller. Numeric readback cannot introduce additional managed identities.
+pub(crate) async fn gather_if_needed_from_leased_source(
+    value: &Value,
+    runtime: Option<&crate::context::RuntimeContext>,
+    roots: &crate::execution::RootedValueLease,
+) -> Result<Value, RuntimeError> {
+    gather_borrowed_with_source(value, runtime, Some(roots)).await
+}
+
+async fn gather_borrowed_with_source(
+    value: &Value,
+    runtime: Option<&crate::context::RuntimeContext>,
+    roots: Option<&crate::execution::RootedValueLease>,
+) -> Result<Value, RuntimeError> {
     if managed_gather::is_managed(runtime)? {
-        return managed_gather::borrowed(value, runtime.expect("managed gather context")).await;
+        return managed_gather::borrowed(value, runtime.expect("managed gather context"), roots)
+            .await;
     }
     try_visit_gathered_gpu_handles(value, &mut |_| {})?;
     let future = gather_if_needed_async_impl(value);
