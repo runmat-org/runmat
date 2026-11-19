@@ -32,4 +32,21 @@ assert.equal(checked.workspaceSnapshotSchema.safeParse({ ...snapshot, files: [{ 
 const maximum = constants.MAX_WORKSPACE_PUBLICATION_BYTES;
 const half = new Uint8Array(Math.floor(maximum / 2) + 1);
 assert.equal(checked.workspaceSnapshotSchema.safeParse({ ...snapshot, files: [{ ...file, bytes: half }, { ...file, path: 'other.fea', bytes: half }] }).success, false);
-console.log('FEA workspace contracts: all publication outcomes, strict receipts, unique paths and cumulative byte bounds pass.');
+const contractFile = ts.createSourceFile('fea-workspace-contracts.ts', contracts, ts.ScriptTarget.Latest, true);
+const fields = (name) => {
+  const declaration = contractFile.statements.find((item) => ts.isInterfaceDeclaration(item) && item.name.text === name);
+  assert.ok(declaration, name);
+  return Object.fromEntries(declaration.members.map((member) => [member.name.getText(), member.type.getText()]));
+};
+assert.deepEqual(fields('WorkspaceManifestEntry'), {
+  path: 'string', version: 'string', content: 'WorkspaceContentIdentity', readonly: 'boolean',
+});
+assert.deepEqual(fields('StagedWorkspaceContent'), {
+  stage_id: 'string', content: 'WorkspaceContentIdentity',
+});
+assert.deepEqual(fields('WorkspaceContentIdentity'), {
+  size: 'WireU64', sha256: 'WorkspaceContentDigest',
+});
+assert.equal(fields('WorkspacePublicationAppend').start, 'WireU64');
+assert.equal(fields('WorkspacePublicationFinish').edit_count, 'WireU64');
+console.log('FEA workspace contracts: inline receipts, snapshot bounds, and streaming metadata types pass.');

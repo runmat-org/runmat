@@ -5,14 +5,28 @@ const { parseDeclarations, rustFiles } = require("./fea-semantic-typegen/syntax.
 const { renderReachable } = require("./fea-semantic-typegen/render.cjs");
 const { usedAliases } = require("./fea-semantic-typegen/wire-integers.cjs");
 const root = path.resolve(__dirname, "../../..");
-const files = ["crates/runmat-fea-source/src", "crates/runmat-analysis/language/src", "crates/runmat-runtime/src/analysis/source"].flatMap(value => rustFiles(path.join(root, value)));
-files.push(...["crates/runmat-workspace-contracts/src/lib.rs", "crates/runmat-core/src/session/fea_workspace.rs", "crates/runmat-core/src/session/fea_working.rs", "crates/runmat-package/src/source/catalog.rs", "crates/runmat-execution/src/identity/program.rs"].map(value => path.join(root, value)));
+const workspaceContracts = "crates/runmat-workspace-contracts/src";
+const files = ["crates/runmat-fea-source/src", "crates/runmat-analysis/language/src", "crates/runmat-runtime/src/analysis/source", workspaceContracts].flatMap(value => rustFiles(path.join(root, value)));
+files.push(...["crates/runmat-core/src/session/fea_workspace.rs", "crates/runmat-core/src/session/fea_working.rs", "crates/runmat-package/src/source/catalog.rs", "crates/runmat-execution/src/identity/program.rs"].map(value => path.join(root, value)));
 const registry = parseDeclarations(files);
 const externalTypes = ["FeaSourceCheckResult", "FeaWorkspaceFile", "FeaWorkspaceEdit", "SourceDigest"];
-const body = renderReachable(registry, ["FeaWorkspaceCheckRequest", "FeaWorkspaceCheckResult", "FeaWorkingCheckRequest", "FeaChangeSetReviewRequest", "FeaChangeSetReview", "FeaChangeSetRequest", "FeaChangeSetCheck", "FeaChangeSetPublication", "FeaChangeSetId", "WorkspaceCaptureRequest", "WorkspaceSnapshot", "WorkspacePublicationRequest", "WorkspacePublicationOutcome"], { externalTypes });
+const body = renderReachable(registry, [
+  "FeaWorkspaceCheckRequest", "FeaWorkspaceCheckResult", "FeaWorkingCheckRequest",
+  "FeaChangeSetReviewRequest", "FeaChangeSetReview", "FeaChangeSetRequest", "FeaChangeSetCheck",
+  "FeaChangeSetPublication", "FeaChangeSetId", "WorkspaceCaptureRequest", "WorkspaceSnapshot",
+  "WorkspacePublicationRequest", "WorkspacePublicationOutcome", "WorkspaceManifestRequest",
+  "WorkspaceManifestOutcome", "WorkspacePublicationStart", "WorkspacePublicationAppend",
+  "WorkspacePublicationAppendAck", "WorkspacePublicationFinish",
+], { externalTypes });
 if (/:\s*(?:unknown|any)\b/.test(body)) throw new Error("Workspace contracts must be fully typed");
-const contractSource = fs.readFileSync(path.join(root, "crates/runmat-workspace-contracts/src/lib.rs"), "utf8");
-const limits = ["MAX_WORKSPACE_PUBLICATION_EDITS", "MAX_WORKSPACE_PUBLICATION_BYTES"].map(name => {
+const contractSource = ["lib.rs", "streaming.rs"]
+  .map(file => fs.readFileSync(path.join(root, workspaceContracts, file), "utf8")).join("\n");
+const limits = [
+  "MAX_WORKSPACE_PUBLICATION_EDITS", "MAX_WORKSPACE_PUBLICATION_BYTES",
+  "MAX_WORKSPACE_CONTROL_BYTES", "MAX_WORKSPACE_PAGE_ENTRIES",
+  "MAX_WORKSPACE_SCOPE_EXCLUSIONS", "MAX_WORKSPACE_TRANSFER_PATH_BYTES",
+  "MAX_WORKSPACE_TRANSFER_TOKEN_BYTES",
+].map(name => {
   const expression = contractSource.match(new RegExp(`pub const ${name}: usize = ([^;]+);`))?.[1];
   if (!expression || !/^\s*[\d_]+(?:\s*\*\s*[\d_]+)*\s*$/.test(expression)) throw new Error(`Unsupported workspace limit ${name}`);
   const value = expression.split("*").map(part => Number(part.trim().replaceAll("_", ""))).reduce((a, b) => a * b, 1);

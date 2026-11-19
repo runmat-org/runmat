@@ -59,6 +59,13 @@ import type { InputManifest } from "./generated/collaboration-contracts.js";
 import type { AuthoredOutputDisplay, PublishedStudyAssessment } from "./fea-contracts.js";
 export type { InputManifest, AtomicCreateResult } from "./generated/collaboration-contracts.js";
 export { MAX_WORKSPACE_PUBLICATION_EDITS, MAX_WORKSPACE_PUBLICATION_BYTES } from "./generated/fea-workspace-contracts.js";
+export {
+  MAX_WORKSPACE_CONTROL_BYTES,
+  MAX_WORKSPACE_PAGE_ENTRIES,
+  MAX_WORKSPACE_SCOPE_EXCLUSIONS,
+  MAX_WORKSPACE_TRANSFER_PATH_BYTES,
+  MAX_WORKSPACE_TRANSFER_TOKEN_BYTES,
+} from "./generated/fea-workspace-contracts.js";
 export type {
   WorkspaceCaptureRequest,
   WorkspaceSnapshot as SourceWorkspaceSnapshot,
@@ -66,6 +73,21 @@ export type {
   WorkspacePublicationOutcome,
   WorkspaceEdit as SourceWorkspaceEdit,
   WorkspaceRevision as SourceWorkspaceRevision,
+  WorkspaceTransferScope,
+  WorkspaceContentDigest,
+  WorkspaceContentIdentity,
+  WorkspaceManifestCursor,
+  WorkspaceManifestEntry,
+  WorkspaceManifestRequest,
+  WorkspaceManifestPage,
+  WorkspaceManifestOutcome,
+  StagedWorkspaceContent,
+  StagedWorkspaceEdit,
+  WorkspacePublicationStart,
+  WorkspacePublicationAppend,
+  WorkspacePublicationAppendAck,
+  WorkspacePublicationDigest,
+  WorkspacePublicationFinish,
 } from "./generated/fea-workspace-contracts.js";
 import type {
   RunMatFilesystemProvider
