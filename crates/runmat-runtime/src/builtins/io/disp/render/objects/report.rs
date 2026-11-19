@@ -74,6 +74,9 @@ async fn object_lines(
     subject: &Subject<'_>,
 ) -> Result<Vec<String>, RuntimeError> {
     let class = subject.selected.declarations().class().display_name();
+    if subject.deleted {
+        return Ok(vec![format!("handle to deleted {class}")]);
+    }
     let handle = if subject.selected.declarations().is_handle_class() {
         " (handle)"
     } else {

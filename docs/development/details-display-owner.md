@@ -154,8 +154,8 @@ renderer rechecks liveness and the exact declaration receipt after any getter.
 If a getter deletes the handle, the renderer discards the partial listing.
 
 The staged operation propagates getter errors and refuses finite workspaces
-before rooting or reading the receiver. Inherited declarations, deleted handle
-display, dynamic properties, static and abstract properties, and complete
+before rooting or reading the receiver. Inherited declarations, dynamic
+properties, static and abstract properties, and complete
 methods, events, and superclass sections remain open. The receiver's
 ordinary method facts retain their original access, role and display attributes,
 including unknown attributes. The property fixture emits no console output and
@@ -175,10 +175,19 @@ console entry under the original invocation, including capture and diary.
 An unavailable declaration or failed property getter prevents publication of
 that report. The renderer does not intercept a getter's own effects.
 
+For a scalar ordinary handle that has already been deleted, the report
+prints its fully qualified class in the deleted-handle state and skips property
+reads. A one-element object array takes the same scalar route. The receiver
+must still retain the exact issuing class receipt in the selected session;
+a failed validity check alone cannot identify a deleted object. If a getter
+deletes a previously live receiver, the operation discards its partial report.
+See MathWorks' [default object display example](https://www.mathworks.com/help/matlab/matlab_oop/class-with-default-object-display.html)
+and the [R2026a handle validity reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/handle.isvalid.html).
+
 The plain text path does not publish placeholder links. The public methods,
 events and superclasses inventories and a host path for their links remain
-open. The report also needs deleted handle, inherited, dynamic, and other
-array representation coverage before public registration.
+open. It also needs coverage for inherited and dynamic properties, arrays with
+deleted elements, and other array representations before public registration.
 
 ## Keep constructor declarations separate from dispatch
 

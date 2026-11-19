@@ -54,6 +54,7 @@ async fn property_section(
 struct Subject<'a> {
     selected: SelectedReceiverView,
     scalar: Option<&'a Value>,
+    deleted: bool,
 }
 
 async fn select_subject<'a>(
@@ -65,28 +66,44 @@ async fn select_subject<'a>(
         "details",
         "object property rendering requires an unbounded workspace",
     )?;
-    let (selected, scalar) = match value {
-        Value::ObjectArray(array) if array.len() != 1 => {
-            (checked_array_declaration(runtime, array).await?, None)
-        }
+    let (selected, scalar, deleted) = match value {
+        Value::ObjectArray(array) if array.len() != 1 => (
+            checked_array_declaration(runtime, array).await?,
+            None,
+            false,
+        ),
         Value::ObjectArray(array) => {
             let element = &array.data()[0];
-            let selected = checked_live_scalar(element, true)?;
+            let (selected, deleted) = checked_scalar(element, true)?;
             if selected.declarations().class() != array.class_name() {
                 return Err(unavailable("scalar array has a different nominal class"));
             }
-            (selected, Some(element))
+            (selected, Some(element), deleted)
         }
-        value => (checked_live_scalar(value, true)?, Some(value)),
+        value => {
+            let (selected, deleted) = checked_scalar(value, true)?;
+            (selected, Some(value), deleted)
+        }
     };
-    Ok(Subject { selected, scalar })
+    Ok(Subject {
+        selected,
+        scalar,
+        deleted,
+    })
 }
 
 impl Subject<'_> {
     fn check(&self) -> Result<(), RuntimeError> {
         if let Some(scalar) = self.scalar {
-            let live = checked_live_scalar(scalar, true)?;
-            if !std::sync::Arc::ptr_eq(self.selected.declarations(), live.declarations()) {
+            let (current, deleted) = checked_scalar(scalar, true)?;
+            if deleted != self.deleted {
+                return Err(unavailable(if deleted {
+                    "selected handle is no longer live"
+                } else {
+                    "selected handle validity changed during report preparation"
+                }));
+            }
+            if !std::sync::Arc::ptr_eq(self.selected.declarations(), current.declarations()) {
                 return Err(unavailable(
                     "receiver declaration changed during property rendering",
                 ));
@@ -96,6 +113,9 @@ impl Subject<'_> {
     }
 
     async fn property_lines(&self, runtime: &RuntimeContext) -> Result<Vec<String>, RuntimeError> {
+        if self.deleted {
+            return Ok(Vec::new());
+        }
         let layout = self.selected.display_layout()?;
         let mut properties = Vec::new();
         for (name, property) in layout.properties() {
@@ -191,7 +211,13 @@ async fn checked_array_declaration(
             for element in chunk {
                 // A nonscalar listing describes the class, not any element's
                 // dynamic properties or property values.
-                accept(checked_live_scalar(element, false)?)?;
+                let (current, deleted) = checked_scalar(element, false)?;
+                if deleted {
+                    return Err(unavailable(
+                        "arrays containing deleted handles require their display owner",
+                    ));
+                }
+                accept(current)?;
             }
             array_checkpoint(runtime, &mut cooperation, chunk.len()).await?;
         }
@@ -215,10 +241,10 @@ async fn array_checkpoint(
     )
 }
 
-fn checked_live_scalar(
+fn checked_scalar(
     receiver: &Value,
     with_values: bool,
-) -> Result<SelectedReceiverView, RuntimeError> {
+) -> Result<(SelectedReceiverView, bool), RuntimeError> {
     let check = |object: &runmat_value::ObjectInstance, is_handle| {
         let selected = crate::class_registry::checked_receiver_projection(object)?
             .ok_or_else(|| unavailable("object has no issuing declaration receipt"))?;
@@ -227,27 +253,43 @@ fn checked_live_scalar(
                 "receiver representation differs from its class kind",
             ));
         }
-        if with_values && object.dynamic_property_definitions().next().is_some() {
+        Ok((selected, object.dynamic_property_definitions().len() != 0))
+    };
+    let value_section = |has_dynamic, is_live| {
+        if with_values && is_live && has_dynamic {
             return Err(unavailable(
                 "dynamic-property presentation remains unavailable",
             ));
         }
-        Ok(selected)
+        Ok(())
     };
     match receiver {
-        Value::Object(object) => check(object, false),
-        Value::HandleObject(handle) if crate::is_handle_valid(handle) => {
-            runmat_gc::gc_with_value(&handle.target, |target| match target {
-                Value::Object(object) if object.class_name() == handle.class_name.as_identity() => {
-                    check(object, true)
-                }
-                _ => Err(unavailable(
-                    "handle target is not its selected class object",
-                )),
-            })
-            .map_err(|_| unavailable("selected handle target is unavailable"))?
+        Value::Object(object) => {
+            let (selected, has_dynamic) = check(object, false)?;
+            value_section(has_dynamic, true)?;
+            Ok((selected, false))
         }
-        Value::HandleObject(_) => Err(unavailable("selected handle is no longer live")),
+        Value::HandleObject(handle) if handle.class_name != runmat_types::standard::HTML_VIEWER => {
+            // Liveness alone cannot distinguish deletion from an invalid
+            // receiver representation. Confirm the exact issued class even
+            // when the ordinary handle validity check returns false.
+            let (selected, has_dynamic) =
+                runmat_gc::gc_with_value(&handle.target, |target| match target {
+                    Value::Object(object)
+                        if object.class_name() == handle.class_name.as_identity() =>
+                    {
+                        check(object, true)
+                    }
+                    _ => Err(unavailable(
+                        "handle target is not its selected class object",
+                    )),
+                })
+                .map_err(|_| unavailable("selected handle target is unavailable"))??;
+            let deleted = !crate::is_handle_valid(handle);
+            value_section(has_dynamic, !deleted)?;
+            Ok((selected, deleted))
+        }
+        Value::HandleObject(_) => Err(unavailable("handle uses its own host presentation")),
         _ => Err(unavailable(
             "this property-section owner requires a scalar object",
         )),

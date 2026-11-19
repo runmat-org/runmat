@@ -312,12 +312,34 @@ fn selected_scalar_property_section(is_handle: bool) {
             Some("RunMat:details:DisplayUnavailable")
         );
         assert!(deleted_during_getter.to_string().contains("no longer live"));
-        let deleted_before_getter =
-            futures::executor::block_on(section(&runtime).unwrap()).unwrap_err();
-        assert_eq!(
-            deleted_before_getter.identifier(),
-            deleted_during_getter.identifier()
-        );
+        let _scope = runtime.enter();
+        let capture = crate::console::begin_capture().unwrap();
+        for retired in [value.value().clone(), issued_array(1)] {
+            let work = super::report::prepare_report(&runtime, retired).unwrap();
+            futures::executor::block_on(work).unwrap();
+        }
+        let foreign_report =
+            super::report::prepare_report(&foreign, value.value().clone()).unwrap();
+        let rejected = futures::executor::block_on(foreign_report).unwrap_err();
+        assert_eq!(rejected.identifier(), Some("RunMat:SelectedObjectInvalid"));
+        let Value::HandleObject(retired) = value.value() else {
+            unreachable!("handle fixture")
+        };
+        let spoofed = Value::HandleObject(runmat_value::HandleRef {
+            class_name: ClassIdentity::new("spoofed.Different").unwrap().into(),
+            target: retired.target,
+            valid: false,
+        });
+        let work = super::report::prepare_report(&runtime, spoofed).unwrap();
+        assert!(futures::executor::block_on(work).is_err());
+        let entries = capture.finish_entries();
+        assert_eq!(entries.len(), 2);
+        for entry in entries {
+            assert_eq!(
+                entry.text.as_str(),
+                "handle to deleted example.DetailedObject\n"
+            );
+        }
         assert_eq!(calls.get(), 3);
     }
 }
