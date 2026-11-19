@@ -14,10 +14,9 @@ use runmat_builtins::{
 
 use crate::{build_runtime_error, RuntimeError};
 
-#[cfg(test)]
-pub(super) use compute::try_scaled_lp_from_differences;
 pub(super) use compute::{
     condensed_distances, distance_matrix, observation_matrix_dimensions, row_distance, row_value,
+    try_scaled_lp_from_differences,
 };
 pub(super) use numeric::{DirectionError, DirectionProgress, DirectionWork};
 pub(super) use options::{parse_metric_kind, parse_metric_name, scalar_parameter};
