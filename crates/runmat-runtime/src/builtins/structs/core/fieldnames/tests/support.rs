@@ -29,6 +29,7 @@ pub(super) fn register_class(
 
 fn runtime_property(name: &str, is_static: bool) -> crate::class_registry::RuntimeProperty {
     crate::class_registry::RuntimeProperty {
+        display: None,
         name: name.into(),
         is_static,
         is_constant: false,

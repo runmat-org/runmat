@@ -91,6 +91,7 @@ fn load_static_member_resolves_inherited_static_property_value() {
     parent_properties.insert(
         "version".into(),
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: "version".into(),
             is_static: true,
             is_constant: false,
@@ -130,6 +131,7 @@ fn store_member_updates_inherited_static_property_owner_slot() {
     parent_properties.insert(
         "version".into(),
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: "version".into(),
             is_static: true,
             is_constant: false,

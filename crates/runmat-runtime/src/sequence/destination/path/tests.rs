@@ -81,6 +81,7 @@ fn builder_cardinality_is_consumed_once_by_contextual_member_fallback_assignment
         properties: [(
             "field".into(),
             crate::class_registry::RuntimeProperty {
+                display: None,
                 name: "field".into(),
                 is_static: false,
                 is_constant: false,

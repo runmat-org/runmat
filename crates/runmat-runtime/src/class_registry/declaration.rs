@@ -23,6 +23,7 @@ pub fn immutable_property(name: &str, get_access: MemberAccess) -> (MemberName, 
     (
         name.into(),
         RuntimeProperty {
+            display: None,
             name: name.into(),
             is_static: false,
             is_constant: true,

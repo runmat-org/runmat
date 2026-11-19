@@ -6,6 +6,7 @@ pub(super) fn ensure_duration_class_registered() {
         properties.insert(
             FORMAT_FIELD.into(),
             crate::class_registry::RuntimeProperty {
+                display: None,
                 name: FORMAT_FIELD.into(),
                 is_static: false,
                 is_constant: false,

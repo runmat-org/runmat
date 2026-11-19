@@ -261,6 +261,7 @@ impl SelectedClassProjection {
                             (
                                 name.clone(),
                                 runmat_value::SelectedReceiverPropertyDeclaration {
+                                    display: property.display,
                                     is_static: property.is_static,
                                     is_constant: property.is_constant,
                                     is_dependent: property.is_dependent,

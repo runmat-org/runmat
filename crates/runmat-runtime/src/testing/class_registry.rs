@@ -192,6 +192,7 @@ fn properties(names: &[&str]) -> HashMap<runmat_types::MemberName, RuntimeProper
             (
                 (*name).into(),
                 RuntimeProperty {
+                    display: None,
                     name: (*name).into(),
                     is_static: false,
                     is_constant: false,

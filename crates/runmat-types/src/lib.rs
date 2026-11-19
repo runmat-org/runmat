@@ -34,7 +34,7 @@ pub use declaration::{
     FunctionArgDim, FunctionArgRangeInclusivity, FunctionArgSizeSpec, FunctionArgValidationLiteral,
     FunctionArgValidator, FunctionArgumentValidation, FunctionKind, FunctionModifiers,
     InheritanceDeclaration, MemberAccess, MethodAttributes, MethodDeclaration, PropertyAttributes,
-    PropertyDeclaration, SemanticAttribute, StringLiteral, WorkspaceEffect,
+    PropertyDeclaration, PropertyDisplayFacts, SemanticAttribute, StringLiteral, WorkspaceEffect,
 };
 pub use dimension::{decode_shape_dimension, dimension_fits_platform, DimensionValueError};
 pub use fact::*;

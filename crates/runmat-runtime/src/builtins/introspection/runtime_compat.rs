@@ -56,6 +56,7 @@ async fn matlab_release_builtin(
                 (
                     name.into(),
                     crate::class_registry::RuntimeProperty {
+                        display: None,
                         name: name.into(),
                         is_static: false,
                         is_constant: false,

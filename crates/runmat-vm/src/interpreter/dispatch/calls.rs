@@ -830,6 +830,7 @@ pub(crate) fn checked_class_registration(
             PropertyDefaultLiteral::String(value) => Value::String(value.into()),
         });
         crate::object::class_def::RuntimeClassPropertyRegistration {
+            is_hidden: property.is_hidden,
             name: property.name,
             is_static: property.is_static,
             is_constant: property.is_constant,

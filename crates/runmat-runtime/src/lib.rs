@@ -1471,6 +1471,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     props.insert(
         "x".into(),
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: "x".into(),
             is_static: false,
             is_constant: false,
@@ -1483,6 +1484,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     props.insert(
         "y".into(),
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: "y".into(),
             is_static: false,
             is_constant: false,
@@ -1495,6 +1497,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     props.insert(
         "staticValue".into(),
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: "staticValue".into(),
             is_static: true,
             is_constant: false,
@@ -1507,6 +1510,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     props.insert(
         "secret".into(),
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: "secret".into(),
             is_static: false,
             is_constant: false,
@@ -1556,6 +1560,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     ns_props.insert(
         "x".into(),
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: "x".into(),
             is_static: false,
             is_constant: false,
@@ -1568,6 +1573,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     ns_props.insert(
         "y".into(),
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: "y".into(),
             is_static: false,
             is_constant: false,
@@ -1614,6 +1620,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     circle_props.insert(
         "r".into(),
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: "r".into(),
             is_static: false,
             is_constant: false,
@@ -2635,6 +2642,7 @@ mod tests {
         props_a.insert(
             "fromA".into(),
             crate::class_registry::RuntimeProperty {
+                display: None,
                 name: "fromA".into(),
                 is_static: false,
                 is_constant: false,
@@ -2648,6 +2656,7 @@ mod tests {
         props_b.insert(
             "fromB".into(),
             crate::class_registry::RuntimeProperty {
+                display: None,
                 name: "fromB".into(),
                 is_static: false,
                 is_constant: false,

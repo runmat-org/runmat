@@ -270,6 +270,7 @@ pub fn ensure_matfile_class_registered() {
         properties.insert(
             PROPERTIES_FIELD.into(),
             crate::class_registry::RuntimeProperty {
+                display: None,
                 name: PROPERTIES_FIELD.into(),
                 is_static: false,
                 is_constant: false,

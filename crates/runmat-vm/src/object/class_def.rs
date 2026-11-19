@@ -2,6 +2,7 @@ use runmat_types::{ClassIdentity, MemberAccess};
 use runmat_value::Value;
 
 pub struct RuntimeClassPropertyRegistration {
+    pub is_hidden: Option<bool>,
     pub name: runmat_types::MemberName,
     pub is_static: bool,
     pub is_constant: bool,
@@ -51,10 +52,14 @@ pub(crate) fn checked_class_registration(
         enumerations,
     } = registration;
     let mut prop_map = std::collections::HashMap::new();
-    for property in properties {
+    for (declaration_index, property) in properties.into_iter().enumerate() {
         prop_map.insert(
             property.name.clone(),
             runmat_runtime::class_registry::RuntimeProperty {
+                display: Some(runmat_types::PropertyDisplayFacts {
+                    declaration_index,
+                    is_hidden: property.is_hidden,
+                }),
                 name: property.name,
                 is_static: property.is_static,
                 is_constant: property.is_constant,

@@ -73,7 +73,7 @@ fn visit<'a>(
         visit(parent, executor, by_name, installed, visiting, batch)?;
     }
     let mut properties = HashMap::new();
-    for property in &class.properties {
+    for (declaration_index, property) in class.properties.iter().enumerate() {
         let default_value = property
             .default_literal
             .as_ref()
@@ -94,6 +94,10 @@ fn visit<'a>(
             .insert(
                 property.name.clone(),
                 RuntimeProperty {
+                    display: Some(runmat_types::PropertyDisplayFacts {
+                        declaration_index,
+                        is_hidden: Some(attributes.is_hidden),
+                    }),
                     name: property.name.clone(),
                     is_static: attributes.is_static,
                     is_constant: attributes.is_constant,

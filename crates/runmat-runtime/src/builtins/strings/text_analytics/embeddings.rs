@@ -1136,6 +1136,7 @@ fn ensure_word_embedding_class_registered() {
 
 fn property_def(name: &str) -> crate::class_registry::RuntimeProperty {
     crate::class_registry::RuntimeProperty {
+        display: None,
         name: name.into(),
         is_static: false,
         is_constant: false,

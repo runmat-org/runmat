@@ -32,6 +32,7 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
     use runmat_types::standard::LAYER_CLASS;
     fn property(name: &str, set_access: MemberAccess) -> crate::class_registry::RuntimeProperty {
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: name.into(),
             is_static: false,
             is_constant: false,
@@ -161,6 +162,7 @@ pub(in crate::builtins) fn ensure_layer_graph_class_registered() {
                         (
                             name.into(),
                             crate::class_registry::RuntimeProperty {
+                                display: None,
                                 name: name.into(),
                                 is_static: false,
                                 is_constant: false,
@@ -208,6 +210,7 @@ pub(in crate::builtins) fn ensure_network_class_registered(
             properties.insert(
                 name.into(),
                 crate::class_registry::RuntimeProperty {
+                    display: None,
                     name: name.into(),
                     is_static: false,
                     is_constant: false,
@@ -221,6 +224,7 @@ pub(in crate::builtins) fn ensure_network_class_registered(
         properties.insert(
             super::model::state_storage_property().into(),
             crate::class_registry::RuntimeProperty {
+                display: None,
                 name: super::model::state_storage_property().into(),
                 is_static: false,
                 is_constant: false,
@@ -234,6 +238,7 @@ pub(in crate::builtins) fn ensure_network_class_registered(
             properties.insert(
                 name.into(),
                 crate::class_registry::RuntimeProperty {
+                    display: None,
                     name: name.into(),
                     is_static: false,
                     is_constant: false,

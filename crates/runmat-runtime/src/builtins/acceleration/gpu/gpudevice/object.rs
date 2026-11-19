@@ -25,6 +25,7 @@ fn ensure_class() {
             properties.insert(
                 name.clone(),
                 RuntimeProperty {
+                    display: None,
                     name: name.clone(),
                     is_static: false,
                     is_constant: false,
@@ -41,6 +42,7 @@ fn ensure_class() {
             properties.insert(
                 name.into(),
                 RuntimeProperty {
+                    display: None,
                     name: name.into(),
                     is_static: false,
                     is_constant: false,

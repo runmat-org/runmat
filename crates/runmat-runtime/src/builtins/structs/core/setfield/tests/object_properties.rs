@@ -14,6 +14,7 @@ fn setfield_assigns_object_property() {
     class_def.properties.insert(
         "x".into(),
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: "x".into(),
             is_static: false,
             is_constant: false,
@@ -53,6 +54,7 @@ fn setfield_errors_on_static_property_assignment() {
     class_def.properties.insert(
         "version".into(),
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: "version".into(),
             is_static: true,
             is_constant: false,
@@ -95,6 +97,7 @@ fn setfield_rejects_inherited_static_property_assignment() {
     parent.properties.insert(
         "version".into(),
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: "version".into(),
             is_static: true,
             is_constant: false,

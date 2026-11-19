@@ -100,6 +100,7 @@ fn ensure_classes(runtime: &RuntimeContext) {
                 properties.insert(
                     name.into(),
                     RuntimeProperty {
+                        display: None,
                         name: name.into(),
                         is_static: false,
                         is_constant: false,

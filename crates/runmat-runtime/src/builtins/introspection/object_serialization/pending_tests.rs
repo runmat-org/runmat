@@ -172,6 +172,7 @@ fn selected_load_product(runtime: &crate::context::RuntimeContext) -> Rc<Selecte
                     properties: HashMap::from([(
                         runmat_types::MemberName::from("child"),
                         SelectedReceiverPropertyDeclaration {
+                            display: None,
                             is_static: false,
                             is_constant: false,
                             is_dependent: false,

@@ -42,23 +42,37 @@ The current executable path still loses facts after the new view:
    declaration and now visits its typed display view.
 2. `BytecodeClassProperty` retains property order and optional Hidden evidence.
    Earlier same-revision payloads without that field retain unknown visibility.
-3. RuntimeProperty and SelectedReceiverPropertyDeclaration omit Hidden, and
-   their HashMaps do not retain definition order.
-4. SelectedReceiverDeclarations is sealed to the issuing constructor definition,
-   but cannot reconstruct facts discarded before that seal.
+3. RuntimeProperty and SelectedReceiverPropertyDeclaration retain optional
+   inline PropertyDisplayFacts: declaration-local position and optional Hidden.
+   Their HashMaps remain lookup owners; iteration order supplies no evidence.
+4. SelectedReceiverDeclarations carries these facts inside the existing
+   constructor-sealed projection. A later same-named registration cannot
+   supply or replace an older receiver's facts.
 
 Do not recover missing facts from a current same-named registry class, storage
 field order, source-text guesses or an independently reparsed declaration.
 
-The next Runtime bridge can consume the ordered class instruction held by the
-exact `SelectedClassProduct`, after canonical admission. Attach its immutable
-display receipt to the same selected constructor lease used for
-SelectedReceiverDeclarations. Check source, class occurrence and owner at
-issuance and receiver projection. Quote names and backing through the existing
-allocation owner before publication. The receipt must contain no Values,
-executable callbacks, RuntimeContext, registry or backedge to its product.
-Unknown visibility must make detailed object display unavailable. Abstract
-property evidence and superclass visibility still require source-owner work.
+The VM class-registration conversion enumerates the original instruction's
+ordered property vector before constructing its lookup map. Both ordinary
+class publication and exact selected products use that conversion. Earlier
+same-revision bytes retain known positions with unknown Hidden. AOT registration
+enumerates the existing NativeClassDeclaration property vector and preserves
+its normalized Hidden attributes. The normalized optimization-class registration
+paths likewise retain their declaration vectors' facts.
+
+Literal registrations without that evidence explicitly carry `display: None`.
+This is distinct from `Some(PropertyDisplayFacts { is_hidden: None, .. })`,
+which knows declaration order, and from `is_hidden: Some(false)`, which proves
+nonhidden status. No visibility is reconstructed from storage fields or a
+current registry class. Checked class publication and receiver-declaration
+construction reject duplicate or out-of-range known positions.
+
+These Copy facts add no map, Arc, names, Values, execution lease or backedge.
+They live in existing property records and follow those records' ownership.
+This does not certify finite class-registration/container allocation, nor
+grant a renderer allocation budget. Unknown visibility keeps detailed object
+display unavailable. Method/class Hidden, inherited abstract-property evidence
+and superclass visibility still require source-owner work.
 
 ## Reuse the display and console owners
 
@@ -95,8 +109,11 @@ these inputs retains the original normalized class declaration.
 The compiler fixture
 `selected_display_visibility_survives_class_instruction_projection` projects
 public and Hidden versions of the same class into distinct RegisterClass
-payloads. Their optional Hidden facts are respectively `Some(false)` and
-`Some(true)`. The artifact fixture
+payloads. It follows nonalphabetical property order into ordinary registration
+and a retained selected declaration, checks same-name replacement isolation,
+preserves unknown visibility, and rejects malformed positions without changing
+the current class. The optional Hidden facts are respectively `Some(false)`
+and `Some(true)`. The artifact fixture
 `optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown`
 covers script and function-registry roundtrips, canonical omission, unknown
 visibility despite a same-named registry publication, and differing executable
@@ -152,7 +169,7 @@ definition/source owner must fail projection; defaulting to a new registry class
 would cross the ownership boundary. Frozen backing retires with its last product
 or receiver alias, without a separate global cache or GC sweep.
 
-This checkpoint deliberately adds neither an incomplete Runtime display receipt
-nor an empty successful details command. The public route remains gated pending
-the selected-unit bridge and shared-renderer implementation. The focused fixtures
-have not been run in this no-build lane.
+The inline property facts are a prerequisite for object display. They do not
+form a complete class report. The public route remains gated pending the
+remaining class/method declaration facts and shared-renderer implementation.
+The focused fixtures have not been run in this no-build lane.

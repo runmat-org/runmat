@@ -23,6 +23,7 @@ fn strict_dot_store_updates_existing_handle_without_setfield_extension() {
         let handle = futures::executor::block_on(runtime.scope(async {
             runmat_runtime::compatibility::set_runmat_extensions_enabled(false);
             let property = RuntimeProperty {
+                display: None,
                 name: "Value".into(),
                 is_static: false,
                 is_constant: false,

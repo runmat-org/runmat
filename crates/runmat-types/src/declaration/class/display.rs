@@ -6,6 +6,14 @@ use super::{
     PropertyAttributes, QualifiedName, SemanticAttribute,
 };
 
+/// Inline facts projected from one ordered declaration. Known order does not
+/// establish visibility: older canonical declarations may omit Hidden.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PropertyDisplayFacts {
+    pub declaration_index: usize,
+    pub is_hidden: Option<bool>,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum ClassDisplayDeclarationView<'a> {
     Local(&'a ClassDeclaration),

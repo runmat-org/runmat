@@ -43,6 +43,7 @@ fn pending_public_getfield_restores_enclosing_session_and_drops_getter() {
         properties: std::collections::HashMap::from([(
             runmat_types::MemberName::from("p"),
             crate::class_registry::RuntimeProperty {
+                display: None,
                 name: "p".into(),
                 is_static: false,
                 is_constant: false,

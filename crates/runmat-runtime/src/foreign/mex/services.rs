@@ -964,6 +964,7 @@ mod tests {
             class.properties.insert(
                 "Value".into(),
                 crate::class_registry::RuntimeProperty {
+                    display: None,
                     name: "Value".into(),
                     is_static: false,
                     is_constant: false,

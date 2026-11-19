@@ -53,11 +53,16 @@ fn ensure_selected(
     let properties = declaration
         .properties
         .into_iter()
-        .map(|property| {
+        .enumerate()
+        .map(|(declaration_index, property)| {
             let name = property.name;
             (
                 name.clone(),
                 crate::class_registry::RuntimeProperty {
+                    display: Some(runmat_types::PropertyDisplayFacts {
+                        declaration_index,
+                        is_hidden: Some(property.attributes.is_hidden),
+                    }),
                     name,
                     is_static: property.attributes.is_static,
                     is_constant: property.attributes.is_constant,

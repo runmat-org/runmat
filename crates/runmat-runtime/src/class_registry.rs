@@ -45,6 +45,8 @@ pub(crate) use standard_methods::standard_runtime_methods;
 
 #[derive(Debug, Clone)]
 pub struct RuntimeProperty {
+    /// Exact source order and optional visibility. None means no such evidence.
+    pub display: Option<runmat_types::PropertyDisplayFacts>,
     pub name: MemberName,
     pub is_static: bool,
     pub is_constant: bool,
@@ -61,6 +63,7 @@ pub(crate) fn receiver_property_declaration(
     property: RuntimeProperty,
 ) -> runmat_value::SelectedReceiverPropertyDeclaration {
     runmat_value::SelectedReceiverPropertyDeclaration {
+        display: property.display,
         is_static: property.is_static,
         is_constant: property.is_constant,
         is_dependent: property.is_dependent,
@@ -333,6 +336,7 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RuntimeClass> {
             class.properties.insert(
                 member.clone(),
                 RuntimeProperty {
+                    display: None,
                     name: member,
                     is_static: false,
                     is_constant: false,
@@ -1414,6 +1418,7 @@ mod tests {
         parent_class.properties.insert(
             "parentFlag".into(),
             RuntimeProperty {
+                display: None,
                 name: "parentFlag".into(),
                 is_static: false,
                 is_constant: false,
@@ -1455,6 +1460,7 @@ mod tests {
         parent_class.properties.insert(
             "Count".into(),
             RuntimeProperty {
+                display: None,
                 name: "Count".into(),
                 is_static: true,
                 is_constant: false,

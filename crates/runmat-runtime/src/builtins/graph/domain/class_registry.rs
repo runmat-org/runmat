@@ -23,6 +23,7 @@ pub(super) fn register_graph_class(name: runmat_types::StaticClassIdentity) {
         properties.insert(
             property_name.into(),
             crate::class_registry::RuntimeProperty {
+                display: None,
                 name: property_name.into(),
                 is_static: false,
                 is_constant: false,

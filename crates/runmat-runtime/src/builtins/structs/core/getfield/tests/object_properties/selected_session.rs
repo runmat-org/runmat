@@ -69,6 +69,7 @@ fn public_getfield_dependent_getter_uses_selected_session() {
         properties: std::collections::HashMap::from([(
             runmat_types::MemberName::from("p"),
             crate::class_registry::RuntimeProperty {
+                display: None,
                 name: "p".into(),
                 is_static: false,
                 is_constant: false,

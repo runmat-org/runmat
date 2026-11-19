@@ -58,6 +58,7 @@ fn getfield_dependent_property_invokes_getter() {
     def.properties.insert(
         "p".into(),
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: "p".into(),
             is_static: false,
             is_constant: false,
@@ -93,6 +94,7 @@ fn getfield_inherited_dependent_property_uses_parent_metadata() {
     parent.properties.insert(
         "p".into(),
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: "p".into(),
             is_static: false,
             is_constant: false,

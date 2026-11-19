@@ -59,6 +59,7 @@ fn register_tabular_class(name: runmat_types::StaticClassIdentity) {
     properties.insert(
         PROPERTIES_MEMBER.into(),
         crate::class_registry::RuntimeProperty {
+            display: None,
             name: PROPERTIES_MEMBER.into(),
             is_static: false,
             is_constant: false,
@@ -93,6 +94,7 @@ fn register_plain_object_class(name: runmat_types::StaticClassIdentity, property
         properties.insert(
             (*property_name).into(),
             crate::class_registry::RuntimeProperty {
+                display: None,
                 name: (*property_name).into(),
                 is_static: false,
                 is_constant: false,
@@ -122,6 +124,7 @@ fn register_dictionary_class() {
         properties.insert(
             property_name.into(),
             crate::class_registry::RuntimeProperty {
+                display: None,
                 name: property_name.into(),
                 is_static: false,
                 is_constant: false,

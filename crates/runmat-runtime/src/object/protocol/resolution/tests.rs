@@ -232,6 +232,7 @@ fn method_frame_context_requires_the_exact_current_binding() {
                     properties: HashMap::from([(
                         "x".into(),
                         crate::class_registry::RuntimeProperty {
+                            display: None,
                             name: "x".into(),
                             is_static: false,
                             is_constant: false,

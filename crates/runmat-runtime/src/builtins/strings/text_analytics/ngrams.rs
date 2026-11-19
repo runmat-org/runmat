@@ -61,6 +61,7 @@ fn ensure_bag_of_ngrams_class_registered() {
 
 fn property_def(name: &str) -> crate::class_registry::RuntimeProperty {
     crate::class_registry::RuntimeProperty {
+        display: None,
         name: name.into(),
         is_static: false,
         is_constant: false,

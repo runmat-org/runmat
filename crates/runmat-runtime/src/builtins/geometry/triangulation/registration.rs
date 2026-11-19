@@ -19,6 +19,7 @@ pub(super) fn ensure_registered() {
             properties.insert(
                 name.into(),
                 crate::class_registry::RuntimeProperty {
+                    display: None,
                     name: name.into(),
                     is_static: false,
                     is_constant: false,

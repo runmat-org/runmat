@@ -89,6 +89,7 @@ mod tests {
         let mut state = RuntimeClassState::default();
         state.classes.clear();
         let property = RuntimeProperty {
+            display: None,
             name: "payload".into(),
             is_static: false,
             is_constant: false,

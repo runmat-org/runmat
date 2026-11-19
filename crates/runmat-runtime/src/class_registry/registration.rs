@@ -215,6 +215,24 @@ fn register_classes(
 fn validate_method_bindings(
     registration: &CheckedClassRegistration,
 ) -> Result<(), crate::RuntimeError> {
+    let properties = &registration.class.properties;
+    if properties.iter().any(|(name, property)| {
+        property.display.is_some_and(|display| {
+            name != &property.name
+                || display.declaration_index >= properties.len()
+                || properties.iter().any(|(other_name, other)| {
+                    other_name != name
+                        && other.display.is_some_and(|other| {
+                            other.declaration_index == display.declaration_index
+                        })
+                })
+        })
+    }) {
+        return Err(error(
+            "RunMat:ClassDisplayMetadataInvalid",
+            "class property display positions differ from its declaration",
+        ));
+    }
     if registration
         .method_bindings
         .iter()

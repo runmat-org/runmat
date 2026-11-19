@@ -34,6 +34,7 @@ fn class(name: &str) -> RuntimeClass {
         class.properties.insert(
             name.into(),
             RuntimeProperty {
+                display: None,
                 name: name.into(),
                 is_static: name == "Static",
                 is_constant: name == "Constant",

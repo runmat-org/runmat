@@ -101,6 +101,7 @@ fn ensure_decomposition_class_registered() {
             properties.insert(
                 name.into(),
                 crate::class_registry::RuntimeProperty {
+                    display: None,
                     name: name.into(),
                     is_static: false,
                     is_constant: false,
@@ -120,6 +121,7 @@ fn ensure_decomposition_class_registered() {
             properties.insert(
                 field.into(),
                 crate::class_registry::RuntimeProperty {
+                    display: None,
                     name: field.into(),
                     is_static: false,
                     is_constant: false,

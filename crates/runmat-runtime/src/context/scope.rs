@@ -1518,6 +1518,7 @@ mod tests {
                 properties: std::collections::HashMap::from([(
                     "answer".into(),
                     crate::class_registry::RuntimeProperty {
+                        display: None,
                         name: "answer".into(),
                         is_static: true,
                         is_constant: false,

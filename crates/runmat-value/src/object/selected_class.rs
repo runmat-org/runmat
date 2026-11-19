@@ -22,6 +22,7 @@ pub struct SelectedReceiverMethodDeclaration {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectedReceiverPropertyDeclaration {
+    pub display: Option<runmat_types::PropertyDisplayFacts>,
     pub is_static: bool,
     pub is_constant: bool,
     pub is_dependent: bool,
@@ -57,6 +58,21 @@ impl SelectedReceiverDeclarations {
         classes: HashMap<ClassIdentity, SelectedReceiverClassDeclaration>,
         owner_methods: HashMap<ClassMethodOwner, Arc<SelectedReceiverMethodDeclaration>>,
     ) -> Option<Self> {
+        for declaration in classes.values() {
+            if declaration.properties.iter().any(|(name, property)| {
+                property.display.is_some_and(|display| {
+                    display.declaration_index >= declaration.properties.len()
+                        || declaration.properties.iter().any(|(other_name, other)| {
+                            other_name != name
+                                && other.display.is_some_and(|other| {
+                                    other.declaration_index == display.declaration_index
+                                })
+                        })
+                })
+            }) {
+                return None;
+            }
+        }
         let mut cursor = Some(&class);
         for name in &ancestry {
             if cursor != Some(name) {

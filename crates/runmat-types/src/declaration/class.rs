@@ -5,7 +5,9 @@ use crate::{
 use serde::{Deserialize, Serialize};
 
 mod display;
-pub use display::{ClassDisplayDeclarationView, DisplayPropertyDeclarationView};
+pub use display::{
+    ClassDisplayDeclarationView, DisplayPropertyDeclarationView, PropertyDisplayFacts,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClassDeclaration {

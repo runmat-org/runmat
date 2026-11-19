@@ -13,6 +13,7 @@ fn product(seed: f64) -> Rc<super::SelectedClassProjection> {
     let base = ClassIdentity::new("RetainedBase").expect("class identity");
     let derived = ClassIdentity::new("RetainedDerived").expect("class identity");
     let property = RuntimeProperty {
+        display: None,
         name: MemberName::from("seed"),
         is_static: false,
         is_constant: false,

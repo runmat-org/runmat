@@ -9,6 +9,7 @@ fn class_default_is_the_sole_owner_before_any_static_setter() {
         let initial = runmat_gc::gc_allocate_rooted(Value::String("class-default".into())).unwrap();
         let handle = initial.handle();
         let property = RuntimeProperty {
+            display: None,
             name: "payload".into(),
             is_static: false,
             is_constant: false,

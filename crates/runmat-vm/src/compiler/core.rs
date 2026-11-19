@@ -5113,12 +5113,169 @@ mod tests {
             (public, instruction)
         };
         let (public, public_instruction) =
-            project("classdef VisibilitySource\n properties\n Value = 1\n end\n end");
-        let (hidden, hidden_instruction) =
-            project("classdef VisibilitySource\n properties(Hidden)\n Value = 1\n end\n end");
+            project("classdef VisibilitySource\n properties\n Zebra = 1\n Alpha = 2\n end\n end");
+        let (hidden, hidden_instruction) = project(
+            "classdef VisibilitySource\n properties(Hidden)\n Zebra = 1\n Alpha = 2\n end\n end",
+        );
         assert!(public);
         assert!(!hidden);
         assert_ne!(public_instruction, hidden_instruction);
+        let register = |instruction: Instr| {
+            let Instr::RegisterClass {
+                name,
+                super_class,
+                is_sealed,
+                is_abstract,
+                properties,
+                methods,
+                events,
+                enumerations,
+            } = instruction
+            else {
+                panic!("class")
+            };
+            crate::interpreter::dispatch::checked_class_registration(
+                crate::object::class_def::ClassRegistration {
+                    name,
+                    super_class,
+                    is_sealed,
+                    is_abstract,
+                    properties,
+                    methods,
+                    events,
+                    enumerations,
+                },
+            )
+        };
+        let public_registration = register(public_instruction.clone());
+        let identity = public_registration.class.name.clone();
+        for (name, declaration_index) in [("Zebra", 0), ("Alpha", 1)] {
+            assert_eq!(
+                public_registration
+                    .class
+                    .properties
+                    .get(name)
+                    .unwrap()
+                    .display,
+                Some(runmat_types::PropertyDisplayFacts {
+                    declaration_index,
+                    is_hidden: Some(false)
+                })
+            );
+        }
+        let runtime = runmat_runtime::context::RuntimeContext::new(std::rc::Rc::new(
+            runmat_runtime::execution::RuntimeExecutionService::new(),
+        ));
+        let _entry = runtime.enter();
+        let selected = runmat_runtime::class_registry::prepare_selected_class_projection(vec![
+            public_registration,
+        ])
+        .unwrap();
+        let retained = selected.receiver_declarations(&identity).unwrap();
+        runmat_runtime::class_registry::register_checked_classes(vec![register(
+            hidden_instruction.clone(),
+        )])
+        .unwrap();
+        assert_eq!(
+            runmat_runtime::class_registry::get_class(&identity)
+                .unwrap()
+                .properties
+                .get("Zebra")
+                .unwrap()
+                .display
+                .unwrap()
+                .is_hidden,
+            Some(true)
+        );
+        assert_eq!(
+            retained
+                .class_declarations()
+                .get(&identity)
+                .unwrap()
+                .properties
+                .get("Zebra")
+                .unwrap()
+                .display,
+            Some(runmat_types::PropertyDisplayFacts {
+                declaration_index: 0,
+                is_hidden: Some(false)
+            })
+        );
+        // Legacy same-revision bytes know vector order but not Hidden. Their
+        // projection must not consult the now-visible same-name registry.
+        let mut unknown_instruction = public_instruction.clone();
+        let Instr::RegisterClass { properties, .. } = &mut unknown_instruction else {
+            unreachable!()
+        };
+        properties[0].is_hidden = None;
+        let unknown_registration = register(unknown_instruction);
+        let unknown = runmat_runtime::class_registry::prepare_selected_class_projection(vec![
+            unknown_registration,
+        ])
+        .unwrap();
+        assert_eq!(
+            unknown
+                .receiver_declarations(&identity)
+                .unwrap()
+                .class_declarations()
+                .get(&identity)
+                .unwrap()
+                .properties
+                .get("Zebra")
+                .unwrap()
+                .display
+                .unwrap()
+                .is_hidden,
+            None
+        );
+        for bad_index in [0, 2] {
+            let mut malformed = register(public_instruction.clone());
+            malformed
+                .class
+                .properties
+                .get_mut("Alpha")
+                .unwrap()
+                .display
+                .as_mut()
+                .unwrap()
+                .declaration_index = bad_index;
+            let error = runmat_runtime::class_registry::register_checked_classes(vec![malformed])
+                .unwrap_err();
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:ClassDisplayMetadataInvalid")
+            );
+            assert_eq!(
+                runmat_runtime::class_registry::get_class(&identity)
+                    .unwrap()
+                    .properties
+                    .get("Zebra")
+                    .unwrap()
+                    .display
+                    .unwrap()
+                    .is_hidden,
+                Some(true)
+            );
+            let mut malformed_classes = retained.class_declarations().clone();
+            malformed_classes
+                .get_mut(&identity)
+                .unwrap()
+                .properties
+                .get_mut("Alpha")
+                .unwrap()
+                .display
+                .as_mut()
+                .unwrap()
+                .declaration_index = bad_index;
+            assert!(runmat_value::SelectedReceiverDeclarations::new(
+                identity.clone(),
+                false,
+                vec![identity.clone()],
+                malformed_classes,
+                retained.owner_methods().clone()
+            )
+            .is_none());
+        }
         let Instr::RegisterClass {
             properties: public_properties,
             ..
