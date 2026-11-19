@@ -38,10 +38,16 @@ fn mle_builtin(
         frequency,
         alpha,
     } = parse_options(&options)?;
-    if outputs == 2 && family == DistributionKind::Poisson {
-        return Err(unsupported(
-            "Poisson confidence intervals are not supported yet",
-        ));
+    if outputs == 2
+        && matches!(
+            family,
+            DistributionKind::Poisson | DistributionKind::Gamma | DistributionKind::Weibull
+        )
+    {
+        return Err(unsupported(format_args!(
+            "{} confidence intervals are not supported yet",
+            family.canonical_name()
+        )));
     }
     let check_cancelled = || {
         if runtime.as_ref().is_some_and(RuntimeContext::is_cancelled) {
@@ -51,7 +57,7 @@ fn mle_builtin(
         }
     };
     let sample = parse_weighted_sample(data, frequency, MLE, check_cancelled)?;
-    let parameters = fit_parameters(family, &sample);
+    let parameters = fit_parameters(family, &sample, check_cancelled);
     check_cancelled()?;
     let parameters = parameters?;
     if !parameters.iter().all(|parameter| parameter.is_finite()) {
@@ -216,9 +222,11 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
                     "lognormal" => DistributionKind::Lognormal,
                     "exponential" => DistributionKind::Exponential,
                     "poisson" => DistributionKind::Poisson,
+                    "gamma" => DistributionKind::Gamma,
+                    "weibull" | "wbl" => DistributionKind::Weibull,
                     _ => {
                         return Err(unsupported(format_args!(
-                            "Distribution '{name}' is not supported; use Normal, Lognormal, Exponential, or Poisson"
+                            "Distribution '{name}' is not supported; use Normal, Lognormal, Exponential, Poisson, Gamma, or Weibull"
                         )))
                     }
                 });

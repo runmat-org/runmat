@@ -143,10 +143,6 @@ fn with_fitted_context(builtin: &'static str, mut error: RuntimeError) -> Runtim
     error
 }
 
-fn numerical(message: impl Into<String>) -> RuntimeError {
-    error_for(FITDIST_NAME, FittedErrorKind::Numerical, message)
-}
-
 fn internal(message: impl Into<String>) -> RuntimeError {
     error_for(FITDIST_NAME, FittedErrorKind::Internal, message)
 }

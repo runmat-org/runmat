@@ -144,7 +144,7 @@ fn mle_point_estimates_use_the_compiled_fitting_path() {
         assert(mle([0;0], Distribution="Poisson") == 0);
         bad = false;
         try
-            mle([1;2], Distribution="Gamma");
+            mle([1;2], Distribution="Rayleigh");
         catch err
             bad = strcmp(err.identifier, 'RunMat:mle:UnsupportedForm');
         end
@@ -194,6 +194,44 @@ fn mle_exact_continuous_intervals_use_the_compiled_output_contract() {
     )
     .expect("compiled mle returns exact continuous confidence limits and refuses ambiguous Poisson intervals");
     assert!(execute_source("[a,b,c] = mle([1;2;3]);").is_err());
+}
+
+#[test]
+fn mle_gamma_and_weibull_publish_only_converged_shape_estimates() {
+    execute_source(
+        r#"
+        % For this sample log(mean(x))-mean(log(x)) is Euler's constant,
+        % so shape = 1 solves the Gamma score and scale = mean(x) = 3.
+        g = mle(3*[0.17249577142300554;1.8275042285769945], Distribution="Gamma");
+        assert(isequal(size(g),[1 2]) && all(abs(g-[1 3])<1e-8));
+        % Independent bisection of the Weibull profile score for [1,2,2,4].
+        expected = [2.553919562414496 2.226662217930973];
+        w = mle([1;2;4], 'Distribution', 'Weibull', 'Frequency', [1;2;1]);
+        assert(isequal(size(w),[1 2]) && all(abs(w-expected)<1e-10));
+        % Scaling the observations changes only scale. Raw powers at the
+        % fitted shape would overflow for this otherwise representable fit.
+        big = mle([1e200;2e200;4e200], Distribution="wbl", Frequency=[1;2;1]);
+        assert(abs(big(1)/1e200-expected(1))<1e-10 && abs(big(2)-expected(2))<1e-10);
+        families = ["Gamma", "Weibull"];
+        for i = 1:2
+            bad = false;
+            try
+                mle([5;5;5], Distribution=families(i));
+            catch err
+                bad = strcmp(err.identifier, 'RunMat:mle:Numerical');
+            end
+            assert(bad);
+        end
+        bad = false;
+        try
+            [~,ci] = mle([1;2;4], Distribution="Gamma");
+        catch err
+            bad = strcmp(err.identifier, 'RunMat:mle:UnsupportedForm');
+        end
+        assert(bad);
+        "#,
+    )
+    .expect("compiled Gamma/Weibull point fits require a finite converged profile root");
 }
 
 #[test]

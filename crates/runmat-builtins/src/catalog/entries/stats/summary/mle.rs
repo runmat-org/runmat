@@ -88,6 +88,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Point estimates",
             paragraphs: &[
                 "Normal returns `[mu sigma]`, with variance divided by the total frequency. Lognormal returns the mean and standard deviation of the logged observations and requires positive values. Exponential returns the mean and requires nonnegative observations and a positive mean. Poisson returns the rate and requires nonnegative integer observations.",
+                "Gamma returns `[shape scale]`. Weibull, also spelled `wbl`, returns `[scale shape]`. These fits require distinct positive observations and a converged shape estimate.",
                 "Supply one nonnegative integer-valued double frequency per observation. A zero frequency, a NaN observation, or a NaN frequency omits that observation. Retained observations and frequencies must be finite.",
                 "Use either `Name=Value` or quoted name-value pairs.",
             ],
@@ -103,7 +104,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Current limits",
             paragraphs: &[
                 "Fitting requires an unbounded host-memory policy. Normal and Lognormal fits require a positive estimated scale. RunMat reports a numerical error if the confidence bounds exceed the supported precision or the pivot does not converge.",
-                "Poisson currently supports point estimates only. Single-precision and GPU inputs, censoring (including interval data), truncation, other families, custom likelihood functions, and optimizer controls are not supported.",
+                "Gamma, Weibull, and Poisson currently support point estimates only. Single-precision and GPU inputs, censoring (including interval data), truncation, other families, custom likelihood functions, and optimizer controls are not supported.",
             ],
         },
     ],

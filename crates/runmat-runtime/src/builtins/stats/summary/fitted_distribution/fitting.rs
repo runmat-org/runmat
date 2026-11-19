@@ -73,13 +73,14 @@ pub(super) fn parse_weighted_sample(
 pub(super) fn fit_parameters(
     kind: DistributionKind,
     sample: &WeightedSample,
+    poll: impl Fn() -> BuiltinResult<()>,
 ) -> BuiltinResult<Vec<f64>> {
     match kind {
         DistributionKind::Normal => fit_normal(sample),
         DistributionKind::Exponential => fit_exponential(sample),
         DistributionKind::Lognormal => fit_lognormal(sample),
-        DistributionKind::Gamma => fit_gamma(sample),
-        DistributionKind::Weibull => fit_weibull(sample),
+        DistributionKind::Gamma => fit_gamma(sample, &poll),
+        DistributionKind::Weibull => fit_weibull(sample, &poll),
         DistributionKind::Poisson => fit_poisson(sample),
     }
 }
@@ -88,7 +89,7 @@ pub(super) fn fit_distribution(
     kind: DistributionKind,
     sample: &WeightedSample,
 ) -> BuiltinResult<FittedDistribution> {
-    let parameters = fit_parameters(kind, sample)?;
+    let parameters = fit_parameters(kind, sample, || Ok(()))?;
     let fit = FittedDistribution {
         kind,
         nlogl: sample
@@ -135,86 +136,314 @@ pub(super) fn fit_lognormal(sample: &WeightedSample) -> BuiltinResult<Vec<f64>> 
     fit_normal(&logs)
 }
 
-pub(super) fn fit_gamma(sample: &WeightedSample) -> BuiltinResult<Vec<f64>> {
-    require_range(sample, |value| value > 0.0, "Gamma")?;
-    let mean = weighted_mean(sample);
-    let mean_log = sample
-        .values
-        .iter()
-        .zip(sample.weights.iter())
-        .map(|(value, weight)| weight * value.ln())
-        .sum::<f64>()
-        / sample.total_weight;
-    let s = mean.ln() - mean_log;
-    if s <= 0.0 {
-        return Err(numerical(
-            "fitdist: Gamma shape is undefined for nearly constant data",
-        ));
-    }
-    let mut shape =
-        ((3.0 - s + ((s - 3.0).powi(2) + 24.0 * s).sqrt()) / (12.0 * s)).max(MIN_POSITIVE);
-    for _ in 0..64 {
-        let f = shape.ln() - digamma(shape) - s;
-        let fp = 1.0 / shape - trigamma(shape);
-        let step = f / fp;
-        let candidate = shape - step;
-        if candidate.is_finite() && candidate > 0.0 {
-            shape = candidate;
-        } else {
-            shape *= 0.5;
-        }
-        if step.abs() <= 1.0e-12 * shape.max(1.0) {
-            break;
-        }
-    }
-    if !shape.is_finite() || shape <= 0.0 {
-        return Err(numerical("fitdist: Gamma fit did not converge"));
-    }
-    Ok(vec![shape, mean / shape])
+struct ShapeProfile {
+    name: &'static str,
+    iterations: usize,
+    step_tolerance: f64,
+    increasing: bool,
 }
 
-pub(super) fn fit_weibull(sample: &WeightedSample) -> BuiltinResult<Vec<f64>> {
+struct ShapeScore {
+    score: f64,
+    slope: f64,
+    residual_scale: f64,
+}
+
+impl ShapeProfile {
+    fn solve(
+        &self,
+        mut shape: f64,
+        purpose: FitPurpose,
+        evaluate: impl Fn(f64) -> BuiltinResult<ShapeScore>,
+        poll: &impl Fn() -> BuiltinResult<()>,
+    ) -> BuiltinResult<f64> {
+        let strict = purpose == FitPurpose::Mle;
+        let failed = || purpose.numerical(format_args!("{} fit did not converge", self.name));
+        let valid_score = |score: &ShapeScore| {
+            score.score.is_finite()
+                && score.slope.is_finite()
+                && if self.increasing {
+                    score.slope > 0.0
+                } else {
+                    score.slope < 0.0
+                }
+        };
+        for _ in 0..self.iterations {
+            poll()?;
+            let score = evaluate(shape)?;
+            if strict && !valid_score(&score) {
+                return Err(failed());
+            }
+            let step = score.score / score.slope;
+            let candidate = shape - step;
+            let accepted = candidate.is_finite() && candidate > 0.0;
+            shape = if accepted { candidate } else { shape * 0.5 };
+            if !strict {
+                // Preserve fitdist's original step criterion and cap behavior.
+                if step.abs() <= self.step_tolerance * shape.max(1.0) {
+                    break;
+                }
+            } else if accepted && step.abs() <= self.step_tolerance * shape {
+                let at_candidate = evaluate(shape)?;
+                let scale = at_candidate.residual_scale;
+                // A rounded plateau, rejected candidate, or exhausted loop
+                // cannot substitute for a small profile residual.
+                if valid_score(&at_candidate)
+                    && scale.is_finite()
+                    && scale > 0.0
+                    && (at_candidate.score / scale).abs() <= 8.0 * self.step_tolerance
+                {
+                    return Ok(shape);
+                }
+            }
+        }
+        if strict || !shape.is_finite() || shape <= 0.0 {
+            Err(failed())
+        } else {
+            Ok(shape)
+        }
+    }
+}
+
+fn fit_gamma(
+    sample: &WeightedSample,
+    poll: &impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<Vec<f64>> {
+    require_range(sample, |value| value > 0.0, "Gamma")?;
+    let strict = sample.purpose == FitPurpose::Mle;
+    let (mean, s) = if strict {
+        distinct_positive_sample(sample, "Gamma")?;
+        let reference = positive_reference(sample);
+        let mut normalized_mean = 0.0;
+        let mut log_mean = 0.0;
+        for (index, (&value, &weight)) in sample.values.iter().zip(&sample.weights).enumerate() {
+            if index % 4096 == 0 {
+                poll()?;
+            }
+            let weight = weight / sample.total_weight;
+            normalized_mean += weight * (value / reference);
+            log_mean += weight * relative_log(value, reference);
+        }
+        let log_normalized_mean = normalized_mean.ln();
+        let gap = log_normalized_mean - log_mean;
+        // Jensen's gap is second-order near constant data. Reject when
+        // rounding in the weighted sums can dominate the computed gap.
+        let noise = 16.0
+            * f64::EPSILON
+            * sample.values.len() as f64
+            * (1.0 + log_normalized_mean.abs() + log_mean.abs());
+        if !gap.is_finite() || gap <= noise {
+            return Err(sample
+                .purpose
+                .numerical("Gamma shape is unresolved for nearly constant or extreme data"));
+        }
+        (reference * normalized_mean.min(1.0), gap)
+    } else {
+        let mean = weighted_mean(sample);
+        let mean_log = sample
+            .values
+            .iter()
+            .zip(sample.weights.iter())
+            .map(|(value, weight)| weight * value.ln())
+            .sum::<f64>()
+            / sample.total_weight;
+        (mean, mean.ln() - mean_log)
+    };
+    if s <= 0.0 {
+        return Err(sample
+            .purpose
+            .numerical("Gamma shape is undefined for nearly constant data"));
+    }
+    let initial =
+        ((3.0 - s + ((s - 3.0).powi(2) + 24.0 * s).sqrt()) / (12.0 * s)).max(MIN_POSITIVE);
+    let shape = ShapeProfile {
+        name: "Gamma",
+        iterations: 64,
+        step_tolerance: 1.0e-12,
+        increasing: false,
+    }
+    .solve(
+        initial,
+        sample.purpose,
+        |shape| {
+            let (gap, slope) = gamma_shape_terms(shape, strict);
+            Ok(ShapeScore {
+                score: gap - s,
+                slope,
+                residual_scale: s,
+            })
+        },
+        poll,
+    )?;
+    let scale = mean / shape;
+    if strict && (!scale.is_finite() || scale <= 0.0) {
+        return Err(sample
+            .purpose
+            .numerical("Gamma scale is outside the finite positive range"));
+    }
+    Ok(vec![shape, scale])
+}
+
+fn gamma_shape_terms(shape: f64, strict: bool) -> (f64, f64) {
+    if strict && shape >= 8.0 {
+        // The same asymptotic terms as digamma/trigamma, after cancelling
+        // log(shape) and 1/shape before floating-point evaluation.
+        let inv = 1.0 / shape;
+        let inv2 = inv * inv;
+        let gap = 0.5 * inv + inv2 * (1.0 / 12.0 - inv2 * (1.0 / 120.0 - inv2 / 252.0));
+        let slope = -inv2 * (0.5 + inv * (1.0 / 6.0 - inv2 * (1.0 / 30.0 - inv2 / 42.0)));
+        (gap, slope)
+    } else {
+        (shape.ln() - digamma(shape), 1.0 / shape - trigamma(shape))
+    }
+}
+
+fn fit_weibull(
+    sample: &WeightedSample,
+    poll: &impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<Vec<f64>> {
     require_range(sample, |value| value > 0.0, "Weibull")?;
-    let logs = transformed_sample(sample, |value| value.ln());
-    let log_mean = weighted_mean(&logs);
+    let strict = sample.purpose == FitPurpose::Mle;
+    let reference = if strict {
+        distinct_positive_sample(sample, "Weibull")?;
+        Some(positive_reference(sample))
+    } else {
+        None
+    };
+    let logs = transformed_sample(sample, |value| {
+        reference.map_or_else(|| value.ln(), |reference| relative_log(value, reference))
+    });
+    let log_mean = if strict {
+        logs.values
+            .iter()
+            .zip(&logs.weights)
+            .map(|(value, weight)| (weight / logs.total_weight) * value)
+            .sum::<f64>()
+    } else {
+        weighted_mean(&logs)
+    };
     let log_var = logs
         .values
         .iter()
         .zip(logs.weights.iter())
-        .map(|(value, weight)| weight * (value - log_mean).powi(2))
+        .map(|(value, weight)| {
+            if strict {
+                (weight / logs.total_weight) * (value - log_mean).powi(2)
+            } else {
+                weight * (value - log_mean).powi(2)
+            }
+        })
         .sum::<f64>()
-        / logs.total_weight;
-    let mut shape = (std::f64::consts::PI / (6.0 * log_var.max(1.0e-12)).sqrt()).clamp(0.1, 100.0);
-    for _ in 0..80 {
-        let (a, b, c) = weibull_sums(sample, shape);
-        let g = a / b - log_mean - 1.0 / shape;
-        let gp = c / b - (a / b).powi(2) + 1.0 / shape.powi(2);
-        let step = g / gp;
-        let candidate = shape - step;
-        if candidate.is_finite() && candidate > 0.0 {
-            shape = candidate;
+        / if strict { 1.0 } else { logs.total_weight };
+    let initial = (std::f64::consts::PI / (6.0 * log_var.max(1.0e-12)).sqrt()).clamp(0.1, 100.0);
+    let shape = ShapeProfile {
+        name: "Weibull",
+        iterations: 80,
+        step_tolerance: 1.0e-11,
+        increasing: true,
+    }
+    .solve(
+        initial,
+        sample.purpose,
+        |shape| {
+            let (tilted_mean, tilted_var) = if strict {
+                let (_, mean, variance) = weibull_relative_moments(&logs, shape, poll)?;
+                (mean, variance)
+            } else {
+                let (a, b, c) = weibull_sums(sample, shape);
+                (a / b, c / b - (a / b).powi(2))
+            };
+            Ok(ShapeScore {
+                score: tilted_mean - log_mean - 1.0 / shape,
+                slope: tilted_var + 1.0 / shape.powi(2),
+                residual_scale: 1.0 / shape,
+            })
+        },
+        poll,
+    )?;
+    let scale = if let Some(reference) = reference {
+        let (mass, _, _) = weibull_relative_moments(&logs, shape, poll)?;
+        let log_factor = mass.min(1.0).ln() / shape;
+        let factor = log_factor.exp();
+        if factor >= f64::MIN_POSITIVE {
+            reference * factor
         } else {
-            shape *= 0.5;
+            (reference.ln() + log_factor).exp()
         }
-        if step.abs() <= 1.0e-11 * shape.max(1.0) {
-            break;
-        }
-    }
-    if !shape.is_finite() || shape <= 0.0 {
-        return Err(numerical("fitdist: Weibull fit did not converge"));
-    }
-    let scale = (sample
-        .values
-        .iter()
-        .zip(sample.weights.iter())
-        .map(|(value, weight)| weight * value.powf(shape))
-        .sum::<f64>()
-        / sample.total_weight)
-        .powf(1.0 / shape);
+    } else {
+        (sample
+            .values
+            .iter()
+            .zip(sample.weights.iter())
+            .map(|(value, weight)| weight * value.powf(shape))
+            .sum::<f64>()
+            / sample.total_weight)
+            .powf(1.0 / shape)
+    };
     if !scale.is_finite() || scale <= 0.0 {
-        return Err(numerical("fitdist: Weibull scale is invalid"));
+        return Err(sample.purpose.numerical("Weibull scale is invalid"));
     }
     Ok(vec![scale, shape])
+}
+
+fn positive_reference(sample: &WeightedSample) -> f64 {
+    sample.values.iter().copied().fold(0.0, f64::max)
+}
+
+fn distinct_positive_sample(sample: &WeightedSample, family: &str) -> BuiltinResult<()> {
+    if sample.values.iter().any(|value| *value != sample.values[0]) {
+        Ok(())
+    } else {
+        Err(sample.purpose.numerical(format_args!(
+            "{family} fit requires distinct positive observations for a finite shape"
+        )))
+    }
+}
+
+fn relative_log(value: f64, reference: f64) -> f64 {
+    if value > reference * 0.5 {
+        ((value - reference) / reference).ln_1p()
+    } else {
+        // The direct quotient can underflow when the data span many decades.
+        value.ln() - reference.ln()
+    }
+}
+
+fn weibull_relative_moments(
+    logs: &WeightedSample,
+    shape: f64,
+    poll: &impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<(f64, f64, f64)> {
+    let tilted = || {
+        logs.values
+            .iter()
+            .copied()
+            .zip(&logs.weights)
+            .map(move |(log, weight)| (log, (weight / logs.total_weight) * (shape * log).exp()))
+    };
+    let mut mass = 0.0;
+    let mut first = 0.0;
+    for (index, (log, weight)) in tilted().enumerate() {
+        if index % 4096 == 0 {
+            poll()?;
+        }
+        mass += weight;
+        first += weight * log;
+    }
+    if !mass.is_finite() || mass <= 0.0 {
+        return Err(logs
+            .purpose
+            .numerical("Weibull profile weight is outside the finite positive range"));
+    }
+    let mean = first / mass;
+    let mut centered = 0.0;
+    for (index, (log, weight)) in tilted().enumerate() {
+        if index % 4096 == 0 {
+            poll()?;
+        }
+        centered += (weight / mass) * (log - mean).powi(2);
+    }
+    Ok((mass, mean, centered))
 }
 
 pub(super) fn fit_poisson(sample: &WeightedSample) -> BuiltinResult<Vec<f64>> {
@@ -274,4 +503,37 @@ pub(super) fn weibull_sums(sample: &WeightedSample, shape: f64) -> (f64, f64, f6
         weighted_xk_log2 += weight * xk * log_value * log_value;
     }
     (weighted_xk_log, weighted_xk, weighted_xk_log2)
+}
+
+#[cfg(test)]
+mod iteration_tests {
+    use super::*;
+
+    #[test]
+    fn mle_shape_solver_does_not_publish_the_iteration_cap() {
+        let profile = ShapeProfile {
+            name: "shape fixture",
+            iterations: 1,
+            step_tolerance: 1e-12,
+            increasing: true,
+        };
+        let evaluate = |shape: f64| {
+            Ok(ShapeScore {
+                score: shape * shape - 2.0,
+                slope: 2.0 * shape,
+                residual_scale: 2.0,
+            })
+        };
+        let poll = || Ok(());
+        assert_eq!(
+            profile
+                .solve(4.0, FitPurpose::Fitdist, evaluate, &poll)
+                .unwrap(),
+            2.25
+        );
+        let error = profile
+            .solve(4.0, FitPurpose::Mle, evaluate, &poll)
+            .unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:mle:Numerical"));
+    }
 }
