@@ -175,18 +175,12 @@ impl SelectedReceiverView {
         &self.declarations
     }
 
-    /// Borrow display facts from this exact receiver receipt. The first
-    /// renderer handles local declarations only.
+    /// Borrow display facts from this exact receiver and its retained ancestry.
     #[cfg(test)]
     pub(crate) fn display_layout(
         &self,
     ) -> Result<SelectedReceiverDisplayLayout<'_>, crate::RuntimeError> {
         let declarations = self.declarations.as_ref();
-        if declarations.ancestry().len() != 1 {
-            return Err(display_metadata_unavailable(
-                "inherited declaration order is unavailable",
-            ));
-        }
         let class = declarations
             .class_declarations()
             .get(declarations.class())
@@ -196,13 +190,7 @@ impl SelectedReceiverView {
         let known = |facts: Option<runmat_types::DisplayAttributeFacts>| {
             facts.is_some_and(|facts| facts.is_hidden.is_some() && facts.is_abstract.is_some())
         };
-        if !known(class.display)
-            || class.properties.values().any(|property| {
-                property
-                    .display
-                    .is_none_or(|facts| facts.is_hidden.is_none() || facts.is_abstract.is_none())
-            })
-        {
+        if !known(class.display) {
             return Err(display_metadata_unavailable(
                 "receiver display attributes are unknown",
             ));
@@ -234,13 +222,25 @@ impl SelectedReceiverDisplayLayout<'_> {
 
     pub(crate) fn properties(
         &self,
-    ) -> impl ExactSizeIterator<
+    ) -> impl Iterator<
         Item = (
+            usize,
             &MemberName,
             &runmat_value::SelectedReceiverPropertyDeclaration,
         ),
     > {
-        self.class.properties.iter()
+        self.declarations
+            .ancestry()
+            .iter()
+            .enumerate()
+            .flat_map(move |(depth, owner)| {
+                // The sealed constructor verifies the entire ancestry. Only
+                // the handle intrinsic can terminate outside these records.
+                self.declarations.class_declarations()[owner]
+                    .properties
+                    .iter()
+                    .map(move |(name, property)| (depth, name, property))
+            })
     }
 
     /// The exact constructor declaration in the receiver's class, with its
@@ -260,7 +260,7 @@ impl SelectedReceiverDisplayLayout<'_> {
 }
 
 #[cfg(test)]
-fn display_metadata_unavailable(detail: &'static str) -> crate::RuntimeError {
+pub(crate) fn display_metadata_unavailable(detail: &'static str) -> crate::RuntimeError {
     crate::build_runtime_error(detail)
         .with_identifier("RunMat:ClassDisplayMetadataUnavailable")
         .build()

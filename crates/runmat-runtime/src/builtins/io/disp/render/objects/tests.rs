@@ -25,7 +25,17 @@ fn selected_receiver(
     known_visibility: bool,
     is_handle: bool,
 ) -> (ObjectInstance, BoundFunctionBinding) {
+    selected_receiver_with_ancestry(runtime, known_visibility, is_handle, false)
+}
+
+fn selected_receiver_with_ancestry(
+    runtime: &RuntimeContext,
+    known_visibility: bool,
+    is_handle: bool,
+    inherited: bool,
+) -> (ObjectInstance, BoundFunctionBinding) {
     let class = ClassIdentity::new("example.DetailedObject").unwrap();
+    let ancestor = ClassIdentity::new("example.DisplayBase").unwrap();
     let fields = [
         ("zeta", MemberAccess::Public, true, Some(false)),
         ("hidden", MemberAccess::Public, false, Some(true)),
@@ -37,7 +47,7 @@ fn selected_receiver(
             known_visibility.then_some(false),
         ),
     ];
-    let properties = fields
+    let mut properties = fields
         .into_iter()
         .enumerate()
         .map(
@@ -59,7 +69,28 @@ fn selected_receiver(
                 )
             },
         )
-        .collect();
+        .collect::<HashMap<_, _>>();
+    let ancestor_properties = if inherited {
+        let mut getter = properties.remove(&MemberName::from("zeta")).unwrap();
+        for property in properties.values_mut() {
+            property.display.as_mut().unwrap().declaration_index -= 1;
+        }
+        let mut abstract_property = getter.clone();
+        let facts = abstract_property.display.as_mut().unwrap();
+        facts.declaration_index = 1;
+        facts.is_abstract = Some(true);
+        let mut shadowed = getter.clone();
+        shadowed.display.as_mut().unwrap().declaration_index = 2;
+        shadowed.is_dependent = false;
+        getter.display.as_mut().unwrap().declaration_index = 0;
+        Some(HashMap::from([
+            (MemberName::from("zeta"), getter),
+            (MemberName::from("baseAbstract"), abstract_property),
+            (MemberName::from("secret"), shadowed),
+        ]))
+    } else {
+        None
+    };
     let definition = Arc::new(FunctionDefinitionOwner::default());
     let bind = |function| {
         BoundFunctionBinding::local(
@@ -88,7 +119,11 @@ fn selected_receiver(
     .enumerate()
     {
         let owner = ClassMethodOwner {
-            declaring_class: class.clone(),
+            declaring_class: if inherited && name == "get.zeta" {
+                ancestor.clone()
+            } else {
+                class.clone()
+            },
             method: name.into(),
             is_static: false,
             role: ClassMethodRole::Ordinary,
@@ -112,40 +147,55 @@ fn selected_receiver(
         .1
         .clone()
         .unwrap();
-    let declarations = Arc::new(
-        SelectedReceiverDeclarations::new(
-            class.clone(),
-            is_handle,
-            vec![class.clone()],
-            HashMap::from([(
-                class.clone(),
-                SelectedReceiverClassDeclaration {
-                    display: Some(ORDINARY),
-                    constructor: SelectedReceiverConstructorDisplay::Declared(
-                        SelectedReceiverMethodDeclaration {
-                            display: Some(DisplayAttributeFacts {
-                                is_hidden: Some(true),
-                                is_abstract: Some(false),
-                            }),
-                            owner: ClassMethodOwner {
-                                declaring_class: class.clone(),
-                                method: "DetailedObject".into(),
-                                is_static: false,
-                                role: ClassMethodRole::Constructor,
-                            },
-                            is_abstract: false,
-                            access: MemberAccess::Protected,
-                            standard_substruct: false,
-                        },
-                    ),
-                    parent: is_handle.then(|| runmat_types::standard::HANDLE.owned()),
-                    properties,
-                    events: HashMap::new(),
+    let builtin_parent = is_handle.then(|| runmat_types::standard::HANDLE.owned());
+    let mut classes = HashMap::from([(
+        class.clone(),
+        SelectedReceiverClassDeclaration {
+            display: Some(ORDINARY),
+            constructor: SelectedReceiverConstructorDisplay::Declared(
+                SelectedReceiverMethodDeclaration {
+                    display: Some(DisplayAttributeFacts {
+                        is_hidden: Some(true),
+                        is_abstract: Some(false),
+                    }),
+                    owner: ClassMethodOwner {
+                        declaring_class: class.clone(),
+                        method: "DetailedObject".into(),
+                        is_static: false,
+                        role: ClassMethodRole::Constructor,
+                    },
+                    is_abstract: false,
+                    access: MemberAccess::Protected,
+                    standard_substruct: false,
                 },
-            )]),
-            methods,
-        )
-        .unwrap(),
+            ),
+            parent: inherited
+                .then(|| ancestor.clone())
+                .or_else(|| builtin_parent.clone()),
+            properties,
+            events: HashMap::new(),
+        },
+    )]);
+    let mut ancestry = vec![class.clone()];
+    if let Some(properties) = ancestor_properties {
+        ancestry.push(ancestor.clone());
+        classes.insert(
+            ancestor,
+            SelectedReceiverClassDeclaration {
+                display: Some(DisplayAttributeFacts {
+                    is_abstract: Some(true),
+                    ..ORDINARY
+                }),
+                constructor: SelectedReceiverConstructorDisplay::Absent,
+                parent: builtin_parent,
+                properties,
+                events: HashMap::new(),
+            },
+        );
+    }
+    let declarations = Arc::new(
+        SelectedReceiverDeclarations::new(class.clone(), is_handle, ancestry, classes, methods)
+            .unwrap(),
     );
     let (seal, key) = SelectedReceiverDeclarationSeal::issue();
     assert!(definition.admit_selected_receiver_seal(Arc::clone(&seal)));
@@ -158,10 +208,128 @@ fn selected_receiver(
         ("hidden", "hidden"),
         ("secret", "private"),
         ("undeclared", "storage only"),
+        ("baseAbstract", "unavailable abstract declaration"),
     ] {
         object.replace_property_unbounded(name.into(), Value::string(text));
     }
     (object.with_selected_class(selected).unwrap(), getter)
+}
+
+#[test]
+fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility() {
+    let runtime = exact_fixture_runtime();
+    let _scope = runtime.enter();
+    let (object, getter) = selected_receiver_with_ancestry(&runtime, true, true, true);
+    let class = object.class_name().clone();
+    let mut builder = object.into_unbounded_builder().ok().unwrap();
+    for (name, hidden, get_access) in [
+        ("zDynamic", false, MemberAccess::Public),
+        ("hiddenDynamic", true, MemberAccess::Public),
+        ("secretDynamic", false, MemberAccess::Private),
+        ("aDynamic", false, MemberAccess::Public),
+    ] {
+        let mut property = DynamicPropertyDef::new(name.to_owned(), class.clone());
+        property.hidden = hidden;
+        property.get_access = get_access;
+        property.set_access = MemberAccess::Private;
+        assert!(builder.insert_dynamic(name.to_owned(), property).is_none());
+        assert!(builder
+            .insert(name.to_owned(), Value::string(name))
+            .is_none());
+    }
+    let target = runmat_gc::gc_allocate(Value::Object(builder.finish())).unwrap();
+    let value = RootedValue::in_context(
+        Value::HandleObject(runmat_value::HandleRef {
+            class_name: class.clone().into(),
+            target,
+            valid: true,
+        }),
+        &runtime,
+    )
+    .unwrap();
+    let calls = Rc::new(Cell::new(0));
+    let observed = Rc::clone(&calls);
+    let _port = crate::user_functions::install_local_bound_function_invoker(Rc::new(
+        move |runtime, binding, arguments, outputs, _| {
+            assert_eq!(
+                binding, getter,
+                "only the real inherited default getter can run"
+            );
+            assert_eq!(outputs, 1);
+            assert_eq!(arguments.view().len(), 1);
+            let Some(Value::HandleObject(handle)) = arguments.view().get(0) else {
+                panic!("getter must receive the exact original handle");
+            };
+            assert_eq!(handle.target, target);
+            let call = observed.get();
+            observed.set(call + 1);
+            crate::execution::admit_executable_sequence_with(&runtime, move || async move {
+                if call == 1 {
+                    let mut first = true;
+                    std::future::poll_fn(|cx| {
+                        if std::mem::take(&mut first) {
+                            cx.waker().wake_by_ref();
+                            std::task::Poll::Pending
+                        } else {
+                            std::task::Poll::Ready(())
+                        }
+                    })
+                    .await;
+                    runmat_gc::gc_with_value_mut(&target, |slot| {
+                        let Value::Object(object) = slot else {
+                            panic!("expected the selected backing object");
+                        };
+                        let mut builder = object.clone().into_unbounded_builder().ok().unwrap();
+                        builder.dynamic_property_mut("zDynamic").unwrap().get_access =
+                            MemberAccess::Private;
+                        *object = builder.finish();
+                    })
+                    .unwrap();
+                }
+                rooted_single_value_sequence(Value::string("inherited"))
+            })
+        },
+    ))
+    .unwrap();
+
+    let capture = crate::console::begin_capture().unwrap();
+    let array =
+        runmat_value::ObjectArray::row(class, vec![value.value().clone(), value.value().clone()])
+            .unwrap();
+    futures::executor::block_on(
+        super::report::prepare_report(&runtime, Value::ObjectArray(array)).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(calls.get(), 0, "nonscalar names do not invoke getters");
+    futures::executor::block_on(
+        super::report::prepare_report(&runtime, value.value().clone()).unwrap(),
+    )
+    .unwrap();
+    let error = futures::executor::block_on(
+        super::report::prepare_report(&runtime, value.value().clone()).unwrap(),
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("dynamic properties changed"),
+        "{error}"
+    );
+    assert_eq!(calls.get(), 2);
+    let entries = capture.finish_entries();
+    assert_eq!(entries.len(), 2, "no partial report on a visibility change");
+    assert_eq!(
+        entries[0].text.as_str(),
+        "1x2 example.DetailedObject (handle) array with properties:\n    alpha\n    zeta\n"
+    );
+    assert_eq!(
+        entries[1].text.as_str(),
+        concat!(
+            "example.DetailedObject (handle) with properties:\n",
+            "    alpha: \"stored\"\n",
+            "    zeta: \"inherited\"\n",
+            "    zDynamic: \"zDynamic\"\n",
+            "    aDynamic: \"aDynamic\"\n"
+        )
+    );
 }
 
 #[test]

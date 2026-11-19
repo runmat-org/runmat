@@ -13,30 +13,16 @@ pub(super) fn prepare_report(
     runtime: &RuntimeContext,
     value: Value,
 ) -> Result<impl std::future::Future<Output = Result<(), RuntimeError>>, RuntimeError> {
-    require_unbounded_workspace(
-        Some(runtime),
-        "details",
-        "display reports require an unbounded workspace",
-    )?;
-    let allocation = CapturedHostAllocation::capture(runtime)
-        .map_err(|source| allocation_error(runtime, source))?;
-    if allocation.is_managed() {
-        return Err(allocation_error(
-            runtime,
-            HostAllocationError::StaleAuthority,
-        ));
-    }
+    let allocation = capture_workspace(runtime)?;
     let scope = runtime.prepare_poll_scope()?;
     let receiver = RootedValue::in_captured_context(value, runtime, &allocation)?;
     Ok(scope.construct_result_unboxed(move |runtime| async move {
-        allocation
-            .check(&runtime)
-            .map_err(|source| allocation_error(&runtime, source))?;
+        check_allocation(&runtime, &allocation)?;
         let value = receiver.value();
         match value {
             Value::Object(_) | Value::HandleObject(_) | Value::ObjectArray(_) => {
-                let subject = select_subject(&runtime, value).await?;
-                let lines = object_lines(&runtime, value, &subject).await?;
+                let subject = select_subject(&runtime, value, &allocation).await?;
+                let lines = object_lines(&runtime, &allocation, value, &subject).await?;
                 publish(&runtime, &allocation, Some(&subject), lines)
             }
             Value::Num(_)
@@ -68,8 +54,37 @@ pub(super) fn prepare_report(
     }))
 }
 
+pub(super) fn capture_workspace(
+    runtime: &RuntimeContext,
+) -> Result<CapturedHostAllocation, RuntimeError> {
+    require_unbounded_workspace(
+        Some(runtime),
+        "details",
+        "display reports require an unbounded workspace",
+    )?;
+    let allocation = CapturedHostAllocation::capture(runtime)
+        .map_err(|source| allocation_error(runtime, source))?;
+    if allocation.is_managed() {
+        return Err(allocation_error(
+            runtime,
+            HostAllocationError::StaleAuthority,
+        ));
+    }
+    Ok(allocation)
+}
+
+pub(super) fn check_allocation(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+) -> Result<(), RuntimeError> {
+    allocation
+        .check(runtime)
+        .map_err(|source| allocation_error(runtime, source))
+}
+
 async fn object_lines(
     runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
     value: &Value,
     subject: &Subject<'_>,
 ) -> Result<Vec<String>, RuntimeError> {
@@ -82,7 +97,7 @@ async fn object_lines(
     } else {
         ""
     };
-    let mut properties = subject.property_lines(runtime).await?;
+    let mut properties = subject.property_lines(runtime, allocation).await?;
     let qualifier = match value {
         Value::ObjectArray(array) if array.len() != 1 => {
             let dimensions =
@@ -137,6 +152,7 @@ fn publish(
             "details report exceeds the selected console text limit",
         ));
     }
+    check().map_err(|source| allocation_error(runtime, source))?;
     record_console_line_guarded(ConsoleStream::Stdout, lines.join("\n"), &check)
 }
 

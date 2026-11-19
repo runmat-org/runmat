@@ -154,9 +154,9 @@ renderer rechecks liveness and the exact declaration receipt after any getter.
 If a getter deletes the handle, the renderer discards the partial listing.
 
 The staged operation propagates getter errors and refuses finite workspaces
-before rooting or reading the receiver. Inherited declarations, dynamic
-properties, static and abstract properties, and complete
-methods, events, and superclass sections remain open. The receiver's
+before rooting or reading the receiver. Static properties, local abstract
+properties, dynamic dependent properties, and complete methods, events,
+and superclass sections remain open. The receiver's
 ordinary method facts retain their original access, role and display attributes,
 including unknown attributes. The property fixture emits no console output and
 does not register `details`.
@@ -175,6 +175,29 @@ console entry under the original invocation, including capture and diary.
 An unavailable declaration or failed property getter prevents publication of
 that report. The renderer does not intercept a getter's own effects.
 
+The property section walks the exact retained class ancestry. The nearest
+declaration wins before visibility filtering, so a private or hidden member
+cannot expose a public same-named ancestor. The section lists public,
+nonhidden inherited declarations and excludes inherited abstract properties.
+An inherited dependent property invokes its selected getter on the original
+receiver through the default member reader.
+
+A live scalar handle includes its public, nonhidden instance properties
+from the dynamic-property owner. Nonscalar arrays use class declarations
+only. The report snapshots the dynamic definitions and rejects names that
+conflict with class declarations. It checks the snapshot and the captured
+invocation before each member poll and before console publication. A getter
+that adds, removes, or changes a dynamic definition invalidates the pending
+report. A visible dynamic dependent property still requires support for its
+getter before it can be displayed.
+
+The staged order follows each class's declaration order, starting with the
+receiver class and then its ancestors, followed by the instance dynamic
+property order. The [R2026a property reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/properties.html)
+distinguishes inherited properties, scalar dynamic properties, and nonscalar
+class-only views. It does not specify combined detailed-display ordering;
+that order needs an R2026a observation before public registration.
+
 For a scalar ordinary handle that has already been deleted, the report
 prints its fully qualified class in the deleted-handle state and skips property
 reads. A one-element object array takes the same scalar route. The receiver
@@ -186,8 +209,8 @@ and the [R2026a handle validity reference](https://www.mathworks.com/help/releas
 
 The plain text path does not publish placeholder links. The public methods,
 events and superclasses inventories and a host path for their links remain
-open. It also needs coverage for inherited and dynamic properties, arrays with
-deleted elements, and other array representations before public registration.
+open. The report also needs coverage for arrays with deleted elements, other
+array representations, and finite workspaces before public registration.
 
 ## Keep constructor declarations separate from dispatch
 
