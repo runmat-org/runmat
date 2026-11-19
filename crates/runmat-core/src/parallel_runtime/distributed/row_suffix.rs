@@ -3,7 +3,9 @@ use runmat_execution::value::ValuePayload;
 use runmat_execution::{
     CancellationToken, DistributedValueHandle, PartitionRange, PartitionSelection,
 };
-use runmat_runtime::context::{host_allocation::require_unbounded_workspace, RuntimeContext};
+use runmat_runtime::context::{
+    host_allocation::require_unbounded_workspace, RuntimeContext, RuntimeDistributedService,
+};
 use runmat_runtime::execution::{value_codec, ExecutionServiceError};
 use runmat_runtime::parallel::{distribution, lease};
 use runmat_runtime::RuntimeError;
@@ -18,16 +20,11 @@ pub(super) fn select(
     owner_store: Rc<RefCell<DistributedStore>>,
     runtime: &RuntimeContext,
     cancellation: &CancellationToken,
-    selected: bool,
+    selected: Option<&Rc<dyn RuntimeDistributedService>>,
     next_generation: &Cell<u64>,
     source: SharedDistributedHandle,
     rows: usize,
 ) -> Result<SharedDistributedHandle, RuntimeError> {
-    if !selected {
-        return Err(unavailable(
-            "the selected execution context does not own this value",
-        ));
-    }
     if runtime.service_ports().collective().is_some() {
         return Err(unavailable(
             "global row selection is available only from the client",
@@ -35,19 +32,43 @@ pub(super) fn select(
     }
     let cancelled =
         || ExecutionServiceError::Cancelled.into_runtime_error_in_context(Some(runtime));
-    let check_cancelled = || {
+    let check_invocation = || {
         if cancellation.is_cancelled() {
             return Err(cancelled());
         }
+        let current_cancellation = runtime.cancellation();
+        if !cancellation.same_generation(&current_cancellation) {
+            return Err(runmat_runtime::build_runtime_error(
+                "tail: the distributed row selection belongs to a previous invocation",
+            )
+            .with_identifier("RunMat:parallel:StaleDistributedLease")
+            .build());
+        }
+        if current_cancellation.is_cancelled() {
+            return Err(cancelled());
+        }
+        if !selected
+            .zip(runtime.service_ports().distributed())
+            .is_some_and(|(original, current)| Rc::ptr_eq(original, current))
+        {
+            return Err(unavailable(
+                "the selected execution context does not own this value",
+            ));
+        }
         Ok(())
     };
-    check_cancelled()?;
-    lease::validate_distributed(runtime, &source)?;
-    require_unbounded_workspace(
-        Some(runtime),
-        "tail",
-        "distributed row selection requires an unrestricted workspace",
-    )?;
+    let check_admission = || {
+        check_invocation()?;
+        require_unbounded_workspace(
+            Some(runtime),
+            "tail",
+            "distributed row selection requires an unrestricted workspace",
+        )?;
+        check_invocation()?;
+        lease::validate_distributed(runtime, &source)?;
+        check_invocation()
+    };
+    check_admission()?;
     // The synchronous codec still uses the legacy scope for its construction
     // roots. Bind it to the same invocation as the explicit selection owner.
     let _scope = runtime.enter();
@@ -91,13 +112,16 @@ pub(super) fn select(
     // A single local execution owner must retain the entire partition directory
     // and every payload. A metadata-only handle cannot authorize a remote read.
     for layout in &layouts {
-        check_cancelled()?;
+        check_invocation()?;
         store.local_part(&source, layout.rank).map_err(|_| {
             unavailable("the selected owner does not retain every partition on this node")
         })?;
     }
     if start == 0 {
-        check_cancelled()?;
+        drop(store);
+        check_admission()?;
+        owner_store.borrow().handle(&source).map_err(super::error)?;
+        check_invocation()?;
         return Ok(source);
     }
     let mut result: DistributedValueHandle = (*source).clone();
@@ -113,7 +137,7 @@ pub(super) fn select(
     let mut result_counts = Vec::with_capacity(layouts.len());
     let mut empty: Option<ValuePayload> = None;
     for mut layout in layouts {
-        check_cancelled()?;
+        check_invocation()?;
         let part = store
             .local_part(&source, layout.rank)
             .map_err(super::error)?;
@@ -178,8 +202,7 @@ pub(super) fn select(
             partition: result_counts,
         };
     }
-    check_cancelled()?;
-    lease::validate_distributed(runtime, &source)?;
+    check_admission()?;
     let generation = super::reserve_generation(next_generation)?;
     result.id = DistributedObjectId::derive(&[
         b"distributed-row-suffix-v1",
@@ -191,11 +214,18 @@ pub(super) fn select(
     let mut store = owner_store.borrow_mut();
     store.handle(&source).map_err(super::error)?;
     let result = SharedDistributedHandle::new(result);
-    if !store
-        .insert_with_commit_check((*result).clone(), parts, || !cancellation.is_cancelled())
-        .map_err(super::error)?
-    {
-        return Err(cancelled());
+    let mut rejection = None;
+    let committed = store
+        .insert_with_commit_check((*result).clone(), parts, || match check_invocation() {
+            Ok(()) => true,
+            Err(error) => {
+                rejection = Some(error);
+                false
+            }
+        })
+        .map_err(super::error)?;
+    if !committed {
+        return Err(rejection.expect("a declined commit records its invocation failure"));
     }
     Ok(result)
 }

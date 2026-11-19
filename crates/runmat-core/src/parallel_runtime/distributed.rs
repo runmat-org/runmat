@@ -256,7 +256,8 @@ impl RuntimeDistributedService for CoreDistributedService {
         let selected = runtime
             .service_ports()
             .distributed()
-            .is_some_and(|owner| std::ptr::addr_eq(Rc::as_ptr(owner), std::ptr::from_ref(self)));
+            .filter(|owner| std::ptr::addr_eq(Rc::as_ptr(owner), std::ptr::from_ref(self)))
+            .cloned();
         let store = Rc::clone(&self.store);
         let next_generation = Rc::clone(&self.next_generation);
         Box::pin(async move {
@@ -264,7 +265,7 @@ impl RuntimeDistributedService for CoreDistributedService {
                 store,
                 &runtime,
                 &cancellation,
-                selected,
+                selected.as_ref(),
                 &next_generation,
                 handle,
                 rows,

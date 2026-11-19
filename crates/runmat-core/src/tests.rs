@@ -15932,8 +15932,10 @@ assert(all(gather(onGrid) == input, "all"));
 
 rows = reshape(uint64(1:30), [5, 3, 2]);
 rows(4, 3, 2) = 0x0020000000000001u64;
+byBlock = distributed(rows);
+assert(isequal(gather(tail(byBlock, 4)), rows(2:5, :, :)));
 rowDistributor = codistributor1d(uint32(1), uint64([2, 1, 1, 1]), uint64([5, 3, 2]));
-byRow = redistribute(distributed(rows), rowDistributor);
+byRow = redistribute(byBlock, rowDistributor);
 suffix = tail(byRow, uint64(4));
 suffixDistributor = getCodistributor(suffix);
 assert(suffixDistributor.Dimension == uint64(1));
@@ -15949,6 +15951,36 @@ assert(isequal(gather(tail(byColumn, 2)), input(3:4, :)));
     )
     .expect("typed redistribution executes");
     assert!(outcome.diagnostics.is_empty(), "{:?}", outcome.diagnostics);
+
+    let variables = session.get_variables().expect("session variables");
+    let Some(runmat_value::Value::Distributed(by_block)) = variables.get("byBlock") else {
+        panic!("expected a distributed row block");
+    };
+    assert_eq!(
+        by_block.scheme,
+        runmat_types::DistributionScheme::Block { dimension: 1 }
+    );
+    let original = runmat_execution::CancellationSource::new();
+    let runtime = session
+        .runtime_context()
+        .clone()
+        .with_cancellation_token(original.token());
+    let owner = runtime
+        .service_ports()
+        .require_distributed("test row selection")
+        .expect("selected distributed owner");
+    for rows in [1, usize::MAX] {
+        let pending = owner.select_row_suffix(runtime.clone(), by_block.clone(), rows);
+        let successor = runmat_execution::CancellationSource::new();
+        let _scope = runtime.scoped_cancellation_token(successor.token());
+        assert!(!original.token().is_cancelled());
+        assert!(!successor.token().is_cancelled());
+        let error = block_on(pending).expect_err("previous invocation cannot return a result");
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:parallel:StaleDistributedLease")
+        );
+    }
 
     for (command, identifier) in [
         ("tail(byRow)", "RunMat:tail:DistributedDisplayUnavailable"),
