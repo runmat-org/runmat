@@ -76,7 +76,7 @@ pub struct ObjectArrayBuilder {
     index: ExactArrayStorageBuilder<usize>,
     hasher: RandomState,
     storage_kind: Option<admission::StorageKind>,
-    builtin_layers: bool,
+    family: Option<BuiltinObjectArrayFamily>,
     unselected: bool,
 }
 impl ObjectArrayBuilder {
@@ -203,12 +203,16 @@ impl ObjectArrayBuilder {
             index,
             hasher: RandomState::new(),
             storage_kind: None,
-            builtin_layers: false,
+            family: None,
             unselected: false,
         })
     }
-    pub fn with_builtin_layers(mut self) -> Self {
-        self.builtin_layers = true;
+    pub fn with_builtin_layers(self) -> Self {
+        self.with_builtin_family(BuiltinObjectArrayFamily::Layer)
+    }
+
+    pub fn with_builtin_family(mut self, family: BuiltinObjectArrayFamily) -> Self {
+        self.family = Some(family);
         self
     }
 
@@ -221,8 +225,8 @@ impl ObjectArrayBuilder {
             });
         }
         let mut storage_kind = self.storage_kind;
-        let admitted = if self.builtin_layers {
-            admission::validate_builtin_layer(&value, self.class_name.as_identity())
+        let admitted = if let Some(family) = self.family {
+            admission::validate_builtin_family_value(family, &value, self.class_name.as_identity())
         } else {
             admission::validate_value(&value, self.class_name.as_identity(), &mut storage_kind)
         };
@@ -246,7 +250,7 @@ impl ObjectArrayBuilder {
         &mut self,
         facts: Rc<SelectedObjectClassFacts>,
     ) -> Result<bool, ObjectArrayBuildError> {
-        if self.builtin_layers || facts.class() != self.class_name.as_identity() {
+        if self.family.is_some() || facts.class() != self.class_name.as_identity() {
             return Err(ObjectArrayBuildError::InvalidProvenance);
         }
         if self.data.expected_len() != 0 {
@@ -285,8 +289,8 @@ impl ObjectArrayBuilder {
             .data
             .try_finish()
             .map_err(|_| ObjectArrayBuildError::Incomplete)?;
-        if self.builtin_layers {
-            admission::validate_builtin_layer_class(&data, self.class_name.as_identity())
+        if let Some(family) = self.family {
+            admission::validate_builtin_family_class(family, &data, self.class_name.as_identity())
                 .map_err(|_| ObjectArrayBuildError::InvalidElement)?;
         }
         Ok(ObjectArray {

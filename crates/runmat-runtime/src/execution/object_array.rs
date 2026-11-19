@@ -10,8 +10,8 @@ use crate::context::{
 };
 use crate::{execution::RootedValue, RuntimeError};
 use runmat_value::{
-    ObjectArray, ObjectArrayBuildError, ObjectArrayBuilder, PreparedObjectClassName,
-    SelectedObjectClassFacts, SharedClassIdentity, SharedShape, Value,
+    BuiltinObjectArrayFamily, ObjectArray, ObjectArrayBuildError, ObjectArrayBuilder,
+    PreparedObjectClassName, SelectedObjectClassFacts, SharedClassIdentity, SharedShape, Value,
 };
 use std::rc::Rc;
 mod shape;

@@ -4,7 +4,16 @@ use super::*;
 pub(crate) enum Class<'a> {
     Owner(&'a SharedClassIdentity),
     Name(&'a str),
-    BuiltinLayer(runmat_types::StaticClassIdentity),
+    BuiltinFamily(BuiltinObjectArrayFamily, runmat_types::StaticClassIdentity),
+}
+
+impl<'a> Class<'a> {
+    pub(crate) fn from_array(array: &'a ObjectArray) -> Self {
+        match array.builtin_family() {
+            Some(family) => Self::BuiltinFamily(family, family.root()),
+            None => Self::Owner(array.class_name_owner()),
+        }
+    }
 }
 #[derive(Clone, Copy)]
 enum Shape<'a> {
@@ -19,7 +28,7 @@ enum Builder {
         shape: SharedShape,
         provenance: Vec<Rc<SelectedObjectClassFacts>>,
         unselected: bool,
-        builtin_layers: bool,
+        family: Option<BuiltinObjectArrayFamily>,
     },
 }
 pub(crate) struct ObjectArrayConstruction<'a> {
@@ -118,9 +127,11 @@ impl<'a> ObjectArrayConstruction<'a> {
         capacity: usize,
         unselected: bool,
     ) -> Result<Self, RuntimeError> {
-        let (class, builtin_layers) = match class {
-            Class::BuiltinLayer(class) => (Class::Name(class.display_name()), true),
-            class => (class, false),
+        let (class, family) = match class {
+            Class::BuiltinFamily(family, class) => {
+                (Class::Name(class.display_name()), Some(family))
+            }
+            class => (class, None),
         };
         let mut quote = match class {
             Class::Owner(class) => match shape {
@@ -135,7 +146,7 @@ impl<'a> ObjectArrayConstruction<'a> {
                     ObjectArrayBuilder::quote_storage_retaining_shape(count, shape, capacity)
                 }
             },
-            Class::BuiltinLayer(_) => unreachable!("canonicalized class form"),
+            Class::BuiltinFamily(..) => unreachable!("canonicalized class form"),
         }
         .map_err(|e| build_error(runtime, e))?;
         if let Class::Name(name) = class {
@@ -187,7 +198,7 @@ impl<'a> ObjectArrayConstruction<'a> {
                         })?
                         .into_identity()
                 }
-                Class::BuiltinLayer(_) => unreachable!("canonicalized class form"),
+                Class::BuiltinFamily(..) => unreachable!("canonicalized class form"),
             };
             receipt
                 .checkpoint(context)
@@ -208,8 +219,8 @@ impl<'a> ObjectArrayConstruction<'a> {
                 .checkpoint(context)
                 .map_err(|e| allocation(runtime, e))?;
             let mut builder = builder.map_err(|e| build_error(runtime, e))?;
-            if builtin_layers {
-                builder = builder.with_builtin_layers();
+            if let Some(family) = family {
+                builder = builder.with_builtin_family(family);
             }
             if unselected {
                 builder = builder.with_unselected_provenance();
@@ -219,7 +230,7 @@ impl<'a> ObjectArrayConstruction<'a> {
             let class = match class {
                 Class::Owner(class) => class.clone(),
                 Class::Name(name) => name.into(),
-                Class::BuiltinLayer(_) => unreachable!("canonicalized class form"),
+                Class::BuiltinFamily(..) => unreachable!("canonicalized class form"),
             };
             Builder::Ordinary {
                 class,
@@ -230,7 +241,7 @@ impl<'a> ObjectArrayConstruction<'a> {
                 },
                 provenance: Vec::with_capacity(capacity),
                 unselected,
-                builtin_layers,
+                family,
             }
         };
         let result = Self {
@@ -257,10 +268,10 @@ impl<'a> ObjectArrayConstruction<'a> {
             Builder::Ordinary {
                 class,
                 provenance,
-                builtin_layers,
+                family,
                 ..
             } => {
-                if *builtin_layers || facts.class() != class.as_identity() {
+                if family.is_some() || facts.class() != class.as_identity() {
                     return Err(build_error(
                         self.runtime,
                         ObjectArrayBuildError::InvalidProvenance,
@@ -321,11 +332,11 @@ impl<'a> ObjectArrayConstruction<'a> {
                 shape,
                 provenance,
                 unselected,
-                builtin_layers,
+                family,
             } => {
                 let data = runmat_value::OutputListStorage::shared_unbounded(data);
-                let mut array = if builtin_layers {
-                    ObjectArray::from_shared_layer_storage_unbounded(class, data, shape)
+                let mut array = if let Some(family) = family {
+                    ObjectArray::from_shared_family_storage_unbounded(family, class, data, shape)
                 } else {
                     ObjectArray::from_shared_storage_unbounded(class, data, shape)
                 }

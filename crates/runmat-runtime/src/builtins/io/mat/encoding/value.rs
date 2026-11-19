@@ -390,10 +390,10 @@ pub(in crate::builtins::io::mat) fn convert_preflighted_value<'a, 'b>(
                 })
             }
             Value::ObjectArray(array) => {
-                if array.is_builtin_layer_family() {
+                if array.builtin_family().is_some() {
                     return Err(owner.error(
                         MatEncodingFailure::Unsupported,
-                        "heterogeneous Layer arrays cannot be stored in the current MAT object-array format",
+                        "heterogeneous object arrays cannot be stored in the current MAT object-array format",
                     ));
                 }
                 let class_name = array.class_name().display_name().to_owned();

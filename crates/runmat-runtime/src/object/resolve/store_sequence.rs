@@ -229,13 +229,7 @@ async fn store_member_sequence_traced_in_scope<'a, M: MemberStoreScope<'a> + 'a>
             let mut output =
                 crate::execution::object_array::ObjectArrayConstruction::new_retaining_shape(
                     runtime,
-                    if array.is_builtin_layer_family() {
-                        crate::execution::object_array::Class::BuiltinLayer(
-                            runmat_types::standard::LAYER_CLASS,
-                        )
-                    } else {
-                        crate::execution::object_array::Class::Owner(array.class_name_owner())
-                    },
+                    crate::execution::object_array::Class::from_array(&array),
                     array.len(),
                     array.shape_owner(),
                     array.selected_provenance().iter(),

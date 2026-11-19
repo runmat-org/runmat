@@ -62,7 +62,7 @@ fn layer_array(
     };
     let mut output = ObjectArrayConstruction::new(
         runtime,
-        Class::BuiltinLayer(class),
+        Class::BuiltinFamily(runmat_value::BuiltinObjectArrayFamily::Layer, class),
         values.len(),
         shape,
         std::iter::empty(),

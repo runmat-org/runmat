@@ -208,30 +208,40 @@ impl ObjectArrayAdmission {
     }
 }
 
-pub(super) fn validate_builtin_layer_class(
+pub(super) fn validate_builtin_family_class(
+    family: BuiltinObjectArrayFamily,
     values: &[Value],
     class: &ClassIdentity,
 ) -> Result<(), String> {
     let admitted = if values.is_empty() {
-        runmat_types::standard::is_layer_array_class(class)
+        class.is(family.root()) || family.leaf_class(class).is_some()
     } else {
-        ObjectArray::common_builtin_layer_class(values.iter().map(Some))
+        family
+            .common_class(values.iter().map(Some))
             .is_some_and(|common| class.is(common))
     };
     if admitted {
         Ok(())
     } else {
-        Err("object array class must be the most specific common builtin layer class".into())
+        Err("object array class must be the most specific common builtin family class".into())
     }
 }
 
-pub(super) fn validate_builtin_layer(value: &Value, class: &ClassIdentity) -> Result<(), String> {
-    if ObjectArray::builtin_layer_leaf(value)
-        .is_some_and(|leaf| class.is(leaf) || class.is(runmat_types::standard::LAYER_CLASS))
+pub(super) fn validate_builtin_family_value(
+    family: BuiltinObjectArrayFamily,
+    value: &Value,
+    class: &ClassIdentity,
+) -> Result<(), String> {
+    if family
+        .leaf(value)
+        .is_some_and(|leaf| class.is(leaf) || class.is(family.root()))
     {
         Ok(())
     } else {
-        Err("object array requires a concrete builtin layer compatible with its class".into())
+        Err(
+            "object array requires a concrete builtin family value compatible with its class"
+                .into(),
+        )
     }
 }
 

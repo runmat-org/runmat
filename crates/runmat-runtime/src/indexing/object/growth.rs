@@ -161,7 +161,7 @@ pub(super) fn assign(
             )
             .ok_or_else(invalid_layer_assignment)?
         };
-        Class::BuiltinLayer(common)
+        Class::BuiltinFamily(runmat_value::BuiltinObjectArrayFamily::Layer, common)
     } else {
         Class::Owner(array.class_name_owner())
     };

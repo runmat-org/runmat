@@ -84,7 +84,7 @@ pub(in crate::builtins::array::shape::cat) fn layers(
         }
         let mut output = ObjectArrayConstruction::new(
             runtime,
-            Class::BuiltinLayer(class),
+            Class::BuiltinFamily(runmat_value::BuiltinObjectArrayFamily::Layer, class),
             geometry.len,
             &shape[..geometry.output_rank],
             std::iter::empty(),

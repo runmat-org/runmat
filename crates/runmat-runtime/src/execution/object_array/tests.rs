@@ -82,42 +82,72 @@ fn denied_and_cancelled_destinations_do_not_publish_or_leak() {
 }
 
 #[test]
-fn builtin_layer_shape_preserves_concrete_slots_under_managed_admission() {
-    use runmat_types::standard::{DROPOUT_LAYER_CLASS, INPUT_LAYER_CLASS, LAYER_CLASS};
+fn builtin_families_preserve_concrete_slots_under_managed_admission() {
+    use runmat_types::standard::{
+        DROPOUT_LAYER_CLASS, INPUT_LAYER_CLASS, UNIT_TEST_LOGGED_RECORD,
+        UNIT_TEST_QUALIFICATION_RECORD,
+    };
+    for (family, first, second) in [
+        (
+            BuiltinObjectArrayFamily::Layer,
+            INPUT_LAYER_CLASS,
+            DROPOUT_LAYER_CLASS,
+        ),
+        (
+            BuiltinObjectArrayFamily::DiagnosticRecord,
+            UNIT_TEST_QUALIFICATION_RECORD,
+            UNIT_TEST_LOGGED_RECORD,
+        ),
+    ] {
+        assert_builtin_family_admission(family, first, second);
+    }
+}
+
+fn assert_builtin_family_admission(
+    family: BuiltinObjectArrayFamily,
+    first: runmat_types::StaticClassIdentity,
+    second: runmat_types::StaticClassIdentity,
+) {
     let (runtime, ledger, _) = runtime(1 << 20);
-    let input = Value::Object(runmat_value::ObjectInstance::new(INPUT_LAYER_CLASS.owned()));
-    let dropout = Value::Object(runmat_value::ObjectInstance::new(
-        DROPOUT_LAYER_CLASS.owned(),
-    ));
+    let a = Value::Object(runmat_value::ObjectInstance::new(first.owned()));
+    let b = Value::Object(runmat_value::ObjectInstance::new(second.owned()));
     assert!(ObjectArray::new(
-        LAYER_CLASS.owned(),
-        vec![input.clone(), dropout.clone()],
+        family.root().owned(),
+        vec![a.clone(), b.clone()],
         vec![2, 1]
     )
     .is_err());
     let mut destination = ObjectArrayConstruction::new(
         Some(&runtime),
-        Class::BuiltinLayer(LAYER_CLASS),
+        Class::BuiltinFamily(family, family.root()),
         2,
         &[2, 1],
         std::iter::empty(),
         false,
     )
     .unwrap();
-    destination.push(input.clone()).unwrap();
-    destination.push(dropout.clone()).unwrap();
+    assert!(destination.push(Value::Num(1.0)).is_err());
+    destination.push(a.clone()).unwrap();
+    destination.push(b.clone()).unwrap();
     let result = destination.finish().unwrap();
     let Value::ObjectArray(array) = result.value() else {
-        panic!("typed Layer array")
+        panic!("typed family array")
     };
-    assert_eq!(array.data(), &[input, dropout.clone()]);
+    assert_eq!(array.builtin_family(), Some(family));
+    assert_eq!(array.data(), &[a, b.clone()]);
+    let empty = select(array, std::iter::empty(), &[1, 0], Some(&runtime)).unwrap();
+    let Value::ObjectArray(empty_array) = empty.value() else {
+        panic!("typed empty family array")
+    };
+    assert_eq!(empty_array.builtin_family(), Some(family));
+    assert!(empty_array.is_empty());
     let selected = select(array, [1, 1].into_iter(), &[1, 2], Some(&runtime)).unwrap();
     let Value::ObjectArray(array) = selected.value() else {
-        panic!("typed DropoutLayer array")
+        panic!("typed concrete array")
     };
-    assert!(array.class_name().is(DROPOUT_LAYER_CLASS));
-    assert_eq!(array.data(), &[dropout.clone(), dropout]);
+    assert!(array.class_name().is(second));
+    assert_eq!(array.data(), &[b.clone(), b]);
     assert!(ledger.snapshot().live_reserved_bytes > 0);
-    drop((result, selected));
+    drop((result, selected, empty));
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }

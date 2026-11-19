@@ -361,6 +361,16 @@ pub mod standard {
         StaticClassIdentity::new("matlab.unittest.diagnostics.Diagnostic");
     pub const UNIT_TEST_STRING_DIAGNOSTIC: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.diagnostics.StringDiagnostic");
+    pub const UNIT_TEST_DIAGNOSTIC_RECORD: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.plugins.diagnosticrecord.DiagnosticRecord");
+    pub const UNIT_TEST_QUALIFICATION_RECORD: StaticClassIdentity = StaticClassIdentity::new(
+        "matlab.unittest.plugins.diagnosticrecord.QualificationDiagnosticRecord",
+    );
+    pub const UNIT_TEST_LOGGED_RECORD: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.plugins.diagnosticrecord.LoggedDiagnosticRecord");
+    pub const UNIT_TEST_EXCEPTION_RECORD: StaticClassIdentity = StaticClassIdentity::new(
+        "matlab.unittest.plugins.diagnosticrecord.ExceptionDiagnosticRecord",
+    );
     pub const UNIT_TEST_CONSTRAINT: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.constraints.Constraint");
     pub const UNIT_TEST_RUNNER: StaticClassIdentity =

@@ -24,8 +24,8 @@ pub mod zoned_datetime;
 
 pub use analyzer_report::{AnalyzerReportEvidence, AnalyzerSourceRevision};
 pub use array::{
-    ObjectArray, ObjectArrayAdmission, ObjectArrayBuildError, ObjectArrayBuilder,
-    ObjectArrayElementError, ObjectArrayQuote, ValidatedObjectArrayParts,
+    BuiltinObjectArrayFamily, ObjectArray, ObjectArrayAdmission, ObjectArrayBuildError,
+    ObjectArrayBuilder, ObjectArrayElementError, ObjectArrayQuote, ValidatedObjectArrayParts,
 };
 pub use builder::{
     ExactObjectBuilder, ExactObjectQuote, ObjectClassPreparationError, ObjectEditInput,

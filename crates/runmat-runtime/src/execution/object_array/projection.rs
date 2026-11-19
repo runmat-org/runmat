@@ -12,11 +12,7 @@ pub(crate) fn copy_source(
     )?;
     let mut output = ObjectArrayConstruction::new_retaining_shape(
         runtime,
-        if source.is_builtin_layer_family() {
-            Class::BuiltinLayer(runmat_types::standard::LAYER_CLASS)
-        } else {
-            Class::Owner(source.class_name_owner())
-        },
+        Class::from_array(source),
         source.len(),
         source.shape_owner(),
         source.selected_provenance().iter(),
@@ -39,7 +35,9 @@ pub(crate) fn select(
         runtime,
     )?;
     let count = indices.clone().count();
-    let capacity = if count == 0 && !source.is_builtin_layer_family() {
+    let family = source.builtin_family();
+    let needs_provenance = count == 0 && family.is_none();
+    let capacity = if needs_provenance {
         source
             .len()
             .checked_add(source.selected_provenance().len())
@@ -47,17 +45,17 @@ pub(crate) fn select(
     } else {
         0
     };
-    let class = if source.is_builtin_layer_family() {
-        Class::BuiltinLayer(
-            ObjectArray::common_builtin_layer_class(
-                indices.clone().map(|index| source.data().get(index)),
-            )
-            .ok_or_else(|| {
-                crate::runtime_error::semantic_error(
-                    "IndexOutOfBounds",
-                    "Layer array selection did not contain an admitted element",
-                )
-            })?,
+    let class = if let Some(family) = family {
+        Class::BuiltinFamily(
+            family,
+            family
+                .common_class(indices.clone().map(|index| source.data().get(index)))
+                .ok_or_else(|| {
+                    crate::runtime_error::semantic_error(
+                        "IndexOutOfBounds",
+                        "Object array selection is out of bounds or contains an invalid class",
+                    )
+                })?,
         )
     } else {
         Class::Owner(source.class_name_owner())
@@ -70,7 +68,7 @@ pub(crate) fn select(
         capacity,
         source.has_unselected_provenance(),
     )?;
-    if count == 0 && !source.is_builtin_layer_family() {
+    if needs_provenance {
         for facts in source.selected_provenance() {
             output.push_provenance(facts.clone())?;
         }

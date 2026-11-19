@@ -738,7 +738,7 @@ mod tests {
                     Some(&runtime),
                 )
                 .unwrap(),
-                None,
+                MatlabRunOptions::default(),
                 supervisor.child_scope_factory(),
                 None,
             )
