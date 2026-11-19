@@ -790,6 +790,14 @@ export type ClipboardHandler = (
   signal: AbortSignal
 ) => ClipboardResponse | Promise<ClipboardResponse>;
 
+export type ExternalWebLaunch = "opened" | "no_browser" | "launch_failed";
+
+/** The owning application accepts or refuses a canonical external URL. */
+export type ExternalWebHandler = (
+  address: string,
+  signal: AbortSignal
+) => ExternalWebLaunch | Promise<ExternalWebLaunch>;
+
 export interface AxesInfo {
   handle: number;
   axesRows: number;
@@ -1361,6 +1369,7 @@ export interface RunMatSessionHandle {
   setQuestionDialogHandler?(handler: QuestionDialogHandler | null): Promise<void>;
   setInputDialogHandler?(handler: InputDialogHandler | null): Promise<void>;
   setClipboardHandler?(handler: ClipboardHandler | null): Promise<void>;
+  setExternalWebHandler?(handler: ExternalWebHandler | null): Promise<void>;
   materializeVariable(
     selector: WorkspaceMaterializeSelector,
     options?: MaterializeVariableOptions
@@ -1488,6 +1497,7 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
   setQuestionDialogHandler?: (handler: QuestionDialogHandler | null) => void;
   setInputDialogHandler?: (handler: InputDialogHandler | null) => void;
   setClipboardHandler?: (handler: ClipboardHandler | null) => void;
+  setExternalWebHandler?: (handler: ExternalWebHandler | null) => void;
   materializeVariable?: (
     selector: WorkspaceMaterializeSelectorWire,
     options?: MaterializeVariableOptionsWire
@@ -3142,6 +3152,14 @@ class WebRunMatSession implements RunMatSessionHandle {
       throw new Error("The loaded runmat-wasm module does not expose setClipboardHandler.");
     }
     this.native.setClipboardHandler(handler);
+  }
+
+  async setExternalWebHandler(handler: ExternalWebHandler | null): Promise<void> {
+    this.ensureActive();
+    if (typeof this.native.setExternalWebHandler !== "function") {
+      throw new Error("The loaded runmat-wasm module does not expose setExternalWebHandler.");
+    }
+    this.native.setExternalWebHandler(handler);
   }
 
   async materializeVariable(

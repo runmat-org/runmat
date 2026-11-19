@@ -8,6 +8,12 @@ use url::Url;
 #[derive(Clone, Eq, PartialEq)]
 pub struct ExternalWebTarget(Url);
 
+impl serde::Serialize for ExternalWebTarget {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
 impl ExternalWebTarget {
     pub fn parse(address: &str) -> Result<Self, RuntimeError> {
         let invalid = || {
@@ -34,7 +40,8 @@ impl ExternalWebTarget {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ExternalWebLaunch {
     Opened,
     NoBrowser,
@@ -86,7 +93,9 @@ mod tests {
             ("HTTPS://example.test/a%20b", "https://example.test/a%20b"),
             ("mailto:local@example.test", "mailto:local@example.test"),
         ] {
-            assert_eq!(ExternalWebTarget::parse(input).unwrap().as_str(), expected);
+            let target = ExternalWebTarget::parse(input).unwrap();
+            assert_eq!(target.as_str(), expected);
+            assert_eq!(serde_json::to_value(target).unwrap(), expected);
         }
         for input in [
             "notes.html",
@@ -171,6 +180,15 @@ mod tests {
             );
             assert_eq!(host.calls.get(), 1);
         }
+        for (result, expected) in [
+            ("opened", ExternalWebLaunch::Opened),
+            ("no_browser", ExternalWebLaunch::NoBrowser),
+            ("launch_failed", ExternalWebLaunch::LaunchFailed),
+        ] {
+            let reply = serde_json::from_value::<ExternalWebLaunch>(result.into()).unwrap();
+            assert_eq!(reply, expected);
+        }
+        assert!(serde_json::from_value::<ExternalWebLaunch>(0.into()).is_err());
         assert_eq!(ambient_host.calls.get(), 0);
     }
 }

@@ -38,6 +38,7 @@ import {
   type RunMatSessionHandle,
   type InputDialogHandler,
   type ClipboardHandler,
+  type ExternalWebHandler,
   type QuestionDialogHandler,
   type RunMatFilesystemProvider,
   type ExecuteRequest,
@@ -187,6 +188,7 @@ interface NativeSession {
   setInputHandler?: (handler: ((req: InputRequest) => unknown) | null) => void;
   setInputDialogHandler?: (handler: InputDialogHandler | null) => void;
   setClipboardHandler?: (handler: ClipboardHandler | null) => void;
+  setExternalWebHandler?: (handler: ExternalWebHandler | null) => void;
   setQuestionDialogHandler?: (handler: QuestionDialogHandler | null) => void;
   setLanguageCompat?: (mode: string) => void;
   setErrorNamespace?: (namespace: string) => void;
@@ -243,11 +245,14 @@ describe("initRunMat wiring", () => {
     vi.restoreAllMocks();
   });
 
-  it("forwards session dialog presenters without replacing the request abort signal", async () => {
+  it("forwards selected host presenters without replacing the request abort signal", async () => {
     const setInputDialogHandler = vi.fn();
     const setQuestionDialogHandler = vi.fn();
     const setClipboardHandler = vi.fn();
-    const native = createMockNativeSession({ setInputDialogHandler, setQuestionDialogHandler, setClipboardHandler });
+    const setExternalWebHandler = vi.fn<(handler: ExternalWebHandler | null) => void>();
+    const native = createMockNativeSession({
+      setInputDialogHandler, setQuestionDialogHandler, setClipboardHandler, setExternalWebHandler
+    });
     __internals.setNativeModuleOverride({
       stringElementWireSchemaVersion: () => 1, default: async () => {},
       initRunMat: async () => native,
@@ -286,9 +291,24 @@ describe("initRunMat wiring", () => {
     expect(setQuestionDialogHandler).toHaveBeenCalledTimes(1);
     native.setInputDialogHandler = undefined;
     await expect(session.setInputDialogHandler!(input)).rejects.toThrow("does not expose setInputDialogHandler");
+    const launch: ExternalWebHandler = async (address, signal) => {
+      expect(address).toBe("https://example.test/a%20b");
+      expect(signal).toBe(controller.signal);
+      return "launch_failed";
+    };
+    await session.setExternalWebHandler!(launch);
+    expect(setExternalWebHandler).toHaveBeenCalledWith(launch);
+    const installedLaunch = setExternalWebHandler.mock.calls[0]?.[0];
+    if (!installedLaunch) throw new Error("expected the installed external browser handler");
+    expect(await installedLaunch("https://example.test/a%20b", controller.signal)).toBe("launch_failed");
+    await session.setExternalWebHandler!(null);
+    expect(setExternalWebHandler).toHaveBeenLastCalledWith(null);
+    native.setExternalWebHandler = undefined;
+    await expect(session.setExternalWebHandler!(launch)).rejects.toThrow("does not expose setExternalWebHandler");
     session.dispose();
     await expect(session.setInputDialogHandler!(input)).rejects.toThrow("disposed");
     await expect(session.setClipboardHandler!(clipboard)).rejects.toThrow("disposed");
+    await expect(session.setExternalWebHandler!(launch)).rejects.toThrow("disposed");
   });
 
   it("rejects absent, stale, or future string-wire schemas before creating a session", async () => {

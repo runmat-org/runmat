@@ -3,8 +3,9 @@ use runmat_filesystem::{
     OpenFileDialogSelection, SaveFileDialogRequest, SaveFileDialogSelection,
 };
 use runmat_runtime::context::{
-    ClipboardRequest, ClipboardResponse, HostInteraction, InputDialogRequest, InputDialogResponse,
-    QuestionDialogRequest, QuestionDialogResponse, RuntimeHostService, RuntimeServiceFuture,
+    ClipboardRequest, ClipboardResponse, ExternalWebLaunch, ExternalWebTarget, HostInteraction,
+    InputDialogRequest, InputDialogResponse, QuestionDialogRequest, QuestionDialogResponse,
+    RuntimeHostService, RuntimeServiceFuture,
 };
 use runmat_runtime::{interaction::InteractionResponse, RuntimeError};
 use std::cell::RefCell;
@@ -30,6 +31,7 @@ pub(crate) struct JsDialogHost {
     question: RefCell<Option<js_sys::Function>>,
     input: RefCell<Option<js_sys::Function>>,
     clipboard: RefCell<Option<js_sys::Function>>,
+    external_web: RefCell<Option<js_sys::Function>>,
 }
 
 impl JsDialogHost {
@@ -53,6 +55,12 @@ impl JsDialogHost {
     }
     pub(crate) fn clipboard_handler(&self) -> Option<js_sys::Function> {
         self.clipboard.borrow().clone()
+    }
+    pub(crate) fn set_external_web_handler(&self, handler: Option<js_sys::Function>) {
+        self.external_web.replace(handler);
+    }
+    pub(crate) fn external_web_handler(&self) -> Option<js_sys::Function> {
+        self.external_web.borrow().clone()
     }
 }
 
@@ -125,36 +133,52 @@ impl RuntimeHostService for JsDialogHost {
         &self,
         request: Rc<QuestionDialogRequest>,
     ) -> RuntimeServiceFuture<Result<QuestionDialogResponse, RuntimeError>> {
-        present_dialog(self.question_handler(), request, DialogKind::Question)
+        present_on_host(self.question_handler(), request, HostRequestKind::Question)
     }
 
     fn request_input(
         &self,
         request: Rc<InputDialogRequest>,
     ) -> RuntimeServiceFuture<Result<InputDialogResponse, RuntimeError>> {
-        present_dialog(self.input_handler(), request, DialogKind::Input)
+        present_on_host(self.input_handler(), request, HostRequestKind::Input)
     }
     fn request_clipboard(
         &self,
         request: Rc<ClipboardRequest>,
     ) -> RuntimeServiceFuture<Result<ClipboardResponse, RuntimeError>> {
-        present_dialog(self.clipboard_handler(), request, DialogKind::Clipboard)
+        present_on_host(
+            self.clipboard_handler(),
+            request,
+            HostRequestKind::Clipboard,
+        )
+    }
+    fn launch_external_web(
+        &self,
+        target: ExternalWebTarget,
+    ) -> RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>> {
+        present_on_host(
+            self.external_web_handler(),
+            Rc::new(target),
+            HostRequestKind::ExternalWeb,
+        )
     }
 }
 
 #[derive(Clone, Copy)]
-enum DialogKind {
+enum HostRequestKind {
     Question,
     Input,
     Clipboard,
+    ExternalWeb,
 }
 
-impl DialogKind {
+impl HostRequestKind {
     fn label(self) -> &'static str {
         match self {
             Self::Question => "question dialog",
             Self::Input => "input dialog",
             Self::Clipboard => "clipboard operation",
+            Self::ExternalWeb => "external browser launch",
         }
     }
 
@@ -172,6 +196,10 @@ impl DialogKind {
                 "The selected host does not provide clipboard access",
                 "RunMat:host:ClipboardUnavailable",
             ),
+            Self::ExternalWeb => (
+                "The active host does not provide external browser launches",
+                "RunMat:host:ExternalWebUnavailable",
+            ),
         };
         runmat_runtime::build_runtime_error(message)
             .with_identifier(identifier)
@@ -182,6 +210,7 @@ impl DialogKind {
             Self::Question => "RunMat:host:QuestionDialogFailed",
             Self::Input => "RunMat:host:InputDialogFailed",
             Self::Clipboard => "RunMat:host:ClipboardFailed",
+            Self::ExternalWeb => "RunMat:host:ExternalWebFailed",
         };
         runmat_runtime::build_runtime_error(message)
             .with_identifier(identifier)
@@ -246,15 +275,15 @@ impl DialogKind {
     }
 }
 
-/// Dialog and clipboard presenters share the browser request/retirement owner.
+/// All selected presenters share the browser request/retirement owner.
 /// A handler must not install a second cancellation listener or controller.
-fn present_dialog<
+fn present_on_host<
     Request: serde::Serialize + 'static,
     Response: serde::de::DeserializeOwned + 'static,
 >(
     handler: Option<js_sys::Function>,
     request: Rc<Request>,
-    kind: DialogKind,
+    kind: HostRequestKind,
 ) -> RuntimeServiceFuture<Result<Response, RuntimeError>> {
     Box::pin(async move {
         let handler = handler.ok_or_else(|| kind.unavailable())?;
@@ -263,7 +292,7 @@ fn present_dialog<
             .map_err(|_| kind.failed(format!("Could not encode the {label} request")))?;
         let controller = web_sys::AbortController::new()
             .map_err(|_| kind.failed(format!("The browser cannot retire {label} requests")))?;
-        let mut retirement = DialogRetirement(Some(controller));
+        let mut retirement = HostRequestRetirement(Some(controller));
         let signal = retirement.0.as_ref().expect("new request").signal();
         let pending = handler
             .call2(&JsValue::UNDEFINED, &request, signal.as_ref())
@@ -293,9 +322,9 @@ fn present_dialog<
     })
 }
 
-struct DialogRetirement(Option<web_sys::AbortController>);
+struct HostRequestRetirement(Option<web_sys::AbortController>);
 
-impl Drop for DialogRetirement {
+impl Drop for HostRequestRetirement {
     fn drop(&mut self) {
         if let Some(controller) = &self.0 {
             controller.abort();

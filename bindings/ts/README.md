@@ -306,6 +306,15 @@ same session ownership as input and question dialogs. Numeric copy formatting
 and the interactive `pastespecial` Import Tool remain unsupported in this
 checkpoint. All verification uses fake clipboard data.
 
+Use `session.setExternalWebHandler` to connect a session to the application's
+external URL presenter. The handler receives a validated HTTP, HTTPS or mail
+address and the request's `AbortSignal`. Return `"opened"` after the platform
+accepts the launch, `"no_browser"` if there is no browser to use, or
+`"launch_failed"` if the platform refuses it. A queued request must retire
+when the signal aborts. The SDK does not open a window by itself or provide
+user activation to a Worker. Local HTML and workspace files use a separate
+viewer path.
+
 ## Browser Worker Execution
 
 An embedding host supplies isolated browser workers through `initRunMat({ executionHost })`. The host transports requests and responses; the Rust runtime owns task scheduling, callable selection, resource admission, and result validation. Without a worker host, a session does not advertise isolated worker execution.
