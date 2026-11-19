@@ -263,7 +263,7 @@ pub fn active_test_context() -> Option<ActiveTestContext> {
 /// span must resolve through the selected runtime to an issued source record.
 pub(crate) fn current_diagnostic_source() -> Option<SourceDescriptor> {
     let runtime = crate::context::legacy::active()?;
-    current_test_context_state().ok()?;
+    current_test_context_state()?;
     let callsite = crate::callsite::current_callsite()?;
     let source_id = callsite.source_id?;
     let source = crate::source_context::source_info_in_context(&runtime, source_id)?;
