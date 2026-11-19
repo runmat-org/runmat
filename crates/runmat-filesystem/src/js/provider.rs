@@ -12,7 +12,7 @@ use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
 pub struct JsFsProvider {
-    funcs: JsFsFuncs,
+    pub(super) funcs: JsFsFuncs,
 }
 
 // SAFETY: this module rejects shared-memory/atomics builds. A provider and its
@@ -23,6 +23,13 @@ unsafe impl Sync for JsFsProvider {}
 
 #[async_trait(?Send)]
 impl FsProvider for JsFsProvider {
+    fn workspace_transfer(&self) -> Option<&dyn crate::workspace::streaming::WorkspaceTransfer> {
+        self.funcs
+            .workspace_transfer
+            .as_ref()
+            .map(|_| self as &dyn crate::workspace::streaming::WorkspaceTransfer)
+    }
+
     fn supports_workspace_transactions(&self) -> bool {
         self.funcs.supports_workspace_transactions()
     }

@@ -14,6 +14,7 @@ use super::convert::{
     parse_metadata, parse_open_file_selection, parse_save_file_selection, path_to_string,
     save_file_request_to_js,
 };
+use super::workspace_streaming::JsWorkspaceTransfer;
 
 #[cfg(test)]
 mod replacement_tests;
@@ -21,6 +22,7 @@ mod replacement_tests;
 #[derive(Clone)]
 pub(super) struct JsFsFuncs {
     bindings: JsValue,
+    pub(super) workspace_transfer: Option<JsWorkspaceTransfer>,
     read_file: Option<Function>,
     read_version: Option<Function>,
     atomic_create_new: Option<Function>,
@@ -63,6 +65,7 @@ impl JsFsFuncs {
         }
         Ok(Self {
             bindings: bindings.clone(),
+            workspace_transfer: JsWorkspaceTransfer::optional(bindings)?,
             read_file: get_fn(bindings, "readFile")?,
             read_version: get_fn(bindings, "readVersion")?,
             atomic_create_new: get_fn(bindings, "atomicCreateNew")?,
