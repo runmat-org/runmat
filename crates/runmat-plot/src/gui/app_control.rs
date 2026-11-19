@@ -72,9 +72,17 @@ pub fn paint_tree(
                 if grid_clip.width() <= 0.0 || grid_clip.height() <= 0.0 {
                     return;
                 }
-                let Some(layout) =
-                    grid.resolve(f64::from(bounds.width()), f64::from(bounds.height()))
-                else {
+                let frames = self.frames;
+                let children = frames
+                    .iter()
+                    .filter(|item| item.parent_slot == Some(frame.slot))
+                    .filter_map(|child| child.grid_cell.map(|cell| (cell, child)));
+                let Some(layout) = grid.resolve(
+                    f64::from(bounds.width()),
+                    f64::from(bounds.height()),
+                    children.clone(),
+                    |child, width| measure_control(ui.painter(), child, width),
+                ) else {
                     return;
                 };
                 if let Some(color) = frame.background_color {
@@ -82,12 +90,8 @@ pub fn paint_tree(
                         .with_clip_rect(grid_clip)
                         .rect_filled(bounds, 0.0, rgb(color));
                 }
-                let frames = self.frames;
-                for child in frames
-                    .iter()
-                    .filter(|item| item.parent_slot == Some(frame.slot))
-                {
-                    if let Some(rect) = child.grid_cell.and_then(|cell| layout.rect(cell)) {
+                for (cell, child) in children {
+                    if let Some(rect) = layout.rect(cell) {
                         self.paint_child(
                             ui,
                             child,
@@ -309,13 +313,12 @@ fn paint_clipped(
         },
         rgb,
     );
-    let padding = if label { 0.0 } else { 6.0 };
+    let padding = control_padding(frame);
     let (x, anchor) = match frame.alignment {
         AppTextAlignment::Left => (rect.left() + padding, Align2::LEFT_CENTER),
         AppTextAlignment::Center => (rect.center().x, Align2::CENTER_CENTER),
         AppTextAlignment::Right => (rect.right() - padding, Align2::RIGHT_CENTER),
     };
-    let font = FontId::proportional(frame.points as f32);
     let text_position = pos2(
         x,
         if panel {
@@ -324,23 +327,69 @@ fn paint_clipped(
             rect.center().y
         },
     );
-    if frame.wrap {
-        let galley = painter.layout(
-            frame.text.clone(),
-            font,
-            color,
-            (rect.width() - padding * 2.0).max(1.0),
-        );
-        let bounds = anchor.anchor_size(text_position, galley.size());
-        painter.galley(bounds.min, galley, color);
-    } else {
-        painter.text(text_position, anchor, &frame.text, font, color);
-    }
+    let galley = control_galley(&painter, frame, color, Some(rect.width()));
+    let bounds = anchor.anchor_size(text_position, galley.size());
+    painter.galley(bounds.min, galley, color);
     // State changes are performed by the Runtime owner. Painting a pressed
     // appearance never writes a value or fires a callback on its own.
     response
         .is_some_and(|response| response.clicked())
         .then_some(AppControlActivation { slot: frame.slot })
+}
+
+fn control_padding(frame: &AppControlFrame) -> f32 {
+    if frame.kind == AppControlKind::Label {
+        0.0
+    } else {
+        6.0
+    }
+}
+
+/// Painting and fit sizing use the same proportional font, padding and
+/// wrapped line layout. Color does not change the metrics.
+fn control_galley(
+    painter: &egui::Painter,
+    frame: &AppControlFrame,
+    color: Color32,
+    allocated_width: Option<f32>,
+) -> std::sync::Arc<egui::Galley> {
+    let font = FontId::proportional(frame.points as f32);
+    if let Some(width) = allocated_width.filter(|_| frame.wrap) {
+        painter.layout(
+            frame.text.clone(),
+            font,
+            color,
+            (width - control_padding(frame) * 2.0).max(1.0),
+        )
+    } else {
+        painter.layout_no_wrap(frame.text.clone(), font, color)
+    }
+}
+
+fn measure_control(
+    painter: &egui::Painter,
+    frame: &AppControlFrame,
+    allocated_width: Option<f64>,
+) -> Option<[f64; 2]> {
+    match frame.kind {
+        AppControlKind::Label | AppControlKind::PushButton | AppControlKind::StateButton { .. } => {
+            let size = control_galley(
+                painter,
+                frame,
+                Color32::WHITE,
+                allocated_width.map(|width| width as f32),
+            )
+            .size();
+            Some([
+                f64::from(size.x + 2.0 * control_padding(frame)),
+                f64::from(size.y),
+            ])
+        }
+        AppControlKind::Panel | AppControlKind::TabGroup { .. } => {
+            Some([frame.position[2], frame.position[3]])
+        }
+        _ => None,
+    }
 }
 
 fn rgb([r, g, b]: [f64; 3]) -> Color32 {
@@ -447,6 +496,50 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     assert_eq!(hit(500.0, 110.0), Some(AppControlActivation { slot: 2 }));
     assert_eq!(hit(300.0, 250.0), Some(AppControlActivation { slot: 3 }));
     assert_eq!(hit(500.0, 250.0), Some(AppControlActivation { slot: 2 }));
+
+    let mut fitted = frames;
+    let spec = fitted[0].grid.as_mut().unwrap();
+    spec.rows = vec![GridTrack::Fit, GridTrack::Weighted(1.0)];
+    spec.columns = vec![GridTrack::Fit, GridTrack::Weighted(1.0)];
+    fitted[3].grid_cell = Some(GridCell {
+        row: [2, 2],
+        column: [1, 1],
+    });
+    fitted[1].text = "M".into();
+    let target = |frames: &[AppControlFrame], x, y| {
+        click_in_viewport(frames, true, pos2(x, y), vec2(400.0, 160.0))
+    };
+    assert_eq!(
+        target(&fitted, 80.0, 9.0),
+        Some(AppControlActivation { slot: 2 })
+    );
+    assert_eq!(
+        target(&fitted, 15.0, 25.0),
+        Some(AppControlActivation { slot: 3 })
+    );
+    fitted[1].points = 36.0;
+    fitted[1].text = "WWWWWW".into();
+    assert_eq!(
+        target(&fitted, 80.0, 9.0),
+        Some(AppControlActivation { slot: 1 })
+    );
+    assert_eq!(
+        target(&fitted, 15.0, 25.0),
+        Some(AppControlActivation { slot: 1 })
+    );
+
+    fitted[0].grid.as_mut().unwrap().columns[0] = GridTrack::Fixed(50.0);
+    fitted[1].points = 12.0;
+    fitted[1].text = "many words repeated ".repeat(20);
+    assert_eq!(
+        target(&fitted, 15.0, 70.0),
+        Some(AppControlActivation { slot: 3 })
+    );
+    fitted[1].wrap = true;
+    assert_eq!(
+        target(&fitted, 15.0, 70.0),
+        Some(AppControlActivation { slot: 1 })
+    );
 }
 
 #[cfg(test)]

@@ -504,6 +504,41 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             "test"
         )
         .is_err());
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(grid.value()),
+            FunctionArgumentView::from_slice(&[Value::from("RowHeight"), Value::from("fit")]),
+            "set",
+        ))
+        .unwrap();
+        let fitted = read(
+            Some(&runtime),
+            &selected(grid.value()),
+            Some("RowHeight"),
+            "test",
+        )
+        .unwrap();
+        let Value::Cell(fitted) = fitted else {
+            panic!("expected cell track property");
+        };
+        assert_eq!(
+            fitted.data(),
+            &[Value::CharArray(runmat_value::CharArray::new_row("fit"))]
+        );
+        let nested_grid = futures::executor::block_on(create_grid_layout(
+            &runtime,
+            FunctionArgumentView::from_slice(std::slice::from_ref(grid.value())),
+        ))
+        .unwrap();
+        assert_eq!(cell(&nested_grid).row, [2, 2]);
+        assert!(futures::executor::block_on(assign_grid_layout_axes(
+            &runtime,
+            nested_grid.value(),
+            Some(&Value::Num(1.0)),
+            None,
+        ))
+        .is_err());
+        assert_eq!(cell(&nested_grid).row, [2, 2]);
         let nested_receiver = selected(right.value()).receiver().clone();
         assert!(futures::executor::block_on(try_delete(Some(&runtime), grid.value())).unwrap());
         assert!(!graphics_receiver_valid(&nested_receiver));

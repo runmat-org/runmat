@@ -39,6 +39,12 @@ pub(super) fn attach(
                 .ok_or_else(|| failure(name, "grid has no remaining track capacity"))?,
         ),
     };
+    if child.grid_cell.is_some_and(|cell| spec.measures(cell)) && !child.has_intrinsic_grid_size() {
+        return Err(failure(
+            name,
+            "nested grid fit requires an intrinsic container size",
+        ));
+    }
     Ok(())
 }
 
@@ -76,15 +82,28 @@ pub(super) fn validate_placement(
     name: &'static str,
 ) -> BuiltinResult<()> {
     if let Some(cell) = child.grid_cell {
-        let admitted = child
+        let spec = child
             .parent_slot
             .and_then(|slot| frames.iter().find(|frame| frame.slot == slot))
             .and_then(|parent| parent.grid.as_ref())
-            .is_some_and(|spec| spec.contains(cell));
-        if !admitted {
+            .filter(|spec| spec.contains(cell))
+            .ok_or_else(|| failure(name, "grid placement exceeds the selected parent's tracks"))?;
+        if spec.measures(cell) && !child.has_intrinsic_grid_size() {
             return Err(failure(
                 name,
-                "grid placement exceeds the selected parent's tracks",
+                "nested grid fit requires an intrinsic container size",
+            ));
+        }
+    }
+    if let Some(spec) = &child.grid {
+        if frames.iter().any(|frame| {
+            frame.parent_slot == Some(child.slot)
+                && frame.grid_cell.is_some_and(|cell| spec.measures(cell))
+                && !frame.has_intrinsic_grid_size()
+        }) {
+            return Err(failure(
+                name,
+                "nested grid fit requires an intrinsic container size",
             ));
         }
     }
@@ -155,6 +174,7 @@ fn track_value(values: &[GridTrack], name: &'static str) -> BuiltinResult<Value>
     let values = values
         .iter()
         .map(|track| match track {
+            GridTrack::Fit => Value::CharArray(runmat_value::CharArray::new_row("fit")),
             GridTrack::Fixed(length) => Value::Num(*length),
             GridTrack::Weighted(weight) => {
                 Value::CharArray(runmat_value::CharArray::new_row(&format!("{weight}x")))
@@ -169,11 +189,8 @@ fn track_value(values: &[GridTrack], name: &'static str) -> BuiltinResult<Value>
 
 fn tracks(value: &Value, name: &'static str) -> BuiltinResult<Vec<GridTrack>> {
     let parse_text = |text: &str| -> BuiltinResult<GridTrack> {
-        if text.eq_ignore_ascii_case("fit") {
-            return Err(failure(
-                name,
-                "fit tracks require content metrics from the selected renderer",
-            ));
+        if text.trim().eq_ignore_ascii_case("fit") {
+            return Ok(GridTrack::Fit);
         }
         text.trim()
             .strip_suffix('x')

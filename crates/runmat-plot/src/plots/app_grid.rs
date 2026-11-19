@@ -1,6 +1,7 @@
 //! Bounded grid layout for the retained app Figure. Geometry uses logical
 //! pixels from the current container, with rows numbered from the top.
 
+use super::app_control::MAX_APP_CONTROLS_PER_FIGURE;
 use serde::{Deserialize, Serialize};
 
 pub const MAX_GRID_TRACKS: usize = 64;
@@ -9,6 +10,7 @@ const MAX_GRID_PIXELS: f64 = 65_536.0;
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GridTrack {
+    Fit,
     Fixed(f64),
     Weighted(f64),
 }
@@ -16,6 +18,7 @@ pub enum GridTrack {
 impl GridTrack {
     fn is_valid(self) -> bool {
         match self {
+            Self::Fit => true,
             Self::Fixed(length) => pixels(length),
             Self::Weighted(weight) => weight > 0.0 && weight <= MAX_GRID_PIXELS,
         }
@@ -68,6 +71,13 @@ impl GridSpec {
             && usize::from(cell.column[1]) <= self.columns.len()
     }
 
+    /// Whether this cell contributes an intrinsic width or height.
+    pub fn measures(&self, cell: GridCell) -> bool {
+        self.contains(cell)
+            && (span_tracks(&self.rows, cell.row).contains(&GridTrack::Fit)
+                || span_tracks(&self.columns, cell.column).contains(&GridTrack::Fit))
+    }
+
     /// Choose a free cell in row-major order, accounting for existing spans.
     /// A full grid grows by one row without moving already placed children.
     pub fn auto_place(&mut self, cells: impl Iterator<Item = GridCell>) -> Option<GridCell> {
@@ -99,22 +109,82 @@ impl GridSpec {
         Some(GridCell::single(self.rows.len(), 1))
     }
 
-    pub fn resolve(&self, width: f64, height: f64) -> Option<GridGeometry> {
+    /// Resolve columns from natural content widths, then rows from content at
+    /// that allocation. The paint owner supplies its actual glyph/layout
+    /// metrics; the model never guesses from characters or a font size.
+    pub fn resolve<T>(
+        &self,
+        width: f64,
+        height: f64,
+        children: impl Iterator<Item = (GridCell, T)> + Clone,
+        mut measure: impl FnMut(&T, Option<f64>) -> Option<[f64; 2]>,
+    ) -> Option<GridGeometry> {
         if !self.is_valid()
             || !width.is_finite()
             || !height.is_finite()
             || width < 0.0
             || height < 0.0
+            || children
+                .clone()
+                .take(MAX_APP_CONTROLS_PER_FIGURE + 1)
+                .count()
+                > MAX_APP_CONTROLS_PER_FIGURE
+            || !children.clone().all(|(cell, _)| self.contains(cell))
         {
             return None;
         }
         let [left, bottom, right, top] = self.padding;
+        let mut fit = Vec::new();
+        if self.columns.contains(&GridTrack::Fit) {
+            for (cell, child) in children.clone() {
+                if span_tracks(&self.columns, cell.column).contains(&GridTrack::Fit) {
+                    let [natural_width, _] = measure(&child, None)?;
+                    fit.push(FitNeed::new(cell.column, natural_width)?);
+                }
+            }
+        }
+        let columns = Axis::resolve(
+            &self.columns,
+            self.column_spacing,
+            width - left - right,
+            &mut fit,
+        );
+        fit.clear();
+        if self.rows.contains(&GridTrack::Fit) {
+            for (cell, child) in children {
+                if span_tracks(&self.rows, cell.row).contains(&GridTrack::Fit) {
+                    let (start, end) = columns.span(cell.column)?;
+                    let [_, measured_height] = measure(&child, Some(end - start))?;
+                    fit.push(FitNeed::new(cell.row, measured_height)?);
+                }
+            }
+        }
         Some(GridGeometry {
-            rows: Axis::resolve(&self.rows, self.row_spacing, height - top - bottom),
-            columns: Axis::resolve(&self.columns, self.column_spacing, width - left - right),
+            rows: Axis::resolve(
+                &self.rows,
+                self.row_spacing,
+                height - top - bottom,
+                &mut fit,
+            ),
+            columns,
             left,
             top: height - top,
         })
+    }
+}
+
+fn span_tracks(tracks: &[GridTrack], [first, last]: [u8; 2]) -> &[GridTrack] {
+    &tracks[usize::from(first - 1)..usize::from(last)]
+}
+
+struct FitNeed {
+    span: [u8; 2],
+    length: f64,
+}
+
+impl FitNeed {
+    fn new(span: [u8; 2], length: f64) -> Option<Self> {
+        (length.is_finite() && length >= 0.0).then_some(Self { span, length })
     }
 }
 
@@ -171,11 +241,42 @@ struct Axis {
 }
 
 impl Axis {
-    fn resolve(tracks: &[GridTrack], spacing: f64, available: f64) -> Self {
+    fn resolve(tracks: &[GridTrack], spacing: f64, available: f64, fit: &mut [FitNeed]) -> Self {
+        let mut content = [0.0_f64; MAX_GRID_TRACKS];
+        // Give single-cell measurements priority. A spanning child contributes
+        // only its remaining intrinsic need after fixed lengths, spacing and
+        // existing intrinsic sizes; distribute that deficit among its fit
+        // tracks. Weighted tracks share the remaining space afterwards.
+        fit.sort_by_key(|need| need.span[1] - need.span[0]);
+        for need in fit {
+            let [first, last] = need.span.map(|index| usize::from(index - 1));
+            let mut assigned = spacing * (last - first) as f64;
+            let mut count = 0_u32;
+            for index in first..=last {
+                match tracks[index] {
+                    GridTrack::Fit => {
+                        count += 1;
+                        assigned += content[index];
+                    }
+                    GridTrack::Fixed(length) => assigned += length,
+                    GridTrack::Weighted(_) => {}
+                }
+            }
+            if count > 0 && need.length > assigned {
+                let extra = (need.length - assigned) / f64::from(count);
+                for index in first..=last {
+                    if tracks[index] == GridTrack::Fit {
+                        content[index] += extra;
+                    }
+                }
+            }
+        }
         let (fixed, weights) =
             tracks
                 .iter()
-                .fold((0.0, 0.0), |(fixed, weights), track| match track {
+                .enumerate()
+                .fold((0.0, 0.0), |(fixed, weights), (index, track)| match track {
+                    GridTrack::Fit => (fixed + content[index], weights),
                     GridTrack::Fixed(length) => (fixed + length, weights),
                     GridTrack::Weighted(weight) => (fixed, weights + weight),
                 });
@@ -188,6 +289,7 @@ impl Axis {
         let mut at = 0.0;
         for (index, track) in tracks.iter().enumerate() {
             let length = match track {
+                GridTrack::Fit => content[index],
                 GridTrack::Fixed(length) => *length,
                 GridTrack::Weighted(weight) => flexible * (*weight / weights),
             };

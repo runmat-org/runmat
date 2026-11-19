@@ -184,6 +184,20 @@ impl AppControlFrame {
             None => 0,
         })
     }
+
+    /// Leaf text is measured from the active font layout. Panels and tab
+    /// groups have declared preferred sizes; nested grids need a propagated
+    /// intrinsic size contract before they can occupy a fitted cell.
+    pub fn has_intrinsic_grid_size(&self) -> bool {
+        matches!(
+            self.kind,
+            AppControlKind::Label
+                | AppControlKind::PushButton
+                | AppControlKind::StateButton { .. }
+                | AppControlKind::Panel
+                | AppControlKind::TabGroup { .. }
+        )
+    }
 }
 
 impl AppControlKind {
@@ -262,7 +276,9 @@ pub(super) fn valid_tree(frames: &[AppControlFrame]) -> bool {
             parent.and_then(|parent| parent.grid.as_ref()),
             frame.grid_cell,
         ) {
-            (Some(grid), Some(cell)) if grid.contains(cell) => {}
+            (Some(grid), Some(cell))
+                if grid.contains(cell)
+                    && (!grid.measures(cell) || frame.has_intrinsic_grid_size()) => {}
             (None, None) => {}
             _ => return false,
         }
