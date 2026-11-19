@@ -310,11 +310,12 @@ impl PreparedRuntimeScope {
     where
         F: Future<Output = Result<O, RuntimeError>>,
     {
+        let cancellation = self.context.cancellation();
         let future = {
             let _guard = self.enter();
             make_future(self.context.clone())
         };
-        inline::ScopedFuture::from_prepared(self, future)
+        inline::ScopedFuture::from_prepared(self, cancellation, future)
     }
 
     pub(crate) fn enter(&self) -> RuntimeContextGuard {
@@ -1215,11 +1216,13 @@ mod tests {
         // restored after each synchronous construction/destruction boundary.
         struct TokenProbe {
             token: runmat_execution::CancellationToken,
+            runtime: super::super::RuntimeContextLocalId,
             dropped: Rc<std::cell::Cell<usize>>,
         }
         impl Drop for TokenProbe {
             fn drop(&mut self) {
                 let active = active_runtime_context().expect("original cleanup runtime");
+                assert_eq!(active.local_identity(), self.runtime);
                 assert!(active.cancellation().same_generation(&self.token));
                 self.dropped.set(self.dropped.get() + 1);
             }
@@ -1230,6 +1233,7 @@ mod tests {
             let dropped = Rc::new(std::cell::Cell::new(0));
             let probe = TokenProbe {
                 token: original_token.clone(),
+                runtime: runtime.local_identity(),
                 dropped: dropped.clone(),
             };
             let factory = RuntimeScopeFactory::new(Some(runtime.clone()), move || async move {
@@ -1253,6 +1257,7 @@ mod tests {
             let entered = Rc::new(std::cell::Cell::new(false));
             let probe = TokenProbe {
                 token: original_token.clone(),
+                runtime: runtime.local_identity(),
                 dropped: dropped.clone(),
             };
             let child_entered = entered.clone();
@@ -1270,12 +1275,74 @@ mod tests {
             assert_eq!(dropped.get(), 1);
             assert!(runtime.cancellation().same_generation(&successor.token()));
         }
+        // First-poll preparation must retain the same token as Pending.
+        // Rebinding a suspended child's original slot must neither poll the
+        // child again nor make its destruction inherit the successor token.
+        // Exercise both inline entry paths without replacing the context or
+        // stripping its invocation/profiling/VM projections.
+        for prepared in [false, true] {
+            for reject_on_poll in [false, true] {
+                let dropped = Rc::new(std::cell::Cell::new(0));
+                let polls = Rc::new(std::cell::Cell::new(0));
+                let probe = TokenProbe {
+                    token: original_token.clone(),
+                    runtime: runtime.local_identity(),
+                    dropped: dropped.clone(),
+                };
+                let child_polls = polls.clone();
+                let work = async move {
+                    let _probe = probe;
+                    std::future::poll_fn(move |_| {
+                        child_polls.set(child_polls.get() + 1);
+                        Poll::<Result<(), crate::RuntimeError>>::Pending
+                    })
+                    .await
+                };
+                let mut future: Pin<Box<dyn Future<Output = Result<(), crate::RuntimeError>>>> =
+                    if prepared {
+                        Box::pin(
+                            runtime
+                                .prepare_poll_scope()
+                                .unwrap()
+                                .construct_result_unboxed(move |_| work),
+                        )
+                    } else {
+                        Box::pin(
+                            RuntimeScopeFactory::new(Some(runtime.clone()), move || work)
+                                .construct(),
+                        )
+                    };
+                assert!(future.as_mut().poll(&mut cx).is_pending());
+                assert_eq!(polls.get(), 1);
+                let _rebound = runtime.scoped_cancellation_token(successor.token());
+                if reject_on_poll {
+                    let Poll::Ready(Err(error)) = future.as_mut().poll(&mut cx) else {
+                        panic!("rebound scope must refuse before polling the child");
+                    };
+                    assert_eq!(
+                        error.identifier(),
+                        Some("RunMat:parallel:InfrastructureFailure")
+                    );
+                    assert_eq!(dropped.get(), 1);
+                }
+                drop(future);
+                assert_eq!(polls.get(), 1);
+                assert_eq!(dropped.get(), 1);
+                assert!(runtime.cancellation().same_generation(&successor.token()));
+                assert_eq!(
+                    active_runtime_context().unwrap().execution().scope_id(),
+                    foreign.execution().scope_id()
+                );
+                assert!(current_command_profiling().is_some());
+            }
+        }
         // Rebound-before-construction is a terminal rejection, not a delayed
         // retry after the mutable slot happens to return to the old token.
         let invoked = Rc::new(std::cell::Cell::new(false));
         let dropped = Rc::new(std::cell::Cell::new(0));
         let probe = TokenProbe {
             token: original_token.clone(),
+            runtime: runtime.local_identity(),
             dropped: dropped.clone(),
         };
         let made = invoked.clone();
