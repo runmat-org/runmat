@@ -99,11 +99,28 @@ pub(super) fn zoned_display_format(format: &str) -> BuiltinResult<String> {
     let mut remaining = format;
     let mut result = String::new();
     while let Some(ch) = remaining.chars().next() {
+        if matches!(ch, 'd' | 'y') {
+            let count = remaining
+                .bytes()
+                .take_while(|&byte| byte == ch as u8)
+                .count();
+            result.push_str(match (ch, count) {
+                ('d', 1) => "%-d",
+                ('d', 2) => "%d",
+                ('y', 1) => "%-Y",
+                ('y', 4) => "%Y",
+                _ => {
+                    return Err(datetime_error(
+                        "datetime: unsupported zoned display format token",
+                    ))
+                }
+            });
+            remaining = &remaining[count..];
+            continue;
+        }
         if let Some((source, target)) = [
-            ("yyyy", "%Y"),
             ("MMM", "%b"),
             ("MM", "%m"),
-            ("dd", "%d"),
             ("HH", "%H"),
             ("mm", "%M"),
             ("ss", "%S"),

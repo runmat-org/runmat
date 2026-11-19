@@ -582,13 +582,18 @@ fn date_retains_only_its_managed_character_result() {
         delegate: DeterministicTimingService,
         parallel: Rc<ComponentParallel>,
         change_policy: Cell<Option<bool>>,
+        change_policy_at_wall: Cell<Option<bool>>,
     }
     impl RuntimeTimingService for Clock {
         fn monotonic_elapsed(&self) -> Duration {
             self.delegate.monotonic_elapsed()
         }
         fn wall_time_since_epoch(&self) -> Duration {
-            self.delegate.wall_time_since_epoch()
+            let instant = self.delegate.wall_time_since_epoch();
+            if let Some(finite) = self.change_policy_at_wall.take() {
+                self.parallel.finite.set(finite);
+            }
+            instant
         }
         fn local_datetime_to_instant(
             &self,
@@ -629,7 +634,7 @@ fn date_retains_only_its_managed_character_result() {
                 schema_version: NATIVE_CLOCK_INPUTS_SCHEMA_VERSION,
                 initial_monotonic_nanos: 0,
                 initial_wall_unix_seconds: 1_700_000_000,
-                initial_wall_nanosecond: 0,
+                initial_wall_nanosecond: 123_456_789,
                 read_step_nanos: 1_000_000_000,
                 local_offset_seconds: 19_800,
                 process_cpu: None,
@@ -639,6 +644,7 @@ fn date_retains_only_its_managed_character_result() {
         .unwrap(),
         parallel: parallel.clone(),
         change_policy: Cell::new(None),
+        change_policy_at_wall: Cell::new(None),
     });
     let runtime = RuntimeContext::with_cancellation(
         Rc::new(crate::execution::RuntimeExecutionService::new()),
@@ -660,20 +666,53 @@ fn date_retains_only_its_managed_character_result() {
     drop(alias);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
 
+    let zoned_now = |runtime: RuntimeContext| {
+        futures::executor::block_on(super::super::constructor_builtin::datetime_builtin_source(
+            Some(runtime),
+            vec![
+                Value::from("now"),
+                Value::from("TimeZone"),
+                Value::from("Asia/Seoul"),
+            ],
+        ))
+    };
+    {
+        let value = zoned_now(runtime.clone()).unwrap();
+        let Value::Object(object) = &value else {
+            panic!("finite zoned datetime")
+        };
+        let dates = runmat_value::zoned_datetime::ZonedArray::from_object(object)
+            .unwrap()
+            .unwrap();
+        assert_eq!(dates.zone(), "Asia/Seoul");
+        assert_eq!(
+            dates.at(0).unwrap().unwrap().parts(),
+            (1_700_000_001, 123_456_789)
+        );
+        assert!(ledger.snapshot().live_claimed_bytes > 0);
+    }
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+
     enum Read {
         Date,
         Clock,
         Calendar(usize),
+        ZonedNow,
     }
     for read in [
         Read::Date,
         Read::Clock,
         Read::Calendar(1),
         Read::Calendar(0),
+        Read::ZonedNow,
     ] {
         for replacement in [false, true] {
             assert_ne!(parallel.finite.get(), replacement);
-            clock.change_policy.set(Some(replacement));
+            if matches!(read, Read::ZonedNow) {
+                clock.change_policy_at_wall.set(Some(replacement));
+            } else {
+                clock.change_policy.set(Some(replacement));
+            }
             // Give each call its own output-count projection. A retired count
             // slot can keep that projection's managed backing until it drops.
             let call_runtime = RuntimeContext::with_cancellation(
@@ -688,6 +727,7 @@ fn date_retains_only_its_managed_character_result() {
             let error = match read {
                 Read::Date => date_builtin(Some(call_runtime)),
                 Read::Clock => super::super::component_builtins::clock_builtin(Some(call_runtime)),
+                Read::ZonedNow => zoned_now(call_runtime),
                 Read::Calendar(outputs) => {
                     let _count = {
                         let _scope = call_runtime.enter();

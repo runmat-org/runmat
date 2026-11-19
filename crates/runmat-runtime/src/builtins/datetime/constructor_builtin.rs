@@ -26,7 +26,7 @@ fn option_preview(text: &str) -> &str {
 
 fn parse_trailing_options<'a>(
     args: crate::call::FunctionArgumentView<'a>,
-    work: &zoned::PosixWork<'_>,
+    work: &zoned::ZonedWork<'_>,
 ) -> BuiltinResult<(usize, DatetimeOptions<'a>)> {
     let mut positional_end = args.len();
     let mut options = DatetimeOptions::default();
@@ -79,9 +79,9 @@ pub(super) async fn datetime_builtin(
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
     ensure_datetime_class_registered();
-    let mut posix = zoned::PosixWork::capture(runtime.as_ref())?;
+    let mut work = zoned::ZonedWork::capture(runtime.as_ref())?;
     let view = args.view();
-    let (positional_end, options) = parse_trailing_options(view, &posix)?;
+    let (positional_end, options) = parse_trailing_options(view, &work)?;
     let positional_inputs = view.range(..positional_end)?;
     if options
         .convert_from
@@ -97,7 +97,7 @@ pub(super) async fn datetime_builtin(
                 "datetime: zoned POSIX conversion expects one numeric input and no InputFormat",
             ));
         }
-        return zoned::from_posix(&mut posix, &positional_inputs[0], &options)
+        return zoned::from_posix(&mut work, &positional_inputs[0], &options)
             .await
             .map_err(|mut error| {
                 error.gpu_gather_retry = crate::GpuGatherRetry::Never;
@@ -109,8 +109,24 @@ pub(super) async fn datetime_builtin(
         .as_deref()
         .is_some_and(|zone| !zone.is_empty())
     {
+        if options.convert_from.is_none()
+            && positional_inputs.len() == 1
+            && zoned::is_now(&positional_inputs[0])
+        {
+            if options.input_format.is_some() {
+                return Err(datetime_argument_error(
+                    "datetime: zoned 'now' accepts TimeZone and optional Format, without InputFormat",
+                ));
+            }
+            return zoned::from_now(&mut work, &options)
+                .await
+                .map_err(|mut error| {
+                    error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+                    error
+                });
+        }
         return Err(datetime_argument_error(
-            "datetime: unsupported option 'TimeZone' outside explicit POSIX-time construction",
+            "datetime: unsupported option 'TimeZone' outside POSIX-time construction or the single text input 'now'",
         ));
     }
     let mut budget = runtime
@@ -195,15 +211,14 @@ pub(super) async fn datetime_builtin(
         .format
         .as_ref()
         .map(|text| {
-            posix
-                .retain_option(text)
+            work.retain_option(text)
                 .map(|text| Value::String(text.into()))
         })
         .transpose()?;
     let input_format = options
         .input_format
         .as_ref()
-        .map(|text| posix.retain_option(text))
+        .map(|text| work.retain_option(text))
         .transpose()?;
     drop(options);
     let positional_inputs = args.into_range(..positional_end)?;

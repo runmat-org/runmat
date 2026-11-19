@@ -174,6 +174,11 @@ pub const DATETIME_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             outputs: &OUTPUT,
         },
         BuiltinSignatureDescriptor {
+            label: "t = datetime(\"now\", \"TimeZone\", zone)",
+            inputs: &WITH_OPTIONS,
+            outputs: &OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
             label: "t = datetime(___, \"Format\", format)",
             inputs: &WITH_OPTIONS,
             outputs: &OUTPUT,

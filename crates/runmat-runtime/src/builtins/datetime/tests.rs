@@ -210,6 +210,50 @@ fn owned_clock_drives_current_relative_and_timezone_calendar_consumers() {
         expected + Duration::seconds(9),
         "a valid date call reads the clock once; an invalid call does not"
     );
+    let construct = |input, zone, format: &str| {
+        futures::executor::block_on(super::constructor_builtin::datetime_builtin_source(
+            Some(runtime.clone()),
+            vec![
+                input,
+                Value::from("TimeZone"),
+                Value::from(zone),
+                Value::from("Format"),
+                Value::from(format),
+            ],
+        ))
+    };
+    let format = "d-MMM-y HH:mm:ss Z";
+    assert!(construct(Value::from("now"), "America/Unknown_City", format).is_err());
+    assert!(construct(
+        Value::from("2024-11-03 01:30:00"),
+        "America/New_York",
+        format
+    )
+    .is_err());
+    let zoned = construct(
+        Value::CharArray(CharArray::new_row("now")),
+        "Asia/Seoul",
+        format,
+    )
+    .unwrap();
+    let Value::Object(object) = &zoned else {
+        panic!("zoned datetime")
+    };
+    let dates = runmat_value::zoned_datetime::ZonedArray::from_object(object)
+        .unwrap()
+        .unwrap();
+    assert_eq!(dates.zone(), "Asia/Seoul");
+    assert_eq!(dates.shape(), &[1, 1]);
+    assert_eq!(dates.at(0).unwrap().unwrap().parts(), (1_700_000_010, 0));
+    assert_eq!(
+        datetime_display_text(&zoned).unwrap().as_deref(),
+        Some("15-Nov-2023 07:13:30 +0900")
+    );
+    assert_eq!(
+        current_naive_local(Some(&runtime)).unwrap(),
+        expected + Duration::seconds(11),
+        "zoned now reads the selected clock once, and invalid zone/input forms read none"
+    );
     assert!(
         current_naive_local(None).is_err(),
         "context-free embedding must not read ambient time"
@@ -226,6 +270,16 @@ fn unadmitted_selected_clock_rejects_current_and_business_relative_text() {
     let error = now_builtin(Some(runtime.clone())).unwrap_err();
     assert_eq!(error.identifier(), Some("RunMat:Clock:ServiceUnavailable"));
     let error = date_builtin(Some(runtime.clone())).unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:Clock:ServiceUnavailable"));
+    let error = futures::executor::block_on(super::constructor_builtin::datetime_builtin_source(
+        Some(runtime.clone()),
+        vec![
+            Value::from("now"),
+            Value::from("TimeZone"),
+            Value::from("Asia/Seoul"),
+        ],
+    ))
+    .unwrap_err();
     assert_eq!(error.identifier(), Some("RunMat:Clock:ServiceUnavailable"));
     let error = futures::executor::block_on(isbusday_builtin(
         Some(runtime),

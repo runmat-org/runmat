@@ -59,7 +59,7 @@ fn datetime_is_one_canonical_identity_with_clock_and_host_contract() {
         DATETIME_CATALOG_ENTRY.placement.residency,
         BuiltinResidencyPolicy::GatherToHost
     );
-    assert_eq!(DATETIME_DESCRIPTOR.signatures.len(), 11);
+    assert_eq!(DATETIME_DESCRIPTOR.signatures.len(), 12);
     assert_eq!(DATETIME_CATALOG_ENTRY.documentation.examples.len(), 10);
     assert!(DATETIME_CATALOG_ENTRY
         .documentation
@@ -240,6 +240,55 @@ fn datetime_infers_explicit_zoned_posix_input_shape() {
     assert!(!zoned
         .properties
         .contains_key(runmat_types::standard::DATETIME_SERIAL_PROPERTY));
+
+    let release_now = |input, zone| {
+        inference::infer(
+            &request(
+                vec![text(), text(), text()],
+                vec![input, LiteralValue::String("TimeZone".into()), zone],
+                1,
+            ),
+            &DATETIME_CATALOG_ENTRY,
+        )
+    };
+    let now = LiteralValue::String("now".into());
+    let seoul = LiteralValue::String("Asia/Seoul".into());
+    let zoned_now = release_now(now.clone(), seoul.clone());
+    assert!(zoned_now.diagnostics.is_empty());
+    assert_eq!(zoned_now.outputs[0].shape, ShapeFact::Scalar);
+    let ValueKindFact::Object(zoned_now) = &zoned_now.outputs[0].kind else {
+        panic!("zoned current time")
+    };
+    assert!(zoned_now.properties_complete);
+    assert_eq!(
+        zoned_now.properties[runmat_types::standard::DATETIME_INSTANT_NANOS_PROPERTY].shape,
+        ShapeFact::Scalar
+    );
+    let civil_now = release_now(now.clone(), LiteralValue::String(String::new()));
+    let ValueKindFact::Object(civil_now) = &civil_now.outputs[0].kind else {
+        panic!("civil current time")
+    };
+    assert!(civil_now
+        .properties
+        .contains_key(runmat_types::standard::DATETIME_SERIAL_PROPERTY));
+    for dynamic in [
+        release_now(LiteralValue::Unknown, seoul.clone()),
+        release_now(now, LiteralValue::Unknown),
+    ] {
+        assert!(dynamic.diagnostics.is_empty());
+        let ValueKindFact::Object(dynamic) = &dynamic.outputs[0].kind else {
+            panic!("datetime")
+        };
+        assert!(!dynamic.properties_complete);
+        assert!(!dynamic
+            .properties
+            .contains_key(runmat_types::standard::DATETIME_SERIAL_PROPERTY));
+    }
+    assert!(
+        !release_now(LiteralValue::String("2024-11-03 01:30".into()), seoul)
+            .diagnostics
+            .is_empty()
+    );
 }
 
 #[test]

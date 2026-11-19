@@ -248,6 +248,19 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
 
     let positional = &request.arguments[..positional_end];
+    let now_input = match positional {
+        [input] if possible_scalar_text(input) => match request.literals.literal_args.first() {
+            Some(LiteralValue::String(text) | LiteralValue::Character(text)) => {
+                Some(text.eq_ignore_ascii_case("now"))
+            }
+            _ => None,
+        },
+        _ => Some(false),
+    };
+    let zoned_now = !explicit_conversion
+        && timezone_seen
+        && timezone_literal != Some("")
+        && now_input != Some(false);
     let supported_zone = timezone_literal
         .map(|zone| runmat_value::zoned_datetime::DatetimeZone::parse(zone).is_some());
     if posix_conversion && (!timezone_seen || supported_zone == Some(false)) {
@@ -256,14 +269,23 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             "POSIX time requires UTC, a fixed offset, or a bundled IANA TimeZone name",
             0,
         ));
-    } else if !explicit_conversion && timezone_literal.is_some_and(|zone| !zone.is_empty()) {
+    } else if !explicit_conversion
+        && timezone_literal.is_some_and(|zone| !zone.is_empty())
+        && (!zoned_now || supported_zone != Some(true))
+    {
         diagnostics.push(argument_error(
             "RM-DATETIME-CONVERSION-TIMEZONE",
-            "a nonempty TimeZone requires explicit POSIX-time construction",
+            "a nonempty TimeZone requires POSIX-time construction or 'now' with a supported zone",
             0,
         ));
     }
-    if input_format
+    if input_format && zoned_now && supported_zone == Some(true) && now_input == Some(true) {
+        diagnostics.push(argument_error(
+            "RM-DATETIME-INPUT-FORMAT",
+            "zoned 'now' accepts TimeZone and optional Format, without InputFormat",
+            0,
+        ));
+    } else if input_format
         && (explicit_conversion
             || positional.len() != 1
             || !matches!(
@@ -282,6 +304,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
     let shape = if unresolved_options {
         ShapeFact::Unknown
+    } else if zoned_now && now_input == Some(true) {
+        ShapeFact::Scalar
     } else if explicit_conversion {
         if positional.len() != 1 {
             diagnostics.push(argument_error(
@@ -382,15 +406,16 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     };
     if !unresolved_options {
         use runmat_types::{standard, NumericClass, NumericDomain, NumericFact};
-        let exact_zoned = posix_conversion
+        let exact_zoned = diagnostics.is_empty()
             && supported_zone == Some(true)
-            && diagnostics.is_empty()
-            && matches!(positional, [input]
-                if input.residency == ResidencyFact::Host
-                    && input.certainty == runmat_types::CertaintyFact::Proven
-                    && matches!(input.storage, StorageFact::Dense | StorageFact::Scalar)
-                    && matches!(input.numeric(), Some(number) if number.domain == NumericDomain::Real)
-                    && input.shape.element_count().is_some());
+            && ((zoned_now && now_input == Some(true))
+                || (posix_conversion
+                    && matches!(positional, [input]
+                        if input.residency == ResidencyFact::Host
+                            && input.certainty == runmat_types::CertaintyFact::Proven
+                            && matches!(input.storage, StorageFact::Dense | StorageFact::Scalar)
+                            && matches!(input.numeric(), Some(number) if number.domain == NumericDomain::Real)
+                            && input.shape.element_count().is_some())));
         let backing: &[(&str, NumericClass)] = if exact_zoned {
             &[
                 (
@@ -402,9 +427,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     NumericClass::UInt32,
                 ),
             ]
-        } else if serial_conversion || !explicit_conversion {
-            // Every successful non-POSIX constructor publishes the civil
-            // serial field, including when an explicitly empty zone is used.
+        } else if serial_conversion
+            || (!explicit_conversion && (!timezone_seen || timezone_literal == Some("")))
+        {
             &[(standard::DATETIME_SERIAL_PROPERTY, NumericClass::Double)]
         } else {
             &[]

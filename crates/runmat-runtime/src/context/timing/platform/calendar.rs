@@ -47,7 +47,12 @@ impl CapturedCalendar {
             .as_ref()
             .is_some_and(CapturedHostAllocation::is_managed)
         {
-            return Err(error(HostAllocationError::MissingManagedOwner));
+            return Err(crate::build_runtime_error(
+                "datetime: named time-zone display requires unbounded host allocation",
+            )
+            .with_identifier("RunMat:datetime:ZoneDisplayAllocation")
+            .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+            .build());
         }
         if let Some((runtime, owner)) = runtime.zip(owner.as_ref()) {
             owner.check(runtime).map_err(error)?;

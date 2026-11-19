@@ -27,13 +27,13 @@ impl std::ops::Deref for OptionText<'_> {
     }
 }
 
-pub(super) struct PosixWork<'a> {
+pub(super) struct ZonedWork<'a> {
     runtime: Option<&'a RuntimeContext>,
     authority: Option<CapturedHostAllocation>,
     budget: Option<crate::execution::CpuCooperationBudget>,
 }
 
-impl<'a> PosixWork<'a> {
+impl<'a> ZonedWork<'a> {
     pub(super) fn capture(runtime: Option<&'a RuntimeContext>) -> BuiltinResult<Self> {
         let authority = runtime
             .map(CapturedHostAllocation::capture)
@@ -171,25 +171,67 @@ fn datetime_allocation_error(
     let mut error = host_allocation_runtime_error(
         runtime,
         "RunMat:datetime:AllocationFailed",
-        "datetime: POSIX instant allocation failed",
+        "datetime: zoned instant allocation failed",
         cause,
     );
     error.gpu_gather_retry = crate::GpuGatherRetry::Never;
     error
 }
 
+fn explicit_zone<'a>(options: &'a DatetimeOptions<'_>) -> BuiltinResult<DatetimeZone<'a>> {
+    let label = options.time_zone.as_deref().expect("explicit zone");
+    DatetimeZone::parse(label).ok_or_else(|| {
+        datetime_argument_error(
+            "datetime: TimeZone must be UTC, a fixed ±HH:mm offset, or a bundled IANA name",
+        )
+    })
+}
+
+pub(super) fn is_now(input: &Value) -> bool {
+    let is_now = |text: &str| text.eq_ignore_ascii_case("now");
+    match input {
+        Value::String(text) => text.as_str().is_some_and(is_now),
+        Value::StringArray(array) if array.validate_layout().is_ok() => {
+            matches!(array.data(), [text] if text.as_str().is_some_and(is_now))
+        }
+        Value::CharArray(array)
+            if array.data().len() == 3
+                && array.rows == 1
+                && crate::builtins::common::shape::effective_rank(array.shape()) == 2
+                && array.validate_layout().is_ok() =>
+        {
+            array.data().iter().zip(b"now").all(|(unit, lower)| {
+                u8::try_from(unit.raw()).is_ok_and(|byte| byte.eq_ignore_ascii_case(lower))
+            })
+        }
+        _ => false,
+    }
+}
+
+pub(super) async fn from_now(
+    work: &mut ZonedWork<'_>,
+    options: &DatetimeOptions<'_>,
+) -> BuiltinResult<Value> {
+    let zone = explicit_zone(options)?;
+    let runtime = work
+        .runtime
+        .ok_or_else(|| datetime_error("current calendar time requires a runtime context"))?;
+    let timing = runtime.service_ports().timing()?;
+    work.check()?;
+    let sample = timing.wall_time_since_epoch();
+    work.check()?;
+    let instant = super::super::conversion::wall_calendar_instant(sample)?;
+    let value = PosixInstant::new(instant.unix_seconds(), instant.nanosecond())
+        .ok_or_else(|| datetime_error("current clock cannot be represented as a POSIX instant"))?;
+    from_instants(work, zone, &[1, 1], 1, options, |_| Ok(Some(value))).await
+}
+
 pub(super) async fn from_posix(
-    work: &mut PosixWork<'_>,
+    work: &mut ZonedWork<'_>,
     input: &Value,
     options: &DatetimeOptions<'_>,
 ) -> BuiltinResult<Value> {
-    let runtime = work.runtime;
-    let label = options.time_zone.as_deref().expect("explicit zone");
-    let zone = DatetimeZone::parse(label).ok_or_else(|| {
-        datetime_argument_error(
-            "datetime: POSIX conversion requires UTC, a fixed ±HH:mm offset, or a bundled IANA TimeZone name",
-        )
-    })?;
+    let zone = explicit_zone(options)?;
     let (shape, len) = match input {
         Value::Tensor(tensor) => (tensor.shape(), tensor.len()),
         Value::Int(_) | Value::Num(_) => (&[1, 1][..], 1),
@@ -216,6 +258,29 @@ pub(super) async fn from_posix(
         ));
     }
     let shape = if shape.is_empty() { &[1, 1] } else { shape };
+    from_instants(work, zone, shape, len, options, |index| {
+        let numeric = match input {
+            Value::Num(value) => NumericScalar::F64(*value),
+            Value::Int(value) => value.clone().into(),
+            Value::Tensor(tensor) => tensor
+                .numeric_value_at(index)
+                .ok_or_else(|| datetime_error("invalid numeric POSIX input storage"))?,
+            _ => unreachable!("validated POSIX input"),
+        };
+        convert(numeric)
+    })
+    .await
+}
+
+async fn from_instants(
+    work: &mut ZonedWork<'_>,
+    zone: DatetimeZone<'_>,
+    shape: &[usize],
+    len: usize,
+    options: &DatetimeOptions<'_>,
+    mut instant_at: impl FnMut(usize) -> BuiltinResult<Option<PosixInstant>>,
+) -> BuiltinResult<Value> {
+    let runtime = work.runtime;
     let retained = HostAllocationPlan::retained_tensor_bytes(NumericDType::I64, shape)
         .and_then(|bytes| {
             bytes
@@ -244,15 +309,15 @@ pub(super) async fn from_posix(
     while begin < len {
         let end = begin.saturating_add(work.bounded_chunk()).min(len);
         for index in begin..end {
-            let numeric = match input {
-                Value::Num(value) => NumericScalar::F64(*value),
-                Value::Int(value) => value.clone().into(),
-                Value::Tensor(tensor) => tensor
-                    .numeric_value_at(index)
-                    .ok_or_else(|| datetime_error("invalid numeric POSIX input storage"))?,
-                _ => unreachable!("validated POSIX input"),
-            };
-            output.set(index, convert(numeric, zone)?);
+            let instant = instant_at(index)?;
+            if instant.is_some_and(|value| {
+                RuntimeCalendarInstant::from_zoned_posix_instant(value, zone).is_none()
+            }) {
+                return Err(datetime_argument_error(
+                    "datetime: POSIX time is outside the supported calendar range",
+                ));
+            }
+            output.set(index, instant);
         }
         work.cooperate((end - begin) as u64).await?;
         begin = end;
@@ -293,7 +358,7 @@ pub(super) async fn from_posix(
     Ok(object.into_value_and_lease().0)
 }
 
-fn convert(numeric: NumericScalar, zone: DatetimeZone<'_>) -> BuiltinResult<Option<PosixInstant>> {
+fn convert(numeric: NumericScalar) -> BuiltinResult<Option<PosixInstant>> {
     let out_of_range =
         || datetime_argument_error("datetime: POSIX time is outside the supported calendar range");
     let (seconds, nanos) = match numeric {
@@ -313,9 +378,9 @@ fn convert(numeric: NumericScalar, zone: DatetimeZone<'_>) -> BuiltinResult<Opti
             0,
         ),
     };
-    let instant = PosixInstant::new(seconds, nanos).ok_or_else(out_of_range)?;
-    RuntimeCalendarInstant::from_zoned_posix_instant(instant, zone).ok_or_else(out_of_range)?;
-    Ok(Some(instant))
+    PosixInstant::new(seconds, nanos)
+        .map(Some)
+        .ok_or_else(out_of_range)
 }
 
 fn float_seconds(value: f64) -> BuiltinResult<Option<(i64, u32)>> {

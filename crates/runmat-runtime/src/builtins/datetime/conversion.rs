@@ -261,15 +261,17 @@ pub(super) fn current_naive_local(
         .ok_or_else(|| datetime_error("current calendar time requires a runtime context"))?;
     let timing = runtime.service_ports().timing()?;
     timing
-        .local_datetime_at_instant(
-            crate::context::RuntimeCalendarInstant::from_epoch_duration(
-                timing.wall_time_since_epoch(),
-            )
-            .ok_or_else(|| datetime_error("current clock is outside the signed calendar range"))?,
-        )
+        .local_datetime_at_instant(wall_calendar_instant(timing.wall_time_since_epoch())?)
         .ok_or_else(|| {
             datetime_error("current calendar time is unavailable under the runtime clock policy")
         })
+}
+
+pub(super) fn wall_calendar_instant(
+    sample: std::time::Duration,
+) -> BuiltinResult<crate::context::RuntimeCalendarInstant> {
+    crate::context::RuntimeCalendarInstant::from_epoch_duration(sample)
+        .ok_or_else(|| datetime_error("current clock is outside the signed calendar range"))
 }
 
 pub(super) fn days_in_month(year: i32, month: u32) -> BuiltinResult<u32> {
