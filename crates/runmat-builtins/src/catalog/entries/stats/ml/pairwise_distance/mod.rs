@@ -12,7 +12,7 @@ pub use pdist::PDIST_CATALOG_ENTRY;
 pub use pdist2::PDIST2_CATALOG_ENTRY;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
-    values.push(&DIST_CATALOG_ENTRY);
+    legacy_dist::extend_entries(values);
     values.extend(pdist::ENTRIES.iter().copied());
     values.extend(pdist2::ENTRIES.iter().copied());
 }

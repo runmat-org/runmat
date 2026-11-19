@@ -6,6 +6,10 @@ use runmat_types::{
     ValueFact,
 };
 
+pub(super) fn extend_entries(values: &mut Vec<&'static BuiltinCatalogEntry>) {
+    values.push(&DIST_CATALOG_ENTRY);
+}
+
 /// Commands for the legacy neural-network weight function. Recognition alone
 /// does not imply support for a command's return representation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
