@@ -213,6 +213,8 @@ pub(crate) mod subplot;
 pub(crate) mod subtitle;
 #[path = "ops/suptitle.rs"]
 pub(crate) mod suptitle;
+#[path = "ops/slice.rs"]
+pub(crate) mod slice;
 #[path = "ops/surf.rs"]
 pub(crate) mod surf;
 #[path = "ops/surfc.rs"]
