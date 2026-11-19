@@ -1,5 +1,5 @@
 //! Independent original-pencil residual; callable products are not replayed.
-use super::{BuiltinResult, Coefficient, Operator, Scalar, Work};
+use super::{BuiltinResult, Coefficient, Operator, PencilNorms, Scalar, Work};
 impl<T: Scalar> Operator<'_, T> {
     /// Verify the original matrix pencil, not merely the inverse action's
     /// Ritz residual. Callable inverse actions cannot manufacture an A view;
@@ -11,6 +11,7 @@ impl<T: Scalar> Operator<'_, T> {
         flags: &mut [usize],
         native: &mut [T],
         complex: &mut [num_complex::Complex64],
+        norms: Option<PencilNorms>,
         tolerance: f64,
         work: &mut Work<'_>,
     ) -> BuiltinResult<()> {
@@ -65,6 +66,8 @@ impl<T: Scalar> Operator<'_, T> {
             let mut anorm = super::super::residual_norm::Norm::new();
             let mut bnorm = anorm;
             let mut residual = anorm;
+            let mut residual_inf = 0.0_f64;
+            let mut vector_inf = 0.0_f64;
             for row in 0..n {
                 let b = if self.is_generalized() {
                     bv[row]
@@ -73,13 +76,48 @@ impl<T: Scalar> Operator<'_, T> {
                 };
                 anorm.add(av[row]);
                 bnorm.add(b);
-                residual.add(av[row] - lambda * b);
+                let difference = av[row] - lambda * b;
+                residual.add(difference);
+                if norms.is_some() {
+                    residual_inf = include_magnitude(residual_inf, difference);
+                    vector_inf = include_magnitude(vector_inf, vector[row]);
+                }
                 work.tick().await?;
             }
-            let converged =
-                super::super::residual_norm::converged(residual, anorm, lambda, bnorm, tolerance);
+            let relative = || {
+                super::super::residual_norm::converged(residual, anorm, lambda, bnorm, tolerance)
+            };
+            let converged = match norms {
+                Some(PencilNorms { a, b }) => {
+                    let magnitude = lambda.norm();
+                    let scale = (a + magnitude * b) * vector_inf;
+                    if scale.is_finite() && scale > 0.0 {
+                        runmat_sparse_solvers::backward_error::eigenpair_backward_error(
+                            residual_inf,
+                            magnitude,
+                            a,
+                            b,
+                            vector_inf,
+                        ) <= tolerance
+                    } else {
+                        // The scale-free action test still works if the
+                        // explicit denominator cannot be represented.
+                        relative()
+                    }
+                }
+                None => relative(),
+            };
             flags[column] = usize::from(converged);
         }
         work.flush().await
+    }
+}
+
+fn include_magnitude(previous: f64, value: num_complex::Complex64) -> f64 {
+    let magnitude = value.norm();
+    if magnitude.is_finite() {
+        previous.max(magnitude)
+    } else {
+        f64::INFINITY
     }
 }

@@ -96,7 +96,7 @@ answer: "Yes, for native single/double real/complex CSC coefficients. Products r
     BuiltinDocumentationFaq { question: "Which sigma selectors are supported?",
 answer: "RunMat supports numeric shifts plus `largestabs`, `smallestabs`, `largestreal`, `smallestreal`, `bothendsreal`, `largestimag`, `smallestimag`, `bothendsimag`, and the documented aliases such as `lm`, `sm`, `lr`, `sr`, `la`, `sa`, `be`, `li`, and `si`." },
     BuiltinDocumentationFaq { question: "What does the convergence flag mean?",
-answer: "For iteration it is 0 only when all selected residual checks pass, otherwise 1. Matrix problems additionally check the original pencil A*v-lambda*B*v; callable inverse forms check the actual transformed operator products without replaying callbacks. Exact dense decomposition returns 0 or raises an error." },
+answer: "The flag is 0 when every selected eigenpair meets the tolerance and 1 otherwise. For explicit iterative matrices, RunMat measures the residual of the original pencil using coefficient and vector norms at the solve precision when that scale is available. This avoids demanding a residual below working precision for small eigenvalues. Supplied factored coefficients use an action-relative check. Callable inverse forms check recorded products without replaying callbacks. An exact dense decomposition returns 0 or raises an error." },
 ];
 const LINKS: &[BuiltinDocumentationLink] = &[
     BuiltinDocumentationLink {
