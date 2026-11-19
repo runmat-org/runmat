@@ -200,7 +200,9 @@ fn default_barrier_beam_preserves_feasibility_and_progress_across_constraint_uni
                     assert!(violation <= 1e-7);
                     assert!(
                         (x[0] - expected_b).abs() < 1e-4 && (x[1] - expected_h).abs() < 1e-4,
-                        "{x:?}"
+                        "analytic={analytic} stress_unit={stress_unit} x={x:?} flag={flag} iterations={:?} firstorderopt={:?}",
+                        info.fields["iterations"],
+                        info.fields["firstorderopt"]
                     );
                     let Value::Struct(lambda) = &values[4] else {
                         panic!("original-unit nonlinear multipliers")

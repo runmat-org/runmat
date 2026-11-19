@@ -153,7 +153,15 @@ impl State {
         let mut z = zeros(layout.inequalities, owner, cooperation).await?;
         for (row, &kind) in layout.rows.iter().enumerate() {
             if let Row::Inequality(index) = kind {
-                s[index] = original.b[row].max(layout.scale[row]);
+                s[index] = match original.roles[row] {
+                    // The initial point is strictly inside each nonfixed
+                    // bound. Its distance is already a positive slack.
+                    // Inventing a larger one lets the Newton step drive the
+                    // variable into the bound while its slack stays far away,
+                    // so the bound guard then throttles the entire direction.
+                    Role::Lower(_) | Role::Upper(_) => original.b[row],
+                    _ => original.b[row].max(layout.scale[row]),
+                };
                 z[index] = 1.0 / s[index];
                 if !s[index].is_finite()
                     || !z[index].is_finite()
