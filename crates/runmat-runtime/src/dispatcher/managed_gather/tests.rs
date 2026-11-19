@@ -587,10 +587,10 @@ fn managed_deny_cancel_and_revocation_never_publish_or_retire_physical_callback_
         let stop = CancellationSource::new();
         let denied = ManagedHostEffectLedger::new(0);
         assert_eq!(
-            block_on(borrowed(&Value::Num(9.0), &runtime(&denied, &stop))).unwrap(),
+            block_on(borrowed(&Value::Num(9.0), &runtime(&denied, &stop), None)).unwrap(),
             Value::Num(9.0)
         );
-        assert!(block_on(borrowed(&input, &runtime(&denied, &stop))).is_err());
+        assert!(block_on(borrowed(&input, &runtime(&denied, &stop), None)).is_err());
         assert_eq!(provider.factories.load(Ordering::SeqCst), 0);
         assert_eq!(denied.snapshot().live_reserved_bytes, 0);
         for reason in [CancellationReason::User, CancellationReason::Deadline] {
@@ -616,7 +616,7 @@ fn managed_deny_cancel_and_revocation_never_publish_or_retire_physical_callback_
         let ledger = ManagedHostEffectLedger::new(1024 * 1024);
         let runtime = runtime(&ledger, &stop);
         provider.pending.store(1, Ordering::SeqCst);
-        let mut pending = Box::pin(borrowed(&input, &runtime));
+        let mut pending = Box::pin(borrowed(&input, &runtime, None));
         let mut cx = Context::from_waker(std::task::Waker::noop());
         assert!(pending.as_mut().poll(&mut cx).is_pending());
         assert_eq!(provider.factories.load(Ordering::SeqCst), 1);

@@ -351,7 +351,7 @@ mod tests {
         );
 
         let mut nested = runmat_value::UnboundedStructValueBuilder::new();
-        nested.insert("Plan".into(), tall.clone());
+        nested.insert("Plan", tall.clone());
         let nested = Value::Cell(
             runmat_value::CellArray::new(vec![Value::Struct(nested.finish())], 1, 1).unwrap(),
         );
