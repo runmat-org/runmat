@@ -246,13 +246,22 @@ fn nested_process_stack_calls_retire_a_pending_leaf_on_drop() {
             eprintln!("vm-process-dispatch-drop phase: first poll begins");
             assert!(matches!(pending.as_mut().poll(&mut cx), Poll::Pending));
             let active = runtime.profiler_collector_status().unwrap();
-            assert_eq!(active.active, NESTED_PROCESS_DEPTH);
+            // interpret_workspace owns one additional unidentified root frame.
+            // Its lifetime encloses the selected semantic chain, even though
+            // this hand-authored bytecode issues no immutable script identity.
+            let expected_frames = NESTED_PROCESS_DEPTH + 1;
+            assert_eq!(active.active, expected_frames);
+            assert_eq!(active.invocations, expected_frames);
+            assert_eq!(active.semantic, NESTED_PROCESS_DEPTH);
+            assert_eq!(active.parented, NESTED_PROCESS_DEPTH);
             assert_eq!(active.completed, 0);
             eprintln!("vm-process-dispatch-drop phase: first poll returned Pending");
             eprintln!("vm-process-dispatch-drop phase: pending chain drop begins");
             drop(pending);
             let retired = runtime.profiler_collector_status().unwrap();
             assert_eq!(retired.active, 0);
+            assert_eq!(retired.invocations, expected_frames);
+            assert_eq!(retired.semantic, NESTED_PROCESS_DEPTH);
             assert_eq!(
                 retired.completed, 0,
                 "abandonment cannot fabricate normal frame exits"
