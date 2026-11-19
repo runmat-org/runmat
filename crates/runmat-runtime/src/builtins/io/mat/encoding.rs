@@ -4,6 +4,7 @@ use super::cooperation::MatCodecCooperation;
 use super::format::{MatArray, MatClass, MatData};
 
 mod diagnostics;
+use crate::builtins::introspection::object_serialization::MatDeferredPreflight;
 use crate::{gather_if_needed_async, BuiltinResult};
 use diagnostics::MatEncodingFailure;
 pub(crate) use diagnostics::MatEncodingOwner;
@@ -18,9 +19,9 @@ pub(super) struct MatVar {
 }
 
 mod value;
+pub(super) use value::convert_preflighted_value;
 #[cfg(test)]
-use value::convert_value;
-pub(super) use value::convert_value_with_cooperation;
+use value::{convert_value, convert_value_with_cooperation};
 
 async fn completed(
     cooperation: &mut Option<&mut MatCodecCooperation<'_>>,
@@ -32,6 +33,20 @@ async fn completed(
     Ok(())
 }
 
+async fn inspect_deferred(
+    preflight: &MatDeferredPreflight,
+    value: &Value,
+    cooperation: &mut Option<&mut MatCodecCooperation<'_>>,
+) -> BuiltinResult<()> {
+    if let Some(cooperation) = cooperation.as_deref_mut() {
+        preflight
+            .inspect_with(value, async |work| cooperation.completed(work).await)
+            .await
+    } else {
+        preflight.inspect(value).await
+    }
+}
+
 mod scalars;
 use scalars::tensor_dtype_mat_class;
 
@@ -39,29 +54,31 @@ mod writer;
 pub(in crate::builtins::io::mat) use writer::write_mat_bytes_cooperative;
 pub(super) use writer::write_mat_file;
 pub async fn encode_workspace_to_mat_bytes(entries: &[(String, Value)]) -> BuiltinResult<Vec<u8>> {
-    encode_workspace_to_mat_bytes_for_owner(entries, MatEncodingOwner::Save, None).await
+    let preflight = MatDeferredPreflight::capture(None)?;
+    encode_workspace_to_mat_bytes_for_owner(entries, MatEncodingOwner::Save, None, &preflight).await
 }
 
 pub(crate) async fn encode_workspace_to_mat_bytes_for_owner(
     entries: &[(String, Value)],
     owner: MatEncodingOwner,
     mut cooperation: Option<&mut MatCodecCooperation<'_>>,
+    preflight: &MatDeferredPreflight,
 ) -> BuiltinResult<Vec<u8>> {
     for (_, value) in entries {
-        completed(&mut cooperation, 0).await?;
-        crate::builtins::introspection::object_serialization::reject_deferred_tall(value)?;
+        inspect_deferred(preflight, value, &mut cooperation).await?;
     }
     let mut mat_vars = Vec::with_capacity(entries.len());
     for (name, value) in entries {
         completed(&mut cooperation, 0).await?;
         let array =
-            convert_value_with_cooperation(value.clone(), owner, cooperation.as_deref_mut())
+            convert_preflighted_value(value.clone(), owner, cooperation.as_deref_mut(), preflight)
                 .await?;
         mat_vars.push(MatVar {
             name: name.clone(),
             array,
         });
     }
+    preflight.check_current()?;
     write_mat_bytes_cooperative(&mat_vars, owner, cooperation).await
 }
 

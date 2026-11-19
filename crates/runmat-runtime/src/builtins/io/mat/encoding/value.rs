@@ -24,10 +24,32 @@ async fn gather_with_cooperation(
     }
 }
 
+#[cfg(test)]
 pub(in crate::builtins::io::mat) fn convert_value_with_cooperation<'a, 'b>(
     value: Value,
     owner: MatEncodingOwner,
     mut cooperation: Option<&'a mut MatCodecCooperation<'b>>,
+) -> LocalBoxFuture<'a, BuiltinResult<MatArray>> {
+    let preflight = MatDeferredPreflight::capture(
+        cooperation
+            .as_deref()
+            .and_then(MatCodecCooperation::runtime),
+    );
+    let root = crate::execution::RootedValueLease::for_traced(&value)
+        .map_err(|error| error.into_runtime_error());
+    Box::pin(async move {
+        let _root = root?;
+        let preflight = preflight?;
+        inspect_deferred(&preflight, &value, &mut cooperation).await?;
+        convert_preflighted_value(value, owner, cooperation, &preflight).await
+    })
+}
+
+pub(in crate::builtins::io::mat) fn convert_preflighted_value<'a, 'b>(
+    value: Value,
+    owner: MatEncodingOwner,
+    mut cooperation: Option<&'a mut MatCodecCooperation<'b>>,
+    preflight: &'a MatDeferredPreflight,
 ) -> LocalBoxFuture<'a, BuiltinResult<MatArray>> {
     // The codec future owns the input Value across suspension. Lease managed
     // descendants before returning it, including if the caller queues or
@@ -187,10 +209,11 @@ pub(in crate::builtins::io::mat) fn convert_value_with_cooperation<'a, 'b>(
             }
             Value::StringArray(sa) => {
                 if sa.data().len() == 1 {
-                    return convert_value_with_cooperation(
+                    return convert_preflighted_value(
                         Value::String(sa.data()[0].clone()),
                         owner,
                         cooperation.as_deref_mut(),
+                        preflight,
                     )
                     .await;
                 }
@@ -217,8 +240,13 @@ pub(in crate::builtins::io::mat) fn convert_value_with_cooperation<'a, 'b>(
                     let gathered = gather_with_cooperation(element, &mut cooperation).await?;
                     completed(&mut cooperation, 0).await?;
                     elements.push(
-                        convert_value_with_cooperation(gathered, owner, cooperation.as_deref_mut())
-                            .await?,
+                        convert_preflighted_value(
+                            gathered,
+                            owner,
+                            cooperation.as_deref_mut(),
+                            preflight,
+                        )
+                        .await?,
                     );
                 }
                 Ok(MatArray {
@@ -242,8 +270,13 @@ pub(in crate::builtins::io::mat) fn convert_value_with_cooperation<'a, 'b>(
                     let gathered = gather_with_cooperation(val, &mut cooperation).await?;
                     completed(&mut cooperation, 0).await?;
                     field_values.push(
-                        convert_value_with_cooperation(gathered, owner, cooperation.as_deref_mut())
-                            .await?,
+                        convert_preflighted_value(
+                            gathered,
+                            owner,
+                            cooperation.as_deref_mut(),
+                            preflight,
+                        )
+                        .await?,
                     );
                 }
                 Ok(MatArray {
@@ -280,10 +313,11 @@ pub(in crate::builtins::io::mat) fn convert_value_with_cooperation<'a, 'b>(
                         let gathered = gather_with_cooperation(value, &mut cooperation).await?;
                         completed(&mut cooperation, 0).await?;
                         field_values.push(
-                            convert_value_with_cooperation(
+                            convert_preflighted_value(
                                 gathered,
                                 owner,
                                 cooperation.as_deref_mut(),
+                                preflight,
                             )
                             .await?,
                         );
@@ -300,10 +334,17 @@ pub(in crate::builtins::io::mat) fn convert_value_with_cooperation<'a, 'b>(
             }
             Value::Object(object) => {
                 let class_name = object.class_name().display_name().to_owned();
-                let saved = prepare_object_element(Value::Object(object), &mut cooperation).await?;
+                let saved =
+                    prepare_object_element(Value::Object(object), &mut cooperation, preflight)
+                        .await?;
                 let payload = saved
                     .with_owned_async(|value| {
-                        convert_value_with_cooperation(value, owner, cooperation.as_deref_mut())
+                        convert_preflighted_value(
+                            value,
+                            owner,
+                            cooperation.as_deref_mut(),
+                            preflight,
+                        )
                     })
                     .await?;
                 Ok(MatArray {
@@ -321,11 +362,20 @@ pub(in crate::builtins::io::mat) fn convert_value_with_cooperation<'a, 'b>(
             }
             Value::HandleObject(handle) => {
                 let class_name = handle.class_name.display_name().to_owned();
-                let saved =
-                    prepare_object_element(Value::HandleObject(handle), &mut cooperation).await?;
+                let saved = prepare_object_element(
+                    Value::HandleObject(handle),
+                    &mut cooperation,
+                    preflight,
+                )
+                .await?;
                 let payload = saved
                     .with_owned_async(|value| {
-                        convert_value_with_cooperation(value, owner, cooperation.as_deref_mut())
+                        convert_preflighted_value(
+                            value,
+                            owner,
+                            cooperation.as_deref_mut(),
+                            preflight,
+                        )
                     })
                     .await?;
                 Ok(MatArray {
@@ -357,14 +407,16 @@ pub(in crate::builtins::io::mat) fn convert_value_with_cooperation<'a, 'b>(
                     completed(&mut cooperation, 1).await?;
                     let is_handle = matches!(element, Value::HandleObject(_));
                     kinds.push(object_kind(is_handle));
-                    let saved = prepare_object_element(element, &mut cooperation).await?;
+                    let saved =
+                        prepare_object_element(element, &mut cooperation, preflight).await?;
                     payloads.push(
                         saved
                             .with_owned_async(|value| {
-                                convert_value_with_cooperation(
+                                convert_preflighted_value(
                                     value,
                                     owner,
                                     cooperation.as_deref_mut(),
+                                    preflight,
                                 )
                             })
                             .await?,
@@ -388,7 +440,8 @@ pub(in crate::builtins::io::mat) fn convert_value_with_cooperation<'a, 'b>(
                 let gathered =
                     gather_with_cooperation(&Value::GpuTensor(handle), &mut cooperation).await?;
                 completed(&mut cooperation, 0).await?;
-                convert_value_with_cooperation(gathered, owner, cooperation.as_deref_mut()).await
+                convert_preflighted_value(gathered, owner, cooperation.as_deref_mut(), preflight)
+                    .await
             }
             unsupported => Err(owner.error(
                 MatEncodingFailure::Unsupported,
@@ -411,25 +464,30 @@ fn object_kind(handle: bool) -> MatArray {
 async fn prepare_object_element(
     element: Value,
     cooperation: &mut Option<&mut MatCodecCooperation<'_>>,
+    preflight: &MatDeferredPreflight,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    let saved = match cooperation.as_deref_mut() {
+    preflight.check_current()?;
+    let (saved, from_callback) = match cooperation.as_deref_mut() {
         Some(cooperation) => {
             let runtime = cooperation.runtime();
             cooperation
                 .await_io(
-                    crate::builtins::introspection::object_serialization::prepare_mat_object_element(
-                        element, runtime,
+                    crate::builtins::introspection::object_serialization::prepare_mat_preflighted_element(
+                        element, runtime, preflight,
                     ),
                 )
                 .await?
         }
         None => {
-            crate::builtins::introspection::object_serialization::prepare_mat_object_element(
-                element, None,
+            crate::builtins::introspection::object_serialization::prepare_mat_preflighted_element(
+                element, None, preflight,
             )
             .await
         }
     }?;
-    crate::builtins::introspection::object_serialization::reject_deferred_tall(saved.value())?;
+    if from_callback {
+        inspect_deferred(preflight, saved.value(), cooperation).await?;
+    }
+    preflight.check_current()?;
     Ok(saved)
 }

@@ -1,5 +1,6 @@
 use super::receiver::replace_or_append;
 use super::*;
+use crate::builtins::introspection::object_serialization::MatDeferredPreflight;
 use crate::execution::{RootedValue, RootedValueLease};
 
 pub(super) async fn matfile_read_step(
@@ -91,6 +92,7 @@ pub(super) async fn matfile_write_step(
             "matfile: object is not writable; construct it with matfile(filename, 'Writable', true)",
         ));
     }
+    let preflight = MatDeferredPreflight::capture(runtime)?;
 
     let mut cooperation = MatCodecCooperation::new(
         runtime,
@@ -121,6 +123,7 @@ pub(super) async fn matfile_write_step(
         &entries.value().0,
         MatEncodingOwner::MatFile,
         Some(&mut cooperation),
+        &preflight,
     )
     .await?;
     cooperation.completed(bytes.len()).await?;

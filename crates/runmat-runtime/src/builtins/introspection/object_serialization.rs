@@ -16,7 +16,7 @@ mod mat_load;
 #[path = "object_serialization/pending_tests.rs"]
 mod pending_tests;
 mod restore;
-pub(crate) use mat_deferred::reject_deferred_tall;
+pub(crate) use mat_deferred::MatDeferredPreflight;
 pub(crate) use mat_load::{classify_mat_load_restoration, MatLoadRestoration};
 
 pub(crate) const SAVEOBJ_METHOD: runmat_types::StaticMethodName =
@@ -306,18 +306,43 @@ async fn call_saveobj_if_available(
 
 /// MAT's typed object node retains class/shape separately from this saved
 /// element. The returned root stays live while its payload is encoded.
+#[cfg(test)]
 pub(crate) fn prepare_mat_object_element(
     value: Value,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> impl std::future::Future<Output = crate::BuiltinResult<RootedValue>> + '_ {
+    let preflight = MatDeferredPreflight::capture(runtime);
+    let root = RootedValueLease::for_traced(&value).map_err(|error| error.into_runtime_error());
+    async move {
+        let _root = root?;
+        let preflight = preflight?;
+        preflight.inspect(&value).await?;
+        let (saved, from_callback) = prepare_mat_preflighted_element(value, runtime, &preflight).await?;
+        if from_callback {
+            preflight.inspect(saved.value()).await?;
+        }
+        Ok(saved)
+    }
+}
+
+/// The workspace writer has already inspected the complete input tree. Only
+/// a callback result needs a new inspection before encoding its descendants.
+pub(crate) fn prepare_mat_preflighted_element<'a>(
+    value: Value,
+    runtime: Option<&'a crate::context::RuntimeContext>,
+    preflight: &'a MatDeferredPreflight,
+) -> impl std::future::Future<Output = crate::BuiltinResult<(RootedValue, bool)>> + 'a {
     // A queued MAT conversion may outlive its caller before its first poll.
     // Install the receiver's managed roots while constructing the request.
     let input_root =
         RootedValueLease::for_traced(&value).map_err(|error| error.into_runtime_error());
     async move {
         let _input_root = input_root?;
-        reject_deferred_tall(&value)?;
+        preflight.check_current()?;
         if let Value::Object(object) = &value {
+            if object.deferred_tall().is_some() {
+                return Err(mat_deferred::refuse());
+            }
             if object.is_class(runmat_types::standard::DECOMPOSITION) {
                 let selected = runtime.ok_or_else(|| {
                     serialization_error(
@@ -374,9 +399,11 @@ pub(crate) fn prepare_mat_object_element(
                     &selected, descriptor,
                 )
                 .await
-                .and_then(crate::call::arguments::project_rooted_legacy_builtin_value_abi);
+                .and_then(crate::call::arguments::project_rooted_legacy_builtin_value_abi)
+                .map(|saved| (saved, true));
             }
-            return root_value(Value::Struct(into_object_properties_payload(value)?));
+            return root_value(Value::Struct(into_object_properties_payload(value)?))
+                .map(|saved| (saved, false));
         }
         let class = object_class_name(&value).ok_or_else(|| {
             serialization_error(
@@ -398,7 +425,7 @@ pub(crate) fn prepare_mat_object_element(
         };
         if has_saveobj {
             return match call_saveobj_if_available(value, runtime).await? {
-                ControlFlow::Break(saved) => Ok(saved),
+                ControlFlow::Break(saved) => Ok((saved, true)),
                 ControlFlow::Continue(_) => Err(serialization_error(
                     SAVEOBJ_METHOD.display_name(),
                     &SERIALIZATION_ERROR_DISPATCH,
@@ -409,7 +436,7 @@ pub(crate) fn prepare_mat_object_element(
         // An external member can still supply saveobj without a registry entry.
         // Its Decline path requires a property fallback at this output boundary.
         match call_saveobj_if_available(value, runtime).await? {
-            ControlFlow::Break(saved) => Ok(saved),
+            ControlFlow::Break(saved) => Ok((saved, true)),
             ControlFlow::Continue(original) => {
                 if let Value::Object(object) = original.value() {
                     if let Some(payload) =
@@ -417,13 +444,13 @@ pub(crate) fn prepare_mat_object_element(
                             object, runtime,
                         )?
                     {
-                        return Ok(payload);
+                        return Ok((payload, false));
                     }
                 }
                 original.try_map_owned(
                     |value| Ok(Value::Struct(into_object_properties_payload(value)?)),
                     |error| error.into_runtime_error(),
-                )
+                ).map(|saved| (saved, false))
             }
         }
     }
@@ -1006,11 +1033,15 @@ pub(crate) async fn restore_value_from_mat_load_in_context(
 pub async fn saveobj_builtin(value: Value) -> crate::BuiltinResult<RootedValue> {
     let _input_root =
         RootedValueLease::for_traced(&value).map_err(|error| error.into_runtime_error())?;
-    reject_deferred_tall(&value)?;
+    let preflight = MatDeferredPreflight::capture(None)?;
+    preflight.inspect(&value).await?;
     match value {
         receiver @ (Value::Object(_) | Value::HandleObject(_)) => {
             match call_saveobj_if_available(receiver, None).await? {
-                ControlFlow::Break(saved) => Ok(saved),
+                ControlFlow::Break(saved) => {
+                    preflight.inspect(saved.value()).await?;
+                    Ok(saved)
+                }
                 ControlFlow::Continue(original) => original.try_map_owned(
                     |value| Ok(Value::Struct(into_object_properties_payload(value)?)),
                     |error| error.into_runtime_error(),

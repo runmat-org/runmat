@@ -11,6 +11,7 @@ use runmat_value::{CharArray, StructValue, Value};
 use super::authority::MatFsPath;
 use super::cooperation::MatCodecCooperation;
 use super::load::read_mat_file_on_with_resource_liveness;
+use crate::builtins::introspection::object_serialization::MatDeferredPreflight;
 use crate::context::host_effect::{
     HostEffectWorkload, MatEncodeMode, MatEncodeOutput, MatStructSelection,
 };
@@ -54,6 +55,7 @@ async fn save_builtin(
             "save: filename, options, and variable selectors must be host text values",
         ));
     }
+    let deferred_preflight = MatDeferredPreflight::capture(runtime.as_ref())?;
     let default_path = Value::from("matlab.mat");
     let (mut path_value, option_start, used_default) = match args.first() {
         Some(first) if option_token(first)?.is_some() => (default_path, 0usize, true),
@@ -140,7 +142,8 @@ async fn save_builtin(
         workspace_read.retain_values(entries.iter().map(|(_, value)| value))?;
         let mut unique_entries = deduplicate_entries(entries);
         if request.append {
-            preflight_deferred_values(&unique_entries, &mut cooperation).await?;
+            preflight_deferred_values(&unique_entries, &mut cooperation, &deferred_preflight)
+                .await?;
             unique_entries = append_existing_entries(
                 &destination,
                 unique_entries,
@@ -157,6 +160,7 @@ async fn save_builtin(
             &destination,
             &mut workspace_read,
             &mut cooperation,
+            &deferred_preflight,
         )
         .await?;
         Ok(Value::Num(0.0))
@@ -267,29 +271,37 @@ async fn encode_selected_entries(
     destination: &MatFsPath,
     workspace_read: &mut WorkspaceReadSet<'_>,
     cooperation: &mut MatCodecCooperation<'_>,
+    preflight: &MatDeferredPreflight,
 ) -> BuiltinResult<()> {
-    preflight_deferred_values(&entries, cooperation).await?;
+    preflight_deferred_values(&entries, cooperation, preflight).await?;
     let mut mat_vars = Vec::with_capacity(entries.len());
     for (name, value) in entries {
         cooperation.completed(0).await?;
         workspace_read.retain_values(std::iter::once(&value))?;
         cooperation.completed(0).await?;
-        let array =
-            convert_value_with_cooperation(value, MatEncodingOwner::Save, Some(&mut *cooperation))
-                .await?;
+        let array = convert_preflighted_value(
+            value,
+            MatEncodingOwner::Save,
+            Some(&mut *cooperation),
+            preflight,
+        )
+        .await?;
         mat_vars.push(MatVar { name, array });
         cooperation.completed(0).await?;
     }
+    preflight.check_current()?;
     write_mat_file(destination, &mat_vars, MatEncodingOwner::Save, cooperation).await
 }
 
 async fn preflight_deferred_values(
     entries: &[(String, Value)],
     cooperation: &mut MatCodecCooperation<'_>,
+    preflight: &MatDeferredPreflight,
 ) -> BuiltinResult<()> {
     for (_, value) in entries {
-        cooperation.completed(0).await?;
-        crate::builtins::introspection::object_serialization::reject_deferred_tall(value)?;
+        preflight
+            .inspect_with(value, async |work| cooperation.completed(work).await)
+            .await?;
     }
     Ok(())
 }
@@ -337,7 +349,7 @@ use workspace_io::{
 };
 
 pub use super::encoding::encode_workspace_to_mat_bytes;
-use super::encoding::{convert_value_with_cooperation, write_mat_file, MatEncodingOwner, MatVar};
+use super::encoding::{convert_preflighted_value, write_mat_file, MatEncodingOwner, MatVar};
 
 #[cfg(test)]
 #[path = "save/tests.rs"]

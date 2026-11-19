@@ -12,14 +12,28 @@ use std::alloc::{alloc, Layout};
 /// `Trace` compatibility. Neither form copies a Value or its children.
 pub struct ValueTraceWorkspace<'value, 'permit> {
     frames: Vec<Frame<'value>>,
+    current: Option<Step<'value>>,
     claim: Option<ExactHostAllocationClaim>,
     permit: Option<&'permit dyn ExactHostAllocationPermit>,
+}
+
+pub enum ValueTraceProgress {
+    Pending(usize),
+    Complete(usize),
+    Matched(usize),
+}
+
+pub enum ValueTraceVisit {
+    Descend,
+    SkipChildren,
+    Match,
 }
 
 impl<'value, 'permit> ValueTraceWorkspace<'value, 'permit> {
     pub fn unbounded() -> Self {
         Self {
             frames: Vec::new(),
+            current: None,
             claim: None,
             permit: None,
         }
@@ -28,6 +42,7 @@ impl<'value, 'permit> ValueTraceWorkspace<'value, 'permit> {
     pub fn admitted(permit: &'permit dyn ExactHostAllocationPermit) -> Self {
         Self {
             frames: Vec::new(),
+            current: None,
             claim: None,
             permit: Some(permit),
         }
@@ -40,26 +55,37 @@ impl<'value, 'permit> ValueTraceWorkspace<'value, 'permit> {
         source: &'value Value,
         tracer: &mut dyn Tracer,
     ) -> Result<(), ExactHostNumericAllocationError> {
-        self.try_trace_matching(source, tracer, |_| false).map(|_| ())
+        self.start(source);
+        while let ValueTraceProgress::Pending(_) =
+            self.try_trace_chunk(usize::MAX, tracer, |_| ValueTraceVisit::Descend)?
+        {}
+        Ok(())
     }
 
-    /// Inspect the same physical edges as the GC tracer, stopping at the first
-    /// matching value. Handle targets stay with the caller's supplied tracer.
-    pub fn try_trace_matching(
-        &mut self,
-        source: &'value Value,
-        tracer: &mut dyn Tracer,
-        mut matches: impl FnMut(&Value) -> bool,
-    ) -> Result<bool, ExactHostNumericAllocationError> {
+    pub fn start(&mut self, source: &'value Value) {
         self.frames.clear();
-        let mut current = Some(Step::Value(source));
-        loop {
-            match current.take() {
+        self.current = Some(Step::Value(source));
+    }
+
+    /// Walk the same physical edges as the GC tracer for at most `limit`
+    /// cursor steps; the caller may yield between chunks.
+    pub fn try_trace_chunk(
+        &mut self,
+        limit: usize,
+        tracer: &mut dyn Tracer,
+        mut visit: impl FnMut(&Value) -> ValueTraceVisit,
+    ) -> Result<ValueTraceProgress, ExactHostNumericAllocationError> {
+        for step in 1..=limit {
+            match self.current.take() {
                 Some(Step::Mark(handle)) => tracer.mark(handle),
                 Some(Step::Value(value)) => {
-                    if matches(value) {
-                        self.frames.clear();
-                        return Ok(true);
+                    match visit(value) {
+                        ValueTraceVisit::Match => {
+                            self.frames.clear();
+                            return Ok(ValueTraceProgress::Matched(step));
+                        }
+                        ValueTraceVisit::SkipChildren => continue,
+                        ValueTraceVisit::Descend => {}
                     }
                     if let Value::Closure(closure) = value {
                         // The former pending stack popped ancestor handles
@@ -76,25 +102,26 @@ impl<'value, 'permit> ValueTraceWorkspace<'value, 'permit> {
                     } else if let Some(mut frame) = Frame::for_value(value, tracer) {
                         if let Some(child) = frame.next() {
                             self.push_or_clear(frame)?;
-                            current = Some(child);
+                            self.current = Some(child);
                         }
                     }
                 }
                 None => {}
             }
-            if current.is_some() {
+            if self.current.is_some() {
                 continue;
             }
             let Some(frame) = self.frames.last_mut() else {
                 debug_assert!(self.frames.is_empty());
-                return Ok(false);
+                return Ok(ValueTraceProgress::Complete(step));
             };
             if let Some(step) = frame.next() {
-                current = Some(step);
+                self.current = Some(step);
             } else {
                 self.frames.pop();
             }
         }
+        Ok(ValueTraceProgress::Pending(limit))
     }
 
     fn push_or_clear(

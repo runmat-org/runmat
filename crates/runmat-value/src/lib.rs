@@ -122,7 +122,7 @@ pub use shared_value_generation::{
 };
 pub use string_element::{StringElement, StringElementAdmissionError, StringElementDisplay};
 pub use symbolic::{SymbolicExpr, SymbolicFunction, SymbolicList};
-pub use trace::ValueTraceWorkspace;
+pub use trace::{ValueTraceProgress, ValueTraceVisit, ValueTraceWorkspace};
 pub use transient::{validate_no_transient_sequence, TransientValueError};
 pub use utf8_text::{Utf16TextCopyError, Utf8Text, Utf8TextAdmissionError, Utf8TextExactCopy};
 pub use value::Value;
