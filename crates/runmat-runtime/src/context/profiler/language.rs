@@ -20,6 +20,7 @@ pub struct ProfilerReportPrerequisites {
     pub clock_precision_unavailable: bool,
     pub clock_speed_unavailable: bool,
     pub collection_fault: Option<ProfilerFault>,
+    pub collection_truncated_by: Option<ProfilerTruncatedBy>,
     pub control_stopped_invocations: usize,
 }
 impl std::fmt::Display for ProfilerReportPrerequisites {
@@ -68,6 +69,7 @@ impl ProfilerSnapshot {
             clock_precision_unavailable: self.clock_precision().is_none(),
             clock_speed_unavailable: self.clock_speed_hz().is_none(),
             collection_fault: status.fault,
+            collection_truncated_by: status.truncated_by,
             control_stopped_invocations: status.control_stopped,
         }
     }

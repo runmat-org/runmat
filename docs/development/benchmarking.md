@@ -216,6 +216,9 @@ and remains unavailable. See the [R2026a `profsave` reference](https://www.mathw
 Use `s = profile('status')` to inspect the native session. Hosts can install
 a profiler control budget to enable collection and its controls. The full
 `profile('info')` output, viewer and non-performance timers remain unavailable.
+If the selected collector fills its invocation or line budget, it stops
+recording and retains the data it has. The profiled program keeps running.
+Start a new collection with `profile on` after a stop caused by capacity.
 
 Stopped profiler snapshots retain the nominal resolution of their selected
 monotonic clock. Linux and macOS query the same clocks used by [Rust 1.90's

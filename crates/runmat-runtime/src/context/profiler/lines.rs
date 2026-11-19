@@ -403,6 +403,9 @@ impl RuntimeContext {
                     control_elapsed: Duration::ZERO,
                 };
                 if collector.lines.try_push(row).is_err() {
+                    if collector.truncate_selected(ProfilerTruncatedBy::Lines) {
+                        return Ok(false);
+                    }
                     return Err(fault(
                         collector,
                         ProfilerFault::Capacity,
@@ -559,6 +562,9 @@ impl RuntimeContext {
                 control_elapsed: Duration::ZERO,
             };
             if collector.lines.try_push(row).is_err() {
+                if collector.truncate_selected(ProfilerTruncatedBy::Lines) {
+                    return Ok(());
+                }
                 return Err(fault(
                     collector,
                     ProfilerFault::Capacity,

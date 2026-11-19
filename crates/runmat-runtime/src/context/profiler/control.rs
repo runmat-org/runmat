@@ -368,6 +368,9 @@ impl RuntimeContext {
             if collector.fault.is_some() {
                 return Err(ProfilerCollectorError::Invalidated);
             }
+            if resume && collector.truncated_by.is_some() {
+                return Err(ProfilerCollectorError::CapacityExhausted);
+            }
             if options.history != collector.history_mode
                 && (!collector.invocations.is_empty()
                     || !collector.lines.is_empty()

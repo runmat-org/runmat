@@ -1692,4 +1692,15 @@ fn line_backing_does_not_grow_and_exceptional_instruction_exit_is_measured() {
     );
     drop(frame);
     runtime.clear_profiler_collector().unwrap();
+
+    let (selected, frame, definition) = line_frame_with_policy(1, true);
+    assert!(selected.profiler_begin_line_instruction(&definition, 0, Some((0, 4))).unwrap());
+    selected.profiler_finish_line_instruction(false).unwrap();
+    assert!(!selected.profiler_begin_line_instruction(&definition, 1, Some((5, 9))).unwrap());
+    assert_eq!(frame.complete(&selected, Ok(23)).unwrap(), 23);
+    let status = selected.profiler_collector_status().unwrap();
+    assert_eq!(status.truncated_by, Some(ProfilerTruncatedBy::Lines));
+    assert_eq!((status.active, status.completed, status.line_records), (0, 0, 1));
+    assert!(status.fault.is_none());
+    assert!(matches!(selected.resume_profiler_collector(), Err(ProfilerCollectorError::CapacityExhausted)));
 }

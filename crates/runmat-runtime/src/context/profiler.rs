@@ -31,10 +31,10 @@ pub use known_fields::{
 };
 pub use known_report::ProfilerKnownReportProjection;
 pub use known_table::ProfilerKnownFunctionTableProjection;
-pub use relations::ProfilerObservedFunctionRelations;
 pub use language::*;
 pub use lines::{ProfilerLineKind, ProfilerLineObservation};
 pub use metadata::{ProfilerFunctionMetadataRecipe, ProfilerNameOwnerRecipe};
+pub use relations::ProfilerObservedFunctionRelations;
 pub use script::{ProfilerScriptDefinition, ProfilerScriptSource, ProfilerScriptSourceEvidence};
 pub use snapshot::*;
 
@@ -123,6 +123,13 @@ pub enum ProfilerFault {
     Arithmetic,
 }
 
+/// A selected profiler stopped retaining observations before its target ended.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProfilerTruncatedBy {
+    Invocations,
+    Lines,
+}
+
 struct Invocation {
     id: ProfilerInvocationId,
     parent: Option<ProfilerInvocationId>,
@@ -168,11 +175,27 @@ struct Collector {
     lines: HostControlVec<lines::LineRecord>,
     history_mode: ProfilerHistoryMode,
     history_truncated: bool,
+    truncated_by: Option<ProfilerTruncatedBy>,
     running: bool,
     fault: Option<ProfilerFault>,
     frame_epoch: Option<runmat_execution::resource::ExactShared<ProfilerFrameEpoch>>,
 }
 impl Collector {
+    fn truncate_selected(&mut self, cause: ProfilerTruncatedBy) -> bool {
+        let Some(epoch) = &self.frame_epoch else {
+            return false;
+        };
+        self.truncated_by = Some(cause);
+        self.running = false;
+        // Keep partial intervals explicitly incomplete. Retire their exact
+        // frame epoch so normal target completion is unaffected.
+        for invocation in self.invocations.iter_mut() {
+            invocation.active = false;
+        }
+        epoch.get().retire();
+        true
+    }
+
     fn active(&self) -> usize {
         self.invocations.iter().filter(|entry| entry.active).count()
     }
@@ -235,6 +258,7 @@ pub struct ProfilerCollectorStatus {
     pub active: usize,
     pub history: usize,
     pub history_truncated: bool,
+    pub truncated_by: Option<ProfilerTruncatedBy>,
     pub completed: usize,
     /// Intervals stopped by an explicit control, without a normal body exit.
     pub control_stopped: usize,
@@ -254,7 +278,7 @@ pub struct ProfilerCollectorStatus {
 /// One VM frame owns this guard through body execution and function cleanup.
 /// Records retain definition/source leases without snapshotting arguments or results.
 pub struct RuntimeProfilerFrame {
-    guard: ProfilerInvocationGuard,
+    guard: Option<ProfilerInvocationGuard>,
     epoch: Option<runmat_execution::resource::ExactShared<ProfilerFrameEpoch>>,
 }
 impl RuntimeProfilerFrame {
@@ -265,12 +289,15 @@ impl RuntimeProfilerFrame {
         runtime: &RuntimeContext,
         result: Result<T, crate::RuntimeError>,
     ) -> Result<T, crate::RuntimeError> {
+        let Some(mut guard) = self.guard.take() else {
+            return result;
+        };
         if let Some(epoch) = &self.epoch {
-            match epoch.get().is_retired_for(self.guard.id, runtime) {
+            match epoch.get().is_retired_for(guard.id, runtime) {
                 Ok(true) => {
                     // This exact host-issued epoch retired the observation.
                     // User completion is not a second normal profiler exit.
-                    self.guard.finished = true;
+                    guard.finished = true;
                     return result;
                 }
                 Ok(false) => {}
@@ -283,8 +310,7 @@ impl RuntimeProfilerFrame {
             }
         }
         let failed = result.is_err();
-        let completion = self
-            .guard
+        let completion = guard
             .finish_with_failure(runtime, failed)
             .map(|_| ())
             .map_err(collection_error);
@@ -439,6 +465,7 @@ impl RuntimeContext {
                 lines,
                 history_mode,
                 history_truncated: false,
+                truncated_by: None,
                 running: true,
                 fault: None,
                 frame_epoch,
@@ -570,6 +597,9 @@ impl RuntimeContext {
                 .collector
                 .as_ref()
                 .ok_or(ProfilerCollectorError::NotRunning)?;
+            if running && collector.truncated_by.is_some() {
+                return Err(ProfilerCollectorError::CapacityExhausted);
+            }
             (
                 state.generation,
                 state.revision,
@@ -706,8 +736,10 @@ impl RuntimeContext {
             })
             .is_err()
         {
-            collector.fault = Some(ProfilerFault::Capacity);
-            collector.running = false;
+            if !collector.truncate_selected(ProfilerTruncatedBy::Invocations) {
+                collector.fault = Some(ProfilerFault::Capacity);
+                collector.running = false;
+            }
             return Err(ProfilerCollectorError::CapacityExhausted);
         }
         collector.history(id, false, &start);
@@ -731,6 +763,7 @@ impl RuntimeContext {
                 active: collector.active(),
                 history: collector.history.len(),
                 history_truncated: collector.history_truncated,
+                truncated_by: collector.truncated_by,
                 completed: collector
                     .invocations
                     .iter()
@@ -812,15 +845,17 @@ impl RuntimeContext {
         self,
     ) -> Result<(Self, RuntimeProfilerFrame), crate::RuntimeError> {
         let (runtime, frame) = self.enter_unidentified_profiler_frame()?;
-        runtime
-            .state()
-            .profiler
-            .borrow_mut()
-            .collector
-            .as_mut()
-            .unwrap()
-            .invocations[frame.guard.id.ordinal]
-            .script = true;
+        if let Some(guard) = &frame.guard {
+            runtime
+                .state()
+                .profiler
+                .borrow_mut()
+                .collector
+                .as_mut()
+                .unwrap()
+                .invocations[guard.id.ordinal]
+                .script = true;
+        }
         Ok((runtime, frame))
     }
 
@@ -829,9 +864,9 @@ impl RuntimeContext {
     pub fn enter_unidentified_profiler_frame(
         mut self,
     ) -> Result<(Self, RuntimeProfilerFrame), crate::RuntimeError> {
-        let guard = self
-            .begin_profiler_invocation(self.profiler_parent_for_new_frame())
-            .map_err(collection_error)?;
+        let Some(guard) = self.admit_profiler_frame()? else {
+            return Ok(self.unobserved_profiler_frame());
+        };
         self.profiler_parent = Some(guard.id);
         let frame = self.own_profiler_frame(guard);
         Ok((self, frame))
@@ -846,6 +881,45 @@ impl RuntimeContext {
             .collector
             .as_ref()
             .is_some_and(|collector| collector.running)
+    }
+
+    /// Refuse another observation before acquiring definition/source metadata
+    /// when the selected collector has no invocation slot. Check the original
+    /// clock and resource authority before changing the collector's state.
+    pub fn profiler_may_enter_frame(&self) -> Result<bool, crate::RuntimeError> {
+        let generation = {
+            let state = self.state().profiler.borrow();
+            let Some(collector) = &state.collector else {
+                return Ok(false);
+            };
+            if !collector.running {
+                return Ok(false);
+            }
+            if collector.frame_epoch.is_none()
+                || collector.invocations.len() < collector.invocations.capacity()
+            {
+                return Ok(true);
+            }
+            state.generation
+        };
+        let _sample = self
+            .profiler_observation(generation)
+            .map_err(collection_error)?;
+        let mut state = self.state().profiler.borrow_mut();
+        if state.generation != generation || state.snapshot_busy {
+            return Err(collection_error(ProfilerCollectorError::TransitionConflict));
+        }
+        let collector = state
+            .collector
+            .as_mut()
+            .ok_or_else(|| collection_error(ProfilerCollectorError::NotRunning))?;
+        if !collector.running
+            || collector.fault.is_some()
+            || !collector.truncate_selected(ProfilerTruncatedBy::Invocations)
+        {
+            return Err(collection_error(ProfilerCollectorError::TransitionConflict));
+        }
+        Ok(false)
     }
 
     /// The VM supplies the exact immutable body it is about to enter. These
@@ -866,9 +940,9 @@ impl RuntimeContext {
                 ));
             }
         }
-        let guard = self
-            .begin_profiler_invocation(self.profiler_parent_for_new_frame())
-            .map_err(collection_error)?;
+        let Some(guard) = self.admit_profiler_frame()? else {
+            return Ok(self.unobserved_profiler_frame());
+        };
         {
             let mut state = self.state().profiler.borrow_mut();
             let collector = state
@@ -893,7 +967,38 @@ impl RuntimeContext {
             .collector
             .as_ref()
             .and_then(|collector| collector.frame_epoch.clone());
-        RuntimeProfilerFrame { guard, epoch }
+        RuntimeProfilerFrame {
+            guard: Some(guard),
+            epoch,
+        }
+    }
+
+    fn admit_profiler_frame(&self) -> Result<Option<ProfilerInvocationGuard>, crate::RuntimeError> {
+        match self.begin_profiler_invocation(self.profiler_parent_for_new_frame()) {
+            Ok(guard) => Ok(Some(guard)),
+            Err(ProfilerCollectorError::CapacityExhausted | ProfilerCollectorError::NotRunning)
+                if self
+                    .state()
+                    .profiler
+                    .borrow()
+                    .collector
+                    .as_ref()
+                    .is_some_and(|collector| collector.truncated_by.is_some()) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(collection_error(error)),
+        }
+    }
+
+    fn unobserved_profiler_frame(self) -> (Self, RuntimeProfilerFrame) {
+        (
+            self.without_profiler_parent(),
+            RuntimeProfilerFrame {
+                guard: None,
+                epoch: None,
+            },
+        )
     }
 
     fn profiler_parent_for_new_frame(&self) -> Option<ProfilerInvocationId> {

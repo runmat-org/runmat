@@ -654,7 +654,7 @@ mod tests {
         let mut session = RunMatSession::with_options(false, false).unwrap();
         let selected = ProfilerControlBudget {
             invocations: 4,
-            lines: 16,
+            lines: 128,
             maximum_history: 8,
         };
         assert_eq!(session.runtime_context().profiler_control_budget(), None);
@@ -869,6 +869,47 @@ mod tests {
                 .identifier(),
             Some("RunMat:Profiler:IncompleteReport")
         );
+
+        let saturated = session
+            .compile_executable_unit(
+                crate::ExecutableSource::new(
+                    "selected-profiler-budget",
+                    "capacity_case.m",
+                    "function y=capacity_case(fail)\ny=0;\nfor i=1:8\ny=step(y);\nend\nif fail\nerror('RunMat:ProfilerFixture:TargetFailure','target failed');\nend\nend\nfunction y=step(y)\ny=y+1;\nend\n",
+                ),
+                None,
+            )
+            .await
+            .unwrap();
+        for fail in [false, true] {
+            control(&runtime, &["on"], 0).await;
+            let result = session
+                .invoke_executable(
+                    &saturated,
+                    crate::ProcedureInvocation {
+                        target: crate::ProcedureTarget::Function("capacity_case".into()),
+                        arguments: crate::ProcedureArguments::Source(vec![Value::Bool(fail)]),
+                        requested_outputs: 1,
+                    },
+                    &crate::InvocationControl::default(),
+                )
+                .await;
+            if fail {
+                let Err(RunError::Runtime(error)) = result else {
+                    panic!("the real target error must survive collector saturation");
+                };
+                assert_eq!(error.identifier(), Some("RunMat:ProfilerFixture:TargetFailure"));
+            } else {
+                assert_eq!(result.unwrap().as_slice(), &[Value::Num(8.)]);
+            }
+            let stopped = runtime.snapshot_stopped_profiler().await.unwrap();
+            assert_eq!(stopped.status.truncated_by, Some(runmat_runtime::context::ProfilerTruncatedBy::Invocations));
+            assert_eq!(stopped.status.invocations, 4);
+            assert_eq!(stopped.status.completed, 3, "unfinished parent remains incomplete");
+            assert_eq!(stopped.status.active, 0);
+            assert!(stopped.status.fault.is_none());
+            control(&runtime, &["clear"], 0).await;
+        }
 
         // A real selected input host drives Rust controls during actual VM
         // calls. This is not a registered MATLAB profile command or viewer.
