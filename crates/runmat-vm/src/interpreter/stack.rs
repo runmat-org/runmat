@@ -277,6 +277,7 @@ impl InterpreterStack {
 
     /// Restore a slice previously removed by `try_extract_output`. The stack
     /// still owns the same physical capacity, so this cannot grow its backing.
+    #[cfg(feature = "native-accel")]
     pub(crate) fn restore_extracted(&mut self, values: runmat_value::OwnedOutputListValues) {
         let count = values.as_slice().len();
         debug_assert!(self.ensure_additional(count).is_ok());

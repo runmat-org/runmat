@@ -203,6 +203,7 @@ impl<'a> LineSites<'a> {
             spans: &bytecode.instr_spans,
         })
     }
+    #[cfg(feature = "native-accel")]
     pub(super) fn definition(
         &self,
     ) -> Option<runmat_runtime::context::ProfilerDefinitionTarget<'_>> {

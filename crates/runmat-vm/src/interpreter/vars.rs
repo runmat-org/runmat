@@ -170,6 +170,7 @@ impl Deref for InterpreterValueRef<'_> {
     }
 }
 
+#[cfg(feature = "native-accel")]
 impl<'a> InterpreterValueRef<'a> {
     /// Wrap a value whose owner already outlives the read. This lets scoped
     /// consumers handle static and shared-frame inputs uniformly without
