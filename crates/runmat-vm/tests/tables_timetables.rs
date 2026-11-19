@@ -164,10 +164,43 @@ assert(isequal(istabular(TT([], :)), true));
 tf = istabular([]);
 assert(islogical(tf) && isscalar(tf) && ~tf);
 assert(isequal(istabular({T, TT}), false));
+assert(isa(T, "tabular") && isa(TT, 'tabular'));
+assert(isa(table(), "tabular") && isa(TT([], :), "tabular"));
+assert(~isa([], "tabular") && ~isa({T, TT}, "tabular"));
+assert(isequal(superclasses(T), {'tabular'}));
+assert(isequal(superclasses(TT), {'tabular'}));
+assert(strcmp(class(checkedTabular(T)), 'table'));
+assert(strcmp(class(checkedTabular(TT)), 'timetable'));
+mustBeA(T, "tabular");
+mustBeA(TT, "tabular");
 istabular(T);
+function result = checkedTabular(value)
+    arguments
+        value tabular
+    end
+    result = value;
+end
 "#,
     )
     .expect("compiled istabular calls in MATLAB compatibility mode");
+}
+
+#[test]
+fn tabular_argument_class_rejects_numeric_values() {
+    let _strict = runmat_runtime::compatibility::push_runmat_extensions_enabled(false);
+    let error = execute_source(
+        r#"
+result = checkedTabular(1);
+function result = checkedTabular(value)
+    arguments
+        value tabular
+    end
+    result = value;
+end
+"#,
+    )
+    .expect_err("numeric values do not satisfy the abstract tabular class");
+    assert_eq!(error.identifier(), Some("RunMat:ArgumentValidationClass"));
 }
 
 #[test]

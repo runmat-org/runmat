@@ -13,6 +13,18 @@ pub(crate) fn class_identity_for_value(value: &Value) -> ClassIdentity {
     ClassIdentity::from(class_name_view(value))
 }
 
+/// Test a concrete class designation using the reflection spelling rules.
+/// Registry lookup uses the value's canonical identity at each step.
+pub(crate) fn value_is_instance_of(value: &Value, requested: &ClassIdentity) -> bool {
+    let actual = match value {
+        Value::ObjectArray(array) => array.class_name(),
+        Value::Object(object) => object.class_name(),
+        Value::HandleObject(handle) => handle.class_name.as_identity(),
+        _ => return class_name_view(value).eq_ignore_ascii_case(requested.display_name()),
+    };
+    crate::class_registry::is_class_or_subclass_ignore_ascii_case(actual, requested)
+}
+
 /// Borrow the canonical spelling for classification without constructing an
 /// owned identity or a second display buffer. Static names stay static; object
 /// and foreign names stay backed by their original value owners.

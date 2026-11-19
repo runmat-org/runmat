@@ -1,4 +1,4 @@
-use runmat_types::MemberAccess;
+use runmat_types::{standard, MemberAccess};
 use runmat_value::Value;
 use std::collections::HashMap;
 
@@ -14,6 +14,17 @@ static TABLE_CLASS_REGISTERED: crate::class_registry::ClassRegistration =
 
 pub fn ensure_table_class_registered() {
     TABLE_CLASS_REGISTERED.ensure(|| {
+        crate::class_registry::register_abstract_builtin_class(
+            standard::TABULAR,
+            crate::class_registry::RuntimeClass {
+                display: None,
+                events: Default::default(),
+                name: standard::TABULAR.into(),
+                parent: None,
+                properties: HashMap::new(),
+                methods: HashMap::new(),
+            },
+        );
         register_tabular_class(TABLE_CLASS);
         register_tabular_class(TIMETABLE_CLASS);
         register_plain_object_class(CATEGORICAL_CLASS, &["Codes", "Categories", "Ordinal"]);
@@ -83,7 +94,7 @@ fn register_tabular_class(name: runmat_types::StaticClassIdentity) {
             display: None,
             events: Default::default(),
             name: name.into(),
-            parent: None,
+            parent: Some(standard::TABULAR.owned()),
             properties,
             methods,
         },

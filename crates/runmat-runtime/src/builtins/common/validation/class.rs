@@ -4,7 +4,7 @@ use super::{
     handle_integer_type, handle_is_logical, value_has_logical_class,
     value_has_native_integer_class, NumericDType, RuntimeError, Value,
 };
-use crate::builtins::introspection::class_identity::class_identity_for_value;
+use crate::builtins::introspection::class_identity::value_is_instance_of;
 use runmat_types::{standard, ClassIdentity};
 
 pub fn value_is_numeric(value: &Value) -> bool {
@@ -71,13 +71,7 @@ impl ClassQuery {
             Self::Float => value_is_float(value),
             Self::Integer => value_has_native_integer_class(value),
             Self::Sparse => matches!(value, Value::SparseTensor(_)),
-            Self::Identity(requested) => {
-                // Preserve the existing case-insensitive custom-class equality.
-                // This validator does not introduce isa-style inheritance lookup.
-                let actual = class_identity_for_value(value);
-                ClassIdentity::new(actual.display_name().to_ascii_lowercase())
-                    .is_ok_and(|actual| actual == *requested)
-            }
+            Self::Identity(requested) => value_is_instance_of(value, requested),
         }
     }
 }

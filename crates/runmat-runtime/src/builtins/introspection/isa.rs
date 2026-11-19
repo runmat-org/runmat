@@ -1,10 +1,9 @@
 //! Runtime binding for canonical class/category membership query.
-use crate::builtins::introspection::class_identity::class_identity_for_value;
+use crate::builtins::introspection::class_identity::value_is_instance_of;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use runmat_accelerate_api::{handle_integer_type, handle_is_logical};
 use runmat_builtins::{BuiltinErrorDescriptor, ISA_ERROR_TYPE_NAME_INVALID};
 use runmat_macros::runtime_builtin;
-use runmat_types::ClassIdentity;
 mod designator;
 use designator::IsaTypeDesignator;
 use runmat_value::Value;
@@ -77,18 +76,7 @@ fn value_is_a(value: &Value, requested: &Option<IsaTypeDesignator>) -> bool {
         IsaTypeDesignator::MetaClass => matches!(value, Value::ClassRef(_)),
         IsaTypeDesignator::Exception => matches!(value, Value::MException(_)),
         IsaTypeDesignator::Handle => is_handle_like(value),
-        IsaTypeDesignator::Concrete(class) => {
-            let actual = class_identity_for_value(value);
-            if actual.eq_ignore_ascii_case(class) {
-                return true;
-            }
-            match value {
-                Value::ObjectArray(array) => class_inherits(array.class_name(), class),
-                Value::Object(obj) => class_inherits(obj.class_name(), class),
-                Value::HandleObject(handle) => class_inherits(&handle.class_name, class),
-                _ => false,
-            }
-        }
+        IsaTypeDesignator::Concrete(class) => value_is_instance_of(value, class),
     }
 }
 
@@ -141,36 +129,11 @@ fn is_logical(value: &Value) -> bool {
 fn is_handle_like(value: &Value) -> bool {
     match value {
         Value::HandleObject(_) | Value::Listener(_) => true,
-        Value::ObjectArray(array) => {
-            class_inherits(array.class_name(), &runmat_types::standard::HANDLE.owned())
-        }
-        Value::Object(obj) => {
-            class_inherits(obj.class_name(), &runmat_types::standard::HANDLE.owned())
+        Value::ObjectArray(_) | Value::Object(_) => {
+            value_is_instance_of(value, &runmat_types::standard::HANDLE.owned())
         }
         _ => false,
     }
-}
-
-fn class_inherits(class_name: &ClassIdentity, requested: &ClassIdentity) -> bool {
-    if class_name.eq_ignore_ascii_case(requested) {
-        return true;
-    }
-    let mut cursor = Some(class_name.clone());
-    let mut visited = std::collections::HashSet::new();
-    while let Some(name) = cursor {
-        if !visited.insert(name.clone()) {
-            break;
-        }
-        if name.eq_ignore_ascii_case(requested) {
-            return true;
-        }
-        if let Some(def) = crate::class_registry::get_class(&name) {
-            cursor = def.parent.clone();
-        } else {
-            break;
-        }
-    }
-    false
 }
 
 #[cfg(test)]

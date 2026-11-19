@@ -274,6 +274,7 @@ pub mod standard {
     pub const UINT64: StaticClassIdentity = StaticClassIdentity::new("uint64");
     pub const TABLE: StaticClassIdentity = StaticClassIdentity::new("table");
     pub const TIMETABLE: StaticClassIdentity = StaticClassIdentity::new("timetable");
+    pub const TABULAR: StaticClassIdentity = StaticClassIdentity::new("tabular");
     pub const TALL: StaticClassIdentity = StaticClassIdentity::new("tall");
     pub const CATEGORICAL: StaticClassIdentity = StaticClassIdentity::new("categorical");
     pub const NOMINAL: StaticClassIdentity = StaticClassIdentity::new("nominal");

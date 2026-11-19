@@ -714,7 +714,26 @@ pub fn is_class_abstract(name: &ClassIdentity) -> bool {
 }
 
 pub fn is_class_or_subclass(class_name: &ClassIdentity, ancestor_name: &ClassIdentity) -> bool {
-    if class_name == ancestor_name {
+    class_lineage_matches(class_name, ancestor_name, PartialEq::eq)
+}
+
+pub(crate) fn is_class_or_subclass_ignore_ascii_case(
+    class_name: &ClassIdentity,
+    ancestor_name: &ClassIdentity,
+) -> bool {
+    class_lineage_matches(
+        class_name,
+        ancestor_name,
+        ClassIdentity::eq_ignore_ascii_case,
+    )
+}
+
+fn class_lineage_matches(
+    class_name: &ClassIdentity,
+    ancestor_name: &ClassIdentity,
+    equal: impl Fn(&ClassIdentity, &ClassIdentity) -> bool,
+) -> bool {
+    if equal(class_name, ancestor_name) {
         return true;
     }
     let selected = selected_projection();
@@ -725,7 +744,7 @@ pub fn is_class_or_subclass(class_name: &ClassIdentity, ancestor_name: &ClassIde
             if !visited.insert(name.clone()) {
                 return false;
             }
-            if &name == ancestor_name {
+            if equal(&name, ancestor_name) {
                 return true;
             }
             current = effective_class(state, selected.as_deref(), &name)

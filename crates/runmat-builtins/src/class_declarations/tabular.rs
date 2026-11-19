@@ -2,6 +2,18 @@
 use super::*;
 
 pub(super) fn declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaration> {
+    if identity.is(standard::TABULAR) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: None,
+            kind: ClassKind::Value,
+            is_sealed: false,
+            is_abstract: true,
+            properties: Vec::new(),
+            methods: Vec::new(),
+            array_shape: None,
+        });
+    }
     let class = if identity.is(standard::TABLE) {
         standard::TABLE
     } else if identity.is(standard::TIMETABLE) {
@@ -11,7 +23,7 @@ pub(super) fn declaration(identity: &ClassIdentity) -> Option<ExternalClassDecla
     };
     Some(ExternalClassDeclaration {
         name: identity.qualified_name(),
-        parent: None,
+        parent: Some(standard::TABULAR.owned().qualified_name()),
         kind: ClassKind::Value,
         is_sealed: false,
         is_abstract: false,

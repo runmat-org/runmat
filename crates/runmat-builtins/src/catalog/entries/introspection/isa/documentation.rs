@@ -33,6 +33,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
  "Abstract categories (`\"numeric\"`, `\"float\"`, `\"integer\"`, `\"handle\"`, `\"function_handle\"`, `\"gpuArray\"`, `\"listener\"`) mirror MATLAB’s grouping rules.",
  "Logical scalars and logical arrays satisfy `\"logical\"` and do not register as `\"numeric\"`. Internally auto-resident logical masks retain those host categories, while explicit gpuArray values expose the gpuArray wrapper instead.",
  "Handle inheritance is respected: if a class derives from `handle`, `isa(obj, \"handle\")` returns `true` even when `class(obj)` reports a subclass name.",
+ "Use `isa(T, \"tabular\")` to accept either a table or a timetable. The abstract superclass also works in an `arguments` block. Construct values with `table` or `timetable`; `class(T)` reports that concrete type.",
  "`isa` accepts either a string scalar or a character row vector as the class designator.",
  "Resident inputs never need to be gathered. Only explicit user-visible residency matches `\"gpuArray\"`; internal automatic residency matches its underlying host class and categories."]
  }
