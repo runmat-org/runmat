@@ -42,6 +42,86 @@ fn init_options(enable_gpu: bool) -> JsValue {
 }
 
 #[wasm_bindgen_test(async)]
+async fn testrunner_presets_execute_saved_suite_in_browser_session() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let provider = shared::test_fs_provider();
+    let write: js_sys::Function = js_sys::Reflect::get(&provider, &JsValue::from_str("writeFile"))
+        .unwrap()
+        .dyn_into()
+        .unwrap();
+    let fixture = br#"function tests = browserRunnerTest()
+    tests = functiontests(localfunctions);
+end
+
+function testFailure(testCase)
+    testCase.log('Terse', 'browser diagnostic');
+    testCase.verifyEqual(1, 2, 'browser comparison failed');
+end
+"#;
+    let write_result = write
+        .call2(
+            &provider,
+            &JsValue::from_str("/browserRunnerTest.m"),
+            &js_sys::Uint8Array::from(fixture.as_slice()).into(),
+        )
+        .expect("write fixture through the browser filesystem");
+    JsFuture::from(js_sys::Promise::resolve(&write_result))
+        .await
+        .expect("fixture saved");
+    runtime
+        .set_fs_provider(provider)
+        .expect("select the filesystem containing the saved suite");
+
+    let recorded = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+suite = testsuite('/browserRunnerTest.m', 'Name', 'testFailure');
+runner = testrunner('OutputDetail', 'None');
+results = runner.run(suite);
+records = results.Details.DiagnosticRecord;
+assert(results.Failed && ~results.Incomplete, 'Verification failure stays complete');
+assert(isnan(results.Duration), 'No physical elapsed clock in the test host');
+assert(numel(records) == 2, 'Default recorder keeps the log and failed verification');
+assert(strcmp(records(1).Event, 'DiagnosticLogged'), 'Log precedes verification');
+assert(strcmp(records(1).LoggedDiagnosticResult.DiagnosticText, 'browser diagnostic'));
+assert(records(1).Stack.line == 6, 'Log comes from the saved source line');
+assert(isdatetime(records(1).Timestamp) && isnan(year(records(1).Timestamp)));
+assert(strcmp(records(2).Event, 'VerificationFailed'));
+assert(strcmp(records(2).TestDiagnosticResults.DiagnosticText, 'browser comparison failed'));
+assert(records(2).Stack.line == 7, 'Qualification comes from the saved source line');
+"#,
+    )
+    .await;
+    assert!(recorded.error.is_none(), "{:?}", recorded.error);
+    assert!(shared::stdout_text(&recorded).is_empty());
+
+    let printed = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+runner = testrunner('textoutput', 'LoggingLevel', 'Terse');
+results = runner.run(suite);
+assert(results.Failed && isempty(fieldnames(results.Details)));
+"#,
+    )
+    .await;
+    assert!(printed.error.is_none(), "{:?}", printed.error);
+    assert!(shared::stdout_text(&printed).contains("browser diagnostic"));
+
+    let minimal = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+runner = testrunner('minimal');
+results = runner.run(suite);
+assert(results.Failed && isempty(fieldnames(results.Details)));
+"#,
+    )
+    .await;
+    assert!(minimal.error.is_none(), "{:?}", minimal.error);
+    assert!(shared::stdout_text(&minimal).is_empty());
+    runtime.dispose();
+}
+
+#[wasm_bindgen_test(async)]
 async fn grouped_arrays_and_graph_paths_execute_in_browser() {
     let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
     let payload = shared::execute_script_with_runtime(
