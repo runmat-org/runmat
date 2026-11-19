@@ -56,6 +56,10 @@ pub(crate) async fn get_receiver_properties(
         GraphicsReceiverKind::Axes { .. } => {
             axes_read::get_selected(&selection, property, builtin)?
         }
+        GraphicsReceiverKind::AppControl { .. } => {
+            let runtime = crate::context::legacy::active();
+            super::super::state::app_control::read(runtime.as_ref(), &selection, property, builtin)?
+        }
         GraphicsReceiverKind::PlotChild { .. } => {
             async_readback::get_selected_child_properties(&selection, property, builtin).await?
         }
@@ -84,6 +88,7 @@ async fn set_selected_properties_with_runtime(
             args,
             builtin,
         ),
+        GraphicsReceiverKind::AppControl { .. } => Err(property_unavailable(builtin)),
         GraphicsReceiverKind::PlotChild { id } => {
             async_readback::set_selected_child_properties(
                 &authority, &selection, id, args, builtin,

@@ -60,6 +60,7 @@ pub(crate) fn callback_payload_valid_at_scene(
             match target.kind() {
                 GraphicsReceiverKind::Figure { .. } => target.shares_lease(figure),
                 GraphicsReceiverKind::Axes { .. } => target.shares_lease(axes),
+                GraphicsReceiverKind::AppControl { .. } => false,
                 GraphicsReceiverKind::PlotChild { id } => {
                     reg.plot_children.entries.get(&id).is_some_and(|entry| {
                         entry

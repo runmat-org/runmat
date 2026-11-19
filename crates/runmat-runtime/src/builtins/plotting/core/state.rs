@@ -507,6 +507,7 @@ struct FigureState {
     figure_receiver: Option<GraphicsReceiverRef>,
     figure_app_data: AppData,
     axes_receivers: HashMap<usize, AxesReceiverEntry>,
+    app_controls: HashMap<u32, app_control::Entry>,
     active_axes: usize,
     tag: String,
     line_style_cycles: HashMap<usize, LineStyleCycle>,
@@ -570,6 +571,7 @@ impl FigureState {
             figure_receiver,
             figure_app_data: AppData::default(),
             axes_receivers: HashMap::new(),
+            app_controls: HashMap::new(),
             active_axes: 0,
             tag: String::new(),
             line_style_cycles: HashMap::new(),
@@ -1071,6 +1073,8 @@ pub(crate) use app_figure::SelectedAppFigure;
 #[path = "state/app_axes.rs"]
 mod app_axes;
 pub(crate) use app_axes::create_app_axes;
+#[path = "state/app_control.rs"]
+pub mod app_control;
 #[path = "state/property_snapshot.rs"]
 mod property_snapshot;
 pub(crate) use property_snapshot::{
@@ -4662,6 +4666,8 @@ pub fn import_figure(figure: Figure) -> FigureHandle {
 }
 
 pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, FigureError> {
+    let runtime = crate::context::legacy::active();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let mut reg = registry();
     let handle = target.unwrap_or(reg.current);
     let retired = {
@@ -4694,6 +4700,7 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
         .figure
         .clone();
     drop(reg);
+    retirement.arm();
     drop(retired);
     notify_with_figure(handle, &figure_clone, FigureEventKind::Cleared);
     Ok(handle)

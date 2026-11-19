@@ -685,6 +685,23 @@ impl Figure {
         &self.app_control_frames
     }
 
+    pub fn app_control_proposal_bytes(
+        &self,
+        frames: &[super::app_control::AppControlFrame],
+        capacity: usize,
+    ) -> Option<usize> {
+        let table_bytes = |frames: &[super::app_control::AppControlFrame], capacity| {
+            let mut bytes = crate::plots::clone_budget::vec::<super::app_control::AppControlFrame>(capacity)?;
+            for frame in frames {
+                crate::plots::clone_budget::add(&mut bytes, frame.retained_text_bytes())?;
+            }
+            Some(bytes)
+        };
+        self.retained_snapshot_bytes()?
+            .checked_sub(table_bytes(&self.app_control_frames, self.app_control_frames.capacity())?)?
+            .checked_add(table_bytes(frames, capacity)?)
+    }
+
     /// Replace the complete visualization payload, without creating live
     /// receiver identities or replacing any plot/axes data.
     pub fn replace_app_control_frames(

@@ -327,6 +327,9 @@ pub mod standard {
         StaticClassIdentity::new("matlab.htmlviewer.HTMLViewer");
     pub const AXES: StaticClassIdentity = StaticClassIdentity::new("matlab.graphics.axis.Axes");
     pub const UI_AXES: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.UIAxes");
+    pub const UI_LABEL: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.Label");
+    pub const UI_PUSH_BUTTON: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.Button");
+    pub const UI_STATE_BUTTON: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.StateButton");
     pub const ZOOM_CONTROL: StaticClassIdentity =
         StaticClassIdentity::new("matlab.graphics.interaction.internal.zoom");
     pub const PAN_CONTROL: StaticClassIdentity =

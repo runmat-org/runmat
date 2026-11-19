@@ -224,6 +224,12 @@ pub(super) fn graphics_receiver_class_in_registry(
                 runmat_plot::plots::figure::AxesPresentation::Plot => runmat_types::standard::AXES,
                 runmat_plot::plots::figure::AxesPresentation::Ui => runmat_types::standard::UI_AXES,
             }),
+        GraphicsReceiverKind::AppControl { figure, slot } => registry
+            .figures.get(&FigureHandle::from(figure))
+            .filter(|state| state.app_controls.get(&slot)
+                .is_some_and(|entry| entry.receiver.shares_lease(receiver)))
+            .and_then(|state| state.figure.app_control_frames().iter().find(|frame| frame.slot == slot))
+            .map(|frame| super::app_control::class(frame.kind)),
         GraphicsReceiverKind::PlotChild { id } => registry
             .plot_children
             .entries
