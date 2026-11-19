@@ -28,8 +28,8 @@ pub const RUNTESTS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         effects: &[
             runmat_types::EffectKind::EnvironmentRead,
             runmat_types::EffectKind::FilesystemRead,
-            runmat_types::EffectKind::HostCallback,
             runmat_types::EffectKind::Clock,
+            runmat_types::EffectKind::HostCallback,
             runmat_types::EffectKind::MaySuspend,
             runmat_types::EffectKind::MayThrow,
             runmat_types::EffectKind::Unknown,
