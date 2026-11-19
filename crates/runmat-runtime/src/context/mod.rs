@@ -190,8 +190,9 @@ pub use host_dialog::{
 pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
 pub use host_web::{
-    ExternalWebLaunch, ExternalWebTarget, SelectedWebDocument, WebFileLocation, WebNavigation,
-    WebViewerOptions,
+    ExternalWebLaunch, ExternalWebTarget, RuntimeWebViewerTab, SelectedWebDocument, WebFileLocation,
+    WebNavigation, WebViewerContent, WebViewerHandle, WebViewerHostPresentation, WebViewerOpened,
+    WebViewerOptions, WebViewerRequest, WebViewerTab,
 };
 pub(crate) use local_task_admission::LocalTaskCommandOrigin;
 #[cfg(target_arch = "wasm32")]

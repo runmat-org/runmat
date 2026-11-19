@@ -588,6 +588,16 @@ pub trait RuntimeHostService {
         Box::pin(async { Err(super::host_web::unavailable()) })
     }
 
+    /// Present local content in the application's isolated HTML Viewer.
+    /// Dropping an unaccepted request retires it. The reply identifies the
+    /// actual tab the application used.
+    fn present_web_viewer(
+        &self,
+        _request: super::WebViewerRequest,
+    ) -> RuntimeServiceFuture<Result<super::WebViewerHostPresentation, RuntimeError>> {
+        Box::pin(async { Err(super::host_web::viewer_unavailable()) })
+    }
+
     fn select_file_open(
         &self,
         _request: runmat_filesystem::OpenFileDialogRequest,

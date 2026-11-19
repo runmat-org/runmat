@@ -5,8 +5,14 @@ use url::Url;
 
 mod navigation;
 mod document;
+mod viewer;
 pub use document::SelectedWebDocument;
 pub use navigation::{WebFileLocation, WebNavigation, WebViewerOptions};
+pub(super) use viewer::viewer_unavailable;
+pub use viewer::{
+    RuntimeWebViewerTab, WebViewerContent, WebViewerHandle, WebViewerHostPresentation,
+    WebViewerOpened, WebViewerRequest, WebViewerTab,
+};
 
 /// An external address. Local paths and inline HTML use the viewer's
 /// filesystem and presentation authority instead of this transport.
