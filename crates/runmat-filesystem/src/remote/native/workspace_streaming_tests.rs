@@ -1,5 +1,6 @@
 use super::{NativeWorkspaceAuth, NativeWorkspaceCredential, RemoteFsProvider};
 use crate::{
+    pinned::{InputSnapshotReference, PinnedFsProvider},
     workspace::{
         streaming::*, WorkspacePublicationId, WorkspacePublicationOutcome,
         WorkspacePublicationReceipt, WorkspaceRevision,
@@ -8,15 +9,16 @@ use crate::{
 };
 use axum::{
     body::Bytes,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
-    Router,
+    Json, Router,
 };
 use futures::executor::block_on;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashMap,
     io::{ErrorKind, Read, Seek, SeekFrom, Write},
     net::TcpListener,
     sync::{
@@ -28,6 +30,8 @@ use std::{
 const FILE: &[u8] = b"abcdef";
 const REVISION: WorkspaceRevision = WorkspaceRevision([1; 32]);
 const ABSENT_REVISION: WorkspaceRevision = WorkspaceRevision([2; 32]);
+const INPUT_SNAPSHOT: &str = "snap_00000000000000000000000000000001";
+const INPUT_VERSION: &str = "fsv_00000000000000000000000000000002";
 
 fn identity(bytes: &[u8]) -> WorkspaceContentIdentity {
     WorkspaceContentIdentity {
@@ -235,6 +239,94 @@ async fn upload(State(harness): State<Harness>, headers: HeaderMap, body: Bytes)
     StatusCode::OK
 }
 
+async fn pinned_inventory(
+    State(harness): State<Harness>,
+    Path(operation): Path<String>,
+    headers: HeaderMap,
+    Json(request): Json<serde_json::Value>,
+) -> Response {
+    use serde_json::{json, Value};
+    assert_eq!(request["snapshotId"], INPUT_SNAPSHOT);
+    assert_eq!(headers[header::ACCEPT], "application/json");
+    if headers[header::AUTHORIZATION] == "Bearer fixture-session" {
+        // This is the only 401 replay. A second request must preserve the
+        // original JSON and use the host-broker generation.
+        assert_eq!(operation, "lookup");
+        assert_eq!(
+            request,
+            json!({"snapshotId": INPUT_SNAPSHOT, "path": "/design"})
+        );
+        harness.note("input authentication challenge");
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    assert_eq!(headers[header::AUTHORIZATION], "Bearer refreshed-fixture");
+    let directory = |path| {
+        json!({
+            "path": path, "kind": "dir", "size": 0, "versionId": null, "document": null,
+        })
+    };
+    let file = |path| {
+        json!({
+            "path": path, "kind": "file", "size": FILE.len(), "versionId": INPUT_VERSION,
+            "document": {
+                "entryId": "45b5c987-0551-45d2-a798-3cbce7d6de99",
+                "frontier": {"epoch": "9068fa35-fc24-4b7f-b0ab-ddd6453a418b", "sequence": 42},
+            },
+        })
+    };
+    let value = match operation.as_str() {
+        "lookup" => {
+            let path = request["path"].as_str().unwrap();
+            harness.note(format!("input lookup {path}"));
+            if path == "/design/malformed.m" {
+                return Json(json!({"snapshotId": INPUT_SNAPSHOT})).into_response();
+            }
+            let entry = match path {
+                "/design" => directory(path),
+                "/design/main.m" | "/design/short.m" => file(path),
+                "/design/missing.m" => Value::Null,
+                "/design/wrong.m" => file("/design/rebound.m"),
+                _ => panic!("unexpected input lookup: {path}"),
+            };
+            json!({"snapshotId": INPUT_SNAPSHOT, "entry": entry})
+        }
+        "page" => {
+            let parent = request["parent"].as_str().unwrap();
+            assert!(request.as_object().unwrap().contains_key("after"));
+            let after = request["after"].as_str();
+            harness.note(format!("input page {parent} {after:?}"));
+            let (entries, next) = match (parent, after) {
+                ("/design", None) => (vec![file("/design/main.m")], Some("/design/main.m")),
+                ("/design", Some("/design/main.m")) => (vec![directory("/design/subdir")], None),
+                ("/bad", None) => (vec![file("/bad/nested/file.m")], None),
+                _ => panic!("unexpected input page"),
+            };
+            json!({"snapshotId": INPUT_SNAPSHOT, "entries": entries, "next": next})
+        }
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    Json(value).into_response()
+}
+
+async fn pinned_range(
+    State(harness): State<Harness>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> &'static [u8] {
+    assert_eq!(headers[header::AUTHORIZATION], "Bearer refreshed-fixture");
+    assert_eq!(query["snapshotId"], INPUT_SNAPSHOT);
+    assert_eq!(query["versionId"], INPUT_VERSION);
+    assert_eq!(query["offset"], "0");
+    assert_eq!(query["length"], FILE.len().to_string());
+    let path = query["path"].as_str();
+    harness.note(format!("exact version read {path}"));
+    match path {
+        "/design/main.m" => FILE,
+        "/design/short.m" => &FILE[..1],
+        _ => panic!("unexpected exact version read: {path}"),
+    }
+}
+
 fn spawn_streaming_server() -> (Harness, RemoteFsProvider, tokio::runtime::Runtime) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -252,6 +344,11 @@ fn spawn_streaming_server() -> (Harness, RemoteFsProvider, tokio::runtime::Runti
             "/v1/projects/witness/collaboration/workspace/*operation",
             post(control),
         )
+        .route(
+            "/v1/projects/witness/collaboration/run-inputs/:operation",
+            post(pinned_inventory),
+        )
+        .route("/v1/projects/witness/fs/read", get(pinned_range))
         .route("/object", get(download).put(upload))
         .with_state(harness.clone());
     let rt = tokio::runtime::Runtime::new().unwrap();
@@ -269,33 +366,126 @@ fn spawn_streaming_server() -> (Harness, RemoteFsProvider, tokio::runtime::Runti
     (harness, provider, rt)
 }
 
-#[test]
-fn workspace_streaming_uses_pinned_content_and_invisible_staging() {
-    #[derive(Default)]
-    struct FixtureAuth(AtomicBool);
+#[derive(Default)]
+struct FixtureAuth(AtomicBool);
 
-    #[async_trait::async_trait(?Send)]
-    impl NativeWorkspaceAuth for FixtureAuth {
-        fn credential(&self) -> std::io::Result<NativeWorkspaceCredential> {
-            let refreshed = self.0.load(Ordering::SeqCst);
-            Ok(NativeWorkspaceCredential {
-                token: if refreshed {
-                    "refreshed-fixture"
-                } else {
-                    "fixture-session"
-                }
-                .into(),
-                generation: if refreshed { 2 } else { 1 },
-            })
-        }
-
-        async fn refresh(&self, rejected_generation: u64) -> std::io::Result<Option<String>> {
-            assert_eq!(rejected_generation, 1);
-            assert!(!self.0.swap(true, Ordering::SeqCst));
-            Ok(Some("refreshed-fixture".into()))
-        }
+#[async_trait::async_trait(?Send)]
+impl NativeWorkspaceAuth for FixtureAuth {
+    fn credential(&self) -> std::io::Result<NativeWorkspaceCredential> {
+        let refreshed = self.0.load(Ordering::SeqCst);
+        Ok(NativeWorkspaceCredential {
+            token: if refreshed {
+                "refreshed-fixture"
+            } else {
+                "fixture-session"
+            }
+            .into(),
+            generation: if refreshed { 2 } else { 1 },
+        })
     }
 
+    async fn refresh(&self, rejected_generation: u64) -> std::io::Result<Option<String>> {
+        assert_eq!(rejected_generation, 1);
+        assert!(!self.0.swap(true, Ordering::SeqCst));
+        Ok(Some("refreshed-fixture".into()))
+    }
+}
+
+#[test]
+fn native_pinned_input_inventory_uses_exact_snapshot_and_versions() {
+    let (harness, provider, rt) = spawn_streaming_server();
+    let reference = InputSnapshotReference {
+        snapshot_id: INPUT_SNAPSHOT.to_owned(),
+    };
+    let Err(unselected) =
+        PinnedFsProvider::from_snapshot(Arc::new(provider.clone()), reference.clone())
+    else {
+        panic!("ordinary remote connections have no pinned inventory");
+    };
+    assert_eq!(unselected.kind(), ErrorKind::Unsupported);
+    assert!(harness.observed.lock().unwrap().is_empty());
+    let provider = Arc::new(
+        provider
+            .with_workspace_auth(Arc::new(FixtureAuth::default()))
+            .with_pinned_input_inventory()
+            .clone(),
+    );
+    let pinned = PinnedFsProvider::from_snapshot(provider.clone(), reference).unwrap();
+    let authority = provider.pinned_input_inventory().unwrap();
+    rt.block_on(async {
+        use std::path::Path;
+        let entries = pinned.read_dir(Path::new("/design")).await.unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].file_name(), "main.m");
+        assert!(!entries[0].is_dir());
+        assert_eq!(entries[1].file_name(), "subdir");
+        assert!(entries[1].is_dir());
+        assert_eq!(
+            pinned.read(Path::new("/design/main.m")).await.unwrap(),
+            FILE
+        );
+        assert_eq!(
+            pinned
+                .read(Path::new("/design/short.m"))
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+        assert_eq!(
+            pinned
+                .read(Path::new("/design/missing.m"))
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::NotFound
+        );
+        assert_eq!(
+            authority
+                .lookup(INPUT_SNAPSHOT, "/design/wrong.m")
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+        assert_eq!(
+            authority
+                .lookup(INPUT_SNAPSHOT, "/design/malformed.m")
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+        assert_eq!(
+            authority
+                .children(INPUT_SNAPSHOT, "/bad", None)
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+    });
+    assert_eq!(
+        *harness.observed.lock().unwrap(),
+        [
+            "input authentication challenge",
+            "input lookup /design",
+            "input page /design None",
+            "input page /design Some(\"/design/main.m\")",
+            "input lookup /design/main.m",
+            "exact version read /design/main.m",
+            "input lookup /design/short.m",
+            "exact version read /design/short.m",
+            "input lookup /design/missing.m",
+            "input lookup /design/wrong.m",
+            "input lookup /design/malformed.m",
+            "input page /bad None",
+        ]
+    );
+}
+
+#[test]
+fn workspace_streaming_uses_pinned_content_and_invisible_staging() {
     let (harness, provider, rt) = spawn_streaming_server();
     harness.challenge_upload.store(true, Ordering::SeqCst);
     let auth = Arc::new(FixtureAuth::default());

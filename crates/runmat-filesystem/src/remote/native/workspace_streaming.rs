@@ -55,37 +55,8 @@ impl RemoteWorkspaceTransport for RemoteFsProvider {
             .header(header::CONTENT_TYPE, CONTENT_TYPE)
             .header(header::ACCEPT, CONTENT_TYPE)
             .body(wire::encode(request)?);
-        let response = if let Some(auth) = &self.workspace_auth {
-            let credential = auth.credential()?;
-            // Owned CBOR bytes can be replayed with a new bearer. The request
-            // and its target, cursor, stage or publication ID stay unchanged.
-            let retry = builder.try_clone();
-            checkpoint()?;
-            let response = send(builder.bearer_auth(credential.token)).await?;
-            if response.status() == StatusCode::UNAUTHORIZED {
-                checkpoint()?;
-                if let Some(retry) = retry {
-                    if let Some(refreshed) = auth.refresh(credential.generation).await? {
-                        checkpoint()?;
-                        send(retry.bearer_auth(refreshed)).await?
-                    } else {
-                        response
-                    }
-                } else {
-                    response
-                }
-            } else {
-                response
-            }
-        } else {
-            let builder = match &self.inner.auth_header {
-                Some(auth) => builder.header(header::AUTHORIZATION, auth),
-                None => builder,
-            };
-            checkpoint()?;
-            send(builder).await?
-        };
-        let bytes = workspace_blocking(move || control_bytes(successful(response)?)).await?;
+        let response = self.send_project_request(builder, checkpoint).await?;
+        let bytes = project_control_body(response, CONTENT_TYPE).await?;
         wire::decode(&bytes)
     }
 
@@ -135,6 +106,47 @@ impl RemoteWorkspaceTransport for RemoteFsProvider {
     }
 }
 
+impl RemoteFsProvider {
+    /// Keep the original project connection, request bytes and authority on
+    /// controls. Only a definitive 401 can request a refreshed bearer.
+    pub(super) async fn send_project_request(
+        &self,
+        builder: RequestBuilder,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<Response> {
+        if let Some(auth) = &self.workspace_auth {
+            let credential = auth.credential()?;
+            let retry = builder.try_clone();
+            checkpoint()?;
+            let response = send(builder.bearer_auth(credential.token)).await?;
+            if response.status() == StatusCode::UNAUTHORIZED {
+                checkpoint()?;
+                if let Some(retry) = retry {
+                    if let Some(refreshed) = auth.refresh(credential.generation).await? {
+                        checkpoint()?;
+                        return send(retry.bearer_auth(refreshed)).await;
+                    }
+                }
+            }
+            Ok(response)
+        } else {
+            let builder = match &self.inner.auth_header {
+                Some(auth) => builder.header(header::AUTHORIZATION, auth),
+                None => builder,
+            };
+            checkpoint()?;
+            send(builder).await
+        }
+    }
+}
+
+pub(super) async fn project_control_body(
+    response: Response,
+    content_type: &'static str,
+) -> io::Result<Vec<u8>> {
+    workspace_blocking(move || control_bytes(successful(response)?, content_type)).await
+}
+
 /// Blocking HTTP also serves hosts whose evaluation thread is inside Tokio.
 /// Move only the bounded network operation, never its staging handle or check.
 async fn workspace_blocking<T: Send + 'static>(
@@ -153,17 +165,17 @@ async fn send(request: RequestBuilder) -> io::Result<Response> {
     workspace_blocking(move || request.send().map_err(transport_error)).await
 }
 
-fn control_bytes(response: Response) -> io::Result<Vec<u8>> {
+fn control_bytes(response: Response, content_type: &str) -> io::Result<Vec<u8>> {
     if response
         .headers()
         .get(header::CONTENT_TYPE)
         .and_then(|header| header.to_str().ok())
         .and_then(|value| value.split(';').next())
         .map(str::trim)
-        != Some(CONTENT_TYPE)
+        != Some(content_type)
     {
         return Err(invalid_response(
-            "workspace control response must be application/cbor",
+            "workspace control response has an unexpected content type",
         ));
     }
     if response
@@ -178,6 +190,11 @@ fn control_bytes(response: Response) -> io::Result<Vec<u8>> {
     response
         .take(MAX_WORKSPACE_CONTROL_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_WORKSPACE_CONTROL_BYTES {
+        return Err(invalid_response(
+            "workspace control response exceeds its transport budget",
+        ));
+    }
     Ok(bytes)
 }
 
