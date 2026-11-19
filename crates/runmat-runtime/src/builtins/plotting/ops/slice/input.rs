@@ -5,7 +5,7 @@ use runmat_value::NumericDType;
 pub(super) struct Input {
     pub axes: [Tensor; 3],
     pub volume: Tensor,
-    pub query: Query,
+    pub queries: Vec<Query>,
     pub method: &'static str,
 }
 
@@ -109,7 +109,7 @@ pub(super) fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResul
         }
         axes.push(Tensor::new(values, vec![dimensions[axis], 1]).map_err(invalid)?);
     }
-    let axes = axes
+    let axes: [Tensor; 3] = axes
         .try_into()
         .map_err(|_| invalid("internal coordinate axis count"))?;
     let query = [
@@ -117,20 +117,25 @@ pub(super) fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResul
         float_tensor(args.get(offset + 2).unwrap(), "yslice")?,
         float_tensor(args.get(offset + 3).unwrap(), "zslice")?,
     ];
-    let query = if query.iter().all(vector) {
-        let mut selected = None;
+    let queries = if query.iter().all(vector) {
+        let mut selected = Vec::new();
         for (axis, tensor) in query.iter().enumerate() {
-            let values = tensor_values_f64(tensor);
-            if values.len() > 1 || (!values.is_empty() && selected.is_some()) {
-                return Err(invalid("slice: multiple planes are not yet implemented; use one location and empty arrays for the other axes"));
-            }
-            if let Some(&location) = values.first() {
-                selected = Some((axis, location));
+            let grid = tensor_values_f64(&axes[axis]);
+            for location in tensor_values_f64(tensor) {
+                if !location.is_finite() || location < grid[0] || location > grid[grid.len() - 1] {
+                    return Err(invalid(
+                        "slice: out-of-range or nonfinite slice locations are not yet implemented",
+                    ));
+                }
+                selected.push(Query::Plane { axis, location });
             }
         }
-        let (axis, location) = selected
-            .ok_or_else(|| invalid("slice: empty-all-plane geometry is not yet implemented"))?;
-        Query::Plane { axis, location }
+        if selected.is_empty() {
+            return Err(invalid(
+                "slice: empty-all-plane geometry is not yet implemented",
+            ));
+        }
+        selected
     } else {
         if query
             .iter()
@@ -140,12 +145,12 @@ pub(super) fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResul
                 "slice: general surface coordinates must be equal-sized matrices",
             ));
         }
-        Query::Surface(query)
+        vec![Query::Surface(query)]
     };
     Ok(Input {
         axes,
         volume,
-        query,
+        queries,
         method,
     })
 }

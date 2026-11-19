@@ -55,10 +55,70 @@ async fn slice_with_runtime(
     }
     let (target, args) = prepare_axes_call(runtime, "slice", args.view())?;
     let parsed = input::parse(args)?;
-    let query = match parsed.query {
-        input::Query::Surface(query) => query,
+    let count = parsed.queries.len();
+    if count > 1 && crate::output_count::current_output_count() != Some(0) {
+        return Err(invalid("slice: multi-plane calls currently require zero outputs; MATLAB handle-array shape and ordering are unqualified"));
+    }
+
+    // V is meshgrid ordered [ny,nx,nz]. The interpolant's ndgrid axes must
+    // therefore be [Y,X,Z], and queries must follow that same order.
+    let grid = CellArray::new(
+        vec![
+            Value::Tensor(parsed.axes[1].clone()),
+            Value::Tensor(parsed.axes[0].clone()),
+            Value::Tensor(parsed.axes[2].clone()),
+        ],
+        1,
+        3,
+    )
+    .map_err(invalid)?;
+    let interpolant_args = [
+        Value::Cell(grid),
+        Value::Tensor(parsed.volume),
+        Value::from(parsed.method),
+        Value::from("none"),
+    ];
+    let interpolant = call("griddedInterpolant", &interpolant_args, runtime).await?;
+    work.check()?;
+    let mut surfaces = Vec::with_capacity(count);
+    for query in parsed.queries {
+        let query = query_grid(query, &parsed.axes, runtime, &work).await?;
+        input::validate_query(&query, &parsed.axes)?;
+        work.check()?;
+        surfaces.push(interpolate_surface(query, &interpolant, runtime, &work).await?);
+    }
+    // All planes, interpolation and native outputs are prepared before one
+    // selected transaction. A late invalid plane cannot publish an early one.
+    let target =
+        PreparedPlotTarget::prepare(target.resolve("slice")?, false).map_err(|source| {
+            crate::builtins::plotting::plotting_error_with_source(
+                "slice",
+                "slice axes changed",
+                source,
+            )
+        })?;
+    // This native carrier stages every receiver even for display-only calls.
+    // Its internal order/shape does not assert MATLAB output metadata parity.
+    let batch = target.prepare_surfaces(runtime, "slice", surfaces, vec![count, 1])?;
+    work.finish(batch.render_checked(PlotRenderOptions::default(), || {
+        work.check()?;
+        if count > 1 && crate::output_count::current_output_count() != Some(0) {
+            return Err(invalid("slice output request changed during preparation"));
+        }
+        Ok(())
+    }))
+}
+
+async fn query_grid(
+    query: input::Query,
+    axes: &[Tensor; 3],
+    runtime: Option<&crate::context::RuntimeContext>,
+    work: &CoordinateWork<'_>,
+) -> BuiltinResult<[Tensor; 3]> {
+    match query {
+        input::Query::Surface(query) => Ok(query),
         input::Query::Plane { axis, location } => {
-            let mut axes = parsed.axes.clone().map(|axis| Value::Tensor(axis));
+            let mut axes = (*axes).clone().map(Value::Tensor);
             axes[axis] = Value::Num(location);
             let arguments = crate::call::BuiltinArguments::from_borrowed(&axes, runtime)?;
             let grid =
@@ -82,32 +142,17 @@ async fn slice_with_runtime(
             }
             query
                 .try_into()
-                .map_err(|_| invalid("internal query coordinate count"))?
+                .map_err(|_| invalid("internal query coordinate count"))
         }
-    };
-    input::validate_query(&query, &parsed.axes)?;
-    work.check()?;
+    }
+}
 
-    // V is meshgrid ordered [ny,nx,nz]. The interpolant's ndgrid axes must
-    // therefore be [Y,X,Z], and queries must follow that same order.
-    let grid = CellArray::new(
-        vec![
-            Value::Tensor(parsed.axes[1].clone()),
-            Value::Tensor(parsed.axes[0].clone()),
-            Value::Tensor(parsed.axes[2].clone()),
-        ],
-        1,
-        3,
-    )
-    .map_err(invalid)?;
-    let interpolant_args = [
-        Value::Cell(grid),
-        Value::Tensor(parsed.volume),
-        Value::from(parsed.method),
-        Value::from("none"),
-    ];
-    let interpolant = call("griddedInterpolant", &interpolant_args, runtime).await?;
-    work.check()?;
+async fn interpolate_surface(
+    query: [Tensor; 3],
+    interpolant: &RootedValue,
+    runtime: Option<&crate::context::RuntimeContext>,
+    work: &CoordinateWork<'_>,
+) -> BuiltinResult<SurfacePlot> {
     use crate::object::indexing::{
         ObjectIndexComponent, ObjectIndexSelector, ObjectSubscript, ObjectSubscriptPath,
     };
@@ -149,18 +194,7 @@ async fn slice_with_runtime(
         .set_color_source(numeric_plot_data_from_tensor(&color))
         .map_err(invalid)?;
     work.check()?;
-    // Resolve/create a logical target only after data validation and complete
-    // interpolation have succeeded. No global active-target fallback follows.
-    let target =
-        PreparedPlotTarget::prepare(target.resolve("slice")?, false).map_err(|source| {
-            crate::builtins::plotting::plotting_error_with_source(
-                "slice",
-                "slice axes changed",
-                source,
-            )
-        })?;
-    let batch = target.prepare_surfaces(runtime, "slice", vec![surface], vec![1, 1])?;
-    work.finish(batch.render_checked(PlotRenderOptions::default(), || work.check()))
+    Ok(surface)
 }
 
 async fn call(

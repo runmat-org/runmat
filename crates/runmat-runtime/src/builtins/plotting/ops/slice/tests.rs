@@ -26,6 +26,10 @@ fn invoke(values: Vec<Value>) -> BuiltinResult<RootedValue> {
         crate::builtins::common::test_support::builtin_arguments(values),
     ))
 }
+fn display(values: Vec<Value>) -> BuiltinResult<RootedValue> {
+    let _outputs = crate::output_count::push_output_count(Some(0)).unwrap();
+    invoke(values)
+}
 fn hidden() -> state::FigureHandle {
     let mut figure = Figure::new();
     figure.set_visible(false);
@@ -88,6 +92,143 @@ fn scalar_planes_interpolate_all_three_meshgrid_axes_and_return_native_surface()
             vec![111., 121., 211., 221.]
         );
     });
+}
+
+#[test]
+fn vector_selected_planes_stage_native_array_and_replace_scene_in_one_commit() {
+    runmat_gc::gc_test_context(|| {
+        let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+        state::reset_plot_state();
+        for method in ["linear", "nearest"] {
+            let handle = hidden();
+            let before = state::current_figure_revision(handle).unwrap();
+            let staged = display(vec![
+                volume(),
+                tensor(vec![2.75, 1.25], vec![1, 2]),
+                Value::Num(1.25),
+                tensor(vec![1.75, 1.25], vec![2, 1]),
+                Value::from(method),
+            ])
+            .unwrap();
+            assert_eq!(
+                state::current_figure_revision(handle),
+                Some(before.wrapping_add(1))
+            );
+            let figure = state::clone_figure(handle).unwrap();
+            assert_eq!(figure.len(), 5);
+            let mut locations: [Vec<f64>; 3] = std::array::from_fn(|_| Vec::new());
+            for plot in figure.plots() {
+                let PlotElement::Surface(surface) = plot else {
+                    panic!("Surface plane");
+                };
+                let (x, y, z) = surface.source_data();
+                let xyz = [
+                    x.unwrap().materialize_f64(),
+                    y.unwrap().materialize_f64(),
+                    z.unwrap().materialize_f64(),
+                ];
+                let fixed = xyz
+                    .iter()
+                    .position(|axis| axis.iter().all(|value| *value == axis[0]))
+                    .unwrap();
+                locations[fixed].push(xyz[fixed][0]);
+                let expected: Vec<_> = (0..xyz[0].len())
+                    .map(|index| {
+                        let value = |coordinate: f64| {
+                            if method == "nearest" {
+                                coordinate.round()
+                            } else {
+                                coordinate
+                            }
+                        };
+                        value(xyz[0][index])
+                            + 10. * value(xyz[1][index])
+                            + 100. * value(xyz[2][index])
+                    })
+                    .collect();
+                assert_eq!(surface.color_source().unwrap().materialize_f64(), expected);
+            }
+            for locations in &mut locations {
+                locations.sort_by(f64::total_cmp);
+            }
+            // Verify the complete selected set, not an assumed MATLAB handle order.
+            assert_eq!(locations, [vec![1.25, 2.75], vec![1.25], vec![1.25, 1.75]]);
+            let Value::ObjectArray(array) = staged.value() else {
+                panic!("native batch carrier");
+            };
+            // Internal staging geometry; assigned MATLAB array parity remains gated.
+            assert_eq!(array.shape(), &[5, 1]);
+            let mut indices = std::collections::HashSet::new();
+            runmat_gc::gc_collect_major().unwrap();
+            for value in array.data() {
+                let Value::HandleObject(object) = value else {
+                    panic!("native Surface receiver");
+                };
+                let receiver = runmat_gc::gc_with_value(&object.target, |value| match value {
+                    Value::Object(value) => value.graphics_receiver().cloned(),
+                    _ => None,
+                })
+                .unwrap()
+                .unwrap();
+                assert_eq!(
+                    state::graphics_receiver_class(&receiver),
+                    Some(runmat_types::standard::GRAPHICS_SURFACE)
+                );
+                let runmat_value::GraphicsReceiverKind::PlotChild { id } = receiver.kind() else {
+                    panic!("native child");
+                };
+                indices.insert(
+                    state::plot_child_handle_snapshot(id as f64)
+                        .unwrap()
+                        .plot_index()
+                        .unwrap(),
+                );
+            }
+            assert_eq!(indices.len(), 5);
+        }
+    });
+}
+
+#[test]
+fn multiplane_output_and_late_location_refusals_preserve_old_scene_and_receiver() {
+    let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+    state::reset_plot_state();
+    let mut figure = Figure::new();
+    figure.set_visible(false);
+    let index = figure
+        .add_line_plot(runmat_plot::plots::LinePlot::new(vec![0., 1.], vec![2., 3.]).unwrap());
+    let handle = state::import_figure(figure);
+    let child = state::register_line_handle(handle, 0, index);
+    let receiver = state::plot_child_graphics_receiver(child as u64)
+        .unwrap()
+        .unwrap();
+    let before = state::current_figure_revision(handle);
+    {
+        let _assigned = crate::output_count::push_output_count(Some(1)).unwrap();
+        assert!(invoke(vec![
+            volume(),
+            tensor(vec![1.25, 2.75], vec![1, 2]),
+            empty(),
+            empty()
+        ])
+        .is_err());
+    }
+    assert!(display(vec![
+        volume(),
+        tensor(vec![1.25, 0.], vec![1, 2]),
+        empty(),
+        empty()
+    ])
+    .is_err());
+    assert_eq!(state::current_figure_revision(handle), before);
+    assert_eq!(state::clone_figure(handle).unwrap().len(), 1);
+    assert!(state::graphics_receiver_valid(&receiver));
+    assert_eq!(
+        state::plot_child_handle_snapshot(child)
+            .unwrap()
+            .plot_index(),
+        Some(index)
+    );
 }
 
 #[test]
