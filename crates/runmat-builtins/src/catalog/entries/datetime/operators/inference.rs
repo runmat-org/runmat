@@ -42,7 +42,7 @@ fn operand_shape(value: &ValueFact) -> ShapeFact {
     };
     if let (Some(property), ValueKindFact::Object(object)) = (property, &value.kind) {
         if property == DATETIME_SERIAL_PROPERTY {
-            return match datetime_backing(object) {
+            return match datetime_backing(value, object) {
                 DatetimeBacking::Civil(payload) | DatetimeBacking::Zoned(payload)
                     if payload.shape != ShapeFact::Unknown =>
                 {
@@ -69,7 +69,7 @@ fn real_numeric(value: &ValueFact, valid_class: impl Fn(NumericClass) -> bool) -
         && !matches!(value.storage, StorageFact::Sparse | StorageFact::Opaque)
 }
 
-fn datetime_backing(object: &ObjectFact) -> DatetimeBacking<'_> {
+fn datetime_backing<'a>(receiver: &ValueFact, object: &'a ObjectFact) -> DatetimeBacking<'a> {
     let fields = &object.properties;
     let serial = fields.get(DATETIME_SERIAL_PROPERTY);
     let seconds = fields.get(standard::DATETIME_INSTANT_SECONDS_PROPERTY);
@@ -84,9 +84,20 @@ fn datetime_backing(object: &ObjectFact) -> DatetimeBacking<'_> {
             DatetimeBacking::Civil(serial)
         }
         (None, Some(seconds), Some(nanos))
-            if real_numeric(seconds, |class| class == NumericClass::Int64)
-                && real_numeric(nanos, |class| class == NumericClass::UInt32)
-                && !matches!((exact_dimensions(&seconds.shape), exact_dimensions(&nanos.shape)), (Some(seconds), Some(nanos)) if seconds != nanos) =>
+            if receiver.residency == ResidencyFact::Host
+                && receiver.storage == StorageFact::Opaque
+                && receiver.certainty == CertaintyFact::Proven
+                && object.class.is_none()
+                && object.handle_semantics == Some(false)
+                && object.properties_complete
+                && fields.len() == 4
+                && [standard::DATETIME_TIME_ZONE_PROPERTY, "Format"]
+                    .into_iter()
+                    .all(|name| fields.get(name).is_some_and(canonical_text))
+                && exact_dimensions(&receiver.shape).is_some_and(|dims| {
+                    exact_plane(seconds, NumericClass::Int64, &dims)
+                        && exact_plane(nanos, NumericClass::UInt32, &dims)
+                }) =>
         {
             DatetimeBacking::Zoned(seconds)
         }
@@ -94,10 +105,27 @@ fn datetime_backing(object: &ObjectFact) -> DatetimeBacking<'_> {
     }
 }
 
+fn canonical_text(value: &ValueFact) -> bool {
+    value.kind == ValueKindFact::String
+        && value.shape == ShapeFact::Scalar
+        && value.storage == StorageFact::Scalar
+        && value.residency == ResidencyFact::Host
+        && value.certainty == CertaintyFact::Proven
+}
+
+fn exact_plane(value: &ValueFact, class: NumericClass, shape: &[usize]) -> bool {
+    real_numeric(value, |actual| actual == class)
+        && value.residency == ResidencyFact::Host
+        && value.certainty == CertaintyFact::Proven
+        && (value.storage == StorageFact::Dense
+            || (value.storage == StorageFact::Scalar && shape == [1, 1]))
+        && exact_dimensions(&value.shape).is_some_and(|dims| dims == shape)
+}
+
 fn backing_of(value: &ValueFact) -> DatetimeBacking<'_> {
     match &value.kind {
         ValueKindFact::Object(object) if operand(value) == Operand::Datetime => {
-            datetime_backing(object)
+            datetime_backing(value, object)
         }
         _ => DatetimeBacking::Unknown,
     }

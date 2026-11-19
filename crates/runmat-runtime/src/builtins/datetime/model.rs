@@ -151,50 +151,6 @@ pub(super) fn scalar_text(value: &Value, context: &str) -> BuiltinResult<String>
     }
 }
 
-#[derive(Default)]
-pub(super) struct DatetimeOptions {
-    pub(super) format: Option<String>,
-    pub(super) convert_from: Option<String>,
-    pub(super) input_format: Option<String>,
-    pub(super) time_zone: Option<String>,
-}
-
-pub(super) fn parse_trailing_options(
-    args: crate::call::FunctionArgumentView<'_>,
-) -> BuiltinResult<(usize, DatetimeOptions)> {
-    let mut positional_end = args.len();
-    let mut options = DatetimeOptions::default();
-
-    while positional_end >= 2 {
-        let name = match scalar_text(&args[positional_end - 2], "option name") {
-            Ok(text) => text,
-            Err(_) => break,
-        };
-        let lowered = name.trim().to_ascii_lowercase();
-        let value = scalar_text(&args[positional_end - 1], &format!("{name} option"))
-            .map_err(|error| datetime_argument_error(error.message().to_owned()))?;
-        let slot = match lowered.as_str() {
-            "format" => &mut options.format,
-            "convertfrom" => &mut options.convert_from,
-            "inputformat" => &mut options.input_format,
-            "timezone" => &mut options.time_zone,
-            _ => {
-                return Err(datetime_argument_error(format!(
-                    "datetime: unsupported option '{name}'"
-                )));
-            }
-        };
-        if slot.replace(value).is_some() {
-            return Err(datetime_argument_error(format!(
-                "datetime: option '{name}' cannot be specified more than once"
-            )));
-        }
-        positional_end -= 2;
-    }
-
-    Ok((positional_end, options))
-}
-
 pub(super) fn tensor_from_numeric(value: Value, context: &str) -> BuiltinResult<Tensor> {
     if matches!(value, Value::Bool(_) | Value::LogicalArray(_)) {
         crate::compatibility::ensure_builtin_extension_enabled(

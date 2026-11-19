@@ -152,6 +152,12 @@ fn operation_specific_rhs_classes_and_actual_double_results_are_proven_without_n
         let ValueKindFact::Object(object) = &mut value.kind else {
             unreachable!()
         };
+        object.properties_complete = true;
+        for name in ["Format", standard::DATETIME_TIME_ZONE_PROPERTY] {
+            object
+                .properties
+                .insert(name.into(), ValueFact::scalar(ValueKindFact::String));
+        }
         for (field, class) in [
             (
                 standard::DATETIME_INSTANT_SECONDS_PROPERTY,
@@ -182,6 +188,36 @@ fn operation_specific_rhs_classes_and_actual_double_results_are_proven_without_n
     let zoned_array = zoned(shape.clone());
     let zoned_scalar = zoned(scalar.clone());
     let incomplete = object(standard::DATETIME, shape.clone());
+    let unproven = |test: &dyn Fn(&mut ValueFact, &mut ObjectFact)| {
+        let mut value = zoned_scalar.clone();
+        let ValueKindFact::Object(mut object) =
+            std::mem::replace(&mut value.kind, ValueKindFact::Unknown)
+        else {
+            unreachable!()
+        };
+        test(&mut value, &mut object);
+        value.kind = ValueKindFact::Object(object);
+        value
+    };
+    let no_zone = unproven(&|_, object| {
+        object
+            .properties
+            .remove(standard::DATETIME_TIME_ZONE_PROPERTY);
+    });
+    let plane = standard::DATETIME_INSTANT_SECONDS_PROPERTY;
+    let wrong_shape = unproven(&|_, object| {
+        object.properties.get_mut(plane).unwrap().shape = shape.clone();
+    });
+    let unknown_shape = unproven(&|_, object| {
+        object.properties.get_mut(plane).unwrap().shape = ShapeFact::Unknown;
+    });
+    let unknown_storage = unproven(&|_, object| {
+        object.properties.get_mut(plane).unwrap().storage = StorageFact::Unknown;
+    });
+    let unknown_residency = unproven(&|_, object| {
+        object.properties.get_mut(plane).unwrap().residency = ResidencyFact::Unknown;
+    });
+    let unknown_properties = unproven(&|_, object| object.properties_complete = false);
     let mut partial = zoned_scalar.clone();
     let ValueKindFact::Object(partial_object) = &mut partial.kind else {
         unreachable!()
@@ -203,6 +239,12 @@ fn operation_specific_rhs_classes_and_actual_double_results_are_proven_without_n
             (&zoned_array, &partial, ValueKindFact::Unknown),
             (&civil, &partial, ValueKindFact::Unknown),
             (&civil, &zoned_scalar, ValueKindFact::Unknown),
+            (&zoned_array, &no_zone, ValueKindFact::Unknown),
+            (&zoned_array, &wrong_shape, ValueKindFact::Unknown),
+            (&zoned_array, &unknown_shape, ValueKindFact::Unknown),
+            (&zoned_array, &unknown_storage, ValueKindFact::Unknown),
+            (&zoned_array, &unknown_residency, ValueKindFact::Unknown),
+            (&zoned_array, &unknown_properties, ValueKindFact::Unknown),
             (&zoned_array, &zoned_scalar, ValueKindFact::Logical),
             (&civil, &civil_scalar, double.clone()),
             (&civil, &numeric_scalar, double.clone()),

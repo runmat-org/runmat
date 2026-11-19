@@ -372,6 +372,14 @@ fn public_datetime_posix_agrees_on_rank_zero_and_empty_geometry() {
             },
         )));
     for selected in [None, Some(runtime)] {
+        let use_chars = selected.is_some();
+        let text = |value: &str| {
+            if use_chars {
+                Value::CharArray(runmat_value::CharArray::new_row(value))
+            } else {
+                Value::from(value)
+            }
+        };
         for (shape, data, expected) in [
             (Vec::new(), vec![-0.25], vec![1, 1]),
             (vec![2, 0, 3], Vec::new(), vec![2, 0, 3]),
@@ -381,10 +389,12 @@ fn public_datetime_posix_agrees_on_rank_zero_and_empty_geometry() {
                     selected.clone(),
                     vec![
                         Value::Tensor(Tensor::new(data, shape).unwrap()),
-                        Value::from("ConvertFrom"),
-                        Value::from("posixtime"),
-                        Value::from("TimeZone"),
-                        Value::from("UTC"),
+                        text("ConvertFrom"),
+                        text("posixtime"),
+                        text("TimeZone"),
+                        text("UTC"),
+                        text("Format"),
+                        text("yyyy-MM-dd"),
                     ],
                 ),
             )
@@ -392,6 +402,17 @@ fn public_datetime_posix_agrees_on_rank_zero_and_empty_geometry() {
             let object = as_datetime(result);
             let array = ZonedArray::from_object(&object).unwrap().unwrap();
             assert_eq!(array.shape(), expected.as_slice());
+            assert_eq!(array.zone(), "UTC");
+            assert_eq!(object.property("Format"), Some(&Value::from("yyyy-MM-dd")));
+            if use_chars {
+                assert!(object.clone().into_unbounded_builder().is_err());
+                let workspace = [("t".to_owned(), Value::Object(object.clone()))];
+                assert!(!futures::executor::block_on(
+                    crate::builtins::io::mat::save::encode_workspace_to_mat_bytes(&workspace)
+                )
+                .unwrap()
+                .is_empty());
+            }
             if expected == [1, 1] {
                 assert_eq!(array.at(0).unwrap().unwrap().parts(), (-1, 750_000_000));
             } else {

@@ -232,6 +232,11 @@ fn datetime_infers_explicit_zoned_posix_input_shape() {
     assert!(zoned
         .properties
         .contains_key(runmat_types::standard::DATETIME_INSTANT_NANOS_PROPERTY));
+    assert!(zoned.properties_complete);
+    assert_eq!(
+        zoned.properties[runmat_types::standard::DATETIME_TIME_ZONE_PROPERTY].kind,
+        ValueKindFact::String
+    );
     assert!(!zoned
         .properties
         .contains_key(runmat_types::standard::DATETIME_SERIAL_PROPERTY));
@@ -276,7 +281,7 @@ fn datetime_option_forms_and_errors_are_explicit() {
     assert!(unsupported
         .diagnostics
         .iter()
-        .any(|diagnostic| diagnostic.code == "RM-DATETIME-CONVERSION"));
+        .any(|diagnostic| diagnostic.code == "RM-DATETIME-CONVERSION-TIMEZONE"));
     let invalid_complex = ValueFact::proven(
         ValueKindFact::Numeric(NumericFact {
             class: NumericClass::Double,

@@ -195,7 +195,8 @@ impl<'a> InstantField<'a> {
     }
 }
 
-fn empty_zone(value: &Value) -> bool {
+/// Validate the legacy civil representation of an explicitly empty TimeZone.
+pub fn empty_zone(value: &Value) -> bool {
     match value {
         Value::String(text) => text.as_str() == Some(""),
         Value::StringArray(array) => {

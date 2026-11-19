@@ -1080,6 +1080,40 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
                         );
                         assert_eq!(save_error.message(), load_error.message());
                     }
+                    for fields in [
+                        vec![("Format".to_owned(), Value::from("yyyy-MM-dd"))],
+                        vec![
+                            ("Format".to_owned(), Value::from("yyyy-MM-dd")),
+                            ("TimeZone".to_owned(), Value::from("UTC")),
+                        ],
+                        vec![
+                            ("__serial".to_owned(), Value::Num(0.)),
+                            ("TimeZone".to_owned(), Value::from("UTC")),
+                        ],
+                    ] {
+                        let mut forged = runmat_value::UnboundedObjectBuilder::new("datetime");
+                        for (name, value) in &fields {
+                            forged.insert(name.clone(), value.clone());
+                        }
+                        let saved = mat_object::prepare_mat_object_element(
+                            Value::Object(forged.finish()),
+                            Some(&writer),
+                        )
+                        .await
+                        .unwrap_err();
+                        let loaded = mat_object::restore_mat_object_element(
+                            &class,
+                            &product,
+                            false,
+                            Value::Struct(runmat_value::StructValue::from_fields_unbounded(fields)),
+                            Some(&writer),
+                        )
+                        .await
+                        .unwrap_err();
+                        for error in [saved, loaded] {
+                            assert_eq!(error.identifier(), Some("RunMat:MAT:InvalidZonedDatetime"));
+                        }
+                    }
                     let target = runmat_gc::gc_allocate_rooted(instant.clone()).unwrap();
                     let forged_handle = Value::HandleObject(runmat_value::HandleRef {
                         class_name: object.class_name_owner().clone(),
@@ -1122,6 +1156,9 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
         }));
     }
     let reader = make_runtime();
+    reader.set_current_class_product_resolver(Some(Rc::new(|_, _| {
+        panic!("built-in datetime MAT hydration must bypass the project class resolver")
+    })));
     let restored = block_on(crate::call_builtin_async_in_context(
         &reader,
         "load",

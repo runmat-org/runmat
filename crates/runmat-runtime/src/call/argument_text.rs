@@ -55,6 +55,35 @@ pub fn convert(value: &Value, runtime: Option<&RuntimeContext>) -> Result<Utf8Te
         _ => Err(invalid("cannot convert argument to scalar text")),
     }
 }
+
+/// Materialize a scalar text field whose kind and layout the caller has
+/// validated, using the caller's existing allocation decision.
+pub(crate) fn convert_validated_text_captured(
+    value: &Value,
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+) -> Result<Utf8Text, RuntimeError> {
+    match value {
+        Value::String(text) => {
+            let text = text
+                .as_str()
+                .ok_or_else(|| invalid("expected nonmissing scalar text"))?;
+            copy_parts_captured(&[text], runtime, captured)
+        }
+        Value::StringArray(array) => {
+            let [text] = array.data() else {
+                return Err(invalid("expected one scalar text field"));
+            };
+            let text = text
+                .as_str()
+                .ok_or_else(|| invalid("expected nonmissing scalar text"))?;
+            copy_parts_captured(&[text], runtime, captured)
+        }
+        Value::CharArray(array) => copy_chars_captured(array.data(), runtime, captured),
+        _ => Err(invalid("expected scalar text")),
+    }
+}
+
 /// Encode an already-validated domain character sequence directly in its
 /// final UTF-8 owner. Shape policy remains with the owning domain.
 pub(crate) fn copy_chars(

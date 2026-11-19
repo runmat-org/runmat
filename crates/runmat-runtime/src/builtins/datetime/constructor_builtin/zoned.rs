@@ -8,17 +8,33 @@ use crate::context::{
 };
 use runmat_value::{
     zoned_datetime::{fixed_offset_seconds, PosixInstant, ZonedArrayAllocation, NANOS_PER_SECOND},
-    NumericDType, NumericScalar,
+    NumericDType, NumericScalar, Utf8Text,
 };
 
-struct PosixWork<'a> {
+pub(super) enum OptionText<'a> {
+    Borrowed(&'a str),
+    Decoded(Utf8Text),
+}
+
+impl std::ops::Deref for OptionText<'_> {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        match self {
+            Self::Borrowed(text) => text,
+            Self::Decoded(text) => text.as_str(),
+        }
+    }
+}
+
+pub(super) struct PosixWork<'a> {
     runtime: Option<&'a RuntimeContext>,
     authority: Option<CapturedHostAllocation>,
     budget: Option<crate::execution::CpuCooperationBudget>,
 }
 
 impl<'a> PosixWork<'a> {
-    fn capture(runtime: Option<&'a RuntimeContext>) -> BuiltinResult<Self> {
+    pub(super) fn capture(runtime: Option<&'a RuntimeContext>) -> BuiltinResult<Self> {
         let authority = runtime
             .map(CapturedHostAllocation::capture)
             .transpose()
@@ -94,6 +110,47 @@ impl<'a> PosixWork<'a> {
         self.check()?;
         Ok(Value::String(text.into()))
     }
+
+    pub(super) fn option_text<'b>(
+        &self,
+        value: &'b Value,
+    ) -> BuiltinResult<Option<OptionText<'b>>> {
+        self.check()?;
+        let text = match value {
+            Value::String(text) => text.as_str().map(OptionText::Borrowed),
+            Value::StringArray(array) if array.validate_layout().is_ok() => match array.data() {
+                [text] => text.as_str().map(OptionText::Borrowed),
+                _ => None,
+            },
+            Value::CharArray(array)
+                if array.rows == 1
+                    && crate::builtins::common::shape::effective_rank(array.shape()) == 2
+                    && array.validate_layout().is_ok() =>
+            {
+                let text = match self.context() {
+                    Some((runtime, authority)) => crate::call::argument_text::copy_chars_captured(
+                        array.data(),
+                        runtime,
+                        authority,
+                    )?,
+                    None => crate::call::argument_text::copy_chars(array.data(), None)?,
+                };
+                Some(OptionText::Decoded(text))
+            }
+            _ => None,
+        };
+        self.check()?;
+        Ok(text)
+    }
+
+    fn option_value(&self, text: Option<&OptionText<'_>>, default: &str) -> BuiltinResult<Value> {
+        self.check()?;
+        match text {
+            Some(OptionText::Decoded(text)) => Ok(Value::String(text.clone().into())),
+            Some(OptionText::Borrowed(text)) => self.text(text),
+            None => self.text(default),
+        }
+    }
 }
 
 fn datetime_allocation_error(
@@ -111,11 +168,11 @@ fn datetime_allocation_error(
 }
 
 pub(super) async fn from_posix(
-    runtime: Option<&RuntimeContext>,
+    work: &mut PosixWork<'_>,
     input: &Value,
-    options: &DatetimeOptions,
+    options: &DatetimeOptions<'_>,
 ) -> BuiltinResult<Value> {
-    let mut work = PosixWork::capture(runtime)?;
+    let runtime = work.runtime;
     let zone = options.time_zone.as_deref().expect("explicit zone");
     if fixed_offset_seconds(zone).is_none() {
         return Err(datetime_argument_error(
@@ -190,8 +247,8 @@ pub(super) async fn from_posix(
         begin = end;
     }
     work.check()?;
-    let format = work.text(options.format.as_deref().unwrap_or(DEFAULT_DATETIME_FORMAT))?;
-    let zone = work.text(zone)?;
+    let format = work.option_value(options.format.as_ref(), DEFAULT_DATETIME_FORMAT)?;
+    let zone = work.option_value(options.time_zone.as_ref(), zone)?;
     let fields = output.finish(shape).map_err(datetime_error)?;
     let metadata = [
         (FORMAT_FIELD, &format),

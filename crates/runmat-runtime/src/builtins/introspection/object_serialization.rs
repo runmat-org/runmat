@@ -321,7 +321,9 @@ pub(crate) fn prepare_mat_object_element(
             }
         }
         if let Value::Object(object) = &value {
-            datetime::validate_object(object, runtime)?;
+            if object.is_class(runmat_types::standard::DATETIME) {
+                return datetime::prepare(object, runtime);
+            }
             if object.is_class(runmat_types::standard::DECOMPOSITION) {
                 let selected = runtime.ok_or_else(|| {
                     serialization_error(
@@ -503,6 +505,15 @@ pub(crate) async fn resolve_mat_object_class(
     if class.is(runmat_types::standard::DATETIME) {
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::class_registry::ensure_datetime_registered();
+        let issuance = match runtime {
+            Some(runtime) => crate::class_registry::issue_builtin_class_in_context(runtime, &class),
+            None => crate::class_registry::issue_builtin_class_ordinary(&class),
+        }
+        .ok_or_else(|| datetime::error("datetime requires its built-in MAT class"))?;
+        return Ok((
+            class,
+            crate::context::CurrentClassProductResolution::RegisteredBuiltin(issuance),
+        ));
     }
     if class.is(runmat_types::standard::TABLE) || class.is(runmat_types::standard::CATEGORICAL) {
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
@@ -561,7 +572,21 @@ pub(crate) async fn restore_mat_object_element(
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> crate::BuiltinResult<RootedValue> {
     if class.is(runmat_types::standard::DATETIME) {
+        validate_mat_object_product_current(product, runtime)?;
         datetime::validate_envelope(!handle)?;
+        let crate::context::CurrentClassProductResolution::RegisteredBuiltin(issuance) = product
+        else {
+            return Err(datetime::error("datetime requires its built-in MAT class"));
+        };
+        if issuance.class() != class {
+            return Err(datetime::error("datetime requires its built-in MAT class"));
+        }
+        let Value::Struct(fields) = payload else {
+            return Err(datetime::error(
+                "datetime requires its saved property structure",
+            ));
+        };
+        return datetime::restore(&fields, runtime);
     }
     let payload = RootedValue::in_optional_context(payload, runtime)?;
     validate_mat_object_product_current(product, runtime)?;
@@ -675,20 +700,6 @@ pub(crate) async fn restore_mat_object_element(
             )
         });
     }
-    if class.is(runmat_types::standard::DATETIME)
-        && matches!(
-            product,
-            crate::context::CurrentClassProductResolution::RegisteredBuiltin(_)
-        )
-        && matches!(payload.value(), Value::Struct(fields) if fields.fields.iter().any(|(name, _)| runmat_value::zoned_datetime::instant_field(name)))
-    {
-        return payload.with_owned(|payload| {
-            let Value::Struct(fields) = payload else {
-                unreachable!("zoned datetime payload")
-            };
-            datetime::restore(&fields, runtime)
-        });
-    }
     if class.is(runmat_types::standard::CATEGORICAL)
         && matches!(
             product,
@@ -769,7 +780,6 @@ pub(crate) async fn restore_mat_object_element(
         )?;
         if let Value::Object(object) = object.value() {
             crate::builtins::table::validate_persisted_tabular_geometry(object)?;
-            datetime::validate_object(object, runtime)?;
         }
         if handle {
             let Value::Object(instance) = object.value() else {

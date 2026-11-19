@@ -1,8 +1,8 @@
 use crate::catalog::inference::{argument_error, finish_fixed};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
-    CallInference, CallRequest, DimensionFact, DynamicReason, ObjectFact, ResidencyFact, ShapeFact,
-    StorageFact, ValueFact, ValueKindFact,
+    CallInference, CallRequest, DimensionFact, DynamicReason, LiteralValue, ObjectFact,
+    ResidencyFact, ShapeFact, StorageFact, ValueFact, ValueKindFact,
 };
 use std::collections::BTreeMap;
 
@@ -217,7 +217,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 ));
             }
             timezone_seen = true;
-            timezone_literal = request.literals.literal_string_at(value_index);
+            timezone_literal = match request.literals.literal_args.get(value_index) {
+                Some(LiteralValue::String(zone) | LiteralValue::Character(zone)) => {
+                    Some(zone.as_str())
+                }
+                _ => None,
+            };
         }
         if option.trim() == "inputformat" {
             if input_format {
@@ -243,17 +248,15 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
 
     let positional = &request.arguments[..positional_end];
-    if posix_conversion && (!timezone_seen || timezone_literal.as_deref() == Some("")) {
+    let fixed_zone = timezone_literal
+        .map(|zone| runmat_value::zoned_datetime::fixed_offset_seconds(zone).is_some());
+    if posix_conversion && (!timezone_seen || fixed_zone == Some(false)) {
         diagnostics.push(argument_error(
             "RM-DATETIME-CONVERSION-TIMEZONE",
             "POSIX time requires an explicit UTC or fixed-offset TimeZone",
             0,
         ));
-    } else if !explicit_conversion
-        && timezone_literal
-            .as_deref()
-            .is_some_and(|zone| !zone.is_empty())
-    {
+    } else if !explicit_conversion && timezone_literal.is_some_and(|zone| !zone.is_empty()) {
         diagnostics.push(argument_error(
             "RM-DATETIME-CONVERSION-TIMEZONE",
             "a nonempty TimeZone requires explicit POSIX-time construction",
@@ -302,7 +305,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     0,
                 ));
             }
-            positional[0].shape.clone()
+            if posix_conversion && positional[0].shape.rank() == Some(0) {
+                ShapeFact::Scalar
+            } else {
+                positional[0].shape.clone()
+            }
         }
     } else {
         match positional.len() {
@@ -375,27 +382,43 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     };
     if !unresolved_options {
         use runmat_types::{standard, NumericClass, NumericDomain, NumericFact};
-        let backing: &[(&str, NumericClass)] =
-            if posix_conversion && timezone_seen && timezone_literal.as_deref() != Some("") {
-                &[
-                    (
-                        standard::DATETIME_INSTANT_SECONDS_PROPERTY,
-                        NumericClass::Int64,
-                    ),
-                    (
-                        standard::DATETIME_INSTANT_NANOS_PROPERTY,
-                        NumericClass::UInt32,
-                    ),
-                ]
-            } else if serial_conversion || !explicit_conversion {
-                // Every successful non-POSIX constructor publishes the civil
-                // serial field, including when an explicitly empty zone is used.
-                &[(standard::DATETIME_SERIAL_PROPERTY, NumericClass::Double)]
-            } else {
-                &[]
-            };
+        let exact_zoned = posix_conversion
+            && fixed_zone == Some(true)
+            && diagnostics.is_empty()
+            && matches!(positional, [input]
+                if input.residency == ResidencyFact::Host
+                    && input.certainty == runmat_types::CertaintyFact::Proven
+                    && matches!(input.storage, StorageFact::Dense | StorageFact::Scalar)
+                    && matches!(input.numeric(), Some(number) if number.domain == NumericDomain::Real)
+                    && input.shape.element_count().is_some());
+        let backing: &[(&str, NumericClass)] = if exact_zoned {
+            &[
+                (
+                    standard::DATETIME_INSTANT_SECONDS_PROPERTY,
+                    NumericClass::Int64,
+                ),
+                (
+                    standard::DATETIME_INSTANT_NANOS_PROPERTY,
+                    NumericClass::UInt32,
+                ),
+            ]
+        } else if serial_conversion || !explicit_conversion {
+            // Every successful non-POSIX constructor publishes the civil
+            // serial field, including when an explicitly empty zone is used.
+            &[(standard::DATETIME_SERIAL_PROPERTY, NumericClass::Double)]
+        } else {
+            &[]
+        };
         let shape = output.shape.clone();
         if let ValueKindFact::Object(object) = &mut output.kind {
+            if exact_zoned {
+                object.properties_complete = true;
+                for name in ["Format", standard::DATETIME_TIME_ZONE_PROPERTY] {
+                    object
+                        .properties
+                        .insert(name.into(), ValueFact::scalar(ValueKindFact::String));
+                }
+            }
             for &(field, class) in backing {
                 object.properties.insert(
                     field.into(),
