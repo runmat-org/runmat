@@ -42,15 +42,19 @@ async fn read_parquet_table_impl(
     path: &Path,
     options: &ParquetReadOptions,
 ) -> BuiltinResult<Value> {
+    use super::parquet_temporal::{
+        time_to_duration_days, MICROS_PER_DAY, MILLIS_PER_DAY, NANOS_PER_DAY,
+    };
     use ::parquet::arrow::{arrow_reader::ParquetRecordBatchReaderBuilder, ProjectionMask};
     use arrow_array::{
         types::{Date32Type, Date64Type, Int32Type},
         Array, BooleanArray, DictionaryArray, Float32Array, Float64Array, Int16Array, Int32Array,
         Int64Array, Int8Array, LargeStringArray, RecordBatch, StringArray as ArrowStringArray,
+        Time32MillisecondArray, Time64MicrosecondArray, Time64NanosecondArray,
         TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray,
         TimestampSecondArray, UInt16Array, UInt32Array, UInt64Array, UInt8Array,
     };
-    use arrow_schema::DataType;
+    use arrow_schema::{DataType, TimeUnit};
 
     let bytes = bytes::Bytes::from(read_file_bytes(path).await?);
     let builder = ParquetRecordBatchReaderBuilder::try_new(bytes).map_err(|err| {
@@ -227,6 +231,24 @@ async fn read_parquet_table_impl(
                     builder,
                     |a, i| millis_since_unix_to_datenum(a.value(i) as f64),
                 )?,
+                DataType::Time32(TimeUnit::Millisecond) => push_duration::<Time32MillisecondArray>(
+                    array,
+                    builder,
+                    MILLIS_PER_DAY,
+                    |a, i| i64::from(a.value(i)),
+                )?,
+                DataType::Time64(TimeUnit::Microsecond) => push_duration::<Time64MicrosecondArray>(
+                    array,
+                    builder,
+                    MICROS_PER_DAY,
+                    |a, i| a.value(i),
+                )?,
+                DataType::Time64(TimeUnit::Nanosecond) => push_duration::<Time64NanosecondArray>(
+                    array,
+                    builder,
+                    NANOS_PER_DAY,
+                    |a, i| a.value(i),
+                )?,
                 DataType::Timestamp(unit, _) => match unit {
                     arrow_schema::TimeUnit::Second => {
                         push_temporal::<TimestampSecondArray>(array, builder, |a, i| {
@@ -341,6 +363,35 @@ async fn read_parquet_table_impl(
             .ok_or_else(|| invalid_variable("parquetread: invalid temporal column"))?;
         for row in 0..values.len() {
             builder.push_datetime((!values.is_null(row)).then(|| value_at(values, row)));
+        }
+        Ok(())
+    }
+
+    fn push_duration<A: Array + 'static>(
+        array: &dyn Array,
+        builder: &mut ParquetColumnBuilder,
+        ticks_per_day: i64,
+        value_at: impl Fn(&A, usize) -> i64,
+    ) -> BuiltinResult<()> {
+        let array = array
+            .as_any()
+            .downcast_ref::<A>()
+            .ok_or_else(|| invalid_variable("parquetread: invalid TIME column"))?;
+        let ParquetColumnBuilder::Duration { days } = builder else {
+            return Err(invalid_variable(
+                "parquetread: expected duration storage for TIME",
+            ));
+        };
+        for row in 0..array.len() {
+            if array.is_null(row) {
+                days.push(f64::NAN);
+            } else {
+                days.push(
+                    time_to_duration_days(value_at(array, row), ticks_per_day).ok_or_else(
+                        || invalid_variable("parquetread: TIME value is outside [0, 24 hours)"),
+                    )?,
+                );
+            }
         }
         Ok(())
     }
@@ -471,11 +522,25 @@ async fn parquet_file_info_impl(path: &Path) -> BuiltinResult<Value> {
 
 #[derive(Clone)]
 enum ParquetColumnBuilder {
-    Number { values: Vec<f64> },
-    Integer { storage: IntegerStorage },
-    Logical { values: Vec<u8> },
-    Text { values: Vec<String> },
-    DateTime { values: Vec<f64> },
+    Number {
+        values: Vec<f64>,
+    },
+    Integer {
+        storage: IntegerStorage,
+    },
+    Logical {
+        values: Vec<u8>,
+    },
+    Text {
+        values: Vec<String>,
+    },
+    DateTime {
+        values: Vec<f64>,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    Duration {
+        days: Vec<f64>,
+    },
 }
 
 impl ParquetColumnBuilder {
@@ -511,6 +576,10 @@ impl ParquetColumnBuilder {
             DataType::Date32 | DataType::Date64 | DataType::Timestamp(_, _) => {
                 Self::DateTime { values: Vec::new() }
             }
+            DataType::Time32(arrow_schema::TimeUnit::Millisecond)
+            | DataType::Time64(
+                arrow_schema::TimeUnit::Microsecond | arrow_schema::TimeUnit::Nanosecond,
+            ) => Self::Duration { days: Vec::new() },
             other => {
                 return Err(invalid_variable(format!(
                     "parquetread: unsupported parquet column type {other:?}"
@@ -575,6 +644,10 @@ impl ParquetColumnBuilder {
                 None => values.push(f64::NAN),
                 _ => unreachable!("parquetread column kind changed within one Arrow array"),
             },
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Duration { .. } => {
+                unreachable!("parquetread duration columns use push_duration")
+            }
         }
     }
 
@@ -602,6 +675,17 @@ impl ParquetColumnBuilder {
                     runtime,
                     tensor,
                     "yyyy-MM-dd HH:mm:ss",
+                )
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Duration { days } => {
+                let len = days.len();
+                let tensor = Tensor::new(days, vec![len, 1])
+                    .map_err(|err| invalid_variable(format!("parquetread: {err}")))?;
+                crate::builtins::duration::duration_object_from_days_tensor(
+                    runtime,
+                    tensor,
+                    crate::builtins::duration::DEFAULT_DURATION_FORMAT,
                 )
             }
         }

@@ -1,8 +1,10 @@
 use super::controls::{Encoding, Options, RowGroups};
 use super::{invalid, BuiltinResult, StructValue, Value, NAME};
+use crate::builtins::table::import::parquet_temporal::duration_days_to_micros;
 use arrow_array::{
     ArrayRef, BooleanArray, Float32Array, Float64Array, Int16Array, Int32Array, Int64Array,
-    Int8Array, RecordBatch, StringArray, UInt16Array, UInt32Array, UInt64Array, UInt8Array,
+    Int8Array, RecordBatch, StringArray, Time64MicrosecondArray, UInt16Array, UInt32Array,
+    UInt64Array, UInt8Array,
 };
 use arrow_schema::{DataType, Field, Schema};
 use parquet::arrow::ArrowWriter;
@@ -146,13 +148,44 @@ fn column(value: &Value, height: usize, legacy: bool) -> BuiltinResult<ArrayRef>
                     .collect::<StringArray>(),
             )
         }
+        _ if crate::builtins::duration::is_duration_object(value) => {
+            duration_column(value, height)?
+        }
         _ => {
             return Err(invalid(
-                "expected a host real numeric, logical, character, or string column",
+                "expected a host real numeric, logical, character, string, or duration column",
             ))
         }
     };
     Ok(array)
+}
+
+fn duration_column(value: &Value, height: usize) -> BuiltinResult<ArrayRef> {
+    let micros = |days| duration_days_to_micros(days).map_err(invalid);
+    let ticks = match crate::builtins::duration::duration_host_component(value)? {
+        Value::Num(days) if height == 1 => vec![micros(*days)?],
+        Value::Tensor(days) if column_shape(days.shape(), height) => {
+            if let Some(values) = days.as_f64_slice() {
+                values
+                    .iter()
+                    .copied()
+                    .map(micros)
+                    .collect::<BuiltinResult<_>>()?
+            } else if let Some(values) = days.as_f32_slice() {
+                values
+                    .iter()
+                    .copied()
+                    .map(f64::from)
+                    .map(micros)
+                    .collect::<BuiltinResult<_>>()?
+            } else {
+                return Err(invalid("duration values require real host day storage"));
+            }
+        }
+        _ => return Err(invalid("expected a single duration column")),
+    };
+    // No adjusted_to_utc field metadata: Arrow emits Parquet TIME(MICROS,false).
+    Ok(Arc::new(Time64MicrosecondArray::from(ticks)))
 }
 
 fn integer(values: &IntegerStorage, legacy: bool) -> ArrayRef {
@@ -174,10 +207,18 @@ fn integer(values: &IntegerStorage, legacy: bool) -> ArrayRef {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::builtins::duration::{
+        duration_host_component, duration_object_from_days_tensor, is_duration_object,
+    };
+    use crate::builtins::table::import::{
+        parquet_temporal::MICROS_PER_DAY, read_parquet_table, ParquetReadOptions,
+    };
     use crate::call::BuiltinArguments;
     use crate::execution::RootedValues;
+    use arrow_array::Array;
+    use arrow_schema::TimeUnit;
     use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
-    use parquet::basic::Compression;
+    use parquet::basic::{Compression, LogicalType, TimeUnit as ParquetTimeUnit};
     use runmat_value::{NumericStorage, Tensor};
 
     #[test]
@@ -185,10 +226,27 @@ mod tests {
         let exact = vec![u64::MAX, 1 << 55, 7];
         let data =
             Tensor::from_numeric_storage(NumericStorage::U64(exact.clone()), vec![3, 1]).unwrap();
-        let vars = StructValue::from_fields_unbounded([("original".into(), Value::Tensor(data))]);
+        let day = MICROS_PER_DAY as f64;
+        let days = vec![11.0 / day, f64::NAN, 6_543_210.75 / day];
+        let elapsed = duration_object_from_days_tensor(
+            None,
+            Tensor::new(days, vec![3, 1]).unwrap(),
+            "hh:mm:ss",
+        )
+        .unwrap();
+        let vars = StructValue::from_fields_unbounded([
+            ("original".into(), Value::Tensor(data)),
+            ("elapsed".into(), elapsed),
+        ]);
         let args: BuiltinArguments = RootedValues::new(vec![
             Value::string("VariableNames"),
-            Value::string("μ count"),
+            Value::StringArray(
+                runmat_value::StringArray::new(
+                    vec!["μ count".to_owned(), "elapsed".to_owned()],
+                    vec![1, 2],
+                )
+                .unwrap(),
+            ),
             Value::string("VariableCompression"),
             Value::string("gzip"),
             Value::string("VariableEncoding"),
@@ -200,12 +258,23 @@ mod tests {
         ])
         .unwrap()
         .into();
-        let names = vec!["original".to_owned()];
+        let names = vec!["original".to_owned(), "elapsed".to_owned()];
         let opts = Options::parse(args.view(), names.clone(), 3).unwrap();
         let encoded = encode(3, &names, &vars, opts).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("time.parquet");
+        std::fs::write(&path, &encoded).unwrap();
         let reader = ParquetRecordBatchReaderBuilder::try_new(bytes::Bytes::from(encoded)).unwrap();
         assert_eq!(reader.schema().field(0).name(), "μ count");
         assert_eq!(reader.schema().field(0).data_type(), &DataType::UInt64);
+        assert_eq!(
+            reader.schema().field(1).data_type(),
+            &DataType::Time64(TimeUnit::Microsecond)
+        );
+        assert_eq!(
+            reader.parquet_schema().column(1).logical_type(),
+            Some(LogicalType::time(false, ParquetTimeUnit::MICROS)),
+        );
         let groups = reader.metadata().row_groups();
         assert_eq!(
             groups
@@ -217,20 +286,64 @@ mod tests {
         assert!(groups
             .iter()
             .all(|group| group.column(0).compression() == Compression::GZIP(Default::default())));
-        let actual = reader
-            .build()
-            .unwrap()
-            .flat_map(|batch| {
-                let batch = batch.unwrap();
+        let mut actual = Vec::new();
+        let mut times = Vec::new();
+        for batch in reader.build().unwrap() {
+            let batch = batch.unwrap();
+            actual.extend_from_slice(
                 batch
                     .column(0)
                     .as_any()
                     .downcast_ref::<UInt64Array>()
                     .unwrap()
-                    .values()
-                    .to_vec()
-            })
-            .collect::<Vec<_>>();
+                    .values(),
+            );
+            let column = batch
+                .column(1)
+                .as_any()
+                .downcast_ref::<Time64MicrosecondArray>()
+                .unwrap();
+            times.extend(
+                (0..column.len())
+                    .map(|index| (!column.is_null(index)).then(|| column.value(index))),
+            );
+        }
         assert_eq!(actual, exact);
+        assert_eq!(times, [Some(11), None, Some(6_543_210)]);
+
+        let imported = futures::executor::block_on(read_parquet_table(
+            None,
+            &path,
+            &ParquetReadOptions::default(),
+        ))
+        .unwrap();
+        let Value::Object(imported) = imported else {
+            panic!("expected a table");
+        };
+        let values = crate::builtins::table::table_variables_ref(&imported)
+            .unwrap()
+            .unwrap();
+        let duration = &values.fields["elapsed"];
+        assert!(is_duration_object(duration));
+        let Value::Tensor(days) = duration_host_component(duration).unwrap() else {
+            panic!("expected canonical duration days");
+        };
+        assert_eq!(days.shape(), &[3, 1]);
+        let days = days.as_f64_slice().unwrap();
+        assert_eq!(days[0], 11.0 / day);
+        assert!(days[1].is_nan());
+        assert_eq!(days[2], 6_543_210.0 / day);
+        for invalid_days in [-1.0 / day, 1.0, f64::INFINITY] {
+            let duration = duration_object_from_days_tensor(
+                None,
+                Tensor::new(vec![invalid_days], vec![1, 1]).unwrap(),
+                "hh:mm:ss",
+            )
+            .unwrap();
+            assert!(matches!(
+                column(&duration, 1, false),
+                Err(error) if error.identifier() == Some("RunMat:parquetwrite:InvalidArgument")
+            ));
+        }
     }
 }

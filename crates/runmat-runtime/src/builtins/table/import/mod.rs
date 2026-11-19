@@ -5,6 +5,8 @@ mod conversion;
 mod variable_conversion;
 mod options;
 mod parquet;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) mod parquet_temporal;
 mod reader;
 mod text;
 mod writer;
