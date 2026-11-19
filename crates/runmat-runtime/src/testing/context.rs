@@ -5,6 +5,7 @@ use runmat_test::context::{TestCommand, TestExecutionContext};
 use runmat_test::descriptor::{ProcedureDescriptor, ProcedureKind, SourceDescriptor, SourceSpan};
 use runmat_test::lifecycle::{ExecutionPhase, FixtureScopeKey};
 use runmat_test::protocol::ProtocolLimits;
+use runmat_types::{SourceId, Span};
 
 #[derive(Clone, Debug)]
 pub struct ActiveTestContext {
@@ -26,6 +27,7 @@ pub(crate) struct ContextState {
     limits: ProtocolLimits,
     commands: Vec<TestCommand>,
     runtime_teardowns: Vec<RuntimeTeardownInvocation>,
+    diagnostic_instruction: Option<(SourceId, Span)>,
 }
 
 #[derive(Clone, Debug)]
@@ -120,6 +122,7 @@ fn install_test_context_for_state(
         limits,
         commands: Vec::new(),
         runtime_teardowns: Vec::new(),
+        diagnostic_instruction: None,
     }));
     if let Some(context) = &context {
         context.test_contexts.borrow_mut().push(Rc::clone(&state));
@@ -259,21 +262,70 @@ pub fn active_test_context() -> Option<ActiveTestContext> {
     current_test_context_state().map(|state| state.borrow().active.clone())
 }
 
+/// The live testing event owner for a selected execution frame.
+#[derive(Clone)]
+pub struct TestDiagnosticInstructionScope(Rc<RefCell<ContextState>>);
+
+impl TestDiagnosticInstructionScope {
+    pub fn select(runtime: &crate::context::RuntimeContext) -> Option<Self> {
+        runtime
+            .state()
+            .test_contexts
+            .borrow()
+            .last()
+            .cloned()
+            .map(Self)
+    }
+
+    /// An instruction's coordinates are visible only on its own polls.
+    pub async fn observe<F: std::future::Future>(
+        scope: Option<&Self>,
+        source: Option<SourceId>,
+        span: Option<Span>,
+        mut future: std::pin::Pin<&mut F>,
+    ) -> F::Output {
+        struct Restore<'a>(&'a RefCell<ContextState>, Option<(SourceId, Span)>);
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                self.0.borrow_mut().diagnostic_instruction = self.1;
+            }
+        }
+        std::future::poll_fn(|context| {
+            let _restore = scope.map(|scope| {
+                let previous = std::mem::replace(
+                    &mut scope.0.borrow_mut().diagnostic_instruction,
+                    source.zip(span.filter(|span| span.start < span.end)),
+                );
+                Restore(&scope.0, previous)
+            });
+            future.as_mut().poll(context)
+        })
+        .await
+    }
+}
+
 /// Observe the source of the active test diagnostic. A caller-expression
-/// span must resolve through the selected runtime to an issued source record.
+/// or instruction span must resolve through the selected runtime to an issued
+/// source record.
 pub(crate) fn current_diagnostic_source() -> Option<SourceDescriptor> {
     let runtime = crate::context::legacy::active()?;
-    current_test_context_state()?;
-    let callsite = crate::callsite::current_callsite()?;
-    let source_id = callsite.source_id?;
+    let state = current_test_context_state()?;
+    let instruction = state.borrow().diagnostic_instruction;
+    let (source_id, span) = instruction.or_else(|| {
+        let callsite = crate::callsite::current_callsite()?;
+        let span = callsite
+            .arg_spans
+            .iter()
+            .copied()
+            .filter(|span| span.start < span.end)
+            .reduce(runmat_types::merge_span)?;
+        Some((callsite.source_id?, span))
+    })?;
     let source = crate::source_context::source_info_in_context(&runtime, source_id)?;
     let identity = source.portable_identity()?;
-    let span = callsite
-        .arg_spans
-        .iter()
-        .copied()
-        .filter(|span| span.start < span.end && span.end <= source.text.len())
-        .reduce(runmat_types::merge_span)?;
+    if span.start >= span.end || span.end > source.text.len() {
+        return None;
+    }
     // Use byte offsets and one-based coordinates from the issued text.
     use crate::CallFrameDiagnosticSource;
     let (start_line, start_column) = CallFrameDiagnosticSource::line_column_from_text(

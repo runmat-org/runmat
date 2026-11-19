@@ -10859,6 +10859,7 @@ end
         assert(isa(records(1), 'matlab.unittest.plugins.diagnosticrecord.LoggedDiagnosticRecord'));
         assert(strcmp(records(1).Event, 'DiagnosticLogged'));
         assert(strcmp(records(1).LoggedDiagnosticResult.DiagnosticText, 'record-this'));
+        assert(numel(records(1).Stack) == 1, 'logged diagnostic should carry its exact source frame');
         assert(endsWith(records(1).Stack.file, 'selectionTests.m'));
         assert(records(1).Stack.line == 7);
         assert(isdatetime(records(1).Timestamp));
@@ -10868,6 +10869,7 @@ end
         assert(isa(records(2).EventScope, 'matlab.unittest.Scope'));
         assert(strcmp(records(2).TestDiagnosticResults.DiagnosticText, 'alpha-failed'));
         assert(contains(records(2).FrameworkDiagnosticResults.DiagnosticText, 'verifyEqual'));
+        assert(numel(records(2).Stack) == 1, 'failed qualification should carry its exact source frame');
         assert(records(2).Stack.line == 9);
         assert(isa(testrunner('minimal'), 'matlab.unittest.TestRunner'));
 

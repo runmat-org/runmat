@@ -231,6 +231,8 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         ))]
         fusion_publication_fault,
     } = loop_context;
+    use runmat_runtime::testing::TestDiagnosticInstructionScope;
+    let test_diagnostics = TestDiagnosticInstructionScope::select(catch_runtime);
     let precise_dispatch = statement_stop.is_some();
     #[cfg(feature = "native-accel")]
     let private_temp_bridges = if fusion_plan.is_some() {
@@ -824,6 +826,9 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                 error
             })?;
         let cleanup = context.runtime.function_cleanup_scope()?;
+        let source_id = bytecode
+            .source_id
+            .and_then(|source| source.resolve_in(&context.runtime));
         let dispatch_future = interp_dispatch::dispatch_instruction(
             interp_dispatch::DispatchMeta {
                 instr: &bytecode.instructions[*pc],
@@ -838,9 +843,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                 }),
                 var_names: &bytecode.var_names,
                 function_registry,
-                source_id: bytecode
-                    .source_id
-                    .and_then(|source| source.resolve_in(&context.runtime)),
+                source_id,
                 call_arg_spans,
                 invocation_arity,
                 current_function_name,
@@ -892,12 +895,21 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                 .await?;
             runmat_runtime::runtime_error::complete_with_cleanup(result, cleanup)
         };
-        let dispatch_result = if let Some(exception) = active_catch {
-            catch_runtime
-                .scope_active_catch_unboxed_shared(Some(exception), dispatch_future)
-                .await
-        } else {
-            dispatch_future.await
+        let dispatch_result = {
+            let mut dispatch = std::pin::pin!(dispatch_future);
+            let observed_dispatch = TestDiagnosticInstructionScope::observe(
+                test_diagnostics.as_ref(),
+                source_id,
+                bytecode.instr_spans.get(executed_pc).copied(),
+                dispatch.as_mut(),
+            );
+            if let Some(exception) = active_catch {
+                catch_runtime
+                    .scope_active_catch_unboxed_shared(Some(exception), observed_dispatch)
+                    .await
+            } else {
+                observed_dispatch.await
+            }
         };
         #[cfg(feature = "native-accel")]
         {
