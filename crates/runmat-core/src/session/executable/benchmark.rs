@@ -405,7 +405,7 @@ mod tests {
             }
         }
         let _figure = CloseFigure(handle);
-        configure_subplot(1, 1, 1).unwrap();
+        configure_subplot(1, 1, 0).unwrap();
         let figure = figure_graphics_receiver(handle).unwrap().unwrap();
         let axes = axes_graphics_receiver(handle, current_axes_state().active_index)
             .unwrap()
