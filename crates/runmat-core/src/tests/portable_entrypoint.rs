@@ -453,12 +453,56 @@ fn portable_script_entrypoint_rejects_registry_and_layout_identity_mismatches() 
         ExecutableSource::new(
             "core-script-entrypoint-mismatch-test@1",
             "script_entrypoint_mismatch.m",
-            "answer = localPlusOne(41);\nfunction output = localPlusOne(input)\noutput = input + 1;\nend\n",
+            "% script fixture Ω\n\nanswer = localPlusOne(41);\nif answer\nanswer = 42;\nend\nfunction output = localPlusOne(input)\noutput = input + 1;\nend\n",
         ),
         None,
     ))
     .expect("compile script with a local function");
     let envelope = unit.portable_envelope().expect("portable script product");
+    let bound = runmat_vm::admit_executable_unit(&envelope.canonical_bytes().unwrap())
+        .unwrap()
+        .bind_runtime_sources(session.runtime_context().clone())
+        .unwrap();
+    let target = runmat_vm::SelectedStatementBody::Entrypoint;
+    let at = |line| {
+        runmat_vm::SelectedStatementLine::AtOrAfter(std::num::NonZeroUsize::new(line).unwrap())
+    };
+    for request in [runmat_vm::SelectedStatementLine::First, at(2), at(3)] {
+        let site = bound
+            .selected_statement_site(bound.runtime(), target, request)
+            .unwrap()
+            .expect("the selected script needs a statement PC");
+        assert_eq!(site.line(), 3);
+        assert_eq!(site.revision(), &envelope.manifest.identity.program);
+        assert_eq!(
+            site.range().statement.function,
+            envelope.manifest.identity.entrypoint_function.unwrap()
+        );
+        assert_eq!(
+            site.range().start,
+            bound.bytecode().resume_points[&site.range().statement]
+        );
+        assert!(site.range().start < site.range().end);
+    }
+    assert!(matches!(
+        bound.selected_statement_site(bound.runtime(), target, at(4)),
+        Err(runmat_vm::StatementSiteError::UnsupportedBoundary(_))
+    ));
+    assert_eq!(
+        bound
+            .selected_statement_site(bound.runtime(), target, at(5))
+            .unwrap()
+            .unwrap()
+            .line(),
+        5
+    );
+    assert!(
+        bound
+            .selected_statement_site(bound.runtime(), target, at(7))
+            .unwrap()
+            .is_none(),
+        "the selected script body must not fall into its local function"
+    );
     let registry_payload = envelope
         .component(runmat_execution::ExecutableComponentKind::FunctionRegistry)
         .expect("function registry payload");

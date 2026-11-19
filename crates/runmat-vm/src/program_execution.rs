@@ -54,7 +54,8 @@ pub use unit_admission::{
     admit_executable_unit, selected_graph_callable_facts, selected_graph_callable_facts_for_owner,
     AdmittedExecutableUnit, ExecutableUnitAdmissionError, GraphCodecAdmission,
     RetainedExecutableSourceOwner, RuntimeBoundExecutableUnit, SelectedGraphCallableFacts,
-    SelectedUnitInteropReceipt,
+    SelectedStatementBody, SelectedStatementLine, SelectedStatementSite,
+    SelectedUnitInteropReceipt, StatementSiteError,
 };
 
 pub(crate) fn capture_region_sources(

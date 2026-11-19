@@ -110,6 +110,55 @@ fn admitted_capture_free_nested_graph_uses_the_selected_source_path() {
     assert!(body.inherited_storage_slots.is_empty());
     assert_ne!(body.source_file.as_deref(), Some("/selected/outer.m"));
     let origin = body.binding_origin.expect("admitted nested origin");
+    let binding = bound
+        .registry()
+        .exact_bound_binding(body.function)
+        .expect("nested body has an exact selected source and function owner");
+    let target = runmat_vm::SelectedStatementBody::Function(&binding);
+    let site = bound
+        .selected_statement_site(
+            bound.runtime(),
+            target,
+            runmat_vm::SelectedStatementLine::First,
+        )
+        .expect("project the nested body")
+        .expect("nested assignment has executable bytecode");
+    assert_eq!(site.line(), 3);
+    assert_eq!(site.origin(), origin);
+    assert_eq!(site.range().statement.function, body.portable_function);
+    assert_eq!(site.source(), body.source_id.unwrap().runtime().unwrap());
+    assert!(
+        bound
+            .selected_statement_site(
+                bound.runtime(),
+                target,
+                runmat_vm::SelectedStatementLine::AtOrAfter(
+                    std::num::NonZeroUsize::new(4).unwrap()
+                ),
+            )
+            .unwrap()
+            .is_none(),
+        "the outer assignment is not an executable line of the nested body"
+    );
+    let foreign = runmat_runtime::context::RuntimeContext::new(std::rc::Rc::new(
+        runmat_runtime::execution::RuntimeExecutionService::new(),
+    ));
+    assert!(matches!(
+        bound.selected_statement_site(&foreign, target, runmat_vm::SelectedStatementLine::First),
+        Err(runmat_vm::StatementSiteError::ForeignSource)
+    ));
+    let reissued = runmat_vm::admit_executable_unit(&bytes)
+        .unwrap()
+        .bind_runtime_sources(bound.runtime().clone())
+        .unwrap();
+    assert!(matches!(
+        reissued.selected_statement_site(
+            reissued.runtime(),
+            target,
+            runmat_vm::SelectedStatementLine::First
+        ),
+        Err(runmat_vm::StatementSiteError::ForeignFunction)
+    ));
     let (selected_origin, selected_fingerprint) = bound
         .registry()
         .selected_runtime_body_fingerprint(body.function)

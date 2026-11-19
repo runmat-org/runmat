@@ -19,12 +19,17 @@ use retained_code::UnitAdmissionIdentity;
 mod selected_interop;
 #[path = "unit_admission/static_import.rs"]
 mod static_import;
+#[path = "unit_admission/statement_site.rs"]
+mod statement_site;
 pub use graph_codec::{
     selected_graph_callable_facts, selected_graph_callable_facts_for_owner, GraphCodecAdmission,
     SelectedGraphCallableFacts,
 };
 pub use retained_source_owner::RetainedExecutableSourceOwner;
 pub use selected_interop::SelectedUnitInteropReceipt;
+pub use statement_site::{
+    SelectedStatementBody, SelectedStatementLine, SelectedStatementSite, StatementSiteError,
+};
 
 /// Fully decoded executable unit whose component identities and revisions have
 /// been validated, but whose portable source ordinals have not yet issued
@@ -64,7 +69,7 @@ pub struct RuntimeBoundExecutableUnit {
 #[derive(Debug)]
 enum RuntimeBoundEntrypoint {
     Function(runmat_hir::FunctionId),
-    Script,
+    Script(runmat_execution::FunctionBindingOrigin),
     DeclarationOnly(runmat_types::ClassIdentity),
     #[cfg(test)]
     Fixture,
@@ -296,7 +301,9 @@ impl AdmittedExecutableUnit {
             entrypoint::AdmittedEntrypoint::Function { local_function, .. } => {
                 RuntimeBoundEntrypoint::Function(local_function)
             }
-            entrypoint::AdmittedEntrypoint::Script { .. } => RuntimeBoundEntrypoint::Script,
+            entrypoint::AdmittedEntrypoint::Script { origin } => {
+                RuntimeBoundEntrypoint::Script(origin)
+            }
             entrypoint::AdmittedEntrypoint::DeclarationOnly { class } => {
                 RuntimeBoundEntrypoint::DeclarationOnly(class)
             }
@@ -452,7 +459,7 @@ impl RuntimeBoundExecutableUnit {
     pub fn entrypoint_function(&self) -> Option<runmat_hir::FunctionId> {
         match self.entrypoint {
             RuntimeBoundEntrypoint::Function(function) => Some(function),
-            RuntimeBoundEntrypoint::Script | RuntimeBoundEntrypoint::DeclarationOnly(_) => None,
+            RuntimeBoundEntrypoint::Script(_) | RuntimeBoundEntrypoint::DeclarationOnly(_) => None,
             #[cfg(test)]
             RuntimeBoundEntrypoint::Fixture => None,
         }
@@ -461,7 +468,7 @@ impl RuntimeBoundExecutableUnit {
     pub fn declaration_class(&self) -> Option<&runmat_types::ClassIdentity> {
         match &self.entrypoint {
             RuntimeBoundEntrypoint::DeclarationOnly(class) => Some(class),
-            RuntimeBoundEntrypoint::Function(_) | RuntimeBoundEntrypoint::Script => None,
+            RuntimeBoundEntrypoint::Function(_) | RuntimeBoundEntrypoint::Script(_) => None,
             #[cfg(test)]
             RuntimeBoundEntrypoint::Fixture => None,
         }

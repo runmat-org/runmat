@@ -120,7 +120,8 @@ pub use program_execution::{
     selected_graph_callable_facts_for_owner, AdmittedExecutableUnit, ExecutableUnitAdmissionError,
     GraphCodecAdmission, PreparedRetainedCallableUnits, RetainedCallableStageError,
     RetainedCallableStageLimits, RetainedExecutableSourceOwner, RuntimeBoundExecutableUnit,
-    SelectedFingerprintInvariant, SelectedGraphCallableFacts, SelectedUnitInteropReceipt,
+    SelectedFingerprintInvariant, SelectedGraphCallableFacts, SelectedStatementBody,
+    SelectedStatementLine, SelectedStatementSite, SelectedUnitInteropReceipt, StatementSiteError,
 };
 pub use program_execution::{
     compiled_graph_execution_capabilities, encode_portable_region_sources_v1,
