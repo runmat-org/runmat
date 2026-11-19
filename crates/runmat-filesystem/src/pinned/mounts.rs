@@ -1,6 +1,6 @@
 //! Host-owned immutable dependency mounts. A mount cannot replace captured
 //! workspace names or run outputs, and never grants mutation authority.
-use super::{normalize, PinnedEntry};
+use super::normalize;
 use crate::FsProvider;
 #[cfg(windows)]
 use std::path::Component;
@@ -14,13 +14,7 @@ use std::{
 #[derive(Default)]
 pub(super) struct ReadonlyMounts(Mutex<BTreeMap<PathBuf, Arc<dyn FsProvider>>>);
 impl ReadonlyMounts {
-    pub fn insert(
-        &self,
-        root: &Path,
-        provider: Arc<dyn FsProvider>,
-        inputs: &BTreeMap<PathBuf, PinnedEntry>,
-        outputs: &super::output::OutputRegistry,
-    ) -> io::Result<()> {
+    pub fn normalized_root(root: &Path, provider: &dyn FsProvider) -> io::Result<PathBuf> {
         #[cfg(windows)]
         let root = if matches!(root.components().next(), Some(Component::Prefix(_))) {
             if provider.path_namespace() != crate::FsPathNamespace::NativeOs {
@@ -42,10 +36,19 @@ impl ReadonlyMounts {
         };
         #[cfg(not(windows))]
         let root = normalize(root)?;
+        #[cfg(not(windows))]
+        let _ = provider;
+        Ok(root)
+    }
+
+    pub fn insert(
+        &self,
+        root: PathBuf,
+        provider: Arc<dyn FsProvider>,
+        outputs: &super::output::OutputRegistry,
+    ) -> io::Result<()> {
         let overlaps = |path: &Path| path.starts_with(&root) || root.starts_with(path);
-        if inputs.iter().any(|(path, entry)| {
-            path.starts_with(&root) || (!entry.is_directory() && overlaps(path))
-        }) || outputs
+        if outputs
             .lock()
             .expect("output ownership lock")
             .keys()

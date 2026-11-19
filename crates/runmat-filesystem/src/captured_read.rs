@@ -3,7 +3,7 @@
 //! or local selection across suspension. Read attenuation reuses the existing
 //! provider wrapper; no new filesystem authority is issued.
 use crate::{
-    pinned::{InputManifest, PinnedFsProvider},
+    pinned::{InputManifest, PinnedFsProvider, RunInputSelection},
     FsProvider, SelectedFsProvider,
 };
 use std::{
@@ -73,6 +73,13 @@ impl CapturedReadScope {
         paths: &[&Path],
         inputs: Option<InputManifest>,
     ) -> io::Result<(Self, Vec<PathBuf>)> {
+        Self::capture_selected(paths, inputs.map(Into::into))
+    }
+
+    pub fn capture_selected(
+        paths: &[&Path],
+        inputs: Option<RunInputSelection>,
+    ) -> io::Result<(Self, Vec<PathBuf>)> {
         let (original, directory) = crate::capture_provider_for_paths(paths)?;
         let local = READ_SCOPE.with(|slot| slot.borrow().clone());
         let invocation_owner = match crate::invocation::selected() {
@@ -111,7 +118,7 @@ impl CapturedReadScope {
         let original_selection =
             inputs.is_none() && !local.as_ref().is_some_and(|scope| scope.readonly);
         let provider: Arc<dyn FsProvider> = match inputs {
-            Some(inputs) => Arc::new(PinnedFsProvider::new(original.clone(), inputs)?),
+            Some(inputs) => Arc::new(PinnedFsProvider::from_selection(original.clone(), inputs)?),
             None => original.clone(),
         };
         let invocation_provider = provider.clone();
@@ -135,10 +142,17 @@ impl CapturedReadScope {
     /// Construct the canonical input owner over this exact captured effective
     /// provider, without exposing or re-capturing its underlying authority.
     pub fn pin_inputs(&self, inputs: InputManifest) -> io::Result<Arc<PinnedFsProvider>> {
+        self.pin_selected_inputs(inputs.into())
+    }
+
+    pub fn pin_selected_inputs(
+        &self,
+        inputs: RunInputSelection,
+    ) -> io::Result<Arc<PinnedFsProvider>> {
         if !self.original_selection {
             return Err(derivation_denied());
         }
-        PinnedFsProvider::new(self.original.clone(), inputs).map(Arc::new)
+        PinnedFsProvider::from_selection(self.original.clone(), inputs).map(Arc::new)
     }
 
     /// Explicit original execution/publication view, never an unwrapped provider.

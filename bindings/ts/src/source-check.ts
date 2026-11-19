@@ -1,4 +1,4 @@
-import type { InputManifest } from './generated/collaboration-contracts.js';
+import type { RunInputSelection } from './generated/collaboration-contracts.js';
 
 export type SourceCheckTarget =
   | { kind: 'script'; path: string }
@@ -13,7 +13,7 @@ export interface SourceCheckRequest {
   denyWarnings?: boolean;
   /** Relative search roots use the original captured filesystem CWD, as in CLI. */
   searchPaths?: string[];
-  inputManifest?: InputManifest | null;
+  inputManifest?: RunInputSelection | null;
 }
 
 export type SourceCheckOutcome = 'clean' | 'warnings' | 'failed';

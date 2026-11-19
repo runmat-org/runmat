@@ -15,8 +15,12 @@ pub(super) async fn assert_native_cache_access(pinned: &PinnedFsProvider) {
     let native: Arc<dyn FsProvider> = Arc::new(crate::NativeFsProvider);
     assert!(pinned
         .mount_readonly_dependency(root.ancestors().last().unwrap(), native.clone())
+        .await
         .is_err());
-    pinned.mount_readonly_dependency(&root, native).unwrap();
+    pinned
+        .mount_readonly_dependency(&root, native)
+        .await
+        .unwrap();
     assert_eq!(pinned.read(&source).await.unwrap(), b"immutable source");
     assert!(pinned.metadata(&source).await.unwrap().is_readonly());
     assert_eq!(pinned.canonicalize(&root).await.unwrap(), root);

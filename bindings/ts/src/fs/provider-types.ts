@@ -1,4 +1,4 @@
-import type { AtomicCreateResult } from "../generated/collaboration-contracts";
+import type { AtomicCreateResult, PinnedInputLookup, PinnedInputPage } from "../generated/collaboration-contracts";
 import type {
   WorkspaceCaptureRequest, WorkspaceSnapshot, WorkspacePublicationRequest,
   WorkspacePublicationOutcome, WorkspaceManifestRequest, WorkspaceManifestOutcome,
@@ -69,6 +69,9 @@ export interface RunMatWorkspaceTransfer {
 
 export interface RunMatFilesystemProvider {
   workspaceTransfer?: RunMatWorkspaceTransfer;
+  /** Both inventory methods and readVersion must bind to the same selected store. */
+  lookupPinnedInput?(snapshotId: string, path: string): RunMatMaybePromise<PinnedInputLookup>;
+  readPinnedInputDirectoryPage?(snapshotId: string, directory: string, after: string | null): RunMatMaybePromise<PinnedInputPage>;
   /** Captures one authoritative inventory, including accepted working documents. */
   captureWorkspace?(request: WorkspaceCaptureRequest): RunMatMaybePromise<WorkspaceSnapshot>;
   /** Receipt lookup is scoped to the exact original conditional publication. */

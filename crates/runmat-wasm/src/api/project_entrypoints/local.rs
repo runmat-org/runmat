@@ -30,7 +30,7 @@ impl RunMatWasm {
         let pinned = options
             .input_manifest
             .clone()
-            .map(|inputs| session.capture_input_filesystem(&original, inputs))
+            .map(|inputs| session.capture_selected_input_filesystem(&original, inputs))
             .transpose()
             .map_err(|error| crate::wire::errors::run_error_to_js(&error, Some(&start), None))?;
         let filesystem =

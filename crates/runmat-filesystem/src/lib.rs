@@ -55,8 +55,8 @@ pub use memory::MemoryFsProvider;
 pub use native::NativeFsProvider;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native_path::{
-    capture_native_file_url, capture_native_path, CapturedNativePath, NativePathAuthority, NativePathGrant,
-    NativeProcessRevocation,
+    capture_native_file_url, capture_native_path, CapturedNativePath, NativePathAuthority,
+    NativePathGrant, NativeProcessRevocation,
 };
 pub use native_path_intent::NativePathIntent;
 pub use provider_path::{
@@ -427,6 +427,12 @@ impl DirEntry {
 
 #[async_trait(?Send)]
 pub trait FsProvider: Send + Sync + 'static {
+    /// Inventory authority for committed run snapshots issued by this exact
+    /// provider. Ordinary filesystem reads never imply this capability.
+    fn pinned_input_inventory(&self) -> Option<&dyn pinned::PinnedInputInventory> {
+        None
+    }
+
     /// Access this provider's original project transfer authority. A wrapper
     /// must preserve its path and session restrictions before exposing it.
     fn workspace_transfer(&self) -> Option<&dyn workspace::streaming::WorkspaceTransfer> {

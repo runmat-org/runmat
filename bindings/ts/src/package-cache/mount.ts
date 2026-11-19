@@ -163,8 +163,16 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
   /** Packages are resolved separately from captured project files. Reserve the
    * whole namespace, and retain the original provider generation. */
   readonly workspaceTransfer?: RunMatWorkspaceTransfer;
+  readonly lookupPinnedInput?: NonNullable<RunMatFilesystemProvider["lookupPinnedInput"]>;
+  readonly readPinnedInputDirectoryPage?: NonNullable<RunMatFilesystemProvider["readPinnedInputDirectoryPage"]>;
+  private readonly readWorkspaceVersion: RunMatFilesystemProvider["readVersion"];
 
   constructor(private readonly workspace: RunMatFilesystemProvider) {
+    this.readWorkspaceVersion = workspace.readVersion?.bind(workspace);
+    if (this.readWorkspaceVersion && workspace.lookupPinnedInput && workspace.readPinnedInputDirectoryPage) {
+      this.lookupPinnedInput = workspace.lookupPinnedInput.bind(workspace);
+      this.readPinnedInputDirectoryPage = workspace.readPinnedInputDirectoryPage.bind(workspace);
+    }
     const transfer = workspace.workspaceTransfer;
     if (!transfer) return;
     this.workspaceTransfer = {
@@ -266,8 +274,8 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
 
   async readVersion(path: string, versionId: string, size: number, snapshotId: string): Promise<Uint8Array | ArrayBuffer> {
     this.assertMutable(path);
-    if (!this.workspace.readVersion) throw new Error("Immutable workspace reads are unavailable");
-    return this.workspace.readVersion(path, versionId, size, snapshotId);
+    if (!this.readWorkspaceVersion) throw new Error("Immutable workspace reads are unavailable");
+    return this.readWorkspaceVersion(path, versionId, size, snapshotId);
   }
 
   async readFile(path: string): Promise<Uint8Array | ArrayBuffer> {

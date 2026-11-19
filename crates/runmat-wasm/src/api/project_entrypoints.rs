@@ -54,9 +54,11 @@ pub async fn prepare_named_cluster_program(
     inputs: JsValue,
 ) -> Result<JsValue, JsValue> {
     let inputs = optional_inputs(inputs)?;
-    let (scope, paths) =
-        runmat_filesystem::CapturedReadScope::capture(&[Path::new(&start), Path::new(".")], inputs)
-            .map_err(|error| failure("project.entrypoint.filesystem", error))?;
+    let (scope, paths) = runmat_filesystem::CapturedReadScope::capture_selected(
+        &[Path::new(&start), Path::new(".")],
+        inputs,
+    )
+    .map_err(|error| failure("project.entrypoint.filesystem", error))?;
     scope
         .run(async {
             let project = capture(&paths[0]).await?;

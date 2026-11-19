@@ -74,7 +74,7 @@ where
     let mut paths = vec![request.target.path()];
     paths.extend(request.search_paths.iter().map(PathBuf::as_path));
     let (scope, resolved) =
-        runmat_filesystem::CapturedReadScope::capture(&paths, inputs).map_err(display)?;
+        runmat_filesystem::CapturedReadScope::capture_selected(&paths, inputs).map_err(display)?;
     let path = resolved[0].clone();
     request.search_paths = resolved.into_iter().skip(1).collect();
     scope

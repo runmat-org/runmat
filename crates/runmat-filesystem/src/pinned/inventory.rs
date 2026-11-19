@@ -1,0 +1,180 @@
+use super::{invalid, normalize, PinnedContent, PinnedEntry};
+use crate::{DirEntry, FsFileType, FsProvider};
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    io,
+    path::{Component, Path, PathBuf},
+};
+
+pub const MAX_PINNED_INPUT_PAGE_ENTRIES: usize = 256;
+
+/// A committed immutable run snapshot. The installed filesystem provider,
+/// never the execution request, supplies its inventory and version authority.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InputSnapshotReference {
+    pub snapshot_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PinnedInputLookup {
+    pub snapshot_id: String,
+    pub entry: Option<PinnedEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PinnedInputPage {
+    pub snapshot_id: String,
+    pub entries: Vec<PinnedEntry>,
+    pub next: Option<String>,
+}
+
+/// Optional inventory on the original provider that also owns immutable
+/// content reads. Missing entries must never be resolved against live heads.
+#[async_trait(?Send)]
+pub trait PinnedInputInventory: Send + Sync {
+    /// The root and ancestors implied by captured descendants are directories.
+    async fn lookup(&self, snapshot: &str, path: &str) -> io::Result<PinnedInputLookup>;
+    /// Only immediate children in strictly increasing UTF-8 byte order.
+    async fn children(
+        &self,
+        snapshot: &str,
+        directory: &str,
+        after: Option<&str>,
+    ) -> io::Result<PinnedInputPage>;
+}
+
+pub(super) enum Inventory {
+    Inline(BTreeMap<PathBuf, PinnedEntry>),
+    Snapshot,
+}
+
+impl Inventory {
+    pub(super) async fn input(
+        &self,
+        base: &dyn FsProvider,
+        snapshot: &str,
+        path: &Path,
+    ) -> io::Result<Option<PinnedEntry>> {
+        if let Self::Inline(entries) = self {
+            return Ok(entries.get(path).cloned());
+        }
+        let name = virtual_name(path)?;
+        let selected = authority(base)?.lookup(snapshot, &name).await?;
+        if selected.snapshot_id != snapshot {
+            return Err(malformed("input lookup returned a different snapshot"));
+        }
+        if let Some(entry) = &selected.entry {
+            if entry.path != name {
+                return Err(malformed("input lookup returned a different path"));
+            }
+            validate_entry(entry)?;
+        }
+        Ok(selected.entry)
+    }
+
+    pub(super) async fn directory(
+        &self,
+        base: &dyn FsProvider,
+        snapshot: &str,
+        path: &Path,
+    ) -> io::Result<Vec<DirEntry>> {
+        if let Self::Inline(entries) = self {
+            return Ok(entries
+                .iter()
+                .filter(|(child, _)| child.as_path() != path && child.parent() == Some(path))
+                .map(|(child, entry)| dir_entry(child.clone(), entry))
+                .collect());
+        }
+        let directory = virtual_name(path)?;
+        let authority = authority(base)?;
+        let mut result = Vec::new();
+        let mut after: Option<String> = None;
+        loop {
+            let page = authority
+                .children(snapshot, &directory, after.as_deref())
+                .await?;
+            if page.snapshot_id != snapshot || page.entries.len() > MAX_PINNED_INPUT_PAGE_ENTRIES {
+                return Err(malformed("invalid pinned input directory page"));
+            }
+            if page.entries.is_empty() && (after.is_some() || page.next.is_some()) {
+                return Err(malformed("pinned input directory did not advance"));
+            }
+            let mut previous = after.as_deref();
+            for entry in &page.entries {
+                let child = validate_entry(entry)?;
+                if child == path
+                    || child.parent() != Some(path)
+                    || previous.is_some_and(|previous| previous >= entry.path.as_str())
+                {
+                    return Err(malformed(
+                        "pinned input directory returned an unexpected child",
+                    ));
+                }
+                result.push(dir_entry(child, entry));
+                previous = Some(&entry.path);
+            }
+            match page.next {
+                None => return Ok(result),
+                Some(next) if Some(next.as_str()) == previous => after = Some(next),
+                Some(_) => return Err(malformed("invalid pinned input directory cursor")),
+            }
+        }
+    }
+}
+
+pub(super) fn authority(base: &dyn FsProvider) -> io::Result<&dyn PinnedInputInventory> {
+    base.pinned_input_inventory().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::Unsupported,
+            "selected filesystem does not own a pinned input inventory",
+        )
+    })
+}
+
+fn dir_entry(path: PathBuf, entry: &PinnedEntry) -> DirEntry {
+    let name = path.file_name().unwrap_or_default().into();
+    let kind = if entry.is_directory() {
+        FsFileType::Directory
+    } else {
+        FsFileType::File
+    };
+    DirEntry::new(path, name, kind)
+}
+
+fn validate_entry(entry: &PinnedEntry) -> io::Result<PathBuf> {
+    let path = normalize(Path::new(&entry.path))?;
+    if virtual_name(&path)? != entry.path {
+        return Err(malformed("pinned input path is not canonical"));
+    }
+    if let PinnedContent::File { version_id, .. } = &entry.content {
+        if path.parent().is_none() || version_id.is_empty() || version_id.len() > 160 {
+            return Err(malformed("invalid pinned input file identity"));
+        }
+    }
+    Ok(path)
+}
+
+fn virtual_name(path: &Path) -> io::Result<String> {
+    let mut parts = Vec::new();
+    for part in path.components() {
+        match part {
+            Component::RootDir => {}
+            Component::Normal(segment) => parts.push(
+                segment
+                    .to_str()
+                    .ok_or_else(|| invalid("pinned input path must be UTF-8"))?,
+            ),
+            _ => return Err(invalid("pinned input path must be virtual rooted")),
+        }
+    }
+    Ok(format!("/{}", parts.join("/")))
+}
+
+fn malformed(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
