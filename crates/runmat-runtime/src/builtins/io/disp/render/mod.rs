@@ -1,5 +1,31 @@
 use super::*;
 
+const MISSING_STRING_TEXT: &str = "<missing>";
+
+/// Borrow one complete top-level display line without allocating a line list.
+/// Containers and multiline values remain with the full renderer.
+pub(super) fn borrowed_capture_line(
+    value: &Value,
+    presentation: runmat_value::DisplayPresentation,
+) -> Option<&str> {
+    match value {
+        Value::String(runmat_value::StringElement::Text(text)) => single_display_line(text),
+        Value::String(runmat_value::StringElement::Missing) => Some(MISSING_STRING_TEXT),
+        Value::Bool(value) => Some(presentation.logical(*value)),
+        Value::LogicalArray(array)
+            if array.data.len() == 1
+                && array
+                    .shape
+                    .iter()
+                    .try_fold(1usize, |size, &dim| size.checked_mul(dim))
+                    == Some(1) =>
+        {
+            Some(presentation.logical(array.data[0] != 0))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn format_for_disp(value: &Value) -> Vec<String> {
     render_value(value, RenderMode::TopLevel)
 }
@@ -41,6 +67,11 @@ fn format_empty_numeric_tensor_for_display(tensor: &Tensor) -> String {
 }
 
 pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
+    if matches!(mode, RenderMode::TopLevel) {
+        if let Some(line) = borrowed_capture_line(value, get_display_presentation()) {
+            return vec![line.to_owned()];
+        }
+    }
     match value {
         Value::Object(_) if crate::builtins::table::is_table_value(value) => match mode {
             RenderMode::TopLevel => crate::builtins::table::table_display_text(value)
@@ -75,7 +106,7 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
                 .flatten()
                 .unwrap_or_else(|| value.to_string())],
         },
-        Value::String(runmat_value::StringElement::Missing) => vec!["<missing>".to_owned()],
+        Value::String(runmat_value::StringElement::Missing) => vec![MISSING_STRING_TEXT.to_owned()],
         Value::String(runmat_value::StringElement::Text(text)) => match mode {
             RenderMode::TopLevel => split_lines(text),
             RenderMode::Nested => vec![quote_double(text)],

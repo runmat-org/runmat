@@ -141,6 +141,159 @@ fn formatted_display_text_scopes_all_options_and_does_not_emit_console_output() 
     assert!(crate::console::take_thread_buffer().is_empty());
 }
 
+fn managed_display_context(
+    capacity: u64,
+) -> (
+    crate::context::RuntimeContext,
+    crate::context::host_effect::ManagedHostEffectLedger,
+) {
+    use crate::context::host_effect::ManagedHostEffectLedger;
+    use crate::context::{
+        ParallelCapability, RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
+    };
+    struct Managed(ManagedHostEffectLedger);
+    impl RuntimeParallelService for Managed {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let state = self.0.snapshot();
+            RuntimeParallelResources {
+                memory_available_bytes: Some(state.free_bytes()),
+                epoch: state.epoch,
+                ..Default::default()
+            }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+    let ledger = ManagedHostEffectLedger::new(capacity);
+    let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ))
+    .with_service_ports(
+        RuntimeServicePorts::default().with_parallel(std::rc::Rc::new(Managed(ledger.clone()))),
+    );
+    (runtime, ledger)
+}
+
+#[test]
+fn formatted_display_text_admits_exact_scalar_text_and_retires_last_alias() {
+    use crate::context::host_allocation::HostAllocationPlan;
+    let (runtime, ledger) = managed_display_context(16_384);
+    let owner = runmat_value::DisplayFormatOwner::new(FormatMode::Long);
+    let _style = runmat_value::select_display_format_owner(&owner);
+    crate::console::reset_thread_buffer();
+    let cases = [
+        (Value::string("é🙂"), false, "é🙂\n"),
+        (Value::string(""), false, "\n"),
+        (Value::string("one\r\n"), false, "one\n"),
+        (
+            Value::string("<b>User text</b>"),
+            false,
+            "<b>User text</b>\n",
+        ),
+        (
+            Value::String(runmat_value::StringElement::Missing),
+            false,
+            "<missing>\n",
+        ),
+        (Value::Bool(true), false, "1\n"),
+        (Value::Bool(false), true, "false\n"),
+        (
+            Value::LogicalArray(LogicalArray::new(vec![1], vec![1, 1]).unwrap()),
+            true,
+            "true\n",
+        ),
+    ];
+    for (value, words, expected) in cases {
+        let result = futures::executor::block_on(formatted_text::formatted_display_text_builtin(
+            Some(runtime.clone()),
+            value,
+            test_support::builtin_arguments(vec![
+                Value::from("UseTrueFalseForLogical"),
+                Value::Bool(words),
+                Value::from("SuppressMarkup"),
+                Value::Bool(true),
+            ]),
+        ))
+        .unwrap();
+        assert_eq!(result, Value::string(expected));
+        let Value::String(text) = &result else {
+            unreachable!();
+        };
+        assert!(text.has_retained_claim());
+        let physical =
+            runmat_value::Utf8Text::requested_bytes_for_capacity(expected.len()).unwrap();
+        let retained = HostAllocationPlan::retained_exact_output_bytes(physical as u64, 1).unwrap();
+        assert_eq!(ledger.snapshot().live_claimed_bytes, retained);
+        let alias = result.clone();
+        drop(result);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, retained);
+        drop(alias);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        assert_eq!(get_display_format(), FormatMode::Long);
+    }
+    assert!(crate::console::take_thread_buffer().is_empty());
+}
+
+#[test]
+fn formatted_display_text_scalar_admission_refuses_capacity_cancel_and_unowned_renderers() {
+    let (small, ledger) = managed_display_context(1);
+    let error = futures::executor::block_on(formatted_text::formatted_display_text_builtin(
+        Some(small),
+        Value::string("payload"),
+        test_support::builtin_arguments(Vec::new()),
+    ))
+    .err()
+    .unwrap();
+    assert!(matches!(
+        error.gpu_gather_retry,
+        crate::GpuGatherRetry::Never
+    ));
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+    let (runtime, ledger) = managed_display_context(16_384);
+    for value in [
+        Value::string("first\nsecond"),
+        Value::Num(12.5),
+        Value::LogicalArray(LogicalArray::new(vec![1, 0], vec![1, 2]).unwrap()),
+    ] {
+        assert!(
+            futures::executor::block_on(formatted_text::formatted_display_text_builtin(
+                Some(runtime.clone()),
+                value,
+                test_support::builtin_arguments(Vec::new()),
+            ))
+            .is_err()
+        );
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+    let source = runmat_execution::cancellation::CancellationSource::new();
+    let runtime = runtime.with_cancellation_token(source.token());
+    source.cancel(runmat_execution::CancellationReason::User);
+    let error = futures::executor::block_on(formatted_text::formatted_display_text_builtin(
+        Some(runtime),
+        Value::Bool(true),
+        test_support::builtin_arguments(Vec::new()),
+    ))
+    .err()
+    .unwrap();
+    assert!(error
+        .identifier()
+        .is_some_and(|id| id.ends_with("Cancelled")));
+    assert!(matches!(
+        error.gpu_gather_retry,
+        crate::GpuGatherRetry::Never
+    ));
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn symbolic_scalar_displays_expression() {
