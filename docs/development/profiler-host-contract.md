@@ -240,6 +240,19 @@ Both roots survive final canonical structure admission. Cancellation, grant
 failure or a dropped future retires unpublished output through the existing
 owners. This Rust known-fields projection does not replace full info conversion.
 
+The paired report captures one CapturedHostAllocation at entry. Its table/row
+control vectors, character payloads, map/key/shape/slot backing, history tensor
+and final roots use explicit captured constructor entry points. Child operations
+cannot recapture B and publish its new backing under a restored outer A. Current
+host reads can refuse the captured grant, never replace it. Independent row,
+table and history projections capture their own operation binding; the composite
+passes its one binding through all three. Existing immutable snapshot payloads
+retain their historical claims. Original cancellation remains latched across
+history cooperation, caller token rebind and both finite/unbounded policies.
+See [captured output admission](captured-output-admission.md). Status/control
+dispatch remains a separate owner; this packet does not claim every Runtime
+composite has adopted these entry points.
+
 The focused fixture covers argument arity before effects, numeric history size,
 status field order and character class, stopped info refusal and clear with
 option persistence. The managed ledger fixture checks status backing release.

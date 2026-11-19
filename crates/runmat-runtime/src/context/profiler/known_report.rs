@@ -49,56 +49,43 @@ impl ProfilerSnapshot {
                 "disabled FunctionHistory geometry is unqualified",
             ));
         }
-        let owner = HostControlAllocationOwner::capture(runtime)
+        let captured = super::super::host_allocation::CapturedHostAllocation::capture(runtime)
             .map_err(|cause| language::allocation(runtime, cause))?;
+        self.project_known_report_fields_captured(runtime, &captured)
+            .await
+    }
+
+    pub(super) async fn project_known_report_fields_captured(
+        &self,
+        runtime: &RuntimeContext,
+        captured: &super::super::host_allocation::CapturedHostAllocation,
+    ) -> Result<ProfilerKnownReportProjection, crate::RuntimeError> {
+        if self.context != runtime.local_identity() {
+            return Err(crate::execution::ExecutionServiceError::ForeignScope
+                .into_runtime_error_in_context(Some(runtime)));
+        }
+        if self.history_mode == ProfilerHistoryMode::None {
+            return Err(language::invalid(
+                "disabled FunctionHistory geometry is unqualified",
+            ));
+        }
         let check = || {
-            if cancellation.is_cancelled() {
-                return Err(crate::execution::ExecutionServiceError::Cancelled
-                    .into_runtime_error_in_context(Some(runtime)));
-            }
-            if !cancellation.same_generation(&runtime.cancellation()) {
-                return Err(language::allocation(
-                    runtime,
-                    HostAllocationError::StaleAuthority,
-                ));
-            }
-            if let Some(owner) = &owner {
-                owner
-                    .checkpoint(runtime)
-                    .map_err(|cause| language::allocation(runtime, cause))?;
-                owner
-                    .check_current()
-                    .map_err(|cause| language::allocation(runtime, cause))?;
-            } else {
-                super::super::host_allocation::require_unbounded_workspace(
-                    Some(runtime),
-                    "profile",
-                    "host allocation policy changed during report projection",
-                )?;
-            }
-            if cancellation.is_cancelled() {
-                return Err(crate::execution::ExecutionServiceError::Cancelled
-                    .into_runtime_error_in_context(Some(runtime)));
-            }
-            if !cancellation.same_generation(&runtime.cancellation()) {
-                return Err(language::allocation(
-                    runtime,
-                    HostAllocationError::StaleAuthority,
-                ));
-            }
-            Ok(())
+            captured
+                .check(runtime)
+                .map_err(|cause| language::allocation(runtime, cause))
         };
         check()?;
-        let table = self.project_known_function_table(runtime)?;
+        let table = self.project_known_function_table_captured(runtime, captured)?;
         let history = self
-            .project_recorded_function_history(runtime)
+            .project_recorded_function_history_captured(runtime, captured)
             .await?
             .ok_or_else(|| language::invalid("recorded FunctionHistory is unavailable"))?;
         check()?;
         // Both original roots survive construction of the exact final ordered
         // structure. The final children retain their physical payload owners.
-        let fields = crate::execution::structure::construct_struct_from_fields_in_context(
+        let fields = crate::execution::structure::construct_struct_from_fields_in_captured_context(
             runtime,
+            captured,
             [
                 ("FunctionTable", table.table().value()),
                 ("FunctionHistory", history.value()),

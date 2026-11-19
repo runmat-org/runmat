@@ -126,12 +126,25 @@ pub(super) fn character_parts(
     runtime: &RuntimeContext,
     parts: &[&str],
 ) -> Result<Value, crate::RuntimeError> {
-    use crate::context::host_allocation::{HostAllocationPolicy, HostAllocationReceipt};
-    if HostAllocationReceipt::policy(Some(runtime)).map_err(|cause| allocation(runtime, cause))?
-        == HostAllocationPolicy::Unbounded
-    {
+    let captured = super::super::host_allocation::CapturedHostAllocation::capture(runtime)
+        .map_err(|cause| allocation(runtime, cause))?;
+    character_parts_captured(runtime, &captured, parts)
+}
+pub(super) fn character_parts_captured(
+    runtime: &RuntimeContext,
+    captured: &super::super::host_allocation::CapturedHostAllocation,
+    parts: &[&str],
+) -> Result<Value, crate::RuntimeError> {
+    captured
+        .check(runtime)
+        .map_err(|cause| allocation(runtime, cause))?;
+    if captured.control_owner().is_none() {
         if let [text] = parts {
-            return Ok(Value::CharArray(CharArray::new_row(text)));
+            let value = Value::CharArray(CharArray::new_row(text));
+            captured
+                .check(runtime)
+                .map_err(|cause| allocation(runtime, cause))?;
+            return Ok(value);
         }
         let bytes = parts
             .iter()
@@ -141,7 +154,11 @@ pub(super) fn character_parts(
         for part in parts {
             text.push_str(part);
         }
-        return Ok(Value::CharArray(CharArray::new_row(&text)));
+        let value = Value::CharArray(CharArray::new_row(&text));
+        captured
+            .check(runtime)
+            .map_err(|cause| allocation(runtime, cause))?;
+        return Ok(value);
     }
     let count = parts
         .iter()
@@ -149,8 +166,9 @@ pub(super) fn character_parts(
             total.checked_add(text.encode_utf16().count())
         })
         .ok_or_else(|| invalid("character length overflows"))?;
-    crate::builtins::common::character_output::build(
+    crate::builtins::common::character_output::build_captured(
         runtime,
+        captured,
         2,
         count,
         0,

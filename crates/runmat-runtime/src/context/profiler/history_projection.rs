@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::context::host_allocation::{
-    require_unbounded_workspace, HostAllocationPlan, HostAllocationReceipt,
+    CapturedHostAllocation, HostAllocationPlan, HostAllocationReceipt,
 };
 use crate::execution::RootedValue;
 use runmat_value::{NumericDType, Tensor, Value};
@@ -23,6 +23,27 @@ impl ProfilerSnapshot {
             return Err(crate::execution::ExecutionServiceError::Cancelled
                 .into_runtime_error_in_context(Some(runtime)));
         }
+        if self.history_mode == ProfilerHistoryMode::None {
+            return Ok(None);
+        }
+        let captured = CapturedHostAllocation::capture(runtime)
+            .map_err(|cause| language::allocation(runtime, cause))?;
+        self.project_recorded_function_history_captured(runtime, &captured)
+            .await
+    }
+
+    pub(super) async fn project_recorded_function_history_captured(
+        &self,
+        runtime: &RuntimeContext,
+        captured: &CapturedHostAllocation,
+    ) -> Result<Option<RootedValue>, crate::RuntimeError> {
+        if self.context != runtime.local_identity() {
+            return Err(crate::execution::ExecutionServiceError::ForeignScope
+                .into_runtime_error_in_context(Some(runtime)));
+        }
+        captured
+            .check(runtime)
+            .map_err(|cause| language::allocation(runtime, cause))?;
         let rows = match self.history_mode {
             ProfilerHistoryMode::None => return Ok(None),
             ProfilerHistoryMode::Sequence => 2,
@@ -33,7 +54,8 @@ impl ProfilerSnapshot {
             .map_err(|cause| language::allocation(runtime, cause))?;
         let plan = HostAllocationPlan::new(0, retained)
             .map_err(|cause| language::allocation(runtime, cause))?;
-        let receipt = HostAllocationReceipt::admit(Some(runtime), plan)
+        let receipt = captured
+            .admit(runtime, plan)
             .map_err(|cause| language::allocation(runtime, cause))?;
         let tensor = if let Some(receipt) = receipt {
             let mut output = receipt
@@ -61,14 +83,15 @@ impl ProfilerSnapshot {
             output.resize(len, 0.0);
             self.fill_recorded_history(runtime, rows, &mut output, None)
                 .await?;
-            require_unbounded_workspace(
-                Some(runtime),
-                "profile",
-                "host allocation policy changed during history projection",
-            )?;
+            captured
+                .check(runtime)
+                .map_err(|cause| language::allocation(runtime, cause))?;
             Tensor::new_2d(output, rows, shape[1]).map_err(language::invalid)?
         };
-        RootedValue::in_context(Value::Tensor(tensor), runtime).map(Some)
+        captured
+            .check(runtime)
+            .map_err(|cause| language::allocation(runtime, cause))?;
+        RootedValue::in_captured_context(Value::Tensor(tensor), runtime, captured).map(Some)
     }
 
     async fn fill_recorded_history(

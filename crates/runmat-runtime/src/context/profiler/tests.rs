@@ -772,6 +772,110 @@ fn frozen_recursive_totals_preserve_observed_intervals_without_double_counting_n
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
+fn known_report_composite_never_adopts_another_selected_ledger() {
+    use super::super::{
+        host_allocation::CapturedHostAllocation, host_effect::ManagedHostEffectLedger,
+        ParallelCapability, RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
+    };
+    use std::cell::Cell;
+    struct SelectedLedgers {
+        a: ManagedHostEffectLedger,
+        b: ManagedHostEffectLedger,
+        use_b: Cell<bool>,
+    }
+    impl RuntimeParallelService for SelectedLedgers {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let ledger = if self.use_b.get() { &self.b } else { &self.a };
+            RuntimeParallelResources {
+                memory_available_bytes: Some(ledger.snapshot().free_bytes()),
+                epoch: ledger.snapshot().epoch,
+                ..RuntimeParallelResources::default()
+            }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(if self.use_b.get() {
+                self.b.clone()
+            } else {
+                self.a.clone()
+            })
+        }
+    }
+    let a = ManagedHostEffectLedger::new(1 << 20);
+    let b = ManagedHostEffectLedger::new(1 << 20);
+    let selected = Rc::new(SelectedLedgers {
+        a: a.clone(),
+        b: b.clone(),
+        use_b: Cell::new(false),
+    });
+    let runtime = runtime()
+        .with_service_ports(RuntimeServicePorts::default().with_parallel(selected.clone()));
+    let definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+    let lease = runmat_value::FunctionDefinitionOwner::issue(&definition, 0);
+    runtime
+        .prepare_profiler_function_metadata(
+            &lease,
+            ProfilerFunctionMetadataRecipe {
+                display_name: "entry",
+                qualified_binding_name: Some("entry"),
+                local_name: None,
+                source_role: runmat_types::FunctionSourceRole::Primary,
+                class_owner: None,
+                name_owner: None,
+            },
+        )
+        .unwrap();
+    start(&runtime, 2, 2, ProfilerHistoryMode::Sequence);
+    let (observed, frame) = runtime
+        .clone()
+        .enter_semantic_profiler_frame(lease.clone(), None)
+        .unwrap();
+    frame.complete(&observed, Ok(())).unwrap();
+    runtime.pause_profiler_collector().unwrap();
+    let snapshot = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
+    let captured_a = CapturedHostAllocation::capture(&runtime).unwrap();
+    let baseline_a = a.snapshot().live_reserved_bytes;
+    selected.use_b.set(true);
+    match futures::executor::block_on(
+        snapshot.project_known_report_fields_captured(&runtime, &captured_a),
+    ) {
+        Err(error) => assert_eq!(
+            error.identifier(),
+            Some("RunMat:parallel:InfrastructureFailure")
+        ),
+        Ok(_) => panic!("nested report cannot adopt B for an already captured A operation"),
+    }
+    assert_eq!(a.snapshot().live_reserved_bytes, baseline_a);
+    assert_eq!(b.snapshot().live_reserved_bytes, 0);
+    // A new operation explicitly captured under B is valid. Keep it alive to
+    // distinguish historical B ownership from any new charging by the A report.
+    let report_b =
+        futures::executor::block_on(snapshot.project_known_report_fields(&runtime)).unwrap();
+    let retained_b = b.snapshot().live_reserved_bytes;
+    assert!(retained_b > 0);
+    selected.use_b.set(false);
+    let report_a = futures::executor::block_on(
+        snapshot.project_known_report_fields_captured(&runtime, &captured_a),
+    )
+    .unwrap();
+    assert!(a.snapshot().live_reserved_bytes > baseline_a);
+    assert_eq!(b.snapshot().live_reserved_bytes, retained_b);
+    assert!(report_a.common_availability.function_name);
+    assert_eq!(report_a.row_availability().len(), 1);
+    assert_eq!(report_a.fields().value(), report_b.fields().value());
+    drop(report_a);
+    assert_eq!(a.snapshot().live_reserved_bytes, baseline_a);
+    drop(report_b);
+    assert_eq!(b.snapshot().live_reserved_bytes, 0);
+    runtime.clear_profiler_collector().unwrap();
+    drop((snapshot, lease, definition));
+    assert_eq!(a.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
 fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
     use runmat_value::Value;
     let runtime = runtime();

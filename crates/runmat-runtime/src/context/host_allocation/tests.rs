@@ -1335,6 +1335,19 @@ fn control_backing_keeps_exact_claim_through_iteration_and_owner_cancellation() 
 fn profiler_report_keeps_original_cancellation_when_host_rebinds_during_capture() {
     use crate::context::{ProfilerCapacities, ProfilerHistoryMode};
     use std::cell::{Cell, RefCell};
+    fn turn(
+    ) -> crate::context::RuntimeServiceFuture<Result<(), crate::execution::ExecutionServiceError>>
+    {
+        let mut yielded = false;
+        Box::pin(futures::future::poll_fn(move |context| {
+            if std::mem::replace(&mut yielded, true) {
+                std::task::Poll::Ready(Ok(()))
+            } else {
+                context.waker().wake_by_ref();
+                std::task::Poll::Pending
+            }
+        }))
+    }
     struct RebindingParallel {
         ledger: Option<ManagedHostEffectLedger>,
         original: CancellationSource,
@@ -1427,7 +1440,84 @@ fn profiler_report_keeps_original_cancellation_when_host_rebinds_during_capture(
         drop(slot.borrow_mut().take());
         context.clear_profiler_collector().unwrap();
         drop(snapshot);
-        if let Some(ledger) = ledger {
+        if let Some(ledger) = &ledger {
+            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        }
+        // Preserve the original token while actual history filling is pending,
+        // even if the caller temporarily installs a fresh uncancelled scope.
+        use std::future::Future;
+        let original = CancellationSource::new();
+        let successor = CancellationSource::new();
+        let ports = ledger
+            .as_ref()
+            .map_or_else(RuntimeServicePorts::default, |ledger| {
+                RuntimeServicePorts::default()
+                    .with_parallel(Rc::new(ManagedParallel(ledger.clone())))
+            });
+        let context = RuntimeContext::new(Rc::new(
+            crate::execution::RuntimeExecutionService::new().with_cpu_task_turn(
+                crate::execution::CpuCooperationPolicy::WorkQuantum(
+                    std::num::NonZeroU64::new(1).unwrap(),
+                ),
+                turn,
+            ),
+        ))
+        .with_service_ports(ports)
+        .with_cancellation_token(original.token());
+        let staged = context
+            .prepare_profiler_collector(
+                ProfilerCapacities {
+                    invocations: 2,
+                    history: 2,
+                    lines: 0,
+                },
+                ProfilerHistoryMode::Sequence,
+            )
+            .unwrap();
+        context.commit_profiler_collector(staged).unwrap();
+        let definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+        let (observed, frame) = context
+            .clone()
+            .enter_semantic_profiler_frame(
+                runmat_value::FunctionDefinitionOwner::issue(&definition, 0),
+                None,
+            )
+            .unwrap();
+        frame.complete(&observed, Ok(())).unwrap();
+        context.pause_profiler_collector().unwrap();
+        let snapshot = futures::executor::block_on(context.snapshot_stopped_profiler()).unwrap();
+        let baseline = ledger
+            .as_ref()
+            .map(|ledger| ledger.snapshot().live_reserved_bytes);
+        let mut pending = Box::pin(snapshot.project_known_report_fields(&context));
+        let mut poll_context = std::task::Context::from_waker(futures::task::noop_waker_ref());
+        assert!(pending.as_mut().poll(&mut poll_context).is_pending());
+        if let Some(ledger) = &ledger {
+            assert!(
+                ledger.snapshot().live_reserved_bytes > baseline.unwrap(),
+                "table/history backing is already admitted before this turn"
+            );
+        }
+        let scope = context.scoped_cancellation_token(successor.token());
+        original.cancel(CancellationReason::User);
+        match pending.as_mut().poll(&mut poll_context) {
+            std::task::Poll::Ready(Err(error)) => assert!(
+                crate::runtime_error::error_has_control_cancellation_origin(&error)
+            ),
+            _ => panic!("original cancellation must retire a partially built report"),
+        }
+        assert!(!context.cancellation().is_cancelled());
+        drop(pending);
+        assert_eq!(
+            ledger
+                .as_ref()
+                .map(|ledger| ledger.snapshot().live_reserved_bytes),
+            baseline
+        );
+        drop(scope);
+        context.clear_profiler_collector().unwrap();
+        drop(snapshot);
+        if let Some(ledger) = &ledger {
             assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
         }
     }

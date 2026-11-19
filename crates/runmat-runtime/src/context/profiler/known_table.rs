@@ -40,30 +40,35 @@ impl ProfilerSnapshot {
         &self,
         runtime: &RuntimeContext,
     ) -> Result<ProfilerKnownFunctionTableProjection, crate::RuntimeError> {
+        self.check_known_table_scope(runtime)?;
+        let captured = super::super::host_allocation::CapturedHostAllocation::capture(runtime)
+            .map_err(|cause| language::allocation(runtime, cause))?;
+        self.project_known_function_table_captured(runtime, &captured)
+    }
+    fn check_known_table_scope(&self, runtime: &RuntimeContext) -> Result<(), crate::RuntimeError> {
         if self.context != runtime.local_identity() {
             return Err(crate::execution::ExecutionServiceError::ForeignScope
                 .into_runtime_error_in_context(Some(runtime)));
         }
-        let count = self.functions().len();
-        if count == 0 {
+        if self.functions().is_empty() {
             return Err(language::invalid(
                 "empty FunctionTable geometry is unqualified",
             ));
         }
-        let owner = HostControlAllocationOwner::capture(runtime)
-            .map_err(|cause| language::allocation(runtime, cause))?;
-        let cancellation = runtime.cancellation();
+        Ok(())
+    }
+    pub(super) fn project_known_function_table_captured(
+        &self,
+        runtime: &RuntimeContext,
+        captured: &super::super::host_allocation::CapturedHostAllocation,
+    ) -> Result<ProfilerKnownFunctionTableProjection, crate::RuntimeError> {
+        self.check_known_table_scope(runtime)?;
+        let count = self.functions().len();
+        let owner = captured.control_owner();
         let check = || {
-            if cancellation.is_cancelled() {
-                return Err(crate::execution::ExecutionServiceError::Cancelled
-                    .into_runtime_error_in_context(Some(runtime)));
-            }
-            if let Some(owner) = &owner {
-                owner
-                    .checkpoint(runtime)
-                    .map_err(|cause| language::allocation(runtime, cause))?;
-            }
-            Ok(())
+            captured
+                .check(runtime)
+                .map_err(|cause| language::allocation(runtime, cause))
         };
         check()?;
         let mut rows = HostControlVec::with_capacity(count, owner.as_ref())
@@ -77,7 +82,7 @@ impl ProfilerSnapshot {
         };
         for index in 0..count {
             check()?;
-            let row = self.project_known_function_fields(runtime, index)?;
+            let row = self.project_known_function_fields_captured(runtime, index, captured)?;
             common.function_name &= row.availability.function_name;
             common.file_name &= row.availability.file_name;
             common.total_time &= row.availability.total_time;
@@ -97,8 +102,9 @@ impl ProfilerSnapshot {
         // The existing output constructor admits final keys, map, shape and
         // slots. Original scalar roots remain alive until publication; final
         // children retain their physical character/numeric owners afterward.
-        let table = crate::execution::structure::construct_generated_structure(
-            Some(runtime),
+        let table = crate::execution::structure::construct_generated_structure_captured(
+            runtime,
+            captured,
             columns
                 .iter()
                 .filter_map(|(name, present)| present.then_some(*name)),

@@ -80,6 +80,17 @@ impl ProfilerSnapshot {
         runtime: &RuntimeContext,
         index: usize,
     ) -> Result<ProfilerKnownFunctionProjection, crate::RuntimeError> {
+        self.known_function_row(runtime, index)?;
+        let captured = super::super::host_allocation::CapturedHostAllocation::capture(runtime)
+            .map_err(|cause| language::allocation(runtime, cause))?;
+        self.project_known_function_fields_captured(runtime, index, &captured)
+    }
+
+    fn known_function_row(
+        &self,
+        runtime: &RuntimeContext,
+        index: usize,
+    ) -> Result<&ProfilerFunctionTotals, crate::RuntimeError> {
         if self.context != runtime.local_identity() {
             return Err(crate::execution::ExecutionServiceError::ForeignScope
                 .into_runtime_error_in_context(Some(runtime)));
@@ -91,18 +102,28 @@ impl ProfilerSnapshot {
         if row.calls as u128 > (1u128 << 53) {
             return Err(language::invalid("NumCalls has no exact double projection"));
         }
-        let owner = HostControlAllocationOwner::capture(runtime)
+        Ok(row)
+    }
+
+    pub(super) fn project_known_function_fields_captured(
+        &self,
+        runtime: &RuntimeContext,
+        index: usize,
+        captured: &super::super::host_allocation::CapturedHostAllocation,
+    ) -> Result<ProfilerKnownFunctionProjection, crate::RuntimeError> {
+        let row = self.known_function_row(runtime, index)?;
+        captured
+            .check(runtime)
             .map_err(|cause| language::allocation(runtime, cause))?;
-        let cancellation = runtime.cancellation();
         let availability = self.known_function_field_availability(row);
         let source = row.source_facts();
         let function_name = function_name_parts(row)
-            .map(|parts| language::character_parts(runtime, &parts))
+            .map(|parts| language::character_parts_captured(runtime, captured, &parts))
             .transpose()?;
         let file_name = source
             .as_ref()
             .and_then(|source| source.fullpath_name())
-            .map(|path| language::character(runtime, path))
+            .map(|path| language::character_parts_captured(runtime, captured, &[path]))
             .transpose()?;
         let calls = Value::Num(row.calls as f64);
         // An abandoned or unsettled call has no observed exit. Do not publish
@@ -116,21 +137,16 @@ impl ProfilerSnapshot {
             ("NumCalls", Some(&calls)),
             ("TotalTime", total_time.as_ref()),
         ];
-        let fields = crate::execution::structure::construct_struct_from_fields_in_context(
+        let fields = crate::execution::structure::construct_struct_from_fields_in_captured_context(
             runtime,
+            captured,
             fields
                 .iter()
                 .filter_map(|(name, value)| value.map(|value| (*name, value))),
         )?;
-        if cancellation.is_cancelled() {
-            return Err(crate::execution::ExecutionServiceError::Cancelled
-                .into_runtime_error_in_context(Some(runtime)));
-        }
-        if let Some(owner) = &owner {
-            owner
-                .checkpoint(runtime)
-                .map_err(|cause| language::allocation(runtime, cause))?;
-        }
+        captured
+            .check(runtime)
+            .map_err(|cause| language::allocation(runtime, cause))?;
         Ok(ProfilerKnownFunctionProjection {
             fields,
             availability,
