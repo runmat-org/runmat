@@ -81,11 +81,26 @@ pub const IS_MATLAB_RELEASE_OLDER_THAN_DESCRIPTOR: BuiltinDescriptor = BuiltinDe
 };
 
 fn release_infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let output = ValueFact::scalar(ValueKindFact::Object(ObjectFact {
+    let date = ValueFact::scalar(ValueKindFact::Object(ObjectFact {
         class: None,
-        runtime_class: Some("matlabRelease".into()),
+        runtime_class: Some(standard::DATETIME.owned()),
         properties: Default::default(),
         properties_complete: false,
+        handle_semantics: Some(false),
+    }));
+    let output = ValueFact::scalar(ValueKindFact::Object(ObjectFact {
+        class: None,
+        runtime_class: Some(standard::MATLAB_RELEASE.owned()),
+        properties: [
+            ("Release".into(), ValueFact::scalar(ValueKindFact::String)),
+            ("Stage".into(), ValueFact::scalar(ValueKindFact::String)),
+            ("Update".into(), ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+                class: NumericClass::Double,
+                domain: NumericDomain::Real,
+            }))),
+            ("Date".into(), date),
+        ].into_iter().collect(),
+        properties_complete: true,
         handle_semantics: Some(false),
     }));
     let mut contract = CallContract::fixed(vec![output]);
@@ -159,9 +174,9 @@ fn comparison_infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
 const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("matlabRelease"), slug: Some("matlabRelease"),
     summary: "Read the active MATLAB compatibility release baseline.",
-    description: "`info = matlabRelease` returns a matlabRelease value object. Its read-only properties report Release R2026a, Stage release and Update 0 from the runtime compatibility authority. Date is a datetime NaT because this baseline does not identify a MATLAB build date. It does not inspect a MATLAB installation.",
+    description: "`info = matlabRelease` returns the RunMat compatibility baseline in a value object with read-only `Release`, `Stage`, `Update`, and `Date` properties. The baseline is R2026a, stage `release`, update 0. RunMat does not inspect an installed copy of MATLAB.",
     keywords: &["matlabRelease", "compatibility", "release"], related: &["isMATLABReleaseOlderThan", "version"],
-    sections: &[BuiltinDocumentationSection { heading: "Build date", paragraphs: &["The reference MATLAB build date remains unqualified. Date preserves that uncertainty as NaT; it is not the RunMat build date or a release-announcement date."] }, BuiltinDocumentationSection { heading: "Managed execution", paragraphs: &["Managed finite-memory invocation currently reports InsufficientResourceEvidence before constructing class metadata, text properties or datetime NaT. Exact managed construction remains unfinished."] }],
+    sections: &[BuiltinDocumentationSection { heading: "Build date", paragraphs: &["The baseline does not identify a specific MATLAB build, so `Date` contains `NaT`."] }, BuiltinDocumentationSection { heading: "Save and load", paragraphs: &["RunMat MAT files preserve the saved release information, including both string properties and the datetime value. Loading a saved result keeps the saved values rather than reading the current baseline."] }, BuiltinDocumentationSection { heading: "Host memory", paragraphs: &["Creating and restoring this object requires unrestricted host workspace. Finite sessions report `InsufficientResourceEvidence`."] }],
     examples: &[BuiltinExample { id: "release-info", title: "Inspect the compatibility baseline", program: "info = matlabRelease;", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isa(info, 'matlabRelease')); assert(isstring(info.Release)); assert(isstring(info.Stage)); assert(isa(info.Update, 'double')); assert(isdatetime(info.Date));" } }],
     links: &[BuiltinDocumentationLink { label: "MathWorks matlabRelease reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/matlabrelease.html") }],
     faqs: &[],

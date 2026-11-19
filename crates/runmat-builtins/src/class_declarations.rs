@@ -31,6 +31,28 @@ pub fn standard_class_array_shape(
 /// Mutable runtime registrations and static property values are intentionally
 /// not visible through this interface.
 pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaration> {
+    if identity.is(standard::MATLAB_RELEASE) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: None,
+            kind: ClassKind::Value,
+            is_sealed: false,
+            is_abstract: false,
+            properties: standard::MATLAB_RELEASE_MEMBERS
+                .into_iter()
+                .map(|name| ExternalPropertyDeclaration {
+                    name: name.into(),
+                    attributes: PropertyAttributes {
+                        get_access: MemberAccess::Public,
+                        set_access: MemberAccess::Private,
+                        ..Default::default()
+                    },
+                })
+                .collect(),
+            methods: Vec::new(),
+            array_shape: None,
+        });
+    }
     if standard::is_layer_array_class(identity) {
         let is_root = identity.is(standard::LAYER_CLASS);
         return Some(ExternalClassDeclaration {

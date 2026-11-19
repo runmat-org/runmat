@@ -29,6 +29,25 @@ fn compatibility_forms_have_distinct_outputs_and_errors() {
         inference::infer_version(&zero, &VERSION_CATALOG_ENTRY).outputs[0].kind,
         ValueKindFact::String
     );
+    let release = crate::infer_catalog_call(&MATLAB_RELEASE_CATALOG_ENTRY, &zero);
+    assert!(release.diagnostics.is_empty());
+    let ValueKindFact::Object(info) = &release.outputs[0].kind else {
+        panic!("release object");
+    };
+    assert_eq!(info.runtime_class, Some(standard::MATLAB_RELEASE.owned()));
+    assert!(info.properties_complete);
+    assert_eq!(info.properties.len(), standard::MATLAB_RELEASE_MEMBERS.len());
+    for name in ["Release", "Stage"] {
+        assert_eq!(info.properties[name].kind, ValueKindFact::String);
+    }
+    assert!(matches!(
+        &info.properties["Update"].kind,
+        ValueKindFact::Numeric(NumericFact { class: NumericClass::Double, domain: NumericDomain::Real })
+    ));
+    let ValueKindFact::Object(date) = &info.properties["Date"].kind else {
+        panic!("build date");
+    };
+    assert_eq!(date.runtime_class, Some(standard::DATETIME.owned()));
     let bad = CallRequest {
         arguments: vec![ValueFact::scalar(ValueKindFact::Logical)],
         ..zero

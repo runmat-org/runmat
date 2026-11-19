@@ -13,8 +13,7 @@ use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 const RUNMAT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-const RELEASE_CLASS: runmat_types::StaticClassIdentity =
-    runmat_types::StaticClassIdentity::new("matlabRelease");
+const RELEASE_CLASS: runmat_types::StaticClassIdentity = runmat_types::standard::MATLAB_RELEASE;
 static RELEASE_CLASS_REGISTERED: crate::class_registry::ClassRegistration =
     crate::class_registry::ClassRegistration::new(RELEASE_CLASS);
 
@@ -49,8 +48,27 @@ async fn matlab_release_builtin(
         "finite host-memory execution is unsupported; release property text, datetime NaT and class projection do not yet have a complete resource bound",
     )?;
     let _scope = runtime.as_ref().map(crate::context::RuntimeContext::enter);
+    ensure_matlab_release_class_registered();
+    // The pin does not identify a MATLAB build date. A datetime NaT preserves
+    // that uncertainty instead of inventing an installation or release date.
+    let date = crate::builtins::datetime::datetime_object_from_serial_tensor(
+        runtime.as_ref(),
+        runmat_value::Tensor::new(vec![f64::NAN], vec![1, 1])
+            .map_err(|_| release_error("matlabRelease", "cannot construct build date"))?,
+        "dd-MMM-yyyy",
+    )?;
+    publish_release(
+        runtime.as_ref(),
+        Value::from(crate::compatibility::MATLAB_COMPATIBILITY_RELEASE),
+        Value::from(crate::compatibility::MATLAB_COMPATIBILITY_STAGE),
+        f64::from(crate::compatibility::MATLAB_COMPATIBILITY_UPDATE),
+        date,
+    )
+}
+
+pub(crate) fn ensure_matlab_release_class_registered() {
     RELEASE_CLASS_REGISTERED.ensure(|| {
-        let properties = ["Release", "Stage", "Update", "Date"]
+        let properties = runmat_types::standard::MATLAB_RELEASE_MEMBERS
             .into_iter()
             .map(|name| {
                 (
@@ -80,33 +98,76 @@ async fn matlab_release_builtin(
             },
         );
     });
-    // The pin does not identify a MATLAB build date. A datetime NaT preserves
-    // that uncertainty instead of inventing an installation or release date.
-    let date = crate::builtins::datetime::datetime_object_from_serial_tensor(
-        runtime.as_ref(),
-        runmat_value::Tensor::new(vec![f64::NAN], vec![1, 1])
-            .map_err(|_| release_error("matlabRelease", "cannot construct build date"))?,
-        "dd-MMM-yyyy",
-    )?;
+}
+
+fn publish_release(
+    runtime: Option<&crate::context::RuntimeContext>,
+    release: Value,
+    stage: Value,
+    update: f64,
+    date: Value,
+) -> BuiltinResult<crate::execution::RootedValue> {
     let fields = [
-        (
-            "Release",
-            Value::from(crate::compatibility::MATLAB_COMPATIBILITY_RELEASE),
-        ),
-        (
-            "Stage",
-            Value::from(crate::compatibility::MATLAB_COMPATIBILITY_STAGE),
-        ),
-        (
-            "Update",
-            Value::Num(crate::compatibility::MATLAB_COMPATIBILITY_UPDATE as f64),
-        ),
+        ("Release", release),
+        ("Stage", stage),
+        ("Update", Value::Num(update)),
         ("Date", date),
     ];
     crate::execution::object::construct_object_from_borrowed_fields(
-        runtime.as_ref(),
+        runtime,
         RELEASE_CLASS.display_name(),
         fields.iter().map(|(name, value)| (*name, value)),
+    )
+}
+
+pub(crate) fn restore_matlab_release_mat(
+    runtime: Option<&crate::context::RuntimeContext>,
+    fields: &runmat_value::StructValue,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        "load",
+        "matlabRelease MAT restoration requires owned release fields",
+    )?;
+    let invalid = || release_error("matlabRelease", "invalid saved release properties");
+    if fields.fields.len() != runmat_types::standard::MATLAB_RELEASE_MEMBERS.len() {
+        return Err(invalid());
+    }
+    let (year, half) = fields
+        .fields
+        .get("Release")
+        .and_then(ReleaseText::from_value)
+        .and_then(|name| name.parse())
+        .ok_or_else(invalid)?;
+    let stage = fields
+        .fields
+        .get("Stage")
+        .and_then(ReleaseText::from_value)
+        .and_then(|text| ReleaseStage::parse(&text))
+        .ok_or_else(invalid)?;
+    let update = match fields.fields.get("Update") {
+        Some(Value::Num(number)) if (0.0..=f64::from(u32::MAX)).contains(number)
+            && number.fract() == 0.0 => *number,
+        _ => return Err(invalid()),
+    };
+    let date = fields
+        .fields
+        .get("Date")
+        .filter(|value| crate::builtins::datetime::is_datetime_object(value))
+        .ok_or_else(invalid)?;
+    if !crate::builtins::common::shape::value_dimensions_borrowed(date)?
+        .iter()
+        .all(|extent| *extent == 1)
+    {
+        return Err(invalid());
+    }
+    let half = if half == 0 { 'a' } else { 'b' };
+    publish_release(
+        runtime,
+        Value::from(format!("R{year:04}{half}")),
+        Value::from(stage.as_str()),
+        update,
+        date.clone(),
     )
 }
 
@@ -146,14 +207,8 @@ fn is_matlab_release_older_than_builtin(
     let stage = args
         .get(1)
         .map(|value| {
-            let stage = text(value)?;
-            if stage.equals("prerelease") {
-                Ok(0)
-            } else if stage.equals("release") {
-                Ok(1)
-            } else {
-                Err(release_error(NAME, "stage must be release or prerelease"))
-            }
+            ReleaseStage::parse(&text(value)?)
+                .ok_or_else(|| release_error(NAME, "stage must be release or prerelease"))
         })
         .transpose()?;
     let update_order = args
@@ -165,11 +220,10 @@ fn is_matlab_release_older_than_builtin(
         })
         .transpose()?
         .unwrap_or(Ordering::Equal);
-    let current_stage: u8 = match crate::compatibility::MATLAB_COMPATIBILITY_STAGE {
-        "prerelease" => 0,
-        "release" => 1,
-        _ => return Err(release_error(NAME, "invalid compatibility stage pin")),
-    };
+    let current_stage = ReleaseStage::parse(&ReleaseText::Utf8(
+        crate::compatibility::MATLAB_COMPATIBILITY_STAGE,
+    ))
+    .ok_or_else(|| release_error(NAME, "invalid compatibility stage pin"))?;
     // The supplied form selects the comparison depth. A release-only call
     // never compares stages; a release-and-stage call never compares updates.
     let stage_order = stage.map_or(Ordering::Equal, |stage| current_stage.cmp(&stage));
@@ -207,6 +261,27 @@ fn compare_update(current: u32, requested: &Value) -> Option<Ordering> {
 
 fn parse_release(value: &str) -> Option<(u16, u8)> {
     ReleaseText::Utf8(value).parse()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ReleaseStage {
+    Prerelease,
+    Release,
+}
+
+impl ReleaseStage {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Prerelease => "prerelease",
+            Self::Release => "release",
+        }
+    }
+
+    fn parse(text: &ReleaseText<'_>) -> Option<Self> {
+        [Self::Prerelease, Self::Release]
+            .into_iter()
+            .find(|stage| text.equals(stage.as_str()))
+    }
 }
 
 /// Borrow supported text controls; successful release comparison creates no

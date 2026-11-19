@@ -130,6 +130,87 @@ fn release_object_has_read_only_typed_properties_and_unknown_date() {
 }
 
 #[test]
+fn release_object_mat_round_trip_preserves_saved_types_in_a_fresh_session() {
+    use crate::builtins::io::mat::matfile::{matfile_builtin, matfile_subsasgn, matfile_subsref};
+    use crate::context::RuntimeContext;
+    use crate::object::indexing::standard_substruct_fixture_from_parts;
+    use std::rc::Rc;
+
+    let _provider = runmat_filesystem::provider_override_lock();
+    let directory = tempfile::tempdir().unwrap();
+    let path = Value::from(
+        directory.path().join("release.mat").to_string_lossy().into_owned(),
+    );
+    let member = || {
+        standard_substruct_fixture_from_parts(crate::OBJECT_INDEX_MEMBER, Value::from("saved"))
+            .unwrap()
+    };
+    let context = || RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+    {
+        let writer = context();
+        block_on(writer.scope(async {
+            let live = matlab_release_builtin(Some(writer.clone()), builtin_arguments(vec![]))
+                .await
+                .unwrap();
+            let Value::Object(live) = live.value() else {
+                panic!("release value");
+            };
+            let saved = publish_release(
+                Some(&writer),
+                Value::from("R2024b"),
+                Value::from("release"),
+                3.0,
+                live.property("Date").unwrap().clone(),
+            )
+            .unwrap();
+            let handle = matfile_builtin(
+                Some(writer.clone()),
+                path.clone(),
+                builtin_arguments(vec![Value::from("Writable"), Value::Bool(true)]),
+            )
+            .await
+            .unwrap();
+            handle
+                .with_owned_async(|value| {
+                    matfile_subsasgn(Some(writer.clone()), value, member(), saved.value().clone())
+                })
+                .await
+                .unwrap();
+        }));
+    }
+    let reader = context();
+    block_on(reader.scope(async {
+        let class = RELEASE_CLASS.owned();
+        assert!(crate::class_registry::get_class(&class).is_none());
+        let handle = matfile_builtin(Some(reader.clone()), path, builtin_arguments(vec![]))
+            .await
+            .unwrap();
+        let loaded = handle
+            .with_owned_async(|value| matfile_subsref(Some(reader.clone()), value, member()))
+            .await
+            .unwrap();
+        let Value::Object(value) = loaded.value() else {
+            panic!("saved release value");
+        };
+        assert!(value.is_class(RELEASE_CLASS));
+        assert_eq!(value.property("Release"), Some(&Value::from("R2024b")));
+        assert_eq!(value.property("Stage"), Some(&Value::from("release")));
+        assert_eq!(value.property("Update"), Some(&Value::Num(3.0)));
+        let date = value.property("Date").unwrap();
+        assert!(crate::builtins::datetime::is_datetime_object(date));
+        let codes = crate::builtins::datetime::serials_from_datetime_value(date).unwrap();
+        assert_eq!(codes.shape(), &[1, 1]);
+        assert!(codes.materialize_f64()[0].is_nan());
+        let registered = crate::class_registry::get_class(&class).unwrap();
+        let declared = runmat_builtins::standard_class_declaration(&class).unwrap();
+        for property in declared.properties {
+            assert_eq!(registered.properties[&property.name].set_access, property.attributes.set_access);
+            assert_eq!(property.attributes.set_access, runmat_types::MemberAccess::Private);
+        }
+    }));
+}
+
+#[test]
 fn release_comparison_orders_release_stage_and_update() {
     for (args, expected) in [
         (vec![Value::from("R2025b")], false),

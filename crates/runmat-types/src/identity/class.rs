@@ -280,6 +280,8 @@ pub mod standard {
     pub const DICTIONARY: StaticClassIdentity = StaticClassIdentity::new("dictionary");
     pub const DECOMPOSITION: StaticClassIdentity = StaticClassIdentity::new("decomposition");
     pub const DATETIME: StaticClassIdentity = StaticClassIdentity::new("datetime");
+    pub const MATLAB_RELEASE: StaticClassIdentity = StaticClassIdentity::new("matlabRelease");
+    pub const MATLAB_RELEASE_MEMBERS: [&str; 4] = ["Release", "Stage", "Update", "Date"];
     pub const DURATION: StaticClassIdentity = StaticClassIdentity::new("duration");
     pub const DL_ARRAY: StaticClassIdentity = StaticClassIdentity::new("dlarray");
     pub const DL_NETWORK: StaticClassIdentity = StaticClassIdentity::new("dlnetwork");

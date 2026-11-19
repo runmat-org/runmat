@@ -583,6 +583,15 @@ pub(crate) async fn resolve_mat_object_class(
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::class_registry::ensure_datetime_registered();
     }
+    if class.is(runmat_types::standard::MATLAB_RELEASE) {
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "load",
+            "matlabRelease MAT restoration requires owned release fields",
+        )?;
+        let _entry = runtime.map(crate::context::RuntimeContext::enter);
+        super::runtime_compat::ensure_matlab_release_class_registered();
+    }
     if class.is(runmat_types::standard::TABLE) || categorical_mat_class(&class).is_some() {
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::builtins::table::ensure_table_class_registered();
@@ -792,6 +801,25 @@ pub(crate) async fn restore_mat_object_element(
             crate::builtins::strings::core::pattern::persistence::restore_decimal_pattern_mat(
                 runtime, &fields,
             )
+        });
+    }
+    if class.is(runmat_types::standard::MATLAB_RELEASE)
+        && matches!(
+            product,
+            crate::context::CurrentClassProductResolution::RegisteredBuiltin(_)
+        )
+    {
+        return payload.with_owned(|payload| {
+            if let Value::Struct(fields) = payload {
+                if !handle {
+                    return super::runtime_compat::restore_matlab_release_mat(runtime, &fields);
+                }
+            }
+            Err(serialization_error(
+                LOADOBJ_METHOD.display_name(),
+                &SERIALIZATION_ERROR_ARGUMENT,
+                "matlabRelease requires the saved properties of a value object",
+            ))
         });
     }
     if let Some(kind) = categorical_mat_class(class).filter(|_| {
