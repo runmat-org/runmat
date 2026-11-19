@@ -40,6 +40,14 @@ impl RunMatSession {
         })
     }
 
+    /// Compare the whole capture, including the distinction between a trusted
+    /// inline inventory and a snapshot reference issued by the provider.
+    pub fn has_selected_captured_project(&self, inputs: &RunInputSelection) -> bool {
+        self.captured_project
+            .as_ref()
+            .is_some_and(|project| &project.inputs == inputs)
+    }
+
     /// Mint a scope from the canonical immutable-input/owned-output cache.
     /// The filesystem owner verifies the exact captured effective base before
     /// this session publishes the cache selection. No provider reference escapes.
@@ -362,7 +370,7 @@ mod tests {
             });
         }
         let inputs = InputManifest {
-            snapshot_id: "package-capture".into(),
+            snapshot_id: "snap_0123456789abcdef0123456789abcdef".into(),
             entries,
         };
         struct Sources;
@@ -423,6 +431,14 @@ mod tests {
             "captured catalog must not leak into ordinary execution"
         );
         assert!(session.has_captured_project(&inputs));
+        assert!(session.has_selected_captured_project(&inputs.clone().into()));
+        assert!(
+            !session.has_selected_captured_project(&RunInputSelection::Snapshot(
+                runmat_filesystem::pinned::InputSnapshotReference {
+                    snapshot_id: inputs.snapshot_id.clone(),
+                }
+            ))
+        );
         session.clear_captured_project();
         assert!(!session.has_captured_project(&inputs));
     }
