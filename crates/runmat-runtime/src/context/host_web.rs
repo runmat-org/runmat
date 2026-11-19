@@ -3,6 +3,9 @@ use super::RuntimeContext;
 use crate::RuntimeError;
 use url::Url;
 
+mod navigation;
+pub use navigation::{WebFileLocation, WebNavigation, WebViewerOptions};
+
 /// An external address. Local paths and inline HTML use the viewer's
 /// filesystem and presentation authority instead of this transport.
 #[derive(Clone, Eq, PartialEq)]
