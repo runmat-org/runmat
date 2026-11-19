@@ -60,12 +60,7 @@ fn stack<'a>(
         let line = line_value(frame);
         return crate::execution::construct_struct_from_fields_in_context(
             runtime,
-            [
-                ("file", file.value()),
-                ("name", name.value()),
-                ("line", &line),
-            ]
-            .into_iter(),
+            [("file", &file), ("name", &name), ("line", &line)].into_iter(),
         );
     }
     let names = RootedValues::try_initialize_in_context(count, runtime, |index| {
