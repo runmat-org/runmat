@@ -13,7 +13,12 @@ export {
 } from "./indexeddb.js";
 
 export { createDefaultFsProvider } from "./default.js";
-export { createRemoteFsProvider, type RemoteProviderOptions } from "./remote.js";
+export { createRemoteFsProvider, createRemoteWorkspaceTransport, type RemoteProviderOptions } from "./remote.js";
+export {
+  WorkspaceUploadCompletionError,
+  type RemoteWorkspaceTransport, type WorkspaceDownloadSink, type WorkspaceUploadSource, type WorkspaceUploadOptions,
+} from "./workspace-streamed.js";
+export { WorkspacePublicationTranscript } from "./workspace-streamed-contracts.js";
 
 export type {
   RunMatFsFileType,

@@ -1,9 +1,13 @@
-import { encodeWorkspace, decodeWorkspace, readWorkspaceResponse } from "./workspace-codec.js";
+import {
+  encodeWorkspace, decodeWorkspace, readWorkspaceResponse, encodeStreamedWorkspace, decodeStreamedWorkspace,
+} from "./workspace-codec.js";
+import { MAX_WORKSPACE_CONTROL_BYTES } from "../generated/fea-workspace-contracts.js";
 import { workspaceSnapshotSchema, workspacePublicationOutcomeSchema } from "./workspace-contracts.js";
 import { captureBrowserPublication } from "./browser-workspace.js";
 import { normalizePath } from "./path.js";
 import { z } from "zod";
 import { readImmutableFilesystemResponse } from "./immutable-input.js";
+import { isLoopbackUrl, makeRemoteWorkspaceTransport, type RemoteWorkspaceTransport } from "./workspace-streamed.js";
 import type {
   RunMatFilesystemProvider,
   RunMatFilesystemDirEntry,
@@ -40,6 +44,19 @@ interface DirEntryPayload {
 }
 
 const DEFAULT_CHUNK_BYTES = 8 * 1024 * 1024;
+
+/** Opt into the paged workspace protocol without changing legacy filesystem consumers. */
+export function createRemoteWorkspaceTransport(options: RemoteProviderOptions): RemoteWorkspaceTransport {
+  const base = new URL(options.baseUrl);
+  const insecureLoopback = base.protocol === "http:" && isLoopbackUrl(base);
+  if ((!insecureLoopback && base.protocol !== "https:") || base.username || base.password || base.search || base.hash) {
+    throw new Error("Invalid remote workspace project URL");
+  }
+  const timeout = options.timeoutMs ?? 120_000;
+  if (!Number.isInteger(timeout) || timeout < 1 || timeout > 0x7fff_ffff) throw new Error("Invalid workspace transfer timeout");
+  const client = new RemoteHttpClient(base.href, timeout, options.authToken, { ...options.headers });
+  return makeRemoteWorkspaceTransport((route, request, signal) => client.streamedWorkspace(route, request, signal), timeout, insecureLoopback);
+}
 
 export function createRemoteFsProvider(options: RemoteProviderOptions): RunMatFilesystemProvider {
   if (!options.baseUrl) {
@@ -183,6 +200,18 @@ class RemoteHttpClient {
     return decodeWorkspace(await readWorkspaceResponse(response));
   }
 
+  async streamedWorkspace(operation: string, request: unknown, signal: AbortSignal): Promise<unknown> {
+    const body = encodeStreamedWorkspace(request);
+    if (body.byteLength > MAX_WORKSPACE_CONTROL_BYTES) throw new Error("Workspace control request exceeds byte budget");
+    const response = await this.send("POST", `/collaboration/workspace/${operation}`, {}, body, "application/cbor",
+      { Accept: "application/cbor" }, true, true, signal);
+    if (response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !== "application/cbor") {
+      await response.body?.cancel().catch(() => {});
+      throw new Error("Invalid workspace control response type");
+    }
+    return decodeStreamedWorkspace(await readWorkspaceResponse(response, MAX_WORKSPACE_CONTROL_BYTES));
+  }
+
   async fetchMetadata(path: string): Promise<RunMatFilesystemMetadata> {
     const payload = await this.getJson<MetadataPayload>("/fs/metadata", { path });
     const modifiedAt = payload.modifiedAt ? Date.parse(payload.modifiedAt) : undefined;
@@ -300,7 +329,8 @@ class RemoteHttpClient {
     contentType?: string,
     extraHeaders: Record<string, string> = {},
     includeAuth = true,
-    includeClientHeaders = true
+    includeClientHeaders = true,
+    streamedSignal?: AbortSignal
   ): Promise<Response> {
     const url = route.startsWith("http") ? route : buildUrl(this.baseUrl, route, query);
     const headers: Record<string, string> = {
@@ -315,16 +345,18 @@ class RemoteHttpClient {
     }
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timeout = streamedSignal ? undefined : setTimeout(() => controller.abort(), this.timeoutMs);
     let response: Response;
     try {
       response = await fetch(url, {
         method,
         headers,
         body: body === undefined ? undefined : toRequestBody(body),
-        signal: controller.signal
+        signal: streamedSignal ?? controller.signal,
+        ...(streamedSignal ? { redirect: "error" as const } : {})
       });
     } catch (error) {
+      streamedSignal?.throwIfAborted();
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(`remote fs http error: ${reason}`);
     } finally {
@@ -334,7 +366,9 @@ class RemoteHttpClient {
     if (response.status < 200 || response.status >= 300) {
       let detail = response.statusText;
       try {
-        detail = await response.text();
+        detail = streamedSignal
+          ? new TextDecoder().decode(await readWorkspaceResponse(response, 32 * 1024))
+          : await response.text();
       } catch {
         // ignore body parse issues and keep status text
       }

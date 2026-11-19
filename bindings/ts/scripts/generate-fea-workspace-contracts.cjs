@@ -17,15 +17,18 @@ const body = renderReachable(registry, [
   "WorkspacePublicationRequest", "WorkspacePublicationOutcome", "WorkspaceManifestRequest",
   "WorkspaceManifestOutcome", "WorkspacePublicationStart", "WorkspacePublicationAppend",
   "WorkspacePublicationAppendAck", "WorkspacePublicationFinish",
+  "WorkspaceContentReadRequest", "WorkspaceContentReadGrant",
+  "WorkspaceContentUploadStart", "WorkspaceContentUploadSession", "WorkspaceContentUploadChunk",
+  "WorkspaceContentUploadTarget", "WorkspaceContentUploadComplete", "WorkspaceContentUploadAbort",
 ], { externalTypes });
 if (/:\s*(?:unknown|any)\b/.test(body)) throw new Error("Workspace contracts must be fully typed");
-const contractSource = ["lib.rs", "streaming.rs"]
+const contractSource = ["lib.rs", "streaming.rs", "streaming/transport.rs"]
   .map(file => fs.readFileSync(path.join(root, workspaceContracts, file), "utf8")).join("\n");
 const limits = [
   "MAX_WORKSPACE_PUBLICATION_EDITS", "MAX_WORKSPACE_PUBLICATION_BYTES",
   "MAX_WORKSPACE_CONTROL_BYTES", "MAX_WORKSPACE_PAGE_ENTRIES",
   "MAX_WORKSPACE_SCOPE_EXCLUSIONS", "MAX_WORKSPACE_TRANSFER_PATH_BYTES",
-  "MAX_WORKSPACE_TRANSFER_TOKEN_BYTES",
+  "MAX_WORKSPACE_TRANSFER_TOKEN_BYTES", "MAX_WORKSPACE_CONTENT_CHUNK_BYTES",
 ].map(name => {
   const expression = contractSource.match(new RegExp(`pub const ${name}: usize = ([^;]+);`))?.[1];
   if (!expression || !/^\s*[\d_]+(?:\s*\*\s*[\d_]+)*\s*$/.test(expression)) throw new Error(`Unsupported workspace limit ${name}`);

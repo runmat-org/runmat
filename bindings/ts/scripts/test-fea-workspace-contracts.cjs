@@ -49,4 +49,9 @@ assert.deepEqual(fields('WorkspaceContentIdentity'), {
 });
 assert.equal(fields('WorkspacePublicationAppend').start, 'WireU64');
 assert.equal(fields('WorkspacePublicationFinish').edit_count, 'WireU64');
+assert.deepEqual(fields('WorkspaceContentReadGrant'), { download_url: 'string | null' });
+assert.deepEqual(fields('WorkspaceContentUploadChunk'), {
+  session_id: 'string', index: 'WireU64', offset: 'WireU64', content: 'WorkspaceContentIdentity',
+});
+assert.equal(fields('WorkspaceContentUploadTarget').headers, 'WorkspaceContentUploadHeader[]');
 console.log('FEA workspace contracts: inline receipts, snapshot bounds, and streaming metadata types pass.');
