@@ -208,10 +208,14 @@ workspace and a filesystem with atomic replacement. It accepts up to 4,096
 function rows and 16 MiB of HTML. Earlier function pages can remain in the
 directory after a replacement or an interrupted export.
 
-The [R2026a `profsave` reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/profsave.html)
-also defines saving the live profiler and choosing a default directory.
-The host method exports an existing report; the MATLAB-language commands
-`profile` and `profsave` are not yet available.
+In the native language runtime, `profsave(profinfo)` writes to the
+`profile_results` directory. Supply a second argument to select a different
+directory. The zero-argument form needs the complete current profiler report
+and remains unavailable. See the [R2026a `profsave` reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/profsave.html).
+
+Use `s = profile('status')` to inspect the native session. Hosts can install
+a profiler control budget to enable collection and its controls. The full
+`profile('info')` output, viewer and non-performance timers remain unavailable.
 
 ## Direct-call Overhead
 

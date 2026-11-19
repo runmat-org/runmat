@@ -658,9 +658,43 @@ mod tests {
             maximum_history: 8,
         };
         assert_eq!(session.runtime_context().profiler_control_budget(), None);
+        let initial_status = runmat_runtime::call_builtin_async_with_outputs_in_context(
+            session.runtime_context(),
+            "profile",
+            &[Value::from("status")],
+            1,
+        )
+        .await
+        .unwrap();
+        let Value::Struct(status) = initial_status.value() else {
+            panic!("native default profiler status");
+        };
+        let Value::CharArray(state) = &status.fields["ProfilerStatus"] else {
+            panic!("profiler status uses a character row");
+        };
+        assert_eq!(state.try_row_string().unwrap().as_deref(), Some("off"));
         session.install_profiler_control_budget(selected).unwrap();
         let runtime = session.runtime_context().clone();
-        control(&runtime, &["on", "-historysize", "8"], 0).await;
+        let start = session
+            .compile_executable_unit(
+                crate::ExecutableSource::new(
+                    "selected-profiler-budget",
+                    "start_profile.m",
+                    "profile on -historysize 8\n",
+                ),
+                None,
+            )
+            .await
+            .unwrap();
+        session
+            .invoke_executable(
+                &start,
+                crate::ProcedureInvocation::entrypoint(),
+                &crate::InvocationControl::default(),
+            )
+            .await
+            .unwrap();
+        assert!(runtime.profiler_collector_status().unwrap().running);
         let unit = session
             .compile_executable_unit(
                 crate::ExecutableSource::new(

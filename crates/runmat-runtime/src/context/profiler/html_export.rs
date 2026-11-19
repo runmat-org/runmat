@@ -1,5 +1,7 @@
 //! Publish HTML from an explicitly supplied profiler report.
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::call::BuiltinArguments;
 use crate::context::host_allocation::{CapturedHostAllocation, HostAllocationError};
 use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
@@ -12,6 +14,7 @@ use std::future::{poll_fn, Future};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::task::Poll;
 
 const BUILTIN: &str = "profsave";
 const MAX_FUNCTIONS: usize = 4096;
@@ -26,31 +29,71 @@ impl RuntimeContext {
         report: &RootedValue,
         directory: &Path,
     ) -> BuiltinResult<AtomicReplaceOutcome> {
-        let selected = {
-            let _scope = self.enter();
-            let captured =
-                CapturedHostAllocation::capture(self).map_err(|source| allocation(self, source))?;
-            if captured.control_owner().is_some() {
-                return Err(allocation(
-                    self,
-                    HostAllocationError::Resource(
-                        crate::context::host_effect::HostEffectAllocationError::Unavailable,
-                    ),
-                ));
+        let captured = self.capture_profiler_export_workspace()?;
+        SelectedExport::capture(self, captured, directory)?
+            .export(self, report.value())
+            .await
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) async fn dispatch_profsave_arguments(
+        &self,
+        args: BuiltinArguments,
+        requested_outputs: usize,
+    ) -> BuiltinResult<AtomicReplaceOutcome> {
+        if requested_outputs != 0 || args.len() > 2 {
+            return Err(invalid("expected zero outputs and up to two arguments"));
+        }
+        let captured = self.capture_profiler_export_workspace()?;
+        let arguments = args.view();
+        let folder = match arguments.get(1) {
+            None => None,
+            Some(value @ (Value::String(_) | Value::StringArray(_) | Value::CharArray(_))) => {
+                let folder = crate::call::argument_text::convert_captured(value, self, &captured)?;
+                if folder.as_str().is_empty() || folder.as_str().contains('\0') {
+                    return Err(invalid("folder name must be nonempty text without NUL"));
+                }
+                Some(folder)
             }
-            let (provider, path) = fs::capture_provider_path(directory).map_err(filesystem)?;
-            let lease =
-                fs::capture_resource_lease_for_effect(provider.clone()).map_err(filesystem)?;
-            SelectedExport {
-                captured,
-                provider,
-                path,
-                lease,
+            Some(_) => {
+                return Err(invalid(
+                    "folder name must be a string scalar or character vector",
+                ))
             }
         };
-        selected.check(self)?;
-        let rendered = prepare(self, &selected.captured, report.value()).await?;
-        selected.publish(self, rendered).await
+        let folder = Path::new(
+            folder
+                .as_ref()
+                .map_or("profile_results", |text| text.as_str()),
+        );
+        let selected = SelectedExport::capture(self, captured, folder)?;
+        if let Some(report) = arguments.get(0) {
+            return selected.export(self, report).await;
+        }
+        // Reuse the same stopped report as profile('info'). A refusal must
+        // leave the filesystem untouched, rather than save a reduced report.
+        let info = [Value::from("info")];
+        let info_args = BuiltinArguments::from_borrowed(&info, Some(self))?;
+        let report = self
+            .dispatch_selected_profile_arguments(info_args, 1)
+            .await?
+            .into_language_value()?
+            .ok_or_else(|| invalid("the selected profiler did not return a report"))?;
+        selected.export(self, report.value()).await
+    }
+
+    fn capture_profiler_export_workspace(&self) -> BuiltinResult<CapturedHostAllocation> {
+        let captured =
+            CapturedHostAllocation::capture(self).map_err(|source| allocation(self, source))?;
+        if captured.control_owner().is_some() {
+            return Err(allocation(
+                self,
+                HostAllocationError::Resource(
+                    crate::context::host_effect::HostEffectAllocationError::Unavailable,
+                ),
+            ));
+        }
+        Ok(captured)
     }
 }
 
@@ -62,6 +105,48 @@ struct SelectedExport {
 }
 
 impl SelectedExport {
+    fn capture(
+        runtime: &RuntimeContext,
+        captured: CapturedHostAllocation,
+        directory: &Path,
+    ) -> BuiltinResult<Self> {
+        let selected = {
+            let _scope = runtime.enter();
+            let (provider, path) = fs::capture_provider_path(directory).map_err(filesystem)?;
+            let lease =
+                fs::capture_resource_lease_for_effect(provider.clone()).map_err(filesystem)?;
+            SelectedExport {
+                captured,
+                provider,
+                path,
+                lease,
+            }
+        };
+        selected.check(runtime)?;
+        selected.check_publication()?;
+        Ok(selected)
+    }
+
+    async fn export(
+        &self,
+        runtime: &RuntimeContext,
+        report: &Value,
+    ) -> BuiltinResult<AtomicReplaceOutcome> {
+        self.check(runtime)?;
+        let rendered = prepare(runtime, &self.captured, report).await?;
+        self.publish(runtime, rendered).await
+    }
+
+    fn check_publication(&self) -> BuiltinResult<()> {
+        if !self.provider.supports_atomic_replace() {
+            return Err(filesystem(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "selected filesystem does not support atomic report publication",
+            )));
+        }
+        Ok(())
+    }
+
     fn check(&self, runtime: &RuntimeContext) -> BuiltinResult<()> {
         self.captured
             .check(runtime)
@@ -82,17 +167,29 @@ impl SelectedExport {
     ) -> BuiltinResult<T> {
         let mut operation = std::pin::pin!(operation);
         let cooperation = runtime.cpu_cooperation();
-        cooperation
-            .await_cancellable(poll_fn(|cx| {
+        let mut terminal = None;
+        let result = cooperation
+            .await_cancellable(poll_fn(|cx| -> Poll<BuiltinResult<()>> {
                 self.check(runtime)?;
                 let _scope = runtime.enter();
-                operation
-                    .as_mut()
-                    .poll(cx)
-                    .map(|result| result.map_err(filesystem))
+                match operation.as_mut().poll(cx) {
+                    Poll::Pending => Poll::Pending,
+                    Poll::Ready(result) => {
+                        terminal = Some(result);
+                        Poll::Ready(Ok(()))
+                    }
+                }
             }))
-            .await
-            .map_err(|source| source.into_runtime_error_in_context(Some(runtime)))?
+            .await;
+        // A provider's terminal result records whether publication happened.
+        // A late cancellation cannot turn a published index into a refusal.
+        if let Some(result) = terminal {
+            return result.map_err(filesystem);
+        }
+        result.map_err(|source| source.into_runtime_error_in_context(Some(runtime)))??;
+        Err(filesystem(io::Error::other(
+            "report output did not return a receipt",
+        )))
     }
 
     async fn publish(
@@ -100,6 +197,8 @@ impl SelectedExport {
         runtime: &RuntimeContext,
         rendered: RenderedReport,
     ) -> BuiltinResult<AtomicReplaceOutcome> {
+        self.check(runtime)?;
+        self.check_publication()?;
         self.io(runtime, self.provider.create_dir_all(&self.path))
             .await?;
         for page in &rendered.functions {
@@ -428,7 +527,28 @@ mod tests {
             let first = supplied_report("<source&name>");
             let rendered = prepare(&runtime, &selected.captured, &first).await.unwrap();
             let function_file = rendered.functions[0].filename.clone();
-            selected.publish(&runtime, rendered).await.unwrap();
+            let unsupported = SelectedExport {
+                captured: CapturedHostAllocation::capture(&runtime).unwrap(),
+                provider: Arc::new(fs::MemoryFsProvider::new()),
+                path: PathBuf::from("/unpublished-report"),
+                lease: None,
+            };
+            let error = unsupported.publish(&runtime, rendered).await.unwrap_err();
+            assert_eq!(error.identifier(), Some("RunMat:profsave:Filesystem"));
+            assert!(unsupported
+                .provider
+                .metadata(&unsupported.path)
+                .await
+                .is_err());
+
+            let folder = Value::from(directory.to_str().unwrap());
+            let args = [first, folder.clone()];
+            let outputs = crate::call_builtin_sequence_async_with_outputs_in_context(
+                &runtime, "profsave", &args, 0,
+            )
+            .await
+            .unwrap();
+            assert!(outputs.as_slice().is_empty());
             let index = std::fs::read_to_string(directory.join("index.html")).unwrap();
             assert!(index.contains(&function_file));
             assert!(index.contains("&lt;source&amp;name&gt;") && !index.contains("<source&name>"));
@@ -436,10 +556,12 @@ mod tests {
             assert!(details.contains("&lt;source&amp;name&gt;"));
             assert!(details.contains("<td>4</td><td>2</td><td>0.5</td>"));
 
-            let malformed = Value::Struct(StructValue::new());
-            assert!(prepare(&runtime, &selected.captured, &malformed)
-                .await
-                .is_err());
+            let malformed = [Value::Struct(StructValue::new()), folder];
+            assert!(crate::call_builtin_sequence_async_with_outputs_in_context(
+                &runtime, "profsave", &malformed, 0,
+            )
+            .await
+            .is_err());
             assert_eq!(
                 std::fs::read_to_string(directory.join("index.html")).unwrap(),
                 index

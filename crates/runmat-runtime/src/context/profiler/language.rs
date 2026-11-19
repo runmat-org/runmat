@@ -1,4 +1,4 @@
-//! Unregistered language ingress and truthful status/info projection.
+//! Selected language ingress and truthful status/info projection.
 use super::*;
 use crate::call::BuiltinArguments;
 use crate::context::host_allocation::CapturedHostAllocation;
@@ -273,25 +273,27 @@ impl RuntimeContext {
         args: BuiltinArguments,
         requested_outputs: usize,
     ) -> Result<ProfilerLanguageProjection, crate::RuntimeError> {
-        let budget = self.profiler_control_budget().ok_or_else(|| {
-            crate::build_runtime_error("profile requires a selected session control budget")
-                .with_builtin("profile")
-                .with_identifier("RunMat:Profiler:ControlUnavailable")
-                .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
-                .build()
-        })?;
-        self.dispatch_profile_arguments(args, requested_outputs, budget)
+        self.dispatch_profile_with_budget(args, requested_outputs, self.profiler_control_budget())
             .await
     }
 
-    /// Selected language arguments stay rooted through dispatch. This entry is
-    /// deliberately unregistered until compiled-language and report qualification.
+    /// Selected language arguments stay rooted through dispatch.
     /// Controls require zero outputs, status/info one; implicit display is open.
     pub async fn dispatch_profile_arguments(
         &self,
         args: BuiltinArguments,
         requested_outputs: usize,
         budget: ProfilerControlBudget,
+    ) -> Result<ProfilerLanguageProjection, crate::RuntimeError> {
+        self.dispatch_profile_with_budget(args, requested_outputs, Some(budget))
+            .await
+    }
+
+    async fn dispatch_profile_with_budget(
+        &self,
+        args: BuiltinArguments,
+        requested_outputs: usize,
+        budget: Option<ProfilerControlBudget>,
     ) -> Result<ProfilerLanguageProjection, crate::RuntimeError> {
         let captured =
             CapturedHostAllocation::capture(self).map_err(|cause| allocation(self, cause))?;
@@ -343,6 +345,9 @@ impl RuntimeContext {
                 .try_push(token)
                 .map_err(|_| invalid("argument backing exceeded its admitted size"))?;
         }
+        if tokens.len() == 1 && tokens[0].as_str() == "viewer" {
+            return Err(invalid("this host has no qualified profiler viewer"));
+        }
         let request = ProfilerControlRequest::parse_tokens(tokens.iter().map(|text| text.as_str()))
             .map_err(|cause| invalid(format_args!("{cause:?}")))?;
         let expected = usize::from(matches!(
@@ -353,6 +358,19 @@ impl RuntimeContext {
             return Err(invalid("controls require zero outputs and status/info require one; implicit display is unqualified"));
         }
         check()?;
+        if request.action == Some(ProfilerAction::Status) {
+            return self
+                .profiler_control_status()
+                .project_language_status_captured(self, &captured)
+                .map(ProfilerLanguageProjection::Status);
+        }
+        let budget = budget.ok_or_else(|| {
+            crate::build_runtime_error("profile requires a selected session control budget")
+                .with_builtin("profile")
+                .with_identifier("RunMat:Profiler:ControlUnavailable")
+                .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+                .build()
+        })?;
         if self
             .profiler_collector_status()
             .is_some_and(|status| status.active != 0)

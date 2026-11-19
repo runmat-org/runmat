@@ -241,6 +241,10 @@ impl FsProvider for NativeFsProvider {
         self.atomic_replace_sync(path, bytes)
     }
 
+    fn supports_atomic_replace(&self) -> bool {
+        true
+    }
+
     async fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         fs::read(path)
     }
