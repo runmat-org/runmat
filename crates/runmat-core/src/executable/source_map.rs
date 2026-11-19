@@ -48,20 +48,43 @@ impl ExecutableSourceMap {
             .iter()
             .filter_map(|entry| self.private_source_alias(entry.source_id))
             .collect::<std::collections::HashSet<_>>();
-        for body in registry.functions.values() {
+        for (function, body) in &registry.functions {
             let Some(owner) = &body.private_source_owner else {
                 continue;
             };
-            let own = body
+            let source = body
                 .source_id
                 .and_then(runmat_vm::BytecodeSourceRef::program)
-                .and_then(|id| self.private_source_alias(id));
+                .ok_or_else(|| {
+                    format!(
+                        "function {} has a private owner without a portable source",
+                        function.0
+                    )
+                })?;
+            let own = self.private_source_alias(source).ok_or_else(|| {
+                format!(
+                    "function {} uses missing private source {}",
+                    function.0, source.0
+                )
+            })?;
             let aliases = owner.aliases();
-            if own.as_ref().is_none_or(|own| !aliases.contains(own))
-                || aliases.iter().any(|alias| !known.contains(alias))
-                || aliases.windows(2).any(|pair| pair[0] >= pair[1])
-            {
-                return Err("function private owner aliases are outside its source map".into());
+            if !aliases.contains(&own) {
+                return Err(format!(
+                    "function {} private owner omits its source {}",
+                    function.0, source.0
+                ));
+            }
+            if aliases.iter().any(|alias| !known.contains(alias)) {
+                return Err(format!(
+                    "function {} private owner names an alias outside its source map",
+                    function.0
+                ));
+            }
+            if aliases.windows(2).any(|pair| pair[0] >= pair[1]) {
+                return Err(format!(
+                    "function {} private owner aliases are not sorted and unique",
+                    function.0
+                ));
             }
         }
         let mut partition_by_alias = std::collections::HashMap::new();
