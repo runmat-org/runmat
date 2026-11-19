@@ -194,6 +194,25 @@ with `otell search 'runtime.prepare_product|runtime.compile|runtime.prepare_work
 Compare the same script, precision, project/session state, renderer attachment and
 logging level; a fresh in-memory session is a control, not an equivalent app benchmark.
 
+## Exporting supplied profiler results
+
+Runtime hosts can call `RuntimeContext::export_profiler_html` with a rooted
+profiler result and a directory on the selected filesystem. The result must
+contain `FunctionTable` with `FunctionName`, `NumCalls`, and `TotalTime`.
+The exporter includes `ExecutedLines` when the supplied report contains
+those measurements. It never opens files named in the report.
+
+The exporter writes one page per function and publishes `index.html` after
+the pages it links to have been written. It requires an unrestricted
+workspace and a filesystem with atomic replacement. It accepts up to 4,096
+function rows and 16 MiB of HTML. Earlier function pages can remain in the
+directory after a replacement or an interrupted export.
+
+The [R2026a `profsave` reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/profsave.html)
+also defines saving the live profiler and choosing a default directory.
+The host method exports an existing report; the MATLAB-language commands
+`profile` and `profsave` are not yet available.
+
 ## Direct-call Overhead
 
 The direct-call microbenchmark compares scalar `strcmp` and scalar/array `numel` calls with and without a placement session:

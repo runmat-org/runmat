@@ -21,6 +21,7 @@ mod known_fields;
 mod known_table;
 mod known_report;
 mod relations;
+mod html_export;
 pub use control::*;
 use identity::DefinitionIdentity;
 pub use identity::{ProfilerDefinitionSource, ProfilerDefinitionTarget};
