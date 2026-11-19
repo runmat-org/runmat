@@ -117,6 +117,16 @@ async fn original_transitive_dependencies_survive_cold_native_execution_and_rede
             .unwrap(),
         envelope
     );
+    let mixed = with_legacy_leaf(&envelope);
+    let restored_mixed = ExecutableUnit::from_portable_envelope(&mixed)
+        .expect("a current caller and intermediate product may retain a legacy leaf");
+    assert_eq!(
+        restored_mixed
+            .portable_envelope_for_function(original.function_in(&restored_mixed))
+            .unwrap(),
+        mixed,
+        "re-emission must preserve both revision pairs and exact site seals"
+    );
     for mutation in 0..3 {
         let mut changed = envelope.clone();
         let position = static_section(&changed.manifest).unwrap();
@@ -192,16 +202,20 @@ async fn original_transitive_dependencies_survive_cold_native_execution_and_rede
         if native {
             control = control.force_generic_native();
         }
-        let result = cold
-            .invoke_portable_unit(
-                &envelope,
-                original.call.invocation.arguments().to_vec(),
-                original.call.invocation.requested_outputs(),
-                &control,
-            )
-            .await
-            .expect("original transitive product must execute without producer registry");
-        assert_eq!(result.as_slice(), &[Value::Num(27.0)]);
+        for product in [&envelope, &mixed] {
+            let mut consumer = RunMatSession::with_options(false, false).unwrap();
+            consumer.set_compat_mode(runmat_parser::CompatMode::RunMat);
+            let result = consumer
+                .invoke_portable_unit(
+                    product,
+                    original.call.invocation.arguments().to_vec(),
+                    original.call.invocation.requested_outputs(),
+                    &control,
+                )
+                .await
+                .expect("original transitive product must execute without producer registry");
+            assert_eq!(result.as_slice(), &[Value::Num(27.0)]);
+        }
 
         // Restoring code issues current-session sources without retaining the
         // admission call's cancellation generation. Later calls use B, not A.
@@ -289,6 +303,73 @@ async fn original_transitive_dependencies_survive_cold_native_execution_and_rede
         let failure = pending.await.unwrap_err();
         assert!(runmat_runtime::runtime_error::error_has_control_cancellation_origin(&failure));
     }
+}
+
+fn with_legacy_leaf(
+    envelope: &runmat_execution::ExecutableUnitEnvelope,
+) -> runmat_execution::ExecutableUnitEnvelope {
+    use runmat_execution::executable::{
+        decode_static_imports, selected_unit_content_digest, static_import_section,
+        STATIC_IMPORT_SECTION,
+    };
+    use runmat_execution::{ExecutableComponentKind as Kind, ExecutableUnitEnvelope};
+
+    let mut dependencies = envelope.dependency_products.clone();
+    let leaf = dependencies
+        .iter_mut()
+        .find(|product| product.manifest.identity.entrypoint == "originalLeaf")
+        .unwrap();
+    let program = leaf.manifest.identity.program.identity_digest().unwrap();
+    let revision = runmat_vm::InstructionWireRevision::Legacy;
+    // The leaf is scalar arithmetic and has no class instructions. Its code
+    // payload is identical under the two pairs; only the wire versions change.
+    leaf.manifest.revisions.bytecode_schema = revision.bytecode_schema();
+    leaf.manifest.revisions.function_registry_schema = revision.function_registry_schema();
+    for component in &mut leaf.manifest.components {
+        match component.kind {
+            Kind::Bytecode => component.schema_version = revision.bytecode_schema(),
+            Kind::FunctionRegistry => {
+                component.schema_version = revision.function_registry_schema();
+            }
+            _ => {}
+        }
+    }
+    let legacy = ExecutableUnitEnvelope::new(leaf.manifest.clone(), leaf.payloads.clone()).unwrap();
+    let content = selected_unit_content_digest(&legacy).unwrap();
+    let retarget = |manifest: &mut runmat_execution::ExecutableUnitManifest| {
+        let Some(section) = manifest
+            .optional_sections
+            .iter_mut()
+            .find(|section| section.name == STATIC_IMPORT_SECTION)
+        else {
+            return 0;
+        };
+        let mut imports = decode_static_imports(section).unwrap();
+        let mut count = 0;
+        for import in imports
+            .iter_mut()
+            .filter(|import| import.target.program == program)
+        {
+            // Keep the origin and semantic body seal. The content seal covers
+            // the legacy component versions and must match those exact bytes.
+            assert_ne!(import.target_content, content);
+            import.target_content = content;
+            count += 1;
+        }
+        *section = static_import_section(imports).unwrap();
+        count
+    };
+
+    let middle = dependencies
+        .iter_mut()
+        .find(|product| product.manifest.identity.entrypoint == "originalMiddle")
+        .unwrap();
+    assert!(retarget(&mut middle.manifest) > 0);
+    let mut manifest = envelope.manifest.clone();
+    retarget(&mut manifest);
+    dependencies.sort_by_key(|product| product.descriptor().unwrap().identity);
+    ExecutableUnitEnvelope::with_dependencies(manifest, envelope.payloads.clone(), dependencies)
+        .unwrap()
 }
 
 #[tokio::test]
