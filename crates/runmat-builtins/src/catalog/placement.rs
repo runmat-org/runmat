@@ -49,6 +49,9 @@ pub enum BuiltinDistributedPolicy {
     /// Pass execution-owned handles to a builtin whose declared purpose is
     /// metadata or identity inspection. The builtin must not read partitions.
     InspectHandles,
+    /// Let the selected builtin request a global row suffix from the owner.
+    /// The dispatcher passes the handle through without reading partitions.
+    OwnerRowSuffix,
     MaterializeArguments,
     MapUnary,
     /// Unary partition mapping for a value input, plus the existing

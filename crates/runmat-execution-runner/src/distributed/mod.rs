@@ -49,6 +49,18 @@ impl DistributedStore {
         handle: DistributedValueHandle,
         partitions: Vec<OwnedPartition>,
     ) -> RunnerResult<()> {
+        self.insert_with_commit_check(handle, partitions, || true)
+            .map(|_| ())
+    }
+
+    /// Validate and stage every partition before the caller's final commit
+    /// check. A declined commit leaves the store unchanged.
+    pub fn insert_with_commit_check(
+        &mut self,
+        handle: DistributedValueHandle,
+        partitions: Vec<OwnedPartition>,
+        commit: impl FnOnce() -> bool,
+    ) -> RunnerResult<bool> {
         handle.validate().map_err(invalid)?;
         let layouts = partitions
             .iter()
@@ -90,6 +102,9 @@ impl DistributedStore {
             .into_iter()
             .map(|partition| (partition.layout.rank, partition))
             .collect();
+        if !commit() {
+            return Ok(false);
+        }
         self.distributed.insert(
             handle.id,
             DistributedRecord {
@@ -98,7 +113,7 @@ impl DistributedStore {
                 partitions,
             },
         );
-        Ok(())
+        Ok(true)
     }
 
     pub fn insert_local_coordinated(
@@ -393,6 +408,10 @@ mod tests {
     fn store_requires_exact_handle_fences_and_ranked_layouts() {
         let (handle, partitions) = fixture();
         let mut store = DistributedStore::default();
+        assert!(!store
+            .insert_with_commit_check(handle.clone(), partitions.clone(), || false)
+            .unwrap());
+        assert!(store.handle(&handle).is_err());
         store.insert(handle.clone(), partitions).unwrap();
         assert_eq!(
             store.local_part(&handle, LabRank(2)).unwrap().layout.rank,

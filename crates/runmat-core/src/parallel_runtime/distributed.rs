@@ -12,29 +12,34 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 mod decoded;
+mod row_suffix;
 
 pub(super) struct CoreDistributedService {
     store: Rc<RefCell<DistributedStore>>,
-    next_generation: Cell<u64>,
+    next_generation: Rc<Cell<u64>>,
 }
 
 impl CoreDistributedService {
     pub(super) fn new(store: Rc<RefCell<DistributedStore>>) -> Self {
         Self {
             store,
-            next_generation: Cell::new(1),
+            next_generation: Rc::new(Cell::new(1)),
         }
     }
 
     fn reserve_generation(&self) -> Result<u64, RuntimeError> {
-        let generation = self.next_generation.get();
-        self.next_generation.set(
-            generation
-                .checked_add(1)
-                .ok_or_else(|| error("distributed value generation overflowed"))?,
-        );
-        Ok(generation)
+        reserve_generation(&self.next_generation)
     }
+}
+
+fn reserve_generation(next: &Cell<u64>) -> Result<u64, RuntimeError> {
+    let generation = next.get();
+    next.set(
+        generation
+            .checked_add(1)
+            .ok_or_else(|| error("distributed value generation overflowed"))?,
+    );
+    Ok(generation)
 }
 
 impl RuntimeDistributedService for CoreDistributedService {
@@ -238,6 +243,33 @@ impl RuntimeDistributedService for CoreDistributedService {
                 handle.partition_count.0,
             )
             .await
+        })
+    }
+
+    fn select_row_suffix(
+        &self,
+        runtime: runmat_runtime::context::RuntimeContext,
+        handle: runmat_value::SharedDistributedHandle,
+        rows: usize,
+    ) -> RuntimeServiceFuture<Result<runmat_value::SharedDistributedHandle, RuntimeError>> {
+        let cancellation = runtime.cancellation();
+        let selected = runtime
+            .service_ports()
+            .distributed()
+            .filter(|owner| std::ptr::addr_eq(Rc::as_ptr(owner), std::ptr::from_ref(self)))
+            .cloned();
+        let store = Rc::clone(&self.store);
+        let next_generation = Rc::clone(&self.next_generation);
+        Box::pin(async move {
+            row_suffix::select(
+                store,
+                &runtime,
+                &cancellation,
+                selected.as_ref(),
+                &next_generation,
+                handle,
+                rows,
+            )
         })
     }
 
