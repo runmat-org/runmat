@@ -45,8 +45,8 @@ describe("remote workspace transport", () => {
       expect(init?.method).toBe("POST");
       expect(init?.headers).toEqual(expect.objectContaining({ Authorization: "Bearer token", "X-RunMat-Client": "remote-fs", "X-Project-Policy": "policy", "Content-Type": "application/cbor" }));
       expect(decodeWorkspace(new Uint8Array(init?.body as ArrayBuffer))).toEqual(capture);
-      return new Response(encodeWorkspace({ root: "/", excluded_subtrees: [], revision,
-        files: [{ path: "main.fea", version: "v", bytes: new Uint8Array([128,255]), readonly: true }] }));
+      return new Response(new Uint8Array(encodeWorkspace({ root: "/", excluded_subtrees: [], revision,
+        files: [{ path: "main.fea", version: "v", bytes: new Uint8Array([128,255]), readonly: true }] })).buffer);
     });
     vi.stubGlobal("fetch", fetch);
     const provider = createRemoteFsProvider({ baseUrl: "https://api.example/v1/projects/project", authToken: "token", headers: { "X-Project-Policy": "policy" } });
@@ -56,7 +56,8 @@ describe("remote workspace transport", () => {
     expect(snapshot.files[0]?.readonly).toBe(true);
   });
   it("propagates authorization failures and rejects unknown response variants", async () => {
-    const fetch = vi.fn().mockResolvedValueOnce(new Response("denied", { status: 403 })).mockResolvedValueOnce(new Response(encodeWorkspace({ type: "overwrite_without_check" })));
+    const fetch = vi.fn().mockResolvedValueOnce(new Response("denied", { status: 403 }))
+      .mockResolvedValueOnce(new Response(new Uint8Array(encodeWorkspace({ type: "overwrite_without_check" })).buffer));
     vi.stubGlobal("fetch", fetch);
     const provider = createRemoteFsProvider({ baseUrl: "https://api.example/v1/projects/project" });
     await expect(provider.captureWorkspace!(capture)).rejects.toThrow(/403/);
@@ -83,6 +84,8 @@ describe("streamed remote workspace transport", () => {
     const bytes = encodeStreamedWorkspace({ size: 4_294_967_297 });
     expect(decodeWorkspace(bytes)).toEqual({ size: 4_294_967_297n });
     expect(decodeStreamedWorkspace(bytes)).toEqual({ size: 4_294_967_297 });
+    expect(() => decodeStreamedWorkspace(encodeStreamedWorkspace({ size: 9_007_199_254_740_993n })))
+      .toThrow(/supported range/);
     const fetch = vi.fn().mockResolvedValueOnce(response({
       type: "page", page: { revision, entries: [{ path: "main.m", version: "pinned-v", content, readonly: false }], next: null },
     })).mockResolvedValueOnce(response({ type: "missing_root", revision }));
