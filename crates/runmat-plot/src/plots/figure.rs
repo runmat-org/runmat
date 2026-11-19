@@ -2102,6 +2102,32 @@ impl Figure {
         include_hidden: bool,
         keep_annotation: impl Fn(usize, usize) -> bool,
     ) -> AxesClearRemap {
+        match self.clear_axes_children_with_preflight(
+            targets,
+            include_hidden,
+            keep_annotation,
+            |_| Ok::<_, std::convert::Infallible>(()),
+        ) {
+            Ok((mapping, ())) => mapping,
+            Err(never) => match never {},
+        }
+    }
+
+    /// Prepare complete plot and annotation remaps before removing children.
+    /// The caller can prepare associated child state from these maps, or
+    /// refuse without changing the scene, annotations or dirty state.
+    ///
+    /// Preparation runs while this figure is exclusively borrowed. It must not
+    /// reenter its owner. After it succeeds, compaction uses the prepared maps
+    /// without allocating. Workspace preparation uses ordinary host storage;
+    /// this method does not provide finite-resource admission.
+    pub fn clear_axes_children_with_preflight<P, E>(
+        &mut self,
+        targets: &[usize],
+        include_hidden: bool,
+        keep_annotation: impl Fn(usize, usize) -> bool,
+        prepare: impl FnOnce(&AxesClearRemap) -> Result<P, E>,
+    ) -> Result<(AxesClearRemap, P), E> {
         let mut next = 0;
         let plots: Vec<_> = self
             .plots
@@ -2119,31 +2145,61 @@ impl Figure {
                 }
             })
             .collect();
-        let mut retained = plots.iter();
-        self.plots.retain(|_| retained.next().is_some_and(Option::is_some));
-        let mut retained = plots.iter();
-        self.plot_axes_indices.retain(|_| retained.next().is_some_and(Option::is_some));
-        if next != plots.len() {
-            self.geometry_source = None;
-        }
         let mut retained_annotations = HashMap::new();
+        // Record decisions before touching annotations. Retain the sequence of
+        // passes even for repeated targets, preserving the established index
+        // and callback behavior of clear_axes_children.
+        let mut annotation_passes: Vec<(usize, Vec<usize>)> = Vec::new();
         for &axes in targets {
-            if let Some(meta) = self.axes_metadata.get_mut(axes) {
-                let mut source = 0;
-                let mut destination = 0;
-                meta.world_text_annotations.retain(|_| {
-                    let keep = keep_annotation(axes, source);
-                    if keep {
-                        retained_annotations.insert((axes, source), destination);
-                        destination += 1;
-                    }
-                    source += 1;
-                    keep
-                });
+            if let Some(meta) = self.axes_metadata.get(axes) {
+                let count = annotation_passes
+                    .iter()
+                    .rev()
+                    .find(|(previous_axes, _)| *previous_axes == axes)
+                    .map_or(meta.world_text_annotations.len(), |(_, retained)| {
+                        retained.len()
+                    });
+                if count == 0 {
+                    continue;
+                }
+                let retained: Vec<_> = (0..count)
+                    .filter(|&source| keep_annotation(axes, source))
+                    .collect();
+                for (destination, &source) in retained.iter().enumerate() {
+                    retained_annotations.insert((axes, source), destination);
+                }
+                annotation_passes.push((axes, retained));
             }
         }
+        let mapping = AxesClearRemap {
+            plots,
+            retained_annotations,
+        };
+        let prepared = prepare(&mapping)?;
+
+        let mut retained = mapping.plots.iter();
+        self.plots
+            .retain(|_| retained.next().is_some_and(Option::is_some));
+        let mut retained = mapping.plots.iter();
+        self.plot_axes_indices
+            .retain(|_| retained.next().is_some_and(Option::is_some));
+        if next != mapping.plots.len() {
+            self.geometry_source = None;
+        }
+        for (axes, retained) in annotation_passes {
+            let mut retained = retained.into_iter().peekable();
+            let mut source = 0;
+            self.axes_metadata[axes].world_text_annotations.retain(|_| {
+                let keep = retained.peek() == Some(&source);
+                if keep {
+                    retained.next();
+                }
+                source += 1;
+                keep
+            });
+        }
         self.dirty = true;
-        AxesClearRemap { plots, retained_annotations }
+        Ok((mapping, prepared))
     }
 
     /// Get the number of plots
@@ -3307,6 +3363,94 @@ mod tests {
     use super::*;
     use crate::plots::line::LineStyle;
     use glam::Vec3;
+
+    #[test]
+    fn axes_clear_preflight_rejection_preserves_scene_and_prepares_exact_remaps() {
+        let mut figure = Figure::new();
+        figure.set_subplot_grid(1, 2);
+        figure.add_line_plot_on_axes(LinePlot::new(vec![0., 1.], vec![1., 2.]).unwrap(), 0);
+        let mut hidden = LinePlot::new(vec![0., 1.], vec![3., 4.]).unwrap();
+        hidden.handle_visibility = "off".into();
+        figure.add_line_plot_on_axes(hidden, 0);
+        figure.add_line_plot_on_axes(LinePlot::new(vec![0., 1.], vec![5., 6.]).unwrap(), 1);
+        for text in ["first", "retained", "last"] {
+            figure.add_axes_text_annotation(0, Vec3::ZERO, text, TextStyle::default());
+        }
+        figure.add_axes_text_annotation(1, Vec3::ZERO, "other axes", TextStyle::default());
+        figure.dirty = false;
+        let result = figure.clear_axes_children_with_preflight(
+            &[0],
+            false,
+            |_, index| index == 1,
+            |mapping| {
+                assert_eq!(mapping.plots, vec![None, Some(0), Some(1)]);
+                assert_eq!(mapping.retained_annotations.get(&(0, 1)), Some(&0));
+                assert_eq!(mapping.retained_annotations.len(), 1);
+                Err::<(), _>("child preparation refused")
+            },
+        );
+        assert!(matches!(result, Err("child preparation refused")));
+        assert_eq!(figure.len(), 3);
+        assert_eq!(figure.plot_axes_indices, vec![0, 0, 1]);
+        assert_eq!(figure.axes_metadata[0].world_text_annotations.len(), 3);
+        assert_eq!(
+            figure.axes_metadata[0].world_text_annotations[0].text,
+            "first"
+        );
+        assert_eq!(
+            figure.axes_metadata[0].world_text_annotations[2].text,
+            "last"
+        );
+        assert_eq!(
+            figure.axes_metadata[1].world_text_annotations[0].text,
+            "other axes"
+        );
+        assert!(!figure.dirty);
+
+        let (mapping, prepared) = figure
+            .clear_axes_children_with_preflight(
+                &[0],
+                false,
+                |_, index| index == 1,
+                |mapping| Ok::<_, std::convert::Infallible>(mapping.plots.clone()),
+            )
+            .unwrap();
+        assert_eq!(prepared, mapping.plots);
+        assert_eq!(mapping.plots, vec![None, Some(0), Some(1)]);
+        assert_eq!(figure.len(), 2);
+        assert_eq!(figure.plot_axes_indices, vec![0, 1]);
+        assert_eq!(figure.axes_metadata[0].world_text_annotations.len(), 1);
+        assert_eq!(
+            figure.axes_metadata[0].world_text_annotations[0].text,
+            "retained"
+        );
+        assert_eq!(
+            figure.axes_metadata[1].world_text_annotations[0].text,
+            "other axes"
+        );
+        assert!(figure.dirty);
+    }
+
+    #[test]
+    fn axes_clear_preflight_preserves_repeated_target_callback_order() {
+        let mut figure = Figure::new();
+        for text in ["a", "b", "c", "d"] {
+            figure.add_axes_text_annotation(0, Vec3::ZERO, text, TextStyle::default());
+        }
+        let calls = std::cell::RefCell::new(Vec::new());
+        let mapping = figure.clear_axes_children(&[0, 0], true, |axes, index| {
+            calls.borrow_mut().push((axes, index));
+            index % 2 == 1
+        });
+        assert_eq!(
+            *calls.borrow(),
+            vec![(0, 0), (0, 1), (0, 2), (0, 3), (0, 0), (0, 1)]
+        );
+        assert_eq!(figure.axes_metadata[0].world_text_annotations.len(), 1);
+        assert_eq!(figure.axes_metadata[0].world_text_annotations[0].text, "d");
+        assert_eq!(mapping.retained_annotations.get(&(0, 1)), Some(&0));
+        assert_eq!(mapping.retained_annotations.get(&(0, 3)), Some(&1));
+    }
 
     #[test]
     fn plot_collection_reservation_preserves_scene_and_survives_axes_clear() {

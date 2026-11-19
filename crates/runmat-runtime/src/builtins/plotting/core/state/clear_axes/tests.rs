@@ -8,6 +8,122 @@ fn line(y: f64) -> LinePlot {
 }
 
 #[test]
+fn clear_preflight_refusal_and_cancellation_preserve_native_children_until_commit() {
+    use super::super::plot_child_registry::PlotChildEdit;
+    use std::sync::Arc;
+
+    let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+    reset_plot_state();
+    let mut figure = Figure::new();
+    figure.set_subplot_grid(1, 2);
+    let removed_index = figure.add_line_plot_on_axes(line(10.), 0);
+    let survivor_index = figure.add_line_plot_on_axes(line(20.), 1);
+    let handle = import_figure(figure);
+    let removed = register_line_handle(handle, 0, removed_index);
+    let survivor = register_line_handle(handle, 1, survivor_index);
+    let removed_receiver = plot_child_graphics_receiver(removed as u64)
+        .unwrap()
+        .unwrap();
+    let survivor_receiver = plot_child_graphics_receiver(survivor as u64)
+        .unwrap()
+        .unwrap();
+    let rejected_payload;
+    {
+        let mut reg = registry();
+        let original = Arc::clone(&reg.plot_children.entries[&(survivor as u64)].state);
+        let before_retired = reg.plot_children.retired.len();
+        let cancelled = reg
+            .plot_children
+            .prepare_edits(|child| {
+                Ok::<_, std::convert::Infallible>(PlotChildEdit::Replace(
+                    child
+                        .with_plot_location(handle, child.figure_axes().1, 99)
+                        .unwrap(),
+                ))
+            })
+            .unwrap();
+        drop(cancelled);
+        assert!(Arc::ptr_eq(
+            &original,
+            &reg.plot_children.entries[&(survivor as u64)].state
+        ));
+        assert_eq!(reg.plot_children.retired.len(), before_retired + 2);
+
+        let before_retired = reg.plot_children.retired.len();
+        let mut visited = 0;
+        let PlotRegistry {
+            figures,
+            plot_children,
+            ..
+        } = &mut *reg;
+        let rejected = figures
+            .get_mut(&handle)
+            .unwrap()
+            .figure
+            .clear_axes_children_with_preflight(
+                &[0],
+                true,
+                |_, _| false,
+                move |_| {
+                    plot_children.prepare_edits(|child| {
+                        visited += 1;
+                        if visited == 2 {
+                            return Err("selected child preparation refused");
+                        }
+                        Ok(PlotChildEdit::Replace(
+                            child
+                                .with_plot_location(handle, child.figure_axes().1, 99)
+                                .unwrap(),
+                        ))
+                    })
+                },
+            )
+            .is_err();
+        assert!(rejected);
+        assert_eq!(reg.figures[&handle].figure.len(), 2);
+        assert!(Arc::ptr_eq(
+            &original,
+            &reg.plot_children.entries[&(survivor as u64)].state
+        ));
+        assert_eq!(reg.plot_children.retired.len(), before_retired + 1);
+        rejected_payload = Arc::downgrade(&reg.plot_children.retired.last().unwrap().state);
+        assert!(rejected_payload.upgrade().is_some());
+        assert_eq!(
+            reg.plot_children.entries[&(removed as u64)]
+                .state
+                .plot_index(),
+            Some(removed_index)
+        );
+        assert!(reg.plot_children.entries[&(removed as u64)]
+            .receiver
+            .as_ref()
+            .unwrap()
+            .shares_lease(&removed_receiver));
+        assert!(reg.plot_children.entries[&(survivor as u64)]
+            .receiver
+            .as_ref()
+            .unwrap()
+            .shares_lease(&survivor_receiver));
+    }
+    assert!(rejected_payload.upgrade().is_none());
+    assert!(graphics_receiver_valid(&removed_receiver));
+    assert!(graphics_receiver_valid(&survivor_receiver));
+
+    clear_axes_target(handle, 0, false).unwrap();
+    assert!(!graphics_receiver_valid(&removed_receiver));
+    assert!(graphics_receiver_valid(&survivor_receiver));
+    assert_eq!(
+        plot_child_handle_snapshot(survivor).unwrap().plot_index(),
+        Some(0)
+    );
+    assert!(survivor_receiver.shares_lease(
+        &plot_child_graphics_receiver(survivor as u64)
+            .unwrap()
+            .unwrap()
+    ));
+}
+
+#[test]
 fn grid_reclaims_overlay_before_indices_are_compacted() {
     let _guard = crate::builtins::plotting::tests::lock_plot_registry();
     reset_plot_state();

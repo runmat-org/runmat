@@ -43,62 +43,108 @@ pub(super) fn clear_registered_axes_children(
             .flatten()
             .collect()
     };
-    let state = get_state_mut(reg, handle);
+    // Preserve the established lazy figure creation before splitting these
+    // disjoint owners. Both borrows stay under the original registry guard.
+    get_state_mut(reg, handle);
+    let state = reg.figures.get_mut(&handle).expect("selected figure");
+    let children = &mut reg.plot_children;
+    let result = state.figure.clear_axes_children_with_preflight(
+        targets,
+        include_hidden,
+        |axes, index| retained_annotations.contains(&(axes, index)),
+        move |mapping| {
+            children.prepare_edits(|child| {
+                use super::plot_child_registry::PlotChildEdit;
+                let edit = || {
+                    let (figure, axes) = child.figure_axes();
+                    // Colorbars are figure children associated with the axes.
+                    if figure != handle || matches!(child, PlotChildHandleState::ColorBar(_)) {
+                        return PlotChildEdit::Keep;
+                    }
+                    if let PlotChildHandleState::WordCloud(cloud) = child {
+                        if retain_wordcloud(cloud) {
+                            if mapping.retained_annotations.is_empty() {
+                                return PlotChildEdit::Keep;
+                            }
+                            let mut changed = false;
+                            for &index in &cloud.annotation_indices {
+                                let Some(&next) =
+                                    mapping.retained_annotations.get(&(cloud.axes_index, index))
+                                else {
+                                    return PlotChildEdit::Remove;
+                                };
+                                changed |= next != index;
+                            }
+                            if !changed {
+                                return PlotChildEdit::Keep;
+                            }
+                            let mut replacement = cloud.clone();
+                            for index in &mut replacement.annotation_indices {
+                                *index = mapping.retained_annotations[&(cloud.axes_index, *index)];
+                            }
+                            return PlotChildEdit::Replace(PlotChildHandleState::WordCloud(
+                                replacement,
+                            ));
+                        }
+                    }
+                    if (targets.contains(&axes)
+                        && (include_hidden
+                            || child.plot_index().is_none_or(|index| {
+                                mapping.plots.get(index).is_none_or(Option::is_none)
+                            })))
+                        || matches!(child, PlotChildHandleState::StackedPlot(stacked)
+                        if stacked.axes_indices.iter().any(|axes| targets.contains(axes)))
+                    {
+                        return PlotChildEdit::Remove;
+                    }
+                    prepare_survivor_remap(child, &mapping.plots)
+                };
+                Ok::<_, std::convert::Infallible>(edit())
+            })
+        },
+    );
+    let (_, prepared_children) = match result {
+        Ok(prepared) => prepared,
+        Err(never) => match never {},
+    };
+    prepared_children.commit();
     state
         .optimization_plots
         .retain(|(axes, _), _| !targets.contains(axes));
-    let mapping = state
-        .figure
-        .clear_axes_children(targets, include_hidden, |axes, index| {
-            retained_annotations.contains(&(axes, index))
-        });
     for &axes in targets {
         state.reset_cycle(axes);
     }
-    reg.plot_children.retain(|_, child| {
-        let (figure, axes) = child.figure_axes();
-        if figure != handle {
-            return true;
-        }
-        // Colorbars are figure children associated with, not owned by, the axes.
-        if matches!(child, PlotChildHandleState::ColorBar(_)) {
-            return true;
-        }
-        if matches!(child, PlotChildHandleState::WordCloud(cloud) if retain_wordcloud(cloud)) {
-            return true;
-        }
-        if (targets.contains(&axes)
-            && (include_hidden
-                || child
-                    .plot_index()
-                    .is_none_or(|index| mapping.plots.get(index).is_none_or(Option::is_none))))
-            || matches!(child,
-            PlotChildHandleState::StackedPlot(stacked)
-                if stacked.axes_indices.iter().any(|axes| targets.contains(axes)))
-        {
+}
+
+fn prepare_survivor_remap(
+    child: &PlotChildHandleState,
+    mapping: &[Option<usize>],
+) -> super::plot_child_registry::PlotChildEdit {
+    use super::plot_child_registry::PlotChildEdit;
+    let mut changed = false;
+    let mut inspect = |index: usize| {
+        let Some(Some(next)) = mapping.get(index) else {
             return false;
-        }
+        };
+        changed |= *next != index;
         true
-    });
-    // Drop-only admission does not copy a retained payload. Only survivors
-    // whose Figure layout is being remapped become writable.
-    remap_survivors(reg, handle, &mapping.plots);
-    if !mapping.retained_annotations.is_empty() {
-        reg.plot_children.retain_mut_where(
-            |child| matches!(child, PlotChildHandleState::WordCloud(cloud) if retain_wordcloud(cloud)),
-            |_, child| {
-                let PlotChildHandleState::WordCloud(cloud) = child else {
-                    unreachable!("preselected word cloud");
-                };
-                for index in &mut cloud.annotation_indices {
-                    let Some(next) = mapping.retained_annotations.get(&(cloud.axes_index, *index)) else {
-                        return false;
-                    };
-                    *index = *next;
-                }
-                true
-            },
-        );
+    };
+    let valid = if let PlotChildHandleState::StackedPlot(stacked) = child {
+        stacked.line_plot_indices.iter().copied().all(&mut inspect)
+    } else {
+        child.plot_index().is_none_or(inspect)
+    };
+    if !valid {
+        return PlotChildEdit::Remove;
+    }
+    if !changed {
+        return PlotChildEdit::Keep;
+    }
+    let mut replacement = child.clone();
+    if remap_indices(&mut replacement, mapping) {
+        PlotChildEdit::Replace(replacement)
+    } else {
+        PlotChildEdit::Remove
     }
 }
 /// Remove the already-selected chart payload, preserving unrelated charts on

@@ -24,6 +24,72 @@ impl PlotChildEntry {
     }
 }
 
+pub(super) enum PlotChildEdit {
+    Keep,
+    Remove,
+    Replace(PlotChildHandleState),
+}
+
+enum PreparedPlotChildEdit {
+    Remove(u64),
+    Replace(u64, Arc<PlotChildHandleState>),
+}
+
+/// The exclusive borrow binds these edits to this registry occurrence and
+/// prevents intervening publication or revocation before commit.
+pub(super) struct PreparedPlotChildEdits<'a> {
+    registry: &'a mut PlotChildRegistry,
+    edits: Vec<PreparedPlotChildEdit>,
+}
+
+impl PreparedPlotChildEdits<'_> {
+    /// State and retirement storage were prepared before any scene mutation.
+    /// Surviving entries retain their exact receiver and application data.
+    pub(super) fn commit(mut self) {
+        for edit in self.edits.drain(..) {
+            match edit {
+                PreparedPlotChildEdit::Remove(id) => {
+                    let entry = self
+                        .registry
+                        .entries
+                        .remove(&id)
+                        .expect("exclusively prepared child");
+                    self.registry.retired.push(entry);
+                }
+                PreparedPlotChildEdit::Replace(id, replacement) => {
+                    let entry = self
+                        .registry
+                        .entries
+                        .get_mut(&id)
+                        .expect("exclusively prepared child");
+                    let previous = std::mem::replace(&mut entry.state, replacement);
+                    self.registry.retired.push(PlotChildEntry {
+                        state: previous,
+                        receiver: None,
+                        app_data: AppData::default(),
+                    });
+                }
+            }
+        }
+    }
+}
+
+impl Drop for PreparedPlotChildEdits<'_> {
+    fn drop(&mut self) {
+        // Rejected/cancelled replacement payloads follow the same deferred
+        // destruction owner as displaced states, outside the registry lock.
+        for edit in self.edits.drain(..) {
+            if let PreparedPlotChildEdit::Replace(_, state) = edit {
+                self.registry.retired.push(PlotChildEntry {
+                    state,
+                    receiver: None,
+                    app_data: AppData::default(),
+                });
+            }
+        }
+    }
+}
+
 /// Removed entries are parked until the outer plot registry guard has retired.
 #[derive(Default)]
 pub(super) struct PlotChildRegistry {
@@ -32,6 +98,35 @@ pub(super) struct PlotChildRegistry {
 }
 
 impl PlotChildRegistry {
+    /// Stage a complete edit set without changing live entries. Dropping the
+    /// preparation, or rejecting any child, leaves every entry unchanged.
+    /// Ordinary host allocation and payload copying finish here; this does
+    /// not provide finite-resource admission.
+    pub(super) fn prepare_edits<E>(
+        &mut self,
+        mut prepare: impl FnMut(&PlotChildHandleState) -> Result<PlotChildEdit, E>,
+    ) -> Result<PreparedPlotChildEdits<'_>, E> {
+        let mut prepared = PreparedPlotChildEdits {
+            registry: self,
+            edits: Vec::new(),
+        };
+        for (&id, entry) in &prepared.registry.entries {
+            match prepare(entry.state.as_ref())? {
+                PlotChildEdit::Keep => {}
+                PlotChildEdit::Remove => {
+                    prepared.registry.retired.reserve(prepared.edits.len() + 1);
+                    prepared.edits.push(PreparedPlotChildEdit::Remove(id));
+                }
+                PlotChildEdit::Replace(state) => {
+                    prepared.registry.retired.reserve(prepared.edits.len() + 1);
+                    prepared
+                        .edits
+                        .push(PreparedPlotChildEdit::Replace(id, Arc::new(state)));
+                }
+            }
+        }
+        Ok(prepared)
+    }
     pub(super) fn insert(&mut self, id: u64, state: PlotChildHandleState) {
         if let Some(previous) = self.entries.insert(id, PlotChildEntry::new(state)) {
             self.retired.push(previous);
