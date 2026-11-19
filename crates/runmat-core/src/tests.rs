@@ -10433,7 +10433,7 @@ fn scheduler_messages_use_the_installed_session_handler() {
         r#"
         assert(strcmp(disp('probe'), 'shadowed'));
         dctSchedulerMessage(6,'%s: %d\nnext','job',17)
-        function text = disp(~)
+        function text = disp(value)
             text = 'shadowed';
         end
         "#,

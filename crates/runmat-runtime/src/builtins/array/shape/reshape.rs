@@ -663,14 +663,23 @@ pub(crate) mod tests {
             ))],
         ))
         .expect("nominal source");
+        let Value::Object(input) = source.value() else {
+            panic!("nominal input");
+        };
+        let quote = input.unclaimed_metadata_quote().unwrap();
+        let source_metadata = HostAllocationPlan::retained_exact_output_bytes(
+            quote.requested_bytes as u64,
+            quote.retained_claims,
+        )
+        .unwrap();
         let result = block_on(reshape_nominal(
             source.value().clone(),
             crate::call::FunctionArgumentView::from_slice(&controls),
             Some(&runtime),
         ))
         .expect("admitted nominal reshape");
-        let (Value::Object(input), Value::Object(output)) = (source.value(), &result) else {
-            panic!("nominal objects");
+        let Value::Object(output) = &result else {
+            panic!("nominal result");
         };
         assert!(output.is_class(runmat_types::standard::NOMINAL));
         assert_eq!(input.property("Categories"), output.property("Categories"));
@@ -687,6 +696,8 @@ pub(crate) mod tests {
         );
         assert!(ledger.snapshot().live_claimed_bytes > shape_charge);
         drop(result);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, source_metadata);
+        drop(source);
         assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
     }
 

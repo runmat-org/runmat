@@ -1080,6 +1080,7 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
 
     // These two New York timestamps share the same local 01:30 label. Only
     // the earlier instant needs to move up to the UTC lower bound.
+    let before_fold = ledger.snapshot().live_reserved_bytes;
     let fold = make(
         &runtime,
         vec![1_730_611_800.25, 1_730_615_400.5, 1_730_615_402., f64::NAN],
@@ -1144,6 +1145,12 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
     ))
     .unwrap_err();
     assert!(error.message().contains("supported calendar range"));
+    drop(far_bound);
+    drop(clipped_fold);
+    drop(upper_fold);
+    drop(lower_fold);
+    drop(fold);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, before_fold);
 
     let ordinary = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
     let make_table = |name: &str, mut inputs: Vec<Value>| {
