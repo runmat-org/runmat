@@ -10760,7 +10760,7 @@ function testAlpha(testCase)
 end
 
 function testBeta(testCase)
-  testCase.log('Detailed', 'runner-visible-log');
+  testCase.log(matlab.automation.Verbosity.Detailed, 'runner-visible-log');
   testCase.verifyTrue(true);
 end
 "#,
@@ -10770,7 +10770,7 @@ end
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let outcome = execute_text_request(
         &mut session,
-        "suite = testsuite('selectionTests.m', 'Name', 'testBeta'); runner = matlab.unittest.TestRunner.withTextOutput('LoggingLevel', 'Detailed'); results = runner.run(suite);",
+        "suite = testsuite('selectionTests.m', 'Name', 'testBeta'); runner = matlab.unittest.TestRunner.withTextOutput('LoggingLevel', matlab.automation.Verbosity.Detailed); results = runner.run(suite);",
     )
     .expect("exec succeeds");
     assert!(
@@ -10809,7 +10809,10 @@ end
         .iter()
         .map(|entry| entry.text.as_str())
         .collect();
-    assert!(text.contains("1 passed, 0 failed, 0 incomplete"), "{text:?}");
+    assert!(
+        text.contains("1 passed, 0 failed, 0 incomplete"),
+        "{text:?}"
+    );
     assert!(text.contains("runner-visible-log"), "{text:?}");
     let quiet = execute_text_request(
         &mut session,

@@ -45,7 +45,7 @@ const LOG_VERBOSE_INPUTS: &[BuiltinParamDescriptor] = &[
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Required,
         default: None,
-        description: "Numeric scalar level 1 to 4, or Terse, Concise, Detailed, or Verbose; Verbosity enum values are not yet supported.",
+        description: "Numeric scalar level 1 to 4, the matching matlab.automation.Verbosity member, or its name.",
     },
     BuiltinParamDescriptor {
         name: "diagnostic",

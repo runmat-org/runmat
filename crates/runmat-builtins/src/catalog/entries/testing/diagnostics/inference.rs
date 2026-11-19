@@ -140,6 +140,10 @@ fn verbosity(value: &ValueFact) -> bool {
             ..
         }) => true,
         ValueKindFact::String | ValueKindFact::Character => host_text(value),
+        ValueKindFact::Object(object) => object
+            .runtime_class
+            .as_ref()
+            .is_none_or(|class| class.is(runmat_types::standard::UNIT_TEST_VERBOSITY)),
         ValueKindFact::Unknown => true,
         _ => false,
     };
@@ -176,7 +180,7 @@ pub(super) fn log(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInf
     {
         diagnostics.push(argument_error(
             "RM-TESTING-LOG-VERBOSITY",
-            "verbosity must be an integer from 1 to 4 or a supported name",
+            "verbosity must be an integer from 1 to 4, its name, or a matching Verbosity member",
             1,
         ));
     }

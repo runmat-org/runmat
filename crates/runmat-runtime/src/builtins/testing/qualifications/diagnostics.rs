@@ -1,8 +1,9 @@
 use runmat_test::context::TestCommand;
 use runmat_test::lifecycle::ExecutionPhase;
 use runmat_test::result::{Diagnostic, DiagnosticDetail, DiagnosticSeverity};
-use runmat_value::{NumericScalar, Value};
+use runmat_value::Value;
 
+use crate::testing::TestVerbosity;
 use crate::BuiltinResult;
 
 #[runmat_macros::runtime_builtin(
@@ -132,49 +133,22 @@ fn validate_test_case(receiver: &Value) -> BuiltinResult<()> {
 }
 
 fn log_verbosity(level: &Value) -> BuiltinResult<u8> {
-    let scalar = match level {
-        Value::Num(level) => NumericScalar::F64(*level),
-        Value::Int(level) => NumericScalar::from(level.clone()),
-        Value::Tensor(tensor) if tensor.len() == 1 => tensor
-            .numeric_value_at(0)
-            .expect("a one-element numeric tensor has a scalar value"),
-        Value::String(runmat_value::StringElement::Text(level)) => return named_verbosity(level),
+    let level = match level {
+        Value::String(runmat_value::StringElement::Text(level)) => TestVerbosity::from_name(level),
         Value::CharArray(chars) if chars.rows <= 1 => {
             let text =
                 crate::builtins::common::text::decode_utf16_with_error(chars.data(), || {
                     testing_diagnostic_error("log: verbosity is not valid UTF-16 text")
                 })?;
-            return named_verbosity(&text);
+            TestVerbosity::from_name(&text)
         }
-        _ => {
-            return Err(testing_diagnostic_error(
-                "log: verbosity must be a level from 1 to 4 or its name",
-            ))
-        }
+        Value::Object(object) => TestVerbosity::from_enum(object),
+        _ => TestVerbosity::from_numeric_scalar(level),
     };
-    let valid = match scalar.into_int_value() {
-        Some(integer) => (1..=4).contains(&integer.to_i128()),
-        None => {
-            let number = scalar.materialize_f64();
-            number.is_finite() && (1.0..=4.0).contains(&number) && number.fract() == 0.0
-        }
-    };
-    if !valid {
-        return Err(testing_diagnostic_error(
-            "log: verbosity must be an integer from 1 to 4",
-        ));
-    }
-    Ok(scalar.materialize_f64() as u8)
-}
-
-fn named_verbosity(level: &str) -> BuiltinResult<u8> {
-    match level.to_ascii_lowercase().as_str() {
-        "terse" => Ok(1),
-        "concise" => Ok(2),
-        "detailed" => Ok(3),
-        "verbose" => Ok(4),
-        _ => Err(testing_diagnostic_error("log: unknown verbosity name")),
-    }
+    level
+        .filter(|level| *level != TestVerbosity::None)
+        .map(|level| level as u8)
+        .ok_or_else(|| testing_diagnostic_error("log: verbosity must be a level from 1 to 4, its name, or a matching Verbosity member"))
 }
 
 fn diagnostic_message(value: &Value) -> BuiltinResult<String> {

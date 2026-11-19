@@ -343,6 +343,10 @@ pub mod standard {
         StaticClassIdentity::new("matlab.metadata.DynamicProperty");
     pub const UNIT_TEST_CASE: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.TestCase");
+    pub const UNIT_TEST_VERBOSITY: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.automation.Verbosity");
+    pub const UNIT_TEST_VERBOSITY_MEMBERS: [&str; 5] =
+        ["None", "Terse", "Concise", "Detailed", "Verbose"];
     pub const GPU_ARRAY: StaticClassIdentity = StaticClassIdentity::new("gpuArray");
     pub const EVENT_LISTENER: StaticClassIdentity = StaticClassIdentity::new("event.listener");
     pub const MEXCEPTION: StaticClassIdentity = StaticClassIdentity::new("MException");

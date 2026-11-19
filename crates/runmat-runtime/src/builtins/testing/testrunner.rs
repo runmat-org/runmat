@@ -87,6 +87,7 @@ fn parse_text_options(
             Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
                 TestVerbosity::from_name(scalar_text(runtime, value)?.as_str())
             }
+            Value::Object(object) => TestVerbosity::from_enum(object),
             _ => TestVerbosity::from_numeric_scalar(value),
         }
         .ok_or_else(|| runner_error("verbosity must be an integer from 0 to 4 or its name"))?;

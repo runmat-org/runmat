@@ -12,6 +12,9 @@ pub async fn classref_builtin(class_name: String) -> crate::BuiltinResult<Value>
         crate::builtins::introspection::object_indexing::ensure_indexing_context_classes_registered(
         );
     }
+    if identity.is(runmat_types::standard::UNIT_TEST_VERBOSITY) {
+        crate::testing::ensure_verbosity_class();
+    }
     crate::classref_builtin(class_name).await
 }
 

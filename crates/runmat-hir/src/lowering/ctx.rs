@@ -3196,7 +3196,17 @@ impl LoweringCtx {
                         self.lower_expr_semantic(base)?
                     }
                 } else if let Some(qualified_base) = self.unbound_qualified_member_base(base) {
-                    if self.class_id_for_name(&qualified_base).is_some() {
+                    if self.class_id_for_name(&qualified_base).is_some()
+                        || self
+                            .external_class_declaration(&qualified_base)
+                            .is_some_and(|class| {
+                                class.properties.iter().any(|property| {
+                                    property.name.0.as_str() == name.as_str()
+                                        && property.attributes.is_static
+                                        && property.attributes.get_access == MemberAccess::Public
+                                })
+                            })
+                    {
                         self.classref_expr(&qualified_base, base.span())?
                     } else {
                         self.lower_expr_semantic(base)?

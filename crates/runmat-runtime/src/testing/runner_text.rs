@@ -1,5 +1,30 @@
 //! Text reporting controls shared by TestRunner construction and execution.
 
+use runmat_types::standard::UNIT_TEST_VERBOSITY as TEST_VERBOSITY_CLASS;
+use runmat_types::standard::UNIT_TEST_VERBOSITY_MEMBERS;
+
+pub(crate) fn ensure_verbosity_class() {
+    static REGISTRATION: crate::class_registry::ClassRegistration =
+        crate::class_registry::ClassRegistration::new(TEST_VERBOSITY_CLASS);
+    REGISTRATION.ensure(|| {
+        crate::class_registry::register_builtin_class(
+            TEST_VERBOSITY_CLASS,
+            crate::class_registry::RuntimeClass {
+                display: None,
+                events: Default::default(),
+                name: TEST_VERBOSITY_CLASS.into(),
+                parent: None,
+                properties: Default::default(),
+                methods: Default::default(),
+            },
+        );
+        crate::class_registry::register_class_enumerations(
+            &TEST_VERBOSITY_CLASS.owned(),
+            UNIT_TEST_VERBOSITY_MEMBERS.map(str::to_owned),
+        );
+    });
+}
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 #[repr(u8)]
 pub enum TestVerbosity {
@@ -23,15 +48,21 @@ impl TestVerbosity {
     }
 
     pub(crate) fn from_name(name: &str) -> Option<Self> {
-        [
-            ("None", Self::None),
-            ("Terse", Self::Terse),
-            ("Concise", Self::Concise),
-            ("Detailed", Self::Detailed),
-            ("Verbose", Self::Verbose),
-        ]
-        .into_iter()
-        .find_map(|(label, level)| name.eq_ignore_ascii_case(label).then_some(level))
+        let index = UNIT_TEST_VERBOSITY_MEMBERS
+            .iter()
+            .position(|label| label.eq_ignore_ascii_case(name))?;
+        Self::from_level(index.try_into().ok()?)
+    }
+
+    pub(crate) fn from_enum(object: &runmat_value::ObjectInstance) -> Option<Self> {
+        if !object.class_name().is(TEST_VERBOSITY_CLASS) || object.selected_class().is_some() {
+            return None;
+        }
+        let member = crate::object::resolve::enumeration_member_name(object)?;
+        let index = UNIT_TEST_VERBOSITY_MEMBERS
+            .iter()
+            .position(|label| *label == member)?;
+        Self::from_level(index.try_into().ok()?)
     }
 
     pub(crate) fn from_numeric_scalar(value: &runmat_value::Value) -> Option<Self> {

@@ -20,9 +20,10 @@ pub use objects::{
     test_result_object_in_context, test_suite_object, test_suite_object_in_context,
     TEST_CASE_CLASS, TEST_RESULT_CLASS, TEST_SUITE_CLASS,
 };
+pub(crate) use runner_text::ensure_verbosity_class;
+pub use runner_text::{RunnerTextOutput, TestVerbosity};
 pub(crate) use services::run_test_suite_in_context;
 pub use services::{
     discover_tests, discover_tests_in_context, install_test_services, run_tests,
     run_tests_in_context, RunSuiteFuture, RuntimeTestServices, TestServicesGuard,
 };
-pub use runner_text::{RunnerTextOutput, TestVerbosity};

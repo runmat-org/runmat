@@ -98,7 +98,7 @@ pub(super) const LOG: BuiltinDocumentation = BuiltinDocumentation {
     related: &["matlab.unittest.TestCase", "matlab.unittest.diagnostics.StringDiagnostic"],
     sections: &[
         BuiltinDocumentationSection { heading: "Test context", paragraphs: &["The call records a structured diagnostic in the current test lifecycle. Calling it outside an active test returns `RunMat:Testing:InvalidDiagnostic`; it does not silently discard the message.", "A successful call returns an empty double matrix. It does not itself fail the test. RunMat stores the selected verbosity in the diagnostic details; the test-result renderer determines whether and where to display it."] },
-        BuiltinDocumentationSection { heading: "Accepted values", paragraphs: &["Verbosity defaults to `Concise` (2). Accepted explicit values are numeric scalars 1 through 4, including one-element numeric arrays, or the names `Terse`, `Concise`, `Detailed`, and `Verbose` (case-insensitive). The `matlab.unittest.Verbosity` enumeration is not implemented. Diagnostics may be scalar text or a `Diagnostic` object. Function-handle and diagnostic-array inputs from MATLAB's wider API are not yet supported."] },
+        BuiltinDocumentationSection { heading: "Accepted values", paragraphs: &["Verbosity defaults to `Concise` (2). Use a numeric scalar from 1 through 4, the matching `matlab.automation.Verbosity` member, or the name `Terse`, `Concise`, `Detailed`, or `Verbose`. Diagnostics may be scalar text or a `Diagnostic` object. Function handles and diagnostic arrays are not yet supported."] },
     ],
     examples: LOG_EXAMPLES,
     example_exemption: None,

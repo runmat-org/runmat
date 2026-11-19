@@ -31,6 +31,29 @@ pub fn standard_class_array_shape(
 /// Mutable runtime registrations and static property values are intentionally
 /// not visible through this interface.
 pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaration> {
+    if identity.is(standard::UNIT_TEST_VERBOSITY) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: None,
+            kind: ClassKind::Value,
+            is_sealed: true,
+            is_abstract: false,
+            properties: standard::UNIT_TEST_VERBOSITY_MEMBERS
+                .into_iter()
+                .map(|name| ExternalPropertyDeclaration {
+                    name: name.into(),
+                    attributes: PropertyAttributes {
+                        is_static: true,
+                        get_access: MemberAccess::Public,
+                        set_access: MemberAccess::Private,
+                        ..Default::default()
+                    },
+                })
+                .collect(),
+            methods: Vec::new(),
+            array_shape: None,
+        });
+    }
     if identity.is(standard::MATLAB_RELEASE) {
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),
