@@ -123,7 +123,12 @@ fn nested_invocations_keep_parent_identity_and_history_saturation_keeps_timings(
     assert_eq!(history.shape(), &[4, 1]);
     assert_eq!(
         history.as_f64_slice().unwrap(),
-        [0.0, 1.0, epoch.as_secs() as f64, f64::from(epoch.subsec_micros())]
+        [
+            0.0,
+            1.0,
+            epoch.as_secs() as f64,
+            f64::from(epoch.subsec_micros())
+        ]
     );
     assert!(!frozen.complete_call_coverage());
     assert_eq!(frozen.clock_precision(), None);
@@ -189,6 +194,31 @@ fn control_options_persist_without_reinterpreting_recorded_history() {
         apply(&["resume", "-timestamp"]),
         Err(ProfilerCollectorError::TransitionConflict)
     ));
+    apply(&["-historysize", "4"]).unwrap();
+    assert_eq!(runtime.profiler_control_status().options.history_size, 4);
+    assert_eq!(runtime.profiler_configuration().unwrap().0.history, 4);
+    assert_eq!(runtime.profiler_collector_status().unwrap().history, 2);
+    assert!(matches!(
+        apply(&["-historysize", "1"]),
+        Err(ProfilerCollectorError::InvalidCapacities)
+    ));
+    assert_eq!(runtime.profiler_control_status().options.history_size, 4);
+    assert!(matches!(
+        apply(&["-historysize", "9"]),
+        Err(ProfilerCollectorError::InvalidCapacities)
+    ));
+    assert!(matches!(
+        apply(&["-timestamp"]),
+        Err(ProfilerCollectorError::TransitionConflict)
+    ));
+    apply(&["-historysize", "3"]).unwrap();
+    apply(&["-historysize", "2"]).unwrap();
+    assert_eq!(runtime.profiler_configuration().unwrap().0.history, 2);
+    assert_eq!(
+        snapshot.history().len(),
+        2,
+        "prior snapshot stays immutable"
+    );
     apply(&["resume"]).unwrap();
     assert_eq!(runtime.profiler_collector_status().unwrap().invocations, 1);
     apply(&["off"]).unwrap();
@@ -238,6 +268,136 @@ fn control_options_persist_without_reinterpreting_recorded_history() {
         runtime.profiler_control_status().options.timer,
         RuntimeObservationClockMode::Performance
     );
+
+    start(&runtime, 3, 4, ProfilerHistoryMode::Timestamp);
+    runtime
+        .begin_profiler_invocation(None)
+        .unwrap()
+        .finish(&runtime)
+        .unwrap();
+    runtime.pause_profiler_collector().unwrap();
+    let before = runtime.profiler_history_observation(0).unwrap();
+    apply(&["-historysize", "6"]).unwrap();
+    let after = runtime.profiler_history_observation(0).unwrap();
+    assert_eq!(after.invocation_ordinal, before.invocation_ordinal);
+    assert_eq!(after.is_exit, before.is_exit);
+    assert_eq!(
+        after
+            .timestamp
+            .unwrap()
+            .checked_elapsed_since(&before.timestamp.unwrap()),
+        Ok(Duration::ZERO)
+    );
+    assert_eq!(runtime.profiler_collector_status().unwrap().completed, 1);
+    assert_eq!(runtime.profiler_configuration().unwrap().0.invocations, 3);
+    apply(&["-historysize", "2"]).unwrap();
+    apply(&["resume"]).unwrap();
+    runtime
+        .begin_profiler_invocation(None)
+        .unwrap()
+        .finish(&runtime)
+        .unwrap();
+    apply(&["off"]).unwrap();
+    assert!(
+        runtime
+            .profiler_collector_status()
+            .unwrap()
+            .history_truncated
+    );
+    assert!(matches!(
+        apply(&["-historysize", "6"]),
+        Err(ProfilerCollectorError::TransitionConflict)
+    ));
+    start(&runtime, 3, 0, ProfilerHistoryMode::None);
+    runtime.pause_profiler_collector().unwrap();
+    apply(&["-historysize", "8"]).unwrap();
+    assert_eq!(runtime.profiler_control_status().options.history_size, 8);
+    assert_eq!(runtime.profiler_configuration().unwrap().0.history, 0);
+    assert_eq!(runtime.profiler_collector_status().unwrap().history, 0);
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn stopped_settings_preparation_retires_on_drop_clear_and_cancellation() {
+    use crate::execution::{CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService};
+    use runmat_execution::cancellation::CancellationSource;
+    use std::{
+        future::Future,
+        num::NonZeroU64,
+        task::{Context, Poll},
+    };
+    fn turn() -> super::super::RuntimeServiceFuture<Result<(), ExecutionServiceError>> {
+        let mut yielded = false;
+        Box::pin(futures::future::poll_fn(move |context| {
+            if std::mem::replace(&mut yielded, true) {
+                Poll::Ready(Ok(()))
+            } else {
+                context.waker().wake_by_ref();
+                Poll::Pending
+            }
+        }))
+    }
+    let cancellation = CancellationSource::new();
+    let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new().with_cpu_task_turn(
+        CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
+        turn,
+    )))
+    .with_cancellation_token(cancellation.token());
+    start(&runtime, 3, 2, ProfilerHistoryMode::Sequence);
+    runtime
+        .begin_profiler_invocation(None)
+        .unwrap()
+        .finish(&runtime)
+        .unwrap();
+    runtime.pause_profiler_collector().unwrap();
+    let apply = || {
+        runtime.control_profiler(
+            ProfilerControlRequest::parse(&["-historysize", "4"]).unwrap(),
+            ProfilerControlBudget {
+                invocations: 3,
+                lines: 0,
+                maximum_history: 4,
+            },
+        )
+    };
+    let waker = futures::task::noop_waker();
+    let mut context = Context::from_waker(&waker);
+    let mut pending = Box::pin(apply());
+    // Reach a cooperative pause after replacement admission and one copied
+    // event, with the original full history still installed.
+    for _ in 0..3 {
+        assert!(pending.as_mut().poll(&mut context).is_pending());
+    }
+    assert!(runtime.state().profiler.borrow().snapshot_busy);
+    drop(pending);
+    assert!(!runtime.state().profiler.borrow().snapshot_busy);
+    assert_eq!(runtime.profiler_configuration().unwrap().0.history, 2);
+    assert_eq!(runtime.profiler_collector_status().unwrap().history, 2);
+    let mut pending = Box::pin(apply());
+    for _ in 0..3 {
+        assert!(pending.as_mut().poll(&mut context).is_pending());
+    }
+    runtime.clear_profiler_collector().unwrap();
+    start(&runtime, 3, 1, ProfilerHistoryMode::Sequence);
+    assert!(matches!(
+        pending.as_mut().poll(&mut context),
+        Poll::Ready(Err(ProfilerCollectorError::TransitionConflict))
+    ));
+    drop(pending);
+    assert!(runtime.profiler_collector_status().unwrap().running);
+    assert_eq!(runtime.profiler_configuration().unwrap().0.history, 1);
+    runtime.pause_profiler_collector().unwrap();
+    let mut pending = Box::pin(apply());
+    assert!(pending.as_mut().poll(&mut context).is_pending());
+    cancellation.cancel(runmat_execution::CancellationReason::User);
+    assert!(matches!(
+        pending.as_mut().poll(&mut context),
+        Poll::Ready(Err(_))
+    ));
+    drop(pending);
+    assert!(!runtime.state().profiler.borrow().snapshot_busy);
+    assert_eq!(runtime.profiler_configuration().unwrap().0.history, 1);
+    assert_eq!(runtime.profiler_control_status().options.history_size, 1);
 }
 
 #[test]

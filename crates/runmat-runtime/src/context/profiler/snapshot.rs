@@ -128,13 +128,13 @@ struct FrozenInvocation {
     metadata:
         Option<runmat_execution::resource::ExactShared<runmat_value::FunctionObservationMetadata>>,
 }
-struct SnapshotGate {
-    state: Weak<RuntimeContextState>,
-    generation: u64,
-    revision: u64,
+pub(super) struct SnapshotGate {
+    pub(super) state: Weak<RuntimeContextState>,
+    pub(super) generation: u64,
+    pub(super) revision: u64,
 }
 impl SnapshotGate {
-    fn check(&self, state: &ProfilerSessionState) -> Result<(), ProfilerCollectorError> {
+    pub(super) fn check(&self, state: &ProfilerSessionState) -> Result<(), ProfilerCollectorError> {
         if state.generation != self.generation
             || state.revision != self.revision
             || !state.snapshot_busy
@@ -155,7 +155,7 @@ impl Drop for SnapshotGate {
         }
     }
 }
-async fn checkpoint(
+pub(super) async fn checkpoint(
     runtime: &RuntimeContext,
     owner: Option<&HostControlAllocationOwner>,
     cooperation: &mut crate::execution::CpuCooperationBudget,

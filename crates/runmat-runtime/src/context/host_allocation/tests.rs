@@ -1270,8 +1270,30 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         futures::executor::block_on(context.snapshot_stopped_profiler()),
         Err(ProfilerCollectorError::Allocation(_))
     ));
+    let resize = |size| {
+        futures::executor::block_on(context.control_profiler(
+            crate::context::ProfilerControlRequest::parse(&["-historysize", size]).unwrap(),
+            crate::context::ProfilerControlBudget {
+                invocations: capacities.invocations,
+                lines: capacities.lines,
+                maximum_history: 4,
+            },
+        ))
+    };
+    assert!(matches!(
+        resize("4"),
+        Err(ProfilerCollectorError::Allocation(_))
+    ));
+    assert_eq!(context.profiler_control_status().options.history_size, 2);
+    assert_eq!(context.profiler_collector_status().unwrap().history, 2);
     assert!(!context.profiler_collector_status().unwrap().running);
     drop(blocker);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, collector_bytes);
+    resize("4").unwrap();
+    assert!(ledger.snapshot().live_reserved_bytes > collector_bytes);
+    assert_eq!(context.profiler_configuration().unwrap().0.history, 4);
+    assert_eq!(context.profiler_collector_status().unwrap().history, 2);
+    resize("2").unwrap();
     assert_eq!(ledger.snapshot().live_reserved_bytes, collector_bytes);
     let snapshot = futures::executor::block_on(context.snapshot_stopped_profiler()).unwrap();
     assert!(ledger.snapshot().live_reserved_bytes > collector_bytes);
@@ -1290,6 +1312,24 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
     drop(snapshot);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    let no_history = context
+        .prepare_profiler_collector(
+            ProfilerCapacities {
+                history: 0,
+                ..capacities
+            },
+            ProfilerHistoryMode::None,
+        )
+        .unwrap();
+    context.commit_profiler_collector(no_history).unwrap();
+    context.pause_profiler_collector().unwrap();
+    let without_events = ledger.snapshot().live_reserved_bytes;
+    resize("4").unwrap();
+    assert_eq!(ledger.snapshot().live_reserved_bytes, without_events);
+    assert_eq!(context.profiler_configuration().unwrap().0.history, 0);
+    assert_eq!(context.profiler_control_status().options.history_size, 4);
+    context.clear_profiler_collector().unwrap();
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     let args = crate::call::BuiltinArguments::from_borrowed(
         &[Value::String("status".into())],
         Some(&context),

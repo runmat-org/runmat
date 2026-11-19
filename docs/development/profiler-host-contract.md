@@ -111,7 +111,18 @@ Options persist across off and clear. Resume retains recorded data. An explicit
 embedding budget bounds invocation, line and requested history capacities; it
 does not replace allocation authority or silently reduce requested history.
 
-Only performance time is available. Live-frame stop/resume, changing options
+Stopped, healthy idle collectors accept a changed history size in the same
+history mode. The existing copy gate fences cooperative preparation; exact new
+event backing is admitted before copying retained entry/exit identities and
+physical timestamps. Commit changes only event capacity and settings, preserving
+invocation/line backing, generation and results. Shrinking below retained events,
+resizing a truncated history, changing history mode or exceeding the selected
+history budget refuses without replacing data. A no-history collector stores
+the future size preference without allocating event backing. Drop, cancellation
+or an intervening clear retires unpublished preparation. Managed grant renewal
+or a change between finite and unbounded policy is not provided by this operation.
+
+Only performance time is available. Live-frame stop/resume, history-mode changes
 over retained history, zero history size, token aliases/duplication, language
 argument conversion/output arity, viewer presentation and empty info schema
 remain unqualified or explicitly refused. No builtin registration is added.

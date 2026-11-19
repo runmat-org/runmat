@@ -229,6 +229,10 @@ impl RuntimeContext {
                 prepared.options = Some(options);
                 self.commit_profiler_collector(prepared)?;
             }
+            None if before.collector.is_some() => {
+                self.configure_stopped_profiler(options, budget.maximum_history)
+                    .await?;
+            }
             None => {
                 let mut state = self.state().profiler.borrow_mut();
                 if state.snapshot_busy || state.collector.is_some() {
@@ -243,5 +247,125 @@ impl RuntimeContext {
             }
         }
         Ok(ProfilerControlResult::Changed)
+    }
+
+    /// Preserve one stopped collector's observations while changing its event
+    /// capacity. A different mode cannot reinterpret already recorded history.
+    async fn configure_stopped_profiler(
+        &self,
+        options: ProfilerOptions,
+        maximum_history: usize,
+    ) -> Result<(), ProfilerCollectorError> {
+        let capacity = if options.history == ProfilerHistoryMode::None {
+            0
+        } else {
+            options.history_size
+        };
+        if capacity > maximum_history {
+            return Err(ProfilerCollectorError::InvalidCapacities);
+        }
+        if self.cancellation().is_cancelled() {
+            return Err(ProfilerCollectorError::Cancelled);
+        }
+        let (gate, original_owner, old_capacity, retained) = {
+            let mut state = self.state().profiler.borrow_mut();
+            if state.snapshot_busy || options.timer != state.options.timer {
+                return Err(ProfilerCollectorError::TransitionConflict);
+            }
+            let collector = state
+                .collector
+                .as_ref()
+                .ok_or(ProfilerCollectorError::NotRunning)?;
+            if collector.running || options.history != collector.history_mode {
+                return Err(ProfilerCollectorError::TransitionConflict);
+            }
+            if collector.active() != 0 {
+                return Err(ProfilerCollectorError::ActiveInvocations);
+            }
+            if collector.fault.is_some() {
+                return Err(ProfilerCollectorError::Invalidated);
+            }
+            if capacity < collector.history.len() {
+                return Err(ProfilerCollectorError::InvalidCapacities);
+            }
+            if collector.history_truncated && capacity != collector.history.capacity() {
+                return Err(ProfilerCollectorError::TransitionConflict);
+            }
+            let original_owner = collector.allocation.clone();
+            let old_capacity = collector.history.capacity();
+            let retained = collector.history.len();
+            state.snapshot_busy = true;
+            (
+                snapshot::SnapshotGate {
+                    state: std::rc::Rc::downgrade(self.state()),
+                    generation: state.generation,
+                    revision: state.revision,
+                },
+                original_owner,
+                old_capacity,
+                retained,
+            )
+        };
+        let owner = HostControlAllocationOwner::capture(self)?;
+        // A changed host policy cannot adopt uncharged collector backing or
+        // enlarge its original grant under an unbounded successor context.
+        if owner.is_some() != original_owner.is_some() {
+            return Err(HostAllocationError::StaleAuthority.into());
+        }
+        let check_original = || {
+            if let Some(original) = &original_owner {
+                original.checkpoint(self)?;
+            }
+            Ok::<_, ProfilerCollectorError>(())
+        };
+        check_original()?;
+        let mut cooperation = self.cpu_cooperation();
+        snapshot::checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+        gate.check(&self.state().profiler.borrow())?;
+        let replacement = if capacity != old_capacity {
+            let mut history = HostControlVec::with_capacity(capacity, owner.as_ref())?;
+            for index in 0..retained {
+                snapshot::checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+                check_original()?;
+                let event = {
+                    let state = self.state().profiler.borrow();
+                    gate.check(&state)?;
+                    let entry = &state.collector.as_ref().unwrap().history[index];
+                    HistoryEvent {
+                        invocation: entry.invocation,
+                        exit: entry.exit,
+                        timestamp: entry.timestamp.clone(),
+                    }
+                };
+                history
+                    .try_push(event)
+                    .map_err(|_| ProfilerCollectorError::CapacityExhausted)?;
+            }
+            Some(history)
+        } else {
+            None
+        };
+        snapshot::checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+        check_original()?;
+        let retired = {
+            let mut state = self.state().profiler.borrow_mut();
+            gate.check(&state)?;
+            let revision = state
+                .revision
+                .checked_add(1)
+                .ok_or(ProfilerCollectorError::IdentityExhausted)?;
+            let retired = replacement.map(|history| {
+                std::mem::replace(&mut state.collector.as_mut().unwrap().history, history)
+            });
+            // Invocation/line backing, identity generation, timestamps and
+            // truncation evidence stay with their existing owners.
+            state.configuration.as_mut().unwrap().0.history = capacity;
+            state.options = options;
+            state.revision = revision;
+            state.snapshot_busy = false;
+            retired
+        };
+        drop(retired);
+        Ok(())
     }
 }
