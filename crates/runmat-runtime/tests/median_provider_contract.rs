@@ -20,13 +20,22 @@ enum Mode {
     Logical,
     Owner,
     Alias,
-    LaterFailure,
-    LaterUnsupported,
-    LaterAlias,
-    LaterPending,
+    PendingReduction,
+    PendingJointReadback,
+    JointRestore(JointRestore),
     RestoreUnsupported,
     RestoreFailure,
 }
+
+#[derive(Clone, Copy, Debug)]
+enum JointRestore {
+    Success,
+    Unsupported,
+    Failure,
+    Alias,
+    Malformed,
+}
+
 struct Provider {
     inner: InProcessProvider,
     foreign: InProcessProvider,
@@ -55,12 +64,9 @@ impl Provider {
         input: &GpuTensorHandle,
         axis: Option<usize>,
     ) -> anyhow::Result<GpuTensorHandle> {
-        let call = self.calls.fetch_add(1, Ordering::SeqCst);
+        self.calls.fetch_add(1, Ordering::SeqCst);
         match self.mode {
             Mode::Unsupported => return Err(unsupported_provider_operation("median fixture")),
-            Mode::LaterUnsupported if call > 0 => {
-                return Err(unsupported_provider_operation("later median fixture"))
-            }
             Mode::Failure => {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::BrokenPipe,
@@ -68,14 +74,7 @@ impl Provider {
                 )
                 .into())
             }
-            Mode::LaterFailure if call > 0 => {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::BrokenPipe,
-                    "later operational failure",
-                )
-                .into())
-            }
-            Mode::LaterPending if call > 0 => return std::future::pending().await,
+            Mode::PendingReduction => assert_eq!(axis, Some(0)),
             _ => {}
         }
         let shape = match axis {
@@ -86,7 +85,7 @@ impl Provider {
             }
             None => vec![1, 1],
         };
-        if matches!(self.mode, Mode::Alias) || (matches!(self.mode, Mode::LaterAlias) && call > 0) {
+        if matches!(self.mode, Mode::Alias) {
             return self
                 .alias
                 .lock()
@@ -135,10 +134,62 @@ impl Provider {
         } else {
             output
         };
+        self.track_produced(&output);
+        if matches!(self.mode, Mode::PendingReduction) {
+            // Simulate an asynchronous completion after the actual hook has
+            // allocated its result. The provider future still owns it.
+            std::future::pending::<()>().await;
+        }
+        Ok(output)
+    }
+
+    fn track_produced(&self, output: &GpuTensorHandle) {
         self.produced
             .lock()
             .unwrap()
             .push(output.allocation_lease().downgrade());
+    }
+
+    fn restore_joint(
+        &self,
+        host: &HostNumericTensorView<'_>,
+        mode: JointRestore,
+    ) -> ProviderExecutionResult<GpuTensorHandle> {
+        assert_eq!(host.shape, &[1, 1]);
+        assert_eq!(host.storage, GpuTensorStorage::Real);
+        // The sequential median of column medians is 3.5, not 2.5.
+        assert!(matches!(host.data, HostNumericDataView::F64(values) if values == &[2.5]));
+        let output = match mode {
+            JointRestore::Success => self.inner.upload_numeric_raw(host)?,
+            JointRestore::Unsupported => {
+                return Err(unsupported_provider_operation("joint median restoration").into());
+            }
+            JointRestore::Failure => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "joint median restoration operational failure",
+                )
+                .into());
+            }
+            JointRestore::Alias => {
+                return Ok(self
+                    .alias
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .expect("borrowed source requested as the result")
+                    .acquire()
+                    .expect("original operand remains live during restoration")
+                    .with_view(GpuTensorView::contiguous(host.shape.to_vec()))
+                    .expect("alias view fits the original backing"));
+            }
+            JointRestore::Malformed => self.inner.upload_numeric_raw(&HostNumericTensorView {
+                data: HostNumericDataView::F32(&[2.5]),
+                shape: host.shape,
+                storage: host.storage,
+            })?,
+        };
+        self.track_produced(&output);
         Ok(output)
     }
 }
@@ -158,6 +209,9 @@ impl AccelProvider for Provider {
         host: &HostNumericTensorView<'_>,
     ) -> runmat_accelerate_api::ProviderExecutionResult<GpuTensorHandle> {
         self.uploads.fetch_add(1, Ordering::SeqCst);
+        if let Mode::JointRestore(mode) = self.mode {
+            return self.restore_joint(host, mode);
+        }
         if matches!(self.mode, Mode::RestoreUnsupported | Mode::RestoreFailure) {
             assert_eq!(host.shape, &[1, 3]);
             assert!(
@@ -186,6 +240,9 @@ impl AccelProvider for Provider {
         input: &'a GpuTensorHandle,
     ) -> AccelNumericDownloadFuture<'a> {
         self.downloads.fetch_add(1, Ordering::SeqCst);
+        if matches!(self.mode, Mode::PendingJointReadback) && input.shape() == [2, 2] {
+            return Box::pin(std::future::pending());
+        }
         self.inner.download_numeric(input)
     }
     fn reduce_median<'a>(
@@ -227,6 +284,10 @@ fn assert_original_error(error: &runmat_runtime::RuntimeError) {
         .unwrap()
         .downcast_ref::<ProviderExecutionError>()
         .expect("typed execution failure");
+    assert_broken_pipe(carrier);
+}
+
+fn assert_broken_pipe(carrier: &ProviderExecutionError) {
     let mut current: &(dyn std::error::Error + 'static) = carrier;
     loop {
         if let Some(error) = current.downcast_ref::<std::io::Error>() {
@@ -323,62 +384,96 @@ fn median_rejects_provider_metadata_and_original_aliases_without_gather() {
 }
 
 #[test]
-fn median_intermediates_retire_on_later_failure_unsupported_alias_and_cancellation() {
-    use std::{
-        future::Future,
-        task::{Context, Poll},
-    };
+fn joint_median_restores_once_and_preserves_typed_outcomes_and_retirement() {
     for mode in [
-        Mode::LaterFailure,
-        Mode::LaterUnsupported,
-        Mode::LaterAlias,
-        Mode::LaterPending,
+        JointRestore::Success,
+        JointRestore::Unsupported,
+        JointRestore::Failure,
+        JointRestore::Alias,
+        JointRestore::Malformed,
     ] {
-        let provider = Provider::new(mode);
-        let _active = ThreadProviderGuard::set(Some(provider));
-        let input = input(provider);
-        *provider.alias.lock().unwrap() = Some(input.downgrade());
-        let weak = input.allocation_lease().downgrade();
-        let args = vec![Value::GpuTensor(input.clone()), axes()];
-        drop(call_builtin_async_with_outputs("median", &args, 1));
-        assert_eq!(provider.calls.load(Ordering::SeqCst), 0);
-        if matches!(mode, Mode::LaterPending) {
-            let mut future = Box::pin(call_builtin_async_with_outputs("median", &args, 1));
-            let waker = futures::task::noop_waker();
-            assert!(matches!(
-                future.as_mut().poll(&mut Context::from_waker(&waker)),
-                Poll::Pending
-            ));
-            assert!(provider.produced.lock().unwrap()[0].acquire().is_some());
-            drop(future);
-        } else {
+        for explicit in [false, true] {
+            let provider = Provider::new(Mode::JointRestore(mode));
+            let _active = ThreadProviderGuard::set(Some(provider));
+            let input = input(provider)
+                .with_provenance(if explicit {
+                    GpuHandleProvenance::Explicit
+                } else {
+                    GpuHandleProvenance::Automatic
+                })
+                .unwrap();
+            *provider.alias.lock().unwrap() = Some(input.downgrade());
+            let weak = input.allocation_lease().downgrade();
+            let args = [Value::GpuTensor(input.clone()), axes()];
             let result = block_on(call_builtin_async_with_outputs("median", &args, 1));
+            assert_eq!(provider.calls.load(Ordering::SeqCst), 0, "{mode:?}");
+            assert_eq!(provider.downloads.load(Ordering::SeqCst), 1, "{mode:?}");
+            assert_eq!(provider.uploads.load(Ordering::SeqCst), 1, "{mode:?}");
             match mode {
-                Mode::LaterUnsupported => {
-                    assert!(matches!(result.unwrap().value(), Value::GpuTensor(_)))
+                JointRestore::Success => {
+                    let result = result.unwrap();
+                    let Value::GpuTensor(output) = result.value() else {
+                        panic!("successful restoration must remain resident");
+                    };
+                    assert!(!output.shares_allocation_with(&input));
+                    assert_eq!(handle_is_explicit(output), explicit);
+                    assert_eq!(output.shape(), &[1, 1]);
+                    assert_eq!(
+                        block_on(provider.inner.download(output)).unwrap().data,
+                        [2.5]
+                    );
+                    assert!(provider.produced.lock().unwrap()[0].acquire().is_some());
                 }
-                Mode::LaterFailure => assert_original_error(&result.unwrap_err()),
-                Mode::LaterAlias => {
-                    assert_eq!(result.unwrap_err().gpu_gather_retry, GpuGatherRetry::Never)
+                JointRestore::Unsupported if !explicit => {
+                    let result = result.unwrap();
+                    let Value::Tensor(output) = result.value() else {
+                        panic!("automatic typed unsupported restoration retains the host tensor");
+                    };
+                    assert_eq!(output.shape(), &[1, 1]);
+                    assert_eq!(output.as_f64_slice(), Some(&[2.5][..]));
                 }
-                _ => unreachable!(),
+                _ => {
+                    let error = result.unwrap_err();
+                    assert_eq!(error.gpu_gather_retry, GpuGatherRetry::Never, "{mode:?}");
+                    let cause = error
+                        .source
+                        .as_ref()
+                        .and_then(|source| source.downcast_ref::<NumericUploadError>())
+                        .expect("typed joint restoration failure");
+                    match (mode, cause) {
+                        (JointRestore::Unsupported, NumericUploadError::Provider(error)) => {
+                            assert!(error.is_unsupported());
+                        }
+                        (JointRestore::Failure, NumericUploadError::Provider(error)) => {
+                            assert!(!error.is_unsupported());
+                            assert_broken_pipe(error);
+                        }
+                        (
+                            JointRestore::Alias | JointRestore::Malformed,
+                            NumericUploadError::Invalid(_),
+                        ) => {}
+                        _ => panic!("unexpected restoration error for {mode:?}: {cause:?}"),
+                    }
+                }
             }
+            let produced = provider.produced.lock().unwrap();
+            assert_eq!(
+                produced.len(),
+                usize::from(matches!(
+                    mode,
+                    JointRestore::Success | JointRestore::Malformed
+                ))
+            );
+            assert!(produced.iter().all(|lease| lease.acquire().is_none()));
+            assert!(weak.acquire().is_some());
+            assert_eq!(
+                block_on(provider.inner.download(&input)).unwrap().data,
+                [1., 3., 2., 8.]
+            );
+            drop(args);
+            drop(input);
+            assert!(weak.acquire().is_none());
         }
-        assert_eq!(provider.calls.load(Ordering::SeqCst), 2);
-        assert_eq!(
-            provider.downloads.load(Ordering::SeqCst),
-            usize::from(matches!(mode, Mode::LaterUnsupported))
-        );
-        assert!(provider
-            .produced
-            .lock()
-            .unwrap()
-            .iter()
-            .all(|weak| weak.acquire().is_none()));
-        assert!(weak.acquire().is_some());
-        drop(args);
-        drop(input);
-        assert!(weak.acquire().is_none());
     }
 }
 

@@ -145,56 +145,74 @@ fn later_unknown_control_blocks_first_control_download() {
 }
 
 #[test]
-fn cancellation_retires_intermediate_but_preserves_resident_axis_control() {
+fn cancellation_retires_owned_median_work_but_preserves_resident_operands() {
     use std::{
         future::Future,
         task::{Context, Poll},
     };
-    let provider = Provider::new(Mode::LaterPending);
-    let _active = ThreadProviderGuard::set(Some(provider));
-    let input = input(provider);
-    let axes = provider
-        .inner
-        .upload(&HostTensorView {
-            data: &[1., 2.],
-            shape: &[1, 2],
-        })
-        .unwrap();
-    let input_weak = input.allocation_lease().downgrade();
-    let axes_weak = axes.allocation_lease().downgrade();
-    let args = [
-        Value::GpuTensor(input.clone()),
-        Value::GpuTensor(axes.clone()),
-    ];
-    let mut future = Box::pin(call_builtin_async_with_outputs("median", &args, 1));
-    let waker = futures::task::noop_waker();
-    assert!(matches!(
-        future.as_mut().poll(&mut Context::from_waker(&waker)),
-        Poll::Pending
-    ));
-    assert_eq!(provider.calls.load(Ordering::SeqCst), 2);
-    assert_eq!(provider.downloads.load(Ordering::SeqCst), 1);
-    assert!(provider.produced.lock().unwrap()[0].acquire().is_some());
-    drop(future);
-    assert!(provider
-        .produced
-        .lock()
-        .unwrap()
-        .iter()
-        .all(|lease| lease.acquire().is_none()));
-    assert_eq!(
-        block_on(provider.inner.download(&input)).unwrap().data,
-        [1., 3., 2., 8.]
-    );
-    assert_eq!(
-        block_on(provider.inner.download(&axes)).unwrap().data,
-        [1., 2.]
-    );
-    assert_eq!(provider.uploads.load(Ordering::SeqCst), 0);
-    drop(args);
-    drop((input, axes));
-    assert!(input_weak.acquire().is_none());
-    assert!(axes_weak.acquire().is_none());
+    for joint in [false, true] {
+        let (mode, dims) = if joint {
+            // A joint fiber waits on the primary readback, after downloading
+            // the resident control. No axis kernel or upload can run yet.
+            (Mode::PendingJointReadback, [1., 2.])
+        } else {
+            // A beyond-rank dimension is inert. One real kernel can hold a
+            // provider-owned output while its future is still pending.
+            (Mode::PendingReduction, [1., 3.])
+        };
+        let provider = Provider::new(mode);
+        let _active = ThreadProviderGuard::set(Some(provider));
+        let input = input(provider);
+        let axes = provider
+            .inner
+            .upload(&HostTensorView {
+                data: &dims,
+                shape: &[1, 2],
+            })
+            .unwrap();
+        let input_weak = input.allocation_lease().downgrade();
+        let axes_weak = axes.allocation_lease().downgrade();
+        let args = [
+            Value::GpuTensor(input.clone()),
+            Value::GpuTensor(axes.clone()),
+        ];
+        drop(call_builtin_async_with_outputs("median", &args, 1));
+        assert_eq!(provider.calls.load(Ordering::SeqCst), 0);
+        assert_eq!(provider.downloads.load(Ordering::SeqCst), 0);
+        let mut future = Box::pin(call_builtin_async_with_outputs("median", &args, 1));
+        let waker = futures::task::noop_waker();
+        assert!(matches!(
+            future.as_mut().poll(&mut Context::from_waker(&waker)),
+            Poll::Pending
+        ));
+        assert_eq!(provider.calls.load(Ordering::SeqCst), usize::from(!joint));
+        assert_eq!(
+            provider.downloads.load(Ordering::SeqCst),
+            1 + usize::from(joint)
+        );
+        {
+            let produced = provider.produced.lock().unwrap();
+            assert_eq!(produced.len(), usize::from(!joint));
+            assert!(produced.iter().all(|lease| lease.acquire().is_some()));
+        }
+        drop(future);
+        assert!(provider
+            .produced
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|lease| lease.acquire().is_none()));
+        assert_eq!(provider.uploads.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            block_on(provider.inner.download(&input)).unwrap().data,
+            [1., 3., 2., 8.]
+        );
+        assert_eq!(block_on(provider.inner.download(&axes)).unwrap().data, dims);
+        drop(args);
+        drop((input, axes));
+        assert!(input_weak.acquire().is_none());
+        assert!(axes_weak.acquire().is_none());
+    }
 }
 
 #[test]
