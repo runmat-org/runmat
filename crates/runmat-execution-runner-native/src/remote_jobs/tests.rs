@@ -34,16 +34,13 @@ impl GraphResultReceipt for IssuingReceipt {
     fn decode_failure_in_context(
         &self,
         runtime: &RuntimeContext,
-        _failure: &runmat_execution::ProgramRuntimeFailure,
+        failure: &runmat_execution::ProgramRuntimeFailure,
     ) -> Result<runmat_runtime::RuntimeError, ExecutionServiceError> {
         self.check_issuing_context(runtime)?;
         if self.reject_decode {
             return Err(ExecutionServiceError::InvalidOutputContract);
         }
-        Ok(runmat_runtime::runtime_error::semantic_error(
-            "Cluster:TestFailure",
-            "test failure",
-        ))
+        runmat_runtime::execution::decode_runtime_failure(failure.clone()).map_err(protocol)
     }
 }
 
@@ -255,21 +252,15 @@ fn remote_console_waits_for_selected_result_acceptance_and_is_delivered_once() {
                 nodes: vec![],
             },
         };
+        let worker_error =
+            runmat_runtime::runtime_error::build_runtime_error("original worker failure")
+                .with_identifier("Cluster:TestFailure")
+                .build();
         let failure = ProgramExecutionResponse::RuntimeFailure {
-            failure: runmat_execution::ProgramRuntimeFailure {
-                message: "original worker failure".into(),
-                identifier: Some("Cluster:TestFailure".into()),
-                span: None,
-                builtin: None,
-                task_id: None,
-                call_frames: vec![],
-                call_frames_elided: 0,
-                call_stack: vec![],
-                phase: None,
-            },
+            failure: runmat_runtime::execution::encode_runtime_failure(&worker_error).unwrap(),
         };
-        // This fixture exercises the host/receipt ordering boundary. Its
-        // selected decoder and transport are synthetic, not a remote run.
+        // Simulate the selected receipt and transport with a source-free worker
+        // failure; the fixture exercises acceptance and console ordering.
         for (case, response, reject_decode, requested_outputs, expected_records) in [
             ("accepted values", success.clone(), false, 0, 1),
             ("refused values", success.clone(), true, 0, 0),
@@ -334,17 +325,21 @@ fn remote_console_waits_for_selected_result_acceptance_and_is_delivered_once() {
             if case == "accepted values" {
                 observed.unwrap();
             } else if case == "accepted failure" {
-                assert_eq!(
-                    observed.unwrap_err().into_runtime_error().identifier(),
-                    Some("Cluster:TestFailure")
-                );
+                let original = observed.unwrap_err().into_runtime_error();
+                assert_eq!(original.identifier(), Some("Cluster:TestFailure"));
+                assert_eq!(original.message(), "original worker failure");
             } else {
                 assert!(observed.is_err(), "{case}");
             }
             // Cached wait/fetch cannot publish the same console again, even
             // when the accepted worker result itself is an exception.
             jobs.wait(record.clone(), &runtime).unwrap().await.unwrap();
-            let _ = record.begin_await(&runtime, Value::Job(record.handle.clone().into()));
+            let cached = record.begin_await(&runtime, Value::Job(record.handle.clone().into()));
+            if case == "accepted failure" {
+                let original = cached.unwrap_err().into_runtime_error();
+                assert_eq!(original.identifier(), Some("Cluster:TestFailure"));
+                assert_eq!(original.message(), "original worker failure");
+            }
             assert!(
                 matches!(
                     record.begin_await(&foreign, Value::Job(record.handle.clone().into())),
