@@ -441,10 +441,21 @@ pub trait FsProvider: Send + Sync + 'static {
         writable: bool,
     ) -> io::Result<Option<workspace::streaming::WorkspaceTransferAccess<'_>>> {
         self.workspace_transfer()
-            .map(|transfer| workspace::streaming::WorkspaceTransferAccess::new(
-                transfer, scope.clone(), scope, writable,
-            ))
+            .map(|transfer| {
+                workspace::streaming::WorkspaceTransferAccess::new(
+                    transfer,
+                    scope.clone(),
+                    scope,
+                    writable,
+                )
+            })
             .transpose()
+    }
+
+    /// Bounded coherent transactions owned by this process. A remote provider
+    /// must use scoped streaming, even if it supports older publication APIs.
+    fn local_workspace_authority(&self) -> Option<&dyn workspace_access::LocalWorkspaceAuthority> {
+        None
     }
 
     /// Capability metadata only; capture and publication still perform admission.

@@ -339,6 +339,12 @@ impl MemoryFsProvider {
 
 #[async_trait(?Send)]
 impl FsProvider for MemoryFsProvider {
+    fn local_workspace_authority(
+        &self,
+    ) -> Option<&dyn crate::workspace_access::LocalWorkspaceAuthority> {
+        Some(self)
+    }
+
     fn supports_workspace_transactions(&self) -> bool {
         true
     }

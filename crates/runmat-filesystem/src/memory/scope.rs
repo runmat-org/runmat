@@ -4,7 +4,6 @@ use super::*;
 use crate::workspace::*;
 use crate::workspace_access::WorkspaceAccess;
 
-#[cfg(target_arch = "wasm32")]
 pub(crate) fn private_transaction(root: &Path) -> io::Result<MemoryFsProvider> {
     let root = normalize_path(root)?;
     let mut provider = MemoryFsProvider::new();
@@ -14,6 +13,35 @@ pub(crate) fn private_transaction(root: &Path) -> io::Result<MemoryFsProvider> {
         .lock()
         .map_err(|_| io::Error::other("snapshot lock poisoned"))?;
     ensure_dirs(&mut tree, &root)?;
+    drop(tree);
+    Ok(provider)
+}
+
+pub(crate) fn from_local_snapshot(snapshot: WorkspaceSnapshot) -> io::Result<MemoryFsProvider> {
+    let provider = private_transaction(&snapshot.root)?;
+    let mut tree = provider
+        .inner
+        .lock()
+        .map_err(|_| io::Error::other("snapshot lock poisoned"))?;
+    for file in snapshot.files {
+        let path = snapshot.root.join(file.path);
+        ensure_parent_dirs(&mut tree, &path)?;
+        if tree.entries.contains_key(&path) {
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "workspace paths overlap",
+            ));
+        }
+        tree.entries.insert(
+            path,
+            MemoryEntry::File {
+                bytes: Arc::new(file.bytes),
+                revision: file.version,
+                readonly: file.readonly,
+                identity: Arc::new(AtomicU64::new(0)),
+            },
+        );
+    }
     drop(tree);
     Ok(provider)
 }

@@ -1,4 +1,4 @@
-//! A staged view for synchronous algorithms that use remote workspace data.
+//! A staged view for synchronous algorithms that use coherent workspace data.
 //! Only the original scoped authority can publish the result.
 use crate::{
     capture_resource_lease_for_effect,
@@ -14,6 +14,8 @@ use std::{
     sync::Arc,
 };
 
+mod local;
+
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(not(target_arch = "wasm32"))]
@@ -27,12 +29,19 @@ pub struct WorkspaceTransaction {
     provider: Arc<dyn FsProvider>,
     resource: Option<CapturedFsResourceLease>,
     logical: WorkspaceTransferScope,
-    wire: WorkspaceTransferScope,
     root: PathBuf,
     revision: WorkspaceRevision,
-    stage: Staging,
+    stage: TransactionStage,
     writable: bool,
     maximum_resident_bytes: u64,
+}
+
+enum TransactionStage {
+    Local(local::Stage),
+    Streamed {
+        wire: WorkspaceTransferScope,
+        files: Staging,
+    },
 }
 
 impl WorkspaceTransaction {
@@ -85,7 +94,23 @@ impl WorkspaceTransaction {
             check_resource(resource.as_ref())
         };
         check()?;
-        let access = open(&provider, &logical, writable)?;
+        let Some(access) = open(&provider, &logical, writable)? else {
+            let authority = provider
+                .local_workspace_authority()
+                .ok_or_else(missing_streaming)?;
+            let (stage, revision) =
+                local::Stage::capture(authority, &root, maximum_resident_bytes, &mut check)?;
+            return Ok(Self {
+                provider,
+                resource,
+                logical,
+                root,
+                revision,
+                stage: TransactionStage::Local(stage),
+                writable,
+                maximum_resident_bytes,
+            });
+        };
         let mut traversal =
             WorkspaceManifestTraversal::new(access.wire.clone()).map_err(invalid)?;
         let mut stage = Staging::new(&root, maximum_resident_bytes)?;
@@ -152,17 +177,19 @@ impl WorkspaceTransaction {
             provider,
             resource,
             logical,
-            wire,
             root,
             revision,
-            stage,
+            stage: TransactionStage::Streamed { wire, files: stage },
             writable,
             maximum_resident_bytes,
         })
     }
 
     pub fn view(&self) -> Arc<dyn FsProvider> {
-        self.stage.view()
+        match &self.stage {
+            TransactionStage::Local(stage) => stage.view(),
+            TransactionStage::Streamed { files, .. } => files.view(),
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -181,8 +208,24 @@ impl WorkspaceTransaction {
             check_resource(self.resource.as_ref())
         };
         check()?;
-        let access = open(&self.provider, &self.logical, true)?;
-        if access.wire != self.wire {
+        let (wire, stage) = match self.stage {
+            TransactionStage::Local(stage) => {
+                let authority = self
+                    .provider
+                    .local_workspace_authority()
+                    .ok_or_else(missing_streaming)?;
+                return stage.commit(
+                    authority,
+                    self.root,
+                    self.revision,
+                    self.resource.as_ref(),
+                    &mut check,
+                );
+            }
+            TransactionStage::Streamed { wire, files } => (wire, files),
+        };
+        let access = open(&self.provider, &self.logical, true)?.ok_or_else(missing_streaming)?;
+        if access.wire != wire {
             return Err(io::Error::new(
                 ErrorKind::PermissionDenied,
                 "original workspace mount changed before publication",
@@ -190,18 +233,17 @@ impl WorkspaceTransaction {
         }
         let start = WorkspacePublicationStart {
             id: WorkspacePublicationId::new(),
-            selection: self.wire.clone(),
+            selection: wire,
             expected_revision: self.revision,
         };
         let mut publisher = Publisher::new(access.transfer, &start)?;
         let mut hash_buffer = vec![0; self.maximum_resident_bytes.min(256 * 1024) as usize];
-        for path in self.stage.paths(false)? {
+        for path in stage.paths(false)? {
             check()?;
             let path = path?;
-            let mut source = self.stage.open_file(&path).await?;
+            let mut source = stage.open_file(&path).await?;
             let identity = hash_file(source.as_mut(), &mut hash_buffer, &mut check).await?;
-            if self
-                .stage
+            if stage
                 .original(&path)?
                 .is_some_and(|before| before == identity)
             {
@@ -223,10 +265,10 @@ impl WorkspaceTransaction {
                 .push(StagedWorkspaceEdit::Write { path, upload }, &mut check)
                 .await?;
         }
-        for path in self.stage.paths(true)? {
+        for path in stage.paths(true)? {
             check()?;
             let path = path?;
-            if !self.stage.exists(&path)? {
+            if !stage.exists(&path)? {
                 publisher
                     .push(StagedWorkspaceEdit::Remove { path }, &mut check)
                     .await?;
@@ -271,22 +313,25 @@ fn open<'a>(
     provider: &'a Arc<dyn FsProvider>,
     scope: &WorkspaceTransferScope,
     writable: bool,
-) -> io::Result<WorkspaceTransferAccess<'a>> {
-    let access = provider
-        .open_workspace_transfer(scope.clone(), writable)?
-        .ok_or_else(|| {
-            io::Error::new(
-                ErrorKind::Unsupported,
-                "this provider has no scoped workspace streaming authority",
-            )
-        })?;
-    if !access.matches(scope, writable) {
+) -> io::Result<Option<WorkspaceTransferAccess<'a>>> {
+    let access = provider.open_workspace_transfer(scope.clone(), writable)?;
+    if access
+        .as_ref()
+        .is_some_and(|access| !access.matches(scope, writable))
+    {
         return Err(io::Error::new(
             ErrorKind::PermissionDenied,
             "provider returned a different workspace selection",
         ));
     }
     Ok(access)
+}
+
+fn missing_streaming() -> io::Error {
+    io::Error::new(
+        ErrorKind::Unsupported,
+        "this provider has no scoped workspace streaming authority",
+    )
 }
 
 fn check_resource(resource: Option<&CapturedFsResourceLease>) -> io::Result<()> {
