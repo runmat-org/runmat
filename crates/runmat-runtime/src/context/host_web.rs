@@ -1,0 +1,176 @@
+//! External URL launches belong to the selected application host.
+use super::RuntimeContext;
+use crate::RuntimeError;
+use url::Url;
+
+/// An external address. Local paths and inline HTML use the viewer's
+/// filesystem and presentation authority instead of this transport.
+#[derive(Clone, Eq, PartialEq)]
+pub struct ExternalWebTarget(Url);
+
+impl ExternalWebTarget {
+    pub fn parse(address: &str) -> Result<Self, RuntimeError> {
+        let invalid = || {
+            crate::build_runtime_error("web: expected a valid HTTP, HTTPS, or mailto URL")
+                .with_builtin("web")
+                .with_identifier("RunMat:web:InvalidExternalAddress")
+                .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+                .build()
+        };
+        if address.trim() != address || address.chars().any(char::is_control) {
+            return Err(invalid());
+        }
+        let url = Url::parse(address).map_err(|_| invalid())?;
+        match url.scheme() {
+            "http" | "https" if url.has_host() => Ok(Self(url)),
+            "mailto" if url.cannot_be_a_base() => Ok(Self(url)),
+            _ => Err(invalid()),
+        }
+    }
+
+    /// Supply this canonical URL as an argument to the platform opener.
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExternalWebLaunch {
+    Opened,
+    NoBrowser,
+    LaunchFailed,
+}
+
+impl ExternalWebLaunch {
+    pub fn status_code(self) -> u8 {
+        match self {
+            Self::Opened => 0,
+            Self::NoBrowser => 1,
+            Self::LaunchFailed => 2,
+        }
+    }
+}
+
+impl RuntimeContext {
+    pub async fn launch_external_web(
+        &self,
+        target: ExternalWebTarget,
+    ) -> Result<ExternalWebLaunch, RuntimeError> {
+        let host = self.service_ports().host().ok_or_else(unavailable)?;
+        self.cpu_cooperation()
+            .await_cancellable(async { host.launch_external_web(target).await })
+            .await
+            .map_err(|error| error.into_runtime_error_in_context(Some(self)))?
+    }
+}
+
+pub(super) fn unavailable() -> RuntimeError {
+    crate::build_runtime_error("The active host does not provide external browser launches")
+        .with_identifier("RunMat:host:ExternalWebUnavailable")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::context::{
+        HostInteraction, RuntimeHostService, RuntimeServiceFuture, RuntimeServicePorts,
+    };
+    use futures::executor::block_on;
+    use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn external_web_target_excludes_local_and_unsupported_schemes() {
+        for (input, expected) in [
+            ("HTTPS://example.test/a%20b", "https://example.test/a%20b"),
+            ("mailto:local@example.test", "mailto:local@example.test"),
+        ] {
+            assert_eq!(ExternalWebTarget::parse(input).unwrap().as_str(), expected);
+        }
+        for input in [
+            "notes.html",
+            "file:///workspace/notes.html",
+            "text://<h1>Hi</h1>",
+            "unknown:external",
+            " https://example.test/",
+            "ht\ntps://example.test/",
+        ] {
+            let Err(error) = ExternalWebTarget::parse(input) else {
+                panic!("expected external address rejection: {input}");
+            };
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:web:InvalidExternalAddress")
+            );
+        }
+    }
+
+    struct Host {
+        calls: Cell<usize>,
+        response: ExternalWebLaunch,
+    }
+
+    impl RuntimeHostService for Host {
+        fn console(&self, _: crate::console::ConsoleStream, _: crate::console::ConsoleText) {}
+        fn warning(&self, _: crate::warning_store::RuntimeWarning) {}
+        fn interact(
+            &self,
+            _: HostInteraction,
+        ) -> RuntimeServiceFuture<Result<crate::interaction::InteractionResponse, RuntimeError>>
+        {
+            panic!("launch must not use console interaction")
+        }
+        fn launch_external_web(
+            &self,
+            target: ExternalWebTarget,
+        ) -> RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>> {
+            assert_eq!(target.as_str(), "https://example.test/");
+            self.calls.set(self.calls.get() + 1);
+            let response = self.response;
+            Box::pin(async move { Ok(response) })
+        }
+    }
+
+    #[test]
+    fn external_web_uses_the_selected_host_and_observed_status() {
+        let context =
+            || RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let target = || ExternalWebTarget::parse("https://example.test").unwrap();
+        let ambient_host = Rc::new(Host {
+            calls: Cell::new(0),
+            response: ExternalWebLaunch::Opened,
+        });
+        let ambient_context = context()
+            .with_service_ports(RuntimeServicePorts::default().with_host(ambient_host.clone()));
+        let _ambient = ambient_context.enter();
+        assert_eq!(
+            block_on(context().launch_external_web(target()))
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:host:ExternalWebUnavailable")
+        );
+        for (response, code) in [
+            (ExternalWebLaunch::Opened, 0),
+            (ExternalWebLaunch::NoBrowser, 1),
+            (ExternalWebLaunch::LaunchFailed, 2),
+        ] {
+            let host = Rc::new(Host {
+                calls: Cell::new(0),
+                response,
+            });
+            let selected = context()
+                .with_service_ports(RuntimeServicePorts::default().with_host(host.clone()));
+            drop(selected.launch_external_web(target()));
+            assert_eq!(host.calls.get(), 0);
+            assert_eq!(
+                block_on(selected.launch_external_web(target()))
+                    .unwrap()
+                    .status_code(),
+                code,
+            );
+            assert_eq!(host.calls.get(), 1);
+        }
+        assert_eq!(ambient_host.calls.get(), 0);
+    }
+}

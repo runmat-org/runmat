@@ -578,6 +578,16 @@ pub trait RuntimeHostService {
         Box::pin(async { Err(super::host_document::unavailable()) })
     }
 
+    /// Ask the owning application to launch an external URL. The request
+    /// starts on first poll. Drop retires unaccepted work; it does not close
+    /// a separate application after the platform accepts the launch.
+    fn launch_external_web(
+        &self,
+        _target: super::ExternalWebTarget,
+    ) -> RuntimeServiceFuture<Result<super::ExternalWebLaunch, RuntimeError>> {
+        Box::pin(async { Err(super::host_web::unavailable()) })
+    }
+
     fn select_file_open(
         &self,
         _request: runmat_filesystem::OpenFileDialogRequest,

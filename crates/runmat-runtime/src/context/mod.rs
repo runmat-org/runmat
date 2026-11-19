@@ -40,6 +40,7 @@ mod host_clipboard;
 mod host_dialog;
 mod host_document;
 pub mod host_effect;
+mod host_web;
 pub(crate) mod profiler;
 pub use profiler::{
     PreparedProfilerCollector, ProfilerAction, ProfilerCallEdge, ProfilerCapacities,
@@ -186,6 +187,7 @@ pub use host_dialog::{
 };
 pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
+pub use host_web::{ExternalWebLaunch, ExternalWebTarget};
 pub(crate) use local_task_admission::LocalTaskCommandOrigin;
 #[cfg(target_arch = "wasm32")]
 pub use local_tasks::BrowserLocalTaskSupervisor;
