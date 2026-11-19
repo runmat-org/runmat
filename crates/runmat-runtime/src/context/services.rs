@@ -1679,6 +1679,22 @@ pub trait RuntimeDistributedService {
         })
     }
 
+    /// Stage a bounded zero-output console preview. No distributed value may
+    /// be installed for this transient result.
+    fn preview_row_suffix(
+        &self,
+        _runtime: super::RuntimeContext,
+        _handle: runmat_value::SharedDistributedHandle,
+        _rows: usize,
+    ) -> RuntimeServiceFuture<Result<crate::execution::RootedValue, RuntimeError>> {
+        Box::pin(async {
+            Err(crate::runtime_error::semantic_error(
+                "RunMat:tail:DistributedDisplayUnavailable",
+                "tail: the selected distributed owner cannot prepare a console preview",
+            ))
+        })
+    }
+
     fn invoke(
         &self,
         request: RuntimeDistributedCallRequest,

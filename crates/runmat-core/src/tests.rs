@@ -2,6 +2,8 @@ use crate::*;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/executable_roots.rs"]
 mod executable_roots;
+#[path = "tests/distributed_preview.rs"]
+mod distributed_preview;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/genetic_solver.rs"]
 mod genetic_solver;
@@ -16026,24 +16028,80 @@ expectedCyclicSuffix = rows(4:5, :, :);
         );
     }
 
-    for (command, identifier) in [
-        ("tail(byRow)", "RunMat:tail:DistributedDisplayUnavailable"),
-        (
-            "ignored = tail(onGrid, 2);",
-            "RunMat:tail:DistributedPlacementUnavailable",
+    let before = block_on(owner.select_row_suffix(runtime.clone(), by_block.clone(), 2))
+        .expect("slice before preview");
+    let preview = execute_text_request(
+        &mut session,
+        "ans = uint64(123456);\ntail(byRow, 2)\nassert(ans == uint64(123456));",
+    )
+    .expect("distributed console preview");
+    assert!(preview.diagnostics.is_empty(), "{:?}", preview.diagnostics);
+    let reference = execute_text_request(&mut session, "disp(expectedCyclicSuffix)")
+        .expect("canonical local display");
+    assert!(
+        reference.diagnostics.is_empty(),
+        "{:?}",
+        reference.diagnostics
+    );
+    let stdout = |outcome: &abi::ExecutionOutcome| {
+        outcome
+            .streams
+            .iter()
+            .filter(|entry| entry.stream == runmat_runtime::console::ConsoleStream::Stdout)
+            .map(|entry| entry.text.as_str())
+            .collect::<String>()
+    };
+    let preview = stdout(&preview);
+    assert!(preview.contains("9007199254740993"));
+    assert_eq!(preview, stdout(&reference));
+    let host = std::rc::Rc::new(
+        runmat_runtime::context::PortableConsoleHost::new(
+            runmat_execution::console::ConsoleLimits {
+                max_records: 1,
+                max_text_bytes: 8,
+            },
+        )
+        .unwrap(),
+    );
+    let limited = runtime
+        .clone()
+        .with_service_ports(runtime.service_ports().clone().with_host(host.clone()));
+    let denied = block_on(
+        runmat_runtime::dispatcher::call_builtin_async_with_outputs_in_context(
+            &limited,
+            "tail",
+            &[
+                runmat_value::Value::Distributed(by_block.clone()),
+                runmat_value::Value::Num(2.0),
+            ],
+            0,
         ),
-    ] {
-        let outcome =
-            execute_text_request(&mut session, command).expect("distributed tail diagnostic");
-        assert!(
-            outcome
-                .diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.code == identifier),
-            "{command}: {:?}",
-            outcome.diagnostics
-        );
-    }
+    )
+    .expect_err("preview must obey the host console text limit");
+    assert_eq!(
+        denied.identifier(),
+        Some("RunMat:tail:DistributedDisplayUnavailable")
+    );
+    assert!(host.finish(true).unwrap().records().is_empty());
+    let after = block_on(owner.select_row_suffix(runtime.clone(), by_block.clone(), 2))
+        .expect("slice after preview");
+    assert_eq!(
+        after.generation,
+        before.generation + 1,
+        "preview must not reserve a distributed record"
+    );
+    distributed_preview::assert_pending_preview_fence(&runtime, by_block);
+
+    let unsupported = execute_text_request(&mut session, "ignored = tail(onGrid, 2);")
+        .expect("distributed tail diagnostic");
+    assert!(
+        unsupported
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "RunMat:tail:DistributedPlacementUnavailable"),
+        "{:?}",
+        unsupported.diagnostics
+    );
 }
 
 #[cfg(not(target_arch = "wasm32"))]

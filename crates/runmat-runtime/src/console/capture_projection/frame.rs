@@ -88,13 +88,16 @@ impl CaptureFrameOwner {
         &self,
         entry: ConsoleEntry,
         context: &RuntimeContext,
+        commit_check: super::super::ConsoleCommitCheck<'_>,
     ) -> Result<(), HostAllocationError> {
         if !self.active() {
             return Err(HostAllocationError::StaleAuthority);
         }
+        super::super::check_console_commit(commit_check)?;
         let snapshot = self.entries().borrow().snapshot_push()?;
         let prepared = AdmittedOverlayVec::<ConsoleEntry>::prepare_push(context, snapshot)?;
         let prepared = prepared.checkpoint(context).map_err(|(error, _)| error)?;
+        super::super::check_console_commit(commit_check)?;
         if !self.active() {
             return Err(HostAllocationError::StaleAuthority);
         }

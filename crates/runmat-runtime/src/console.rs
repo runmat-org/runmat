@@ -95,13 +95,20 @@ pub fn record_console_output<'a>(
     stream: ConsoleStream,
     text: impl Into<Cow<'a, str>>,
 ) -> Result<(), crate::RuntimeError> {
-    record_console_text(stream, text.into(), false)
+    record_console_text(stream, text.into(), false, None)
+}
+
+type ConsoleCommitCheck<'a> = Option<&'a dyn Fn() -> Result<(), HostAllocationError>>;
+
+fn check_console_commit(check: ConsoleCommitCheck<'_>) -> Result<(), HostAllocationError> {
+    check.map_or(Ok(()), |check| check())
 }
 
 fn record_console_text(
     stream: ConsoleStream,
     text: Cow<'_, str>,
     append_newline: bool,
+    commit_check: ConsoleCommitCheck<'_>,
 ) -> Result<(), crate::RuntimeError> {
     let needs_newline = append_newline && !text.ends_with('\n');
     let text_len = text
@@ -109,6 +116,8 @@ fn record_console_text(
         .checked_add(usize::from(needs_newline))
         .ok_or_else(|| console_admission(None, HostAllocationError::Overflow))?;
     let runtime = crate::context::legacy::active();
+    check_console_commit(commit_check)
+        .map_err(|error| console_admission(runtime.as_ref(), error))?;
     let text = if let Some(runtime) = runtime.as_ref() {
         if HostAllocationReceipt::policy(Some(runtime))
             .map_err(|error| console_admission(Some(runtime), error))?
@@ -120,6 +129,8 @@ fn record_console_text(
                 _ => text_len,
             })
             .map_err(|error| console_admission(Some(runtime), error))?;
+            check_console_commit(commit_check)
+                .map_err(|error| console_admission(Some(runtime), error))?;
             let receipt = HostAllocationReceipt::admit(
                 Some(runtime),
                 HostAllocationPlan::new(0, retained)
@@ -172,8 +183,13 @@ fn record_console_text(
         timestamp_ms: now_ms(),
     };
     let entry = if let Some(runtime) = runtime.as_ref() {
-        match ConsoleCaptureProjection::record(runtime.console_capture_projection(), entry, runtime)
-            .map_err(|error| console_admission(Some(runtime), error))?
+        match ConsoleCaptureProjection::record(
+            runtime.console_capture_projection(),
+            entry,
+            runtime,
+            commit_check,
+        )
+        .map_err(|error| console_admission(Some(runtime), error))?
         {
             capture_projection::CaptureRoute::Captured => return Ok(()),
             capture_projection::CaptureRoute::Uncaptured(entry) => entry,
@@ -181,6 +197,8 @@ fn record_console_text(
     } else {
         entry
     };
+    check_console_commit(commit_check)
+        .map_err(|error| console_admission(runtime.as_ref(), error))?;
     let entry = match with_console_state(|state| {
         if let Some(current) = state.captures.last_mut() {
             current.push(entry);
@@ -200,9 +218,16 @@ fn record_console_text(
         .as_ref()
         .is_none_or(|host| !host.owns_console_retention())
     {
-        append_buffer_entry(entry.clone(), runtime.as_ref())?;
+        append_buffer_entry(entry.clone(), runtime.as_ref(), commit_check)?;
+    } else {
+        check_console_commit(commit_check)
+            .map_err(|error| console_admission(runtime.as_ref(), error))?;
     }
     write_diary_entry(&entry);
+    // Diary filesystem callbacks can reenter the session. A subsequent live
+    // sink must still belong to the original rendering invocation.
+    check_console_commit(commit_check)
+        .map_err(|error| console_admission(runtime.as_ref(), error))?;
 
     if let Some(host) = host {
         host.console(entry.stream, entry.text);
@@ -285,7 +310,17 @@ pub fn record_console_line<'a>(
     stream: ConsoleStream,
     text: impl Into<Cow<'a, str>>,
 ) -> Result<(), crate::RuntimeError> {
-    record_console_text(stream, text.into(), true)
+    record_console_text(stream, text.into(), true, None)
+}
+
+/// Emit through the standard console owner only while the caller's original
+/// authority still permits publication after console admission.
+pub(crate) fn record_console_line_guarded(
+    stream: ConsoleStream,
+    text: String,
+    commit_check: &dyn Fn() -> Result<(), HostAllocationError>,
+) -> Result<(), crate::RuntimeError> {
+    record_console_text(stream, Cow::Owned(text), true, Some(commit_check))
 }
 
 /// Install (or remove) a global forwarder for console output. Passing `None`

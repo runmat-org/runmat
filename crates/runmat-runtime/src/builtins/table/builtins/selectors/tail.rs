@@ -1,8 +1,17 @@
 //! Select the last rows through the array and tabular indexing owners.
 use super::*;
 use crate::builtins::table::object::temporal_row_fields;
-use crate::context::{host_allocation::require_unbounded_workspace, RuntimeContext};
+use crate::context::{
+    host_allocation::{
+        host_allocation_runtime_error, require_unbounded_workspace, CapturedHostAllocation,
+        HostAllocationError,
+    },
+    RuntimeContext,
+};
 use crate::indexing::{plan, value as indexing};
+use crate::parallel::distribution::{
+    await_row_preview_stage, check_row_preview_geometry, validate_row_preview,
+};
 use runmat_value::NumericScalar;
 
 pub(super) async fn evaluate(
@@ -60,28 +69,119 @@ async fn select_distributed(
     limit: usize,
     outputs: Option<usize>,
 ) -> BuiltinResult<Value> {
-    if outputs == Some(0) {
-        return Err(crate::runtime_error::semantic_error(
-            "RunMat:tail:DistributedDisplayUnavailable",
-            "tail: assign the distributed result, then gather it explicitly to display its rows",
-        ));
-    }
     let runtime = runtime.ok_or_else(|| {
         crate::runtime_error::semantic_error(
             "RunMat:tail:DistributedPlacementUnavailable",
             "tail: distributed row selection requires an active execution context",
         )
     })?;
+    let service = runtime
+        .service_ports()
+        .require_distributed("tail")
+        .map_err(|error| error.into_runtime_error())?;
+    if outputs == Some(0) {
+        use runmat_execution::console::MAX_CONSOLE_TEXT_BYTES;
+        let allocation = |cause| {
+            host_allocation_runtime_error(
+                Some(runtime),
+                "RunMat:tail:HostAllocation",
+                "distributed console preview lost its allocation authority",
+                cause,
+            )
+        };
+        let original = runtime.cancellation();
+        let authority = CapturedHostAllocation::capture(runtime).map_err(allocation)?;
+        require_unbounded_workspace(
+            Some(runtime),
+            "tail",
+            "distributed row selection requires an unrestricted workspace",
+        )?;
+        if authority.control_owner().is_some() {
+            return Err(allocation(HostAllocationError::StaleAuthority));
+        }
+        let check = || {
+            authority.check(runtime).map_err(allocation)?;
+            crate::parallel::lease::validate_distributed(runtime, &handle)?;
+            authority.check(runtime).map_err(allocation)?;
+            if !runtime
+                .service_ports()
+                .distributed()
+                .is_some_and(|current| std::rc::Rc::ptr_eq(current, service))
+            {
+                return Err(crate::runtime_error::semantic_error(
+                    "RunMat:tail:DistributedDisplayUnavailable",
+                    "tail: the selected distributed owner changed before console preview",
+                ));
+            }
+            Ok(())
+        };
+        check()?;
+        let (extent, trailing) = handle.global_shape.split_first().ok_or_else(|| {
+            crate::runtime_error::semantic_error(
+                "RunMat:tail:DistributedDisplayUnavailable",
+                "tail: the distributed source has no row axis",
+            )
+        })?;
+        let rows = (*extent).min(u64::try_from(limit).unwrap_or(u64::MAX));
+        check_row_preview_geometry(rows, trailing)?;
+        let preview = await_row_preview_stage(runtime, original, check, async {
+            service
+                .preview_row_suffix(runtime.clone(), handle.clone(), limit)
+                .await
+        })
+        .await?;
+        check()?;
+        validate_row_preview(&preview, rows, trailing, &handle.value.kind)?;
+        let _scope = runtime.enter();
+        let console_bytes = runtime
+            .service_ports()
+            .host()
+            .and_then(|host| host.console_limits())
+            .map_or(MAX_CONSOLE_TEXT_BYTES, |limits| {
+                limits.max_text_bytes.min(MAX_CONSOLE_TEXT_BYTES)
+            });
+        check()?;
+        let lines = crate::builtins::io::disp::format_for_disp(&preview);
+        let bytes = lines.iter().try_fold(0_u64, |total, line| {
+            total
+                .checked_add(u64::try_from(line.len()).ok()?)?
+                .checked_add(1)
+        });
+        if bytes.is_none_or(|bytes| bytes > console_bytes) {
+            return Err(crate::runtime_error::semantic_error(
+                "RunMat:tail:DistributedDisplayUnavailable",
+                "tail: selected rows exceed the console text budget",
+            ));
+        }
+        if !lines.is_empty() {
+            let text = lines.join("\n");
+            check()?;
+            crate::console::record_console_line_guarded(
+                crate::console::ConsoleStream::Stdout,
+                text,
+                &|| {
+                    authority.check(runtime)?;
+                    crate::parallel::lease::validate_distributed(runtime, &handle)
+                        .map_err(|_| HostAllocationError::StaleAuthority)?;
+                    if !runtime
+                        .service_ports()
+                        .distributed()
+                        .is_some_and(|current| std::rc::Rc::ptr_eq(current, service))
+                    {
+                        return Err(HostAllocationError::StaleAuthority);
+                    }
+                    authority.check(runtime)
+                },
+            )?;
+        }
+        return Ok(Value::output_list(Vec::<Value>::new()));
+    }
     require_unbounded_workspace(
         Some(runtime),
         "tail",
         "distributed row selection requires an unrestricted workspace",
     )?;
     crate::parallel::lease::validate_distributed(runtime, &handle)?;
-    let service = runtime
-        .service_ports()
-        .require_distributed("tail")
-        .map_err(|error| error.into_runtime_error())?;
     service
         .select_row_suffix(runtime.clone(), handle, limit)
         .await
