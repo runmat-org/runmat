@@ -68,6 +68,167 @@ fn options(analytic: bool, extra: impl IntoIterator<Item = (&'static str, Value)
 }
 
 #[test]
+fn default_barrier_beam_preserves_feasibility_and_progress_across_constraint_units() {
+    // The published lightest-beam example combines Pa and metre-valued rows.
+    // Changing only the stress unit must not consume its budget in backtracking.
+    let expected_b = (3000.0 * 1.5f64.powi(3) / (16.0 * 70e9 * 0.006))
+        .sqrt()
+        .sqrt();
+    let expected_h = 4.0 * expected_b;
+    for analytic in [false, true] {
+        let mut solved_points = Vec::new();
+        for stress_unit in [1.0, 1e6] {
+            let runtime = runtime();
+            let _entry = runtime.enter();
+            let _bindings = crate::user_functions::test_support::install_exact_named_forwarders(
+                &runtime,
+                &[("beam_area", 2141), ("beam_limits", 2142)],
+            )
+            .unwrap();
+            let objective_calls = Arc::new(AtomicUsize::new(0));
+            let constraint_calls = Arc::new(AtomicUsize::new(0));
+            let oc = objective_calls.clone();
+            let cc = constraint_calls.clone();
+            let _invoker = crate::user_functions::install_semantic_function_invoker(Some(
+                Arc::new(move |id, args, requested| {
+                    let x = numbers(&args[0]);
+                    let b = x[0];
+                    let h = x[1];
+                    let outputs = if id == 2141 {
+                        oc.fetch_add(1, Ordering::SeqCst);
+                        assert_eq!(requested, if analytic { 2 } else { 1 });
+                        let mut values = vec![Value::Num(b * h)];
+                        if analytic {
+                            values.push(array(vec![h, b], vec![2, 1]));
+                        }
+                        values
+                    } else {
+                        assert_eq!(id, 2142);
+                        cc.fetch_add(1, Ordering::SeqCst);
+                        assert_eq!(requested, if analytic { 4 } else { 2 });
+                        let stress = 27000.0 / (b * h * h);
+                        let deflection = 40500.0 / (70e9 * b * h * h * h);
+                        let mut values = vec![
+                            array(
+                                vec![
+                                    (stress - 160e6) / stress_unit,
+                                    deflection - 0.006,
+                                    h - 4.0 * b,
+                                ],
+                                vec![3, 1],
+                            ),
+                            empty(),
+                        ];
+                        if analytic {
+                            values.push(array(
+                                vec![
+                                    -stress / (b * stress_unit),
+                                    -2.0 * stress / (h * stress_unit),
+                                    -deflection / b,
+                                    -3.0 * deflection / h,
+                                    -4.0,
+                                    1.0,
+                                ],
+                                vec![2, 3],
+                            ));
+                            values.push(array(Vec::new(), vec![2, 0]));
+                        }
+                        values
+                    };
+                    Box::pin(async move { result(outputs) })
+                }),
+            ))
+            .unwrap();
+            let _count = crate::output_count::push_output_count(Some(5)).unwrap();
+            for (iterations, evaluations, full) in [(3, 40, false), (1000, 3000, true)] {
+                objective_calls.store(0, Ordering::SeqCst);
+                constraint_calls.store(0, Ordering::SeqCst);
+                let output = block_on(execute(
+                    Some(&runtime),
+                    args(vec![
+                        Value::FunctionHandle("beam_area".into()),
+                        array(vec![0.05, 0.10], vec![1, 2]),
+                        empty(),
+                        empty(),
+                        empty(),
+                        empty(),
+                        array(vec![0.02, 0.02], vec![1, 2]),
+                        array(vec![0.10, 0.25], vec![1, 2]),
+                        Value::FunctionHandle("beam_limits".into()),
+                        structure([
+                            ("Display", Value::from("off")),
+                            ("SpecifyObjectiveGradient", Value::Bool(analytic)),
+                            ("SpecifyConstraintGradient", Value::Bool(analytic)),
+                            ("MaxIterations", Value::Num(iterations as f64)),
+                            ("MaxFunctionEvaluations", Value::Num(evaluations as f64)),
+                            ("OptimalityTolerance", Value::Num(1e-7)),
+                            ("ConstraintTolerance", Value::Num(1e-7)),
+                        ]),
+                    ]),
+                ))
+                .unwrap();
+                let values = output.as_slice();
+                let x = numbers(&values[0]);
+                let flag = numbers(&values[2])[0];
+                let Value::Struct(info) = &values[3] else {
+                    panic!("original solver information")
+                };
+                assert_eq!(info.fields["algorithm"], Value::from("interior-point"));
+                assert_eq!(
+                    numbers(&info.fields["funcCount"])[0],
+                    objective_calls.load(Ordering::SeqCst) as f64
+                );
+                assert_eq!(
+                    objective_calls.load(Ordering::SeqCst),
+                    constraint_calls.load(Ordering::SeqCst)
+                );
+                assert!(objective_calls.load(Ordering::SeqCst) <= evaluations);
+                assert!((0.02..=0.10).contains(&x[0]) && (0.02..=0.25).contains(&x[1]));
+                let c = [
+                    (27000.0 / (x[0] * x[1] * x[1]) - 160e6) / stress_unit,
+                    40500.0 / (70e9 * x[0] * x[1].powi(3)) - 0.006,
+                    x[1] - 4.0 * x[0],
+                ];
+                let violation = c.into_iter().fold(0.0f64, f64::max);
+                assert!(
+                    (numbers(&info.fields["constrviolation"])[0] - violation).abs()
+                        <= 1e-12 * (1.0 + violation)
+                );
+                assert!((numbers(&values[1])[0] - x[0] * x[1]).abs() < 1e-15);
+                if full {
+                    assert!(flag > 0.0, "analytic={analytic} stress_unit={stress_unit} x={x:?} flag={flag} violation={violation}");
+                    assert!(violation <= 1e-7);
+                    assert!(
+                        (x[0] - expected_b).abs() < 1e-4 && (x[1] - expected_h).abs() < 1e-4,
+                        "{x:?}"
+                    );
+                    let Value::Struct(lambda) = &values[4] else {
+                        panic!("original-unit nonlinear multipliers")
+                    };
+                    let nonlinear = numbers(&lambda.fields["ineqnonlin"]);
+                    assert_eq!(nonlinear.len(), 3);
+                    assert!(nonlinear
+                        .iter()
+                        .all(|value| value.is_finite() && *value >= -1e-7));
+                    assert!((nonlinear[0] * c[0]).abs() < 1e-5);
+                    assert!(
+                        (nonlinear[1] - 4.0 * expected_b * expected_b / (2.0 * 0.006)).abs() < 1e-3
+                    );
+                    assert!((nonlinear[2] - expected_b / 2.0).abs() < 1e-4);
+                    solved_points.push(x);
+                } else {
+                    assert_eq!(flag, 0.0, "a limited infeasible run must not claim success");
+                    assert!(violation < 0.005571428571428572*0.99, "analytic={analytic} stress_unit={stress_unit} x={x:?} violation={violation}");
+                }
+            }
+        }
+        for variable in 0..2 {
+            assert!((solved_points[0][variable] - solved_points[1][variable]).abs() < 1e-4);
+        }
+    }
+}
+
+#[test]
 fn sparse_linear_and_nonlinear_sqp_preserve_real_kkt_roles_and_callback_accounting() {
     for analytic in [false, true] {
         let runtime = runtime();

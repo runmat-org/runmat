@@ -38,14 +38,14 @@ pub(super) async fn feasibility(
     state: &State,
     cooperation: &mut crate::builtins::math::optim::common::ScalarCooperation,
 ) -> BuiltinResult<Option<f64>> {
-    if rhs.len() != layout.rows.len() {
+    if rhs.len() != layout.rows.len() || layout.scale.len() != layout.rows.len() {
         return Ok(None);
     }
     let mut value = 0.0;
-    for (&rhs, &kind) in rhs.iter().zip(&layout.rows) {
+    for ((&rhs, &kind), &scale) in rhs.iter().zip(&layout.rows).zip(&layout.scale) {
         value += match kind {
-            Row::Equality(_) => rhs.abs(),
-            Row::Inequality(index) => (state.s[index] - rhs).abs(),
+            Row::Equality(_) => (rhs / scale).abs(),
+            Row::Inequality(index) => (state.s[index] / scale - rhs / scale).abs(),
             Row::Fixed => 0.0,
         };
         if !value.is_finite() {
@@ -70,7 +70,11 @@ async fn merit(
     if !value.is_finite() {
         return Ok(None);
     }
-    for &slack in &state.s {
+    for (&kind, &scale) in layout.rows.iter().zip(&layout.scale) {
+        let Row::Inequality(index) = kind else {
+            continue;
+        };
+        let slack = state.s[index] / scale;
         if slack <= 0.0 || !slack.is_finite() {
             return Ok(None);
         }
@@ -83,6 +87,7 @@ async fn merit(
     Ok(Some(value))
 }
 async fn positive_trial(
+    layout: &Layout,
     state: &State,
     direction: &Direction,
     alpha: f64,
@@ -93,25 +98,40 @@ async fn positive_trial(
     let mut z = workspace::capacity(state.z.len(), owner)?;
     let mut y = workspace::capacity(state.y.len(), owner)?;
     let mut change = 0.0f64;
-    for index in 0..state.s.len() {
+    for (&kind, &scale) in layout.rows.iter().zip(&layout.scale) {
+        let Row::Inequality(index) = kind else {
+            continue;
+        };
         let slack = state.s[index] + alpha * direction.s[index];
         let dual = state.z[index] + alpha * direction.z[index];
         if !slack.is_finite() || !dual.is_finite() || slack <= 0.0 || dual <= 0.0 {
             return Ok(None);
         }
-        change = change
-            .max(((slack - state.s[index]) / (1.0 + state.s[index])).abs())
-            .max(((dual - state.z[index]) / (1.0 + state.z[index])).abs());
+        let Some(slack_change) = relative_change(slack / scale, state.s[index] / scale) else {
+            return Ok(None);
+        };
+        let Some(dual_change) = relative_change(dual * scale, state.z[index] * scale) else {
+            return Ok(None);
+        };
+        change = change.max(slack_change).max(dual_change);
         s.push(slack);
         z.push(dual);
         cooperation.completed(1).await?;
     }
-    for (&current, &delta) in state.y.iter().zip(&direction.y) {
+    for (&kind, &scale) in layout.rows.iter().zip(&layout.scale) {
+        let Row::Equality(index) = kind else {
+            continue;
+        };
+        let current = state.y[index];
+        let delta = direction.y[index];
         let value = current + alpha * delta;
         if !value.is_finite() {
             return Ok(None);
         }
-        change = change.max(((value - current) / (1.0 + current.abs())).abs());
+        let Some(dual_change) = relative_change(value * scale, current * scale) else {
+            return Ok(None);
+        };
+        change = change.max(dual_change);
         y.push(value);
         cooperation.completed(1).await?;
     }
@@ -124,6 +144,11 @@ async fn positive_trial(
         },
         change,
     )))
+}
+
+fn relative_change(next: f64, current: f64) -> Option<f64> {
+    let value = ((next - current) / (1.0 + current.abs())).abs();
+    (next.is_finite() && current.is_finite() && value.is_finite()).then_some(value)
 }
 
 pub(super) async fn search(
@@ -159,8 +184,15 @@ pub(super) async fn search(
         }
         evaluator.cooperation.completed(1).await?;
     }
-    for &value in state.z.iter().chain(&state.y) {
-        *penalty = penalty.max(value.abs() + 1.0);
+    for (&kind, &scale) in layout.rows.iter().zip(&layout.scale) {
+        let value = match kind {
+            Row::Inequality(index) => state.z[index],
+            Row::Equality(index) => state.y[index],
+            Row::Fixed => continue,
+        };
+        // The dual of residual/scale is original_dual*scale. This is the
+        // penalty threshold for the same weighted L1 merit, not raw row units.
+        *penalty = penalty.max((value * scale).abs() + 1.0);
         evaluator.cooperation.completed(1).await?;
     }
     let mut predicted = slope - *penalty * residual;
@@ -237,8 +269,15 @@ pub(super) async fn search(
             evaluator.cooperation.completed(1).await?;
         }
         if finite {
-            if let Some((trial_state, state_step)) =
-                positive_trial(state, direction, alpha, owner, evaluator.cooperation).await?
+            if let Some((trial_state, state_step)) = positive_trial(
+                layout,
+                state,
+                direction,
+                alpha,
+                owner,
+                evaluator.cooperation,
+            )
+            .await?
             {
                 if !changed {
                     if state_step == 0.0 {

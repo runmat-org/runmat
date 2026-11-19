@@ -5,13 +5,18 @@ use super::super::{
     model::Geometry,
     outcome::{Outcome, Parameters, Termination},
 };
-use super::{globalization, initialization, newton, state::State, transition};
+use super::{
+    globalization, initialization, newton,
+    state::{Layout, Row, State},
+    transition,
+};
 use crate::builtins::math::optim::common::output_callback::OutputState;
 use crate::BuiltinResult;
 
 async fn small_direction(
     direction: &newton::Direction,
     state: &State,
+    layout: &Layout,
     x: &[f64],
     tolerance: f64,
     cooperation: &mut crate::builtins::math::optim::common::ScalarCooperation,
@@ -22,14 +27,19 @@ async fn small_direction(
         }
         cooperation.completed(1).await?;
     }
-    for (&delta, &value) in direction
-        .s
-        .iter()
-        .zip(&state.s)
-        .chain(direction.z.iter().zip(&state.z))
-        .chain(direction.y.iter().zip(&state.y))
-    {
-        if delta.abs() > tolerance * value.abs().max(1.0) {
+    let small = |delta: f64, value: f64| {
+        delta.is_finite() && value.is_finite() && delta.abs() <= tolerance * value.abs().max(1.0)
+    };
+    for (&kind, &scale) in layout.rows.iter().zip(&layout.scale) {
+        let within = match kind {
+            Row::Inequality(index) => {
+                small(direction.s[index] / scale, state.s[index] / scale)
+                    && small(direction.z[index] * scale, state.z[index] * scale)
+            }
+            Row::Equality(index) => small(direction.y[index] * scale, state.y[index] * scale),
+            Row::Fixed => true,
+        };
+        if !within {
             return Ok(false);
         }
         cooperation.completed(1).await?;
@@ -128,6 +138,7 @@ pub(in crate::builtins::math::optim::fmincon) async fn minimize(
                         && small_direction(
                             &direction,
                             &barrier.state,
+                            &barrier.layout,
                             &out.x,
                             parameters.step,
                             evaluator.cooperation,

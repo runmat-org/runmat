@@ -16,6 +16,9 @@ pub(super) enum Row {
 }
 pub(super) struct Layout {
     pub rows: Vec<Row>,
+    /// Fixed initial row units. Callbacks, Newton equations and terminal
+    /// feasibility remain in original units; only globalization uses this metric.
+    pub scale: Vec<f64>,
     pub fixed: Vec<usize>,
     pub original_equalities: usize,
     pub inequalities: usize,
@@ -27,6 +30,27 @@ impl Layout {
         owner: BuiltinCatalogIdentity,
         cooperation: &mut ScalarCooperation,
     ) -> BuiltinResult<Self> {
+        let mut scale = workspace::capacity(original.b.len(), owner)?;
+        for &rhs in &original.b {
+            scale.push(rhs.abs());
+            cooperation.completed(1).await?;
+        }
+        for column in 0..original.a.n {
+            for source in original.a.colptr[column]..original.a.colptr[column + 1] {
+                let row = original.a.rowval[source];
+                scale[row] = scale[row].max(original.a.nzval[source].abs());
+                cooperation.completed(1).await?;
+            }
+            cooperation.completed(1).await?;
+        }
+        for value in &mut scale {
+            // A zero value and zero Jacobian supply no initial row unit.
+            // Keep that row with a positive neutral metric, never omit it.
+            if *value == 0.0 {
+                *value = 1.0;
+            }
+            cooperation.completed(1).await?;
+        }
         let mut rows = workspace::capacity(original.roles.len(), owner)?;
         let mut fixed = workspace::capacity(geometry.variables, owner)?;
         for variable in 0..geometry.variables {
@@ -60,6 +84,7 @@ impl Layout {
         }
         Ok(Self {
             rows,
+            scale,
             fixed,
             original_equalities: original.equalities,
             inequalities,
@@ -128,7 +153,7 @@ impl State {
         let mut z = zeros(layout.inequalities, owner, cooperation).await?;
         for (row, &kind) in layout.rows.iter().enumerate() {
             if let Row::Inequality(index) = kind {
-                s[index] = original.b[row].max(1.0);
+                s[index] = original.b[row].max(layout.scale[row]);
                 z[index] = 1.0 / s[index];
                 if !s[index].is_finite()
                     || !z[index].is_finite()
