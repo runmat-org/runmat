@@ -76,9 +76,22 @@ async fn evaluate(
             .transpose()?;
         (mean, variance)
     };
-    check()?;
-    let nu = admission::normal_value_to_tensor_in_context("tstat", "nu", nu, runtime).await?;
-    check()?;
+    let nu = {
+        use std::{future::Future, task::Poll};
+
+        // Readback can suspend inside the provider. Recheck the starting host
+        // allocation policy before each poll and before accepting its result.
+        let mut gather = std::pin::pin!(admission::normal_value_to_tensor_in_context(
+            "tstat", "nu", nu, runtime,
+        ));
+        std::future::poll_fn(|cx| {
+            if let Err(error) = check() {
+                return Poll::Ready(Err(error));
+            }
+            gather.as_mut().poll(cx).map(|result| check().and(result))
+        })
+        .await?
+    };
     let shape = nu.shape().to_vec();
     let mut means = Vec::with_capacity(nu.len());
     let mut variances = Vec::with_capacity(if count == 2 { nu.len() } else { 0 });
@@ -569,5 +582,125 @@ mod tests {
             assert!(error.to_string().contains("no acceleration provider owns"));
             assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
         });
+    }
+
+    #[test]
+    fn resident_readback_does_not_resume_after_host_policy_changes() {
+        use crate::context::{
+            host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeContext,
+            RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
+        };
+        use crate::execution::RuntimeExecutionService;
+        use runmat_accelerate_api::{
+            test_support::TestAllocationOwner, AccelDownloadFuture, AccelNumericDownloadFuture,
+            AccelProvider, GpuTensorStorage, HostNumericDataOwned, HostNumericTensorOwned,
+            HostTensorView, NumericElementType, ThreadProviderGuard,
+        };
+        use std::{
+            cell::Cell,
+            future::Future,
+            rc::Rc,
+            sync::atomic::{AtomicUsize, Ordering},
+            task::{Context, Poll},
+        };
+
+        struct SwitchableParallel {
+            finite: Cell<bool>,
+            ledger: ManagedHostEffectLedger,
+        }
+        impl RuntimeParallelService for SwitchableParallel {
+            fn supports(&self, _: ParallelCapability) -> bool {
+                false
+            }
+
+            fn placement_resources(&self) -> RuntimeParallelResources {
+                let snapshot = self.ledger.snapshot();
+                RuntimeParallelResources {
+                    memory_available_bytes: self.finite.get().then_some(snapshot.free_bytes()),
+                    epoch: snapshot.epoch,
+                    ..Default::default()
+                }
+            }
+
+            fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+                Some(self.ledger.clone())
+            }
+        }
+
+        struct DelayedProvider {
+            owner: TestAllocationOwner,
+            polls: AtomicUsize,
+        }
+        impl AccelProvider for DelayedProvider {
+            fn device_id(&self) -> u32 {
+                self.owner.device_id()
+            }
+
+            fn device_info(&self) -> String {
+                "tstat pending readback fixture".into()
+            }
+
+            fn upload(&self, _: &HostTensorView<'_>) -> anyhow::Result<GpuTensorHandle> {
+                anyhow::bail!("unexpected restore upload")
+            }
+
+            fn download<'a>(&'a self, _: &'a GpuTensorHandle) -> AccelDownloadFuture<'a> {
+                Box::pin(async { anyhow::bail!("expected numeric readback") })
+            }
+
+            fn download_numeric<'a>(
+                &'a self,
+                _: &'a GpuTensorHandle,
+            ) -> AccelNumericDownloadFuture<'a> {
+                Box::pin(std::future::poll_fn(|_| {
+                    if self.polls.fetch_add(1, Ordering::SeqCst) == 0 {
+                        return Poll::Pending;
+                    }
+                    Poll::Ready(Ok(HostNumericTensorOwned {
+                        data: HostNumericDataOwned::F64(vec![3.0]),
+                        shape: vec![1, 1],
+                        storage: GpuTensorStorage::Real,
+                    }))
+                }))
+            }
+        }
+
+        let provider = Box::leak(Box::new(DelayedProvider {
+            owner: TestAllocationOwner::new(),
+            polls: AtomicUsize::new(0),
+        }));
+        let _provider = ThreadProviderGuard::set(Some(provider));
+        let resident = provider
+            .owner
+            .allocate_zeroed(vec![1, 1], NumericElementType::F64, GpuTensorStorage::Real)
+            .unwrap();
+        let parallel = Rc::new(SwitchableParallel {
+            finite: Cell::new(false),
+            ledger: ManagedHostEffectLedger::new(1 << 20),
+        });
+        let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+            .with_service_ports(RuntimeServicePorts::default().with_parallel(parallel.clone()));
+        let mut call = Box::pin(evaluate(
+            Some(&runtime),
+            Value::GpuTensor(resident.handle.clone()),
+        ));
+        let waker = futures::task::noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(call.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(provider.polls.load(Ordering::SeqCst), 1);
+
+        parallel.finite.set(true);
+        let Poll::Ready(Err(error)) = call.as_mut().poll(&mut cx) else {
+            panic!("the stale readback must terminate before polling the provider again");
+        };
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:parallel:InfrastructureFailure")
+        );
+        assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+        assert_eq!(provider.polls.load(Ordering::SeqCst), 1);
+        assert_eq!(parallel.ledger.snapshot().live_claimed_bytes, 0);
+        drop(call);
+        assert_eq!(resident.probe.retirements(), 0);
     }
 }
