@@ -34,6 +34,10 @@ fn ordinal_fixture(source: Value, ordinal: bool) -> Value {
     .unwrap()
 }
 
+fn stored_double_scalar(number: f64) -> Value {
+    Value::Tensor(Tensor::new(vec![number], vec![1, 1]).unwrap())
+}
+
 #[test]
 fn categorical_clip_preserves_dictionary_missing_values_and_ordinal_semantics() {
     let x = ordinal_fixture(
@@ -41,12 +45,21 @@ fn categorical_clip_preserves_dictionary_missing_values_and_ordinal_semantics() 
         true,
     );
     let upper = ordinal_fixture(Value::Num(3.0), true);
-    for lower in [
-        Value::from("medium"),
-        Value::CharArray(runmat_value::CharArray::new_row("medium")),
-        ordinal_fixture(Value::Num(2.0), true),
+    let positive_infinity = stored_double_scalar(f64::INFINITY);
+    let negative_infinity = stored_double_scalar(f64::NEG_INFINITY);
+    let medium = ordinal_fixture(Value::Num(2.0), true);
+    for (lower, upper, expected) in [
+        (Value::from("medium"), &upper, [2.0, 3.0, 2.0]),
+        (
+            Value::CharArray(runmat_value::CharArray::new_row("medium")),
+            &upper,
+            [2.0, 3.0, 2.0],
+        ),
+        (medium.clone(), &upper, [2.0, 3.0, 2.0]),
+        (Value::from("medium"), &positive_infinity, [2.0, 3.0, 2.0]),
+        (negative_infinity.clone(), &medium, [1.0, 2.0, 1.0]),
     ] {
-        let output = block_on(evaluate(None, &x, &lower, &upper)).unwrap();
+        let output = block_on(evaluate(None, &x, &lower, upper)).unwrap();
         let Value::Object(output) = output.value() else {
             panic!("categorical result")
         };
@@ -55,9 +68,9 @@ fn categorical_clip_preserves_dictionary_missing_values_and_ordinal_semantics() 
         };
         assert_eq!(codes.shape(), &[2, 2]);
         let codes = codes.materialize_f64();
-        assert_eq!(codes[0], 2.0);
+        assert_eq!(codes[0], expected[0]);
         assert!(codes[1].is_nan());
-        assert_eq!(&codes[2..], &[3.0, 2.0]);
+        assert_eq!(&codes[2..], &expected[1..]);
         let Value::Object(input) = &x else {
             unreachable!()
         };
@@ -66,6 +79,8 @@ fn categorical_clip_preserves_dictionary_missing_values_and_ordinal_semantics() 
         }
     }
     assert!(block_on(evaluate(None, &x, &Value::from("absent"), &upper)).is_err());
+    assert!(block_on(evaluate(None, &x, &positive_infinity, &upper)).is_err());
+    assert!(block_on(evaluate(None, &x, &medium, &negative_infinity)).is_err());
     let nominal = ordinal_fixture(Value::Num(2.0), false);
     assert!(block_on(evaluate(
         None,
@@ -167,7 +182,10 @@ fn default_tabular_clipping_reuses_exact_field_owners_under_finite_admission() {
     .unwrap();
     let upper = crate::builtins::table::table_from_columns(
         vec!["Count".into(), "Date".into()],
-        vec![Value::Int(IntValue::U64(u64::MAX - 1)), date(vec![6.0])],
+        vec![
+            Value::Int(IntValue::U64(u64::MAX - 1)),
+            stored_double_scalar(f64::INFINITY),
+        ],
     )
     .unwrap();
     let ledger = ManagedHostEffectLedger::new(1024 * 1024);
@@ -205,7 +223,7 @@ fn default_tabular_clipping_reuses_exact_field_owners_under_finite_admission() {
     else {
         panic!("serial")
     };
-    assert_eq!(date.materialize_f64(), [2.0, 6.0]);
+    assert_eq!(date.materialize_f64(), [2.0, 9.0]);
     let Value::Object(original) = &x else {
         unreachable!()
     };
@@ -619,21 +637,33 @@ fn temporal_clipping_preserves_format_shape_and_missing_components() {
             unreachable!()
         };
         assert_eq!(output.property("Format"), original.property("Format"));
-        assert!(block_on(evaluate(None, &x, &Value::Num(0.0), &upper)).is_err());
-        let unbounded = block_on(evaluate(
+        for invalid in [
+            Value::Num(0.0),
+            stored_double_scalar(0.0),
+            stored_double_scalar(f64::NAN),
+            Value::Tensor(Tensor::new(vec![f64::NEG_INFINITY; 2], vec![1, 2]).unwrap()),
+            Value::Tensor(Tensor::from_f32(vec![f32::NEG_INFINITY], vec![1, 1]).unwrap()),
+        ] {
+            assert!(block_on(evaluate(None, &x, &invalid, &upper)).is_err());
+        }
+        let upper_only = block_on(evaluate(
             None,
             &x,
-            &Value::Num(f64::NEG_INFINITY),
-            &Value::Num(f64::INFINITY),
+            &stored_double_scalar(f64::NEG_INFINITY),
+            &upper,
         ))
         .unwrap();
-        let Value::Object(unbounded) = unbounded.value() else {
+        let Value::Object(upper_only) = upper_only.value() else {
             panic!("temporal result")
         };
-        let Value::Tensor(data) = unbounded.property(field).unwrap() else {
+        let Value::Tensor(data) = upper_only.property(field).unwrap() else {
             panic!("component")
         };
-        assert_eq!(data.materialize_f64()[3], 9.0);
+        assert_eq!(data.shape(), &[2, 2]);
+        let data = data.materialize_f64();
+        assert_eq!(data[0], 1.0);
+        assert!(data[1].is_nan());
+        assert_eq!(&data[2..], &[5.0, 7.0]);
     }
 }
 

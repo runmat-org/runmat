@@ -18,7 +18,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Clip datetime and duration arrays",
             paragraphs: &[
-                "Unzoned datetime and duration inputs clip their real floating components using bounds of the same temporal class. Scalar negative and positive infinity remove a clipping side. The result keeps the input shape, Format, class and retained object metadata. Missing NaT and duration components stay missing.",
+                "Unzoned datetime and duration inputs clip their real floating components using bounds of the same temporal class. Use a double scalar `-Inf` or `Inf`, including a one-element double array, to leave the lower or upper side unchanged. The result keeps the input shape, Format, class and retained object metadata. Missing NaT and duration components stay missing.",
                 "A nonempty TimeZone on any datetime operand is unavailable: the current datetime storage does not carry an absolute-instant/zone mapping, so its serial components cannot establish zoned comparisons. Finite numeric bounds and calendarDuration inputs are not accepted.",
             ],
         },
@@ -26,7 +26,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Clip ordinal categories",
             paragraphs: &[
                 "Categorical input must be ordinal. Categorical bounds must have the same categories in the same order. Text scalar, string-array and cell-array bounds identify existing input categories. Bounds outside the category dictionary report an error. The result retains its categories, order and protection metadata; undefined observations remain undefined.",
-                "Categorical clipping admits text-bound code storage before conversion and checks cancellation during dictionary lookup. Nonordinal categorical arrays do not define the ordering needed for clipping.",
+                "Use a double scalar `-Inf` or `Inf` to leave the lower or upper side unchanged. Categorical clipping admits text-bound code storage before conversion and checks cancellation during dictionary lookup. Nonordinal categorical arrays do not define the ordering needed for clipping.",
             ],
         },
         BuiltinDocumentationSection {

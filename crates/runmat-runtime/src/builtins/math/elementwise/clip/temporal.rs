@@ -64,7 +64,7 @@ fn empty_zone(value: &Value) -> bool {
 }
 
 fn bound(value: &Value, datetime: bool) -> BuiltinResult<&Value> {
-    if matches!(value, Value::Num(number) if number.is_infinite()) {
+    if double_infinity(value).is_some() {
         Ok(value)
     } else {
         component(value, datetime)

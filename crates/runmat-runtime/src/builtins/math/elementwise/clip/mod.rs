@@ -15,6 +15,20 @@ fn invalid(message: impl std::fmt::Display) -> RuntimeError {
         .build()
 }
 
+/// Borrow the double `Inf` sentinel. Table variables and array operations
+/// can store the same scalar in a one-element double tensor.
+pub(crate) fn double_infinity(value: &Value) -> Option<f64> {
+    let number = match value {
+        Value::Num(number) => *number,
+        Value::Tensor(tensor) => match tensor.as_f64_slice()? {
+            [number] => *number,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    number.is_infinite().then_some(number)
+}
+
 #[runmat_macros::runtime_builtin(
     name = "clip",
     binding_variant = "default",

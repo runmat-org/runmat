@@ -144,9 +144,8 @@ async fn bound(
             runtime,
         );
     }
-    if matches!(value, Value::Num(value) if value.is_infinite()) {
-        if !matches!(value, Value::Num(value) if (lower && *value == f64::NEG_INFINITY) || (!lower && *value == f64::INFINITY))
-        {
+    if let Some(infinity) = crate::builtins::math::elementwise::clip::double_infinity(value) {
+        if infinity.is_sign_negative() != lower {
             return Err(invalid_argument(
                 "clip: categorical infinity bounds can only remove their clipping side",
             ));
