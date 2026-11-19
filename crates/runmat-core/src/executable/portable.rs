@@ -699,11 +699,17 @@ impl ExecutableUnit {
             }
         }
         functions.validate_portable_source_origins()?;
-        // The session registry also holds earlier definitions. Validate only
-        // the bodies serialized with this source map; retained bodies carry
-        // the source map from their own product.
-        self.source_map()
-            .validate_private_source_owners(&functions)?;
+        // Complete envelopes keep inherited projections for Core. Binding
+        // their original dependencies already compared those exact bodies
+        // against their immutable owners. Each original product validates its
+        // own partition when it is encoded; a projection's rebased ordinal
+        // does not move that partition into this product's source map.
+        self.source_map().validate_private_source_owners(
+            functions
+                .functions
+                .iter()
+                .filter(|(id, _)| !self.original_dependencies().contains_key(id)),
+        )?;
         for function in functions.functions.values_mut() {
             if function.binding_origin.is_none() {
                 function.binding_origin = Some(

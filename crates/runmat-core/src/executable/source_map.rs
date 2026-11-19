@@ -39,65 +39,59 @@ impl ExecutableSourceMap {
         ))
     }
 
-    pub(crate) fn validate_private_source_owners(
+    pub(crate) fn validate_private_source_owners<'a>(
         &self,
-        registry: &runmat_vm::FunctionRegistry,
+        bodies: impl Iterator<
+            Item = (
+                &'a runmat_types::FunctionId,
+                &'a runmat_vm::FunctionBytecode,
+            ),
+        >,
     ) -> Result<(), String> {
         let known = self
             .entries
             .iter()
             .filter_map(|entry| self.private_source_alias(entry.source_id))
             .collect::<std::collections::HashSet<_>>();
-        for (function, body) in &registry.functions {
-            let Some(owner) = &body.private_source_owner else {
-                continue;
-            };
-            let source = body
-                .source_id
-                .and_then(runmat_vm::BytecodeSourceRef::program)
-                .ok_or_else(|| {
-                    format!(
-                        "function {} has a private owner without a portable source",
-                        function.0
-                    )
-                })?;
-            let own = self.private_source_alias(source).ok_or_else(|| {
-                format!(
-                    "function {} uses missing private source {}",
-                    function.0, source.0
-                )
-            })?;
-            let aliases = owner.aliases();
-            if !aliases.contains(&own) {
-                return Err(format!(
-                    "function {} private owner omits its source {}",
-                    function.0, source.0
-                ));
-            }
-            if aliases.iter().any(|alias| !known.contains(alias)) {
-                return Err(format!(
-                    "function {} private owner names an alias outside its source map",
-                    function.0
-                ));
-            }
-            if aliases.windows(2).any(|pair| pair[0] >= pair[1]) {
-                return Err(format!(
-                    "function {} private owner aliases are not sorted and unique",
-                    function.0
-                ));
-            }
-        }
         let mut partition_by_alias = std::collections::HashMap::new();
         let mut partition_by_source = std::collections::HashMap::new();
-        for body in registry.functions.values() {
+        for (function, body) in bodies {
             let partition = body
                 .private_source_owner
                 .as_ref()
                 .map(|owner| owner.aliases());
-            if let Some(source) = body
+            let source = body
                 .source_id
-                .and_then(runmat_vm::BytecodeSourceRef::program)
-            {
+                .and_then(runmat_vm::BytecodeSourceRef::program);
+            if let Some(aliases) = partition {
+                let own = source
+                    .and_then(|source| self.private_source_alias(source))
+                    .ok_or_else(|| {
+                        format!(
+                            "function {} has a private owner without a mapped program source",
+                            function.0
+                        )
+                    })?;
+                if !aliases.contains(&own) {
+                    return Err(format!(
+                        "function {} private owner omits its source alias",
+                        function.0
+                    ));
+                }
+                if aliases.iter().any(|alias| !known.contains(alias)) {
+                    return Err(format!(
+                        "function {} private owner names an alias outside its source map",
+                        function.0
+                    ));
+                }
+                if aliases.windows(2).any(|pair| pair[0] >= pair[1]) {
+                    return Err(format!(
+                        "function {} private owner aliases are not sorted and unique",
+                        function.0
+                    ));
+                }
+            }
+            if let Some(source) = source {
                 if let Some(previous) = partition_by_source.insert(source, partition) {
                     if previous != partition {
                         return Err("one source has conflicting private owner partitions".into());
