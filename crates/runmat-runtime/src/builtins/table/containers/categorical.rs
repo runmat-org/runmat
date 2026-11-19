@@ -124,12 +124,15 @@ impl LegacyDiscreteKind {
             | Value::Tensor(_)
             | Value::Bool(_)
             | Value::LogicalArray(_)
-            | Value::CharArray(_)
             | Value::String(_)
             | Value::StringArray(_) => true,
+            Value::CharArray(chars) => {
+                crate::builtins::common::shape::effective_rank(chars.shape()) == 2
+                    && chars.validate_layout().is_ok()
+            }
             Value::Cell(cell) => cell
                 .iter_column_major()
-                .all(|value| matches!(value, Value::CharArray(chars) if chars.rows <= 1)),
+                .all(|value| matches!(value, Value::CharArray(chars) if nominal_character_vector(chars))),
             Value::Object(object) => has_category_storage(object),
             _ => false,
         };
@@ -141,6 +144,43 @@ impl LegacyDiscreteKind {
             )))
         }
     }
+
+    fn observation_labels(self, value: &Value) -> BuiltinResult<Vec<StringElement>> {
+        if self.is_ordinal() {
+            return categorical_labels(value);
+        }
+        match value {
+            Value::String(element) => Ok(vec![element.clone()]),
+            Value::StringArray(array) => {
+                array.validate_layout().map_err(invalid_variable)?;
+                Ok(array.data().to_vec())
+            }
+            Value::Cell(cell) => cell
+                .iter_column_major()
+                .map(|value| {
+                    let Value::CharArray(chars) = value else {
+                        return Err(invalid_argument("nominal: expected a character vector"));
+                    };
+                    runmat_value::decode_utf16_code_units(chars.data())
+                        .map(StringElement::text)
+                        .map_err(|cause| {
+                            table_error_with_source(
+                                &TABLE_ERROR_INVALID_VARIABLE,
+                                format!("nominal: invalid character observation: {cause}"),
+                                cause,
+                            )
+                        })
+                })
+                .collect(),
+            _ => categorical_labels(value),
+        }
+    }
+}
+
+fn nominal_character_vector(chars: &CharArray) -> bool {
+    chars.shape().iter().skip(2).all(|&extent| extent == 1)
+        && (chars.rows <= 1 || chars.cols == 1)
+        && chars.validate_layout().is_ok()
 }
 
 pub(in crate::builtins::table) fn ordinal_from_args(
@@ -172,7 +212,7 @@ fn legacy_discrete_from_args(
         if !kind.is_ordinal() && categorical_numeric_dtype(source).is_some() {
             return nominal_numeric_levels(source, None, None);
         }
-        let labels = categorical_labels(source)?;
+        let labels = kind.observation_labels(source)?;
         let plan = categorical_category_plan(source, &labels, None, None)?;
         return kind.build_from_plan(source, labels, plan);
     }
@@ -199,7 +239,7 @@ fn legacy_from_inferred_levels(
     if !kind.is_ordinal() && categorical_numeric_dtype(source).is_some() {
         return nominal_numeric_levels(source, None, Some(category_names));
     }
-    let labels = categorical_labels(source)?;
+    let labels = kind.observation_labels(source)?;
     let mut lookup = labels
         .iter()
         .filter_map(|label| {
@@ -233,8 +273,8 @@ fn legacy_from_explicit_levels(
     {
         return nominal_numeric_levels(source, Some(levels), Some(category_names));
     }
-    let labels = categorical_labels(source)?;
-    let lookup = categorical_labels(levels)?;
+    let labels = kind.observation_labels(source)?;
+    let lookup = kind.observation_labels(levels)?;
     ensure_unique_valueset(&lookup, true)?;
     let plan = legacy_category_plan(lookup, category_names, kind)?;
     kind.build_from_plan(source, labels, plan)
@@ -252,9 +292,9 @@ fn nominal_numeric_levels(
         (a.is_nan() && b.is_nan()) || compare_numeric_scalars_exact(a, b) == Some(Ordering::Equal)
     };
     let kind = LegacyDiscreteKind::Nominal;
-    let values = legacy_numeric_values(source, "X", kind)?;
+    let values = nominal_comparable_numeric_keys(source, "X")?;
     let keys = if let Some(levels) = levels {
-        let keys = legacy_numeric_values(levels, "levels", kind)?;
+        let keys = nominal_comparable_numeric_keys(levels, "levels")?;
         if keys
             .iter()
             .enumerate()
@@ -305,6 +345,19 @@ fn nominal_numeric_levels(
         })
         .collect();
     categorical_object_from_codes(source, codes, categories, NOMINAL_CLASS, false, false)
+}
+
+fn nominal_comparable_numeric_keys(value: &Value, context: &str) -> BuiltinResult<Vec<NumericScalar>> {
+    let logical_key = |value: bool| NumericScalar::U8(u8::from(value));
+    match value {
+        Value::Bool(flag) => Ok(vec![logical_key(*flag)]),
+        Value::LogicalArray(array) => Ok(array
+            .data
+            .iter()
+            .map(|&flag| logical_key(flag != 0))
+            .collect()),
+        _ => legacy_numeric_values(value, context, LegacyDiscreteKind::Nominal),
+    }
 }
 
 fn legacy_category_plan(

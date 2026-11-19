@@ -4637,6 +4637,8 @@ fn file_datastore_default_binding_enforces_fixed_outputs_and_validates_discarded
 
 #[test]
 fn nominal_constructor_forms_keep_class_and_exact_level_identity() {
+    use runmat_value::StringElement;
+
     let array = |values: &[f64]| {
         Value::Tensor(Tensor::new(values.to_vec(), vec![1, values.len()]).unwrap())
     };
@@ -4710,6 +4712,62 @@ fn nominal_constructor_forms_keep_class_and_exact_level_identity() {
         ],
         &["low", "high"],
         &[1., 2., 2., f64::NAN],
+    );
+
+    let strings = |parts: Vec<StringElement>| {
+        let count = parts.len();
+        Value::StringArray(StringArray::from_elements_unbounded(parts, vec![1, count]).unwrap())
+    };
+    let text = strings(vec![
+        StringElement::text(""),
+        StringElement::Missing,
+        StringElement::text("<missing>"),
+        StringElement::text("red"),
+        StringElement::text(" red"),
+    ]);
+    call(
+        std::slice::from_ref(&text),
+        &[" red", "<missing>", "red"],
+        &[f64::NAN, f64::NAN, 2., 3., 1.],
+    );
+    call(
+        &[
+            text,
+            names(&["empty", "missing", "literal"]),
+            strings(vec![
+                StringElement::text(""),
+                StringElement::Missing,
+                StringElement::text("<missing>"),
+            ]),
+        ],
+        &["empty", "missing", "literal"],
+        &[1., 2., 3., f64::NAN, f64::NAN],
+    );
+    let empty_char = Value::CharArray(
+        CharArray::from_unicode_scalars_with_shape(Vec::new(), vec![0, 0]).unwrap(),
+    );
+    let char_cells = |parts: Vec<Value>| {
+        let count = parts.len();
+        Value::Cell(CellArray::new(parts, 1, count).unwrap())
+    };
+    let chars = char_cells(vec![
+        empty_char.clone(),
+        Value::CharArray(CharArray::new_row("x")),
+    ]);
+    call(std::slice::from_ref(&chars), &["x"], &[f64::NAN, 1.]);
+    call(
+        &[chars, names(&["none"]), char_cells(vec![empty_char])],
+        &["none"],
+        &[1., f64::NAN],
+    );
+    call(
+        &[
+            array(&[1., 0., 2.]),
+            names(&["yes", "no"]),
+            Value::LogicalArray(LogicalArray::new(vec![1, 0], vec![1, 2]).unwrap()),
+        ],
+        &["yes", "no"],
+        &[1., 2., f64::NAN],
     );
 }
 

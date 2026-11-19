@@ -80,6 +80,12 @@ admission as numeric reshape, then publishes the new object properties under
 the authority captured before parsing. The compiled indexing fixture and the
 managed reshape fixture include this route.
 
+The constructor keeps empty strings, missing strings and the literal
+`"<missing>"` distinct when matching explicit levels. A cell containing an
+empty character vector can also match an explicitly labeled level. Without an
+explicit level, empty or missing observations stay undefined. The numeric
+comparison path accepts explicit logical levels as exact zero or one.
+
 RunMat MAT files retain the nominal class, level dictionary and array shape.
 The shared MAT decoder restores the typed codes and dictionary before method
 dispatch. Managed MAT restoration still needs an exact workspace bound. This

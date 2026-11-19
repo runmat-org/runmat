@@ -80,7 +80,7 @@ const DEFINITION: entry::Definition = entry::Definition {
                 "For numeric bins, pass an empty third argument and one more edge than labels. Bins include their left edge. The last bin also includes its right edge.",
             ]},
             BuiltinDocumentationSection { heading: "Input and result", paragraphs: &[
-                "Use real numeric, logical, text, or categorical observations. Character matrices supply one observation per row. Numeric levels compare at their stored precision; provide explicit labels to keep an explicit NaN level.",
+                "Use real numeric, logical, string, character, cell arrays of character vectors, or categorical observations. A character matrix supplies one observation per row. An empty character vector in a cell, an empty or missing string, NaN, and an undefined categorical observation default to an undefined result. Include the corresponding value in `levels` and supply its label to make it a defined level. Numeric levels compare at their stored precision.",
                 "The result has class nominal. The constructor requires host values and unrestricted workspace. The result retains its own class when indexed; it is not a categorical array.",
             ]},
             BuiltinDocumentationSection { heading: "Read labels and select observations", paragraphs: &[
