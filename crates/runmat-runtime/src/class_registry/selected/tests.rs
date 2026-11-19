@@ -120,7 +120,7 @@ fn selected_receiver_retains_canonical_dynamicprops_ancestry() {
                     is_hidden: Some(false),
                     is_abstract: Some(false),
                 }),
-                function_name: name.as_str().to_owned(),
+                function_name: name.display_name().to_owned(),
                 name,
                 role: ClassMethodRole::Constructor,
                 is_static,
