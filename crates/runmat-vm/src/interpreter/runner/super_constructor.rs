@@ -75,7 +75,7 @@ async fn invoke_semantic_bound(
         registry,
         runtime,
         driver,
-        lexical_environment,
+        super::FunctionExecutionOptions::ordinary(lexical_environment),
     )
     .await
     .map(|(value, _)| value);
@@ -260,7 +260,7 @@ async fn invoke_constructor(
                 registry,
                 selected,
                 driver,
-                lexical_environment,
+                super::FunctionExecutionOptions::ordinary(lexical_environment),
             )
             .await
             .map(|(value, _)| value)

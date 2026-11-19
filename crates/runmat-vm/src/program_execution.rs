@@ -53,10 +53,10 @@ pub use region_sources::encode_portable_region_sources_v1;
 pub use unit_admission::{
     admit_executable_unit, selected_graph_callable_facts, selected_graph_callable_facts_for_owner,
     AdmittedExecutableUnit, ExecutableUnitAdmissionError, GraphCodecAdmission,
-    PausedScriptStatement, PreparedScriptStatementStop, RetainedExecutableSourceOwner,
-    RuntimeBoundExecutableUnit, ScriptStatementReached, ScriptStatementReleaseError,
-    SelectedGraphCallableFacts, SelectedStatementBody, SelectedStatementLine,
-    SelectedStatementSite, SelectedUnitInteropReceipt, StatementSiteError,
+    PausedScriptStatement, PreparedFunctionStatementStop, PreparedScriptStatementStop,
+    RetainedExecutableSourceOwner, RuntimeBoundExecutableUnit, ScriptStatementReached,
+    ScriptStatementReleaseError, SelectedGraphCallableFacts, SelectedStatementBody,
+    SelectedStatementLine, SelectedStatementSite, SelectedUnitInteropReceipt, StatementSiteError,
 };
 
 pub(crate) fn capture_region_sources(

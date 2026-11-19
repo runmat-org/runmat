@@ -197,6 +197,68 @@ impl RuntimeBoundExecutableUnit {
             reached,
         )))
     }
+
+    /// Prepare a pause in this executable's exact selected function. The
+    /// arguments, local workspace, captures and results use the normal
+    /// semantic function invocation; only the selected statement pauses.
+    pub fn prepare_function_statement_stop(
+        &self,
+        runtime: &RuntimeContext,
+        body: SelectedStatementBody<'_>,
+        line: SelectedStatementLine,
+    ) -> Result<
+        Option<(PreparedFunctionStatementStop<'_>, ScriptStatementReached)>,
+        runmat_runtime::RuntimeError,
+    > {
+        let function = match body {
+            SelectedStatementBody::Entrypoint => match self.entrypoint {
+                RuntimeBoundEntrypoint::Function(function) => function,
+                _ => return Err(statement_stop_error(StatementSiteError::UnsupportedBody)),
+            },
+            SelectedStatementBody::Function(binding) => FunctionId(binding.function),
+        };
+        let Some(site) = self
+            .selected_statement_site(runtime, body, line)
+            .map_err(statement_stop_error)?
+        else {
+            return Ok(None);
+        };
+        let definition = self
+            .registry()
+            .get_current(function)
+            .ok_or_else(|| statement_stop_error(StatementSiteError::ForeignFunction))?;
+        if self.declares_interop()
+            || !self.static_imports().is_empty()
+            || !self.linked_native_imports().is_empty()
+            || runtime.selected_graph_program().is_some()
+            || !definition.parfor_regions.is_empty()
+            || !definition.spmd_regions.is_empty()
+        {
+            return Err(statement_stop_error(StatementSiteError::UnsupportedBody));
+        }
+        if runtime
+            .program_revision()
+            .is_some_and(|actual| actual != site.revision())
+        {
+            return Err(statement_stop_error(StatementSiteError::ForeignSource));
+        }
+        let runtime = self
+            .selected_source_owner()
+            .expect("site retains source admission")
+            .bind_runtime(runtime.clone())
+            .map_err(statement_stop_error)?
+            .with_program_revision(Some(site.revision().clone()));
+        let (stop, reached) = StatementStop::prepare(&runtime, &site)?;
+        Ok(Some((
+            PreparedFunctionStatementStop {
+                function,
+                registry: self.registry(),
+                runtime,
+                stop,
+            },
+            reached,
+        )))
+    }
 }
 
 impl AdmittedExecutableUnit {
@@ -295,6 +357,40 @@ impl PreparedScriptStatementStop<'_> {
             None,
             dynamic_admission,
             self.stop,
+        )
+        .await
+    }
+}
+
+/// A one-shot statement pause bound to one admitted function definition.
+pub struct PreparedFunctionStatementStop<'a> {
+    function: FunctionId,
+    registry: &'a crate::FunctionRegistry,
+    runtime: RuntimeContext,
+    stop: Box<StatementStop>,
+}
+
+impl PreparedFunctionStatementStop<'_> {
+    pub async fn invoke(
+        self,
+        arguments: runmat_runtime::call::RootedFunctionArguments,
+        requested_outputs: usize,
+        lexical_environment: Option<runmat_value::LexicalEnvironment>,
+    ) -> Result<runmat_runtime::execution::RootedValueSequence, runmat_runtime::RuntimeError> {
+        use crate::interpreter::runner::{
+            invoke_rooted_semantic_function, FunctionExecutionOptions,
+        };
+        invoke_rooted_semantic_function(
+            self.function.0,
+            arguments,
+            requested_outputs,
+            self.registry,
+            self.runtime,
+            FunctionExecutionOptions {
+                lexical_environment,
+                statement_stop: Some(self.stop),
+            },
+            None,
         )
         .await
     }

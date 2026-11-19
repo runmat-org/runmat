@@ -228,6 +228,27 @@ pub async fn invoke_semantic_function_with_rooted_arguments_and_dynamic_admissio
     lexical_environment: Option<runmat_value::LexicalEnvironment>,
     dynamic_admission: impl Into<Option<DynamicEvalAdmissionPort>>,
 ) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
+    invoke_rooted_semantic_function(
+        function,
+        arguments,
+        requested_outputs,
+        function_registry,
+        runtime,
+        FunctionExecutionOptions::ordinary(lexical_environment),
+        dynamic_admission.into(),
+    )
+    .await
+}
+
+pub(crate) async fn invoke_rooted_semantic_function(
+    function: usize,
+    arguments: runmat_runtime::call::RootedFunctionArguments,
+    requested_outputs: usize,
+    function_registry: &FunctionRegistry,
+    runtime: runmat_runtime::context::RuntimeContext,
+    execution: FunctionExecutionOptions,
+    dynamic_admission: Option<DynamicEvalAdmissionPort>,
+) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
     let driver_runtime = runtime.clone();
     let invocation = |driver| {
         invoke_semantic_function_with_rooted_captures(
@@ -237,10 +258,10 @@ pub async fn invoke_semantic_function_with_rooted_arguments_and_dynamic_admissio
             function_registry.clone(),
             runtime,
             driver,
-            lexical_environment,
+            execution,
         )
     };
-    let (values, _) = if let Some(port) = dynamic_admission.into() {
+    let (values, _) = if let Some(port) = dynamic_admission {
         let owner = ProcessContinuationDriver::new_with_dynamic_admission_in_context(
             &driver_runtime,
             Some(port),
@@ -306,9 +327,23 @@ async fn invoke_semantic_function_with_captures(
         function_registry.clone(),
         runtime,
         driver,
-        lexical_environment,
+        FunctionExecutionOptions::ordinary(lexical_environment),
     )
     .await
+}
+
+pub(crate) struct FunctionExecutionOptions {
+    pub(crate) lexical_environment: Option<runmat_value::LexicalEnvironment>,
+    pub(crate) statement_stop: Option<Box<super::statement_stop::StatementStop>>,
+}
+
+impl FunctionExecutionOptions {
+    fn ordinary(lexical_environment: Option<runmat_value::LexicalEnvironment>) -> Self {
+        Self {
+            lexical_environment,
+            statement_stop: None,
+        }
+    }
 }
 
 async fn invoke_semantic_function_with_rooted_captures(
@@ -318,7 +353,7 @@ async fn invoke_semantic_function_with_rooted_captures(
     function_registry: FunctionRegistry,
     runtime: runmat_runtime::context::RuntimeContext,
     driver: Option<ProcessDriverHandle>,
-    lexical_environment: Option<runmat_value::LexicalEnvironment>,
+    execution: FunctionExecutionOptions,
 ) -> Result<
     (
         runmat_runtime::execution::RootedValueSequence,
@@ -326,6 +361,10 @@ async fn invoke_semantic_function_with_rooted_captures(
     ),
     RuntimeError,
 > {
+    let FunctionExecutionOptions {
+        lexical_environment,
+        statement_stop,
+    } = execution;
     let runtime = runtime.inherit_same_session_environment();
     let runtime = runtime.with_constructor_receiver_for_method(
         function_registry
@@ -377,7 +416,10 @@ async fn invoke_semantic_function_with_rooted_captures(
                         &registry,
                         runtime,
                         selected_handle,
-                        lexical_environment,
+                        FunctionExecutionOptions {
+                            lexical_environment,
+                            statement_stop,
+                        },
                     )
                     .await
                 })
@@ -413,7 +455,7 @@ async fn invoke_semantic_function_with_captures_inner(
     function_registry: &FunctionRegistry,
     runtime: runmat_runtime::context::RuntimeContext,
     driver: ProcessDriverHandle,
-    lexical_environment: Option<runmat_value::LexicalEnvironment>,
+    execution: FunctionExecutionOptions,
 ) -> Result<
     (
         runmat_runtime::execution::RootedValueSequence,
@@ -421,6 +463,10 @@ async fn invoke_semantic_function_with_captures_inner(
     ),
     RuntimeError,
 > {
+    let FunctionExecutionOptions {
+        lexical_environment,
+        statement_stop,
+    } = execution;
     let _inherited_environment_roots = lexical_environment
         .as_ref()
         .map(runmat_runtime::call::lexical::root_environment)
@@ -520,6 +566,7 @@ async fn invoke_semantic_function_with_captures_inner(
             runtime,
             driver,
             lexical_environment,
+            statement_stop,
         },
         supplied,
         vars,
@@ -535,6 +582,7 @@ struct OwnedFunctionEntry<'a> {
     runtime: runmat_runtime::context::RuntimeContext,
     driver: ProcessDriverHandle,
     lexical_environment: Option<runmat_value::LexicalEnvironment>,
+    statement_stop: Option<Box<super::statement_stop::StatementStop>>,
 }
 
 async fn invoke_semantic_function_with_owned_inputs(
@@ -556,6 +604,7 @@ async fn invoke_semantic_function_with_owned_inputs(
         runtime,
         driver,
         lexical_environment,
+        statement_stop,
     } = entry;
     let mut constructor_instance_slot = None;
     if let Some(receiver) = runtime.captured_constructor_receiver().filter(|_| {
@@ -780,6 +829,7 @@ async fn invoke_semantic_function_with_owned_inputs(
                 lexical_environment: lexical_environment.clone(),
                 lexical_binding_slots: func.lexical_binding_slots.clone(),
                 inherited_storage_slots: func.inherited_storage_slots.clone(),
+                statement_stop,
             },
             vars,
         );
@@ -809,6 +859,7 @@ async fn invoke_semantic_function_with_owned_inputs(
                 lexical_environment: lexical_environment.clone(),
                 lexical_binding_slots: func.lexical_binding_slots.clone(),
                 inherited_storage_slots: func.inherited_storage_slots.clone(),
+                statement_stop,
             };
             if execution_stack == runmat_types::ExecutionStackRequirement::Process {
                 // Process-stack callees are siblings in the invocation-owned
@@ -1645,7 +1696,7 @@ async fn run_interpreter_inner(state: InterpreterState) -> VmResult<InterpreterO
                             function_registry.as_ref().clone(),
                             runtime,
                             driver,
-                            lexical_environment,
+                            FunctionExecutionOptions::ordinary(lexical_environment),
                         )
                         .await
                         .map(|(value, _)| value)
@@ -2351,6 +2402,7 @@ async fn interpret_function_with_counts_in_context(
             lexical_environment: None,
             lexical_binding_slots: Vec::new(),
             inherited_storage_slots: Vec::new(),
+            statement_stop: None,
         },
         InterpreterVars::from_owned(vars),
     )
@@ -2369,6 +2421,7 @@ struct FunctionExecutionInvocation<'a> {
     lexical_environment: Option<runmat_value::LexicalEnvironment>,
     lexical_binding_slots: Vec<crate::bytecode::program::LexicalBindingSlot>,
     inherited_storage_slots: Vec<crate::bytecode::program::InheritedStorageSlot>,
+    statement_stop: Option<Box<super::statement_stop::StatementStop>>,
 }
 
 #[derive(Clone, Copy)]
@@ -2431,6 +2484,7 @@ async fn interpret_function_with_counts_in_context_inner(
         lexical_environment,
         lexical_binding_slots,
         inherited_storage_slots,
+        statement_stop,
     } = invocation;
     let bytecode = bytecode.as_ref();
     let name = function_execution_name(bytecode, name)?;
@@ -2441,13 +2495,17 @@ async fn interpret_function_with_counts_in_context_inner(
         .map_or((None, None), |(owner, diagnostic)| {
             (Some(owner), Some(diagnostic))
         });
-    let mut state = InterpreterState::from_vars_in_context(
+    if let Some(stop) = &statement_stop {
+        stop.check_authority(&runtime)?;
+    }
+    let mut state = InterpreterState::from_vars_with_statement_stop(
         bytecode.clone(),
         vars,
         bytecode.var_count,
         Some(name),
         invocation_arity,
         runtime,
+        statement_stop,
     )?;
     state.context.process_driver = driver;
     state.context.dynamic_eval_admission = state

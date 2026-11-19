@@ -1,4 +1,4 @@
-//! One selected script frame's actual stop and release boundary.
+//! Stop and release one selected interpreter frame.
 
 use crate::{Bytecode, BytecodeSourceRef, SelectedStatementSite};
 use futures::channel::oneshot;
@@ -34,7 +34,7 @@ enum Release {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the original paused script is no longer accepting a release")]
+#[error("the original paused frame is no longer accepting a release")]
 pub struct ScriptStatementReleaseError;
 
 pub type ScriptStatementReached = oneshot::Receiver<PausedScriptStatement>;
@@ -180,7 +180,7 @@ fn check_authority(
 }
 
 fn changed_authority() -> RuntimeError {
-    build_runtime_error("the original selected script changed before dispatch could continue")
+    build_runtime_error("the original selected frame changed before dispatch could continue")
         .with_identifier("RunMat:Debug:StaleStatementStop")
         .with_gpu_gather_retry(GpuGatherRetry::Never)
         .build()

@@ -447,6 +447,65 @@ fn replace_component(
 }
 
 #[test]
+fn portable_function_statement_stop_preserves_arguments_and_return_value() {
+    use futures::future::{select, Either};
+
+    let mut session = RunMatSession::with_options(false, false).unwrap();
+    let unit = block_on(session.compile_executable_unit(
+        ExecutableSource::new(
+            "core-function-stop-test@1",
+            "pausedFunction.m",
+            "function output = pausedFunction(input)\ndisp('before-function-stop');\noutput = input + 1;\n% select the next executable line\ndisp('resumed-function');\noutput = output + 1;\nend\n",
+        ),
+        None,
+    ))
+    .unwrap();
+    let envelope = unit.portable_envelope().unwrap();
+    let bound = runmat_vm::admit_executable_unit(&envelope.canonical_bytes().unwrap())
+        .unwrap()
+        .bind_runtime_sources(session.runtime_context().clone())
+        .unwrap();
+    let runtime = bound.runtime();
+    let take_console = || {
+        let _active = runtime.enter();
+        runmat_runtime::console::take_thread_buffer()
+    };
+    drop(take_console());
+    let (prepared, reached) = bound
+        .prepare_function_statement_stop(
+            runtime,
+            runmat_vm::SelectedStatementBody::Entrypoint,
+            runmat_vm::SelectedStatementLine::AtOrAfter(std::num::NonZeroUsize::new(4).unwrap()),
+        )
+        .unwrap()
+        .expect("comment line resolves inside the selected function");
+    let arguments = runmat_runtime::call::BuiltinArguments::from_borrowed(
+        &[runmat_value::Value::Num(40.)],
+        Some(runtime),
+    )
+    .unwrap()
+    .into_function_arguments();
+    let execution = std::pin::pin!(prepared.invoke(arguments, 1, None));
+    let Either::Left((Ok(paused), execution)) = block_on(select(reached, execution)) else {
+        panic!("the function must pause before returning");
+    };
+    assert_eq!(paused.line(), 5);
+    assert_eq!(
+        paused.origin().function,
+        envelope.manifest.identity.entrypoint_function.unwrap()
+    );
+    let output = take_console();
+    assert_eq!(output.len(), 1);
+    assert_eq!(output[0].text.trim(), "before-function-stop");
+    paused.resume().unwrap();
+    let result = block_on(execution).unwrap();
+    assert_eq!(result.as_slice(), &[runmat_value::Value::Num(42.)]);
+    let output = take_console();
+    assert_eq!(output.len(), 1);
+    assert_eq!(output[0].text.trim(), "resumed-function");
+}
+
+#[test]
 fn portable_script_entrypoint_rejects_registry_and_layout_identity_mismatches() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let unit = block_on(session.compile_executable_unit(
