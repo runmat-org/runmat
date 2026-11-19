@@ -80,6 +80,11 @@ pub enum WorkspaceManifestOutcome {
     Page {
         page: WorkspaceManifestPage,
     },
+    /// The authorized selection's root is absent. A writable client may
+    /// stage edits from this revision; the root is created at commit only.
+    MissingRoot {
+        revision: WorkspaceRevision,
+    },
     /// The provider can no longer serve the pinned inventory. Discard the
     /// incomplete capture; the current revision is not a replacement page.
     Conflict {
