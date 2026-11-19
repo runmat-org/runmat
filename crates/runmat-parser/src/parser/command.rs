@@ -118,7 +118,7 @@ const COMMAND_VERBS: &[CommandVerb] = &[
     },
     CommandVerb {
         name: "dbclear",
-        arg_kind: CommandArgKind::StringifyWords,
+        arg_kind: OPTIONAL_PATH_WORDS,
     },
     CommandVerb {
         name: "dbtype",
@@ -319,10 +319,10 @@ impl Parser {
                 "Command syntax is disabled in strict compatibility mode; call functions with parentheses.",
             ));
         }
-        let debugger_stop = self.starts_debugger_stop_form();
+        let debugger_form = self.debugger_command_form();
         let name_token = self.next().unwrap();
-        let mut args = if debugger_stop {
-            self.parse_debugger_stop_args()?
+        let mut args = if let Some(form) = debugger_form {
+            self.parse_debugger_args(form)?
         } else {
             self.parse_command_args(&name_token.lexeme)
         };
@@ -339,7 +339,7 @@ impl Parser {
     }
 
     pub(super) fn can_start_command_form(&self) -> bool {
-        if self.starts_debugger_stop_form() {
+        if self.debugger_command_form().is_some() {
             return true;
         }
         let Some(current) = self.tokens.get(self.pos) else {
@@ -427,7 +427,7 @@ impl Parser {
                 continue;
             }
             if self.can_parse_path_word_arg(verb) {
-                if let Some(arg) = self.parse_path_word_arg() {
+                if let Some(arg) = self.parse_path_word_arg(verb) {
                     args.push(arg);
                     continue;
                 }
@@ -578,7 +578,7 @@ impl Parser {
         )
     }
 
-    fn parse_path_word_arg(&mut self) -> Option<Expr> {
+    fn parse_path_word_arg(&mut self, verb: &str) -> Option<Expr> {
         let start_index = self.pos;
         if !self.can_start_path_word_arg_at(start_index) {
             return None;
@@ -595,7 +595,7 @@ impl Parser {
             if index > start_index && !self.tokens_adjacent(index - 1, index) {
                 break;
             }
-            if !is_path_word_token(&token.token) {
+            if !is_path_word_part(verb, &token.token) {
                 break;
             }
             text.push_str(&token.lexeme);
@@ -627,7 +627,7 @@ impl Parser {
             if index > start && !self.tokens_adjacent(index - 1, index) {
                 break;
             }
-            if !is_path_word_token(&token.token) {
+            if !is_path_word_part(verb, &token.token) {
                 break;
             }
             index += 1;
@@ -833,6 +833,10 @@ fn is_path_word_token(token: &Token) -> bool {
                 | Token::Star
                 | Token::Question
         )
+}
+
+fn is_path_word_part(verb: &str, token: &Token) -> bool {
+    is_path_word_token(token) || (*token == Token::Greater && verb.eq_ignore_ascii_case("dbclear"))
 }
 
 fn quote_command_string(text: &str) -> String {

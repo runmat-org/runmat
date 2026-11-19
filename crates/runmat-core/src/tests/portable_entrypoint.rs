@@ -1084,7 +1084,7 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         assert!(!anonymous.has_errors(), "{anonymous:?}");
         assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 2);
         drop(anonymous);
-        let clear = format!("dbclear('in','{quoted_path}','at','2@2');");
+        let clear = format!("dbclear '{quoted_path}' 2@2;");
         let cleared = command_request(&mut session, &clear);
         assert!(!cleared.has_errors(), "{cleared:?}");
         assert!(!session.runtime_context().has_source_breakpoints());

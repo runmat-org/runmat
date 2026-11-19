@@ -6,20 +6,36 @@ use crate::{Expr, SyntaxError};
 use runmat_lexer::Token;
 use std::borrow::Cow;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum DebuggerCommandForm {
+    Stop,
+    ClearEvent,
+}
+
 impl Parser {
-    pub(super) fn starts_debugger_stop_form(&self) -> bool {
-        self.tokens.get(self.pos).is_some_and(|name| {
-            name.lexeme.eq_ignore_ascii_case("dbstop")
-                && self.tokens.get(self.pos + 1).is_some_and(|first| {
-                    ["in", "at", "if"]
-                        .iter()
-                        .any(|keyword| first.lexeme.eq_ignore_ascii_case(keyword))
-                        && self.command_arg_has_required_separator(1)
-                })
-        })
+    pub(super) fn debugger_command_form(&self) -> Option<DebuggerCommandForm> {
+        let name = &self.tokens.get(self.pos)?.lexeme;
+        let first = &self.tokens.get(self.pos + 1)?.lexeme;
+        if !self.command_arg_has_required_separator(1) {
+            return None;
+        }
+        if name.eq_ignore_ascii_case("dbclear") && first.eq_ignore_ascii_case("if") {
+            Some(DebuggerCommandForm::ClearEvent)
+        } else if name.eq_ignore_ascii_case("dbstop")
+            && ["in", "at", "if"]
+                .iter()
+                .any(|keyword| first.eq_ignore_ascii_case(keyword))
+        {
+            Some(DebuggerCommandForm::Stop)
+        } else {
+            None
+        }
     }
 
-    pub(super) fn parse_debugger_stop_args(&mut self) -> Result<Vec<Expr>, SyntaxError> {
+    pub(super) fn parse_debugger_args(
+        &mut self,
+        form: DebuggerCommandForm,
+    ) -> Result<Vec<Expr>, SyntaxError> {
         let event = self.debugger_word_is_if();
         let mut args = vec![self.parse_debugger_word()];
         while !ends_command(self.peek_token()) {
@@ -32,8 +48,12 @@ impl Parser {
         }
         let text: Vec<_> = args.iter().map(debugger_operand_text).collect();
         let words: Vec<_> = text.iter().map(|text| text.as_ref()).collect();
+        let command = match form {
+            DebuggerCommandForm::Stop => "dbstop",
+            DebuggerCommandForm::ClearEvent => "dbclear",
+        };
         parse_debug_stop_request(&words, self.options)
-            .map_err(|error| self.error(&format!("dbstop: {error}")))?;
+            .map_err(|error| self.error(&format!("{command}: {error}")))?;
         Ok(args)
     }
 
