@@ -19,6 +19,7 @@ mod fusion_publish;
 use fusion_publish::after_global_store;
 #[path = "instruction_loop/stochastic_source.rs"]
 mod stochastic_source;
+#[path = "instruction_loop/nonfinite.rs"]
 mod nonfinite;
 #[cfg(feature = "native-accel")]
 use fusion_publish::{publish_fusion_stores, FusionPublicationFrame};
