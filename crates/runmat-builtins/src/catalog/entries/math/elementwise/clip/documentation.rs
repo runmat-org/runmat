@@ -33,6 +33,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Choose table variables and keep original values",
             paragraphs: &[
                 "Table and timetable inputs accept DataVariables as names, numeric indices, logical vectors with omitted trailing false values, pattern objects, logical-scalar predicate functions, or vartype selectors. Variables outside the selection pass through unchanged. Each selected variable uses the same clipping rules as an independent array.",
+                "In an ordinary session, `clip(T,0,5,DataVariables=\"Var\"+digitsPattern(1))` clips columns whose full names are `Var` followed by one Unicode decimal digit. It leaves names such as `Var12` unchanged.",
                 "Use one-row tables with matching variable names for mixed-type bounds. When DataVariables is omitted, a subset of variables in the bound tables selects the operated variables. Two bound tables must identify the same set in this case. A timetable is not a valid bound container at the R2026a pin.",
                 "ReplaceValues defaults to true. Specify false or 0 to retain the original variables and append clipped variables named with the _clipped suffix. Name collisions receive numeric suffixes. Row names, timetable row times, Format and other retained table metadata are preserved; appended variables receive empty unit and description metadata.",
             ],

@@ -53,6 +53,7 @@ mod tests {
     fn standard_runtime_methods_preserve_canonical_members_and_callables() {
         for class in [
             standard::GPU_ARRAY,
+            standard::PATTERN,
             standard::DURATION,
             standard::DATETIME,
             standard::CALENDAR_DURATION,

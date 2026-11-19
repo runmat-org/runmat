@@ -314,17 +314,18 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RuntimeClass> {
             },
         );
     }
-    let methods = standard_runtime_methods(standard::GPU_ARRAY);
-    registry.insert(
-        standard::GPU_ARRAY.owned(),
-        RuntimeClass {
-            events: Default::default(),
-            name: standard::GPU_ARRAY.owned(),
-            parent: None,
-            properties: HashMap::new(),
-            methods,
-        },
-    );
+    for class_name in [standard::GPU_ARRAY, standard::PATTERN] {
+        registry.insert(
+            class_name.owned(),
+            RuntimeClass {
+                events: Default::default(),
+                name: class_name.owned(),
+                parent: None,
+                properties: HashMap::new(),
+                methods: standard_runtime_methods(class_name),
+            },
+        );
+    }
     let dynamic_property_class = ClassIdentity::from("matlab.metadata.DynamicProperty");
     if let Some(class) = registry.get_mut(&standard::EVENT_DATA.owned()) {
         for name in ["Source", "EventName"] {
@@ -827,15 +828,8 @@ fn bind_class_methods(
 ) -> HashMap<(ClassIdentity, MethodName), BoundRuntimeMethod> {
     classes
         .values()
-        .flat_map(|class| bind_methods_for_class(class, generation))
+        .flat_map(|class| bind_methods_for_class_with_ownership(class, generation, None, true))
         .collect()
-}
-
-fn bind_methods_for_class(
-    class: &RuntimeClass,
-    generation: ClassRegistryRevision,
-) -> impl Iterator<Item = ((ClassIdentity, MethodName), BoundRuntimeMethod)> + '_ {
-    bind_methods_for_class_with(class, generation, None)
 }
 
 fn bind_methods_for_class_with<'a>(

@@ -12,6 +12,33 @@ fn compiled_pattern_counts_and_padding_preserve_exact_integer_controls() {
 }
 
 #[test]
+fn compiled_pattern_concatenation_selects_clip_variables() {
+    execute_source(
+        r#"
+        p = "Var" + digitsPattern(1);
+        assert(matches("Var٢", p));
+        assert(~matches("Var²", p));
+        assert(~matches("Var12", p));
+        assert(~matches("XVar3", p));
+        assert(~matches("Var1suffix", p));
+
+        ending = regexpPattern("a|bc") + '.end';
+        assert(matches("bc.end", ending));
+        assert(~matches("a", ending));
+        assert(~matches("bcXend", ending));
+        assert(matches("A٢", pattern("A") + digitsPattern(1)));
+        assert(2 + 3 == 5);
+
+        T = array2table([8 9 10 11 12 13; -1 -2 -3 -4 -5 -6], ...
+            'VariableNames', {'Var1','Var٢','Var12','XVar3','Var1suffix','Other'});
+        C = clip(T,0,5,DataVariables="Var"+digitsPattern(1));
+        assert(isequal(table2array(C), [5 5 10 11 12 13; 0 0 -3 -4 -5 -6]));
+        "#,
+    )
+    .expect("compiled Unicode pattern composition drives clip without changing other variables");
+}
+
+#[test]
 fn compiled_string_control_extensions_are_available_only_in_runmat_mode() {
     {
         let _runmat = runmat_runtime::compatibility::push_runmat_extensions_enabled(true);
