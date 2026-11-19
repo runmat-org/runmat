@@ -33,11 +33,24 @@ mod staged;
 pub struct SandboxFsProvider {
     root: PathBuf,
     captured_io: Option<Arc<dyn CapturedIo>>,
+    workspace_transfer_prefix: Option<String>,
+    private_staging_root: Option<PathBuf>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 #[async_trait(?Send)]
 pub trait CapturedIo: Send + Sync + 'static {
+    /// The host maps the logical path onto the exact project mount. The
+    /// sandbox's backing OS directory is never a remote project path.
+    fn open_workspace_transfer(
+        &self,
+        _logical: crate::workspace::streaming::WorkspaceTransferScope,
+        _wire: crate::workspace::streaming::WorkspaceTransferScope,
+        _writable: bool,
+    ) -> io::Result<Option<crate::workspace::streaming::WorkspaceTransferAccess<'_>>> {
+        Ok(None)
+    }
+
     async fn publish_workspace_fenced(
         &self,
         _request: crate::workspace::WorkspacePublicationRequest,
@@ -112,6 +125,8 @@ impl SandboxFsProvider {
         Ok(Self {
             root: canonical,
             captured_io: None,
+            workspace_transfer_prefix: None,
+            private_staging_root: None,
         })
     }
 
@@ -119,7 +134,31 @@ impl SandboxFsProvider {
     /// authoritative provider for immutable versions and conditional outputs.
     pub fn with_captured_io(mut self, provider: Arc<dyn CapturedIo>) -> Self {
         self.captured_io = Some(provider);
+        self.workspace_transfer_prefix = None;
         self
+    }
+
+    /// Enable streaming for a captured authority mounted at this canonical
+    /// project prefix. Configure this after selecting the captured authority.
+    pub fn with_workspace_transfer_prefix(mut self, prefix: String) -> io::Result<Self> {
+        let scope = crate::workspace::streaming::WorkspaceTransferScope {
+            root: prefix,
+            excluded_subtrees: Vec::new(),
+        };
+        crate::workspace::streaming::validate_scope(&scope)?;
+        if self.captured_io.is_none() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "workspace transfer prefix requires a captured authority"));
+        }
+        self.workspace_transfer_prefix = Some(scope.root);
+        Ok(self)
+    }
+
+    /// Borrow a single scope in an exclusively owned temporary tree. A
+    /// staging scope has no enclosing project journal of its own.
+    pub(crate) fn for_private_workspace_staging(root: PathBuf, logical: &Path) -> io::Result<Self> {
+        let mut view = Self::new(root)?;
+        view.private_staging_root = Some(view.resolve(logical));
+        Ok(view)
     }
 
     /// Return the sandbox root on the host filesystem.
@@ -175,6 +214,31 @@ impl SandboxFsProvider {
 #[cfg(not(target_arch = "wasm32"))]
 #[async_trait(?Send)]
 impl FsProvider for SandboxFsProvider {
+    fn open_workspace_transfer(
+        &self,
+        scope: crate::workspace::streaming::WorkspaceTransferScope,
+        writable: bool,
+    ) -> io::Result<Option<crate::workspace::streaming::WorkspaceTransferAccess<'_>>> {
+        use crate::workspace::streaming::validate_scope;
+        validate_scope(&scope)?;
+        let (Some(authority), Some(prefix)) = (&self.captured_io, &self.workspace_transfer_prefix)
+        else { return Ok(None) };
+        let wire = crate::workspace::streaming::WorkspaceTransferScope {
+            root: match (prefix.as_str(), scope.root.as_str()) {
+                ("/", _) => scope.root.clone(),
+                (_, "/") => prefix.clone(),
+                (prefix, logical) => format!("{prefix}{logical}"),
+            },
+            excluded_subtrees: scope.excluded_subtrees.clone(),
+        };
+        validate_scope(&wire)?;
+        let opened = authority.open_workspace_transfer(scope.clone(), wire.clone(), writable)?;
+        if opened.as_ref().is_some_and(|bound| !bound.matches(&scope, writable) || bound.wire != wire) {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "captured workspace scope changed"));
+        }
+        Ok(opened)
+    }
+
     fn supports_workspace_transactions(&self) -> bool {
         true
     }
@@ -200,7 +264,12 @@ impl FsProvider for SandboxFsProvider {
             ));
         }
         let target = self.resolve(root);
-        let mount_guard = if target != self.root {
+        let mount_guard = if let Some(staging_root) = &self.private_staging_root {
+            if &target != staging_root {
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "workspace access escapes its private staging root"));
+            }
+            None
+        } else if target != self.root {
             crate::workspace_native::guard_admitted(&self.root, true, maximum_resident_bytes)?
         } else {
             None

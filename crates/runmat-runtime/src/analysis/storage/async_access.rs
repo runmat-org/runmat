@@ -43,11 +43,6 @@ pub async fn with_artifact_access<T, E>(
         Err(error) if error.kind() == ErrorKind::Unsupported => {}
         Err(error) => return Err(AnalysisPublicationError::from_io(error)),
     }
-    if !provider.supports_workspace_transactions() {
-        return Err(
-            "This storage provider cannot save or read simulation results atomically.".into(),
-        );
-    }
     // Evidence is part of the same result tree and the same commit. A separately
     // configured root requires its own provider-coordinated multi-root contract.
     if !crate::analysis::structural_study::publication::evidence::study_evidence_root()
@@ -55,11 +50,35 @@ pub async fn with_artifact_access<T, E>(
     {
         return Err("Simulation evidence must share the configured result storage root.".into());
     }
+    let runtime = crate::context::legacy::active().map(|runtime| runtime.local_identity());
+    let cancellation = crate::interrupt::current_interrupt();
+    let mut checkpoint = || {
+        let current = crate::interrupt::current_interrupt();
+        let same_generation = match (&cancellation, &current) {
+            (Some(original), Some(current)) => original.same_generation(current),
+            (None, None) => true,
+            _ => false,
+        };
+        if crate::context::legacy::active().map(|runtime| runtime.local_identity()) != runtime
+            || !same_generation
+            || cancellation
+                .as_ref()
+                .is_some_and(|original| original.is_cancelled())
+            || crate::interrupt::is_cancelled()
+        {
+            return Err(std::io::Error::new(
+                ErrorKind::Interrupted,
+                "simulation result workspace operation was cancelled",
+            ));
+        }
+        Ok(())
+    };
     let transaction = runmat_filesystem::workspace_access::WorkspaceTransaction::capture(
         provider,
         root.clone(),
         writable,
         maximum,
+        &mut checkpoint,
     )
     .await
     .map_err(AnalysisPublicationError::from_io)?;
@@ -76,12 +95,9 @@ pub async fn with_artifact_access<T, E>(
     if output.is_err() {
         return Ok(output);
     }
-    if writable && crate::interrupt::is_cancelled() {
-        return Err("Simulation result publication was cancelled.".into());
-    }
     use runmat_filesystem::workspace::WorkspacePublicationOutcome::*;
     match transaction
-        .commit()
+        .commit(&mut checkpoint)
         .await
         .map_err(AnalysisPublicationError::from_io)?
     {

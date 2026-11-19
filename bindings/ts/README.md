@@ -170,6 +170,12 @@ to seal the exact ordered edit pages for finish and receipt lookup. Signed
 storage requests carry no project credentials. This transport is independent
 of the ordinary `createRemoteFsProvider` and requires the streamed server routes.
 
+To use this transport from Wasm, install `createWorkspaceTransferBindings(transport)`
+as `fsProvider.workspaceTransfer` on the same selected project provider. Transfer
+one acknowledged byte part at a time if the filesystem owner runs in another
+worker. Preserve the original provider generation and retire the operation when
+its `AbortSignal` fires. The Wasm part limit is independent of storage multipart size.
+
 `createInMemoryFsProvider({ initialFiles })` seeds a ready-to-use tree, creating parent directories for nested seed paths. Later `writeFile` calls still require an existing parent directory; use `createDirAll` explicitly when needed.
 
 The optional `renameReplace(from, to)` hook supports forced `movefile` replacement. Implement it as one provider-owned operation: reject unsupported replacement, incompatible types, and nonempty destination directories before mutation, and preserve both paths on failure. Do not implement it by deleting the destination and then calling `rename`. The built-in memory provider supports compatible file and empty-directory replacement; a host without this hook reports unsupported replacement without calling its ordinary rename or delete hooks. The remote provider does not currently expose this operation.

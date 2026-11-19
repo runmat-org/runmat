@@ -29,6 +29,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use url::Url;
 use uuid::Uuid;
+pub use workspace_streaming::{NativeWorkspaceAuth, NativeWorkspaceCredential};
 
 const MANIFEST_HASH: &str = "manifest:v1";
 const SHARD_PREFIX: &str = "/.runmat/shards";
@@ -571,13 +572,22 @@ impl RemoteInner {
 
 pub struct RemoteFsProvider {
     inner: Arc<RemoteInner>,
+    workspace_auth: Option<Arc<dyn NativeWorkspaceAuth>>,
 }
 
 impl RemoteFsProvider {
     pub fn new(config: RemoteFsConfig) -> io::Result<Self> {
         Ok(Self {
             inner: Arc::new(RemoteInner::new(config)?),
+            workspace_auth: None,
         })
+    }
+
+    /// Select a host credential source for authenticated workspace controls.
+    /// Signed object requests never consult this source.
+    pub fn with_workspace_auth(mut self, auth: Arc<dyn NativeWorkspaceAuth>) -> Self {
+        self.workspace_auth = Some(auth);
+        self
     }
 
     /// Fetch a dataset manifest descriptor through the provider-neutral data contract endpoint.
@@ -1265,6 +1275,7 @@ impl FsProvider for RemoteFsProvider {
         inner.direct_read_threshold_bytes = u64::MAX;
         let pinned = Self {
             inner: Arc::new(inner),
+            workspace_auth: None,
         };
         // An empty version has no bytes to fetch; asking for one is out of range.
         if size == 0 {
@@ -1488,6 +1499,7 @@ impl Clone for RemoteFsProvider {
     fn clone(&self) -> Self {
         Self {
             inner: Arc::clone(&self.inner),
+            workspace_auth: self.workspace_auth.clone(),
         }
     }
 }

@@ -1,8 +1,19 @@
 use runmat_filesystem::{
-    workspace::WorkspacePublicationOutcome, workspace_access::WorkspaceTransaction, FsProvider,
-    MemoryFsProvider,
+    workspace::{
+        WorkspaceCaptureRequest, WorkspacePublicationOutcome, WorkspacePublicationRequest,
+        WorkspaceSnapshot,
+    },
+    workspace_access::{LocalWorkspaceAuthority, WorkspaceTransaction},
+    FsProvider, MemoryFsProvider, SelectedFsProvider,
 };
-use std::{path::Path, sync::Arc};
+use std::{
+    io,
+    path::Path,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
+};
 
 #[test]
 fn asynchronous_transaction_keeps_private_changes_invisible_and_reopens_results() {
@@ -16,10 +27,15 @@ fn asynchronous_transaction_keeps_private_changes_invisible_and_reopens_results(
             .write(Path::new("/results/old"), b"old")
             .await
             .unwrap();
-        let transaction =
-            WorkspaceTransaction::capture(provider.clone(), "/results".into(), true, 4096)
-                .await
-                .unwrap();
+        let transaction = WorkspaceTransaction::capture(
+            provider.clone(),
+            "/results".into(),
+            true,
+            4096,
+            &mut || Ok(()),
+        )
+        .await
+        .unwrap();
         let scope = transaction
             .view()
             .workspace_access(Path::new("/results"), true, 4096)
@@ -34,12 +50,30 @@ fn asynchronous_transaction_keeps_private_changes_invisible_and_reopens_results(
             b"old"
         );
         assert!(matches!(
-            transaction.commit().await.unwrap(),
+            transaction.commit(&mut || Ok(())).await.unwrap(),
             Some(WorkspacePublicationOutcome::Published { .. })
         ));
-        let reopened = WorkspaceTransaction::capture(provider, "/results".into(), false, 4096)
-            .await
-            .unwrap();
+        let read_only = Arc::new(SelectedFsProvider::new(provider, true, false).unwrap());
+        let refused = WorkspaceTransaction::capture(
+            read_only.clone(),
+            "/results".into(),
+            true,
+            4096,
+            &mut || Ok(()),
+        )
+        .await
+        .err()
+        .expect("selection must not grant local publication");
+        assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
+        let reopened = WorkspaceTransaction::capture(
+            read_only,
+            "/results".into(),
+            false,
+            4096,
+            &mut || Ok(()),
+        )
+        .await
+        .unwrap();
         let scope = reopened
             .view()
             .workspace_access(Path::new("/results"), false, 4096)
@@ -58,10 +92,15 @@ fn asynchronous_transaction_keeps_private_changes_invisible_and_reopens_results(
 fn concurrent_changes_conflict_without_exposing_any_staged_file() {
     futures::executor::block_on(async {
         let provider = Arc::new(MemoryFsProvider::new());
-        let transaction =
-            WorkspaceTransaction::capture(provider.clone(), "/results".into(), true, 4096)
-                .await
-                .unwrap();
+        let transaction = WorkspaceTransaction::capture(
+            provider.clone(),
+            "/results".into(),
+            true,
+            4096,
+            &mut || Ok(()),
+        )
+        .await
+        .unwrap();
         transaction
             .view()
             .workspace_access(Path::new("/results"), true, 4096)
@@ -73,7 +112,7 @@ fn concurrent_changes_conflict_without_exposing_any_staged_file() {
             .await
             .unwrap();
         assert!(matches!(
-            transaction.commit().await.unwrap(),
+            transaction.commit(&mut || Ok(())).await.unwrap(),
             Some(WorkspacePublicationOutcome::Conflict { .. })
         ));
         assert!(provider.read(Path::new("/results/private")).await.is_err());
@@ -91,10 +130,15 @@ fn concurrent_changes_conflict_without_exposing_any_staged_file() {
 fn dropping_an_operation_aborts_and_capture_is_bounded() {
     futures::executor::block_on(async {
         let provider = Arc::new(MemoryFsProvider::new());
-        let transaction =
-            WorkspaceTransaction::capture(provider.clone(), "/results".into(), true, 4096)
-                .await
-                .unwrap();
+        let transaction = WorkspaceTransaction::capture(
+            provider.clone(),
+            "/results".into(),
+            true,
+            4096,
+            &mut || Ok(()),
+        )
+        .await
+        .unwrap();
         transaction
             .view()
             .workspace_access(Path::new("/results"), true, 4096)
@@ -103,24 +147,101 @@ fn dropping_an_operation_aborts_and_capture_is_bounded() {
             .unwrap();
         drop(transaction);
         assert!(provider.read(Path::new("/results/private")).await.is_err());
+        assert!(provider.metadata(Path::new("/results")).await.is_err());
+        let cancelled = WorkspaceTransaction::capture(
+            provider.clone(),
+            "/results".into(),
+            true,
+            4096,
+            &mut || Ok(()),
+        )
+        .await
+        .unwrap();
+        cancelled
+            .view()
+            .workspace_access(Path::new("/results"), true, 4096)
+            .unwrap()
+            .atomic_create_new(Path::new("private"), b"discard", 4096)
+            .unwrap();
+        let error = cancelled
+            .commit(&mut || Err(io::Error::from(io::ErrorKind::Interrupted)))
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+        assert!(provider.metadata(Path::new("/results")).await.is_err());
         provider
             .write(Path::new("/results/large"), &[0; 32])
             .await
             .unwrap();
         assert!(
-            WorkspaceTransaction::capture(provider, "/results".into(), false, 16)
+            WorkspaceTransaction::capture(provider, "/results".into(), false, 16, &mut || Ok(()))
                 .await
                 .is_err()
         );
     });
 }
 
-// Simulate a transport losing the acknowledgement after the authority commits.
+// Simulate a caller losing the result after the in-process authority commits.
 struct LostAcknowledgement {
     base: MemoryFsProvider,
+    local: bool,
+    publications: AtomicUsize,
+    lookups: AtomicUsize,
+    legacy_captures: AtomicUsize,
+}
+
+impl LostAcknowledgement {
+    fn new(local: bool) -> Self {
+        Self {
+            base: MemoryFsProvider::new(),
+            local,
+            publications: AtomicUsize::new(0),
+            lookups: AtomicUsize::new(0),
+            legacy_captures: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl LocalWorkspaceAuthority for LostAcknowledgement {
+    fn capture_local(&self, request: WorkspaceCaptureRequest) -> io::Result<WorkspaceSnapshot> {
+        self.base
+            .local_workspace_authority()
+            .unwrap()
+            .capture_local(request)
+    }
+
+    fn publish_local(
+        &self,
+        request: WorkspacePublicationRequest,
+    ) -> io::Result<WorkspacePublicationOutcome> {
+        self.publications.fetch_add(1, Ordering::SeqCst);
+        self.base
+            .local_workspace_authority()
+            .unwrap()
+            .publish_local(request)?;
+        Err(io::Error::other("acknowledgement lost"))
+    }
+
+    fn lookup_local(
+        &self,
+        request: &WorkspacePublicationRequest,
+    ) -> io::Result<Option<WorkspacePublicationOutcome>> {
+        self.lookups.fetch_add(1, Ordering::SeqCst);
+        self.base
+            .local_workspace_authority()
+            .unwrap()
+            .lookup_local(request)
+    }
 }
 #[async_trait::async_trait(?Send)]
 impl FsProvider for LostAcknowledgement {
+    fn local_workspace_authority(&self) -> Option<&dyn LocalWorkspaceAuthority> {
+        if self.local {
+            Some(self)
+        } else {
+            None
+        }
+    }
     fn supports_workspace_transactions(&self) -> bool {
         true
     }
@@ -138,6 +259,7 @@ impl FsProvider for LostAcknowledgement {
         &self,
         request: runmat_filesystem::workspace::WorkspaceCaptureRequest,
     ) -> std::io::Result<runmat_filesystem::workspace::WorkspaceSnapshot> {
+        self.legacy_captures.fetch_add(1, Ordering::SeqCst);
         self.base.capture_workspace(request).await
     }
     async fn publish_workspace(
@@ -199,13 +321,16 @@ impl FsProvider for LostAcknowledgement {
 #[test]
 fn lost_acknowledgement_recovers_the_original_receipt_without_replaying_edits() {
     futures::executor::block_on(async {
-        let provider = Arc::new(LostAcknowledgement {
-            base: MemoryFsProvider::new(),
-        });
-        let transaction =
-            WorkspaceTransaction::capture(provider.clone(), "/results".into(), true, 4096)
-                .await
-                .unwrap();
+        let provider = Arc::new(LostAcknowledgement::new(true));
+        let transaction = WorkspaceTransaction::capture(
+            provider.clone(),
+            "/results".into(),
+            true,
+            4096,
+            &mut || Ok(()),
+        )
+        .await
+        .unwrap();
         transaction
             .view()
             .workspace_access(Path::new("/results"), true, 4096)
@@ -213,12 +338,38 @@ fn lost_acknowledgement_recovers_the_original_receipt_without_replaying_edits() 
             .atomic_create_new(Path::new("saved"), b"once", 4096)
             .unwrap();
         assert!(matches!(
-            transaction.commit().await.unwrap(),
+            transaction.commit(&mut || Ok(())).await.unwrap(),
             Some(WorkspacePublicationOutcome::Published { .. })
         ));
         assert_eq!(
             provider.read(Path::new("/results/saved")).await.unwrap(),
             b"once"
         );
+        assert_eq!(provider.publications.load(Ordering::SeqCst), 1);
+        assert_eq!(provider.lookups.load(Ordering::SeqCst), 1);
+        assert_eq!(provider.legacy_captures.load(Ordering::SeqCst), 0);
+    });
+}
+
+#[test]
+fn legacy_transaction_methods_cannot_substitute_for_scoped_authority() {
+    futures::executor::block_on(async {
+        let provider = Arc::new(LostAcknowledgement::new(false));
+        provider
+            .create_dir_all(Path::new("/results"))
+            .await
+            .unwrap();
+        let error = WorkspaceTransaction::capture(
+            provider.clone(),
+            "/results".into(),
+            true,
+            4096,
+            &mut || Ok(()),
+        )
+        .await
+        .err()
+        .expect("a provider needs an explicit local or mapped streaming authority");
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        assert_eq!(provider.legacy_captures.load(Ordering::SeqCst), 0);
     });
 }
