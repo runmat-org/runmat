@@ -57,6 +57,8 @@ pub struct FigureSnapshot {
     pub layout: FigureLayout,
     pub metadata: FigureMetadata,
     pub plots: Vec<PlotDescriptor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub app_controls: Vec<crate::plots::app_control::AppControlFrame>,
 }
 
 fn orientation_triad_default() -> bool {
@@ -88,6 +90,9 @@ pub struct FigureScene {
     pub layout: FigureLayout,
     pub metadata: FigureMetadata,
     pub plots: Vec<ScenePlot>,
+    /// Display only. Replay never acquires a live Runtime or callback.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub app_controls: Vec<crate::plots::app_control::AppControlFrame>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

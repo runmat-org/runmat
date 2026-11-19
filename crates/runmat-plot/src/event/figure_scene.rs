@@ -35,6 +35,7 @@ impl FigureSnapshot {
             layout,
             metadata,
             plots,
+            app_controls: figure.app_control_frames().to_vec(),
         }
     }
 
@@ -54,6 +55,15 @@ impl FigureSnapshot {
 
 impl FigureScene {
     pub const SCHEMA_VERSION: u32 = 8;
+    pub const APP_CONTROL_SCHEMA_VERSION: u32 = 9;
+
+    fn scene_version(controls: &[crate::plots::app_control::AppControlFrame]) -> u32 {
+        if controls.is_empty() {
+            Self::SCHEMA_VERSION
+        } else {
+            Self::APP_CONTROL_SCHEMA_VERSION
+        }
+    }
 
     pub fn capture(figure: &Figure) -> Self {
         if let Some(scene) = figure.geometry_source() {
@@ -70,7 +80,7 @@ impl FigureScene {
             .collect();
 
         Self {
-            schema_version: Self::SCHEMA_VERSION,
+            schema_version: Self::scene_version(&snapshot.app_controls),
             geometry_overlay: None,
             geometry_physical_context: None,
             geometry_lines: Vec::new(),
@@ -78,6 +88,7 @@ impl FigureScene {
             layout: snapshot.layout,
             metadata: snapshot.metadata,
             plots,
+            app_controls: snapshot.app_controls,
         }
     }
 
@@ -106,6 +117,11 @@ impl FigureScene {
             return Ok(scene);
         }
         let snapshot = FigureSnapshot::capture(figure);
+        if !snapshot.app_controls.is_empty() {
+            let bytes = serde_json::to_vec(&snapshot.app_controls)
+                .map_err(|error| SceneExportError::serialization(error.to_string()))?;
+            budget.reserve_bytes(bytes.len())?;
+        }
         let mut plots = Vec::new();
 
         for (idx, plot) in figure.plots().enumerate() {
@@ -116,7 +132,7 @@ impl FigureScene {
         }
 
         Ok(Self {
-            schema_version: Self::SCHEMA_VERSION,
+            schema_version: Self::scene_version(&snapshot.app_controls),
             geometry_overlay: None,
             geometry_physical_context: None,
             geometry_lines: Vec::new(),
@@ -124,6 +140,7 @@ impl FigureScene {
             layout: snapshot.layout,
             metadata: snapshot.metadata,
             plots,
+            app_controls: snapshot.app_controls,
         })
     }
 
@@ -172,6 +189,7 @@ impl FigureScene {
             },
             metadata: snapshot.metadata,
             plots,
+            app_controls: Vec::new(),
         }
     }
 
@@ -268,6 +286,7 @@ impl FigureScene {
             }
             plot.apply_to_figure(&mut figure)?;
         }
+        figure.replace_app_control_frames(self.app_controls)?;
 
         Ok(figure)
     }
@@ -278,6 +297,9 @@ impl FigureScene {
         revision: u64,
     ) -> Result<crate::GeometryScene, String> {
         self.validate_schema_version()?;
+        if !self.app_controls.is_empty() {
+            return Err("an app control scene cannot be imported as physical geometry".into());
+        }
         let scene_id = scene_id.into();
         let mut chunks = Vec::new();
         for (plot_index, plot) in self.plots.into_iter().enumerate() {
@@ -298,12 +320,16 @@ impl FigureScene {
     }
 
     pub(super) fn validate_schema_version(&self) -> Result<(), String> {
-        if self.schema_version == 0 || self.schema_version > FigureScene::SCHEMA_VERSION {
+        let current = Self::scene_version(&self.app_controls);
+        if self.schema_version == 0 || self.schema_version > current {
             return Err(format!(
                 "unsupported figure scene schema version {} (supported 1..={})",
                 self.schema_version,
-                FigureScene::SCHEMA_VERSION
+                current
             ));
+        }
+        if !self.app_controls.is_empty() && self.schema_version < Self::APP_CONTROL_SCHEMA_VERSION {
+            return Err("app controls require figure scene schema version 9".into());
         }
         if self.schema_version < 2
             && self

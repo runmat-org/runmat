@@ -13,6 +13,7 @@ pub mod contour_fill;
 pub mod errorbar;
 pub mod legend_swatch;
 mod export_error;
+pub mod app_control;
 pub mod figure;
 pub mod line;
 pub mod line3;

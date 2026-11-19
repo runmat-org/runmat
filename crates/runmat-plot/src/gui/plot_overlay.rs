@@ -1183,6 +1183,7 @@ impl PlotOverlay {
         let central_response = egui::CentralPanel::default()
             .frame(transparent_frame()) // Transparent frame
             .show(ctx, |ui| {
+                let viewport = ui.available_rect_before_wrap();
                 // Toolbar (top-right)
                 if config.show_toolbar {
                     self.render_toolbar(
@@ -1194,6 +1195,13 @@ impl PlotOverlay {
                     self.toolbar_rect = None;
                 }
                 plot_area = Some(self.render_plot_area(ui, plot_renderer, config));
+                if let Some(figure) = &plot_renderer.last_figure {
+                    let layer = ui.id().with("app-controls");
+                    for frame in figure.app_control_frames() {
+                        // A replayed frame has no callback ingress binding.
+                        let _ = crate::overlay::app_control::paint(ui, viewport, layer, frame, false);
+                    }
+                }
             });
 
         if config.show_toolbar {

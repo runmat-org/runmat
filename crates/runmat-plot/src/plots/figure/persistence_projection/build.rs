@@ -87,6 +87,8 @@ pub(super) fn project(
     let mut figure = Figure {
         kind: source.kind(),
         plots,
+        // A selection of axes does not include sibling app controls.
+        app_control_frames: Vec::new(),
         name: source.name.clone(),
         number_title: source.number_title,
         visible: source.visible,

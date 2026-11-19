@@ -74,6 +74,7 @@ pub struct Figure {
     kind: FigureKind,
     /// All plots in this figure
     plots: Vec<PlotElement>,
+    app_control_frames: Vec<super::app_control::AppControlFrame>,
 
     /// Figure-level settings
     pub name: Option<String>,
@@ -535,6 +536,15 @@ impl Figure {
     /// tables are included because the snapshot pins their payloads in memory.
     pub fn retained_snapshot_bytes(&self) -> Option<usize> {
         let mut total = crate::plots::clone_budget::vec::<PlotElement>(self.plots.capacity())?;
+        crate::plots::clone_budget::add(
+            &mut total,
+            crate::plots::clone_budget::vec::<super::app_control::AppControlFrame>(
+                self.app_control_frames.capacity(),
+            )?,
+        )?;
+        for control in &self.app_control_frames {
+            crate::plots::clone_budget::add(&mut total, control.retained_text_bytes())?;
+        }
         crate::plots::clone_budget::add(&mut total, self.colormap.retained_snapshot_bytes()?)?;
         crate::plots::clone_budget::add(
             &mut total,
@@ -618,6 +628,7 @@ impl Figure {
         Self {
             kind,
             plots: Vec::new(),
+            app_control_frames: Vec::new(),
             name: None,
             number_title: kind == FigureKind::Plot,
             visible: true,
@@ -668,6 +679,28 @@ impl Figure {
 
     pub fn kind(&self) -> FigureKind {
         self.kind
+    }
+
+    pub fn app_control_frames(&self) -> &[super::app_control::AppControlFrame] {
+        &self.app_control_frames
+    }
+
+    /// Replace the complete visualization payload, without creating live
+    /// receiver identities or replacing any plot/axes data.
+    pub fn replace_app_control_frames(
+        &mut self,
+        frames: Vec<super::app_control::AppControlFrame>,
+    ) -> Result<(), &'static str> {
+        if self.geometry_source.is_some()
+            || frames.len() > super::app_control::MAX_APP_CONTROLS_PER_FIGURE
+            || frames.iter().enumerate().any(|(index, frame)| {
+                !frame.is_valid() || frames[..index].iter().any(|old| old.slot == frame.slot)
+            })
+        {
+            return Err("invalid or oversized app control frame list");
+        }
+        self.app_control_frames = frames;
+        Ok(())
     }
 
     fn ensure_axes_metadata_capacity(&mut self, min_len: usize) {

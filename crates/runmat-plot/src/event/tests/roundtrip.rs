@@ -3,6 +3,35 @@
 use super::*;
 
 #[test]
+fn app_controls_roundtrip_without_a_runtime_receiver() {
+    use crate::plots::app_control::{AppControlFrame, AppControlKind};
+    use crate::plots::figure::FigureKind;
+
+    let mut figure = Figure::new_with_kind(FigureKind::Ui);
+    let before = figure.retained_snapshot_bytes().unwrap();
+    let label = AppControlFrame::defaults(0, AppControlKind::Label);
+    let button = AppControlFrame::defaults(1, AppControlKind::StateButton { value: true });
+    assert!(figure
+        .replace_app_control_frames(vec![label.clone(), label.clone()])
+        .is_err());
+    assert!(figure.app_control_frames().is_empty());
+    figure
+        .replace_app_control_frames(vec![label.clone(), button.clone()])
+        .unwrap();
+    assert!(figure.retained_snapshot_bytes().unwrap() > before);
+    let saved = FigureScene::capture(&figure);
+    assert_eq!(
+        saved.schema_version,
+        FigureScene::APP_CONTROL_SCHEMA_VERSION
+    );
+    let restored = serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&saved).unwrap())
+        .unwrap()
+        .into_figure()
+        .unwrap();
+    assert_eq!(restored.app_control_frames(), &[label, button]);
+}
+
+#[test]
 fn figure_scene_roundtrip_reconstructs_supported_plots() {
     use crate::plots::figure::{AxesPresentation, FigureKind};
     let legacy_scene = serde_json::to_value(FigureScene::capture(&Figure::new())).unwrap();
