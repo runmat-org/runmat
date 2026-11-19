@@ -1567,7 +1567,11 @@ fn selected_live_controls_separate_stop_intervals_and_retire_old_frame_and_line_
     use futures::executor::block_on;
     let (outer, outer_frame, definition) = line_frame_with_policy(2, true);
     assert!(outer
-        .profiler_begin_line_instruction(&definition, 0, Some((0, 4)))
+        .profiler_begin_line_instruction(
+            &definition,
+            0,
+            ProfilerLineInstructionSite::StatementEntry((0, 4))
+        )
         .unwrap());
     let (inner, inner_frame) = outer.clone().enter_unidentified_profiler_frame().unwrap();
     assert!(
@@ -1594,6 +1598,14 @@ fn selected_live_controls_separate_stop_intervals_and_retire_old_frame_and_line_
     outer.profiler_finish_line_instruction(false).unwrap();
     let line = outer.profiler_line_observation(0).unwrap();
     assert_eq!(line.instructions(), Some((1, 0, 0)));
+    assert_eq!(
+        line.statement_evidence(),
+        Some(ProfilerStatementLineEvidence {
+            entries: 1,
+            instructions_started: 1,
+            ..ProfilerStatementLineEvidence::default()
+        })
+    );
     assert_eq!(line.control_stopped_instructions(), Some(1));
     let budget = outer.profiler_control_budget().unwrap();
     let ProfilerControlResult::Info(snapshot) =
@@ -1682,7 +1694,11 @@ fn pending_line_interval_is_unsettled_after_drop_not_a_zero_duration_exit() {
     let observer = runtime.clone();
     let mut pending = Box::pin(async move {
         assert!(runtime
-            .profiler_begin_line_instruction(&definition, 0, Some((0, 4)))
+            .profiler_begin_line_instruction(
+                &definition,
+                0,
+                ProfilerLineInstructionSite::StatementEntry((0, 4))
+            )
             .unwrap());
         futures::future::pending::<()>().await;
         runtime.profiler_finish_line_instruction(false).unwrap();
@@ -1700,6 +1716,7 @@ fn pending_line_interval_is_unsettled_after_drop_not_a_zero_duration_exit() {
     assert_eq!(status.fault, Some(ProfilerFault::Abandoned));
     let row = observer.profiler_line_observation(0).unwrap();
     assert_eq!(row.instructions(), Some((1, 0, 0)));
+    assert_eq!(row.statement_evidence().unwrap().instructions_completed, 0);
     observer.clear_profiler_collector().unwrap();
 }
 
@@ -1708,7 +1725,11 @@ fn pending_line_interval_is_unsettled_after_drop_not_a_zero_duration_exit() {
 fn line_backing_does_not_grow_and_exceptional_instruction_exit_is_measured() {
     let (runtime, frame, definition) = line_frame(1);
     runtime
-        .profiler_begin_line_instruction(&definition, 0, Some((0, 4)))
+        .profiler_begin_line_instruction(
+            &definition,
+            0,
+            ProfilerLineInstructionSite::StatementEntry((0, 4)),
+        )
         .unwrap();
     runtime.profiler_finish_line_instruction(true).unwrap();
     assert_eq!(
@@ -1716,7 +1737,11 @@ fn line_backing_does_not_grow_and_exceptional_instruction_exit_is_measured() {
         Some((1, 1, 1))
     );
     assert!(runtime
-        .profiler_begin_line_instruction(&definition, 1, Some((5, 9)))
+        .profiler_begin_line_instruction(
+            &definition,
+            1,
+            ProfilerLineInstructionSite::StatementEntry((5, 9))
+        )
         .is_err());
     assert_eq!(runtime.profiler_collector_status().unwrap().line_records, 1);
     assert_eq!(
@@ -1727,9 +1752,21 @@ fn line_backing_does_not_grow_and_exceptional_instruction_exit_is_measured() {
     runtime.clear_profiler_collector().unwrap();
 
     let (selected, frame, definition) = line_frame_with_policy(1, true);
-    assert!(selected.profiler_begin_line_instruction(&definition, 0, Some((0, 4))).unwrap());
+    assert!(selected
+        .profiler_begin_line_instruction(
+            &definition,
+            0,
+            ProfilerLineInstructionSite::StatementEntry((0, 4))
+        )
+        .unwrap());
     selected.profiler_finish_line_instruction(false).unwrap();
-    assert!(!selected.profiler_begin_line_instruction(&definition, 1, Some((5, 9))).unwrap());
+    assert!(!selected
+        .profiler_begin_line_instruction(
+            &definition,
+            1,
+            ProfilerLineInstructionSite::StatementEntry((5, 9))
+        )
+        .unwrap());
     assert_eq!(frame.complete(&selected, Ok(23)).unwrap(), 23);
     let status = selected.profiler_collector_status().unwrap();
     assert_eq!(status.truncated_by, Some(ProfilerTruncatedBy::Lines));

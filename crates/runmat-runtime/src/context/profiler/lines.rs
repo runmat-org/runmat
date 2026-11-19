@@ -12,6 +12,55 @@ pub enum ProfilerLineKind {
     },
 }
 
+/// Source provenance supplied by the selected immutable bytecode projection.
+/// A standalone span (for example a branch condition) is not a MIR statement.
+#[derive(Clone, Copy)]
+pub enum ProfilerLineInstructionSite {
+    StatementEntry((usize, usize)),
+    StatementBody((usize, usize)),
+    OutsideStatement((usize, usize)),
+    Unmapped,
+}
+impl ProfilerLineInstructionSite {
+    fn span(self) -> Option<(usize, usize)> {
+        match self {
+            Self::StatementEntry(span)
+            | Self::StatementBody(span)
+            | Self::OutsideStatement(span) => Some(span),
+            Self::Unmapped => None,
+        }
+    }
+}
+
+/// Ordinary dispatch at compiler-backed statement sites on this source line.
+/// These are not MATLAB ExecutedLines counts or durations. Multiple statements
+/// can start on the same line; a source-mapped non-statement instruction is
+/// excluded. Elapsed time can include nested calls and excludes open intervals.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ProfilerStatementLineEvidence {
+    pub entries: u64,
+    pub instructions_started: u64,
+    pub instructions_completed: u64,
+    pub completed_elapsed: Duration,
+}
+impl ProfilerStatementLineEvidence {
+    fn start(&mut self, is_entry: bool) -> Option<()> {
+        let entries = self.entries.checked_add(u64::from(is_entry))?;
+        let started = self.instructions_started.checked_add(1)?;
+        self.entries = entries;
+        self.instructions_started = started;
+        Some(())
+    }
+
+    fn finish(&mut self, elapsed: Duration) -> Option<()> {
+        let completed = self.instructions_completed.checked_add(1)?;
+        let elapsed = self.completed_elapsed.checked_add(elapsed)?;
+        self.instructions_completed = completed;
+        self.completed_elapsed = elapsed;
+        Some(())
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct LineRecord {
     identity: SemanticIdentity,
@@ -21,6 +70,7 @@ pub(super) struct LineRecord {
     completed: u64,
     failed: u64,
     elapsed: Duration,
+    statement: ProfilerStatementLineEvidence,
     control_stopped: u64,
     control_elapsed: Duration,
 }
@@ -35,6 +85,7 @@ pub(super) struct OpenLine {
     record: usize,
     sequence: u64,
     start: RuntimePhysicalClockObservation,
+    in_statement: bool,
 }
 
 /// Retained Rust observation, not MATLAB ExecutedLines or execution authority.
@@ -67,6 +118,9 @@ impl ProfilerLineObservation {
     }
     pub fn completed_elapsed(&self) -> Option<Duration> {
         matches!(self.record.kind, ProfilerLineKind::SourceLine(_)).then_some(self.record.elapsed)
+    }
+    pub fn statement_evidence(&self) -> Option<ProfilerStatementLineEvidence> {
+        matches!(self.record.kind, ProfilerLineKind::SourceLine(_)).then_some(self.record.statement)
     }
     pub fn matches_definition(
         &self,
@@ -287,17 +341,17 @@ impl RuntimeContext {
     }
 
     /// Called only at an ordinary dispatch site, after fast-path selection.
-    /// None is compiler control/prologue work, without a physical source line.
+    /// Unmapped instructions have no physical source line.
     pub fn profiler_begin_line_instruction<'a>(
         &self,
         definition: impl Into<ProfilerDefinitionTarget<'a>>,
         pc: usize,
-        span: Option<(usize, usize)>,
+        site: ProfilerLineInstructionSite,
     ) -> Result<bool, crate::RuntimeError> {
         let Some(id) = self.line_frame(definition.into()) else {
             return Ok(false);
         };
-        let Some(span) = span else {
+        let Some(span) = site.span() else {
             self.line_authority(id)?;
             let mut state = self.state().profiler.borrow_mut();
             if state.generation != id.generation {
@@ -367,12 +421,17 @@ impl RuntimeContext {
             .position(|row| row.kind == kind && same_identity(&row.identity, identity));
         let visit =
             entry.last_line != Some(line) || entry.last_pc.is_none_or(|previous| pc <= previous);
-        let (old_visits, old_started) = index.map_or((0, 0), |index| {
-            (
-                collector.lines[index].visits,
-                collector.lines[index].started,
-            )
-        });
+        let (old_visits, old_started, mut statement) =
+            index.map_or_else(Default::default, |index| {
+                (
+                    collector.lines[index].visits,
+                    collector.lines[index].started,
+                    collector.lines[index].statement,
+                )
+            });
+        let at_statement_entry = matches!(site, ProfilerLineInstructionSite::StatementEntry(_));
+        let in_statement =
+            at_statement_entry || matches!(site, ProfilerLineInstructionSite::StatementBody(_));
         let Some(visits) = old_visits.checked_add(u64::from(visit)) else {
             return Err(fault(
                 collector,
@@ -387,6 +446,13 @@ impl RuntimeContext {
                 ProfilerCollectorError::ArithmeticOverflow,
             ));
         };
+        if in_statement && statement.start(at_statement_entry).is_none() {
+            return Err(fault(
+                collector,
+                ProfilerFault::Arithmetic,
+                ProfilerCollectorError::ArithmeticOverflow,
+            ));
+        }
         let index = match index {
             Some(index) => index,
             None => {
@@ -399,6 +465,7 @@ impl RuntimeContext {
                     completed: 0,
                     failed: 0,
                     elapsed: Duration::ZERO,
+                    statement: ProfilerStatementLineEvidence::default(),
                     control_stopped: 0,
                     control_elapsed: Duration::ZERO,
                 };
@@ -417,11 +484,13 @@ impl RuntimeContext {
         };
         collector.lines[index].visits = visits;
         collector.lines[index].started = started;
+        collector.lines[index].statement = statement;
         let entry = &mut collector.invocations[id.ordinal];
         entry.open_line = Some(OpenLine {
             record: index,
             sequence: started,
             start,
+            in_statement,
         });
         entry.last_line = Some(line);
         entry.last_pc = Some(pc);
@@ -487,6 +556,14 @@ impl RuntimeContext {
             ));
         };
         let row = &collector.lines[expected.0];
+        let mut statement = row.statement;
+        if open.in_statement && statement.finish(elapsed).is_none() {
+            return Err(fault(
+                collector,
+                ProfilerFault::Arithmetic,
+                ProfilerCollectorError::ArithmeticOverflow,
+            ));
+        }
         let values = row
             .completed
             .checked_add(1)
@@ -503,6 +580,7 @@ impl RuntimeContext {
         row.completed = completed;
         row.failed = failed;
         row.elapsed = elapsed;
+        row.statement = statement;
         collector.invocations[id.ordinal].open_line = None;
         Ok(())
     }
@@ -558,6 +636,7 @@ impl RuntimeContext {
                 completed: 0,
                 failed: 0,
                 elapsed: Duration::ZERO,
+                statement: ProfilerStatementLineEvidence::default(),
                 control_stopped: 0,
                 control_elapsed: Duration::ZERO,
             };

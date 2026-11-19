@@ -34,7 +34,10 @@ pub use known_fields::{
 pub use known_report::ProfilerKnownReportProjection;
 pub use known_table::ProfilerKnownFunctionTableProjection;
 pub use language::*;
-pub use lines::{ProfilerLineKind, ProfilerLineObservation};
+pub use lines::{
+    ProfilerLineInstructionSite, ProfilerLineKind, ProfilerLineObservation,
+    ProfilerStatementLineEvidence,
+};
 pub use metadata::{ProfilerFunctionMetadataRecipe, ProfilerNameOwnerRecipe};
 pub use relations::ProfilerObservedFunctionRelations;
 pub use script::{ProfilerScriptDefinition, ProfilerScriptSource, ProfilerScriptSourceEvidence};

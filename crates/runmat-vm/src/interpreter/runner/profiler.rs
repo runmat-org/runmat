@@ -1,6 +1,6 @@
 //! Observe the immutable body selected by the existing semantic-call owner.
 use super::*;
-use runmat_runtime::context::{RuntimeContext, RuntimeProfilerFrame};
+use runmat_runtime::context::{ProfilerLineInstructionSite, RuntimeContext, RuntimeProfilerFrame};
 
 pub(super) fn enter_workspace(
     runtime: RuntimeContext,
@@ -244,18 +244,26 @@ impl<'a> LineSites<'a> {
                 }
             }
         }
-        let span = current
+        let statement = current
             .as_ref()
-            .filter(|range| range.start <= pc && pc < range.end)
-            .and_then(|range| spans.get(range.start))
-            .or_else(|| spans.get(pc))
+            .filter(|range| range.start <= pc && pc < range.end);
+        let span = spans
+            .get(statement.map_or(pc, |range| range.start))
             .filter(|span| span.start < span.end)
             .map(|span| (span.start, span.end));
-        if span.is_none() {
-            // Synthetic dispatch with no compiler-issued source stays a gap.
-            runtime.profiler_unavailable_line_span(definition.target(), pc, pc + 1)?;
-        }
-        runtime.profiler_begin_line_instruction(definition.target(), pc, span)
+        let site = match (statement, span) {
+            (Some(range), Some(span)) if pc == range.start => {
+                ProfilerLineInstructionSite::StatementEntry(span)
+            }
+            (Some(_), Some(span)) => ProfilerLineInstructionSite::StatementBody(span),
+            (None, Some(span)) => ProfilerLineInstructionSite::OutsideStatement(span),
+            (_, None) => {
+                // Synthetic dispatch with no compiler-issued source stays a gap.
+                runtime.profiler_unavailable_line_span(definition.target(), pc, pc + 1)?;
+                ProfilerLineInstructionSite::Unmapped
+            }
+        };
+        runtime.profiler_begin_line_instruction(definition.target(), pc, site)
     }
 }
 
