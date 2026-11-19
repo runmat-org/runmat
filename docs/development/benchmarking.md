@@ -213,8 +213,11 @@ In the native language runtime, `profsave(profinfo)` writes to the
 directory. The zero-argument form needs the complete current profiler report
 and remains unavailable. See the [R2026a `profsave` reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/profsave.html).
 
-Use `s = profile('status')` to inspect the native session. Hosts can install
-a profiler control budget to enable collection and its controls. The full
+Use `s = profile('status')` to inspect the native session. Standard native
+sessions select a budget on first use, with ceilings of 65,536 invocations,
+65,536 line records and 5,000,000 history events. Hosts can select an explicit
+budget before first use; managed and child sessions require a host-selected
+budget. The full
 `profile('info')` output, viewer and non-performance timers remain unavailable.
 If the selected collector fills its invocation or line budget, it stops
 recording and retains the data it has. The profiled program keeps running.

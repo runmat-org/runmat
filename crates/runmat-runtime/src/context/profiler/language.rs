@@ -366,6 +366,12 @@ impl RuntimeContext {
                 .project_language_status_captured(self, &captured)
                 .map(ProfilerLanguageProjection::Status);
         }
+        let budget = match budget {
+            Some(budget) => Some(budget),
+            None => self
+                .use_native_profiler_control_defaults(&captured)
+                .map_err(collection_error)?,
+        };
         let budget = budget.ok_or_else(|| {
             crate::build_runtime_error("profile requires a selected session control budget")
                 .with_builtin("profile")

@@ -1,6 +1,8 @@
 //! Bounded semantic observations and embedding controls; no language publication.
 use super::{
-    host_allocation::{HostAllocationError, HostControlAllocationOwner, HostControlVec},
+    host_allocation::{
+        CapturedHostAllocation, HostAllocationError, HostControlAllocationOwner, HostControlVec,
+    },
     RuntimeContext, RuntimeContextLocalId, RuntimeContextState, RuntimeObservationClockMode,
     RuntimePhysicalClockObservation, RuntimePhysicalObservationClock,
 };
@@ -229,6 +231,7 @@ pub(crate) struct ProfilerSessionState {
     snapshot_busy: bool,
     options: ProfilerOptions,
     control_budget: Option<ProfilerControlBudget>,
+    native_control_defaults: bool,
 }
 impl std::fmt::Debug for ProfilerSessionState {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -426,6 +429,15 @@ impl RuntimeContext {
         capacities: ProfilerCapacities,
         history_mode: ProfilerHistoryMode,
     ) -> Result<PreparedProfilerCollector, ProfilerCollectorError> {
+        self.prepare_profiler_collector_with_capture(capacities, history_mode, None)
+    }
+
+    fn prepare_profiler_collector_with_capture(
+        &self,
+        capacities: ProfilerCapacities,
+        history_mode: ProfilerHistoryMode,
+        captured: Option<&CapturedHostAllocation>,
+    ) -> Result<PreparedProfilerCollector, ProfilerCollectorError> {
         if self.cancellation().is_cancelled() {
             return Err(ProfilerCollectorError::Cancelled);
         }
@@ -443,7 +455,13 @@ impl RuntimeContext {
         if self.cancellation().is_cancelled() {
             return Err(ProfilerCollectorError::Cancelled);
         }
-        let allocation = HostControlAllocationOwner::capture(self)?;
+        let allocation = match captured {
+            Some(captured) => {
+                captured.check(self)?;
+                captured.control_owner()
+            }
+            None => HostControlAllocationOwner::capture(self)?,
+        };
         let invocations =
             HostControlVec::with_capacity(capacities.invocations, allocation.as_ref())?;
         let history = HostControlVec::with_capacity(capacities.history, allocation.as_ref())?;
@@ -477,13 +495,14 @@ impl RuntimeContext {
         &self,
         prepared: PreparedProfilerCollector,
     ) -> Result<(), ProfilerCollectorError> {
-        self.commit_profiler_collector_owned(prepared, false)
+        self.commit_profiler_collector_owned(prepared, false, None)
     }
 
     fn commit_profiler_collector_owned(
         &self,
         prepared: PreparedProfilerCollector,
         retire_active: bool,
+        captured: Option<&CapturedHostAllocation>,
     ) -> Result<(), ProfilerCollectorError> {
         if self.cancellation().is_cancelled() {
             return Err(ProfilerCollectorError::Cancelled);
@@ -507,6 +526,9 @@ impl RuntimeContext {
             .observe()
             .ok_or(ProfilerCollectorError::ObservationFailed)?;
         self.profiler_control_authority(prepared.collector.allocation.as_ref())?;
+        if let Some(captured) = captured {
+            captured.check(self)?;
+        }
         let retired = {
             let mut state = self.state().profiler.borrow_mut();
             if prepared.revision != state.revision || state.snapshot_busy {

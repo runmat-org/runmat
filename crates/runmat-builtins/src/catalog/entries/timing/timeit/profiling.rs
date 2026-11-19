@@ -171,7 +171,7 @@ const PROFILE_DOCS: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("profile"),
     slug: Some("profile"),
     summary: "Inspect and control the session profiler.",
-    description: "Use `s = profile('status')` to read the profiler state. Native hosts that install a profiler budget can start, pause, resume and clear measurements.",
+    description: "Use `s = profile('status')` to read the profiler state. Standard native sessions can start, pause, resume, and clear measurements.",
     keywords: &["profiler", "timing", "performance"],
     related: &["profsave", "timeit"],
     sections: &[BuiltinDocumentationSection {
@@ -179,6 +179,7 @@ const PROFILE_DOCS: BuiltinDocumentation = BuiltinDocumentation {
         paragraphs: &[
             "`profile on` starts fresh measurements. `profile off` stops collecting. `profile resume` continues the retained collection. `profile clear` stops and discards it.",
             "Use `-history`, `-timestamp`, or `-nohistory` to choose history capture, and `-historysize N` to set the event limit. Set options before collecting or after stopping. The native performance timer is supported.",
+            "An ordinary native session admits up to 65,536 invocations and 65,536 line records. The default history setting is 5,000,000 events. If the invocation or line budget fills, recording stops and the program keeps running.",
             "The full `profile('info')` report and `profile viewer` are unavailable. Assign the `status` result to a variable.",
         ],
     }],

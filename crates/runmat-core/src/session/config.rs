@@ -855,13 +855,23 @@ mod tests {
             session.runtime_context().profiler_control_budget(),
             Some(selected)
         );
-        assert_eq!(
-            RunMatSession::with_options(false, false)
-                .unwrap()
-                .runtime_context()
-                .profiler_control_budget(),
-            None
-        );
+        let ordinary = RunMatSession::with_options(false, false).unwrap();
+        assert_eq!(ordinary.runtime_context().profiler_control_budget(), None);
+        let native_runtime = ordinary.runtime_context();
+        let start = [Value::from("on"), Value::from("-historysize"), Value::Num(8.)];
+        let outputs = runmat_runtime::call_builtin_sequence_async_with_outputs_in_context(
+            native_runtime,
+            "profile",
+            &start,
+            0,
+        )
+        .await
+        .unwrap();
+        assert!(outputs.as_slice().is_empty());
+        assert!(native_runtime.profiler_collector_status().unwrap().running);
+        assert_eq!(native_runtime.profiler_configuration().unwrap().0.history, 8);
+        assert_eq!(native_runtime.profiler_control_budget().unwrap().maximum_history, 5_000_000);
+        control(native_runtime, &["clear"], 0).await;
         assert_eq!(
             ProfilerLanguageProjection::Info(info)
                 .into_language_value()
