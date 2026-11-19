@@ -81,7 +81,7 @@ j = batch(@disp,0,{'BATCH_ZERO_OUTPUT'});
 wait(j); data = fetchOutputs(j); assert(iscell(data)); assert(isequal(size(data),[1 0]));
 j = batch(@deal,1,{{7,9}});
 wait(j); data = fetchOutputs(j); assert(iscell(data{1})); assert(data{1}{2} == 9);
-j = batch(@argument_order,1,{1 2;3 4});
+j = batch(@argument_order,1,{1,2;3,4});
 wait(j); data = fetchOutputs(j);
 assert(isequal(data{1},[1 3 2 4]), 'Batch expands the argument cell in MATLAB linear order');
 
