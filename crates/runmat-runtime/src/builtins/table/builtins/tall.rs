@@ -38,7 +38,7 @@ pub(crate) fn tall_builtin(runtime: Option<RuntimeContext>, source: Value) -> Bu
         error(
             "tall",
             "RunMat:tall:UnsupportedSource",
-            "expected a host array, table, timetable, or row-wise tabular arrayDatastore with OutputType='same'",
+            "expected a host array, table, timetable, or a row-wise arrayDatastore over one of those sources with OutputType='same'",
         )
     })?;
     if let Value::Object(object) = data {
@@ -78,7 +78,7 @@ fn datastore_data<'a>(
         error(
             "tall",
             "RunMat:tall:UnsupportedSource",
-            "arrayDatastore must be a built-in row-wise table or timetable descriptor with OutputType='same'",
+            "arrayDatastore must be a built-in row-wise descriptor with OutputType='same'",
         )
     };
     let issuance = crate::class_registry::issue_builtin_class_in_context(
@@ -108,9 +108,7 @@ fn datastore_data<'a>(
         return Err(unsupported());
     }
     let data = descriptor.property("Data").ok_or_else(unsupported)?;
-    if !matches!(data, Value::Object(table)
-        if table.selected_class().is_none() && super::is_tabular_object(table))
-    {
+    if matches!(data, Value::Object(object) if object.selected_class().is_some()) {
         return Err(unsupported());
     }
     Ok(data)
@@ -478,22 +476,42 @@ mod tests {
                 .identifier(),
             Some("RunMat:tall:UnsupportedSource")
         );
+        let exact_source = Value::Tensor(
+            runmat_value::Tensor::new_integer(
+                runmat_value::IntegerStorage::U64(vec![(1u64 << 53) + 1, u64::MAX, 7, 0]),
+                vec![2, 2],
+            )
+            .unwrap(),
+        );
         let numeric_datastore = futures::executor::block_on(crate::call_builtin_async_in_context(
             &owner,
             "arrayDatastore",
             &[
-                source.clone(),
+                exact_source.clone(),
                 Value::from("OutputType"),
                 Value::from("same"),
+                Value::from("ReadSize"),
+                Value::Num(1.0),
             ],
         ))
         .unwrap();
+        let tall_numeric_datastore = numeric_datastore
+            .with_owned(|value| tall_builtin(Some(owner.clone()), value))
+            .unwrap();
         assert_eq!(
-            numeric_datastore
-                .with_owned(|value| tall_builtin(Some(owner.clone()), value))
-                .unwrap_err()
-                .identifier(),
-            Some("RunMat:tall:UnsupportedSource")
+            gather_tall(Some(&owner), &tall_numeric_datastore).unwrap(),
+            Some(exact_source)
+        );
+        let Value::Object(tall_numeric_datastore) = tall_numeric_datastore else {
+            panic!("expected a tall plan for the numeric datastore")
+        };
+        let numeric_plan = tall_numeric_datastore.deferred_tall().unwrap();
+        assert_eq!(numeric_plan.underlying_class(), standard::UINT64);
+        assert_eq!(
+            numeric_plan
+                .is_tabular_plan()
+                .evaluate_in(&owner.session_lease()),
+            Some(Value::Bool(false))
         );
         let ledger = ManagedHostEffectLedger::new(1024 * 1024);
         let before = ledger.snapshot().free_bytes();

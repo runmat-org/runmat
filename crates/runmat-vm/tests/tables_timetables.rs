@@ -183,8 +183,10 @@ TX = tall(T);
 TTX = tall(TT);
 DS = arrayDatastore(T, 'ReadSize', 1, 'OutputType', 'same');
 TDS = arrayDatastore(TT, 'ReadSize', 2, 'OutputType', 'same');
+ADS = arrayDatastore(A, 'ReadSize', 1, 'OutputType', 'same');
 DX = tall(DS);
 DTX = tall(TDS);
+AX = tall(ADS);
 assert(strcmp(class(X), 'tall'));
 assert(strcmp(class(DX), 'tall'));
 A(1) = uint64(0);
@@ -195,8 +197,10 @@ assert(istable(tab) && isequal(tab.Amount, values));
 assert(istimetable(times) && isequal(times.Amount, values));
 fromTable = gather(DX);
 fromTimetable = gather(DTX);
+fromArray = gather(AX);
 assert(istable(fromTable) && isequal(fromTable.Amount, values));
 assert(istimetable(fromTimetable) && isequal(fromTimetable.Amount, values));
+assert(isequal(fromArray, values) && isa(fromArray, 'uint64') && ~istabular(fromArray));
 assert(istabular(gather(tall(table()))));
 "#,
     )

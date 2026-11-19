@@ -22,7 +22,7 @@ pub const TALL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             ty: BuiltinParamType::Any,
             arity: BuiltinParamArity::Required,
             default: None,
-            description: "Host numeric or logical array, table, timetable, or row-wise arrayDatastore over tabular data with OutputType='same'.",
+            description: "Dense host numeric or logical array, table, timetable, or row-wise arrayDatastore over one of these sources with OutputType='same'.",
         }],
         outputs: &[BuiltinParamDescriptor {
             name: "T",
@@ -54,7 +54,7 @@ pub const TALL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             heading: "Supported inputs and operations",
             paragraphs: &[
                 "Pass a dense host numeric or logical array, a table, or a timetable. The tall value shares the source data until you gather it.",
-                "For a table or timetable `A`, create `ds = arrayDatastore(A,'OutputType','same')` and call `T = tall(ds)`. Use iteration dimension 1. Gather returns the complete source in row order.",
+                "To use a datastore for one of those sources, create `ds = arrayDatastore(A,'OutputType','same')` and call `T = tall(ds)`. Use iteration dimension 1. Gather returns the complete source in row order without changing its class.",
                 "Gather the value before saving it, querying its size, or applying a table predicate. Other datastore inputs and finite-managed execution are unsupported.",
             ],
         }],
