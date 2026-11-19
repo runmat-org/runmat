@@ -1,10 +1,11 @@
 //! Exact retained scene submitted by the property transaction owner.
 
 use crate::builtins::plotting::state::{
-    FigureOwner, FigureSnapshotEntry, GraphicsPropertySelection,
+    FigureError, FigureOwner, FigureSnapshotEntry, GraphicsPropertySelection,
 };
+use crate::context::RuntimeContext;
 use crate::RuntimeError;
-use runmat_value::{GraphicsReceiverRef, GraphicsSceneLease};
+use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease};
 
 /// Runtime-only scene authority. Numeric routing coordinates are not issuers.
 pub struct RuntimeGraphicsScene {
@@ -93,6 +94,55 @@ impl RuntimeGraphicsScene {
         })
     }
 
+    /// Borrow the current visible scene of the exact live Figure. An axes or
+    /// plot child does not select a frame, even if it belongs to that figure.
+    pub fn capture_visible_figure(receiver: &GraphicsReceiverRef) -> Result<Self, RuntimeError> {
+        if !matches!(receiver.kind(), GraphicsReceiverKind::Figure { .. }) {
+            return Err(scene_retired(FigureError::InvalidPlotObjectHandle));
+        }
+        let selection =
+            GraphicsPropertySelection::capture(receiver.clone()).map_err(scene_retired)?;
+        let snapshot = selection.scene_snapshot_entry().map_err(scene_retired)?;
+        if !snapshot.figure.visible {
+            return Err(crate::build_runtime_error("selected Figure is hidden")
+                .with_identifier("RunMat:graphics:FigureHidden")
+                .build());
+        }
+        Ok(Self {
+            receiver: receiver.clone(),
+            snapshot,
+        })
+    }
+
+    /// Ask the selected host to validate this scene's identity and retention
+    /// before starting work that depends on its ability to present a frame.
+    pub fn admit_selected(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
+        let service = runtime
+            .service_ports()
+            .require_graphics_presentation("figure frame")
+            .map_err(super::super::RuntimeCapabilityError::into_runtime_error)?;
+        let _scope = runtime.enter();
+        service.admit_scene_update(&RuntimeGraphicsSceneProposal {
+            receiver: self.receiver.clone(),
+            scene: self.scene().clone(),
+            retained_bytes: self
+                .retained_byte_upper_bound()
+                .ok_or_else(proposal_unavailable)?,
+        })
+    }
+
+    /// Wait for the selected host to commit this exact scene with callbacks
+    /// deferred. The renderer checks the scene again at publication.
+    pub async fn present_selected(self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
+        let service = runtime
+            .service_ports()
+            .require_graphics_presentation("figure frame")
+            .map_err(super::super::RuntimeCapabilityError::into_runtime_error)?;
+        runtime
+            .scope(complete_selected(runtime, service.as_ref(), self))
+            .await
+    }
+
     pub fn receiver(&self) -> &GraphicsReceiverRef {
         &self.receiver
     }
@@ -103,15 +153,17 @@ impl RuntimeGraphicsScene {
         self.snapshot.figure.as_ref()
     }
 
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        all(target_arch = "wasm32", feature = "plot-web"),
-        test
-    ))]
     pub(crate) fn retained_byte_upper_bound(&self) -> Option<usize> {
         std::mem::size_of::<GraphicsReceiverRef>()
             .checked_add(self.snapshot.retained_byte_upper_bound()?)
     }
+}
+
+fn scene_retired(source: FigureError) -> RuntimeError {
+    crate::build_runtime_error("selected Figure scene is not current")
+        .with_identifier("RunMat:graphics:PresentationSceneRetired")
+        .with_source(source)
+        .build()
 }
 
 pub(super) fn unavailable() -> RuntimeError {

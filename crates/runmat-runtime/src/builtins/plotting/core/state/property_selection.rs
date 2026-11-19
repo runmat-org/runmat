@@ -222,17 +222,21 @@ impl GraphicsPropertySelection {
         &self,
         retained: &FigureOwner,
     ) -> Result<FigureSnapshotEntry, FigureError> {
-        let registry = registry();
-        let state = self.validate(&registry)?;
-        let figure = state.figure.snapshot();
-        if !FigureOwner::ptr_eq(&figure, retained) {
+        let snapshot = self.scene_snapshot_entry()?;
+        if !FigureOwner::ptr_eq(&snapshot.figure, retained) {
             return Err(FigureError::StalePlotSnapshot);
         }
+        Ok(snapshot)
+    }
+
+    pub(crate) fn scene_snapshot_entry(&self) -> Result<FigureSnapshotEntry, FigureError> {
+        let registry = registry();
+        let state = self.validate(&registry)?;
         Ok(FigureSnapshotEntry {
             handle: self.figure,
             revision: state.revision,
             scene_lease: self.scene.clone(),
-            figure,
+            figure: state.figure.snapshot(),
         })
     }
 

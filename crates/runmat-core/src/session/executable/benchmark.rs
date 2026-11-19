@@ -183,6 +183,46 @@ impl RunMatSession {
         .await
     }
 
+    /// Execute a compiled frame update and wait for its presentation on the
+    /// selected host. Each sample must change the exact live Figure supplied
+    /// by the workload owner. The current figure or a reused numeric handle
+    /// cannot stand in for it.
+    pub async fn measure_compiled_figure_workload(
+        &mut self,
+        unit: &ExecutableUnit,
+        invocation: &ProcedureInvocation,
+        figure: &runmat_value::GraphicsReceiverRef,
+        repetitions: NonZeroUsize,
+        control: &InvocationControl,
+    ) -> Result<RootedValue, RunError> {
+        use runmat_runtime::context::RuntimeGraphicsScene;
+        let (_admission, runtime, nested) = self.admit_compiled_benchmark(control)?;
+        measure_selected_workload_column(&runtime, repetitions, async || {
+            let before = {
+                let scene = RuntimeGraphicsScene::capture_visible_figure(figure)?;
+                scene.admit_selected(&runtime)?;
+                // Release the snapshot before mutation; retain only its stamp.
+                scene.scene().clone()
+            };
+            self.invoke_executable(unit, invocation.clone(), &nested)
+                .await?;
+            let scene = RuntimeGraphicsScene::capture_visible_figure(figure)?;
+            if scene.scene().shares_lease(&before) {
+                return Err(runmat_runtime::build_runtime_error(
+                    "benchmark workload did not update the selected Figure",
+                )
+                .with_identifier("RunMat:bench:MissingFrameUpdate")
+                .build()
+                .into());
+            }
+            scene
+                .present_selected(&runtime)
+                .await
+                .map_err(RunError::from)
+        })
+        .await
+    }
+
     fn admit_compiled_benchmark(
         &mut self,
         control: &InvocationControl,
@@ -268,5 +308,151 @@ mod tests {
             assert!(seconds.is_finite() && *seconds >= 0., "{task:?}: {seconds}");
         }
         eprintln!("{} seconds: {seconds:?}", workloads.recipe());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn measured_figure_requires_a_new_scene_and_its_publication() {
+        use runmat_runtime::builtins::plotting::{
+            axes_graphics_receiver, close_figure, configure_subplot, current_axes_state,
+            figure_graphics_receiver, graphics_receiver_object, lock_plot_test_context,
+            new_figure_handle,
+        };
+        use runmat_runtime::{
+            context::{
+                legacy, GraphicsCallbackReceipt, GraphicsFlushDisposition, GraphicsFlushReceipt,
+                GraphicsFlushRequest, GraphicsPresentation, RuntimeContextLocalId,
+                RuntimeGraphicsFlushOperation, RuntimeGraphicsPresentationService,
+                RuntimeGraphicsScene, RuntimeGraphicsSceneProposal,
+            },
+            RuntimeError,
+        };
+        use runmat_value::{GraphicsReceiverRef, Value};
+        use std::{
+            cell::Cell,
+            future::Future,
+            pin::Pin,
+            rc::Rc,
+            task::{Context, Poll},
+        };
+
+        struct Frame(GraphicsPresentation, bool);
+        impl Future for Frame {
+            type Output = Result<GraphicsFlushReceipt, RuntimeError>;
+            fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
+                self.1 = true;
+                Poll::Ready(Ok(GraphicsFlushReceipt {
+                    presentation: self.0,
+                    callbacks: GraphicsCallbackReceipt::Deferred,
+                }))
+            }
+        }
+        impl RuntimeGraphicsFlushOperation for Frame {
+            fn disposition(&self) -> GraphicsFlushDisposition {
+                if self.1 && self.0 == GraphicsPresentation::Presented {
+                    GraphicsFlushDisposition::Published
+                } else {
+                    GraphicsFlushDisposition::NotPublished
+                }
+            }
+            fn abandon(self: Pin<&mut Self>) -> GraphicsFlushDisposition {
+                self.disposition()
+            }
+        }
+        struct GraphicsHost {
+            expected: GraphicsReceiverRef,
+            owner: RuntimeContextLocalId,
+            receipt: Cell<GraphicsPresentation>,
+            frames: Cell<usize>,
+        }
+        impl RuntimeGraphicsPresentationService for GraphicsHost {
+            fn flush(
+                &self,
+                _: GraphicsFlushRequest,
+            ) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
+                panic!("benchmark must target its exact scene")
+            }
+            fn admit_scene_update(
+                &self,
+                scene: &RuntimeGraphicsSceneProposal,
+            ) -> Result<(), RuntimeError> {
+                assert!(scene.receiver().shares_lease(&self.expected));
+                assert_eq!(legacy::active_local_identity(), Some(self.owner));
+                Ok(())
+            }
+            fn present_scene_update(
+                &self,
+                scene: RuntimeGraphicsScene,
+            ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
+                assert!(scene.receiver().shares_lease(&self.expected));
+                assert_eq!(legacy::active_local_identity(), Some(self.owner));
+                self.frames.set(self.frames.get() + 1);
+                Ok(Box::pin(Frame(self.receipt.get(), false)))
+            }
+        }
+
+        let _plot_lock = lock_plot_test_context();
+        let mut session = RunMatSession::with_options(false, false).unwrap();
+        let unit = session.compile_executable_unit(
+            ExecutableSource::new("benchmark-graphics-fixture", "moveAxes.m", "function moveAxes(ax, upper)\nif upper > 0\nset(ax, 'XLim', [0 upper]);\nend\nend\n"),
+            None,
+        ).await.unwrap();
+        let handle = new_figure_handle();
+        struct CloseFigure(runmat_runtime::builtins::plotting::FigureHandle);
+        impl Drop for CloseFigure {
+            fn drop(&mut self) {
+                let _ = close_figure(Some(self.0));
+            }
+        }
+        let _figure = CloseFigure(handle);
+        configure_subplot(1, 1, 1).unwrap();
+        let figure = figure_graphics_receiver(handle).unwrap().unwrap();
+        let axes = axes_graphics_receiver(handle, current_axes_state().active_index)
+            .unwrap()
+            .unwrap();
+        let axes = RootedValue::new(graphics_receiver_object(axes).unwrap().unwrap()).unwrap();
+        let host = Rc::new(GraphicsHost {
+            expected: figure.clone(),
+            owner: session.runtime_context().local_identity(),
+            receipt: Cell::new(GraphicsPresentation::NoFigure),
+            frames: Cell::new(0),
+        });
+        session.install_graphics_presentation_service(host.clone());
+
+        for (limit, error, frames) in [
+            (0., Some("RunMat:bench:MissingFrameUpdate"), 0),
+            (2., Some("RunMat:graphics:InvalidPresentationReceipt"), 1),
+            (3., None, 2),
+        ] {
+            if error.is_none() {
+                host.receipt.set(GraphicsPresentation::Presented);
+            }
+            let invocation = ProcedureInvocation::function(
+                "moveAxes",
+                vec![axes.value().clone(), Value::Num(limit)],
+            );
+            let result = session
+                .measure_compiled_figure_workload(
+                    &unit,
+                    &invocation,
+                    &figure,
+                    NonZeroUsize::MIN,
+                    &InvocationControl::default(),
+                )
+                .await;
+            if let Some(id) = error {
+                assert!(
+                    matches!(result, Err(RunError::Runtime(ref error)) if error.identifier() == Some(id)),
+                    "{result:?}"
+                );
+            } else {
+                let result = result.unwrap();
+                let Value::Tensor(samples) = result.value() else {
+                    panic!("expected a timing matrix")
+                };
+                assert_eq!(samples.shape(), &[1, 1]);
+            }
+            assert_eq!(host.frames.get(), frames);
+        }
     }
 }
