@@ -2,6 +2,12 @@
 use super::*;
 use crate::context::host_allocation::CapturedHostAllocation;
 
+#[derive(Default)]
+struct EdgeChain {
+    first: Option<usize>,
+    last: Option<usize>,
+}
+
 pub struct ProfilerFunctionTotals {
     identity: SemanticIdentity,
     metadata:
@@ -22,6 +28,12 @@ pub struct ProfilerFunctionTotals {
     pub nonrecursive_elapsed: Duration,
     /// Sum of observed direct child intervals; this is not exclusive-time subtraction.
     pub child_elapsed: Duration,
+    /// Observed calls into this row from parents without a FunctionTable row.
+    pub unidentified_direct_parent_calls: usize,
+    /// Observed calls from this row to children without a FunctionTable row.
+    pub unidentified_direct_child_calls: usize,
+    incoming: EdgeChain,
+    outgoing: EdgeChain,
 }
 impl ProfilerFunctionTotals {
     pub fn definition_metadata(&self) -> Option<&runmat_value::FunctionObservationMetadata> {
@@ -57,6 +69,8 @@ pub struct ProfilerCallEdge {
     pub elapsed: Duration,
     pub control_stopped_calls: usize,
     pub control_stopped_elapsed: Duration,
+    next_incoming: Option<usize>,
+    next_outgoing: Option<usize>,
 }
 pub struct ProfilerSnapshotHistoryObservation {
     pub invocation_ordinal: usize,
@@ -102,6 +116,48 @@ impl ProfilerSnapshot {
     }
     pub fn edges(&self) -> &[ProfilerCallEdge] {
         &self.edges
+    }
+    pub(super) fn incoming_edges(&self, index: usize) -> impl Iterator<Item = &ProfilerCallEdge> {
+        std::iter::successors(self.functions[index].incoming.first, move |&edge| {
+            self.edges[edge].next_incoming
+        })
+        .map(move |edge| &self.edges[edge])
+    }
+    pub(super) fn outgoing_edges(&self, index: usize) -> impl Iterator<Item = &ProfilerCallEdge> {
+        std::iter::successors(self.functions[index].outgoing.first, move |&edge| {
+            self.edges[edge].next_outgoing
+        })
+        .map(move |edge| &self.edges[edge])
+    }
+    fn add_edge(&mut self, parent: usize, child: usize) -> Result<usize, ProfilerCollectorError> {
+        let index = self.edges.len();
+        push(
+            &mut self.edges,
+            ProfilerCallEdge {
+                parent,
+                child,
+                calls: 0,
+                completed: 0,
+                elapsed: Duration::ZERO,
+                control_stopped_calls: 0,
+                control_stopped_elapsed: Duration::ZERO,
+                next_incoming: None,
+                next_outgoing: None,
+            },
+        )?;
+        // Keep first-observation order within each row without allocating
+        // another index beside the admitted function and edge backing.
+        if let Some(previous) = self.functions[parent].outgoing.last.replace(index) {
+            self.edges[previous].next_outgoing = Some(index);
+        } else {
+            self.functions[parent].outgoing.first = Some(index);
+        }
+        if let Some(previous) = self.functions[child].incoming.last.replace(index) {
+            self.edges[previous].next_incoming = Some(index);
+        } else {
+            self.functions[child].incoming.first = Some(index);
+        }
+        Ok(index)
     }
     pub fn history(&self) -> &[ProfilerSnapshotHistoryObservation] {
         &self.history
@@ -348,14 +404,15 @@ impl RuntimeContext {
             }
             // A measured direct child still contributes time when its semantic
             // identity is unavailable; only its function edge remains absent.
-            if let (Some(parent), Some(elapsed)) = (
-                invocation.parent.and_then(|parent| mapping[parent.ordinal]),
-                invocation.elapsed,
-            ) {
+            let parent_row = invocation.parent.and_then(|parent| mapping[parent.ordinal]);
+            if let (Some(parent), Some(elapsed)) = (parent_row, invocation.elapsed) {
                 snapshot.functions[parent].child_elapsed =
                     add(snapshot.functions[parent].child_elapsed, elapsed)?;
             }
             let Some(identity) = &invocation.semantic else {
+                if let Some(parent) = parent_row {
+                    snapshot.functions[parent].unidentified_direct_child_calls += 1;
+                }
                 push(&mut mapping, None)?;
                 continue;
             };
@@ -386,6 +443,10 @@ impl RuntimeContext {
                             inclusive_elapsed: Duration::ZERO,
                             nonrecursive_elapsed: Duration::ZERO,
                             child_elapsed: Duration::ZERO,
+                            unidentified_direct_parent_calls: 0,
+                            unidentified_direct_child_calls: 0,
+                            incoming: EdgeChain::default(),
+                            outgoing: EdgeChain::default(),
                         },
                     )?;
                     index
@@ -424,6 +485,9 @@ impl RuntimeContext {
             }
             let function = &mut snapshot.functions[index];
             function.calls += 1;
+            if invocation.parent.is_some() && parent_row.is_none() {
+                function.unidentified_direct_parent_calls += 1;
+            }
             function.failed += usize::from(invocation.failed);
             function.recursive_calls += usize::from(recursive);
             if let Some(elapsed) = invocation.control_elapsed {
@@ -437,33 +501,18 @@ impl RuntimeContext {
                     function.nonrecursive_elapsed = add(function.nonrecursive_elapsed, elapsed)?;
                 }
             }
-            if let Some(parent) = invocation.parent.and_then(|parent| mapping[parent.ordinal]) {
-                let mut edge_index = None;
-                for (i, edge) in snapshot.edges.iter().enumerate() {
+            if let Some(parent) = parent_row {
+                let mut edge_index = snapshot.functions[parent].outgoing.first;
+                while let Some(i) = edge_index {
                     checkpoint_snapshot(self, captured, &mut cooperation).await?;
-                    if edge.parent == parent && edge.child == index {
-                        edge_index = Some(i);
+                    if snapshot.edges[i].child == index {
                         break;
                     }
+                    edge_index = snapshot.edges[i].next_outgoing;
                 }
                 let edge_index = match edge_index {
                     Some(i) => i,
-                    None => {
-                        let i = snapshot.edges.len();
-                        push(
-                            &mut snapshot.edges,
-                            ProfilerCallEdge {
-                                parent,
-                                child: index,
-                                calls: 0,
-                                completed: 0,
-                                elapsed: Duration::ZERO,
-                                control_stopped_calls: 0,
-                                control_stopped_elapsed: Duration::ZERO,
-                            },
-                        )?;
-                        i
-                    }
+                    None => snapshot.add_edge(parent, index)?,
                 };
                 let edge = &mut snapshot.edges[edge_index];
                 edge.calls += 1;

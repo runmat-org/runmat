@@ -700,6 +700,8 @@ fn frozen_recursive_totals_preserve_observed_intervals_without_double_counting_n
         futures::executor::block_on(snapshot.project_observed_function_relations(&runtime, 0))
             .unwrap();
     assert_eq!(relations.observed_children, 1);
+    assert_eq!(relations.children_without_qualified_time, 1);
+    assert_eq!(relations.observed_parents, 1);
     assert!(
         relations.children().is_none(),
         "recursive child time remains unqualified"
@@ -784,6 +786,21 @@ fn frozen_recursive_totals_preserve_observed_intervals_without_double_counting_n
     runtime.pause_profiler_collector().unwrap();
     let indirect = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
     assert!(indirect.has_indirect_recursion());
+    let relations =
+        futures::executor::block_on(indirect.project_observed_function_relations(&runtime, 1))
+            .unwrap();
+    assert_eq!(relations.observed_parents, 2);
+    let Value::StructArray(parents) = relations.parents().unwrap().value() else {
+        panic!("multiple observed parent rows");
+    };
+    assert_eq!(
+        parents.field_values("Index").unwrap(),
+        &[Value::Num(1.), Value::Num(3.)]
+    );
+    assert_eq!(
+        parents.field_values("NumCalls").unwrap(),
+        &[Value::Num(1.), Value::Num(1.)]
+    );
     let known = indirect.project_known_function_fields(&runtime, 1).unwrap();
     assert!(!known.availability.total_time);
     let Value::Struct(fields) = known.fields().value() else {
@@ -1205,7 +1222,7 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
         ProfilerKnownFunctionTableEvidence::default()
     );
     assert!(empty.project_known_function_table(&runtime).is_err());
-    start(&runtime, 3, 4, ProfilerHistoryMode::Sequence);
+    start(&runtime, 3, 6, ProfilerHistoryMode::Sequence);
     let (parent, parent_frame) = runtime.clone().enter_unidentified_profiler_frame().unwrap();
     let definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
     let (child, child_frame) = parent
@@ -1215,12 +1232,28 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
             None,
         )
         .unwrap();
+    let (leaf, leaf_frame) = child.clone().enter_unidentified_profiler_frame().unwrap();
+    leaf_frame.complete(&leaf, Ok(())).unwrap();
     child_frame.complete(&child, Ok(())).unwrap();
     parent_frame.complete(&parent, Ok(())).unwrap();
     runtime.pause_profiler_collector().unwrap();
     let unindexed = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
     assert_eq!(unindexed.functions().len(), 1);
     assert_eq!(unindexed.history()[0].function, None);
+    assert!(unindexed.edges().is_empty());
+    let relations =
+        futures::executor::block_on(unindexed.project_observed_function_relations(&runtime, 0))
+            .unwrap();
+    assert_eq!(
+        (relations.observed_parents, relations.observed_children),
+        (0, 0)
+    );
+    assert_eq!(relations.unidentified_direct_parent_calls, 1);
+    assert_eq!(relations.unidentified_direct_child_calls, 1);
+    assert!(relations.parents().is_none() && relations.children().is_none());
+    let prerequisites = unindexed.report_prerequisites();
+    assert_eq!(prerequisites.unidentified_direct_parent_calls, 1);
+    assert_eq!(prerequisites.unidentified_direct_child_calls, 1);
     match futures::executor::block_on(unindexed.project_known_report_fields(&runtime)) {
         Err(error) => assert_eq!(error.identifier(), Some("RunMat:Profiler:IncompleteReport")),
         Ok(_) => panic!("a known child row cannot supply its unnamed parent's history index"),

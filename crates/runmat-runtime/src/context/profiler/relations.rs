@@ -14,6 +14,12 @@ pub struct ProfilerObservedFunctionRelations {
     pub observed_children: usize,
     /// Number of distinct observed parent rows.
     pub observed_parents: usize,
+    /// Observed calls into this row from parents without a FunctionTable row.
+    pub unidentified_direct_parent_calls: usize,
+    /// Observed calls from this row to children without a FunctionTable row.
+    pub unidentified_direct_child_calls: usize,
+    /// Number of observed child rows for which TotalTime cannot be projected.
+    pub children_without_qualified_time: usize,
     pub complete_call_coverage: bool,
     pub collection_fault: Option<ProfilerFault>,
 }
@@ -62,51 +68,49 @@ impl ProfilerSnapshot {
         let mut cooperation = runtime.cpu_cooperation();
         let mut parents = 0;
         let mut children = 0;
-        let mut children_timed = !function.observed_recursion;
-        for edge in self.edges() {
+        let mut children_without_qualified_time = 0;
+        for _ in self.incoming_edges(index) {
             checkpoint(runtime, &captured, &mut cooperation).await?;
-            parents += usize::from(edge.child == index);
-            if edge.parent == index {
-                children += 1;
-                // A stopped/abandoned call has no normal exit interval. A
-                // recursive child's retained inclusive times may overlap.
-                children_timed &= edge.completed == edge.calls
-                    && self
-                        .functions()
-                        .get(edge.child)
-                        .is_some_and(|child| !child.observed_recursion);
-            }
+            parents += 1;
+        }
+        for edge in self.outgoing_edges(index) {
+            checkpoint(runtime, &captured, &mut cooperation).await?;
+            children += 1;
+            // A stopped/abandoned call has no normal exit interval. A
+            // recursive child's retained inclusive times may overlap.
+            let timed = !function.observed_recursion
+                && edge.completed == edge.calls
+                && !self.functions()[edge.child].observed_recursion;
+            children_without_qualified_time += usize::from(!timed);
         }
 
         let mut parent_rows = HostControlVec::with_capacity(parents, owner.as_ref())
             .map_err(|cause| language::allocation(runtime, cause))?;
+        let children_timed = children_without_qualified_time == 0;
         let mut child_rows = HostControlVec::with_capacity(
             if children_timed { children } else { 0 },
             owner.as_ref(),
         )
         .map_err(|cause| language::allocation(runtime, cause))?;
-        if parents != 0 || (children_timed && children != 0) {
-            for edge in self.edges() {
+        for edge in self.incoming_edges(index) {
+            checkpoint(runtime, &captured, &mut cooperation).await?;
+            parent_rows
+                .try_push(relation_row(self, edge.parent, edge.calls, None)?)
+                .map_err(|_| language::invalid("parent relation backing exceeded its admission"))?;
+        }
+        if children_timed {
+            for edge in self.outgoing_edges(index) {
                 checkpoint(runtime, &captured, &mut cooperation).await?;
-                if edge.child == index {
-                    parent_rows
-                        .try_push(relation_row(self, edge.parent, edge.calls, None)?)
-                        .map_err(|_| {
-                            language::invalid("parent relation backing exceeded its admission")
-                        })?;
-                }
-                if edge.parent == index && children_timed {
-                    child_rows
-                        .try_push(relation_row(
-                            self,
-                            edge.child,
-                            edge.calls,
-                            Some(edge.elapsed),
-                        )?)
-                        .map_err(|_| {
-                            language::invalid("child relation backing exceeded its admission")
-                        })?;
-                }
+                child_rows
+                    .try_push(relation_row(
+                        self,
+                        edge.child,
+                        edge.calls,
+                        Some(edge.elapsed),
+                    )?)
+                    .map_err(|_| {
+                        language::invalid("child relation backing exceeded its admission")
+                    })?;
             }
         }
         let parents_output = project_rows(runtime, &captured, &parent_rows, false)?;
@@ -119,6 +123,9 @@ impl ProfilerSnapshot {
             children: children_output,
             observed_parents: parents,
             observed_children: children,
+            unidentified_direct_parent_calls: function.unidentified_direct_parent_calls,
+            unidentified_direct_child_calls: function.unidentified_direct_child_calls,
+            children_without_qualified_time,
             complete_call_coverage: self.complete_call_coverage(),
             collection_fault: self.status.fault,
         })
