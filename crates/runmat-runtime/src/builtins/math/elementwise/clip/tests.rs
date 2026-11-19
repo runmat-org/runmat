@@ -672,7 +672,7 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
         "XVar3",
         "Var1suffix",
     ];
-    let table = crate::builtins::table::table_from_columns(
+    let input_table = crate::builtins::table::table_from_columns(
         names.iter().map(|name| (*name).to_owned()).collect(),
         names
             .iter()
@@ -680,10 +680,11 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
             .collect(),
     )
     .unwrap();
+    let input_metadata = unclaimed_object_metadata_bytes(&input_table);
     let options = [Value::from("DataVariables"), pattern.value().clone()];
     let result = block_on(crate::builtins::table::clip_tabular(
         Some(&runtime),
-        &table,
+        &input_table,
         &Value::Num(0.),
         &Value::Num(5.),
         crate::call::FunctionArgumentView::from_slice(&options),
@@ -709,6 +710,10 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
     drop(options);
     drop(pattern);
     drop(digits);
+    // Replacement admits the source's immutable class and property keys.
+    // The input still owns those shared claims after the result is dropped.
+    assert_eq!(ledger.snapshot().live_reserved_bytes, input_metadata);
+    drop(input_table);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 
