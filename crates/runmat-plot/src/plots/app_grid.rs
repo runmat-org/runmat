@@ -23,6 +23,13 @@ impl GridTrack {
             Self::Weighted(weight) => weight > 0.0 && weight <= MAX_GRID_PIXELS,
         }
     }
+
+    fn weight(self) -> f64 {
+        match self {
+            Self::Weighted(weight) => weight,
+            Self::Fit | Self::Fixed(_) => 0.0,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -71,13 +78,6 @@ impl GridSpec {
             && usize::from(cell.column[1]) <= self.columns.len()
     }
 
-    /// Whether this cell contributes an intrinsic width or height.
-    pub fn measures(&self, cell: GridCell) -> bool {
-        self.contains(cell)
-            && (span_tracks(&self.rows, cell.row).contains(&GridTrack::Fit)
-                || span_tracks(&self.columns, cell.column).contains(&GridTrack::Fit))
-    }
-
     /// Choose a free cell in row-major order, accounting for existing spans.
     /// A full grid grows by one row without moving already placed children.
     pub fn auto_place(&mut self, cells: impl Iterator<Item = GridCell>) -> Option<GridCell> {
@@ -117,48 +117,20 @@ impl GridSpec {
         width: f64,
         height: f64,
         children: impl Iterator<Item = (GridCell, T)> + Clone,
-        mut measure: impl FnMut(&T, Option<f64>) -> Option<[f64; 2]>,
+        mut measure: impl FnMut(&T, GridMeasure) -> Option<f64>,
     ) -> Option<GridGeometry> {
         if !self.is_valid()
             || !width.is_finite()
             || !height.is_finite()
             || width < 0.0
             || height < 0.0
-            || children
-                .clone()
-                .take(MAX_APP_CONTROLS_PER_FIGURE + 1)
-                .count()
-                > MAX_APP_CONTROLS_PER_FIGURE
-            || !children.clone().all(|(cell, _)| self.contains(cell))
+            || !self.valid_children(children.clone())
         {
             return None;
         }
-        let [left, bottom, right, top] = self.padding;
-        let mut fit = Vec::new();
-        if self.columns.contains(&GridTrack::Fit) {
-            for (cell, child) in children.clone() {
-                if span_tracks(&self.columns, cell.column).contains(&GridTrack::Fit) {
-                    let [natural_width, _] = measure(&child, None)?;
-                    fit.push(FitNeed::new(cell.column, natural_width)?);
-                }
-            }
-        }
-        let columns = Axis::resolve(
-            &self.columns,
-            self.column_spacing,
-            width - left - right,
-            &mut fit,
-        );
-        fit.clear();
-        if self.rows.contains(&GridTrack::Fit) {
-            for (cell, child) in children {
-                if span_tracks(&self.rows, cell.row).contains(&GridTrack::Fit) {
-                    let (start, end) = columns.span(cell.column)?;
-                    let [_, measured_height] = measure(&child, Some(end - start))?;
-                    fit.push(FitNeed::new(cell.row, measured_height)?);
-                }
-            }
-        }
+        let [left, bottom, _, top] = self.padding;
+        let columns = self.columns_at_width(width, children.clone(), &mut measure)?;
+        let mut fit = requirements(&self.rows, children, Some(&columns), false, &mut measure)?;
         Some(GridGeometry {
             rows: Axis::resolve(
                 &self.rows,
@@ -171,6 +143,118 @@ impl GridSpec {
             top: height - top,
         })
     }
+
+    /// Minimum natural width for an embedded grid. Fixed tracks stay fixed.
+    /// Variable tracks need enough total space for their weighted shares to
+    /// meet the demands of the spanning children.
+    pub fn preferred_width<T>(
+        &self,
+        children: impl Iterator<Item = (GridCell, T)> + Clone,
+        mut measure: impl FnMut(&T, GridMeasure) -> Option<f64>,
+    ) -> Option<f64> {
+        if !self.is_valid() || !self.valid_children(children.clone()) {
+            return None;
+        }
+        let mut needs = requirements(&self.columns, children, None, true, &mut measure)?;
+        let extent = Axis::preferred_extent(&self.columns, self.column_spacing, &mut needs)?;
+        finite_extent(extent + self.padding[0] + self.padding[2])
+    }
+
+    /// Minimum natural height at the width actually allocated by the parent.
+    /// Wrapped descendants receive the column widths this same solver paints.
+    pub fn preferred_height<T>(
+        &self,
+        width: f64,
+        children: impl Iterator<Item = (GridCell, T)> + Clone,
+        mut measure: impl FnMut(&T, GridMeasure) -> Option<f64>,
+    ) -> Option<f64> {
+        if !self.is_valid()
+            || !width.is_finite()
+            || width < 0.0
+            || !self.valid_children(children.clone())
+        {
+            return None;
+        }
+        let columns = self.columns_at_width(width, children.clone(), &mut measure)?;
+        let mut needs = requirements(&self.rows, children, Some(&columns), true, &mut measure)?;
+        let extent = Axis::preferred_extent(&self.rows, self.row_spacing, &mut needs)?;
+        finite_extent(extent + self.padding[1] + self.padding[3])
+    }
+
+    fn valid_children<T>(&self, children: impl Iterator<Item = (GridCell, T)>) -> bool {
+        let mut count = 0;
+        for (cell, _) in children {
+            count += 1;
+            if count > MAX_APP_CONTROLS_PER_FIGURE || !self.contains(cell) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn columns_at_width<T>(
+        &self,
+        width: f64,
+        children: impl Iterator<Item = (GridCell, T)>,
+        measure: &mut impl FnMut(&T, GridMeasure) -> Option<f64>,
+    ) -> Option<Axis> {
+        let mut needs = requirements(&self.columns, children, None, false, measure)?;
+        Some(Axis::resolve(
+            &self.columns,
+            self.column_spacing,
+            width - self.padding[0] - self.padding[2],
+            &mut needs,
+        ))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GridMeasure {
+    NaturalWidth,
+    HeightAtWidth(f64),
+}
+
+fn requirements<T>(
+    tracks: &[GridTrack],
+    children: impl Iterator<Item = (GridCell, T)>,
+    columns: Option<&Axis>,
+    include_weighted: bool,
+    measure: &mut impl FnMut(&T, GridMeasure) -> Option<f64>,
+) -> Option<Vec<FitNeed>> {
+    let mut needs = Vec::new();
+    let uses_measurement = |track| match track {
+        GridTrack::Fit => true,
+        GridTrack::Weighted(_) => include_weighted,
+        GridTrack::Fixed(_) => false,
+    };
+    if tracks.iter().copied().any(uses_measurement) {
+        for (cell, child) in children {
+            let span = if columns.is_some() {
+                cell.row
+            } else {
+                cell.column
+            };
+            if span_tracks(tracks, span)
+                .iter()
+                .copied()
+                .any(uses_measurement)
+            {
+                let query = match columns {
+                    Some(columns) => {
+                        let (start, end) = columns.span(cell.column)?;
+                        GridMeasure::HeightAtWidth(end - start)
+                    }
+                    None => GridMeasure::NaturalWidth,
+                };
+                needs.push(FitNeed::new(span, measure(&child, query)?)?);
+            }
+        }
+    }
+    Some(needs)
+}
+
+fn finite_extent(length: f64) -> Option<f64> {
+    (length.is_finite() && length >= 0.0).then_some(length)
 }
 
 fn span_tracks(tracks: &[GridTrack], [first, last]: [u8; 2]) -> &[GridTrack] {
@@ -242,44 +326,9 @@ struct Axis {
 
 impl Axis {
     fn resolve(tracks: &[GridTrack], spacing: f64, available: f64, fit: &mut [FitNeed]) -> Self {
-        let mut content = [0.0_f64; MAX_GRID_TRACKS];
-        // Give single-cell measurements priority. A spanning child contributes
-        // only its remaining intrinsic need after fixed lengths, spacing and
-        // existing intrinsic sizes; distribute that deficit among its fit
-        // tracks. Weighted tracks share the remaining space afterwards.
-        fit.sort_by_key(|need| need.span[1] - need.span[0]);
-        for need in fit {
-            let [first, last] = need.span.map(|index| usize::from(index - 1));
-            let mut assigned = spacing * (last - first) as f64;
-            let mut count = 0_u32;
-            for index in first..=last {
-                match tracks[index] {
-                    GridTrack::Fit => {
-                        count += 1;
-                        assigned += content[index];
-                    }
-                    GridTrack::Fixed(length) => assigned += length,
-                    GridTrack::Weighted(_) => {}
-                }
-            }
-            if count > 0 && need.length > assigned {
-                let extra = (need.length - assigned) / f64::from(count);
-                for index in first..=last {
-                    if tracks[index] == GridTrack::Fit {
-                        content[index] += extra;
-                    }
-                }
-            }
-        }
-        let (fixed, weights) =
-            tracks
-                .iter()
-                .enumerate()
-                .fold((0.0, 0.0), |(fixed, weights), (index, track)| match track {
-                    GridTrack::Fit => (fixed + content[index], weights),
-                    GridTrack::Fixed(length) => (fixed + length, weights),
-                    GridTrack::Weighted(weight) => (fixed, weights + weight),
-                });
+        let lengths = Self::intrinsic_lengths(tracks, spacing, fit);
+        let fixed: f64 = lengths[..tracks.len()].iter().sum();
+        let weights: f64 = tracks.iter().map(|track| track.weight()).sum();
         let flexible = (available - fixed - spacing * (tracks.len() - 1) as f64).max(0.0);
         let mut axis = Self {
             starts: [0.0; MAX_GRID_TRACKS],
@@ -289,8 +338,7 @@ impl Axis {
         let mut at = 0.0;
         for (index, track) in tracks.iter().enumerate() {
             let length = match track {
-                GridTrack::Fit => content[index],
-                GridTrack::Fixed(length) => *length,
+                GridTrack::Fit | GridTrack::Fixed(_) => lengths[index],
                 GridTrack::Weighted(weight) => flexible * (*weight / weights),
             };
             axis.starts[index] = at;
@@ -299,6 +347,67 @@ impl Axis {
             at += spacing;
         }
         axis
+    }
+
+    fn preferred_extent(tracks: &[GridTrack], spacing: f64, needs: &mut [FitNeed]) -> Option<f64> {
+        let lengths = Self::intrinsic_lengths(tracks, spacing, needs);
+        let weights: f64 = tracks.iter().map(|track| track.weight()).sum();
+        let fixed: f64 = lengths[..tracks.len()].iter().sum();
+        let mut flexible = 0.0_f64;
+        for need in needs {
+            let [first, last] = need.span.map(|index| usize::from(index - 1));
+            let share: f64 = tracks[first..=last]
+                .iter()
+                .map(|track| track.weight())
+                .sum();
+            if share > 0.0 {
+                let spent =
+                    lengths[first..=last].iter().sum::<f64>() + spacing * (last - first) as f64;
+                let missing = (need.length - spent).max(0.0);
+                if missing > 0.0 {
+                    // All flexible tracks use the same budget. The largest
+                    // required budget satisfies each span's weighted share.
+                    flexible = flexible.max(finite_extent(missing / (share / weights))?);
+                }
+            }
+        }
+        finite_extent(fixed + flexible + spacing * (tracks.len() - 1) as f64)
+    }
+
+    fn intrinsic_lengths(
+        tracks: &[GridTrack],
+        spacing: f64,
+        fit: &mut [FitNeed],
+    ) -> [f64; MAX_GRID_TRACKS] {
+        let mut lengths = [0.0_f64; MAX_GRID_TRACKS];
+        for (index, track) in tracks.iter().enumerate() {
+            if let GridTrack::Fixed(length) = track {
+                lengths[index] = *length;
+            }
+        }
+        // Give single-cell measurements priority. A spanning child contributes
+        // only its remaining intrinsic need after fixed lengths, spacing and
+        // existing intrinsic sizes; distribute that deficit among its fit
+        // tracks. Weighted tracks share the remaining space afterwards.
+        fit.sort_by_key(|need| need.span[1] - need.span[0]);
+        for need in fit {
+            let [first, last] = need.span.map(|index| usize::from(index - 1));
+            let assigned =
+                lengths[first..=last].iter().sum::<f64>() + spacing * (last - first) as f64;
+            let count = tracks[first..=last]
+                .iter()
+                .filter(|track| **track == GridTrack::Fit)
+                .count();
+            if count > 0 && need.length > assigned {
+                let extra = (need.length - assigned) / count as f64;
+                for index in first..=last {
+                    if tracks[index] == GridTrack::Fit {
+                        lengths[index] += extra;
+                    }
+                }
+            }
+        }
+        lengths
     }
 
     fn span(&self, [first, last]: [u8; 2]) -> Option<(f64, f64)> {

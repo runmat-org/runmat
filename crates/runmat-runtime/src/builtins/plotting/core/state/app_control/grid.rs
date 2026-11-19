@@ -39,12 +39,6 @@ pub(super) fn attach(
                 .ok_or_else(|| failure(name, "grid has no remaining track capacity"))?,
         ),
     };
-    if child.grid_cell.is_some_and(|cell| spec.measures(cell)) && !child.has_intrinsic_grid_size() {
-        return Err(failure(
-            name,
-            "nested grid fit requires an intrinsic container size",
-        ));
-    }
     Ok(())
 }
 
@@ -82,28 +76,15 @@ pub(super) fn validate_placement(
     name: &'static str,
 ) -> BuiltinResult<()> {
     if let Some(cell) = child.grid_cell {
-        let spec = child
+        let admitted = child
             .parent_slot
             .and_then(|slot| frames.iter().find(|frame| frame.slot == slot))
             .and_then(|parent| parent.grid.as_ref())
-            .filter(|spec| spec.contains(cell))
-            .ok_or_else(|| failure(name, "grid placement exceeds the selected parent's tracks"))?;
-        if spec.measures(cell) && !child.has_intrinsic_grid_size() {
+            .is_some_and(|spec| spec.contains(cell));
+        if !admitted {
             return Err(failure(
                 name,
-                "nested grid fit requires an intrinsic container size",
-            ));
-        }
-    }
-    if let Some(spec) = &child.grid {
-        if frames.iter().any(|frame| {
-            frame.parent_slot == Some(child.slot)
-                && frame.grid_cell.is_some_and(|cell| spec.measures(cell))
-                && !frame.has_intrinsic_grid_size()
-        }) {
-            return Err(failure(
-                name,
-                "nested grid fit requires an intrinsic container size",
+                "grid placement exceeds the selected parent's tracks",
             ));
         }
     }

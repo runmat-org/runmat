@@ -2,7 +2,9 @@
 
 use crate::plots::app_control::{
     direct_tabs, AppControlFrame, AppControlKind, AppTextAlignment, TabLocation,
+    MAX_APP_CONTROLS_PER_FIGURE,
 };
+use crate::plots::app_grid::{GridCell, GridMeasure};
 use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect, Sense};
 
 /// Describes a click in the painted frame. The host must resolve this slot
@@ -28,6 +30,7 @@ pub fn paint_tree(
         layer: Id,
         interactive: bool,
         activation: &'a mut F,
+        intrinsic: IntrinsicMeasurements<'a>,
     }
 
     impl<F: FnMut(AppControlActivation)> Layout<'_, F> {
@@ -73,15 +76,15 @@ pub fn paint_tree(
                     return;
                 }
                 let frames = self.frames;
-                let children = frames
-                    .iter()
-                    .filter(|item| item.parent_slot == Some(frame.slot))
-                    .filter_map(|child| child.grid_cell.map(|cell| (cell, child)));
+                let children = grid_children(frames, frame.slot);
                 let Some(layout) = grid.resolve(
                     f64::from(bounds.width()),
                     f64::from(bounds.height()),
                     children.clone(),
-                    |child, width| measure_control(ui.painter(), child, width),
+                    |child, query| {
+                        self.intrinsic
+                            .measure(ui.painter(), child, query, depth + 1)
+                    },
                 ) else {
                     return;
                 };
@@ -212,10 +215,76 @@ pub fn paint_tree(
         layer,
         interactive,
         activation: &mut activation,
+        intrinsic: IntrinsicMeasurements {
+            frames,
+            widths: [None; MAX_APP_CONTROLS_PER_FIGURE],
+            heights: [None; MAX_APP_CONTROLS_PER_FIGURE],
+        },
     };
     paint.paint(ui, None, viewport, viewport, 0);
 }
 
+fn grid_children(
+    frames: &[AppControlFrame],
+    parent: u32,
+) -> impl Iterator<Item = (GridCell, &AppControlFrame)> + Clone {
+    frames
+        .iter()
+        .filter(move |frame| frame.parent_slot == Some(parent))
+        .filter_map(|child| child.grid_cell.map(|cell| (cell, child)))
+}
+
+/// The active paint pass owns these metrics. Each width is independent of
+/// allocation, and each wrapped height is reusable only at its exact width.
+/// A new paint starts over for a changed viewport, font or frame.
+struct IntrinsicMeasurements<'a> {
+    frames: &'a [AppControlFrame],
+    widths: [Option<f64>; MAX_APP_CONTROLS_PER_FIGURE],
+    heights: [Option<(f64, f64)>; MAX_APP_CONTROLS_PER_FIGURE],
+}
+
+impl IntrinsicMeasurements<'_> {
+    fn measure(
+        &mut self,
+        painter: &egui::Painter,
+        frame: &AppControlFrame,
+        query: GridMeasure,
+        depth: usize,
+    ) -> Option<f64> {
+        let index = usize::try_from(frame.slot).ok()?;
+        if depth >= MAX_APP_CONTROLS_PER_FIGURE || index >= MAX_APP_CONTROLS_PER_FIGURE {
+            return None;
+        }
+        let cached = match query {
+            GridMeasure::NaturalWidth => self.widths[index],
+            GridMeasure::HeightAtWidth(width) => self.heights[index]
+                .filter(|(previous, _)| *previous == width)
+                .map(|(_, height)| height),
+        };
+        if let Some(size) = cached {
+            return Some(size);
+        }
+        let size = if let Some(grid) = &frame.grid {
+            let frames = self.frames;
+            let children = grid_children(frames, frame.slot);
+            let descendant =
+                |child: &&AppControlFrame, query| self.measure(painter, child, query, depth + 1);
+            match query {
+                GridMeasure::NaturalWidth => grid.preferred_width(children, descendant),
+                GridMeasure::HeightAtWidth(width) => {
+                    grid.preferred_height(width, children, descendant)
+                }
+            }?
+        } else {
+            measure_control(painter, frame, query)?
+        };
+        match query {
+            GridMeasure::NaturalWidth => self.widths[index] = Some(size),
+            GridMeasure::HeightAtWidth(width) => self.heights[index] = Some((width, size)),
+        }
+        Some(size)
+    }
+}
 fn rect_in(viewport: Rect, frame: &AppControlFrame) -> Rect {
     relative_rect(viewport, frame.position)
 }
@@ -369,25 +438,24 @@ fn control_galley(
 fn measure_control(
     painter: &egui::Painter,
     frame: &AppControlFrame,
-    allocated_width: Option<f64>,
-) -> Option<[f64; 2]> {
+    query: GridMeasure,
+) -> Option<f64> {
     match frame.kind {
         AppControlKind::Label | AppControlKind::PushButton | AppControlKind::StateButton { .. } => {
-            let size = control_galley(
-                painter,
-                frame,
-                Color32::WHITE,
-                allocated_width.map(|width| width as f32),
-            )
-            .size();
-            Some([
-                f64::from(size.x + 2.0 * control_padding(frame)),
-                f64::from(size.y),
-            ])
+            let width = match query {
+                GridMeasure::NaturalWidth => None,
+                GridMeasure::HeightAtWidth(width) => Some(width as f32),
+            };
+            let size = control_galley(painter, frame, Color32::WHITE, width).size();
+            Some(match query {
+                GridMeasure::NaturalWidth => f64::from(size.x + 2.0 * control_padding(frame)),
+                GridMeasure::HeightAtWidth(_) => f64::from(size.y),
+            })
         }
-        AppControlKind::Panel | AppControlKind::TabGroup { .. } => {
-            Some([frame.position[2], frame.position[3]])
-        }
+        AppControlKind::Panel | AppControlKind::TabGroup { .. } => Some(match query {
+            GridMeasure::NaturalWidth => frame.position[2],
+            GridMeasure::HeightAtWidth(_) => frame.position[3],
+        }),
         _ => None,
     }
 }
@@ -538,6 +606,50 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     fitted[1].wrap = true;
     assert_eq!(
         target(&fitted, 15.0, 70.0),
+        Some(AppControlActivation { slot: 1 })
+    );
+
+    let [mut outer, mut leaf, neighbor, below] = fitted;
+    outer.grid.as_mut().unwrap().columns[0] = GridTrack::Fit;
+    let mut nested = AppControlFrame::defaults(4, AppControlKind::GridLayout);
+    nested.parent_slot = Some(0);
+    nested.grid_cell = leaf.grid_cell;
+    nested.grid = Some(GridSpec {
+        rows: vec![GridTrack::Weighted(1.0)],
+        columns: vec![GridTrack::Weighted(1.0), GridTrack::Fixed(30.0)],
+        row_spacing: 0.0,
+        column_spacing: 0.0,
+        padding: [0.0; 4],
+    });
+    leaf.parent_slot = Some(nested.slot);
+    leaf.text = "M".into();
+    leaf.wrap = false;
+    let mut nested_frames = [outer, nested, leaf, neighbor, below];
+    assert_eq!(
+        target(&nested_frames, 80.0, 9.0),
+        Some(AppControlActivation { slot: 2 })
+    );
+    nested_frames[2].points = 36.0;
+    nested_frames[2].text = "WWWWWW".into();
+    assert_eq!(
+        target(&nested_frames, 80.0, 9.0),
+        Some(AppControlActivation { slot: 1 })
+    );
+    assert_eq!(
+        target(&nested_frames, 15.0, 25.0),
+        Some(AppControlActivation { slot: 1 })
+    );
+
+    nested_frames[0].grid.as_mut().unwrap().columns[0] = GridTrack::Fixed(60.0);
+    nested_frames[2].points = 12.0;
+    nested_frames[2].text = "many words repeated ".repeat(20);
+    assert_eq!(
+        target(&nested_frames, 15.0, 70.0),
+        Some(AppControlActivation { slot: 3 })
+    );
+    nested_frames[2].wrap = true;
+    assert_eq!(
+        target(&nested_frames, 15.0, 70.0),
         Some(AppControlActivation { slot: 1 })
     );
 }

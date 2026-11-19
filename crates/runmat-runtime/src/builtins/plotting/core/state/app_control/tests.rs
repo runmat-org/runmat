@@ -531,14 +531,14 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         ))
         .unwrap();
         assert_eq!(cell(&nested_grid).row, [2, 2]);
-        assert!(futures::executor::block_on(assign_grid_layout_axes(
+        futures::executor::block_on(assign_grid_layout_axes(
             &runtime,
             nested_grid.value(),
             Some(&Value::Num(1.0)),
             None,
         ))
-        .is_err());
-        assert_eq!(cell(&nested_grid).row, [2, 2]);
+        .unwrap();
+        assert_eq!(cell(&nested_grid).row, [1, 1]);
         let nested_receiver = selected(right.value()).receiver().clone();
         assert!(futures::executor::block_on(try_delete(Some(&runtime), grid.value())).unwrap());
         assert!(!graphics_receiver_valid(&nested_receiver));
