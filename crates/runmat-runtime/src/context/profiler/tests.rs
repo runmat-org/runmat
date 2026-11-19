@@ -146,7 +146,7 @@ fn nested_invocations_keep_parent_identity_and_history_saturation_keeps_timings(
     assert!(paired.history_truncated);
     assert_eq!(paired.row_availability().len(), frozen.functions().len());
     assert!(paired.prerequisites.function_table_schema_unqualified);
-    assert_eq!(frozen.clock_precision(), None);
+    assert_eq!(frozen.clock_precision(), frozen.clock_domain.nominal_resolution());
     assert!(matches!(
         runtime.begin_profiler_invocation(None),
         Err(ProfilerCollectorError::NotRunning)
@@ -572,7 +572,10 @@ fn language_dispatch_projects_status_and_refuses_missing_report_metadata_after_s
     assert_eq!(projection.snapshot().history().len(), 2);
     assert_eq!(projection.prerequisites().unidentified_scripts, 1);
     assert_eq!(projection.prerequisites().unidentified_invocations, 1);
-    assert!(projection.prerequisites().clock_precision_unavailable);
+    assert_eq!(
+        projection.prerequisites().clock_precision_unavailable,
+        projection.snapshot().clock_precision().is_none()
+    );
     assert_eq!(
         info.into_language_value().unwrap_err().identifier(),
         Some("RunMat:Profiler:IncompleteReport")
@@ -1689,4 +1692,15 @@ fn line_backing_does_not_grow_and_exceptional_instruction_exit_is_measured() {
     );
     drop(frame);
     runtime.clear_profiler_collector().unwrap();
+
+    let (selected, frame, definition) = line_frame_with_policy(1, true);
+    assert!(selected.profiler_begin_line_instruction(&definition, 0, Some((0, 4))).unwrap());
+    selected.profiler_finish_line_instruction(false).unwrap();
+    assert!(!selected.profiler_begin_line_instruction(&definition, 1, Some((5, 9))).unwrap());
+    assert_eq!(frame.complete(&selected, Ok(23)).unwrap(), 23);
+    let status = selected.profiler_collector_status().unwrap();
+    assert_eq!(status.truncated_by, Some(ProfilerTruncatedBy::Lines));
+    assert_eq!((status.active, status.completed, status.line_records), (0, 0, 1));
+    assert!(status.fault.is_none());
+    assert!(matches!(selected.resume_profiler_collector(), Err(ProfilerCollectorError::CapacityExhausted)));
 }

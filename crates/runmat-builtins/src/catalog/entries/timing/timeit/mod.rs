@@ -1,6 +1,7 @@
 mod contract;
 mod documentation;
 mod inference;
+mod profiling;
 
 #[cfg(test)]
 mod tests;
@@ -22,7 +23,11 @@ pub use contract::{
 use crate::*;
 use runmat_types::{EffectKind, ExecutionStackRequirement};
 
-pub(crate) const ENTRIES: &[&BuiltinCatalogEntry] = &[&TIMEIT_CATALOG_ENTRY];
+pub(crate) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &TIMEIT_CATALOG_ENTRY,
+    &profiling::PROFILE,
+    &profiling::PROFSAVE,
+];
 
 pub const TIMEIT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,

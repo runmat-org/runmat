@@ -1543,12 +1543,23 @@ fn profiler_report_keeps_original_cancellation_when_host_rebinds_during_capture(
 
 #[test]
 fn profiler_language_ingress_refuses_a_replacement_generation_after_yield() {
-    use crate::context::{ProfilerControlBudget, ProfilerHistoryMode};
+    use crate::context::{ProfilerCapacities, ProfilerControlBudget, ProfilerHistoryMode};
     use crate::execution::{CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService};
     use std::{error::Error, future::Future, num::NonZeroU64, task::Poll};
 
     for finite in [false, true] {
-        for (word, outputs) in [("status", 1), ("-nohistory", 0)] {
+        for (words, outputs) in [
+            (&["status"][..], 1),
+            (&["-nohistory"][..], 0),
+            (&["info"][..], 1),
+            (&["-historysize", "2"][..], 0),
+            (&["resume", "-historysize", "2"][..], 0),
+        ] {
+            let snapshot = words == ["info"];
+            let resize = words.contains(&"-historysize");
+            if (snapshot || resize) && cfg!(target_arch = "wasm32") {
+                continue;
+            }
             let ledger = finite.then(|| ManagedHostEffectLedger::new(65_536));
             let ports = ledger
                 .as_ref()
@@ -1582,15 +1593,43 @@ fn profiler_language_ingress_refuses_a_replacement_generation_after_yield() {
                     maximum_history: 4,
                 })
                 .unwrap();
-            let args = crate::call::BuiltinArguments::from_borrowed(
-                &[Value::CharArray(runmat_value::CharArray::new_row(word))],
-                Some(&runtime),
-            )
-            .unwrap();
+            if snapshot || resize {
+                let prepared = runtime
+                    .prepare_profiler_collector(
+                        ProfilerCapacities {
+                            invocations: 4,
+                            history: 4,
+                            lines: 0,
+                        },
+                        ProfilerHistoryMode::Timestamp,
+                    )
+                    .unwrap();
+                runtime.commit_profiler_collector(prepared).unwrap();
+                if resize {
+                    runtime.pause_profiler_collector().unwrap();
+                }
+            }
+            let values: Vec<_> = words
+                .iter()
+                .map(|word| Value::CharArray(runmat_value::CharArray::new_row(word)))
+                .collect();
+            let args =
+                crate::call::BuiltinArguments::from_borrowed(&values, Some(&runtime)).unwrap();
             let mut call = Box::pin(runtime.dispatch_selected_profile_arguments(args, outputs));
             let mut cx = std::task::Context::from_waker(futures::task::noop_waker_ref());
             assert!(call.as_mut().poll(&mut cx).is_pending());
-            let _scope = runtime.scoped_cancellation_token(successor.token());
+            if snapshot || resize {
+                // Decode every argument and let the control operation reach its
+                // first task turn before replacing the cancellation generation.
+                for _ in 0..words.len() {
+                    assert!(call.as_mut().poll(&mut cx).is_pending());
+                }
+                assert!(
+                    !runtime.profiler_collector_status().unwrap().running,
+                    "the command reached the stopped collector, past argument decoding"
+                );
+            }
+            let scope = runtime.scoped_cancellation_token(successor.token());
             let Poll::Ready(Err(error)) = call.as_mut().poll(&mut cx) else {
                 panic!("a pending profiler command must keep its original generation");
             };
@@ -1606,7 +1645,16 @@ fn profiler_language_ingress_refuses_a_replacement_generation_after_yield() {
                 runtime.profiler_control_status().options.history,
                 ProfilerHistoryMode::Timestamp
             );
+            if resize {
+                assert_eq!(runtime.profiler_control_status().options.history_size, 4);
+                assert_eq!(runtime.profiler_configuration().unwrap().0.history, 4);
+                assert!(!runtime.profiler_collector_status().unwrap().running);
+            }
             drop(call);
+            drop(scope);
+            if snapshot || resize {
+                runtime.clear_profiler_collector().unwrap();
+            }
             if let Some(ledger) = ledger {
                 assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
                 assert_eq!(ledger.snapshot().live_claimed_bytes, 0);

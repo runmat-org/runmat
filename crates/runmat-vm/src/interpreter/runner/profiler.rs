@@ -6,7 +6,7 @@ pub(super) fn enter_workspace(
     runtime: RuntimeContext,
     bytecode: &mut crate::interpreter::bytecode_owner::BytecodeOwner,
 ) -> Result<(RuntimeContext, Option<RuntimeProfilerFrame>), RuntimeError> {
-    if !runtime.profiler_observes_semantic_frames() {
+    if !runtime.profiler_may_enter_frame()? {
         return Ok((runtime, None));
     }
     // Compiled script roots carry a synthetic active_function. Selected script
@@ -31,7 +31,7 @@ pub(super) fn enter(
     // Inactive collection performs no clock selection, metadata allocation,
     // definition issuance or source lookup. Existing call behavior stays owned
     // by the ordinary semantic invocation path below this observer.
-    if !runtime.profiler_observes_semantic_frames() {
+    if !runtime.profiler_may_enter_frame()? {
         return Ok((runtime, None));
     }
     let body = registry

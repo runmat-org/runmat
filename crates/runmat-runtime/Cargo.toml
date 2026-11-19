@@ -142,7 +142,7 @@ tokio = { version = "1.36", features = ["macros", "rt", "time", "sync", "net", "
 tempfile = "3.20"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_Networking_WinSock"] }
+windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_Networking_WinSock", "Win32_System_Performance"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3"
