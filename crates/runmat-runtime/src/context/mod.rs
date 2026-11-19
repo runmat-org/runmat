@@ -225,6 +225,8 @@ pub use runtime::{
     SelectedGraphFunctionResolver, SelectedMethodDispatch, DEFAULT_CALLSTACK_LIMIT,
     DEFAULT_ERROR_NAMESPACE,
 };
+#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+pub(crate) use scope::with_selected_web_render;
 pub(crate) use scope::{
     with_original_scope, LazyRuntimeScope, PreparedUnselectedScope, RuntimeScopeFactory,
 };

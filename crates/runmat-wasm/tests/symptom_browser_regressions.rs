@@ -177,10 +177,27 @@ assert(isequal(get(ax, 'YLim'), [-2 6]), 'Replacement keeps the configured limit
     // numeric routing acknowledgement or a legacy timeout-as-unit result.
     let visible = shared::execute_script_with_runtime(
         &runtime,
-        "set(fig, 'Visible', 'on'); drawnow nocallbacks;",
+        r#"
+set(fig, 'Visible', 'on');
+drawnow nocallbacks;
+compute_refused = false;
+try
+    gpuArray(single([1;2]));
+catch err
+    compute_refused = strcmp(err.identifier, 'RunMat:gpuArray:NoProvider');
+end
+assert(compute_refused, 'Canvas rendering must not select a compute provider');
+"#,
     )
     .await;
     assert!(visible.error.is_none(), "{:?}", visible.error);
+    let compute: GpuStatusPayload =
+        serde_wasm_bindgen::from_value(runtime.gpu_status().expect("compute status"))
+            .expect("compute status payload");
+    assert!(
+        !compute.requested && !compute.active,
+        "selected surface rendering did not enable compute: {compute:?}"
+    );
     runtime
         .detach_graphics_surface()
         .expect("retire the language session attachment before selecting the receipt fixture");
@@ -212,14 +229,32 @@ assert(isequal(get(ax, 'YLim'), [-2 6]), 'Replacement keeps the configured limit
             gui.maximum_snapshot_bytes,
         )
         .expect("real selected service for terminal receipt observation");
+        let request = GraphicsFlushRequest {
+            rate: GraphicsFlushRate::Immediate,
+            callbacks: GraphicsCallbackPolicy::Defer,
+        };
+        let mut foreign_attempt = presentation
+            .prepare_flush_in_context(&selected, request)
+            .expect("prepare against the original surface owner");
+        let foreign = RuntimeContext::new(Rc::new(
+            runmat_runtime::execution::RuntimeExecutionService::new(),
+        ));
+        let refused = {
+            let _scope = foreign.enter();
+            let mut poll_context = std::task::Context::from_waker(std::task::Waker::noop());
+            std::future::Future::poll(foreign_attempt.as_mut(), &mut poll_context)
+        };
+        let std::task::Poll::Ready(Err(error)) = refused else {
+            panic!("foreign Runtime must be refused before rendering");
+        };
+        assert_eq!(error.identifier(), Some("RunMat:graphics:WebSurfaceScope"));
+        assert_eq!(
+            foreign_attempt.disposition(),
+            GraphicsFlushDisposition::NotPublished
+        );
+
         let mut operation = presentation
-            .prepare_flush_in_context(
-                &selected,
-                GraphicsFlushRequest {
-                    rate: GraphicsFlushRate::Immediate,
-                    callbacks: GraphicsCallbackPolicy::Defer,
-                },
-            )
+            .prepare_flush_in_context(&selected, request)
             .expect("prepare the exact retained frame");
         assert_eq!(
             operation.disposition(),
@@ -237,6 +272,9 @@ assert(isequal(get(ax, 'YLim'), [-2 6]), 'Replacement keeps the configured limit
         assert!(nonzero > 0, "real canvas received a frame");
         assert!(colors > 1, "real plotted scene, not only a blank canvas");
         presentation.retire();
+        assert!(presentation
+            .prepare_flush_in_context(&selected, request)
+            .is_err());
         callbacks.close();
     }
     runtime

@@ -254,34 +254,33 @@ pub(crate) mod wasm {
             let receiver = scene.receiver();
             validate_selected_surface(entry, port, runtime, receiver, scene.scene())
                 .map_err(no_effect)?;
-            // After renderer entry a failure cannot certify no pixel effect.
-            let dispatched = |error| {
-                crate::context::attach_graphics_disposition(
-                    error,
-                    GraphicsFlushDisposition::Indeterminate,
-                )
-            };
             let visible = scene.figure().visible;
-            entry.last_revision = None;
-            *disposition = GraphicsFlushDisposition::Indeterminate;
-            let result = if visible {
-                // render_figure presents once; never clone a newer registry scene
-                // and never invoke the numeric rebinding/cached-revision path.
-                entry
-                    .renderer
-                    .render_figure_with_receipt(scene.figure().clone())
-            } else {
-                entry.renderer.clear_surface_with_receipt()
-            };
+            let device = entry.renderer.web_surface_device_identity();
+            let last_revision = &mut entry.last_revision;
+            // The lease, binding and exact Figure were validated above, while
+            // the surface entry was mutably borrowed. Select only its device,
+            // only for this synchronous render attempt.
+            let result = crate::context::with_selected_web_render(runtime, device, || {
+                entry.renderer.render_selected_scene_with_receipt(
+                    visible.then_some(scene.figure()),
+                    || {
+                        *last_revision = None;
+                        *disposition = GraphicsFlushDisposition::Indeterminate;
+                    },
+                )
+            })
+            .map_err(no_effect)?;
             let receipt = result.map_err(|error| {
-                dispatched(web_error(format!(
-                    "selected surface rendering failed: {error}"
-                )))
+                crate::context::attach_graphics_disposition(
+                    web_error(format!("selected surface rendering failed: {error}")),
+                    *disposition,
+                )
             })?;
             if receipt != runmat_plot::web::WebRenderReceipt::Presented {
-                return Err(dispatched(web_error(
-                    "selected surface timed out without a presentation receipt",
-                )));
+                return Err(crate::context::attach_graphics_disposition(
+                    web_error("selected surface timed out without a presentation receipt"),
+                    *disposition,
+                ));
             }
             *disposition = GraphicsFlushDisposition::Published;
             if !crate::builtins::plotting::state::figure_scene_is_current(receiver, scene.scene()) {
