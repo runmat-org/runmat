@@ -44,8 +44,18 @@ fn matlab_mode_rejects_plain_loadobj_and_numel_dimension_extensions() {
 
 #[test]
 fn compiled_orderfields_uses_documented_ascii_name_order() {
-    let values = execute_source("s=struct(); s.a=uint8(1); s.B=uint8(2); o=orderfields(s);")
-        .expect("compiled ASCII field ordering");
+    let values = execute_source(
+        r#"
+s=struct(); s.a=uint8(1); s.B=uint8(2); o=orderfields(s);
+assert(isequal(struct2array(s), uint8([1 2])));
+assert(isequal(struct2array(o), uint8([2 1])));
+w = uint64(9007199254740992) + uint64(1);
+records = struct('second', {w; w+uint64(1)}, 'first', {uint64(3); uint64(4)});
+assert(isequal(struct2array(records), [w uint64(3) w+uint64(1) uint64(4)]));
+assert(isequal(struct2array(struct()), []));
+"#,
+    )
+    .expect("compiled field ordering and exact concatenation");
     let ordered = values
         .iter()
         .find_map(|value| match value {

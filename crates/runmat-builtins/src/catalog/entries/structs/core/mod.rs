@@ -10,6 +10,7 @@ pub(in crate::catalog) mod orderfields;
 pub(in crate::catalog) mod rmfield;
 pub(in crate::catalog) mod setfield;
 pub(in crate::catalog) mod r#struct;
+mod struct2array;
 pub(in crate::catalog) mod structfun;
 
 pub use fieldnames::{
@@ -61,6 +62,7 @@ pub use setfield::{
     SETFIELD_EXTENSIONS, SETFIELD_INDEXED_RESIDENT_EXTENSION, SETFIELD_INTEGER_CAPABILITIES,
     SETFIELD_OBJECT_FAMILY_EXTENSION, SETFIELD_TEXTUAL_INDEX_EXTENSION,
 };
+pub use struct2array::{STRUCT2ARRAY_DESCRIPTOR, STRUCT2ARRAY_INPUT, STRUCT2ARRAY_OUTPUTS};
 pub use structfun::{
     STRUCTFUN_CATALOG_ENTRY, STRUCTFUN_DESCRIPTOR, STRUCTFUN_ERROR_FUNCTION_ERROR,
     STRUCTFUN_ERROR_INTERNAL, STRUCTFUN_ERROR_INVALID_INPUT, STRUCTFUN_ERROR_NOT_SCALAR_STRUCT,
@@ -79,6 +81,7 @@ pub(super) fn extend_entries(entries: &mut Vec<&'static crate::BuiltinCatalogEnt
             rmfield::ENTRIES,
             setfield::ENTRIES,
             r#struct::ENTRIES,
+            struct2array::ENTRIES,
             structfun::ENTRIES,
         ],
     );
