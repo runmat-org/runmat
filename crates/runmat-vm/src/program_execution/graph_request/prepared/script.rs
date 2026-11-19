@@ -18,6 +18,9 @@ pub(super) struct ScriptWorkerHost {
     // Pending projection effects retire before the lifecycle and Base owner.
     publication: WorkspaceProjectionPublication,
     lifecycle: RuntimeLifecycleHost,
+    // Native workers join the foreground driver. On Wasm the lifecycle
+    // already owns the supervisor; the execution is polled directly.
+    #[cfg(not(target_arch = "wasm32"))]
     supervisor: Rc<Supervisor>,
     projection: Rc<BaseWorkspaceProjectionService>,
     pub(super) runtime: RuntimeContext,
@@ -86,6 +89,7 @@ impl ScriptWorkerHost {
         Ok(Self {
             publication,
             lifecycle,
+            #[cfg(not(target_arch = "wasm32"))]
             supervisor,
             projection,
             _base: BaseRetirement {
