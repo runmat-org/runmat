@@ -1,6 +1,11 @@
 //! Borrowed categorical observation labels, using the same code decoder as owned labels.
 
 use super::*;
+use crate::context::host_allocation::{
+    host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError, HostAllocationPlan,
+    HostAllocationPolicy, HostAllocationReceipt,
+};
+use runmat_value::ExactHostLogicalTensorAllocation;
 use std::collections::HashSet;
 
 pub(crate) struct CategoricalLabelView<'a> {
@@ -158,24 +163,87 @@ impl<'a> CategoricalLabelView<'a> {
         runtime: Option<&crate::context::RuntimeContext>,
         label: Option<&str>,
     ) -> BuiltinResult<crate::execution::RootedValue> {
-        projection_workspace(runtime)?;
-        let mut mask = Vec::with_capacity(self.len());
-        let mut cooperation = runtime.map(crate::context::RuntimeContext::cpu_cooperation);
-        for index in 0..self.len() {
-            mask.push(u8::from(self.observation_label_at(index)? == label));
+        let allocation = |cause| {
+            host_allocation_runtime_error(
+                runtime,
+                "RunMat:categorical:AllocationFailed",
+                "categorical observation mask allocation failed",
+                cause,
+            )
+        };
+        let captured = runtime
+            .map(CapturedHostAllocation::capture)
+            .transpose()
+            .map_err(allocation)?;
+        let context = runtime.zip(captured.as_ref());
+        let check = || {
+            match context {
+                Some((runtime, captured)) => captured.check(runtime),
+                None => HostAllocationReceipt::policy(None).and_then(|policy| match policy {
+                    HostAllocationPolicy::Unbounded => Ok(()),
+                    _ => Err(HostAllocationError::StaleAuthority),
+                }),
+            }
+            .map_err(allocation)
+        };
+        check()?;
+        let receipt = if let Some((runtime, captured)) = context.filter(|(_, owner)| owner.is_managed()) {
+            let bytes = HostAllocationPlan::retained_logical_tensor_bytes(self.shape())
+                .map_err(allocation)?;
+            let plan = HostAllocationPlan::new(0, bytes).map_err(allocation)?;
+            Some(
+                captured
+                    .admit(runtime, plan)
+                    .map_err(allocation)?
+                    .ok_or_else(|| allocation(HostAllocationError::StaleAuthority))?,
+            )
+        } else {
+            None
+        };
+        let mut ordinary = if receipt.is_none() {
+            vec![0; self.len()]
+        } else {
+            Vec::new()
+        };
+        let mut exact = if let Some((receipt, runtime)) = receipt.as_ref().zip(runtime) {
+            let permit = receipt.output_permit(runtime).map_err(allocation)?;
+            Some(
+                ExactHostLogicalTensorAllocation::new(self.shape(), &permit)
+                    .map_err(|cause| allocation(cause.into()))?,
+            )
+        } else {
+            None
+        };
+        let mut cooperation = context.map(|(runtime, captured)| {
+            crate::execution::CpuCooperationBudget::new(
+                runtime.execution().clone(),
+                captured.cancellation_token(),
+            )
+        });
+        let mask = match exact.as_mut() {
+            Some(storage) => storage.as_mut_slice(),
+            None => ordinary.as_mut_slice(),
+        };
+        for (index, flag) in mask.iter_mut().enumerate() {
+            *flag = u8::from(self.observation_label_at(index)? == label);
             if let Some(cooperation) = &mut cooperation {
                 cooperation
                     .checkpoint(1)
                     .await
                     .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
             }
-            projection_workspace(runtime)?;
+            check()?;
         }
-        projection_workspace(runtime)?;
-        let mask = LogicalArray::new(mask, self.shape().to_vec()).map_err(invalid_variable)?;
+        check()?;
+        let mask = match exact {
+            Some(storage) => storage
+                .into_array()
+                .map_err(|cause| allocation(cause.into()))?,
+            None => LogicalArray::new(ordinary, self.shape().to_vec()).map_err(invalid_variable)?,
+        };
         let mask =
             crate::execution::RootedValue::in_optional_context(Value::LogicalArray(mask), runtime)?;
-        projection_workspace(runtime)?;
+        check()?;
         Ok(mask)
     }
     pub(crate) fn len(&self) -> usize {

@@ -99,14 +99,11 @@ pub(super) fn nominal_subsref(request: &CallRequest, entry: &BuiltinCatalogEntry
     infer(request, entry, standard::NOMINAL, false)
 }
 
-pub(super) fn nominal_getlabels(
-    request: &CallRequest,
-    entry: &BuiltinCatalogEntry,
-) -> CallInference {
+fn nominal_read_diagnostics(request: &CallRequest) -> Vec<InferenceDiagnostic> {
     let mut diagnostics = Vec::new();
     if request.arguments.len() != 1 {
         diagnostics.push(argument_error(
-            "RM-NOMINAL-LABELS-ARITY",
+            "RM-NOMINAL-READ-ARITY",
             "expected one nominal input",
             0,
         ));
@@ -122,12 +119,20 @@ pub(super) fn nominal_getlabels(
         };
         if !admissible {
             diagnostics.push(argument_error(
-                "RM-NOMINAL-LABELS-RECEIVER",
+                "RM-NOMINAL-READ-RECEIVER",
                 "expected a nominal object",
                 0,
             ));
         }
     }
+    diagnostics
+}
+
+pub(super) fn nominal_getlabels(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let diagnostics = nominal_read_diagnostics(request);
     let output = ValueFact::proven(
         ValueKindFact::Cell(CellFact {
             element: Box::new(ValueFact::proven(
@@ -142,6 +147,27 @@ pub(super) fn nominal_getlabels(
         StorageFact::Dense,
     );
     finish_fixed(entry, request, output, diagnostics)
+}
+
+pub(super) fn nominal_isundefined(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let diagnostics = nominal_read_diagnostics(request);
+    let shape = if diagnostics.is_empty() {
+        request
+            .arguments
+            .first()
+            .map_or(ShapeFact::Unknown, |source| source.shape.clone())
+    } else {
+        ShapeFact::Unknown
+    };
+    finish_fixed(
+        entry,
+        request,
+        ValueFact::proven(ValueKindFact::Logical, shape, StorageFact::Dense),
+        diagnostics,
+    )
 }
 
 pub(super) fn dictionary_subsasgn(

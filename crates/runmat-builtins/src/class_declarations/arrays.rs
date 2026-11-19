@@ -88,7 +88,7 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
             standard::NOMINAL,
             real_property("Codes"),
             Vec::new(),
-            vec!["getlabels", "subsref"],
+            vec!["getlabels", "isundefined", "subsref"],
         )
     } else if identity.is(standard::DL_ARRAY) {
         (

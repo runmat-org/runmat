@@ -21,6 +21,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &table_subsasgn::ENTRY,
     &table_subsref::ENTRY,
     &nominal::GETLABELS_ENTRY,
+    &nominal::ISUNDEFINED_ENTRY,
     &nominal::SUBSREF_ENTRY,
 ];
 

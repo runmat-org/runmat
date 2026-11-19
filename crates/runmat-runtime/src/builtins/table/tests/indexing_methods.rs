@@ -32,7 +32,7 @@ fn nominal_read_methods_preserve_levels_class_and_array_geometry() {
         Value::Tensor(Tensor::new(vec![1., 3., 5.], vec![1, 3]).unwrap()),
     ]))
     .unwrap();
-    for method in ["subsref", "getlabels"] {
+    for method in ["subsref", "getlabels", "isundefined"] {
         let bound =
             crate::class_registry::lookup_bound_method(&NOMINAL_CLASS.owned(), &method.into())
                 .expect("nominal method has an exact runtime binding");
@@ -186,7 +186,15 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
         // exact object copy shares that metadata with this still-live input.
         let source = nominal_from_args(crate::call::FunctionArgumentView::from_slice(&[
             Value::StringArray(
-                StringArray::new(vec!["α".into(), "😀".into()], vec![2, 1]).unwrap(),
+                StringArray::from_elements_unbounded(
+                    vec![
+                        "α".into(),
+                        "😀".into(),
+                        runmat_value::StringElement::Missing,
+                    ],
+                    vec![3, 1],
+                )
+                .unwrap(),
             ),
         ]))
         .unwrap();
@@ -220,6 +228,25 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
             drop(result);
         }
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        let mask = block_on(nominal_isundefined(Some(runtime.clone()), source.clone()));
+        if budget == 1 {
+            assert!(mask.is_err());
+        } else {
+            let mask = mask.unwrap();
+            let Value::LogicalArray(bits) = mask.value() else {
+                panic!("logical mask");
+            };
+            assert_eq!(bits.shape.as_slice(), &[3, 1]);
+            assert_eq!(bits.data.as_slice(), &[0, 0, 1]);
+            let expected =
+                crate::context::host_allocation::HostAllocationPlan::retained_logical_tensor_bytes(
+                    &[3, 1],
+                )
+                .unwrap();
+            assert_eq!(ledger.snapshot().live_claimed_bytes, expected);
+            drop(mask);
+        }
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
         for indices in [
             Value::Num(1.),
             Value::Tensor(Tensor::new(vec![2., 1.], vec![1, 2]).unwrap()),

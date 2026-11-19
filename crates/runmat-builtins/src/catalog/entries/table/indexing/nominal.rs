@@ -22,6 +22,13 @@ const LABELS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Row cell array of character-vector level labels.",
 };
+const UNDEFINED: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "tf",
+    ty: BuiltinParamType::LogicalArray,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Logical array with the same size as A, true for undefined observations.",
+};
 const OUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "out",
     ty: BuiltinParamType::Any,
@@ -39,6 +46,16 @@ const GETLABELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         label: "labels = nominal.getlabels(A)",
         inputs: &[A],
         outputs: &[LABELS],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: ERRORS,
+};
+const ISUNDEFINED_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "tf = nominal.isundefined(A)",
+        inputs: &[A],
+        outputs: &[UNDEFINED],
     }],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
@@ -62,7 +79,7 @@ const IMPLEMENTATION: BuiltinDocumentationLink = BuiltinDocumentationLink {
 const EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidence {
     implementation: &[IMPLEMENTATION],
     verification: &[BuiltinEvidenceReference {
-        kind: BuiltinEvidenceKind::UnitTest, label: "Nominal class, read indexing and finite label output",
+        kind: BuiltinEvidenceKind::UnitTest, label: "Nominal read indexing, finite labels, and undefined observations",
         location: "crates/runmat-runtime/src/builtins/table/tests/indexing_methods.rs",
     }],
     notes: &["Current primary references describe legacy operations. Exact R2026a archive pages and an independent pinned runtime receipt remain unavailable; see docs/development/nominal-compatibility.md."],
@@ -89,6 +106,30 @@ const GETLABELS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     }],
     example_exemption: None, faqs: &[],
     links: &[BuiltinDocumentationLink { label: "MathWorks getlabels reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/stats/nominal.getlabels.html") }, IMPLEMENTATION],
+    media: &[], evidence: EVIDENCE, introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+const ISUNDEFINED_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("nominal.isundefined"), slug: Some("nominal.isundefined"),
+    summary: "Find undefined observations in a nominal array.",
+    description: "`isundefined(A)` returns a logical array the same size as the nominal array `A`. Each true entry identifies an undefined observation.",
+    keywords: &["nominal", "isundefined", "missing", "logical mask"],
+    related: &["nominal", "nominal.getlabels"],
+    sections: &[BuiltinDocumentationSection { heading: "Select undefined observations", paragraphs: &[
+        "An unused level remains part of the dictionary and does not set any entry in the mask. An explicitly labeled level is defined even if its input value was missing.",
+        "The mask keeps the observation order and shape, including empty arrays. Finite managed sessions admit the mask's own logical storage. Dotted method resolution still requires unrestricted host workspace.",
+    ]}],
+    examples: &[BuiltinExample {
+        id: "find-undefined", title: "Find the undefined observation",
+        program: "A = nominal([3 NaN 1]); tf = isundefined(A);",
+        display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(tf, logical([0 1 0])));" },
+    }],
+    example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MathWorks nominal reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/stats/nominal.html") }, IMPLEMENTATION],
     media: &[], evidence: EVIDENCE, introduced: None,
     status: Some(BuiltinDocumentationStatus::Partial),
 };
@@ -124,6 +165,15 @@ pub(super) const GETLABELS_ENTRY: BuiltinCatalogEntry = super::entry(
     GETLABELS_DOCUMENTATION,
     &GETLABELS_DESCRIPTOR,
     super::inference::nominal_getlabels,
+    false,
+    &[],
+);
+pub(super) const ISUNDEFINED_ENTRY: BuiltinCatalogEntry = super::entry(
+    BuiltinCatalogProvenance::new(file!(), module_path!()),
+    "nominal.isundefined",
+    ISUNDEFINED_DOCUMENTATION,
+    &ISUNDEFINED_DESCRIPTOR,
+    super::inference::nominal_isundefined,
     false,
     &[],
 );

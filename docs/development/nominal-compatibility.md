@@ -71,7 +71,7 @@ The official legacy method list also includes `getlevels`, `islevel`,
 `setlabels`. They are not registered by this checkpoint. `getlevels` is documented
 as a vector of the input's class; its exact orientation and empty geometry need
 an independent receipt. Assignment, concatenation, conversions,
-`isundefined`, summary and grouping require their actual legacy dispatch
+summary and grouping require their actual legacy dispatch
 contracts. Categorical support alone does not establish nominal support.
 
 `reshape` changes the shape of the existing observation code storage and keeps
@@ -85,6 +85,11 @@ The constructor keeps empty strings, missing strings and the literal
 empty character vector can also match an explicitly labeled level. Without an
 explicit level, empty or missing observations stay undefined. The numeric
 comparison path accepts explicit logical levels as exact zero or one.
+
+`isundefined(A)` uses the shared observation decoder and retains the array's
+shape. Undefined codes set the mask; an invalid nonmissing code raises an
+error. The finite allocation path admits only the logical payload and shape
+under the captured session. Dotted lookup keeps its existing host requirement.
 
 RunMat MAT files retain the nominal class, level dictionary and array shape.
 The shared MAT decoder restores the typed codes and dictionary before method

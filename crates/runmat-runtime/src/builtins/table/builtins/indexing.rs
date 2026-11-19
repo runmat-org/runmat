@@ -99,6 +99,28 @@ fn nominal_label_invalid(message: String) -> crate::RuntimeError {
 }
 
 #[runtime_builtin(
+    name = "nominal.isundefined",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn nominal_isundefined(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<RootedValue> {
+    let source = RootedValue::in_optional_context(value, runtime.as_ref())?;
+    let Value::Object(object) = source.value() else {
+        return Err(invalid_argument("isundefined requires a nominal array"));
+    };
+    if !object.is_class(NOMINAL_CLASS) {
+        return Err(invalid_argument("isundefined requires a nominal array"));
+    }
+    categorical_label_view(object)?
+        .observation_mask(runtime.as_ref(), None)
+        .await
+}
+
+#[runtime_builtin(
     name = "nominal.subsref",
     binding_variant = "default",
     context = true,

@@ -37,8 +37,8 @@ fn path() -> ValueFact {
 }
 
 #[test]
-fn six_methods_have_distinct_canonical_bindings_and_signatures() {
-    assert_eq!(ENTRIES.len(), 6);
+fn methods_have_distinct_canonical_bindings_and_signatures() {
+    assert_eq!(ENTRIES.len(), 7);
     for entry in ENTRIES {
         assert_eq!(entry.bindings, &REQUIRED_DEFAULT_BINDING);
         assert_eq!(
@@ -103,11 +103,9 @@ fn read_paths_remain_dynamic_and_assignment_keeps_only_known_class() {
 
 #[test]
 fn unknown_and_invalid_inputs_do_not_produce_invented_output_facts() {
-    for entry in ENTRIES
-        .iter()
-        .copied()
-        .filter(|entry| entry.identity.name != "nominal.getlabels")
-    {
+    for entry in ENTRIES.iter().copied().filter(|entry| {
+        entry.identity.name.ends_with("subsref") || entry.identity.name.ends_with("subsasgn")
+    }) {
         let assignment = entry.identity.name.ends_with("subsasgn");
         let mut unknown_args = vec![ValueFact::unknown(DynamicReason::RuntimeValue), path()];
         if assignment {
@@ -187,6 +185,15 @@ fn nominal_labels_are_cell_character_rows_and_general_paths_remain_unknown() {
     );
     assert!(selected.diagnostics.is_empty());
     assert_eq!(selected.outputs[0].kind, ValueKindFact::Unknown);
+    let mut nominal = receiver(standard::NOMINAL);
+    nominal.shape = ShapeFact::from(vec![Some(0), Some(3)]);
+    let mask = infer_catalog_call(&nominal::ISUNDEFINED_ENTRY, &call(vec![nominal], 1));
+    assert!(mask.diagnostics.is_empty());
+    assert_eq!(mask.outputs[0].kind, ValueKindFact::Logical);
+    assert_eq!(
+        mask.outputs[0].shape,
+        ShapeFact::from(vec![Some(0), Some(3)])
+    );
 }
 
 #[test]
