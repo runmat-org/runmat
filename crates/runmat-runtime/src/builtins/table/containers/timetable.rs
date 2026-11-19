@@ -470,6 +470,13 @@ pub(in crate::builtins::table) fn set_timetable_row_times(
         )
     });
     let rows = value_row_count(&times)?;
+    // Data variables can borrow zoned geometry. RowTimes still use the
+    // civil-time selector and must not acquire a zoned backing by that route.
+    if let Value::Object(object) = &times {
+        if object.is_class(runmat_types::standard::DATETIME) {
+            let _ = runmat_value::zoned_datetime::civil_serial(object).map_err(invalid_argument)?;
+        }
+    }
     if rows != height {
         return Err(invalid_variable(format!(
             "timetable: RowTimes has {rows} rows but timetable has {height}"

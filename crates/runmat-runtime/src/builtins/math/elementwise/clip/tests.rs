@@ -926,9 +926,9 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
         .with_service_ports(
             RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
         );
-    let make = |values, shape, zone, format| {
+    let make = |runtime: &RuntimeContext, values, shape, zone, format| {
         block_on(crate::call_builtin_async_in_context(
-            &runtime,
+            runtime,
             "datetime",
             &[
                 Value::Tensor(Tensor::new(values, shape).unwrap()),
@@ -942,14 +942,24 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
         ))
         .unwrap()
     };
+    let input_seconds = [-1.25, f64::NAN, 1e-9, 11.];
+    let shape = [2, 2, 1];
+    let format = "yyyy-MM-dd HH:mm:ss.SSSSSSSSS Z";
     let x = make(
-        vec![-1.25, f64::NAN, 1e-9, 11.],
-        vec![2, 2, 1],
+        &runtime,
+        input_seconds.to_vec(),
+        shape.to_vec(),
         "-08:00",
-        "yyyy-MM-dd HH:mm:ss.SSSSSSSSS Z",
+        format,
     );
-    let lower = make(vec![0., 2e-9], vec![1, 2], "+05:30", "dd-MMM-yyyy");
-    let upper = make(vec![5.], vec![1, 1], "UTC", "dd-MMM-yyyy");
+    let lower = make(
+        &runtime,
+        vec![0., 2e-9],
+        vec![1, 2],
+        "+05:30",
+        "dd-MMM-yyyy",
+    );
+    let upper = make(&runtime, vec![5.], vec![1, 1], "UTC", "dd-MMM-yyyy");
     let output = block_on(evaluate(
         Some(&runtime),
         x.value(),
@@ -1002,6 +1012,82 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
     ))
     .unwrap_err();
     assert!(error.message().contains("open lower bound"));
+    let ordinary = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+    let make_table = |name: &str, mut inputs: Vec<Value>| {
+        inputs.extend([Value::from("VariableNames"), Value::from("Date")]);
+        block_on(crate::call_builtin_async_in_context(
+            &ordinary, name, &inputs,
+        ))
+        .unwrap()
+    };
+    {
+        use crate::builtins::table::{
+            clip_tabular, select_rows, table_height, table_variables_ref, timetable_row_times,
+        };
+        let times = crate::builtins::duration::duration_object_from_days_tensor(
+            None,
+            Tensor::new(vec![0.0, 1.0], vec![2, 1]).unwrap(),
+            "hh:mm:ss",
+        )
+        .unwrap();
+        let input = make(
+            &ordinary,
+            input_seconds.to_vec(),
+            shape.to_vec(),
+            "-08:00",
+            format,
+        );
+        let table = make_table("table", vec![input.value().clone()]);
+        let timetable = make_table("timetable", vec![times.clone(), input.value().clone()]);
+        let lower_table = make_table("table", vec![lower.value().clone()]);
+        let upper_table = make_table("table", vec![upper.value().clone()]);
+        for runtime in [None, Some(&runtime)] {
+            for (source, expected_times) in [(&table, None), (&timetable, Some(&times))] {
+                let Value::Object(source_object) = source.value() else {
+                    panic!("tabular input")
+                };
+                assert_eq!(table_height(source_object).unwrap(), 2);
+                for append in [false, true] {
+                    let options = [Value::from("ReplaceValues"), Value::Bool(false)];
+                    let options = if append { options.as_slice() } else { &[] };
+                    let result = block_on(clip_tabular(
+                        runtime,
+                        source.value(),
+                        lower_table.value(),
+                        upper_table.value(),
+                        crate::call::FunctionArgumentView::from_slice(options),
+                    ))
+                    .unwrap();
+                    let Value::Object(result) = result.value() else {
+                        panic!("clipped table")
+                    };
+                    assert_eq!(table_height(result).unwrap(), 2);
+                    assert_eq!(
+                        timetable_row_times(result).unwrap().as_ref(),
+                        expected_times
+                    );
+                    let vars = table_variables_ref(result).unwrap().unwrap();
+                    assert_eq!(vars.fields.len(), if append { 2 } else { 1 });
+                    let column = if append { "Date_clipped" } else { "Date" };
+                    assert_eq!(vars.fields.get(column), Some(output.value()));
+                    if append {
+                        assert_eq!(vars.fields.get("Date"), Some(input.value()));
+                    }
+                }
+            }
+        }
+        assert!(select_rows(x.value(), &[0]).is_err());
+        let error = block_on(crate::call_builtin_async_in_context(
+            &ordinary,
+            "timetable",
+            &[
+                x.value().clone(),
+                Value::Tensor(Tensor::new(vec![0., 1.], vec![2, 1]).unwrap()),
+            ],
+        ))
+        .unwrap_err();
+        assert!(error.message().contains("zoned datetime"));
+    }
     drop(open);
     drop(output);
     drop(upper);

@@ -17,10 +17,10 @@ after an output drops; final release requires retiring those input aliases too.
 
 Name, index, short logical, vartype and predicate selections support this managed
 route. A selected predicate is invoked through the existing callback authority;
-append does not reevaluate it. Pattern selection still requires unrestricted
-workspace because the shared regex compiler and matcher have no finite backing
-contract. Finite pattern selection reports an allocation error before compilation.
-Sparse and provider-resident clipping remain unavailable.
+append does not reevaluate it. Finite sessions can match full names with literals,
+literal alternatives, and patterns containing one decimal run. General regex
+compilation and matching require unrestricted workspace. Sparse and
+provider-resident clipping remain unavailable.
 
 ## Use the R2026a bound forms
 
@@ -38,11 +38,14 @@ NaN bounds, mixed-class conversion edges, zoned datetime comparisons and ordinal
 text-bound edge cases also need reference qualification. Host source coverage
 does not establish GPU/distributed execution or generated-code capability.
 
-The datetime owner currently stores a local-naive serial component and Format;
-its constructor rejects TimeZone. Clip now also rejects a nonempty TimeZone label
-on an input or temporal bound instead of comparing those serials as instants.
-An empty text TimeZone retains the unzoned route. Zoned support requires an issued
-instant representation and zone conversion from the datetime owner.
+Create zoned datetime variables and bounds from POSIX time in UTC or with a fixed
+offset. The table owner reads the row count from the datetime shape. The clip
+kernel compares exact instants and keeps the input variable's TimeZone and
+Format. Replacement keeps the column name; append leaves the original variable
+unchanged. The R2026a table example establishes the one-row bound and append
+forms; the fixed-offset implementation uses the same instant comparison as a
+standalone array. This does not enable zoned RowTimes, datetime indexing or
+joins on zoned keys.
 
 The sparse mapping owner (`math/elementwise/sparse.rs::map_sparse_real_values`)
 currently materializes stored values through f64 and can create a dense result

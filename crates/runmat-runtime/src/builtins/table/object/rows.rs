@@ -47,9 +47,21 @@ pub(crate) fn value_row_count(value: &Value) -> BuiltinResult<usize> {
         Value::StructArray(array) => Ok(array.shape().first().copied().unwrap_or(1)),
         Value::ObjectArray(array) => Ok(array.shape().first().copied().unwrap_or(1)),
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
-            temporal_component_rows(
-                runmat_value::zoned_datetime::civil_serial(obj).map_err(invalid_variable)?,
-            )
+            if obj.selected_class().is_some() || obj.has_native_payload() {
+                return Err(invalid_variable(
+                    "table: datetime row geometry requires built-in storage",
+                ));
+            }
+            // Geometry does not select or convert any instants. Keep the same
+            // absolute-time backing for the column and its clipped successor.
+            match runmat_value::zoned_datetime::ZonedArray::from_object(obj)
+                .map_err(invalid_variable)?
+            {
+                Some(instants) => Ok(instants.shape().first().copied().unwrap_or(1)),
+                None => {
+                    temporal_component_rows(obj.property(runmat_builtins::DATETIME_SERIAL_PROPERTY))
+                }
+            }
         }
         Value::Object(obj) if obj.is_class(runmat_types::standard::DURATION) => {
             temporal_component_rows(obj.property(runmat_builtins::DURATION_DAYS_PROPERTY))
