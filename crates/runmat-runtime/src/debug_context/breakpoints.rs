@@ -114,10 +114,13 @@ impl SourceBreakpointSite {
     pub fn with_presentation(
         mut self,
         function_path: Option<String>,
-        anonymous: Option<std::num::NonZeroUsize>,
+        anonymous: Option<(std::num::NonZeroUsize, std::num::NonZeroUsize)>,
     ) -> Self {
         self.function_path = function_path.map(Arc::from);
-        self.anonymous = anonymous;
+        if let Some((defining_line, ordinal)) = anonymous {
+            self.line = defining_line.get() as u64;
+            self.anonymous = Some(ordinal);
+        }
         self
     }
 }

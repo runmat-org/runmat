@@ -8,7 +8,9 @@ use super::{
     RuntimeBoundExecutableUnit,
 };
 use crate::bytecode::{StatementPcProjection, StatementPcProjectionError, StatementPcRange};
-use crate::interpreter::statement_stop::{check_unbounded, StatementStop, StopCoordinates};
+use crate::interpreter::statement_stop::{
+    check_unbounded, SourceStopTiming, StatementStop, StopCoordinates,
+};
 use crate::program_execution::dynamic_admission::DynamicEvalAdmissionPort;
 use crate::{Bytecode, BytecodeSourceRef, FunctionBytecode};
 use crate::{InterpreterVars, WorkspaceInterpreterOutcome};
@@ -73,6 +75,7 @@ pub struct SelectedStatementSite<'a> {
     range: StatementPcRange,
     span: Span,
     line: u64,
+    timing: SourceStopTiming,
 }
 
 impl SelectedStatementSite<'_> {
@@ -93,6 +96,9 @@ impl SelectedStatementSite<'_> {
     }
     pub fn line(&self) -> u64 {
         self.line
+    }
+    pub(crate) fn timing(&self) -> SourceStopTiming {
+        self.timing
     }
 }
 
@@ -792,6 +798,7 @@ struct StatementStream<'a> {
     points: &'a BTreeMap<runmat_types::ProgramPointId, usize>,
     spans: &'a [Span],
     instruction_count: usize,
+    timing: SourceStopTiming,
 }
 
 enum SourceBoundary {
@@ -813,6 +820,7 @@ impl SourceBoundary {
         revision: &'revision ProgramRevision,
         source: RuntimeSourceRef,
         origin: FunctionBindingOrigin,
+        timing: SourceStopTiming,
     ) -> Result<SelectedStatementSite<'revision>, StatementSiteError> {
         let (range, span) = match self {
             Self::Statement { range, span } => (range, span),
@@ -832,6 +840,7 @@ impl SourceBoundary {
             range,
             span,
             line,
+            timing,
         })
     }
 }
@@ -859,9 +868,7 @@ pub(crate) fn prepare_active_function_stop(
     let Some(owner) = body.selected_source_owner.as_ref() else {
         return Ok(None);
     };
-    if body.source_role == FunctionSourceRole::Anonymous
-        || !runtime.has_source_breakpoints_in(owner)
-    {
+    if !runtime.has_source_breakpoints_in(owner) {
         return Ok(None);
     }
     let stream = StatementStream::function(body, owner).map_err(statement_stop_error)?;
@@ -911,6 +918,7 @@ impl<'a> StatementStream<'a> {
             points: &bytecode.resume_points,
             spans: &bytecode.instr_spans,
             instruction_count: bytecode.instructions.len(),
+            timing: SourceStopTiming::BeforeStatement,
         }
     }
 
@@ -918,9 +926,6 @@ impl<'a> StatementStream<'a> {
         body: &'a FunctionBytecode,
         source_owner: &runmat_runtime::source_context::SelectedProgramSourceOwner,
     ) -> Result<Self, StatementSiteError> {
-        if body.source_role == FunctionSourceRole::Anonymous {
-            return Err(StatementSiteError::UnsupportedBody);
-        }
         let origin = body
             .binding_origin
             .filter(|origin| origin.function == body.portable_function)
@@ -938,6 +943,11 @@ impl<'a> StatementStream<'a> {
             points: &body.resume_points,
             spans: &body.instr_spans,
             instruction_count: body.instructions.len(),
+            timing: if body.source_role == FunctionSourceRole::Anonymous {
+                SourceStopTiming::AfterAnonymousResult
+            } else {
+                SourceStopTiming::BeforeStatement
+            },
         })
     }
 
@@ -952,8 +962,14 @@ impl<'a> StatementStream<'a> {
         let Some(first) = line.start_offset(text) else {
             return Ok(None);
         };
-        self.locate_from(text, first)?
-            .map(|boundary| boundary.into_site(text, revision, source, self.origin))
+        let boundary = match self.timing {
+            SourceStopTiming::BeforeStatement => self.locate_from(text, first)?,
+            SourceStopTiming::AfterAnonymousResult => self
+                .anonymous_anchor(text)?
+                .filter(|boundary| boundary.start() >= first),
+        };
+        boundary
+            .map(|boundary| boundary.into_site(text, revision, source, self.origin, self.timing))
             .transpose()
     }
 
@@ -983,6 +999,23 @@ impl<'a> StatementStream<'a> {
             ));
         }
         let mut sites = BTreeMap::new();
+        if self.timing == SourceStopTiming::AfterAnonymousResult {
+            if let Some(SourceBoundary::Statement { range, span }) = self.anonymous_anchor(text)? {
+                if runtime.source_breakpoint_at(owner, source, span).is_some() {
+                    let (line, _) =
+                        runmat_runtime::CallFrameDiagnosticSource::line_column_from_text(
+                            text,
+                            Some((span.start, span.end)),
+                        )
+                        .ok_or(StatementSiteError::InvalidSpan(range.start))?;
+                    sites.insert(
+                        range.start,
+                        StopCoordinates::projected(line, range, origin, source, span, self.timing),
+                    );
+                }
+            }
+            return Ok(sites);
+        }
         for range in StatementPcProjection::new(self.points, self.instruction_count)?
             .iter()
             .filter(|range| range.start < range.end)
@@ -1004,11 +1037,41 @@ impl<'a> StatementStream<'a> {
                 .ok_or(StatementSiteError::InvalidSpan(range.start))?;
                 sites.insert(
                     range.start,
-                    StopCoordinates::projected(line, range, origin, source, span),
+                    StopCoordinates::projected(line, range, origin, source, span, self.timing),
                 );
             }
         }
         Ok(sites)
+    }
+
+    /// The authored expression may lower to several MIR statements. Select
+    /// one stable source address; the actual stop follows the normal return.
+    fn anonymous_anchor(&self, text: &str) -> Result<Option<SourceBoundary>, StatementSiteError> {
+        if self.spans.len() != self.instruction_count {
+            return Err(StatementSiteError::InvalidSpan(
+                self.spans.len().min(self.instruction_count),
+            ));
+        }
+        if self
+            .points
+            .keys()
+            .any(|point| point.function != self.origin.function)
+        {
+            return Err(StatementSiteError::ForeignFunction);
+        }
+        let projection = StatementPcProjection::new(self.points, self.instruction_count)?;
+        let mut selected: Option<(StatementPcRange, Span)> = None;
+        for range in projection.iter().filter(|range| range.start < range.end) {
+            let span = self.spans[range.start];
+            if validate_source_span(text, range.start, span)?
+                && selected.is_none_or(|(old, old_span)| {
+                    (span.start, range.start) < (old_span.start, old.start)
+                })
+            {
+                selected = Some((range, span));
+            }
+        }
+        Ok(selected.map(|(range, span)| SourceBoundary::Statement { range, span }))
     }
 
     fn locate_from(

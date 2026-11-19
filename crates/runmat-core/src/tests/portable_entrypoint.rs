@@ -1026,6 +1026,68 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 3);
         assert_eq!(nonfinite.stdin_events.len(), 3);
         assert!(!session.runtime_context().has_debugger_breakpoints());
+        drop(nonfinite);
+
+        let anonymous_file = temp.path().join("anonymousStops.m");
+        std::fs::write(
+            &anonymous_file,
+            concat!(
+                "% Two functions share a definition line.\n",
+                "first = @(x) x + 1; second = @(x) finishAnonymous(x);\n",
+                "assert(first(40) == 41);\n",
+                "assert(second(40) == 42);\n",
+                "function y = finishAnonymous(x)\n",
+                "assert(strcmp(input('expression reached','s'), 'go'));\n",
+                "y = x + 2;\nend\n",
+            ),
+        )
+        .unwrap();
+        let anonymous_path = anonymous_file.to_str().unwrap();
+        let quoted_path = anonymous_path.replace('\'', "''");
+        let register = format!("dbstop in '{quoted_path}' at 2@2");
+        let recorded = command_request(&mut session, &register);
+        assert!(!recorded.has_errors(), "{recorded:?}");
+        assert!(recorded.stdin_events.is_empty());
+        drop(recorded);
+        let saved = command_request(
+            &mut session,
+            "anonStops = dbstatus; assert(anonStops.line == 2 && anonStops.anonymous == 2); dbclear all; dbstop(anonStops);",
+        );
+        assert!(!saved.has_errors(), "{saved:?}");
+        drop(saved);
+
+        let observed = prompts.clone();
+        prompts.store(0, std::sync::atomic::Ordering::Relaxed);
+        session.install_async_input_handler(move |request| {
+            let reply = match observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
+                0 => {
+                    assert_eq!(request.prompt, "expression reached");
+                    "go"
+                }
+                1 => {
+                    assert_eq!(request.prompt, "Paused at line 2\nK>> ");
+                    "dbcont"
+                }
+                _ => panic!("the anonymous expression or its breakpoint was repeated"),
+            };
+            async move { Ok(crate::InputResponse::Line(reply.into())) }
+        });
+        let anonymous = block_on(session.execute_request(crate::abi::ExecutionRequest {
+            source: crate::abi::SourceInput::Path(anonymous_path.into()),
+            compatibility: crate::CompatMode::RunMat,
+            host_policy: crate::abi::HostExecutionPolicy::default(),
+            requested_outputs: runmat_hir::RequestedOutputCount::Zero,
+            workspace: crate::abi::WorkspaceHandle(uuid::Uuid::from_u128(96)),
+        }))
+        .result
+        .unwrap();
+        assert!(!anonymous.has_errors(), "{anonymous:?}");
+        assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 2);
+        drop(anonymous);
+        let clear = format!("dbclear('in','{quoted_path}','at','2@2');");
+        let cleared = command_request(&mut session, &clear);
+        assert!(!cleared.has_errors(), "{cleared:?}");
+        assert!(!session.runtime_context().has_source_breakpoints());
     }
 }
 

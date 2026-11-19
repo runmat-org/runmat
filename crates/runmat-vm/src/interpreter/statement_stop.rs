@@ -43,6 +43,18 @@ enum StopTarget {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SourceStopTiming {
+    BeforeStatement,
+    AfterAnonymousResult,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum SourceStopTrigger {
+    Before(usize),
+    AfterReturn,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct StopCoordinates {
     line: u64,
     pc: usize,
@@ -50,6 +62,7 @@ pub(crate) struct StopCoordinates {
     point: ProgramPointId,
     source: RuntimeSourceRef,
     span: Span,
+    timing: SourceStopTiming,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -75,6 +88,7 @@ impl From<&SelectedStatementSite<'_>> for StopCoordinates {
             point: site.range().statement,
             source: site.source(),
             span: site.span(),
+            timing: site.timing(),
         }
     }
 }
@@ -86,6 +100,7 @@ impl StopCoordinates {
         origin: FunctionBindingOrigin,
         source: RuntimeSourceRef,
         span: Span,
+        timing: SourceStopTiming,
     ) -> Self {
         Self {
             line,
@@ -94,6 +109,7 @@ impl StopCoordinates {
             point: range.statement,
             source,
             span,
+            timing,
         }
     }
 }
@@ -242,31 +258,46 @@ impl StatementStop {
         check_authority(runtime, self.runtime, &self.cancellation)
     }
 
-    pub(crate) fn pending_at(
+    pub(crate) fn pending(
         &self,
         runtime: &RuntimeContext,
-        pc: usize,
+        trigger: SourceStopTrigger,
     ) -> Result<Option<PendingStatementStop>, RuntimeError> {
-        match &self.target {
-            StopTarget::Explicit(site) => Ok((site.pc == pc).then_some(PendingStatementStop {
-                site: *site,
-                registered: None,
-            })),
+        let (timing, before_pc) = match trigger {
+            SourceStopTrigger::Before(pc) => (SourceStopTiming::BeforeStatement, Some(pc)),
+            SourceStopTrigger::AfterReturn => (SourceStopTiming::AfterAnonymousResult, None),
+        };
+        let (site, owner) = match &self.target {
+            StopTarget::Explicit(site) if before_pc.is_none_or(|pc| site.pc == pc) => (site, None),
+            StopTarget::Explicit(_) => return Ok(None),
             StopTarget::Registered { owner, sites } => {
-                let Some(site) = sites.get(&pc) else {
+                let selected = match before_pc {
+                    Some(pc) => sites.get(&pc),
+                    None => sites.values().find(|site| site.timing == timing),
+                };
+                let Some(site) = selected else {
                     return Ok(None);
                 };
-                self.check_authority(runtime)?;
-                let Some(breakpoint) = runtime.source_breakpoint_at(owner, site.source, site.span)
-                else {
-                    return Ok(None);
-                };
-                Ok(Some(PendingStatementStop {
-                    site: *site,
-                    registered: Some(breakpoint),
-                }))
+                (site, Some(owner))
             }
+        };
+        if site.timing != timing {
+            return Ok(None);
         }
+        self.check_authority(runtime)?;
+        let registered = if let Some(owner) = owner {
+            let Some(breakpoint) = runtime.source_breakpoint_at(owner, site.source, site.span)
+            else {
+                return Ok(None);
+            };
+            Some(breakpoint)
+        } else {
+            None
+        };
+        Ok(Some(PendingStatementStop {
+            site: *site,
+            registered,
+        }))
     }
 
     /// Keep observing source sites only when session input owns the release.

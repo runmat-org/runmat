@@ -122,7 +122,7 @@ impl ExecutableUnit {
         let Some(site) = site else { return Ok(None) };
         let function_path = self.debugger_presentation_path(site.origin())?;
         let anonymous = match location {
-            DebugStopLocation::Anonymous { ordinal, .. } => Some(ordinal),
+            DebugStopLocation::Anonymous { line, ordinal } => Some((line, ordinal)),
             _ => None,
         };
         Ok(Some(DebuggerStatementLocation {

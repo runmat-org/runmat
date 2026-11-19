@@ -5,6 +5,7 @@
 //! the concrete instruction-loop future in every nested semantic Process frame.
 
 use super::*;
+use crate::interpreter::statement_stop::{SourceStopTrigger, StatementStop};
 use crate::interpreter::vars::InterpreterVars;
 #[cfg(feature = "native-accel")]
 use runmat_runtime::context::VmFusionHostInstruction;
@@ -189,6 +190,53 @@ fn boxed_fusion_execution<'a>(
     })
 }
 
+async fn pause_source_breakpoint(
+    stop: &mut Option<Box<StatementStop>>,
+    trigger: SourceStopTrigger,
+    current_pc: usize,
+    bytecode: &Bytecode,
+    context: &crate::bytecode::program::ExecutionContext,
+    function_registry: &FunctionRegistry,
+) -> Result<(), RuntimeError> {
+    let Some(breakpoint) = stop.as_ref() else {
+        return Ok(());
+    };
+    let runtime = &context.runtime;
+    let Some(site) = breakpoint.pending(runtime, trigger)? else {
+        return Ok(());
+    };
+    set_vm_pc(current_pc);
+    interp_engine::check_cancelled(runtime)?;
+    let stop_here = if let Some(condition) = site.condition() {
+        let selected = crate::call::builtins::DynamicBuiltinSource {
+            source_id: bytecode
+                .source_id
+                .and_then(|source| source.resolve_in(runtime)),
+            driver: context.process_driver.clone(),
+            dynamic_admission: context.dynamic_eval_admission.clone(),
+        };
+        let passed = crate::call::builtins::evaluate_debugger_condition(
+            runtime,
+            condition,
+            function_registry,
+            selected,
+        )
+        .await?;
+        // A yielding condition can return after the breakpoint was changed.
+        passed && breakpoint.pending(runtime, trigger)?.as_ref() == Some(&site)
+    } else {
+        true
+    };
+    if stop_here {
+        *stop = stop
+            .take()
+            .expect("matched selected stop")
+            .stop(runtime, bytecode, site)
+            .await?;
+    }
+    interp_engine::check_cancelled(runtime)
+}
+
 async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult {
     let InstructionLoopContext {
         bytecode,
@@ -283,49 +331,16 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         if completion_boundary.is_some_and(|boundary| boundary.pc() == *pc) {
             break;
         }
-        if let Some(site) = statement_stop
-            .as_ref()
-            .map(|stop| stop.pending_at(&context.runtime, *pc))
-            .transpose()?
-            .flatten()
-        {
-            set_vm_pc(*pc);
-            interp_engine::check_cancelled(&context.runtime)?;
-            let stop_here = if let Some(condition) = site.condition() {
-                let selected = crate::call::builtins::DynamicBuiltinSource {
-                    source_id: bytecode
-                        .source_id
-                        .and_then(|source| source.resolve_in(&context.runtime)),
-                    driver: context.process_driver.clone(),
-                    dynamic_admission: context.dynamic_eval_admission.clone(),
-                };
-                let passed = crate::call::builtins::evaluate_debugger_condition(
-                    &context.runtime,
-                    condition,
-                    function_registry,
-                    selected,
-                )
-                .await?;
-                // Evaluation can yield to the host. A cleared or replaced
-                // condition must not suspend under its earlier decision.
-                passed
-                    && statement_stop
-                        .as_ref()
-                        .expect("condition has a selected stop")
-                        .pending_at(&context.runtime, *pc)?
-                        .as_ref()
-                        == Some(&site)
-            } else {
-                true
-            };
-            if stop_here {
-                statement_stop = statement_stop
-                    .take()
-                    .expect("matched selected stop")
-                    .stop(&context.runtime, bytecode, site)
-                    .await?;
-            }
-            interp_engine::check_cancelled(&context.runtime)?;
+        if statement_stop.is_some() {
+            pause_source_breakpoint(
+                &mut statement_stop,
+                SourceStopTrigger::Before(*pc),
+                *pc,
+                bytecode,
+                context,
+                function_registry,
+            )
+            .await?;
         }
         if let Some(sites) = bytecode.coverage_sites.get(*pc) {
             runmat_runtime::coverage::hit_sites(sites);
@@ -1092,22 +1107,33 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                     fusion_observations.instruction_exit(executed_pc, *pc);
                     continue;
                 }
-                interp_dispatch::DispatchHandled::Generic(DispatchDecision::Return) => {
-                    interpreter_timing.flush_host_span("return", None);
-                    break;
-                }
                 interp_dispatch::DispatchHandled::ReturnValue(DispatchDecision::ContinueLoop)
                 | interp_dispatch::DispatchHandled::Return(DispatchDecision::ContinueLoop) => {
                     #[cfg(feature = "native-accel")]
                     fusion_observations.instruction_exit(executed_pc, *pc);
                     continue;
                 }
-                interp_dispatch::DispatchHandled::ReturnValue(DispatchDecision::Return) => {
-                    interpreter_timing.flush_host_span("return_value", None);
-                    break;
-                }
-                interp_dispatch::DispatchHandled::Return(DispatchDecision::Return) => {
-                    interpreter_timing.flush_host_span("return", None);
+                interp_dispatch::DispatchHandled::Generic(DispatchDecision::Return)
+                | interp_dispatch::DispatchHandled::ReturnValue(DispatchDecision::Return)
+                | interp_dispatch::DispatchHandled::Return(DispatchDecision::Return) => {
+                    if statement_stop.is_some() {
+                        pause_source_breakpoint(
+                            &mut statement_stop,
+                            SourceStopTrigger::AfterReturn,
+                            executed_pc,
+                            bytecode,
+                            context,
+                            function_registry,
+                        )
+                        .await?;
+                    }
+                    let label =
+                        if matches!(&decision, interp_dispatch::DispatchHandled::ReturnValue(_)) {
+                            "return_value"
+                        } else {
+                            "return"
+                        };
+                    interpreter_timing.flush_host_span(label, None);
                     break;
                 }
                 interp_dispatch::DispatchHandled::ReturnValue(DispatchDecision::FallThrough)

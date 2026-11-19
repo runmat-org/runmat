@@ -135,6 +135,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Set a file breakpoint",
             paragraphs: &[
                 "Run `dbstop in file` to select the first executable statement. Use `dbstop in file at 12` to select line 12 or the next executable line in that body.",
+                "Use `dbstop in file>helper` to select a local function, or `dbstop in file at 12@2` to stop after the second anonymous function defined on line 12 evaluates its result.",
                 "Add `if expression` to pause only when the expression is true in the reached frame. The expression must return a logical scalar.",
                 "Run the script or call the function. At the `K>>` prompt, enter `dbcont` to continue or `dbquit` to stop the current run.",
             ],
@@ -153,7 +154,6 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "Save the session's breakpoints with `b = dbstatus` and restore them with `dbstop(b)`. RunMat resolves each saved file and line before it installs the stops.",
                 "File breakpoints apply to the saved revision used when you set them. Set the breakpoint again after editing the file.",
-                "Anonymous-function stops are unavailable in this implementation.",
             ],
         },
     ],
