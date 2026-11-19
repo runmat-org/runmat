@@ -329,16 +329,6 @@ impl HostAllocationReceipt {
     pub(crate) fn worker_checkpoint(&self) -> super::checkpoint::HostAllocationWorkerCheckpoint {
         super::checkpoint::HostAllocationWorkerCheckpoint::from_checkpoint(&self.checkpoint)
     }
-    /// Issue exact per-growth trace scratch against the same current managed
-    /// ledger as ordinary output admission. An unbounded operation has no
-    /// issuer; finite trace growth never falls back to the global allocator.
-    pub(crate) fn dynamic_trace_scratch(
-        runtime: &RuntimeContext,
-    ) -> Result<Option<super::HostTraceScratchPermit>, HostAllocationError> {
-        super::HostControlAllocationOwner::capture(runtime)
-            .map(|owner| owner.map(super::HostTraceScratchPermit::new))
-    }
-
     /// Inspect the same canonical owner/finite-policy decision used by
     /// `admit`, without reserving a stage or creating output authority.
     pub fn policy(

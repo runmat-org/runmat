@@ -5,8 +5,8 @@
 
 use crate::context::{
     host_allocation::{
-        host_allocation_runtime_error, HostAllocationCheckpoint, HostAllocationError,
-        HostAllocationPlan, HostAllocationPolicy, HostAllocationReceipt,
+        host_allocation_runtime_error, CapturedHostAllocation, HostAllocationCheckpoint,
+        HostAllocationError, HostAllocationPlan, HostAllocationPolicy, HostAllocationReceipt,
     },
     RuntimeContext,
 };
@@ -24,9 +24,11 @@ mod generated;
 pub(crate) mod replacement;
 pub use array::construct_struct_array_from_columns_in_context;
 pub use array_values::construct_struct_array_from_values_in_context;
+pub(crate) use borrowed::construct_struct_from_fields_in_captured_context;
 pub use borrowed::construct_struct_from_fields_in_context;
 pub(crate) use borrowed::construct_struct_from_fields_in_optional_context;
 pub(crate) use generated::construct_generated_structure;
+pub(crate) use generated::construct_generated_structure_captured;
 pub(crate) use generated::construct_generated_structure_owned;
 
 pub fn construct_struct_in_context<'a, I>(
@@ -153,7 +155,34 @@ fn admit_struct_generation_extra_for<'a, V, I>(
 where
     I: Iterator<Item = &'a str> + Clone,
 {
-    let owner = HostAllocationReceipt::capture_owner(runtime)?;
+    let captured = runtime.map(CapturedHostAllocation::capture).transpose()?;
+    admit_struct_generation_captured::<V, _>(
+        runtime,
+        captured.as_ref(),
+        names,
+        count,
+        extra_bytes,
+        extra_claims,
+    )
+}
+
+fn admit_struct_generation_captured<'a, V, I>(
+    runtime: Option<&RuntimeContext>,
+    captured: Option<&CapturedHostAllocation>,
+    names: I,
+    count: usize,
+    extra_bytes: usize,
+    extra_claims: usize,
+) -> Result<Option<HostAllocationReceipt>, HostAllocationError>
+where
+    I: Iterator<Item = &'a str> + Clone,
+{
+    let check = || match (runtime, captured) {
+        (Some(runtime), Some(captured)) => captured.check(runtime),
+        (None, None) => check_owner(None, &None),
+        _ => Err(HostAllocationError::StaleAuthority),
+    };
+    check()?;
     let quote = ExactOrderedMap::<V>::quote(count)?;
     let (raw, claims) = names.clone().try_fold(
         (
@@ -167,7 +196,7 @@ where
                 .ok_or(HostAllocationError::Overflow)?,
         ),
         |(bytes, claims), name| {
-            check_owner(runtime, &owner)?;
+            check()?;
             let (key_bytes, key_claims) =
                 ExactOrderedMap::<V>::key_quote(name).map_err(HostAllocationError::Numeric)?;
             Ok::<_, HostAllocationError>((
@@ -183,9 +212,13 @@ where
     let raw = u64::try_from(raw).map_err(|_| HostAllocationError::Overflow)?;
     let output = HostAllocationPlan::retained_exact_output_bytes(raw, claims)?;
     let plan = HostAllocationPlan::new(0, output)?;
-    check_owner(runtime, &owner)?;
-    let receipt = HostAllocationReceipt::admit(runtime, plan)?;
-    check_owner(runtime, &owner)?;
+    check()?;
+    let receipt = match (runtime, captured) {
+        (Some(runtime), Some(captured)) => captured.admit(runtime, plan)?,
+        (None, None) => None,
+        _ => return Err(HostAllocationError::StaleAuthority),
+    };
+    check()?;
     Ok(receipt)
 }
 

@@ -41,18 +41,39 @@ pub fn construct_struct_from_fields_in_context<'name, 'value, I>(
 where
     I: Iterator<Item = (&'name str, &'value Value)> + Clone,
 {
-    let owner = HostAllocationReceipt::capture_owner(Some(runtime))
-        .map_err(|source| allocation(runtime, source))?;
+    let captured =
+        CapturedHostAllocation::capture(runtime).map_err(|source| allocation(runtime, source))?;
+    super::construct_struct_from_fields_in_captured_context(runtime, &captured, fields)
+}
+
+pub(crate) fn construct_struct_from_fields_in_captured_context<'name, 'value, I>(
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+    fields: I,
+) -> Result<RootedValue, RuntimeError>
+where
+    I: Iterator<Item = (&'name str, &'value Value)> + Clone,
+{
     let count = fields.clone().try_fold(0usize, |count, _| {
-        check_owner(Some(runtime), &owner).map_err(|source| allocation(runtime, source))?;
+        captured
+            .check(runtime)
+            .map_err(|source| allocation(runtime, source))?;
         count
             .checked_add(1)
             .ok_or_else(|| allocation(runtime, HostAllocationError::Overflow))
     })?;
-    let receipt =
-        admit_struct_generation_counted(Some(runtime), fields.clone().map(|(name, _)| name), count)
-            .map_err(|source| allocation(runtime, source))?;
-    check_owner(Some(runtime), &owner).map_err(|source| allocation(runtime, source))?;
+    let receipt = admit_struct_generation_captured::<Value, _>(
+        Some(runtime),
+        Some(captured),
+        fields.clone().map(|(name, _)| name),
+        count,
+        0,
+        0,
+    )
+    .map_err(|source| allocation(runtime, source))?;
+    captured
+        .check(runtime)
+        .map_err(|source| allocation(runtime, source))?;
     let mut emitted = 0usize;
     let structure = if let Some(receipt) = &receipt {
         let permit = receipt
@@ -64,7 +85,9 @@ where
             .map_err(|source| allocation(runtime, source))?;
         let mut builder = builder.map_err(|source| allocation(runtime, source.into()))?;
         for (name, value) in fields {
-            check_owner(Some(runtime), &owner).map_err(|source| allocation(runtime, source))?;
+            captured
+                .check(runtime)
+                .map_err(|source| allocation(runtime, source))?;
             receipt
                 .checkpoint(runtime)
                 .map_err(|source| allocation(runtime, source))?;
@@ -105,6 +128,8 @@ where
             "field iterator changed during admitted publication",
         ));
     }
-    check_owner(Some(runtime), &owner).map_err(|source| allocation(runtime, source))?;
-    RootedValue::in_context(Value::Struct(structure), runtime)
+    captured
+        .check(runtime)
+        .map_err(|source| allocation(runtime, source))?;
+    RootedValue::in_captured_context(Value::Struct(structure), runtime, captured)
 }

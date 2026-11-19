@@ -1,7 +1,8 @@
 //! One exact retained character output for selected finite Host shape work.
 
 use crate::context::host_allocation::{
-    HostAllocationError, HostAllocationPlan, HostAllocationReceipt, HostTypedWorkspace,
+    CapturedHostAllocation, HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
+    HostTypedWorkspace,
 };
 use crate::context::RuntimeContext;
 use crate::{BuiltinResult, RuntimeError};
@@ -18,6 +19,30 @@ pub(crate) struct CharacterBuildErrors {
 
 pub(crate) fn build(
     context: &RuntimeContext,
+    rank: usize,
+    count: usize,
+    extra_scratch_bytes: u64,
+    shape_at: impl FnMut(usize) -> BuiltinResult<usize>,
+    fill: impl FnOnce(&mut [Utf16CodeUnit], &[usize], &HostAllocationReceipt) -> BuiltinResult<()>,
+    errors: CharacterBuildErrors,
+) -> BuiltinResult<CharArray> {
+    let captured = CapturedHostAllocation::capture(context)
+        .map_err(|cause| (errors.admission)(context, cause))?;
+    build_captured(
+        context,
+        &captured,
+        rank,
+        count,
+        extra_scratch_bytes,
+        shape_at,
+        fill,
+        errors,
+    )
+}
+
+pub(crate) fn build_captured(
+    context: &RuntimeContext,
+    captured: &CapturedHostAllocation,
     rank: usize,
     count: usize,
     extra_scratch_bytes: u64,
@@ -46,7 +71,8 @@ pub(crate) fn build(
         .ok_or_else(|| error(context, HostAllocationError::Overflow))?;
     let plan =
         HostAllocationPlan::new(scratch_bytes, retained).map_err(|cause| error(context, cause))?;
-    let receipt = HostAllocationReceipt::admit(Some(context), plan)
+    let receipt = captured
+        .admit(context, plan)
         .map_err(|cause| error(context, cause))?
         .ok_or_else(|| error(context, HostAllocationError::MissingManagedOwner))?;
     let mut shape = receipt
@@ -87,6 +113,9 @@ pub(crate) fn build(
     fill(slice, &shape, &receipt)?;
     receipt
         .checkpoint(context)
+        .map_err(|cause| error(context, cause))?;
+    captured
+        .check(context)
         .map_err(|cause| error(context, cause))?;
     CharArray::from_admitted(data, shape).map_err(invalid)
 }

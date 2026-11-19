@@ -12,6 +12,8 @@
 
 mod aligned;
 mod checkpoint;
+mod captured;
+pub(crate) use captured::CapturedHostAllocation;
 mod collection_allocator;
 mod control_error;
 mod control_owner;

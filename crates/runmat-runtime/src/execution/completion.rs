@@ -938,7 +938,24 @@ impl RootedResult<Value> {
         value: Value,
         runtime: &crate::context::RuntimeContext,
     ) -> Result<Self, crate::RuntimeError> {
-        let roots = RootedValueHandles::for_value_in_context(&value, runtime).map_err(
+        let captured = crate::context::host_allocation::CapturedHostAllocation::capture(runtime)
+            .map_err(|source| {
+                crate::context::host_allocation::host_allocation_runtime_error(
+                    Some(runtime),
+                    "RunMat:Value:Roots",
+                    "value root admission failed",
+                    source,
+                )
+            })?;
+        Self::in_captured_context(value, runtime, &captured)
+    }
+
+    pub(crate) fn in_captured_context(
+        value: Value,
+        runtime: &crate::context::RuntimeContext,
+        captured: &crate::context::host_allocation::CapturedHostAllocation,
+    ) -> Result<Self, crate::RuntimeError> {
+        let roots = RootedValueHandles::for_value_captured(&value, runtime, captured).map_err(
             |source| match source {
                 RootedValueAdmissionError::Host(source) => {
                     crate::context::host_allocation::host_allocation_runtime_error(

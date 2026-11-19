@@ -11,7 +11,7 @@ use runmat_gc::{GcError, PreparedRootLease, PreparedRootPlan, RootTraceFailure, 
 use runmat_value::{ExactHostNumericAllocationError, Value, ValueTraceWorkspace};
 
 use crate::context::host_allocation::{
-    HostAllocationError, HostAllocationPlan, HostAllocationReceipt, HostTraceScratchPermit,
+    CapturedHostAllocation, HostAllocationError, HostAllocationPlan, HostTraceScratchPermit,
 };
 use crate::context::RuntimeContext;
 
@@ -242,9 +242,35 @@ impl RootedValueHandles {
         handles: impl Iterator<Item = runmat_gc::GcHandle> + Clone,
         runtime: &RuntimeContext,
     ) -> Result<Self, RootedValueAdmissionError> {
-        let Some(scratch) = HostAllocationReceipt::dynamic_trace_scratch(runtime)? else {
-            return Self::for_traced(&ValuesAndHandlesIterator(values, handles))
-                .map_err(RootedValueAdmissionError::Gc);
+        let captured = CapturedHostAllocation::capture(runtime)?;
+        Self::for_values_and_handles_iterator_captured(values, handles, runtime, &captured)
+    }
+
+    pub(super) fn for_value_captured(
+        value: &Value,
+        runtime: &RuntimeContext,
+        captured: &CapturedHostAllocation,
+    ) -> Result<Self, RootedValueAdmissionError> {
+        Self::for_values_and_handles_iterator_captured(
+            std::iter::once(value),
+            std::iter::empty(),
+            runtime,
+            captured,
+        )
+    }
+
+    fn for_values_and_handles_iterator_captured<'a>(
+        values: impl Iterator<Item = &'a Value> + Clone,
+        handles: impl Iterator<Item = runmat_gc::GcHandle> + Clone,
+        runtime: &RuntimeContext,
+        captured: &CapturedHostAllocation,
+    ) -> Result<Self, RootedValueAdmissionError> {
+        captured.check(runtime)?;
+        let Some(scratch) = captured.trace_scratch() else {
+            let roots = Self::for_traced(&ValuesAndHandlesIterator(values, handles))
+                .map_err(RootedValueAdmissionError::Gc)?;
+            captured.check(runtime)?;
+            return Ok(roots);
         };
         let mut workspace = ValueTraceWorkspace::admitted(&scratch);
         let mut trace = |tracer: &mut dyn Tracer| {
@@ -271,13 +297,14 @@ impl RootedValueHandles {
                 .try_prepare(&mut trace, &scratch)
                 .map_err(|error| trace_admission_error(error, &scratch))?;
             scratch.checkpoint(runtime)?;
+            captured.check(runtime)?;
             return Ok(Self { _roots: roots });
         }
-        let receipt =
-            HostAllocationReceipt::admit(Some(runtime), HostAllocationPlan::new(0, retained)?)?
-                .ok_or(RootedValueAdmissionError::Host(
-                    HostAllocationError::StaleAuthority,
-                ))?;
+        let receipt = captured
+            .admit(runtime, HostAllocationPlan::new(0, retained)?)?
+            .ok_or(RootedValueAdmissionError::Host(
+                HostAllocationError::StaleAuthority,
+            ))?;
         let permit = receipt.output_permit(runtime)?;
         let roots = plan.try_prepare(&mut trace, &permit).map_err(|error| {
             receipt
@@ -288,6 +315,7 @@ impl RootedValueHandles {
         })?;
         receipt.checkpoint(runtime)?;
         scratch.checkpoint(runtime)?;
+        captured.check(runtime)?;
         Ok(Self { _roots: roots })
     }
 

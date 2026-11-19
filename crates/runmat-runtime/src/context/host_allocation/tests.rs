@@ -1060,6 +1060,162 @@ fn single_assignment_uses_canonical_direct_wide_integer_cast_on_every_owner() {
 }
 
 #[test]
+fn captured_output_builders_keep_selected_owner_across_a_b_a() {
+    runmat_gc::gc_test_context(|| {
+        use std::cell::Cell;
+        struct SelectedLedgers {
+            a: ManagedHostEffectLedger,
+            b: ManagedHostEffectLedger,
+            use_b: Cell<bool>,
+        }
+        impl RuntimeParallelService for SelectedLedgers {
+            fn supports(&self, _: ParallelCapability) -> bool {
+                false
+            }
+            fn placement_resources(&self) -> RuntimeParallelResources {
+                let ledger = if self.use_b.get() { &self.b } else { &self.a };
+                RuntimeParallelResources {
+                    memory_available_bytes: Some(ledger.snapshot().free_bytes()),
+                    epoch: ledger.snapshot().epoch,
+                    ..RuntimeParallelResources::default()
+                }
+            }
+            fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+                Some(if self.use_b.get() {
+                    self.b.clone()
+                } else {
+                    self.a.clone()
+                })
+            }
+        }
+        fn characters(
+            context: &RuntimeContext,
+            captured: &CapturedHostAllocation,
+        ) -> crate::BuiltinResult<runmat_value::CharArray> {
+            crate::builtins::common::character_output::build_captured(
+                context,
+                captured,
+                2,
+                2,
+                0,
+                |axis| Ok(if axis == 0 { 1 } else { 2 }),
+                |units, _, _| {
+                    units[0] = runmat_value::Utf16CodeUnit::from_raw(65);
+                    units[1] = runmat_value::Utf16CodeUnit::from_raw(66);
+                    Ok(())
+                },
+                crate::builtins::common::character_output::CharacterBuildErrors {
+                    admission: |context, cause| {
+                        host_allocation_runtime_error(
+                            Some(context),
+                            "RunMat:Captured:Allocation",
+                            "captured character admission",
+                            cause,
+                        )
+                    },
+                    invalid: crate::RuntimeError::new,
+                },
+            )
+        }
+        let a = ManagedHostEffectLedger::new(1 << 20);
+        let b = ManagedHostEffectLedger::new(1 << 20);
+        let selected = Rc::new(SelectedLedgers {
+            a: a.clone(),
+            b: b.clone(),
+            use_b: Cell::new(false),
+        });
+        let context = runtime(RuntimeServicePorts::default().with_parallel(selected.clone()));
+        let captured = CapturedHostAllocation::capture(&context).unwrap();
+        let source = Value::Num(7.);
+        selected.use_b.set(true);
+        // B is a real live authority, not a missing/denied fixture. Its ordinary
+        // constructor works; the original A-bound nested operations must refuse.
+        let ordinary_b = crate::execution::structure::construct_struct_from_fields_in_context(
+            &context,
+            std::iter::once(("value", &source)),
+        )
+        .unwrap();
+        assert!(b.snapshot().live_reserved_bytes > 0);
+        drop(ordinary_b);
+        assert_eq!(b.snapshot().live_reserved_bytes, 0);
+        assert!(characters(&context, &captured).is_err());
+        assert!(
+            crate::execution::structure::construct_struct_from_fields_in_captured_context(
+                &context,
+                &captured,
+                std::iter::once(("value", &source))
+            )
+            .is_err()
+        );
+        assert!(
+            crate::execution::structure::construct_generated_structure_captured(
+                &context,
+                &captured,
+                ["value"].into_iter(),
+                &[2, 1],
+                |_, _| Ok(&source)
+            )
+            .is_err()
+        );
+        assert!(crate::execution::RootedValue::in_captured_context(
+            source.clone(),
+            &context,
+            &captured
+        )
+        .is_err());
+        assert_eq!(
+            (
+                a.snapshot().live_reserved_bytes,
+                b.snapshot().live_reserved_bytes
+            ),
+            (0, 0)
+        );
+        selected.use_b.set(false);
+        let text = Value::CharArray(characters(&context, &captured).unwrap());
+        let fields = crate::execution::structure::construct_struct_from_fields_in_captured_context(
+            &context,
+            &captured,
+            std::iter::once(("value", &text)),
+        )
+        .unwrap();
+        let table = crate::execution::structure::construct_generated_structure_captured(
+            &context,
+            &captured,
+            ["value"].into_iter(),
+            &[2, 1],
+            |_, _| Ok(&text),
+        )
+        .unwrap();
+        assert!(a.snapshot().live_reserved_bytes > 0);
+        assert_eq!(b.snapshot().live_reserved_bytes, 0);
+        drop((table, fields, text));
+        assert_eq!(a.snapshot().live_reserved_bytes, 0);
+        // Exercise actual root registration while its original source is protected.
+        let original = runmat_gc::gc_allocate_rooted(Value::Num(9.)).unwrap();
+        let handle = original.handle();
+        let rooted = crate::execution::RootedValue::in_captured_context(
+            Value::HandleObject(runmat_value::HandleRef {
+                class_name: "CapturedFixture".into(),
+                target: handle,
+                valid: true,
+            }),
+            &context,
+            &captured,
+        )
+        .unwrap();
+        original.unroot().unwrap();
+        runmat_gc::gc_collect_major().unwrap();
+        assert!(runmat_gc::gc_clone_value(&handle).is_ok());
+        assert!(a.snapshot().live_reserved_bytes > 0);
+        assert_eq!(b.snapshot().live_reserved_bytes, 0);
+        drop(rooted);
+        runmat_gc::gc_collect_major().unwrap();
+        assert!(runmat_gc::gc_clone_value(&handle).is_err());
+        assert_eq!(a.snapshot().live_reserved_bytes, 0);
+    });
+}
+
+#[test]
 fn trace_scratch_growth_claims_exact_live_bytes_and_revokes_new_growth() {
     let ledger = ManagedHostEffectLedger::new_with_epoch(4_096, 7);
     let cancellation = CancellationSource::new();
@@ -1067,9 +1223,8 @@ fn trace_scratch_growth_claims_exact_live_bytes_and_revokes_new_growth() {
         RuntimeServicePorts::default().with_parallel(Rc::new(ManagedParallel(ledger.clone()))),
     )
     .with_cancellation_token(cancellation.token());
-    let scratch = HostAllocationReceipt::dynamic_trace_scratch(&runtime)
-        .unwrap()
-        .expect("finite trace issuer");
+    let captured = CapturedHostAllocation::capture(&runtime).unwrap();
+    let scratch = captured.trace_scratch().expect("finite trace issuer");
     let claim = scratch.reserve_exact_claim(128).expect("admitted growth");
     let charged = 128 + crate::context::host_effect::owned_output_claim_metadata_bytes();
     assert_eq!(ledger.snapshot().live_reserved_bytes, charged as u64);

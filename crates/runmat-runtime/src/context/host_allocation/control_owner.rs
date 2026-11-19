@@ -21,6 +21,15 @@ impl std::fmt::Debug for HostControlAllocationOwner {
 }
 
 impl HostControlAllocationOwner {
+    pub(super) fn from_checkpoint(
+        checkpoint: &super::HostAllocationCheckpoint,
+        local_identity: RuntimeContextLocalId,
+    ) -> Self {
+        Self {
+            owner: checkpoint.owner.clone(),
+            local_identity,
+        }
+    }
     /// Recheck the original grant before new background allocation/publication.
     /// Reading already-funded immutable storage does not require this check.
     pub fn check_current(&self) -> Result<(), HostAllocationError> {
