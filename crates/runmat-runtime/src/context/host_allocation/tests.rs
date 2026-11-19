@@ -1332,6 +1332,109 @@ fn control_backing_keeps_exact_claim_through_iteration_and_owner_cancellation() 
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
+fn profiler_report_keeps_original_cancellation_when_host_rebinds_during_capture() {
+    use crate::context::{ProfilerCapacities, ProfilerHistoryMode};
+    use std::cell::{Cell, RefCell};
+    struct RebindingParallel {
+        ledger: Option<ManagedHostEffectLedger>,
+        original: CancellationSource,
+        successor: runmat_execution::CancellationToken,
+        context: std::rc::Weak<RefCell<Option<RuntimeContext>>>,
+        armed: Cell<bool>,
+    }
+    impl RuntimeParallelService for RebindingParallel {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            if self.armed.replace(false) {
+                self.original.cancel(CancellationReason::User);
+                let _previous = self
+                    .context
+                    .upgrade()
+                    .unwrap()
+                    .borrow()
+                    .as_ref()
+                    .unwrap()
+                    .replace_cancellation_token(self.successor.clone());
+            }
+            let mut resources = RuntimeParallelResources::default();
+            if let Some(ledger) = &self.ledger {
+                resources.memory_available_bytes = Some(ledger.snapshot().free_bytes());
+                resources.epoch = ledger.snapshot().epoch;
+            }
+            resources
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            self.ledger.clone()
+        }
+    }
+    for finite in [false, true] {
+        let ledger = finite.then(|| ManagedHostEffectLedger::new(65_536));
+        let original = CancellationSource::new();
+        let successor = CancellationSource::new();
+        let slot = Rc::new(RefCell::new(None));
+        let parallel = Rc::new(RebindingParallel {
+            ledger: ledger.clone(),
+            original: original.clone(),
+            successor: successor.token(),
+            context: Rc::downgrade(&slot),
+            armed: Cell::new(false),
+        });
+        let context = runtime(RuntimeServicePorts::default().with_parallel(parallel.clone()))
+            .with_cancellation_token(original.token());
+        let staged = context
+            .prepare_profiler_collector(
+                ProfilerCapacities {
+                    invocations: 2,
+                    history: 2,
+                    lines: 0,
+                },
+                ProfilerHistoryMode::Sequence,
+            )
+            .unwrap();
+        context.commit_profiler_collector(staged).unwrap();
+        let definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+        let (observed, frame) = context
+            .clone()
+            .enter_semantic_profiler_frame(
+                runmat_value::FunctionDefinitionOwner::issue(&definition, 0),
+                None,
+            )
+            .unwrap();
+        frame.complete(&observed, Ok(())).unwrap();
+        context.pause_profiler_collector().unwrap();
+        let snapshot = futures::executor::block_on(context.snapshot_stopped_profiler()).unwrap();
+        let before = ledger
+            .as_ref()
+            .map(|ledger| ledger.snapshot().live_reserved_bytes);
+        *slot.borrow_mut() = Some(context.clone());
+        parallel.armed.set(true);
+        match futures::executor::block_on(snapshot.project_known_report_fields(&context)) {
+            Err(error) => assert!(crate::runtime_error::error_has_control_cancellation_origin(
+                &error
+            )),
+            Ok(_) => panic!("successor token cannot uncancel the original report operation"),
+        }
+        assert!(original.token().is_cancelled());
+        assert!(!context.cancellation().is_cancelled());
+        assert_eq!(
+            ledger
+                .as_ref()
+                .map(|ledger| ledger.snapshot().live_reserved_bytes),
+            before
+        );
+        drop(slot.borrow_mut().take());
+        context.clear_profiler_collector().unwrap();
+        drop(snapshot);
+        if let Some(ledger) = ledger {
+            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        }
+    }
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
 fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
     use crate::context::profiler::{
         ProfilerCapacities, ProfilerCollectorError, ProfilerFault, ProfilerHistoryMode,

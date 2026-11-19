@@ -39,7 +39,8 @@ impl ProfilerSnapshot {
             return Err(crate::execution::ExecutionServiceError::ForeignScope
                 .into_runtime_error_in_context(Some(runtime)));
         }
-        if runtime.cancellation().is_cancelled() {
+        let cancellation = runtime.cancellation();
+        if cancellation.is_cancelled() {
             return Err(crate::execution::ExecutionServiceError::Cancelled
                 .into_runtime_error_in_context(Some(runtime)));
         }
@@ -51,9 +52,15 @@ impl ProfilerSnapshot {
         let owner = HostControlAllocationOwner::capture(runtime)
             .map_err(|cause| language::allocation(runtime, cause))?;
         let check = || {
-            if runtime.cancellation().is_cancelled() {
+            if cancellation.is_cancelled() {
                 return Err(crate::execution::ExecutionServiceError::Cancelled
                     .into_runtime_error_in_context(Some(runtime)));
+            }
+            if !cancellation.same_generation(&runtime.cancellation()) {
+                return Err(language::allocation(
+                    runtime,
+                    HostAllocationError::StaleAuthority,
+                ));
             }
             if let Some(owner) = &owner {
                 owner
@@ -69,9 +76,15 @@ impl ProfilerSnapshot {
                     "host allocation policy changed during report projection",
                 )?;
             }
-            if runtime.cancellation().is_cancelled() {
+            if cancellation.is_cancelled() {
                 return Err(crate::execution::ExecutionServiceError::Cancelled
                     .into_runtime_error_in_context(Some(runtime)));
+            }
+            if !cancellation.same_generation(&runtime.cancellation()) {
+                return Err(language::allocation(
+                    runtime,
+                    HostAllocationError::StaleAuthority,
+                ));
             }
             Ok(())
         };
@@ -89,7 +102,8 @@ impl ProfilerSnapshot {
             [
                 ("FunctionTable", table.table().value()),
                 ("FunctionHistory", history.value()),
-            ],
+            ]
+            .into_iter(),
         )?;
         check()?;
         let common_availability = table.common_availability;
