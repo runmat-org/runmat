@@ -495,7 +495,12 @@ pub(super) fn today_builtin(
 pub(super) fn clock_builtin(
     runtime: Option<crate::context::RuntimeContext>,
 ) -> crate::BuiltinResult<Value> {
+    let output = super::allocation::FixedCalendarOutput::capture(
+        runtime.as_ref(),
+        "RunMat:clock:AllocationFailed",
+        "clock: component output allocation failed",
+    )?;
     let components =
         datevec_components_from_serial(datenum_from_naive(current_naive_local(runtime.as_ref())?))?;
-    super::allocation::clock_components_output(runtime.as_ref(), components)
+    output.numeric([1, 6], &components)
 }

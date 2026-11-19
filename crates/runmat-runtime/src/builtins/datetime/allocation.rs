@@ -1,7 +1,7 @@
 //! Fence legacy calendar scratch until it has a complete finite owner.
 use crate::context::host_allocation::{
-    host_allocation_runtime_error, HostAllocationError, HostAllocationPlan, HostAllocationPolicy,
-    HostAllocationReceipt,
+    host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError, HostAllocationPlan,
+    HostAllocationPolicy, HostAllocationReceipt,
 };
 use crate::context::RuntimeContext;
 use crate::BuiltinResult;
@@ -13,60 +13,83 @@ pub(super) mod dateshift;
 #[path = "allocation/numeric_view.rs"]
 pub(super) mod numeric_view;
 
-/// Publish the six clock components directly into the final owned payload.
-/// The fixed-size calendar calculation stays on the stack; only the returned
-/// tensor and its shape retain a managed allocation claim.
-pub(super) fn clock_components_output(
-    runtime: Option<&RuntimeContext>,
-    components: [f64; 6],
-) -> BuiltinResult<runmat_value::Value> {
-    fixed_numeric_output(
-        runtime,
-        [1, 6],
-        &components,
-        "RunMat:clock:AllocationFailed",
-        "clock: component output allocation failed",
-    )
-}
-
-pub(super) fn fixed_numeric_output(
-    runtime: Option<&RuntimeContext>,
-    shape: [usize; 2],
-    values: &[f64],
+/// A fixed calendar result keeps its starting allocation policy across host
+/// callbacks. Its computation stays on the stack; only the output is admitted.
+pub(super) struct FixedCalendarOutput<'a> {
+    owner: Option<(&'a RuntimeContext, CapturedHostAllocation)>,
     identifier: &'static str,
     message: &'static str,
-) -> BuiltinResult<runmat_value::Value> {
-    let failure = |source| {
-        let mut error = host_allocation_runtime_error(runtime, identifier, message, source);
-        error.gpu_gather_retry = crate::GpuGatherRetry::Never;
-        error
-    };
-    let bytes = HostAllocationPlan::retained_tensor_bytes(runmat_value::NumericDType::F64, &shape)
-        .map_err(failure)?;
-    let plan = HostAllocationPlan::new(0, bytes).map_err(failure)?;
-    let receipt = HostAllocationReceipt::admit(runtime, plan).map_err(failure)?;
-    let tensor = if let Some(receipt) = receipt {
-        let runtime = runtime.ok_or_else(|| failure(HostAllocationError::StaleAuthority))?;
-        let mut output = receipt
-            .exact_output_tensor(runtime, runmat_value::NumericDType::F64, &shape)
-            .map_err(failure)?;
-        output
-            .as_f64_slice_mut()
-            .expect("fixed calendar output allocation is double")
-            .copy_from_slice(values);
-        receipt.checkpoint(runtime).map_err(failure)?;
-        let tensor = output
-            .into_tensor()
-            .map_err(|source| failure(source.into()))?;
-        receipt.checkpoint(runtime).map_err(failure)?;
-        tensor
-    } else {
-        // Admission observed unrestricted allocation and no suspension occurs
-        // between that decision and this bounded, synchronous publication.
-        runmat_value::Tensor::new(values.to_vec(), shape.to_vec())
-            .map_err(|source| super::datetime_error(format!("{message}: {source}")))?
-    };
-    Ok(runmat_value::Value::Tensor(tensor))
+}
+
+impl<'a> FixedCalendarOutput<'a> {
+    pub(super) fn capture(
+        runtime: Option<&'a RuntimeContext>,
+        identifier: &'static str,
+        message: &'static str,
+    ) -> BuiltinResult<Self> {
+        let owner = runtime
+            .map(|runtime| CapturedHostAllocation::capture(runtime).map(|owner| (runtime, owner)))
+            .transpose()
+            .map_err(|source| {
+                host_allocation_runtime_error(runtime, identifier, message, source)
+            })?;
+        Ok(Self {
+            owner,
+            identifier,
+            message,
+        })
+    }
+
+    fn failure(&self, source: HostAllocationError) -> crate::RuntimeError {
+        host_allocation_runtime_error(
+            self.owner.as_ref().map(|(runtime, _)| *runtime),
+            self.identifier,
+            self.message,
+            source,
+        )
+    }
+
+    pub(super) fn check(&self) -> BuiltinResult<()> {
+        if let Some((runtime, owner)) = &self.owner {
+            owner
+                .check(runtime)
+                .map_err(|source| self.failure(source))?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn numeric(
+        &self,
+        shape: [usize; 2],
+        values: &[f64],
+    ) -> BuiltinResult<runmat_value::Value> {
+        let failure = |source| self.failure(source);
+        if let Some((runtime, owner)) = &self.owner {
+            let dtype = runmat_value::NumericDType::F64;
+            let bytes =
+                HostAllocationPlan::retained_tensor_bytes(dtype, &shape).map_err(failure)?;
+            let plan = HostAllocationPlan::new(0, bytes).map_err(failure)?;
+            if let Some(receipt) = owner.admit(runtime, plan).map_err(failure)? {
+                let mut output = receipt
+                    .exact_output_tensor(runtime, dtype, &shape)
+                    .map_err(failure)?;
+                output
+                    .as_f64_slice_mut()
+                    .expect("fixed calendar output allocation is double")
+                    .copy_from_slice(values);
+                let tensor = output
+                    .into_tensor()
+                    .map_err(|source| failure(source.into()))?;
+                receipt.checkpoint(runtime).map_err(failure)?;
+                self.check()?;
+                return Ok(runmat_value::Value::Tensor(tensor));
+            }
+        }
+        self.check()?;
+        let tensor = runmat_value::Tensor::new(values.to_vec(), shape.to_vec())
+            .map_err(|source| super::datetime_error(format!("{}: {source}", self.message)))?;
+        Ok(runmat_value::Value::Tensor(tensor))
+    }
 }
 
 /// This retains the invocation context, not an allocation grant. Every policy
@@ -255,8 +278,14 @@ mod tests {
         let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
             .with_service_ports(RuntimeServicePorts::default().with_parallel(policy));
         let initial = ledger.snapshot().free_bytes();
-        let clock =
-            clock_components_output(Some(&runtime), [2026.0, 10.0, 21.0, 1.0, 2.0, 3.0]).unwrap();
+        let clock = FixedCalendarOutput::capture(
+            Some(&runtime),
+            "RunMat:clock:AllocationFailed",
+            "clock: component output allocation failed",
+        )
+        .unwrap()
+        .numeric([1, 6], &[2026.0, 10.0, 21.0, 1.0, 2.0, 3.0])
+        .unwrap();
         let runmat_value::Value::Tensor(ref tensor) = clock else {
             panic!("clock component tensor")
         };

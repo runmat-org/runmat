@@ -395,18 +395,36 @@ fn date_retains_only_its_managed_character_result() {
     drop(alias);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
 
-    for replacement in [false, true] {
-        assert_ne!(parallel.finite.get(), replacement);
-        clock.change_policy.set(Some(replacement));
-        let error = date_builtin(Some(runtime.clone())).unwrap_err();
-        assert!(matches!(
-            error
-                .source()
-                .and_then(|cause| cause.downcast_ref::<ExecutionServiceError>()),
-            Some(ExecutionServiceError::Infrastructure(_))
-        ));
-        assert_eq!(parallel.finite.get(), replacement);
-        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    let read_date = || date_builtin(Some(runtime.clone()));
+    let read_clock = || super::super::component_builtins::clock_builtin(Some(runtime.clone()));
+    let read_calendar = |outputs| {
+        let _count = {
+            let _scope = runtime.enter();
+            crate::output_count::push_output_count(Some(outputs)).unwrap()
+        };
+        super::super::calendar::calendar_builtin(
+            Some(runtime.clone()),
+            crate::builtins::common::test_support::builtin_arguments(vec![]),
+        )
+    };
+    let calendar_matrix = || read_calendar(1);
+    let calendar_display = || read_calendar(0);
+    let reads: [&dyn Fn() -> crate::BuiltinResult<Value>; 4] =
+        [&read_date, &read_clock, &calendar_matrix, &calendar_display];
+    for read in reads {
+        for replacement in [false, true] {
+            assert_ne!(parallel.finite.get(), replacement);
+            clock.change_policy.set(Some(replacement));
+            let error = read().unwrap_err();
+            assert!(matches!(
+                error
+                    .source()
+                    .and_then(|cause| cause.downcast_ref::<ExecutionServiceError>()),
+                Some(ExecutionServiceError::Infrastructure(_))
+            ));
+            assert_eq!(parallel.finite.get(), replacement);
+            assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+        }
     }
 
     source.cancel(CancellationReason::User);

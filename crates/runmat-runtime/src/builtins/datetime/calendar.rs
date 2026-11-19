@@ -17,7 +17,7 @@ const GRID_LEN: usize = WEEKS * DAYS;
     binding_variant = "default",
     builtin_path = "crate::builtins::datetime"
 )]
-fn calendar_builtin(
+pub(super) fn calendar_builtin(
     runtime: Option<RuntimeContext>,
     args: BuiltinArguments,
 ) -> BuiltinResult<Value> {
@@ -25,6 +25,11 @@ fn calendar_builtin(
     if count.is_some_and(|count| count > 1) {
         return Err(error("expected at most one output"));
     }
+    let output = allocation::FixedCalendarOutput::capture(
+        runtime.as_ref(),
+        "RunMat:calendar:AllocationFailed",
+        "calendar: could not allocate the month matrix",
+    )?;
     let (year, month) = match args.len() {
         0 => {
             let date = current_naive_local(runtime.as_ref())?;
@@ -47,16 +52,11 @@ fn calendar_builtin(
         let _scope = runtime.as_ref().map(RuntimeContext::enter);
         let mut text = [0_u8; 512];
         let rendered = write_month(&mut text, year, month, &grid)?;
+        output.check()?;
         crate::console::record_console_line(crate::console::ConsoleStream::Stdout, rendered)?;
         return Ok(Value::output_list(Vec::<Value>::new()));
     }
-    allocation::fixed_numeric_output(
-        runtime.as_ref(),
-        [WEEKS, DAYS],
-        &grid,
-        "RunMat:calendar:AllocationFailed",
-        "calendar: could not allocate the month matrix",
-    )
+    output.numeric([WEEKS, DAYS], &grid)
 }
 
 fn number(value: &Value) -> Option<f64> {
