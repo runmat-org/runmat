@@ -159,14 +159,19 @@ collector; clear releases it. A frame already running before `on` gets no
 invented entry or pre-On elapsed time.
 
 Stopped, healthy idle collectors accept a changed history size in the same
-history mode. The existing copy gate fences cooperative preparation; exact new
+history mode. `resume -historysize N` uses the same transaction and starts only
+after clock and any replacement epoch admission succeed. Mode changes, including
+`resume -history`, are accepted only when invocation, line and history rows are
+all empty and history is not truncated. No retained observation is reinterpreted.
+The existing copy gate fences cooperative preparation; exact new
 event backing is admitted before copying retained entry/exit identities and
 physical timestamps. Commit changes only event capacity and settings, preserving
 invocation/line backing, generation and results. Shrinking below retained events,
-resizing a truncated history, changing history mode or exceeding the selected
+resizing a truncated history, changing a populated collector's history mode or exceeding the selected
 history budget refuses without replacing data. A no-history collector stores
 the future size preference without allocating event backing. Drop, cancellation
-or an intervening clear retires unpublished preparation. Managed grant renewal
+or an intervening clear retires unpublished preparation without resuming or
+publishing changed settings. Managed grant renewal
 or a change between finite and unbounded policy is not provided by this operation.
 
 Only performance time is available. MATLAB rendering of control-stopped

@@ -1296,12 +1296,27 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         resize("4"),
         Err(ProfilerCollectorError::Allocation(_))
     ));
+    let resume = || {
+        futures::executor::block_on(
+            context.control_profiler(
+                crate::context::ProfilerControlRequest::parse(&["resume", "-historysize", "4"])
+                    .unwrap(),
+                context.profiler_control_budget().unwrap(),
+            ),
+        )
+    };
+    assert!(matches!(
+        resume(),
+        Err(ProfilerCollectorError::Allocation(_))
+    ));
     assert_eq!(context.profiler_control_status().options.history_size, 2);
     assert_eq!(context.profiler_collector_status().unwrap().history, 2);
     assert!(!context.profiler_collector_status().unwrap().running);
     drop(blocker);
     assert_eq!(ledger.snapshot().live_reserved_bytes, collector_bytes);
-    resize("4").unwrap();
+    resume().unwrap();
+    assert!(context.profiler_collector_status().unwrap().running);
+    context.pause_profiler_collector().unwrap();
     assert!(ledger.snapshot().live_reserved_bytes > collector_bytes);
     assert_eq!(context.profiler_configuration().unwrap().0.history, 4);
     assert_eq!(context.profiler_collector_status().unwrap().history, 2);

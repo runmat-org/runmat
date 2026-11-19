@@ -269,9 +269,11 @@ impl RuntimeContext {
             }
             Some(ProfilerAction::Resume) if before.collector.is_some() => {
                 if options != before.options {
-                    return Err(ProfilerCollectorError::TransitionConflict);
+                    self.configure_stopped_profiler(options, budget.maximum_history, true)
+                        .await?;
+                } else {
+                    self.set_profiler_running(true)?;
                 }
-                self.set_profiler_running(true)?;
             }
             Some(ProfilerAction::On | ProfilerAction::Resume) => {
                 let history = if options.history == ProfilerHistoryMode::None {
@@ -298,7 +300,7 @@ impl RuntimeContext {
                 )?;
             }
             None if before.collector.is_some() => {
-                self.configure_stopped_profiler(options, budget.maximum_history)
+                self.configure_stopped_profiler(options, budget.maximum_history, false)
                     .await?;
             }
             None => {
@@ -317,12 +319,13 @@ impl RuntimeContext {
         Ok(ProfilerControlResult::Changed)
     }
 
-    /// Preserve one stopped collector's observations while changing its event
-    /// capacity. A different mode cannot reinterpret already recorded history.
+    /// Preserve stopped observations while changing settings and optionally
+    /// resuming in the same commit. Mode changes require no retained observations.
     async fn configure_stopped_profiler(
         &self,
         options: ProfilerOptions,
         maximum_history: usize,
+        resume: bool,
     ) -> Result<(), ProfilerCollectorError> {
         let capacity = if options.history == ProfilerHistoryMode::None {
             0
@@ -335,7 +338,7 @@ impl RuntimeContext {
         if self.cancellation().is_cancelled() {
             return Err(ProfilerCollectorError::Cancelled);
         }
-        let (gate, original_owner, old_capacity, retained) = {
+        let (gate, original_owner, old_capacity, retained, rotate_epoch) = {
             let mut state = self.state().profiler.borrow_mut();
             if state.snapshot_busy || options.timer != state.options.timer {
                 return Err(ProfilerCollectorError::TransitionConflict);
@@ -344,7 +347,7 @@ impl RuntimeContext {
                 .collector
                 .as_ref()
                 .ok_or(ProfilerCollectorError::NotRunning)?;
-            if collector.running || options.history != collector.history_mode {
+            if collector.running {
                 return Err(ProfilerCollectorError::TransitionConflict);
             }
             if collector.active() != 0 {
@@ -352,6 +355,14 @@ impl RuntimeContext {
             }
             if collector.fault.is_some() {
                 return Err(ProfilerCollectorError::Invalidated);
+            }
+            if options.history != collector.history_mode
+                && (!collector.invocations.is_empty()
+                    || !collector.lines.is_empty()
+                    || !collector.history.is_empty()
+                    || collector.history_truncated)
+            {
+                return Err(ProfilerCollectorError::TransitionConflict);
             }
             if capacity < collector.history.len() {
                 return Err(ProfilerCollectorError::InvalidCapacities);
@@ -362,6 +373,11 @@ impl RuntimeContext {
             let original_owner = collector.allocation.clone();
             let old_capacity = collector.history.capacity();
             let retained = collector.history.len();
+            let rotate_epoch = resume
+                && collector
+                    .frame_epoch
+                    .as_ref()
+                    .is_some_and(|epoch| epoch.get().is_retired());
             state.snapshot_busy = true;
             (
                 snapshot::SnapshotGate {
@@ -372,6 +388,7 @@ impl RuntimeContext {
                 original_owner,
                 old_capacity,
                 retained,
+                rotate_epoch,
             )
         };
         let owner = HostControlAllocationOwner::capture(self)?;
@@ -415,6 +432,20 @@ impl RuntimeContext {
         };
         snapshot::checkpoint(self, owner.as_ref(), &mut cooperation).await?;
         check_original()?;
+        let epoch = if rotate_epoch {
+            ProfilerFrameEpoch::prepare(self, original_owner.as_ref())?
+        } else {
+            None
+        };
+        if resume {
+            // No settings or running state are published until this original
+            // clock and the replacement epoch have both been admitted.
+            self.profiler_observation(gate.generation)?;
+            check_original()?;
+            if let Some(owner) = &owner {
+                owner.checkpoint(self)?;
+            }
+        }
         let retired = {
             let mut state = self.state().profiler.borrow_mut();
             gate.check(&state)?;
@@ -422,16 +453,27 @@ impl RuntimeContext {
                 .revision
                 .checked_add(1)
                 .ok_or(ProfilerCollectorError::IdentityExhausted)?;
-            let retired = replacement.map(|history| {
-                std::mem::replace(&mut state.collector.as_mut().unwrap().history, history)
+            let generation = state.generation;
+            let collector = state.collector.as_mut().unwrap();
+            let retired_history =
+                replacement.map(|history| std::mem::replace(&mut collector.history, history));
+            let retired_epoch = epoch.and_then(|epoch| {
+                epoch.get().issue(generation);
+                collector.frame_epoch.replace(epoch)
             });
+            collector.history_mode = options.history;
+            if resume {
+                collector.running = true;
+            }
             // Invocation/line backing, identity generation, timestamps and
             // truncation evidence stay with their existing owners.
-            state.configuration.as_mut().unwrap().0.history = capacity;
+            let configuration = state.configuration.as_mut().unwrap();
+            configuration.0.history = capacity;
+            configuration.1 = options.history;
             state.options = options;
             state.revision = revision;
             state.snapshot_busy = false;
-            retired
+            (retired_history, retired_epoch)
         };
         drop(retired);
         Ok(())

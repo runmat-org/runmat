@@ -314,6 +314,40 @@ fn control_options_persist_without_reinterpreting_recorded_history() {
     assert_eq!(runtime.profiler_control_status().options.history_size, 8);
     assert_eq!(runtime.profiler_configuration().unwrap().0.history, 0);
     assert_eq!(runtime.profiler_collector_status().unwrap().history, 0);
+    let generation = runtime.state().profiler.borrow().generation;
+    apply(&["resume", "-history", "-historysize", "4"]).unwrap();
+    assert!(runtime.profiler_collector_status().unwrap().running);
+    assert_eq!(runtime.state().profiler.borrow().generation, generation);
+    assert_eq!(runtime.profiler_configuration().unwrap().0.history, 4);
+    assert_eq!(
+        runtime.profiler_configuration().unwrap().1,
+        ProfilerHistoryMode::Sequence
+    );
+    runtime
+        .begin_profiler_invocation(None)
+        .unwrap()
+        .finish(&runtime)
+        .unwrap();
+    apply(&["off"]).unwrap();
+    let before = runtime.profiler_history_observation(0).unwrap();
+    assert!(matches!(
+        apply(&["resume", "-historysize", "9"]),
+        Err(ProfilerCollectorError::InvalidCapacities)
+    ));
+    assert!(!runtime.profiler_collector_status().unwrap().running);
+    assert_eq!(runtime.profiler_control_status().options.history_size, 4);
+    apply(&["resume", "-historysize", "6"]).unwrap();
+    assert!(runtime.profiler_collector_status().unwrap().running);
+    assert_eq!(runtime.state().profiler.borrow().generation, generation);
+    assert_eq!(runtime.profiler_configuration().unwrap().0.invocations, 3);
+    assert_eq!(runtime.profiler_configuration().unwrap().0.history, 6);
+    assert_eq!(runtime.profiler_collector_status().unwrap().history, 2);
+    let after = runtime.profiler_history_observation(0).unwrap();
+    assert_eq!(
+        (after.invocation_ordinal, after.is_exit),
+        (before.invocation_ordinal, before.is_exit)
+    );
+    assert!(after.timestamp.is_none());
 }
 
 #[test]
@@ -352,7 +386,7 @@ fn stopped_settings_preparation_retires_on_drop_clear_and_cancellation() {
     runtime.pause_profiler_collector().unwrap();
     let apply = || {
         runtime.control_profiler(
-            ProfilerControlRequest::parse(&["-historysize", "4"]).unwrap(),
+            ProfilerControlRequest::parse(&["resume", "-historysize", "4"]).unwrap(),
             ProfilerControlBudget {
                 invocations: 3,
                 lines: 0,
@@ -373,6 +407,7 @@ fn stopped_settings_preparation_retires_on_drop_clear_and_cancellation() {
     assert!(!runtime.state().profiler.borrow().snapshot_busy);
     assert_eq!(runtime.profiler_configuration().unwrap().0.history, 2);
     assert_eq!(runtime.profiler_collector_status().unwrap().history, 2);
+    assert!(!runtime.profiler_collector_status().unwrap().running);
     let mut pending = Box::pin(apply());
     for _ in 0..3 {
         assert!(pending.as_mut().poll(&mut context).is_pending());

@@ -749,7 +749,10 @@ mod tests {
                     else {
                         panic!("line interaction")
                     };
-                    let values = [Value::from(prompt.as_str())];
+                    let values = prompt
+                        .split_ascii_whitespace()
+                        .map(Value::from)
+                        .collect::<Vec<_>>();
                     let args = runmat_runtime::call::BuiltinArguments::from_borrowed(
                         &values,
                         Some(&runtime),
@@ -776,9 +779,10 @@ mod tests {
             .clone()
             .with_host(Rc::new(ControlHost(snapshots.clone())));
         session.runtime_context = session.runtime_context.clone().with_service_ports(ports);
+        control(&session.runtime_context, &["-historysize", "4"], 0).await;
         let live = session.compile_executable_unit(crate::ExecutableSource::new(
             "live-selected-profiler-control", "entry.m",
-            "function y=entry()\ninput('on','s');\ny=outer();\ninput('info','s');\nend\nfunction y=outer()\ny=inner();\ninput('on','s');\ny=leaf();\nend\nfunction y=inner()\ninput('info','s');\ny=2;\nend\nfunction y=leaf()\ny=3;\nend\n",
+            "function y=entry()\ninput('on','s');\ny=outer();\ninput('info','s');\nend\nfunction y=outer()\ny=inner();\ninput('resume -historysize 8','s');\ny=leaf();\ninput('info','s');\ninput('on','s');\ny=leaf();\nend\nfunction y=inner()\ninput('info','s');\ny=2;\nend\nfunction y=leaf()\ny=3;\nend\n",
         ), None).await.unwrap();
         let output = session
             .invoke_executable(
@@ -794,7 +798,7 @@ mod tests {
             .unwrap();
         assert_eq!(output.as_slice(), &[Value::Num(3.)]);
         let snapshots = snapshots.borrow();
-        assert_eq!(snapshots.len(), 2);
+        assert_eq!(snapshots.len(), 3);
         let stopped = snapshots[0].snapshot();
         assert_eq!(
             (
@@ -812,7 +816,29 @@ mod tests {
             .iter()
             .any(|line| line.control_stopped_instructions() == Some(1)));
         assert_eq!(stopped.status.fault, None);
-        let restarted = snapshots[1].snapshot();
+        let resumed = snapshots[1].snapshot();
+        assert_eq!(
+            (
+                resumed.status.completed,
+                resumed.status.control_stopped,
+                resumed.status.active
+            ),
+            (1, 2, 0)
+        );
+        assert_eq!(resumed.functions().len(), 3);
+        assert_eq!(resumed.history().len(), 4);
+        assert_eq!(resumed.history()[0].exit, stopped.history()[0].exit);
+        assert_eq!(resumed.history()[0].function, stopped.history()[0].function);
+        assert_eq!(
+            resumed.history()[0]
+                .timestamp
+                .as_ref()
+                .unwrap()
+                .checked_elapsed_since(stopped.history()[0].timestamp.as_ref().unwrap()),
+            Ok(std::time::Duration::ZERO)
+        );
+        assert_eq!(resumed.status.fault, None);
+        let restarted = snapshots[2].snapshot();
         assert_eq!(
             (
                 restarted.status.completed,
