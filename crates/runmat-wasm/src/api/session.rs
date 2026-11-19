@@ -784,7 +784,7 @@ struct ExecuteHostPolicyPayload {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ExecuteRequestPayload {
-    input_manifest: Option<runmat_filesystem::pinned::InputManifest>,
+    input_manifest: Option<runmat_filesystem::pinned::RunInputSelection>,
     source: ExecuteRequestSourcePayload,
     compatibility: Option<String>,
     error_namespace: Option<String>,
@@ -919,7 +919,7 @@ impl RunMatWasm {
             session.set_error_namespace(namespace);
         }
         let exec_response = session
-            .execute_request_with_inputs(request, request_payload.input_manifest)
+            .execute_request_with_selected_inputs(request, request_payload.input_manifest)
             .await;
         if error_namespace_override.is_some() {
             session.set_error_namespace(self.config.borrow().error_namespace.clone());

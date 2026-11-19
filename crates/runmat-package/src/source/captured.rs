@@ -6,7 +6,7 @@ use crate::{
     ResolvedProject, ServerProjectAcquisitionPlan, ServerProjectPackageMount,
 };
 use runmat_filesystem::{
-    pinned::{InputManifest, PinnedFsProvider},
+    pinned::{PinnedFsProvider, RunInputSelection},
     FsProvider,
 };
 use std::{
@@ -34,14 +34,14 @@ pub enum CapturedProjectError {
 }
 
 pub struct CapturedResolvedProject {
-    inputs: InputManifest,
+    inputs: RunInputSelection,
     pub project: ResolvedProject,
     pub filesystem: Arc<PinnedFsProvider>,
 }
 
 impl CapturedResolvedProject {
     /// The inventory that produced this graph and filesystem authority.
-    pub fn inputs(&self) -> &InputManifest {
+    pub fn inputs(&self) -> &RunInputSelection {
         &self.inputs
     }
 }
@@ -51,13 +51,14 @@ impl CapturedResolvedProject {
 /// allowlist. No generated lock is written back over captured project inputs.
 pub async fn resolve_captured_project_async(
     manifest_path: &Path,
-    inputs: InputManifest,
+    inputs: impl Into<RunInputSelection>,
     options: ProjectResolveOptions,
     sources: &dyn PackageSourceProvider,
     workspace: Arc<dyn FsProvider>,
     immutable_cache: Arc<dyn FsProvider>,
 ) -> Result<CapturedResolvedProject, CapturedProjectError> {
-    let filesystem = Arc::new(PinnedFsProvider::new(workspace, inputs.clone())?);
+    let inputs = inputs.into();
+    let filesystem = Arc::new(PinnedFsProvider::from_selection(workspace, inputs.clone())?);
     let lock_path = manifest_path
         .parent()
         .unwrap_or_else(|| Path::new("/"))

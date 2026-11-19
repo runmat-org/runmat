@@ -20,7 +20,7 @@ impl RunMatWasm {
             .input_manifest
             .map(|inputs| {
                 original
-                    .pin_inputs(inputs)
+                    .pin_selected_inputs(inputs)
                     .and_then(|provider| original.pinned(provider))
             })
             .transpose()

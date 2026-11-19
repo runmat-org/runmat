@@ -52,6 +52,21 @@ pub struct InputManifest {
     pub entries: Vec<PinnedEntry>,
 }
 
+/// Host-owned local callers can pass an explicit inventory. A collaborative
+/// run passes only its immutable snapshot reference to the selected provider.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RunInputSelection {
+    Inline(InputManifest),
+    Snapshot(InputSnapshotReference),
+}
+
+impl From<InputManifest> for RunInputSelection {
+    fn from(manifest: InputManifest) -> Self {
+        Self::Inline(manifest)
+    }
+}
+
 impl InputManifest {
     fn index(self) -> io::Result<BTreeMap<PathBuf, PinnedEntry>> {
         if self.snapshot_id.is_empty()

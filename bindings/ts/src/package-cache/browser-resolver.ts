@@ -1,4 +1,4 @@
-import type { InputManifest } from "../generated/collaboration-contracts.js";
+import type { RunInputSelection } from "../generated/collaboration-contracts.js";
 import type { RunMatFilesystemProvider } from "../fs/provider-types.js";
 import type {
   GitAcquisitionIntent,
@@ -46,7 +46,7 @@ export interface BrowserProjectResolveOptions {
 export interface BrowserProjectResolveRequest {
   manifestPath: string;
   existingLock?: unknown;
-  inputManifest?: InputManifest;
+  inputManifest?: RunInputSelection;
   options: BrowserProjectResolveOptions;
 }
 
@@ -91,7 +91,7 @@ export interface BrowserProjectResolverNative {
 }
 
 export type CapturedProjectResolver = (
-  request: { manifestPath: string; inputManifest: InputManifest; options: BrowserProjectResolveOptions },
+  request: { manifestPath: string; inputManifest: RunInputSelection; options: BrowserProjectResolveOptions },
   provider: Parameters<BrowserProjectResolverNative["resolveProject"]>[1],
   filesystem: RunMatFilesystemProvider
 ) => Promise<BrowserResolveWireResult>;

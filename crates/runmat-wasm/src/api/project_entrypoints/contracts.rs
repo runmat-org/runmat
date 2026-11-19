@@ -58,7 +58,7 @@ pub(super) struct Description {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Context {
     pub user_settings_json: Option<String>,
-    pub input_manifest: Option<runmat_filesystem::pinned::InputManifest>,
+    pub input_manifest: Option<runmat_filesystem::pinned::RunInputSelection>,
 }
 
 #[derive(Default, Deserialize)]
@@ -67,7 +67,7 @@ pub(super) struct RunOptions {
     pub arguments_json: Option<Vec<u8>>,
     pub requested_outputs: Option<usize>,
     pub user_settings_json: Option<String>,
-    pub input_manifest: Option<runmat_filesystem::pinned::InputManifest>,
+    pub input_manifest: Option<runmat_filesystem::pinned::RunInputSelection>,
 }
 
 pub(super) fn decode<T: serde::de::DeserializeOwned + Default>(
@@ -81,7 +81,7 @@ pub(super) fn decode<T: serde::de::DeserializeOwned + Default>(
 }
 pub(super) fn optional_inputs(
     value: JsValue,
-) -> Result<Option<runmat_filesystem::pinned::InputManifest>, JsValue> {
+) -> Result<Option<runmat_filesystem::pinned::RunInputSelection>, JsValue> {
     if value.is_null() || value.is_undefined() {
         return Ok(None);
     }

@@ -32,7 +32,7 @@ impl CapturedFilesystem {
     }
 
     pub(crate) fn simulation(path: &str, inputs: JsValue) -> Result<(Self, String), JsValue> {
-        let inputs: Option<runmat_filesystem::pinned::InputManifest> = if inputs.is_null()
+        let inputs: Option<runmat_filesystem::pinned::RunInputSelection> = if inputs.is_null()
             || inputs.is_undefined()
         {
             None
@@ -47,7 +47,7 @@ impl CapturedFilesystem {
                 .map_err(|error| js_error(&error.to_string()))?;
         let pinned = inputs
             .map(|inputs| {
-                let provider = original.pin_inputs(inputs)?;
+                let provider = original.pin_selected_inputs(inputs)?;
                 original.pinned(provider)
             })
             .transpose()

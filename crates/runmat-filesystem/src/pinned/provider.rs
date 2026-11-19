@@ -1,6 +1,7 @@
 use super::{
     inventory::{authority, Inventory},
     normalize, InputManifest, InputSnapshotReference, PinnedContent, PinnedEntry,
+    RunInputSelection,
 };
 use crate::{
     AtomicCreateResult, DataManifestDescriptor, DataManifestRequest, DirEntry, FileHandle,
@@ -34,6 +35,16 @@ impl PinnedFsProvider {
             snapshot,
             Inventory::Inline(manifest.index()?),
         ))
+    }
+
+    pub fn from_selection(
+        base: Arc<dyn FsProvider>,
+        selection: RunInputSelection,
+    ) -> io::Result<Self> {
+        match selection {
+            RunInputSelection::Inline(manifest) => Self::new(base, manifest),
+            RunInputSelection::Snapshot(reference) => Self::from_snapshot(base, reference),
+        }
     }
 
     pub fn from_snapshot(

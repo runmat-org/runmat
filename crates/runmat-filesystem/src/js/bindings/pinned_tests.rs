@@ -1,6 +1,6 @@
 use crate::{
     js::JsFsProvider,
-    pinned::{InputSnapshotReference, PinnedFsProvider},
+    pinned::{PinnedFsProvider, RunInputSelection},
     FsProvider,
 };
 use js_sys::Function;
@@ -41,13 +41,24 @@ async fn pinned_inputs_use_the_original_wasm_provider_and_exact_versions() {
     .call0(&JsValue::UNDEFINED)
     .unwrap();
     let provider = Arc::new(JsFsProvider::new(&host).unwrap());
-    let pinned = PinnedFsProvider::from_snapshot(
-        provider,
-        InputSnapshotReference {
-            snapshot_id: "snap_0123456789abcdef0123456789abcdef".into(),
-        },
-    )
-    .unwrap();
+    let decode = |json| -> Result<RunInputSelection, _> {
+        serde_wasm_bindgen::from_value(js_sys::JSON::parse(json).unwrap())
+    };
+    let selection = decode(r#"{"snapshotId":"snap_0123456789abcdef0123456789abcdef"}"#).unwrap();
+    assert!(matches!(selection, RunInputSelection::Snapshot(_)));
+    assert!(matches!(
+        decode(
+            r#"{"snapshotId":"snap_0123456789abcdef0123456789abcdef","entries":[
+          {"path":"/main.m","content":{"kind":"file","versionId":"old","size":3}}
+        ]}"#
+        )
+        .unwrap(),
+        RunInputSelection::Inline(_)
+    ));
+    assert!(
+        decode(r#"{"snapshotId":"snap_0123456789abcdef0123456789abcdef","entries":null}"#).is_err()
+    );
+    let pinned = PinnedFsProvider::from_selection(provider, selection).unwrap();
     assert_eq!(pinned.read_dir(Path::new("/")).await.unwrap().len(), 1);
     assert_eq!(pinned.read(Path::new("/main.m")).await.unwrap(), [1, 2, 3]);
     assert_eq!(

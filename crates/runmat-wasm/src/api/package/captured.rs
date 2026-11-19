@@ -6,7 +6,7 @@ use wasm_bindgen::prelude::*;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CapturedRequest {
     manifest_path: String,
-    input_manifest: runmat_filesystem::pinned::InputManifest,
+    input_manifest: runmat_filesystem::pinned::RunInputSelection,
     options: runmat_package::ProjectResolveOptions,
 }
 
