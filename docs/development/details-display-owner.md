@@ -168,7 +168,17 @@ owner. The name list requires the same sealed class declaration throughout.
 A matching class name alone does not qualify an array that mixes products or
 lacks provenance. A one-element array uses the scalar property reader. Cells
 and structs stay on the ordinary display route, even if they contain objects.
-This stage does not render an array header or publish a report.
+The internal report adds the fully qualified class, handle kind and array
+dimensions. It renders ordinary CPU numbers, strings, cells and structs with
+the same default formatter used for display. The report has one guarded
+console entry under the original invocation, including capture and diary.
+An unavailable declaration or failed property getter prevents publication of
+that report. The renderer does not intercept a getter's own effects.
+
+The plain text path does not publish placeholder links. The public methods,
+events and superclasses inventories and a host path for their links remain
+open. The report also needs deleted handle, inherited, dynamic, and other
+array representation coverage before public registration.
 
 ## Keep constructor declarations separate from dispatch
 
@@ -196,8 +206,8 @@ property fixture checks that its layout can borrow a hidden constructor without
 exposing it to ordinary method dispatch. Ordering and visibility of implicit
 default constructors still need a pinned oracle before the methods link ships.
 
-This work does not register `details`, render a complete object report, or
-publish console output. No builds or tests were run in this source-only lane.
+This work does not register `details` or render a complete MATLAB-compatible
+object report. No builds or tests were run in this source-only lane.
 
 ## Preserve canonical compatibility and identity
 

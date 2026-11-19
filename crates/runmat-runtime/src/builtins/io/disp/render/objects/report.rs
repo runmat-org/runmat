@@ -1,0 +1,147 @@
+//! Internal report preparation and one selected console publication.
+
+use super::{select_subject, unavailable, RuntimeContext, RuntimeError, Subject, Value};
+use crate::console::{record_console_line_guarded, ConsoleStream};
+use crate::context::host_allocation::{
+    host_allocation_runtime_error, require_unbounded_workspace, CapturedHostAllocation,
+    HostAllocationError,
+};
+use crate::execution::RootedValue;
+use runmat_execution::console::MAX_CONSOLE_TEXT_BYTES;
+
+pub(super) fn prepare_report(
+    runtime: &RuntimeContext,
+    value: Value,
+) -> Result<impl std::future::Future<Output = Result<(), RuntimeError>>, RuntimeError> {
+    require_unbounded_workspace(
+        Some(runtime),
+        "details",
+        "display reports require an unbounded workspace",
+    )?;
+    let allocation = CapturedHostAllocation::capture(runtime)
+        .map_err(|source| allocation_error(runtime, source))?;
+    if allocation.is_managed() {
+        return Err(allocation_error(
+            runtime,
+            HostAllocationError::StaleAuthority,
+        ));
+    }
+    let scope = runtime.prepare_poll_scope()?;
+    let receiver = RootedValue::in_captured_context(value, runtime, &allocation)?;
+    Ok(scope.construct_result_unboxed(move |runtime| async move {
+        allocation
+            .check(&runtime)
+            .map_err(|source| allocation_error(&runtime, source))?;
+        let value = receiver.value();
+        match value {
+            Value::Object(_) | Value::HandleObject(_) | Value::ObjectArray(_) => {
+                let subject = select_subject(&runtime, value).await?;
+                let lines = object_lines(&runtime, value, &subject).await?;
+                publish(&runtime, &allocation, Some(&subject), lines)
+            }
+            Value::Num(_)
+            | Value::Int(_)
+            | Value::Tensor(_)
+            | Value::SparseTensor(_)
+            | Value::Complex(..)
+            | Value::ComplexTensor(_)
+            | Value::Bool(_)
+            | Value::LogicalArray(_)
+            | Value::CharArray(_)
+            | Value::String(_)
+            | Value::StringArray(_)
+            | Value::Cell(_)
+            | Value::Struct(_)
+            | Value::StructArray(_) => {
+                // Use the ordinary renderer, not either overridable display call.
+                publish(
+                    &runtime,
+                    &allocation,
+                    None,
+                    super::super::format_for_display(value),
+                )
+            }
+            _ => Err(unavailable(
+                "other value representations require their display owner",
+            )),
+        }
+    }))
+}
+
+async fn object_lines(
+    runtime: &RuntimeContext,
+    value: &Value,
+    subject: &Subject<'_>,
+) -> Result<Vec<String>, RuntimeError> {
+    let class = subject.selected.declarations().class().display_name();
+    let handle = if subject.selected.declarations().is_handle_class() {
+        " (handle)"
+    } else {
+        ""
+    };
+    let mut properties = subject.property_lines(runtime).await?;
+    let qualifier = match value {
+        Value::ObjectArray(array) if array.len() != 1 => {
+            let dimensions =
+                super::super::dims_to_string(&super::super::canonical_dims(array.shape()));
+            format!("{dimensions} {class}{handle} array")
+        }
+        _ => format!("{class}{handle}"),
+    };
+    // A plain console cannot promise documentation, methods or events links.
+    let header = if properties.is_empty() {
+        qualifier
+    } else {
+        format!("{qualifier} with properties:")
+    };
+    properties.insert(0, header);
+    Ok(properties)
+}
+
+fn publish(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    subject: Option<&Subject<'_>>,
+    lines: Vec<String>,
+) -> Result<(), RuntimeError> {
+    let check = || {
+        allocation.check(runtime)?;
+        if let Some(subject) = subject {
+            subject
+                .check()
+                .map_err(|_| HostAllocationError::StaleAuthority)?;
+        }
+        allocation.check(runtime)
+    };
+    check().map_err(|source| allocation_error(runtime, source))?;
+    if lines.is_empty() {
+        return Ok(());
+    }
+    let maximum = runtime
+        .service_ports()
+        .host()
+        .and_then(|host| host.console_limits())
+        .map_or(MAX_CONSOLE_TEXT_BYTES, |limits| {
+            limits.max_text_bytes.min(MAX_CONSOLE_TEXT_BYTES)
+        });
+    let size = lines.iter().try_fold(0_u64, |total, line| {
+        total
+            .checked_add(u64::try_from(line.len()).ok()?)?
+            .checked_add(1)
+    });
+    if size.is_none_or(|bytes| bytes > maximum) {
+        return Err(unavailable(
+            "details report exceeds the selected console text limit",
+        ));
+    }
+    record_console_line_guarded(ConsoleStream::Stdout, lines.join("\n"), &check)
+}
+
+fn allocation_error(runtime: &RuntimeContext, cause: HostAllocationError) -> RuntimeError {
+    host_allocation_runtime_error(
+        Some(runtime),
+        "RunMat:details:DisplayAllocation",
+        "details report lost its original allocation authority",
+        cause,
+    )
+}

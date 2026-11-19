@@ -346,6 +346,10 @@ fn selected_object_property_section_refuses_unknown_or_managed_layout_before_get
         error.identifier(),
         Some("RunMat:Placement:InsufficientResourceEvidence")
     );
+    let report_error = super::report::prepare_report(&managed, Value::Num(8.0))
+        .err()
+        .expect("the report must refuse before planning a console entry");
+    assert_eq!(report_error.identifier(), error.identifier());
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
@@ -404,4 +408,32 @@ fn selected_object_arrays_list_names_from_exact_retained_provenance() {
             .unwrap()
             .is_none());
     }
+
+    let selected_capture = crate::console::begin_capture().unwrap();
+    let report = super::report::prepare_report(&runtime, Value::ObjectArray(array)).unwrap();
+    let rejected = super::report::prepare_report(&runtime, Value::ObjectArray(mixed)).unwrap();
+    let ordinary = Value::Cell(runmat_value::CellArray::new(vec![Value::Num(7.0)], 1, 1).unwrap());
+    let ordinary_text = super::super::format_for_display(&ordinary).join("\n") + "\n";
+    let ordinary_report = super::report::prepare_report(&runtime, ordinary).unwrap();
+    {
+        let unrelated = exact_fixture_runtime();
+        let _other = unrelated.enter();
+        let other_capture = crate::console::begin_capture().unwrap();
+        futures::executor::block_on(report).unwrap();
+        assert!(futures::executor::block_on(rejected).is_err());
+        futures::executor::block_on(ordinary_report).unwrap();
+        assert!(other_capture.finish_entries().is_empty());
+    }
+    let captured = selected_capture.finish_entries();
+    assert_eq!(
+        captured.len(),
+        2,
+        "the rejected report has no partial output"
+    );
+    assert_eq!(captured[0].stream, crate::console::ConsoleStream::Stdout);
+    assert_eq!(
+        captured[0].text,
+        "1x2 example.DetailedObject array with properties:\n    zeta\n    alpha\n"
+    );
+    assert_eq!(captured[1].text.as_str(), ordinary_text);
 }
