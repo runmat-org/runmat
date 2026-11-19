@@ -41,10 +41,15 @@ fn operand_shape(value: &ValueFact) -> ShapeFact {
         _ => None,
     };
     if let (Some(property), ValueKindFact::Object(object)) = (property, &value.kind) {
-        if property == DATETIME_SERIAL_PROPERTY && has_zoned_backing(object) {
-            return object.properties[standard::DATETIME_INSTANT_SECONDS_PROPERTY]
-                .shape
-                .clone();
+        if property == DATETIME_SERIAL_PROPERTY {
+            return match datetime_backing(object) {
+                DatetimeBacking::Civil(payload) | DatetimeBacking::Zoned(payload)
+                    if payload.shape != ShapeFact::Unknown =>
+                {
+                    payload.shape.clone()
+                }
+                _ => value.shape.clone(),
+            };
         }
         if let Some(payload) = object.properties.get(property) {
             return payload.shape.clone();
@@ -52,17 +57,50 @@ fn operand_shape(value: &ValueFact) -> ShapeFact {
     }
     value.shape.clone()
 }
-fn has_zoned_backing(object: &ObjectFact) -> bool {
-    object
-        .properties
-        .contains_key(standard::DATETIME_INSTANT_SECONDS_PROPERTY)
-        && object
-            .properties
-            .contains_key(standard::DATETIME_INSTANT_NANOS_PROPERTY)
-        && !object.properties.contains_key(DATETIME_SERIAL_PROPERTY)
+
+enum DatetimeBacking<'a> {
+    Civil(&'a ValueFact),
+    Zoned(&'a ValueFact),
+    Unknown,
 }
-fn zoned_operand(value: &ValueFact) -> bool {
-    matches!(&value.kind, ValueKindFact::Object(object) if object.runtime_class.as_ref().is_some_and(|class| class.is(standard::DATETIME)) && has_zoned_backing(object))
+
+fn real_numeric(value: &ValueFact, valid_class: impl Fn(NumericClass) -> bool) -> bool {
+    matches!(&value.kind, ValueKindFact::Numeric(fact) if fact.domain == NumericDomain::Real && valid_class(fact.class))
+        && !matches!(value.storage, StorageFact::Sparse | StorageFact::Opaque)
+}
+
+fn datetime_backing(object: &ObjectFact) -> DatetimeBacking<'_> {
+    let fields = &object.properties;
+    let serial = fields.get(DATETIME_SERIAL_PROPERTY);
+    let seconds = fields.get(standard::DATETIME_INSTANT_SECONDS_PROPERTY);
+    let nanos = fields.get(standard::DATETIME_INSTANT_NANOS_PROPERTY);
+    match (serial, seconds, nanos) {
+        (Some(serial), None, None)
+            if !fields.contains_key(standard::DATETIME_TIME_ZONE_PROPERTY)
+                && real_numeric(serial, |class| {
+                    matches!(class, NumericClass::Single | NumericClass::Double)
+                }) =>
+        {
+            DatetimeBacking::Civil(serial)
+        }
+        (None, Some(seconds), Some(nanos))
+            if real_numeric(seconds, |class| class == NumericClass::Int64)
+                && real_numeric(nanos, |class| class == NumericClass::UInt32)
+                && !matches!((exact_dimensions(&seconds.shape), exact_dimensions(&nanos.shape)), (Some(seconds), Some(nanos)) if seconds != nanos) =>
+        {
+            DatetimeBacking::Zoned(seconds)
+        }
+        _ => DatetimeBacking::Unknown,
+    }
+}
+
+fn backing_of(value: &ValueFact) -> DatetimeBacking<'_> {
+    match &value.kind {
+        ValueKindFact::Object(object) if operand(value) == Operand::Datetime => {
+            datetime_backing(object)
+        }
+        _ => DatetimeBacking::Unknown,
+    }
 }
 fn exact_dimensions(shape: &ShapeFact) -> Option<Vec<usize>> {
     shape.known_dims()?.into_iter().collect()
@@ -146,6 +184,31 @@ fn unknown_host(shape: ShapeFact) -> ValueFact {
     value.shape = shape;
     value.residency = ResidencyFact::Host;
     value
+}
+
+fn comparison_output(arguments: &[ValueFact], shape: ShapeFact) -> ValueFact {
+    let [lhs, rhs] = arguments else {
+        return unknown_host(shape);
+    };
+    match (backing_of(lhs), backing_of(rhs)) {
+        (DatetimeBacking::Zoned(_), DatetimeBacking::Zoned(_)) => {
+            let storage = if shape.element_count() == Some(1) {
+                StorageFact::Scalar
+            } else if shape.element_count().is_some() || shape.is_definitely_nonscalar() {
+                StorageFact::Dense
+            } else {
+                StorageFact::Unknown
+            };
+            ValueFact::proven(ValueKindFact::Logical, shape, storage)
+        }
+        (DatetimeBacking::Civil(_), DatetimeBacking::Civil(_)) => double(shape),
+        (DatetimeBacking::Civil(_), _)
+            if matches!(operand(rhs), Operand::Numeric | Operand::Logical) =>
+        {
+            double(shape)
+        }
+        _ => unknown_host(shape),
+    }
 }
 fn infer(
     request: &CallRequest,
@@ -234,22 +297,9 @@ fn infer(
         }
     }
     let shape = output_shape(request, &mut diagnostics);
-    let output = if operation.is_comparison() && request.arguments.iter().any(zoned_operand) {
-        if request.arguments.len() == 2 && request.arguments.iter().all(zoned_operand) {
-            let storage = if shape.element_count() == Some(1) {
-                StorageFact::Scalar
-            } else if shape.element_count().is_some() || shape.is_definitely_nonscalar() {
-                StorageFact::Dense
-            } else {
-                StorageFact::Unknown
-            };
-            ValueFact::proven(ValueKindFact::Logical, shape, storage)
-        } else {
-            unknown_host(shape)
-        }
-    } else if operation.is_comparison()
-        || (operation == DatetimeBinaryOperation::Minus && rhs == Operand::Datetime)
-    {
+    let output = if operation.is_comparison() {
+        comparison_output(&request.arguments, shape)
+    } else if operation == DatetimeBinaryOperation::Minus && rhs == Operand::Datetime {
         double(shape)
     } else if operation == DatetimeBinaryOperation::Minus && rhs == Operand::Unknown {
         unknown_host(shape)

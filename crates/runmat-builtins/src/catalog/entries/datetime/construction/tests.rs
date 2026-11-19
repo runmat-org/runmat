@@ -59,7 +59,7 @@ fn datetime_is_one_canonical_identity_with_clock_and_host_contract() {
         DATETIME_CATALOG_ENTRY.placement.residency,
         BuiltinResidencyPolicy::GatherToHost
     );
-    assert_eq!(DATETIME_DESCRIPTOR.signatures.len(), 10);
+    assert_eq!(DATETIME_DESCRIPTOR.signatures.len(), 11);
     assert_eq!(DATETIME_CATALOG_ENTRY.documentation.examples.len(), 10);
     assert!(DATETIME_CATALOG_ENTRY
         .documentation
@@ -82,6 +82,13 @@ fn datetime_infers_date_vectors_text_and_component_shapes() {
     );
     assert_eq!(vectors.outputs[0].shape, shape(4, 1));
     assert!(vectors.diagnostics.is_empty());
+    let ValueKindFact::Object(civil) = &vectors.outputs[0].kind else {
+        panic!("civil datetime")
+    };
+    assert_eq!(
+        civil.properties[runmat_types::standard::DATETIME_SERIAL_PROPERTY].shape,
+        shape(4, 1)
+    );
     let empty = inference::infer(
         &request(vec![number(shape(0, 3))], vec![], 1),
         &DATETIME_CATALOG_ENTRY,
@@ -216,6 +223,18 @@ fn datetime_infers_explicit_zoned_posix_input_shape() {
     );
     assert_eq!(result.outputs[0].shape, input);
     assert!(result.diagnostics.is_empty());
+    let ValueKindFact::Object(zoned) = &result.outputs[0].kind else {
+        panic!("zoned datetime")
+    };
+    assert!(zoned
+        .properties
+        .contains_key(runmat_types::standard::DATETIME_INSTANT_SECONDS_PROPERTY));
+    assert!(zoned
+        .properties
+        .contains_key(runmat_types::standard::DATETIME_INSTANT_NANOS_PROPERTY));
+    assert!(!zoned
+        .properties
+        .contains_key(runmat_types::standard::DATETIME_SERIAL_PROPERTY));
 }
 
 #[test]

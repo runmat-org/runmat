@@ -150,6 +150,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut diagnostics = Vec::new();
     let mut positional_end = request.arguments.len();
     let mut explicit_conversion = false;
+    let mut serial_conversion = false;
     let mut posix_conversion = false;
     let mut timezone_seen = false;
     let mut timezone_literal = None;
@@ -196,6 +197,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
             explicit_conversion = true;
             if let Some(value) = request.literals.literal_string_at(value_index) {
+                serial_conversion = value == "datenum";
                 posix_conversion = value == "posixtime";
                 if !matches!(value.as_str(), "datenum" | "posixtime") {
                     diagnostics.push(argument_error(
@@ -371,20 +373,30 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     } else {
         datetime(shape)
     };
-    if posix_conversion && timezone_seen && timezone_literal.as_deref() != Some("") {
+    if !unresolved_options {
         use runmat_types::{standard, NumericClass, NumericDomain, NumericFact};
+        let backing: &[(&str, NumericClass)] =
+            if posix_conversion && timezone_seen && timezone_literal.as_deref() != Some("") {
+                &[
+                    (
+                        standard::DATETIME_INSTANT_SECONDS_PROPERTY,
+                        NumericClass::Int64,
+                    ),
+                    (
+                        standard::DATETIME_INSTANT_NANOS_PROPERTY,
+                        NumericClass::UInt32,
+                    ),
+                ]
+            } else if serial_conversion || !explicit_conversion {
+                // Every successful non-POSIX constructor publishes the civil
+                // serial field, including when an explicitly empty zone is used.
+                &[(standard::DATETIME_SERIAL_PROPERTY, NumericClass::Double)]
+            } else {
+                &[]
+            };
         let shape = output.shape.clone();
         if let ValueKindFact::Object(object) = &mut output.kind {
-            for (field, class) in [
-                (
-                    standard::DATETIME_INSTANT_SECONDS_PROPERTY,
-                    NumericClass::Int64,
-                ),
-                (
-                    standard::DATETIME_INSTANT_NANOS_PROPERTY,
-                    NumericClass::UInt32,
-                ),
-            ] {
+            for &(field, class) in backing {
                 object.properties.insert(
                     field.into(),
                     ValueFact::proven(
