@@ -1,9 +1,11 @@
 use runmat_value::Value;
 
+use crate::testing::{RunnerTextOutput, TestVerbosity};
 use crate::{build_runtime_error, BuiltinResult};
 
 const TEST_RUNNER_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.TestRunner");
+const TEXT_OUTPUT_PROPERTY: &str = "__runmat_runner_text_output";
 
 #[runmat_macros::runtime_builtin(
     name = "matlab.unittest.TestRunner.withTextOutput",
@@ -16,19 +18,7 @@ async fn with_text_output(
     options: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValue> {
     crate::testing::ensure_testing_classes();
-    if !options.len().is_multiple_of(2) {
-        return Err(runner_error(
-            "TestRunner.withTextOutput options must be name-value pairs",
-        ));
-    }
-    if !options.is_empty() {
-        return Err(
-            build_runtime_error("TestRunner.withTextOutput options are not supported yet")
-                .with_identifier("RunMat:Testing:UnsupportedRunnerOption")
-                .with_builtin("matlab.unittest.TestRunner.withTextOutput")
-                .build(),
-        );
-    }
+    let text_output = parse_text_options(runtime.as_ref(), &options)?;
     let create = crate::new_handle_object_builtin(TEST_RUNNER_CLASS.into());
     let runner = match &runtime {
         Some(runtime) => runtime.scope(create).await?,
@@ -36,8 +26,91 @@ async fn with_text_output(
     };
     let runner = crate::execution::RootedValue::in_optional_context(runner, runtime.as_ref())?;
     let plugins = crate::execution::structure::cell::from_values(runtime.as_ref(), &[1, 0], &[])?;
-    set_plugins(runtime.as_ref(), runner.value(), &plugins)?;
+    let settings = [
+        (
+            "Progress",
+            Value::Num(f64::from(text_output.progress as u8)),
+        ),
+        (
+            "Diagnostics",
+            Value::Num(f64::from(text_output.diagnostics as u8)),
+        ),
+        ("Logging", Value::Num(f64::from(text_output.logging as u8))),
+    ];
+    let settings = crate::execution::construct_struct_from_fields_in_optional_context(
+        runtime.as_ref(),
+        settings.iter().map(|(key, value)| (*key, value)),
+    )?;
+    set_runner_property(runtime.as_ref(), runner.value(), "Plugins", &plugins)?;
+    set_runner_property(
+        runtime.as_ref(),
+        runner.value(),
+        TEXT_OUTPUT_PROPERTY,
+        &settings,
+    )?;
     Ok(runner)
+}
+
+fn parse_text_options(
+    runtime: Option<&crate::context::RuntimeContext>,
+    options: &crate::call::BuiltinArguments,
+) -> BuiltinResult<RunnerTextOutput> {
+    if !options.len().is_multiple_of(2) {
+        return Err(runner_error(
+            "TestRunner.withTextOutput options must be name-value pairs",
+        ));
+    }
+    let mut settings = RunnerTextOutput::default();
+    let mut saw_detail = false;
+    let mut saw_logging = false;
+    for pair in options.chunks_exact(2) {
+        let (Some(key), Some(value)) = (pair.get(0), pair.get(1)) else {
+            unreachable!("complete runner option pair");
+        };
+        let name = scalar_text(runtime, key)?;
+        let (seen, detail) = if name.as_str().eq_ignore_ascii_case("OutputDetail") {
+            (&mut saw_detail, true)
+        } else if name.as_str().eq_ignore_ascii_case("LoggingLevel") {
+            (&mut saw_logging, false)
+        } else {
+            return Err(build_runtime_error("expected OutputDetail or LoggingLevel")
+                .with_identifier("RunMat:Testing:UnsupportedRunnerOption")
+                .with_builtin("matlab.unittest.TestRunner.withTextOutput")
+                .build());
+        };
+        if std::mem::replace(seen, true) {
+            return Err(runner_error(
+                "TestRunner options may be specified only once",
+            ));
+        }
+        let level = match value {
+            Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
+                TestVerbosity::from_name(scalar_text(runtime, value)?.as_str())
+            }
+            _ => TestVerbosity::from_numeric_scalar(value),
+        }
+        .ok_or_else(|| runner_error("verbosity must be an integer from 0 to 4 or its name"))?;
+        if detail {
+            settings.progress = level;
+            settings.diagnostics = level;
+        } else {
+            settings.logging = level;
+        }
+    }
+    Ok(settings)
+}
+
+fn scalar_text(
+    runtime: Option<&crate::context::RuntimeContext>,
+    value: &Value,
+) -> BuiltinResult<runmat_value::Utf8Text> {
+    if !matches!(
+        value,
+        Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
+    ) {
+        return Err(runner_error("TestRunner options require scalar text names"));
+    }
+    crate::call::argument_text::convert(value, runtime)
 }
 
 #[runmat_macros::runtime_builtin(
@@ -100,7 +173,7 @@ fn add_plugin(
         &[1, count],
         previous.iter().chain(std::iter::once(plugin.value())),
     )?;
-    set_plugins(runtime, runner.value(), &plugins)?;
+    set_runner_property(runtime, runner.value(), "Plugins", &plugins)?;
     Ok(runner)
 }
 
@@ -122,24 +195,44 @@ async fn run(
     {
         return Err(runner_error("TestRunner.run requires a TestRunner handle"));
     }
-    let plugins = runmat_gc::gc_with_value(&handle.target, |target| {
+    let (plugins, text_output) = runmat_gc::gc_with_value(&handle.target, |target| {
         let Value::Object(object) = target else {
-            return None;
+            return Err(runner_error("TestRunner handle target is invalid"));
         };
-        match object.properties().get("Plugins") {
-            Some(Value::Cell(plugins)) => Some(plugins.data_owner().clone()),
-            _ => Some(runmat_value::OutputListStorage::unbounded(Vec::new())),
-        }
+        let plugins = match object.property("Plugins") {
+            Some(Value::Cell(plugins)) => plugins.data_owner().clone(),
+            None => runmat_value::OutputListStorage::empty(),
+            _ => return Err(runner_error("TestRunner plugin storage is invalid")),
+        };
+        let text_output = match object.property(TEXT_OUTPUT_PROPERTY) {
+            None => None,
+            Some(Value::Struct(settings)) => {
+                let level = |name: &str| {
+                    settings
+                        .fields
+                        .get(name)
+                        .and_then(TestVerbosity::from_numeric_scalar)
+                        .ok_or_else(|| runner_error("TestRunner text output settings are invalid"))
+                };
+                Some(RunnerTextOutput {
+                    progress: level("Progress")?,
+                    diagnostics: level("Diagnostics")?,
+                    logging: level("Logging")?,
+                })
+            }
+            _ => return Err(runner_error("TestRunner text output settings are invalid")),
+        };
+        Ok((plugins, text_output))
     })
-    .map_err(|error| runner_error(format!("failed to read runner plugins: {error}")))?
-    .ok_or_else(|| runner_error("TestRunner plugin storage is invalid"))?;
-    crate::testing::run_test_suite_in_context(runtime, suite, plugins)?.await
+    .map_err(|error| runner_error(format!("failed to read test runner: {error}")))??;
+    crate::testing::run_test_suite_in_context(runtime, suite, plugins, text_output)?.await
 }
 
-fn set_plugins(
+fn set_runner_property(
     runtime: Option<&crate::context::RuntimeContext>,
     runner: &Value,
-    plugins: &crate::execution::RootedValue,
+    name: &str,
+    value: &crate::execution::RootedValue,
 ) -> BuiltinResult<()> {
     let Value::HandleObject(handle) = runner else {
         return Err(runner_error(
@@ -149,12 +242,12 @@ fn set_plugins(
     runmat_gc::gc_with_value_mut(&handle.target, |target| -> BuiltinResult<()> {
         match target {
             Value::Object(object) => {
-                runmat_gc::gc_record_handle_write(&handle.target, plugins.value());
+                runmat_gc::gc_record_handle_write(&handle.target, value.value());
                 crate::execution::object::replacement::replace_property(
                     runtime,
                     object,
-                    "Plugins",
-                    plugins.value().clone(),
+                    name,
+                    value.value().clone(),
                     |message, source| {
                         crate::context::host_allocation::host_allocation_runtime_error(
                             runtime,
@@ -200,7 +293,7 @@ mod tests {
     use futures::executor::block_on;
 
     #[test]
-    fn text_runner_rejects_options_that_it_cannot_apply() {
+    fn text_runner_accepts_known_options_and_rejects_unknown_or_incomplete_pairs() {
         let odd = futures::executor::block_on(with_text_output(
             None,
             vec![Value::String("OutputDetail".into())],
@@ -208,17 +301,35 @@ mod tests {
         .unwrap_err();
         assert_eq!(odd.identifier(), Some("RunMat:Testing:InvalidRunner"));
 
-        let ignored = futures::executor::block_on(with_text_output(
+        let invalid = futures::executor::block_on(with_text_output(
             None,
             vec![
-                Value::String("OutputDetail".into()),
+                Value::String("UnknownOption".into()),
                 Value::String("Verbose".into()),
             ],
         ))
         .unwrap_err();
         assert_eq!(
-            ignored.identifier(),
+            invalid.identifier(),
             Some("RunMat:Testing:UnsupportedRunnerOption")
+        );
+        let options = crate::call::BuiltinArguments::from_borrowed(
+            &[
+                Value::string("OutputDetail"),
+                Value::string("Terse"),
+                Value::string("LoggingLevel"),
+                Value::Int(runmat_value::IntValue::U64(4)),
+            ],
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_text_options(None, &options).unwrap(),
+            RunnerTextOutput {
+                progress: TestVerbosity::Terse,
+                diagnostics: TestVerbosity::Terse,
+                logging: TestVerbosity::Verbose,
+            }
         );
     }
 

@@ -128,20 +128,28 @@ pub(super) fn with_text_output(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,
 ) -> CallInference {
-    let diagnostics = if request.arguments.is_empty() {
-        Vec::new()
-    } else if !request.arguments.len().is_multiple_of(2) {
+    let diagnostics = if !request.arguments.len().is_multiple_of(2) {
         vec![argument_error(
             "RM-TESTING-RUNNER-OPTIONS",
             "withTextOutput requires name-value pairs",
             request.arguments.len() - 1,
         )]
     } else {
-        vec![argument_error(
-            "RM-TESTING-UNSUPPORTED-RUNNER-OPTION",
-            "withTextOutput options are not supported yet",
-            0,
-        )]
+        (0..request.arguments.len())
+            .step_by(2)
+            .filter_map(|index| {
+                let name = request.literals.literal_string_at(index)?;
+                (!name.eq_ignore_ascii_case("OutputDetail")
+                    && !name.eq_ignore_ascii_case("LoggingLevel"))
+                .then(|| {
+                    argument_error(
+                        "RM-TESTING-UNSUPPORTED-RUNNER-OPTION",
+                        "withTextOutput expects OutputDetail or LoggingLevel",
+                        index,
+                    )
+                })
+            })
+            .collect()
     };
     finish_fixed(entry, request, runner(), diagnostics)
 }

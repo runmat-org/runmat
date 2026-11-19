@@ -18,7 +18,7 @@ const HANDLES: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     default: None,
     description: "Cell array of named local function handles, normally from localfunctions.",
 }];
-const OPTIONS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor { name: "nameValue", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "Reserved name-value arguments; all nonempty option lists currently return UnsupportedRunnerOption." }];
+const OPTIONS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor { name: "nameValue", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "Optional OutputDetail and LoggingLevel pairs. Use a numeric level from 0 to 4 or its name." }];
 const RUNNER_AND_PLUGIN: &[BuiltinParamDescriptor] = &[
     BuiltinParamDescriptor {
         name: "runner",
@@ -106,8 +106,8 @@ pub const WITH_TEXT_OUTPUT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         BuiltinErrorDescriptor {
             code: "RM.TESTING.UNSUPPORTED_RUNNER_OPTION",
             identifier: Some("RunMat:Testing:UnsupportedRunnerOption"),
-            when: "Any name-value argument is supplied; runner options are not implemented yet.",
-            message: "TestRunner.withTextOutput options are not supported yet",
+            when: "The name is not OutputDetail or LoggingLevel.",
+            message: "expected OutputDetail or LoggingLevel",
         },
     ],
 };
@@ -244,6 +244,7 @@ pub const TEST_RUNNER_RUN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefini
     effects: &[
         EffectKind::EnvironmentRead,
         EffectKind::FilesystemRead,
+        EffectKind::UserInterface,
         EffectKind::Clock,
         EffectKind::HostCallback,
         EffectKind::MaySuspend,

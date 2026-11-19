@@ -5,13 +5,18 @@ use std::rc::Rc;
 
 use runmat_value::{OutputListStorage, Value};
 
+use super::RunnerTextOutput;
 use crate::context::RuntimeContext;
 use crate::execution::{rooted_continuation, RootedValue, RootedValueLease};
 use crate::BuiltinResult;
 
 pub type RunSuiteFuture = Pin<Box<dyn Future<Output = BuiltinResult<Value>>>>;
-pub type RunSuiteService =
-    dyn Fn(Option<RuntimeContext>, Value, OutputListStorage) -> RunSuiteFuture;
+pub type RunSuiteService = dyn Fn(
+    Option<RuntimeContext>,
+    Value,
+    OutputListStorage,
+    Option<RunnerTextOutput>,
+) -> RunSuiteFuture;
 pub type RunTestsService =
     dyn Fn(Option<RuntimeContext>, crate::call::BuiltinArguments) -> RunSuiteFuture;
 pub type DiscoverTestsService =
@@ -38,7 +43,13 @@ impl std::fmt::Debug for RuntimeTestServices {
 
 impl RuntimeTestServices {
     pub fn new(
-        run_suite: impl Fn(Option<RuntimeContext>, Value, OutputListStorage) -> RunSuiteFuture + 'static,
+        run_suite: impl Fn(
+                Option<RuntimeContext>,
+                Value,
+                OutputListStorage,
+                Option<RunnerTextOutput>,
+            ) -> RunSuiteFuture
+            + 'static,
         run_tests: impl Fn(Option<RuntimeContext>, crate::call::BuiltinArguments) -> RunSuiteFuture
             + 'static,
         discover_tests: impl Fn(Option<RuntimeContext>, crate::call::BuiltinArguments) -> RunSuiteFuture
@@ -104,6 +115,7 @@ pub(crate) fn run_test_suite_in_context(
     runtime: Option<RuntimeContext>,
     suite: Value,
     plugins: OutputListStorage,
+    text_output: Option<RunnerTextOutput>,
 ) -> BuiltinResult<rooted_continuation::RuntimeContinuationFuture<'static, RootedValue>> {
     let service = match runtime.as_ref() {
         Some(runtime) => runtime.state().test_services.borrow().last().cloned(),
@@ -141,7 +153,7 @@ pub(crate) fn run_test_suite_in_context(
                 root,
             } = inputs;
             let owner = SuiteServiceOwner {
-                future: (service.run_suite)(caller, suite, plugins),
+                future: (service.run_suite)(caller, suite, plugins, text_output),
                 _inputs_root: root,
             };
             async move {
@@ -223,7 +235,7 @@ mod tests {
     #[test]
     fn service_installation_is_scoped_and_async_safe() {
         let _guard = install_test_services(RuntimeTestServices::new(
-            |_caller, suite, _plugins| Box::pin(async move { Ok(suite) }),
+            |_caller, suite, _plugins, _text_output| Box::pin(async move { Ok(suite) }),
             |_caller, args| {
                 Box::pin(async move {
                     let count = args.len();
@@ -248,6 +260,7 @@ mod tests {
                     None,
                     suite.clone(),
                     OutputListStorage::unbounded(Vec::new()),
+                    None,
                 )
                 .unwrap()
             )
@@ -267,6 +280,7 @@ mod tests {
                     valid: true,
                 }),
                 OutputListStorage::empty(),
+                None,
             )
             .unwrap();
             drop(input);
@@ -290,7 +304,7 @@ mod tests {
             .with_mex_callback_ancestry(MexCallbackAncestry::from_wire(2).unwrap());
         let unrelated = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
         let service = RuntimeTestServices::new(
-            |_caller, suite, _plugins| Box::pin(async move { Ok(suite) }),
+            |_caller, suite, _plugins, _text_output| Box::pin(async move { Ok(suite) }),
             |caller, _args| {
                 let depth = caller
                     .expect("the caller is selected at admission")

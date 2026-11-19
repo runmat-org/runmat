@@ -1,10 +1,17 @@
 use std::collections::{BTreeMap, HashMap};
 
+use runmat_runtime::testing::RunnerTextOutput;
 use runmat_test::descriptor::TestSelector;
 use runmat_test::discovery::{FrozenTestRunSnapshot, SavedRunSource};
 use runmat_value::Value;
 
 use crate::{CompatMode, RunMatSession};
+
+#[derive(Default)]
+struct MatlabRunOptions {
+    coverage: Option<MatlabCoverageSelection>,
+    text_output: Option<RunnerTextOutput>,
+}
 
 pub(crate) fn services(
     compat: CompatMode,
@@ -22,7 +29,7 @@ pub(crate) fn services(
     let run_parent_mex_lane = parent_mex_lane.clone();
     let run = move |caller: Option<runmat_runtime::context::RuntimeContext>,
                     args: runmat_runtime::call::BuiltinArguments,
-                    coverage: Option<MatlabCoverageSelection>| {
+                    options: MatlabRunOptions| {
         let project = run_project.clone();
         #[cfg(not(target_arch = "wasm32"))]
         let child_tasks = run_child_tasks.clone();
@@ -33,7 +40,7 @@ pub(crate) fn services(
             project,
             caller,
             args,
-            coverage,
+            options,
             #[cfg(not(target_arch = "wasm32"))]
             child_tasks,
             #[cfg(not(target_arch = "wasm32"))]
@@ -47,7 +54,7 @@ pub(crate) fn services(
     #[cfg(not(target_arch = "wasm32"))]
     let discover_parent_mex_lane = parent_mex_lane;
     runmat_runtime::testing::RuntimeTestServices::new(
-        move |caller, suite, plugins| {
+        move |caller, suite, plugins, text_output| {
             let args = suite_targets(suite);
             let coverage = plugins.iter().find_map(coverage_plugin_selection);
             let args =
@@ -56,9 +63,16 @@ pub(crate) fn services(
                     Ok(args) => args,
                     Err(error) => return Box::pin(async move { Err(error) }),
                 };
-            suite_run(caller, args, coverage)
+            suite_run(
+                caller,
+                args,
+                MatlabRunOptions {
+                    coverage,
+                    text_output,
+                },
+            )
         },
-        move |caller, args| run(caller, args, None),
+        move |caller, args| run(caller, args, MatlabRunOptions::default()),
         move |caller, args| {
             let project = discover_project.clone();
             #[cfg(not(target_arch = "wasm32"))]
@@ -87,7 +101,7 @@ fn run_arguments_continuation(
     project: Option<runmat_package::FrozenProjectHandoff>,
     caller: Option<runmat_runtime::context::RuntimeContext>,
     args: runmat_runtime::call::BuiltinArguments,
-    coverage: Option<MatlabCoverageSelection>,
+    options: MatlabRunOptions,
     #[cfg(not(target_arch = "wasm32"))]
     child_tasks: runmat_runtime::context::RuntimeLocalTaskChildFactory,
     #[cfg(not(target_arch = "wasm32"))] parent_mex_lane: Option<
@@ -102,7 +116,7 @@ fn run_arguments_continuation(
             project,
             caller,
             args,
-            coverage,
+            options,
             #[cfg(not(target_arch = "wasm32"))]
             child_tasks,
             #[cfg(not(target_arch = "wasm32"))]
@@ -119,7 +133,7 @@ fn run_arguments_continuation(
                 project,
                 caller,
                 args,
-                coverage,
+                options,
                 #[cfg(not(target_arch = "wasm32"))]
                 child_tasks,
                 #[cfg(not(target_arch = "wasm32"))]
@@ -140,7 +154,7 @@ async fn run_arguments(
     project: Option<runmat_package::FrozenProjectHandoff>,
     caller: Option<runmat_runtime::context::RuntimeContext>,
     args: runmat_runtime::call::BuiltinArguments,
-    coverage: Option<MatlabCoverageSelection>,
+    options: MatlabRunOptions,
     #[cfg(not(target_arch = "wasm32"))]
     child_tasks: runmat_runtime::context::RuntimeLocalTaskChildFactory,
     #[cfg(not(target_arch = "wasm32"))] parent_mex_lane: Option<
@@ -149,6 +163,7 @@ async fn run_arguments(
 ) -> runmat_runtime::BuiltinResult<Value> {
     let (snapshot, selected_names, requested_coverage) =
         snapshot_from_arguments(compat, project.as_ref(), args, caller.as_ref()).await?;
+    let reporter = options.text_output.zip(caller.clone());
     let parent = caller.as_ref().map(|runtime| runtime.cancellation());
     let mut session = construct_child_session(
         compat,
@@ -199,8 +214,19 @@ async fn run_arguments(
     })?
     .await?;
     let run = completed_run.expect("successful test continuation produces its report");
-    let coverage = coverage.or_else(|| requested_coverage.then(MatlabCoverageSelection::default));
-    result_value(&runtime, &run, coverage.as_ref())
+    let coverage = options
+        .coverage
+        .or_else(|| requested_coverage.then(MatlabCoverageSelection::default));
+    let value = result_value(
+        &runtime,
+        &run,
+        coverage.as_ref(),
+        options.text_output.is_some(),
+    )?;
+    if let Some((settings, destination)) = reporter {
+        super::runner_text::report(&destination, &run, settings)?;
+    }
+    Ok(value)
 }
 
 async fn discover_arguments(
@@ -410,6 +436,7 @@ fn result_value(
     runtime: &runmat_runtime::context::RuntimeContext,
     run: &super::CoreTestRun,
     coverage_selection: Option<&MatlabCoverageSelection>,
+    text_runner: bool,
 ) -> runmat_runtime::BuiltinResult<Value> {
     let coverage = if let Some(selection) = coverage_selection {
         let aggregate = runmat_test::coverage::merge_coverage(run.coverage.clone())
@@ -440,12 +467,18 @@ fn result_value(
                 result,
             )?;
             let file = display_source_path(&descriptor.procedure.source);
-            let details = result
-                .attempts
-                .last()
-                .and_then(|attempt| attempt.diagnostics.first())
-                .map(|diagnostic| diagnostic.message.as_str())
-                .unwrap_or_default();
+            // Text output does not install a diagnostic recording plugin.
+            let details = if text_runner {
+                Value::Struct(runmat_value::StructValue::new())
+            } else {
+                let message = result
+                    .attempts
+                    .last()
+                    .and_then(|attempt| attempt.diagnostics.first())
+                    .map(|diagnostic| diagnostic.message.as_str())
+                    .unwrap_or_default();
+                projected_text(runtime, message)?
+            };
             let updates = [
                 ("TestFile", projected_text(runtime, &file)?),
                 (
@@ -455,7 +488,7 @@ fn result_value(
                             .map_or(f64::NAN, |duration| duration.as_secs_f64()),
                     ),
                 ),
-                ("Details", projected_text(runtime, details)?),
+                ("Details", details),
             ];
             let value = runmat_runtime::testing::replace_object_properties_in_context(
                 runtime,

@@ -3,6 +3,7 @@ mod constraint_equality;
 mod context;
 mod objects;
 mod services;
+mod runner_text;
 
 pub use class_registry::ensure_testing_classes;
 pub(crate) use constraint_equality::constraint_values_equal;
@@ -24,3 +25,4 @@ pub use services::{
     discover_tests, discover_tests_in_context, install_test_services, run_tests,
     run_tests_in_context, RunSuiteFuture, RuntimeTestServices, TestServicesGuard,
 };
+pub use runner_text::{RunnerTextOutput, TestVerbosity};

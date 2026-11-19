@@ -107,8 +107,7 @@ fn proven_invalid_forms_report_diagnostics_without_guessing_runtime_outcomes() {
         &WITH_TEXT_OUTPUT_CATALOG_ENTRY
     )
     .diagnostics
-    .iter()
-    .any(|item| item.code == "RM-TESTING-UNSUPPORTED-RUNNER-OPTION"));
+    .is_empty());
     assert!(inference::add_plugin(
         &call(vec![number.clone(), number.clone()], 1),
         &ADD_PLUGIN_CATALOG_ENTRY

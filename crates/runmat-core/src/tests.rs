@@ -10760,6 +10760,7 @@ function testAlpha(testCase)
 end
 
 function testBeta(testCase)
+  testCase.log('Detailed', 'runner-visible-log');
   testCase.verifyTrue(true);
 end
 "#,
@@ -10769,7 +10770,7 @@ end
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let outcome = execute_text_request(
         &mut session,
-        "suite = testsuite('selectionTests.m', 'Name', 'testBeta'); runner = matlab.unittest.TestRunner.withTextOutput(); results = runner.run(suite);",
+        "suite = testsuite('selectionTests.m', 'Name', 'testBeta'); runner = matlab.unittest.TestRunner.withTextOutput('LoggingLevel', 'Detailed'); results = runner.run(suite);",
     )
     .expect("exec succeeds");
     assert!(
@@ -10799,6 +10800,24 @@ end
         result.properties().get("Duration"),
         Some(runmat_value::Value::Num(seconds)) if seconds.is_finite() && *seconds > 0.0
     ));
+    assert!(matches!(
+        result.properties().get("Details"),
+        Some(runmat_value::Value::Struct(details)) if details.fields.is_empty()
+    ));
+    let text: String = outcome
+        .streams
+        .iter()
+        .map(|entry| entry.text.as_str())
+        .collect();
+    assert!(text.contains("1 passed, 0 failed, 0 incomplete"), "{text:?}");
+    assert!(text.contains("runner-visible-log"), "{text:?}");
+    let quiet = execute_text_request(
+        &mut session,
+        "runner = matlab.unittest.TestRunner.withTextOutput('OutputDetail', 0, 'LoggingLevel', 4); results = runner.run(suite);",
+    )
+    .expect("exec succeeds");
+    assert!(quiet.diagnostics.is_empty(), "{:?}", quiet.diagnostics);
+    assert!(quiet.streams.iter().next().is_none());
 }
 
 #[test]
