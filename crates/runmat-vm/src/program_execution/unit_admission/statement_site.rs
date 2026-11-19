@@ -331,7 +331,15 @@ fn locate_file_line<'a>(
     if ambiguous {
         return Err(StatementSiteError::AmbiguousBoundary(boundary.start()));
     }
-    boundary.into_site(text, revision, source, origin).map(Some)
+    boundary
+        .into_site(
+            text,
+            revision,
+            source,
+            origin,
+            SourceStopTiming::BeforeStatement,
+        )
+        .map(Some)
 }
 
 impl RuntimeBoundExecutableUnit {

@@ -13,6 +13,8 @@ mod shared;
 mod selected_dialog_browser;
 #[path = "support/session_input_browser.rs"]
 mod session_input_browser;
+#[path = "support/debugger_browser.rs"]
+mod debugger_browser;
 
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
