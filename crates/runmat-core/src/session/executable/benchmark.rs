@@ -244,4 +244,29 @@ mod tests {
             assert_eq!(source.relative_path, expected_path);
         }
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    #[ignore = "offline benchmark qualification: executes all four full numerical workloads"]
+    async fn versioned_numerical_benchmark_executes_four_recipe_workloads() {
+        let mut session = RunMatSession::with_options(false, false).unwrap();
+        let workloads = session.compile_numerical_benchmark().await.unwrap();
+        let samples = session
+            .measure_compiled_numerical_benchmark(
+                &workloads,
+                NonZeroUsize::MIN,
+                &InvocationControl::default(),
+            )
+            .await
+            .unwrap();
+        let runmat_value::Value::Tensor(samples) = samples.value() else {
+            panic!("expected a double matrix of numerical benchmark timings");
+        };
+        assert_eq!(samples.shape(), &[1, NumericalBenchmarkTask::ORDER.len()]);
+        let seconds = samples.as_f64_slice().unwrap();
+        for (task, seconds) in NumericalBenchmarkTask::ORDER.iter().zip(seconds) {
+            assert!(seconds.is_finite() && *seconds >= 0., "{task:?}: {seconds}");
+        }
+        eprintln!("{} seconds: {seconds:?}", workloads.recipe());
+    }
 }
