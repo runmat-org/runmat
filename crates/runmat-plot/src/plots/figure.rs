@@ -505,7 +505,9 @@ mod metadata_budget;
 pub use metadata_budget::FigureMetadataOverlay;
 #[path = "figure/ui_table.rs"]
 mod ui_table;
-pub use ui_table::UiTablePresentation;
+pub use ui_table::{
+    UiTableCellStyle, UiTablePresentation, UiTableStyleLayer, UiTableStyleTarget, UiTableTextAlignment,
+};
 
 impl Figure {
     /// Proposed text metadata uses the same retained-body accounting as a
@@ -706,6 +708,20 @@ impl Figure {
         } else {
             false
         }
+    }
+
+    /// Replace visual cell overrides on a locally owned Figure candidate.
+    /// The runtime registry authenticates the live receiver before committing.
+    pub fn replace_ui_table_styles(
+        &mut self,
+        id: u32,
+        styles: Vec<UiTableStyleLayer>,
+    ) -> Result<(), &'static str> {
+        self.ui_tables
+            .iter_mut()
+            .find(|table| table.id() == id)
+            .ok_or("no table projection with that id")?
+            .replace_styles(styles)
     }
 
     fn ensure_axes_metadata_capacity(&mut self, min_len: usize) {

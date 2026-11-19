@@ -4,7 +4,10 @@ use super::*;
 
 #[test]
 fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
-    use crate::plots::figure::{FigureKind, UiTablePresentation};
+    use crate::plots::figure::{
+        FigureKind, UiTableCellStyle, UiTablePresentation, UiTableStyleLayer, UiTableStyleTarget,
+        UiTableTextAlignment,
+    };
 
     let mut figure = Figure::new_with_kind(FigureKind::Ui);
     let before = figure.retained_snapshot_bytes().unwrap();
@@ -20,11 +23,46 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     assert!(figure.insert_ui_table(preview.clone()).is_ok());
     assert!(figure.insert_ui_table(preview.clone()).is_err());
     assert!(figure.retained_snapshot_bytes().unwrap() > before);
+    let table_style = UiTableStyleLayer {
+        target: UiTableStyleTarget::Table,
+        style: UiTableCellStyle {
+            background: Some([0.1, 0.2, 0.3]),
+            foreground: Some([1.0, 1.0, 1.0]),
+            alignment: None,
+        },
+    };
+    let cell_style = UiTableStyleLayer {
+        target: UiTableStyleTarget::Cell { row: 0, column: 0 },
+        style: UiTableCellStyle {
+            background: None,
+            foreground: Some([0.9, 0.8, 0.7]),
+            alignment: Some(UiTableTextAlignment::Right),
+        },
+    };
+    figure
+        .replace_ui_table_styles(7, vec![table_style, cell_style])
+        .unwrap();
+    let expected = UiTableCellStyle {
+        background: table_style.style.background,
+        ..cell_style.style
+    };
+    let before_refusal = figure.ui_tables()[0].clone();
+    let outside = UiTableStyleLayer {
+        target: UiTableStyleTarget::Row { row: 3 },
+        style: table_style.style,
+    };
+    assert!(figure.replace_ui_table_styles(7, vec![outside]).is_err());
+    assert_eq!(figure.ui_tables()[0], before_refusal);
+    assert_eq!(figure.ui_tables()[0].cell_style(0, 0), expected);
     let scene = FigureScene::capture(&figure);
     assert_eq!(scene.schema_version, FigureScene::UI_TABLE_SCHEMA_VERSION);
     let content = serde_json::to_vec(&scene).unwrap();
     let reopened: FigureScene = serde_json::from_slice(&content).unwrap();
-    assert_eq!(reopened.into_figure().unwrap().ui_tables(), &[preview]);
+    let mut reopened = reopened.into_figure().unwrap();
+    assert_eq!(reopened.ui_tables(), &[before_refusal]);
+    assert_eq!(reopened.ui_tables()[0].cell_style(0, 0), expected);
+    reopened.replace_ui_table_styles(7, vec![]).unwrap();
+    assert_eq!(reopened.ui_tables(), &[preview]);
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! Literal table cells painted by the shared native/browser product overlay.
 
+use crate::plots::figure::{UiTableCellStyle, UiTableTextAlignment};
 use crate::plots::Figure;
 use egui::{pos2, vec2, Align2, FontId, Painter, Rect, Stroke};
 
@@ -39,7 +40,13 @@ pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure) {
                         break;
                     }
                     let rect = Rect::from_min_size(pos2(x, y), vec2(column_width, ROW));
-                    cell(&painter, rect, &values[col], visuals.text_color());
+                    paint_styled_cell(
+                        &painter,
+                        rect,
+                        &values[col],
+                        table.cell_style(row, col),
+                        visuals.text_color(),
+                    );
                 }
             }
         }
@@ -70,15 +77,91 @@ pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure) {
 }
 
 fn cell(painter: &Painter, rect: Rect, text: &str, color: egui::Color32) {
+    paint_styled_cell(painter, rect, text, UiTableCellStyle::default(), color);
+}
+
+fn paint_styled_cell(
+    painter: &Painter,
+    rect: Rect,
+    text: &str,
+    style: UiTableCellStyle,
+    default_text_color: egui::Color32,
+) {
     let bounds = rect.intersect(painter.clip_rect());
     if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
         return;
     }
-    painter.with_clip_rect(bounds).text(
-        pos2(rect.left() + 6.0, rect.center().y),
-        Align2::LEFT_CENTER,
+    let painter = painter.with_clip_rect(bounds);
+    if let Some(background) = style.background {
+        painter.rect_filled(rect, 0.0, rgb(background));
+    }
+    let (x, anchor) = match style.alignment.unwrap_or(UiTableTextAlignment::Left) {
+        UiTableTextAlignment::Left => (rect.left() + 6.0, Align2::LEFT_CENTER),
+        UiTableTextAlignment::Center => (rect.center().x, Align2::CENTER_CENTER),
+        UiTableTextAlignment::Right => (rect.right() - 6.0, Align2::RIGHT_CENTER),
+    };
+    painter.text(
+        pos2(x, rect.center().y),
+        anchor,
         text,
         FontId::proportional(12.0),
-        color,
+        style.foreground.map_or(default_text_color, rgb),
     );
+}
+
+fn rgb([r, g, b]: [f64; 3]) -> egui::Color32 {
+    let byte = |component: f64| (component * 255.0).round() as u8;
+    egui::Color32::from_rgb(byte(r), byte(g), byte(b))
+}
+
+#[cfg(test)]
+#[test]
+fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
+    use crate::plots::figure::{
+        FigureKind, UiTablePresentation, UiTableStyleLayer, UiTableStyleTarget,
+    };
+
+    let mut figure = Figure::new_with_kind(FigureKind::Ui);
+    let position = [20.0, 20.0, 200.0, 90.0];
+    figure
+        .insert_ui_table(
+            UiTablePresentation::new(
+                0,
+                position,
+                1,
+                1,
+                vec!["Amount".into()],
+                vec![vec!["10".into()]],
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let selected_color = [1.0, 0.0, 1.0];
+    figure
+        .replace_ui_table_styles(
+            0,
+            vec![UiTableStyleLayer {
+                target: UiTableStyleTarget::Cell { row: 0, column: 0 },
+                style: UiTableCellStyle {
+                    background: Some(selected_color),
+                    foreground: None,
+                    alignment: None,
+                },
+            }],
+        )
+        .unwrap();
+    let context = egui::Context::default();
+    let display_area = Rect::from_min_size(pos2(0.0, 0.0), vec2(500.0, 300.0));
+    let result = context.run(
+        egui::RawInput {
+            screen_rect: Some(display_area),
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| paint(ui, display_area, &figure));
+        },
+    );
+    assert!(result.shapes.iter().any(|clip| {
+        matches!(&clip.shape, egui::Shape::Rect(rect) if rect.fill == rgb(selected_color))
+    }));
 }
