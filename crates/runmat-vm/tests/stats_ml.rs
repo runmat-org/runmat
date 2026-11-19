@@ -162,6 +162,41 @@ fn mle_point_estimates_use_the_compiled_fitting_path() {
 }
 
 #[test]
+fn mle_exact_continuous_intervals_use_the_compiled_output_contract() {
+    execute_source(
+        r#"
+        [p,ci] = mle([1;4;99;NaN;20], Frequency=[2;1;NaN;7;0], Alpha=0.1);
+        assert(isequal(size(p),[1 2]) && isequal(size(ci),[2 2]));
+        assert(isa(ci,'double') && abs(p(1)-2)<1e-11 && abs(p(2)-sqrt(2))<1e-11);
+        % Expanded sample [1;1;4] has SSE=6 and two degrees of freedom.
+        % Student-t(2) and chi-square(2) have closed-form quantiles.
+        expected = [-0.9199855803537265 1.0007120475371536;
+                     4.9199855803537265 7.6476909743183965];
+        assert(all(all(abs(ci-expected)<1e-10)));
+        [lp,lc] = mle(exp([1;1;4]), 'Distribution','Lognormal', 'Alpha',0.1);
+        assert(isequal(size(lc),[2 2]));
+        assert(all(abs(lp-p)<1e-11) && all(all(abs(lc-expected)<1e-10)));
+        [m,ec] = mle(2, Distribution="Exponential");
+        assert(m == 2 && isequal(size(ec),[2 1]));
+        assert(abs(ec(1)-0.5421700613636335)<1e-11 && abs(ec(2)-78.99578041041443)<1e-10);
+        % An upper-tail inverse must keep the requested probability, since
+        % subtracting this Alpha/2 from one rounds back to one.
+        [~,wide] = mle(2, Distribution="Exponential", Alpha=1e-20);
+        assert(abs(wide(1)-0.04278546280617398)<1e-11 && abs(wide(2)/4e20-1)<1e-11);
+        bad = false;
+        try
+            [p,ci] = mle([1;2], Distribution="Poisson");
+        catch err
+            bad = strcmp(err.identifier, 'RunMat:mle:UnsupportedForm');
+        end
+        assert(bad);
+        "#,
+    )
+    .expect("compiled mle returns exact continuous confidence limits and refuses ambiguous Poisson intervals");
+    assert!(execute_source("[a,b,c] = mle([1;2;3]);").is_err());
+}
+
+#[test]
 fn mnrfit_surface_executes_from_scripts() {
     let vars = execute_source(
         "X = [0; 1; 2; 3; 4]; y = [1; 2; 1; 2; 2]; [B,dev,stats] = mnrfit(X, y, 'IterationLimit', 200, 'Tolerance', 1e-7); sz = size(B); rows = sz(1); cols = sz(2); se = stats.se; sesz = size(se); serows = sesz(1); secols = sesz(2); dfe = stats.dfe; cn = stats.classNames; c1 = cn(1); c2 = cn(2);",

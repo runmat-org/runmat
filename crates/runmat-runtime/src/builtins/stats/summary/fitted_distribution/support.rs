@@ -154,10 +154,40 @@ pub(super) fn invert_positive(
     if p == 1.0 {
         return Ok(f64::INFINITY);
     }
-    let mut lo = 0.0;
+    invert_positive_between(p, initial_hi, |x| Ok(cdf(x)), None, poll)
+}
+
+/// Retain the requested tail and search representable nonnegative values.
+/// Unlike the legacy arithmetic search this can resolve roots near zero
+/// without turning a small upper-tail probability into rounded `1 - p`.
+pub(super) fn invert_positive_tail(
+    p: f64,
+    initial_hi: f64,
+    tail: runmat_builtins::DistributionTail,
+    cdf: impl Fn(f64) -> BuiltinResult<f64>,
+    poll: impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<f64> {
+    poll()?;
+    invert_positive_between(p, initial_hi, cdf, Some(tail), poll)
+}
+
+fn invert_positive_between(
+    p: f64,
+    initial_hi: f64,
+    cdf: impl Fn(f64) -> BuiltinResult<f64>,
+    tail: Option<runmat_builtins::DistributionTail>,
+    poll: impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<f64> {
+    let upper = matches!(tail, Some(runmat_builtins::DistributionTail::Upper));
+    let target = if upper { -p } else { p };
+    let increasing_tail = |x| -> BuiltinResult<f64> {
+        let value = cdf(x)?;
+        Ok(if upper { -value } else { value })
+    };
+    let mut lo: f64 = 0.0;
     let mut hi = initial_hi.max(1.0);
     let mut iter = 0;
-    while cdf(hi) < p {
+    while increasing_tail(hi)? < target {
         poll()?;
         hi *= 2.0;
         iter += 1;
@@ -167,8 +197,16 @@ pub(super) fn invert_positive(
     }
     for _ in 0..160 {
         poll()?;
-        let mid = 0.5 * (lo + hi);
-        if cdf(mid) >= p {
+        let mid = if tail.is_some() {
+            let dist = hi.to_bits() - lo.to_bits();
+            if dist <= 1 {
+                return Ok(hi);
+            }
+            f64::from_bits(lo.to_bits() + dist / 2)
+        } else {
+            0.5 * (lo + hi)
+        };
+        if increasing_tail(mid)? >= target {
             hi = mid;
         } else {
             lo = mid;

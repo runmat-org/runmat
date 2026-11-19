@@ -1,10 +1,11 @@
-//! Point estimates through the shared fitted-distribution numerical owner.
+//! Point estimates and exact intervals through shared distribution numerics.
 
 use super::*;
 use crate::builtins::common::arg_tokens::scalar_keyword_of;
 use crate::call::BuiltinArguments;
 use crate::context::{host_allocation::require_unbounded_workspace, RuntimeContext};
 use crate::execution::ExecutionServiceError;
+use runmat_builtins::DistributionTail;
 use runmat_macros::runtime_builtin;
 
 const MLE: FitPurpose = FitPurpose::Mle;
@@ -22,10 +23,9 @@ fn mle_builtin(
     data: Value,
     options: BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    if requested_outputs.unwrap_or(1) > 1 {
-        return Err(unsupported(
-            "confidence-interval output is not supported yet",
-        ));
+    let outputs = requested_outputs.unwrap_or(1);
+    if outputs > 2 {
+        return Err(MLE.invalid("at most two outputs may be requested"));
     }
     let data = host_double_vector(&data, "observations")?;
     require_unbounded_workspace(
@@ -33,7 +33,16 @@ fn mle_builtin(
         "mle",
         "fitting workspace is not available under a finite host-memory policy",
     )?;
-    let (family, frequency) = parse_options(&options)?;
+    let Options {
+        family,
+        frequency,
+        alpha,
+    } = parse_options(&options)?;
+    if outputs == 2 && family == DistributionKind::Poisson {
+        return Err(unsupported(
+            "Poisson confidence intervals are not supported yet",
+        ));
+    }
     let check_cancelled = || {
         if runtime.as_ref().is_some_and(RuntimeContext::is_cancelled) {
             Err(ExecutionServiceError::Cancelled.into_runtime_error_in_context(runtime.as_ref()))
@@ -57,7 +66,19 @@ fn mle_builtin(
             "zero-scale Normal and Lognormal fits are not supported yet",
         ));
     }
-    match parameters.as_slice() {
+    let confidence = if outputs == 2 {
+        Some(confidence_interval(
+            family,
+            &parameters,
+            sample.total_weight,
+            alpha,
+            check_cancelled,
+        )?)
+    } else {
+        None
+    };
+    check_cancelled()?;
+    let point = match parameters.as_slice() {
         [parameter] => Ok(Value::Num(*parameter)),
         _ => {
             let width = parameters.len();
@@ -65,7 +86,92 @@ fn mle_builtin(
                 .map(Value::Tensor)
                 .map_err(|message| internal_for("mle", format!("mle: {message}")))
         }
+    }?;
+    Ok(match confidence {
+        None => point,
+        Some(interval) => Value::output_list(vec![point, Value::Tensor(interval)]),
+    })
+}
+
+fn confidence_interval(
+    family: DistributionKind,
+    estimates: &[f64],
+    observations: f64,
+    alpha: f64,
+    poll: impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<Tensor> {
+    let tail = 0.5 * alpha;
+    if tail == 0.0 {
+        return Err(MLE.numerical("confidence tail is below the double-precision range"));
     }
+    let gamma = |shape, side| {
+        let upper = side == DistributionTail::Upper;
+        let quantile = invert_positive_tail(
+            tail,
+            shape,
+            side,
+            |x| {
+                distribution_math::checked_regularized_gamma_tail(shape, x, upper).ok_or_else(
+                    || MLE.numerical("confidence-interval gamma pivot did not converge"),
+                )
+            },
+            &poll,
+        )?;
+        if quantile.is_finite() && quantile >= f64::MIN_POSITIVE {
+            Ok(quantile)
+        } else {
+            Err(MLE
+                .numerical("confidence-interval gamma pivot is outside the double-precision range"))
+        }
+    };
+    let (data, width) = match (family, estimates) {
+        (DistributionKind::Normal | DistributionKind::Lognormal, &[mu, sigma]) => {
+            // For logged observations Lognormal has the same pivots as Normal.
+            // The point estimate divides SSE by N; the t and chi-square pivots
+            // use N-1 degrees of freedom and the same SSE.
+            let df = observations - 1.0;
+            if df <= 0.0 {
+                return Err(
+                    MLE.invalid("Normal and Lognormal intervals require at least two observations")
+                );
+            }
+            let upper = gamma(df / 2.0, DistributionTail::Upper)?;
+            let lower = gamma(df / 2.0, DistributionTail::Lower)?;
+            poll()?;
+            let t = distribution_math::student_t_inv_upper_tail(tail, df);
+            let half = sigma * (t / df.sqrt());
+            let numerator = (observations * 0.5).sqrt();
+            let lower_scale = sigma * (numerator / upper.sqrt());
+            let upper_scale = sigma * (numerator / lower.sqrt());
+            if lower_scale == 0.0 || upper_scale == 0.0 {
+                return Err(MLE.numerical("confidence scale is below the double-precision range"));
+            }
+            (vec![mu - half, mu + half, lower_scale, upper_scale], 2)
+        }
+        (DistributionKind::Exponential, &[mean]) => {
+            // Sum(X)/mu follows Gamma(N, 1) for N uncensored observations.
+            let upper = gamma(observations, DistributionTail::Upper)?;
+            let lower = gamma(observations, DistributionTail::Lower)?;
+            let lo = mean * (observations / upper);
+            let hi = mean * (observations / lower);
+            if lo == 0.0 || hi == 0.0 {
+                return Err(MLE.numerical("confidence mean is below the double-precision range"));
+            }
+            (vec![lo, hi], 1)
+        }
+        _ => {
+            return Err(unsupported(
+                "confidence intervals are not supported for this family",
+            ))
+        }
+    };
+    if !data.iter().all(|bound| bound.is_finite())
+        || data.chunks_exact(2).any(|bounds| bounds[0] > bounds[1])
+    {
+        return Err(MLE.numerical("confidence bounds are outside the double-precision range"));
+    }
+    Tensor::new(data, vec![2, width])
+        .map_err(|message| internal_for("mle", format!("mle: {message}")))
 }
 
 fn host_double_vector<'a>(value: &'a Value, role: &str) -> BuiltinResult<&'a [f64]> {
@@ -86,7 +192,13 @@ fn host_double_vector<'a>(value: &'a Value, role: &str) -> BuiltinResult<&'a [f6
     }
 }
 
-fn parse_options(options: &BuiltinArguments) -> BuiltinResult<(DistributionKind, Option<&[f64]>)> {
+struct Options<'a> {
+    family: DistributionKind,
+    frequency: Option<&'a [f64]>,
+    alpha: f64,
+}
+
+fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
     if options.len() % 2 != 0 {
         return Err(MLE.invalid("name-value options must be paired"));
     }
@@ -137,7 +249,11 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<(DistributionKind,
             _ => return Err(MLE.invalid(format_args!("unknown option '{key}'"))),
         }
     }
-    Ok((family.unwrap_or(DistributionKind::Normal), frequency))
+    Ok(Options {
+        family: family.unwrap_or(DistributionKind::Normal),
+        frequency,
+        alpha: alpha.unwrap_or(0.05),
+    })
 }
 
 fn option_text(value: &Value, role: &str) -> BuiltinResult<String> {

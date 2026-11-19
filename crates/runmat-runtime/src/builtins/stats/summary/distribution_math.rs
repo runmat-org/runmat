@@ -261,40 +261,47 @@ pub(crate) fn regularized_beta_from_log_x(log_x: f64, a: f64, b: f64) -> f64 {
 }
 
 pub(crate) fn regularized_gamma_p(a: f64, x: f64) -> f64 {
-    if a.is_nan() || x.is_nan() || a <= 0.0 {
-        return f64::NAN;
-    }
-    if x <= 0.0 {
-        return 0.0;
-    }
-    if x == f64::INFINITY {
-        return 1.0;
-    }
-    if x < a + 1.0 {
-        gamma_series_p(a, x)
-    } else {
-        1.0 - gamma_continued_fraction_q(a, x)
-    }
+    regularized_gamma_tail(a, x, false).0
 }
 
 pub(crate) fn regularized_gamma_q(a: f64, x: f64) -> f64 {
-    if a.is_nan() || x.is_nan() || a <= 0.0 {
-        return f64::NAN;
-    }
-    if x <= 0.0 {
-        return 1.0;
-    }
-    if x == f64::INFINITY {
-        return 0.0;
-    }
-    if x < a + 1.0 {
-        1.0 - gamma_series_p(a, x)
-    } else {
-        gamma_continued_fraction_q(a, x)
-    }
+    regularized_gamma_tail(a, x, true).0
 }
 
-fn gamma_series_p(a: f64, x: f64) -> f64 {
+/// Use the same gamma evaluation as the distribution builtins, but refuse an
+/// interval pivot when the underlying series or fraction did not converge.
+pub(super) fn checked_regularized_gamma_tail(a: f64, x: f64, upper: bool) -> Option<f64> {
+    let (value, converged) = regularized_gamma_tail(a, x, upper);
+    (converged && (0.0..=1.0).contains(&value)).then_some(value)
+}
+
+fn regularized_gamma_tail(a: f64, x: f64, upper: bool) -> (f64, bool) {
+    if a.is_nan() || x.is_nan() || a <= 0.0 {
+        return (f64::NAN, false);
+    }
+    if x <= 0.0 {
+        return (if upper { 1.0 } else { 0.0 }, true);
+    }
+    if x == f64::INFINITY {
+        return (if upper { 0.0 } else { 1.0 }, true);
+    }
+    let direct_upper = x >= a + 1.0;
+    let (value, converged) = if direct_upper {
+        gamma_continued_fraction_q(a, x)
+    } else {
+        gamma_series_p(a, x)
+    };
+    (
+        if upper == direct_upper {
+            value
+        } else {
+            1.0 - value
+        },
+        converged,
+    )
+}
+
+fn gamma_series_p(a: f64, x: f64) -> (f64, bool) {
     const MAX_ITER: usize = 512;
     const EPS: f64 = 3.0e-14;
 
@@ -302,18 +309,20 @@ fn gamma_series_p(a: f64, x: f64) -> f64 {
     let mut ap = a;
     let mut sum = 1.0 / a;
     let mut del = sum;
+    let mut converged = false;
     for _ in 0..MAX_ITER {
         ap += 1.0;
         del *= x / ap;
         sum += del;
         if del.abs() <= sum.abs() * EPS {
+            converged = true;
             break;
         }
     }
-    sum * (-x + a * x.ln() - gln).exp()
+    (sum * (-x + a * x.ln() - gln).exp(), converged)
 }
 
-fn gamma_continued_fraction_q(a: f64, x: f64) -> f64 {
+fn gamma_continued_fraction_q(a: f64, x: f64) -> (f64, bool) {
     const MAX_ITER: usize = 512;
     const EPS: f64 = 3.0e-14;
     const FP_MIN: f64 = 1.0e-300;
@@ -323,6 +332,7 @@ fn gamma_continued_fraction_q(a: f64, x: f64) -> f64 {
     let mut c = 1.0 / FP_MIN;
     let mut d = 1.0 / b.max(FP_MIN);
     let mut h = d;
+    let mut converged = false;
     for i in 1..=MAX_ITER {
         let i_f = i as f64;
         let an = -i_f * (i_f - a);
@@ -339,10 +349,11 @@ fn gamma_continued_fraction_q(a: f64, x: f64) -> f64 {
         let del = d * c;
         h *= del;
         if (del - 1.0).abs() <= EPS {
+            converged = true;
             break;
         }
     }
-    (-x + a * x.ln() - gln).exp() * h
+    ((-x + a * x.ln() - gln).exp() * h, converged)
 }
 
 fn beta_continued_fraction(a: f64, b: f64, x: f64) -> f64 {

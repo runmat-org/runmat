@@ -1,4 +1,4 @@
-//! Maximum likelihood point-estimate contract.
+//! Maximum likelihood point-estimate and confidence-interval contract.
 
 use crate::*;
 use runmat_types::{
@@ -22,18 +22,32 @@ const INPUTS: [BuiltinParamDescriptor; 2] = [
         description: "Supported options: Distribution, Frequency, and Alpha.",
     },
 ];
-const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+const POINT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "phat",
     ty: BuiltinParamType::NumericArray,
     arity: BuiltinParamArity::Required,
     default: None,
     description: "Double row vector of maximum likelihood parameter estimates.",
-}];
-const SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
-    label: "phat = mle(x, Name=Value, ...)",
-    inputs: &INPUTS,
-    outputs: &OUTPUTS,
-}];
+};
+const INTERVAL: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "pci",
+    ty: BuiltinParamType::NumericArray,
+    arity: BuiltinParamArity::Optional,
+    default: None,
+    description: "2-by-k double array of lower and upper confidence limits for Normal, Lognormal, or Exponential parameters.",
+};
+const SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+    BuiltinSignatureDescriptor {
+        label: "phat = mle(x, Name=Value, ...)",
+        inputs: &INPUTS,
+        outputs: &[POINT],
+    },
+    BuiltinSignatureDescriptor {
+        label: "[phat,pci] = mle(x, Name=Value, ...)",
+        inputs: &INPUTS,
+        outputs: &[POINT, INTERVAL],
+    },
+];
 const ERRORS: [BuiltinErrorDescriptor; 3] = [
     BuiltinErrorDescriptor {
         code: "RM.MLE.INVALID_ARGUMENT",
@@ -44,7 +58,7 @@ const ERRORS: [BuiltinErrorDescriptor; 3] = [
     BuiltinErrorDescriptor {
         code: "RM.MLE.NUMERICAL",
         identifier: Some("RunMat:mle:Numerical"),
-        when: "The estimates or total frequency exceed the finite double range.",
+        when: "A fit or confidence bound cannot be computed within the available numerical range.",
         message: "mle: numerical failure",
     },
     BuiltinErrorDescriptor {
@@ -75,28 +89,35 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "Normal returns `[mu sigma]`, with variance divided by the total frequency. Lognormal returns the mean and standard deviation of the logged observations and requires positive values. Exponential returns the mean and requires nonnegative observations and a positive mean. Poisson returns the rate and requires nonnegative integer observations.",
                 "Supply one nonnegative integer-valued double frequency per observation. A zero frequency, a NaN observation, or a NaN frequency omits that observation. Retained observations and frequencies must be finite.",
-                "Use either `Name=Value` or quoted name-value pairs. `Alpha` must be strictly between zero and one; it does not affect the point estimates.",
+                "Use either `Name=Value` or quoted name-value pairs.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Confidence limits",
+            paragraphs: &[
+                "`[phat,pci] = mle(...)` also returns equal-tailed confidence limits for uncensored Normal, Lognormal, and Exponential fits. Each column of `pci` corresponds to a parameter in `phat`; the first row contains lower limits and the second contains upper limits.",
+                "`Alpha` sets the significance level. It must be strictly between zero and one and defaults to `0.05` for 95% confidence. It does not affect the point estimates.",
             ],
         },
         BuiltinDocumentationSection {
             heading: "Current limits",
             paragraphs: &[
-                "RunMat supports one output and requires an unbounded host-memory policy for fitting. Normal and Lognormal fits require a positive estimated scale.",
-                "Confidence intervals, single-precision and GPU inputs, censoring (including interval data), truncation, other families, custom likelihood functions, and optimizer controls are not supported.",
+                "Fitting requires an unbounded host-memory policy. Normal and Lognormal fits require a positive estimated scale. RunMat reports a numerical error if the confidence bounds exceed the supported precision or the pivot does not converge.",
+                "Poisson currently supports point estimates only. Single-precision and GPU inputs, censoring (including interval data), truncation, other families, custom likelihood functions, and optimizer controls are not supported.",
             ],
         },
     ],
     examples: &[BuiltinExample {
         id: "example-1",
-        title: "Fit a Normal distribution with repeated observations",
-        program: "x = [1;3;NaN];\nw = [1;3;2];\np = mle(x, Frequency=w)",
+        title: "Fit a Normal distribution with repeated observations and confidence limits",
+        program: "x = [1;3;NaN];\nw = [1;3;2];\n[p,ci] = mle(x, Frequency=w)",
         display_output: None,
         compatibility: BuiltinExampleCompatibility::Matlab,
         harness: BuiltinExampleHarness::Portable,
         fixture: BuiltinExampleFixture::None,
         requirements: BuiltinExampleRequirements::NONE,
         verification: BuiltinExampleVerification::Assertions {
-            source: "assert(isequal(size(p),[1 2])); assert(abs(p(1)-2.5)<1e-12); assert(abs(p(2)-sqrt(0.75))<1e-12);",
+            source: "assert(isequal(size(p),[1 2])); assert(abs(p(1)-2.5)<1e-12); assert(abs(p(2)-sqrt(0.75))<1e-12); assert(isequal(size(ci),[2 2]) && all(ci(1,:) < p & p < ci(2,:)));",
         },
     }],
     example_exemption: None,
@@ -123,15 +144,26 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
 };
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let fact = ValueFact::proven(
-        ValueKindFact::Numeric(NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
-        }),
+    let kind = ValueKindFact::Numeric(NumericFact {
+        class: NumericClass::Double,
+        domain: NumericDomain::Real,
+    });
+    let point = ValueFact::proven(
+        kind.clone(),
         ShapeFact::from(vec![Some(1), None]),
         StorageFact::Unknown,
     );
-    crate::catalog::inference::finish_fixed(entry, request, fact, Vec::new())
+    let interval = ValueFact::proven(
+        kind,
+        ShapeFact::from(vec![Some(2), None]),
+        StorageFact::Dense,
+    );
+    crate::catalog::inference::finish_fixed_outputs(
+        entry,
+        request,
+        vec![point, interval],
+        Vec::new(),
+    )
 }
 
 pub const MLE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
