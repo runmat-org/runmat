@@ -1,7 +1,8 @@
 use super::{DistributedObjectId, DistributedStore, DistributionScheme, OwnedPartition};
 use runmat_execution::value::ValuePayload;
 use runmat_execution::{
-    CancellationToken, DistributedValueHandle, PartitionRange, PartitionSelection,
+    CancellationToken, DistributedPartitionLayout, DistributedValueHandle, PartitionRange,
+    PartitionSelection,
 };
 use runmat_runtime::context::{
     host_allocation::require_unbounded_workspace, RuntimeContext, RuntimeDistributedService,
@@ -9,7 +10,7 @@ use runmat_runtime::context::{
 use runmat_runtime::execution::{value_codec, ExecutionServiceError};
 use runmat_runtime::parallel::{distribution, lease};
 use runmat_runtime::RuntimeError;
-use runmat_types::{ShapeFact, ValueKindFact};
+use runmat_types::{LabRank, ShapeFact, ValueKindFact};
 use runmat_value::SharedDistributedHandle;
 use std::{
     cell::{Cell, RefCell},
@@ -98,11 +99,14 @@ pub(super) fn select(
         DistributionScheme::Block { dimension: 1 }
             | DistributionScheme::OneDimensional { dimension: 1, .. }
     );
+    let row_cyclic = matches!(&source.scheme, DistributionScheme::Cyclic { dimension: 1 });
+    let row_shards = row_blocks || row_cyclic;
+    let stride = u64::from(source.partition_count.0);
     match &source.scheme {
         DistributionScheme::Block { .. }
         | DistributionScheme::OneDimensional { .. }
-        | DistributionScheme::Replicated => {}
-        DistributionScheme::Cyclic { dimension } if *dimension != 1 => {}
+        | DistributionScheme::Replicated
+        | DistributionScheme::Cyclic { .. } => {}
         _ => {
             return Err(unavailable(
                 "this distribution does not support a client row suffix",
@@ -116,6 +120,12 @@ pub(super) fn select(
         store.local_part(&source, layout.rank).map_err(|_| {
             unavailable("the selected owner does not retain every partition on this node")
         })?;
+        if row_shards && !retains_trailing_axes(layout, &source.global_shape[1..]) {
+            return Err(unavailable("a row shard must retain every trailing axis"));
+        }
+        if row_cyclic && start == 0 {
+            cyclic_row_span(layout, extent, start, stride)?;
+        }
     }
     if start == 0 {
         drop(store);
@@ -134,46 +144,29 @@ pub(super) fn select(
             .collect::<Result<Vec<_>, _>>()?,
     );
     let mut parts = Vec::with_capacity(layouts.len());
-    let mut result_counts = Vec::with_capacity(layouts.len());
+    let mut result_counts = Vec::new();
     let mut empty: Option<ValuePayload> = None;
     for mut layout in layouts {
         check_invocation()?;
         let part = store
             .local_part(&source, layout.rank)
             .map_err(super::error)?;
-        let Some(PartitionSelection::Range(row)) = layout.selections.first() else {
-            return Err(unavailable(
-                "global row selection requires contiguous row shards",
-            ));
+        let (local_start, local_end, selection, rank) = if row_cyclic {
+            cyclic_row_span(&layout, extent, start, stride)?
+        } else {
+            contiguous_row_span(&layout, extent, start, row_blocks)?
         };
-        if !row_blocks && (row.start != 0 || row.end != extent) {
-            return Err(unavailable(
-                "a non-row partition must retain the complete row axis",
-            ));
-        }
-        if row_blocks && !layout.selections.iter().skip(1).zip(&source.global_shape[1..]).all(
-            |(selection, &extent)| {
-                matches!(selection, PartitionSelection::Range(range) if range.start == 0 && range.end == extent)
-            },
-        ) {
-            return Err(unavailable("a row block must retain every trailing axis"));
-        }
-        let first = row.start.max(start).min(row.end);
-        let rebase = |offset: u64| offset.saturating_sub(start);
-        let local_start = usize::try_from(first - row.start).map_err(super::error)?;
-        let local_end = usize::try_from(row.end - row.start).map_err(super::error)?;
-        let selected = row.end - first;
+        let selected = local_end - local_start;
         layout.local_shape[0] = selected;
-        layout.selections[0] = PartitionSelection::Range(PartitionRange {
-            dimension: 1,
-            start: rebase(first),
-            end: rebase(row.end),
-        });
-        result_counts.push(selected);
+        layout.selections[0] = selection;
+        layout.rank = rank;
+        if row_blocks {
+            result_counts.push(selected);
+        }
         let payload = if local_start == 0 {
             part.value.clone()
-        } else if let Some(payload) = empty.as_ref().filter(|_| row_blocks && selected == 0) {
-            // Row-block ranks have identical trailing dimensions. Reuse the
+        } else if let Some(payload) = empty.as_ref().filter(|_| row_shards && selected == 0) {
+            // Row shards have identical trailing dimensions. Reuse the
             // first typed empty slice for other discarded ranks.
             payload.clone()
         } else {
@@ -182,10 +175,11 @@ pub(super) fn select(
             let value = distribution::select_partition_row_span(
                 runtime,
                 (*decoded).clone(),
-                local_start..local_end,
+                usize::try_from(local_start).map_err(super::error)?
+                    ..usize::try_from(local_end).map_err(super::error)?,
             )?;
             let payload = value_codec::encode_inline_value(&value).map_err(super::error)?;
-            if row_blocks && selected == 0 {
+            if row_shards && selected == 0 {
                 empty = Some(payload.clone());
             }
             payload
@@ -201,6 +195,8 @@ pub(super) fn select(
             dimension: 1,
             partition: result_counts,
         };
+    } else if row_cyclic {
+        parts.sort_unstable_by_key(|part| part.layout.rank.0);
     }
     check_admission()?;
     let generation = super::reserve_generation(next_generation)?;
@@ -228,6 +224,92 @@ pub(super) fn select(
         return Err(rejection.expect("a declined commit records its invocation failure"));
     }
     Ok(result)
+}
+
+fn retains_trailing_axes(layout: &DistributedPartitionLayout, extents: &[u64]) -> bool {
+    layout.selections.iter().skip(1).zip(extents).all(
+        |(selection, &extent)| {
+            matches!(selection, PartitionSelection::Range(range) if range.start == 0 && range.end == extent)
+        },
+    )
+}
+
+/// Local half-open row span, its new global selection, and its result rank.
+type RowSpan = (u64, u64, PartitionSelection, LabRank);
+
+fn contiguous_row_span(
+    layout: &DistributedPartitionLayout,
+    extent: u64,
+    cut: u64,
+    row_blocks: bool,
+) -> Result<RowSpan, RuntimeError> {
+    let Some(PartitionSelection::Range(row)) = layout.selections.first() else {
+        return Err(unavailable(
+            "global row selection requires contiguous row shards",
+        ));
+    };
+    if !row_blocks && (row.start != 0 || row.end != extent) {
+        return Err(unavailable(
+            "a non-row partition must retain the complete row axis",
+        ));
+    }
+    let first = row.start.max(cut).min(row.end);
+    Ok((
+        first - row.start,
+        row.end - row.start,
+        PartitionSelection::Range(PartitionRange {
+            dimension: 1,
+            start: first.saturating_sub(cut),
+            end: row.end.saturating_sub(cut),
+        }),
+        layout.rank,
+    ))
+}
+
+fn cyclic_row_span(
+    layout: &DistributedPartitionLayout,
+    extent: u64,
+    cut: u64,
+    stride: u64,
+) -> Result<RowSpan, RuntimeError> {
+    let Some(&PartitionSelection::Strided {
+        dimension: 1,
+        start,
+        step,
+        count,
+    }) = layout.selections.first()
+    else {
+        return Err(unavailable(
+            "row-cyclic selection requires strided row shards",
+        ));
+    };
+    if step == 0
+        || step != stride
+        || start >= stride
+        || Some(start) != layout.rank.0.checked_sub(1).map(u64::from)
+        || count != extent.saturating_sub(start).div_ceil(step)
+    {
+        return Err(unavailable(
+            "row-cyclic shard has noncanonical row geometry",
+        ));
+    }
+
+    let skipped = cut.saturating_sub(start).div_ceil(step).min(count);
+    // Each shard still holds a contiguous suffix of its local rows. Relabel
+    // that payload with its canonical rank in the rebased result directory,
+    // including zero-row ranks whose start can lie outside the new extent.
+    let rebased_start = (start + stride - cut % stride) % stride;
+    Ok((
+        skipped,
+        count,
+        PartitionSelection::Strided {
+            dimension: 1,
+            start: rebased_start,
+            step,
+            count: count - skipped,
+        },
+        LabRank(u32::try_from(rebased_start + 1).map_err(super::error)?),
+    ))
 }
 
 fn unavailable(reason: &str) -> RuntimeError {
