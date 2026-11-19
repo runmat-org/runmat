@@ -9247,6 +9247,7 @@ dependencies = [
  "pollster 0.3.0",
  "quick-xml 0.39.4",
  "regex",
+ "regex-syntax",
  "reqwest 0.12.28",
  "runmat-accelerate",
  "runmat-accelerate-api",

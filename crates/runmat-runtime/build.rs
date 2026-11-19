@@ -21,6 +21,7 @@ fn split_list(value: &str) -> Vec<String> {
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(runmat_generating_wasm_registry)");
     ensure_wasm_registry_state();
+    write_unicode_decimal_ranges();
 
     // Only act when BLAS/LAPACK feature is enabled
     if env::var("CARGO_FEATURE_BLAS_LAPACK").is_err() {
@@ -107,6 +108,30 @@ fn main() {
         // Fallback for typical setups
         println!("cargo:rustc-link-lib=openblas");
     }
+}
+
+fn write_unicode_decimal_ranges() {
+    use regex_syntax::hir::{Class, HirKind};
+    use std::fmt::Write;
+
+    let hir = regex_syntax::parse(r"\p{Nd}").expect("Nd is a Unicode general category");
+    let HirKind::Class(Class::Unicode(decimal_digits)) = hir.kind() else {
+        panic!("Nd must lower to a Unicode character class");
+    };
+    let mut source = String::from("const DECIMAL_NUMBER: &[(u32, u32)] = &[\n");
+    for range in decimal_digits.ranges() {
+        writeln!(
+            source,
+            "    (0x{:X}, 0x{:X}),",
+            u32::from(range.start()),
+            u32::from(range.end()),
+        )
+        .expect("write Unicode range to string");
+    }
+    source.push_str("];\n");
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo should provide OUT_DIR"));
+    fs::write(out.join("unicode_decimal_ranges.rs"), source)
+        .expect("write generated Unicode decimal ranges");
 }
 
 /// Ensure the generated wasm registry is valid for wasm builds.

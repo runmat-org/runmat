@@ -10,8 +10,8 @@ use crate::builtins::strings::common::{scalar_text_input, text_input_admission};
 use crate::builtins::strings::core::compat::{compat_error, logical_value};
 use crate::{make_cell_with_shape, BuiltinResult};
 
-static UNICODE_DECIMAL_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^\p{Nd}$").expect("valid Unicode decimal pattern"));
+mod decimal_number;
+pub(crate) use decimal_number::is_decimal_digit;
 static UNICODE_PUNCTUATION_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"^\p{P}$").expect("valid Unicode punctuation pattern"));
 static UNICODE_NON_GRAPHIC_RE: Lazy<Regex> = Lazy::new(|| {
@@ -201,9 +201,7 @@ pub(crate) fn char_matches_prop(ch: char, prop: CharacterPropertyCategory) -> bo
     match prop {
         CharacterPropertyCategory::Alpha => ch.is_alphabetic(),
         CharacterPropertyCategory::Alphanum => ch.is_alphanumeric(),
-        CharacterPropertyCategory::Digit => {
-            UNICODE_DECIMAL_RE.is_match(ch.encode_utf8(&mut [0; 4]))
-        }
+        CharacterPropertyCategory::Digit => is_decimal_digit(ch),
         CharacterPropertyCategory::XDigit => ch.is_ascii_hexdigit(),
         CharacterPropertyCategory::WSpace => ch.is_whitespace(),
         CharacterPropertyCategory::Upper => ch.is_uppercase(),
