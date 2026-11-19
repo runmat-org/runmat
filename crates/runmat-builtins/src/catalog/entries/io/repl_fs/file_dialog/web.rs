@@ -21,7 +21,7 @@ const STATUS: BuiltinParamDescriptor = parameter(
     "status",
     BuiltinParamType::NumericScalar,
     BuiltinParamArity::Required,
-    "0 if accepted, 1 if no browser is available, or 2 if the browser could not start.",
+    "0 if accepted, 1 if the desktop reports no handler, or 2 if it fails or cannot confirm the launch.",
 );
 const HANDLE: BuiltinParamDescriptor = parameter(
     "viewer",
@@ -220,8 +220,9 @@ pub(super) const ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             BuiltinDocumentationSection {
                 heading: "Open a link",
                 paragraphs: &[
-                    "HTTP, HTTPS, and mailto links use the selected external launcher. Interactive RunMat CLI sessions on macOS and Windows can use the system handler. Browser integrations need an application that installs an external launcher and reports the result. Linux CLI, headless sessions, and workers without a launcher report that the operation is unavailable. RunMat uses the selected application to launch the address; it does not fetch a response.",
-                    "A launcher returns 0 after accepting the request, 1 if it cannot find a browser or handler, and 2 if it finds one but cannot start it. A 0 does not confirm that the page loaded. The optional Viewer handle and URL are empty for every external launch.",
+                    "HTTP, HTTPS, and mailto links use the selected external launcher. Interactive RunMat CLI sessions on macOS and Windows can use the system handler. On Linux, run the CLI from a local X11 or Wayland desktop with an XDG OpenURI portal on the standard user session bus. Browser integrations need an application that supplies a launcher. Headless sessions and workers without a launcher report that the operation is unavailable.",
+                    "A launcher returns 0 when the desktop accepts the request, 1 when the desktop reports that no handler is available, or 2 when the launch fails or the desktop cannot confirm it. The optional Viewer handle and URL are empty for every external launch.",
+                    "On Linux, OpenURI version 5 or later can report that no handler is available. Older versions can show a chooser and return 2 when you dismiss it. Some portal versions acknowledge the request even when the application fails to start. Status 0 confirms the desktop's acknowledgement; it cannot confirm that the application started or the page loaded.",
                 ],
             },
             BuiltinDocumentationSection {
@@ -233,10 +234,16 @@ pub(super) const ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             },
         ],
         example_exemption: Some("Opening a browser requires a selected application and may change the user's desktop. Tests use selected in-process hosts without launching a browser."),
-        links: &[BuiltinDocumentationLink {
-            label: "MathWorks R2026a web reference",
-            target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/matlab/ref/web.html"),
-        }],
+        links: &[
+            BuiltinDocumentationLink {
+                label: "MathWorks R2026a web reference",
+                target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/matlab/ref/web.html"),
+            },
+            BuiltinDocumentationLink {
+                label: "Linux XDG OpenURI portal",
+                target: BuiltinDocumentationLinkTarget::External("https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.OpenURI.html"),
+            },
+        ],
         evidence: BuiltinDocumentationEvidence {
             verification: &[BuiltinEvidenceReference {
                 kind: BuiltinEvidenceKind::UnitTest,

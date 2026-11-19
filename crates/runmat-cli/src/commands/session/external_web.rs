@@ -5,12 +5,14 @@ use runmat_core::RunMatSession;
 use runmat_runtime::context::RuntimeExternalWebService;
 use std::rc::Rc;
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod windows;
 
 pub(crate) fn install_interactive_external_web(session: &mut RunMatSession, stdin_is_tty: bool) {
     let environment = InteractiveHostEnvironment::current();
-    if let Some(launcher) = selected_launcher(stdin_is_tty, &environment, visible_desktop) {
+    if let Some(launcher) = selected_launcher(stdin_is_tty, &environment, desktop_launcher) {
         session.install_external_web_service(launcher);
     }
 }
@@ -18,35 +20,34 @@ pub(crate) fn install_interactive_external_web(session: &mut RunMatSession, stdi
 fn selected_launcher(
     stdin_is_tty: bool,
     environment: &InteractiveHostEnvironment,
-    desktop_available: impl FnOnce() -> bool,
+    desktop_launcher: impl FnOnce() -> Option<Rc<dyn RuntimeExternalWebService>>,
 ) -> Option<Rc<dyn RuntimeExternalWebService>> {
     // `--plot-headless` and the plotting configuration choose a plot backend
     // only. Process restrictions and remote-session hints govern this port.
-    if !stdin_is_tty || !environment.allows_external_web() || !desktop_available() {
+    if !stdin_is_tty || !environment.allows_external_web() {
         return None;
     }
+    desktop_launcher()
+}
+
+fn desktop_launcher() -> Option<Rc<dyn RuntimeExternalWebService>> {
     #[cfg(target_os = "macos")]
     {
         Some(Rc::new(macos::Launcher))
     }
     #[cfg(windows)]
     {
-        Some(Rc::new(windows::Launcher))
+        windows::has_visible_window_station()
+            .then(|| Rc::new(windows::Launcher) as Rc<dyn RuntimeExternalWebService>)
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::Launcher::for_local_desktop()
+            .map(|launcher| Rc::new(launcher) as Rc<dyn RuntimeExternalWebService>)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         None
-    }
-}
-
-fn visible_desktop() -> bool {
-    #[cfg(windows)]
-    {
-        windows::has_visible_window_station()
-    }
-    #[cfg(not(windows))]
-    {
-        true
     }
 }
 
@@ -251,19 +252,36 @@ mod macos {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use runmat_execution::CancellationToken;
+    use runmat_runtime::{
+        context::{ExternalWebLaunch, ExternalWebTarget, RuntimeServiceFuture},
+        RuntimeError,
+    };
+
+    struct DesktopLauncher;
+    impl RuntimeExternalWebService for DesktopLauncher {
+        fn launch_external_web(
+            &self,
+            _: ExternalWebTarget,
+            _: CancellationToken,
+        ) -> RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>> {
+            panic!("selection must not launch a browser")
+        }
+    }
+
+    fn selected_desktop() -> Option<Rc<dyn RuntimeExternalWebService>> {
+        Some(Rc::new(DesktopLauncher))
+    }
 
     #[test]
     fn external_web_selection_requires_interactive_stdin_and_supported_platform() {
         let ordinary = InteractiveHostEnvironment::from_presence(|_| false);
-        let deny_probe =
-            || -> bool { panic!("a restricted invocation must not probe its desktop") };
+        let deny_probe = || -> Option<Rc<dyn RuntimeExternalWebService>> {
+            panic!("a restricted invocation must not probe its desktop")
+        };
         assert!(selected_launcher(false, &ordinary, deny_probe).is_none());
-        assert!(selected_launcher(true, &ordinary, || false).is_none());
-        let supported = cfg!(any(target_os = "macos", windows));
-        assert_eq!(
-            selected_launcher(true, &ordinary, || true).is_some(),
-            supported
-        );
+        assert!(selected_launcher(true, &ordinary, || None).is_none());
+        assert!(selected_launcher(true, &ordinary, selected_desktop).is_some());
         for marker in [
             "HEADLESS",
             "NO_GUI",
@@ -288,7 +306,7 @@ mod tests {
         let rdp = InteractiveHostEnvironment::from_presence(|name| {
             matches!(name, "SESSIONNAME" | "CLIENTNAME")
         });
-        assert!(selected_launcher(true, &rdp, || false).is_none());
-        assert_eq!(selected_launcher(true, &rdp, || true).is_some(), supported);
+        assert!(selected_launcher(true, &rdp, || None).is_none());
+        assert!(selected_launcher(true, &rdp, selected_desktop).is_some());
     }
 }
