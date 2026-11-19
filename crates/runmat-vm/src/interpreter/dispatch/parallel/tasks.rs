@@ -296,10 +296,15 @@ pub(super) async fn submit_batch(
             "batch function arguments must be supplied in a cell array",
         ));
     };
+    arguments.validate_layout().map_err(|cause| {
+        crate::interpreter::errors::mex("RunMat:batch:InvalidArguments", &cause)
+    })?;
     let descriptor = resolved_feval_descriptor(
         &context.runtime,
         callable,
-        arguments.data().to_vec(),
+        // Argument expansion follows C{:}, not the cell's row-major physical
+        // pages. Reuse its canonical projection without flattening nested cells.
+        arguments.to_column_major(),
         outputs,
         function_registry,
     )?;
