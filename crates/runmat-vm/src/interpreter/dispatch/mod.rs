@@ -10,7 +10,7 @@ mod lexical;
 mod object;
 mod parallel;
 mod prepared_outputs;
-mod route;
+pub(super) mod route;
 mod sequence_captures;
 mod slot_authority;
 pub(crate) use parallel::encode_spmd_interpreter_output;

@@ -52,6 +52,10 @@ fn append_row<'a>(
             saved.push(SavedBreakpoint::Event(EventBreakpoint::UnsuppressedOutput));
             return Ok(());
         }
+        if condition == "naninf" {
+            saved.push(SavedBreakpoint::Event(EventBreakpoint::Nonfinite));
+            return Ok(());
+        }
         if let Some(kind) = DebuggerMessageEvent::from_label(&condition) {
             let qualifiers = match field("identifier") {
                 Some(Value::Cell(values)) => values.data(),

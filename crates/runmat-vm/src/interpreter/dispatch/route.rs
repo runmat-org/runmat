@@ -7,7 +7,7 @@
 use crate::bytecode::Instr;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum InstructionDispatchFamily {
+pub(in crate::interpreter) enum InstructionDispatchFamily {
     Immediate,
     SemanticClosure,
     NameHandle,
@@ -22,7 +22,7 @@ pub(super) enum InstructionDispatchFamily {
     Aggregate,
 }
 
-pub(super) fn family(instruction: &Instr) -> InstructionDispatchFamily {
+pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatchFamily {
     use InstructionDispatchFamily::*;
     match instruction {
         Instr::CreateSemanticClosure(..) => SemanticClosure,

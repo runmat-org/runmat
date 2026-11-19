@@ -993,6 +993,39 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         let cleared = command_request(&mut session, "dbclear if error;");
         assert!(!cleared.has_errors(), "{cleared:?}");
         assert!(!session.runtime_context().has_debugger_breakpoints());
+        drop(cleared);
+
+        let observed = prompts.clone();
+        prompts.store(0, std::sync::atomic::Ordering::Relaxed);
+        session.install_async_input_handler(move |request| {
+            let index = observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(
+                request.prompt,
+                [
+                    "Paused at line 4\nK>> ",
+                    "Paused at line 5\nK>> ",
+                    "Paused at line 6\nK>> ",
+                ][index]
+            );
+            async { Ok(crate::InputResponse::Line("dbcont".into())) }
+        });
+        let nonfinite = command_request(
+            &mut session,
+            concat!(
+                "zero = 0; seed = zero ./ zero;\n",
+                "dbstop if naninf; savedNonfinite = dbstatus; dbclear all; dbstop(savedNonfinite);\n",
+                "assert(isnan(seed));\n",
+                "assert(all(isnan([zero zero] ./ zero)));\n",
+                "assert(isinf(log(zero)));\n",
+                "copy = seed;\n",
+                "dbclear if naninf;\n",
+                "assert(isinf(log(zero)));\n",
+            ),
+        );
+        assert!(!nonfinite.has_errors(), "{nonfinite:?}");
+        assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 3);
+        assert_eq!(nonfinite.stdin_events.len(), 3);
+        assert!(!session.runtime_context().has_debugger_breakpoints());
     }
 }
 

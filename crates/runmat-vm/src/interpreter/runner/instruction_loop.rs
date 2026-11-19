@@ -18,6 +18,7 @@ mod fusion_publish;
 use fusion_publish::after_global_store;
 #[path = "instruction_loop/stochastic_source.rs"]
 mod stochastic_source;
+mod nonfinite;
 #[cfg(feature = "native-accel")]
 use fusion_publish::{publish_fusion_stores, FusionPublicationFrame};
 #[cfg(feature = "native-accel")]
@@ -334,7 +335,8 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         set_current_pc(*pc);
         interp_engine::check_cancelled(&context.runtime)?;
         let observing_errors = context.runtime.has_debugger_error_breakpoints();
-        let precise_dispatch = statement_stop.is_some() || observing_errors;
+        let observing_nonfinite = context.runtime.has_debugger_nonfinite_breakpoint();
+        let precise_dispatch = statement_stop.is_some() || observing_errors || observing_nonfinite;
         let active_catch = bytecode
             .catch_scopes
             .get(*pc)
@@ -766,6 +768,12 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         let mut store_local_after_store = |_stored_offset: usize, _stored_value: &Value| {};
         let mut store_local_after_fallback_store = |_func_name: &str, _stored_offset: usize| {};
         let executed_pc = *pc;
+        let instruction = &bytecode.instructions[executed_pc];
+        let nonfinite_assignment = if observing_nonfinite {
+            nonfinite::scalar_input(&context.runtime, bytecode, instruction, stack).await
+        } else {
+            Ok(false)
+        };
         let observe_output = match &bytecode.instructions[executed_pc] {
             Instr::EmitStackTop { label } => {
                 !matches!(label, crate::bytecode::EmitLabel::InternalCapture) && !stack.is_empty()
@@ -1046,6 +1054,24 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             }
         };
         if observe_output {
+            crate::interpreter::statement_stop::pause_after_event(
+                &context.runtime,
+                bytecode,
+                executed_pc,
+            )
+            .await?;
+        }
+        if observing_nonfinite
+            && dispatch_result.is_some()
+            && (nonfinite_assignment?
+                || nonfinite::published_results(
+                    &context.runtime,
+                    instruction,
+                    stack,
+                    sequence_register,
+                )
+                .await?)
+        {
             crate::interpreter::statement_stop::pause_after_event(
                 &context.runtime,
                 bytecode,

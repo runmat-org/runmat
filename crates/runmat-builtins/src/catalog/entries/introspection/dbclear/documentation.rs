@@ -13,7 +13,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Clear recorded stops",
             paragraphs: &["Run `dbclear all` to clear the session's file and event breakpoints.",
                 "Run `dbclear in file` to clear all stops in a file. Use `dbclear in file at location` to remove the stop selected by that location in the saved revision.",
-                "Use `dbclear if unsuppressed output` to remove the output stop. Use `dbclear if warning`, `dbclear if error`, or `dbclear if caught error` to clear all stops of that kind. Add an identifier to clear a stop for a specific message. Run `dbstatus` to see which stops remain."]
+                "Use `dbclear if unsuppressed output` or `dbclear if naninf` to clear the corresponding event. Use `dbclear if warning`, `dbclear if error`, or `dbclear if caught error` to clear all stops of that kind. Add an identifier to clear a stop for a specific message. Run `dbstatus` to see which stops remain."]
         },
     ],
     examples: &[BuiltinExample {

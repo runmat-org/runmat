@@ -54,6 +54,11 @@ pub const DBSTOP_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             inputs: &COMMAND,
             outputs: &[],
         },
+        BuiltinSignatureDescriptor {
+            label: "dbstop if naninf",
+            inputs: &COMMAND,
+            outputs: &[],
+        },
     ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
@@ -135,10 +140,11 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             ],
         },
         BuiltinDocumentationSection {
-            heading: "Pause on warnings, errors, or output",
+            heading: "Pause on warnings, errors, nonfinite results, or output",
             paragraphs: &[
                 "Run `dbstop if error` to pause on an error outside a `try` block. Run `dbstop if caught error` to pause on an error that a `catch` will handle, even if it occurs in a function called inside the `try` block. Add a message identifier to either command to select one error.",
                 "Run `dbstop if warning` to pause when RunMat emits a warning. Add an identifier to select one warning. Warnings disabled by `warning off` do not trigger a stop.",
+                "Run `dbstop if naninf` to pause when an operator, function call, or scalar assignment produces an infinity or NaN. Use `dbclear if naninf` to remove this stop.",
                 "Run `dbstop if unsuppressed output` to pause after RunMat displays a statement's value. Output from `disp` and `fprintf` does not trigger this stop. Remove it with `dbclear if unsuppressed output`.",
             ],
         },
@@ -147,7 +153,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "Save the session's breakpoints with `b = dbstatus` and restore them with `dbstop(b)`. RunMat resolves each saved file and line before it installs the stops.",
                 "File breakpoints apply to the saved revision used when you set them. Set the breakpoint again after editing the file.",
-                "Nonfinite-value and anonymous-function stops are unavailable in this implementation.",
+                "Anonymous-function stops are unavailable in this implementation.",
             ],
         },
     ],

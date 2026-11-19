@@ -3,6 +3,14 @@ use runmat_runtime::RuntimeError;
 use super::{SequenceRegister, SequenceState};
 
 impl SequenceState {
+    pub(crate) fn staged_call_outputs<'a>(
+        &self,
+        stack: &'a crate::interpreter::stack::InterpreterStack,
+    ) -> Option<&'a [runmat_value::Value]> {
+        let window = self.call_outputs?;
+        stack.get(window.start..window.start.checked_add(window.len)?)
+    }
+
     pub(super) fn stage_rooted_call_output_sequence(
         &mut self,
         stack: &mut crate::interpreter::stack::InterpreterStack,

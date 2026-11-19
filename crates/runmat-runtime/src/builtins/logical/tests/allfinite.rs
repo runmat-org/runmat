@@ -19,7 +19,7 @@ use runmat_value::Value;
 
 #[path = "allfinite/host.rs"]
 mod host;
-use host::{complex_tensor_all_finite, sparse_all_finite, tensor_all_finite};
+use host::numeric_value_all_finite;
 
 #[runmat_macros::register_gpu_spec(builtin_path = "crate::builtins::logical::tests::allfinite")]
 pub const GPU_SPEC: BuiltinGpuSpec = BuiltinGpuSpec {
@@ -69,6 +69,15 @@ async fn allfinite_builtin(value: Value) -> BuiltinResult<Value> {
     BOUNDARY.execute(value).await
 }
 
+/// Check numeric results without a function-call output or compatibility
+/// boundary. Non-numeric values do not contain observable numeric elements.
+pub(crate) async fn numeric_storage_all_finite(value: &Value) -> BuiltinResult<bool> {
+    match value {
+        Value::GpuTensor(handle) => BOUNDARY.execute_resident(handle).await,
+        host => Ok(numeric_value_all_finite(host).unwrap_or(true)),
+    }
+}
+
 struct AllFiniteBoundary {
     entry: &'static BuiltinCatalogEntry,
     invalid: &'static BuiltinErrorDescriptor,
@@ -86,25 +95,25 @@ impl AllFiniteBoundary {
             )?;
         }
         match value {
-            Value::GpuTensor(handle) => self.execute_resident(handle).await,
-            host => self.execute_host(host),
+            Value::GpuTensor(handle) => self.execute_resident(&handle).await.map(Value::Bool),
+            host => self.execute_host(&host).map(Value::Bool),
         }
     }
 
-    async fn execute_resident(&self, handle: GpuTensorHandle) -> BuiltinResult<Value> {
-        validate_resident_numeric_metadata(&handle).map_err(|detail| self.internal(detail))?;
-        if runmat_accelerate_api::handle_integer_type(&handle).is_some()
-            || runmat_accelerate_api::handle_is_logical(&handle)
+    async fn execute_resident(&self, handle: &GpuTensorHandle) -> BuiltinResult<bool> {
+        validate_resident_numeric_metadata(handle).map_err(|detail| self.internal(detail))?;
+        if runmat_accelerate_api::handle_integer_type(handle).is_some()
+            || runmat_accelerate_api::handle_is_logical(handle)
         {
-            return Ok(Value::Bool(true));
+            return Ok(true);
         }
-        let provider = gpu_helpers::exact_provider_for_handle(&handle)
+        let provider = gpu_helpers::exact_provider_for_handle(handle)
             .ok_or_else(|| self.internal("no acceleration provider owns the input handle"))?;
-        let _residency = runmat_accelerate_api::ResidencyRestoreGuard::new(&handle);
-        let mask_result = provider.logical_isfinite(&handle);
+        let _residency = runmat_accelerate_api::ResidencyRestoreGuard::new(handle);
+        let mask_result = provider.logical_isfinite(handle);
         let mask = match mask_result {
             Ok(mask)
-                if !gpu_helpers::same_gpu_handle(&handle, &mask)
+                if !gpu_helpers::same_gpu_handle(handle, &mask)
                     && valid_provider_truth_handle(&mask, provider, handle.shape()) =>
             {
                 mask
@@ -116,7 +125,7 @@ impl AllFiniteBoundary {
                 ));
             }
             Err(error) if gpu_helpers::provider_hook_allows_host_fallback(&error) => {
-                return self.gather_and_reduce(provider, &handle).await;
+                return self.gather_and_reduce(provider, handle).await;
             }
             Err(error) => {
                 return Err(self.owning_error(error.into()));
@@ -126,7 +135,7 @@ impl AllFiniteBoundary {
         let reduced_result = provider.reduce_all(&mask, false).await;
         let reduced = match reduced_result {
             Ok(reduced)
-                if !gpu_helpers::same_gpu_handle(&handle, &reduced)
+                if !gpu_helpers::same_gpu_handle(handle, &reduced)
                     && !gpu_helpers::same_gpu_handle(&mask, &reduced)
                     && valid_provider_truth_handle(&reduced, provider, &[1, 1]) =>
             {
@@ -139,7 +148,7 @@ impl AllFiniteBoundary {
                 ));
             }
             Err(error) if gpu_helpers::provider_hook_allows_host_fallback(&error) => {
-                return self.gather_and_reduce(provider, &handle).await;
+                return self.gather_and_reduce(provider, handle).await;
             }
             Err(error) => {
                 return Err(self.owning_error(error.into()));
@@ -156,14 +165,14 @@ impl AllFiniteBoundary {
         if downloaded.shape != [1, 1] || downloaded.data.len() != 1 {
             return Err(self.internal("provider reduction payload is not one logical scalar"));
         }
-        Ok(Value::Bool(downloaded.data[0] != 0))
+        Ok(downloaded.data[0] != 0)
     }
 
     async fn gather_and_reduce(
         &self,
         provider: &dyn AccelProvider,
         handle: &GpuTensorHandle,
-    ) -> BuiltinResult<Value> {
+    ) -> BuiltinResult<bool> {
         let host = gpu_helpers::download_value_preserving_residency_async(provider, handle)
             .await
             .map_err(|error| {
@@ -171,23 +180,19 @@ impl AllFiniteBoundary {
                     error,
                 ))
             })?;
-        self.execute_host(host)
+        self.execute_host(&host)
     }
 
-    fn execute_host(&self, value: Value) -> BuiltinResult<Value> {
-        let finite = match value {
-            Value::Num(value) => value.is_finite(),
-            Value::Int(_) | Value::Bool(_) => true,
-            Value::Complex(real, imaginary) => real.is_finite() && imaginary.is_finite(),
-            Value::Tensor(value) => tensor_all_finite(&value),
-            Value::ComplexTensor(value) => complex_tensor_all_finite(&value),
-            Value::SparseTensor(value) => sparse_all_finite(&value),
-            Value::LogicalArray(_) | Value::CharArray(_) => true,
-            Value::String(_) => false,
-            Value::StringArray(value) => value.data().is_empty(),
-            _ => return Err(self.error(self.invalid, "unsupported input representation")),
-        };
-        Ok(Value::Bool(finite))
+    fn execute_host(&self, value: &Value) -> BuiltinResult<bool> {
+        if let Some(finite) = numeric_value_all_finite(value) {
+            return Ok(finite);
+        }
+        match value {
+            Value::CharArray(_) => Ok(true),
+            Value::String(_) => Ok(false),
+            Value::StringArray(value) => Ok(value.data().is_empty()),
+            _ => Err(self.error(self.invalid, "unsupported input representation")),
+        }
     }
 
     fn reject_excess_outputs(&self) -> BuiltinResult<()> {

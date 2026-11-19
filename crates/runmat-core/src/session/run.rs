@@ -179,8 +179,7 @@ impl RunMatSession {
                                 kind: DebuggerMessageEvent::CaughtError,
                                 identifier: identifier.map(Arc::from),
                             },
-                            DebugStopEvent::Nonfinite => return Err(build_runtime_error("this event breakpoint is not available")
-                                .with_identifier("RunMat:dbstop:EventUnavailable").build()),
+                            DebugStopEvent::Nonfinite => EventBreakpoint::Nonfinite,
                         };
                         runtime.set_event_breakpoint(event, event_enabled)?;
                         return Ok(());

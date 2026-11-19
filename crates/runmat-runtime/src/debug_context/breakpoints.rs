@@ -15,6 +15,7 @@ use std::{
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialOrd, PartialEq)]
 pub enum EventBreakpoint {
     UnsuppressedOutput,
+    Nonfinite,
     Message {
         kind: DebuggerMessageEvent,
         identifier: Option<Arc<str>>,
@@ -51,6 +52,7 @@ impl EventBreakpoint {
     pub fn label(&self) -> &'static str {
         match self {
             Self::UnsuppressedOutput => "unsuppressed output",
+            Self::Nonfinite => "naninf",
             Self::Message { kind, .. } => kind.label(),
         }
     }
@@ -58,7 +60,7 @@ impl EventBreakpoint {
     pub fn identifier(&self) -> Option<&str> {
         match self {
             Self::Message { identifier, .. } => identifier.as_deref(),
-            Self::UnsuppressedOutput => None,
+            Self::UnsuppressedOutput | Self::Nonfinite => None,
         }
     }
 }
@@ -369,6 +371,10 @@ impl RuntimeContext {
         self.observes_debugger_breakpoints() && self.state().debugger_errors_enabled.get()
     }
 
+    pub fn has_debugger_nonfinite_breakpoint(&self) -> bool {
+        self.observes_debugger_breakpoints() && self.state().debugger_nonfinite_enabled.get()
+    }
+
     pub fn set_event_breakpoint(
         &self,
         event: EventBreakpoint,
@@ -407,6 +413,9 @@ impl RuntimeContext {
             has_message_kind(DebuggerMessageEvent::Error)
                 || has_message_kind(DebuggerMessageEvent::CaughtError),
         );
+        self.state()
+            .debugger_nonfinite_enabled
+            .set(state.events.contains(&EventBreakpoint::Nonfinite));
         Ok(())
     }
 
@@ -429,5 +438,6 @@ impl RuntimeContext {
         state.events.clear();
         self.state().debugger_warnings_enabled.set(false);
         self.state().debugger_errors_enabled.set(false);
+        self.state().debugger_nonfinite_enabled.set(false);
     }
 }

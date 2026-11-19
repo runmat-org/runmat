@@ -9,6 +9,18 @@ use std::cell::RefCell;
 
 pub mod breakpoints;
 
+/// Inspect numeric storage through the same owner as the finite-value
+/// reduction. No output-count guard or language call runs for this probe.
+pub async fn numeric_result_is_nonfinite(
+    runtime: &crate::context::RuntimeContext,
+    value: &runmat_value::Value,
+) -> Result<bool, crate::RuntimeError> {
+    runtime
+        .scope(crate::builtins::logical::tests::allfinite::numeric_storage_all_finite(value))
+        .await
+        .map(|finite| !finite)
+}
+
 /// The output of one interpreter instruction's warning observation. The
 /// handle is local to the selected poll context so sibling tasks cannot
 /// consume or trigger another frame's warning break.
