@@ -831,6 +831,17 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         assert!(!outcome.has_errors(), "{outcome:?}");
         assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 1);
         assert_eq!(outcome.stdin_events.len(), 1);
+        let script_unit = block_on(session.compile_source_for_statement_stop(script_path)).unwrap();
+        prompts.store(0, std::sync::atomic::Ordering::Relaxed);
+        assert!(block_on(session.invoke_executable(
+            &script_unit,
+            crate::ProcedureInvocation::entrypoint(),
+            &control,
+        ))
+        .unwrap()
+        .as_slice()
+        .is_empty());
+        assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 1);
         assert!(session
             .runtime_context()
             .remove_source_breakpoint(script_stop.source_site().unwrap()));

@@ -648,7 +648,7 @@ impl RunMatSession {
     }
 }
 
-fn prepare_script_debugger<'a>(
+pub(super) fn prepare_script_debugger<'a>(
     unit: &crate::ExecutableUnit,
     bytecode: &'a runmat_vm::Bytecode,
     runtime: &runmat_runtime::context::RuntimeContext,
@@ -941,8 +941,13 @@ async fn source_input_text(
             text,
         }),
         crate::abi::SourceInput::Path(path) => {
-            let source_path = resolve_path_source_input(&path).await?;
-            let source_name = crate::diagnostic_path::display_path_for_current_cwd(&source_path);
+            let resolved = resolve_path_source_input(&path).await?;
+            let source_name = crate::diagnostic_path::display_path_for_current_cwd(&resolved);
+            // Keep the requested route for presentation, but identify and read
+            // the same physical file that source selection and breakpoints use.
+            let source_path = runmat_filesystem::canonicalize_async(&resolved)
+                .await
+                .unwrap_or(resolved);
             let source_fullpath_name = source_path.to_string_lossy().to_string();
 
             let text = match runmat_runtime::builtins::io::repl_fs::pcode::read_source_text_async(

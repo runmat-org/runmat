@@ -1245,6 +1245,11 @@ impl RunMatSession {
         let vars = runmat_vm::InterpreterVars::from_owned(Vec::new());
         let source = Some(unit.source().relative_path.as_str());
         let dynamic = Some(self.source_evaluator.dynamic_admission_port());
+        let statement_stop = if statement_stop.is_none() && runtime.has_source_breakpoints() {
+            super::run::prepare_script_debugger(unit, runtime_bytecode, runtime)?
+        } else {
+            statement_stop
+        };
         let execution = match statement_stop {
             Some(stop) => stop.execute_with_source(vars, source, dynamic).await,
             None => {
