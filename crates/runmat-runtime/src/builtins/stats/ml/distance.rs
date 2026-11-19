@@ -28,6 +28,10 @@ const EPS: f64 = 1.0e-12;
 mod options;
 mod selection;
 mod squareform;
+// The legacy `dist` API remains outside the public catalog/dispatch until
+// the R2026a derivative cell and parameter contract is independently verified.
+#[cfg(test)]
+mod legacy_dist;
 #[cfg(test)]
 mod tests;
 

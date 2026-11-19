@@ -195,23 +195,36 @@ fn scaled_lp_distance(x: &Tensor, xi: usize, y: &Tensor, yi: usize, p: f64) -> f
 /// layout without allocating a transposed tensor or a buffer of differences.
 /// Scale before taking powers to keep representable large distances finite.
 fn scaled_lp_from_differences(len: usize, p: f64, difference_at: impl Fn(usize) -> f64) -> f64 {
+    match try_scaled_lp_from_differences(len, p, |index| {
+        Ok::<_, std::convert::Infallible>(difference_at(index))
+    }) {
+        Ok(distance) => distance,
+        Err(never) => match never {},
+    }
+}
+
+pub(in crate::builtins::stats::ml) fn try_scaled_lp_from_differences<E>(
+    len: usize,
+    p: f64,
+    mut difference_at: impl FnMut(usize) -> Result<f64, E>,
+) -> Result<f64, E> {
     let mut scale = 0.0_f64;
     for index in 0..len {
-        let difference = difference_at(index).abs();
+        let difference = difference_at(index)?.abs();
         if difference.is_nan() {
-            return f64::NAN;
+            return Ok(f64::NAN);
         }
         scale = scale.max(difference);
     }
     if scale == 0.0 || scale.is_infinite() {
-        return scale;
+        return Ok(scale);
     }
     let mut normalized_sum = 0.0;
     for index in 0..len {
-        let difference = difference_at(index).abs();
+        let difference = difference_at(index)?.abs();
         normalized_sum += (difference / scale).powf(p);
     }
-    scale * normalized_sum.powf(1.0 / p)
+    Ok(scale * normalized_sum.powf(1.0 / p))
 }
 
 pub(in crate::builtins::stats::ml) fn row_value(tensor: &Tensor, row: usize, col: usize) -> f64 {
