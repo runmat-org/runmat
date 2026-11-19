@@ -37,6 +37,7 @@ pub(super) use current_class_product::resolve as resolve_current_class_product;
 
 #[path = "dynamic/loader.rs"]
 mod loader;
+pub(super) use loader::compile_debugger_source;
 pub(super) use loader::{load_dynamic_function, DynamicFunctionEnvironment};
 
 #[cfg(test)]

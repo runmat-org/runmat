@@ -25,6 +25,46 @@ pub(super) struct CompiledDynamicProduct {
     pub dependencies: Arc<[super::super::super::DynamicFunctionDependency]>,
 }
 
+pub(in crate::session) async fn compile_debugger_source(
+    runtime: &runmat_runtime::context::RuntimeContext,
+    name: &str,
+    compat: CompatMode,
+    top_level_await_enabled: bool,
+    project_handoff: Option<&runmat_package::FrozenProjectHandoff>,
+) -> Result<crate::ExecutableUnit, RuntimeError> {
+    use super::super::super::compile as session_compile;
+    let source =
+        runmat_runtime::builtins::io::repl_fs::run::resolve_debuggable_source(runtime, name)
+            .await?;
+    let path_name = source.path.to_string_lossy();
+    let project_context = if let Some(handoff) = project_handoff {
+        Some(session_compile::project_compilation_context_from_handoff(
+            &path_name, handoff,
+        ))
+        .transpose()
+    } else {
+        session_compile::discover_project_compilation_context_async(&path_name).await
+    }
+    .map_err(|error| {
+        build_runtime_error(error.to_string())
+            .with_identifier("RunMat:dbstop:SourceComposition")
+            .with_source(error)
+            .build()
+    })?;
+    Ok(compile_dynamic_source(DynamicSourceRequest {
+        path: &source.path,
+        path_origin: &source.origin,
+        source_text: &source.text,
+        project_context: project_context.as_ref(),
+        compat,
+        top_level_await_enabled,
+        project_handoff,
+        callable: None,
+    })
+    .await?
+    .unit)
+}
+
 pub(super) async fn compile_dynamic_product(
     request: DynamicCompileRequest<'_>,
 ) -> Result<CompiledDynamicProduct, RuntimeError> {
@@ -40,6 +80,66 @@ pub(super) async fn compile_dynamic_product(
         phase,
         dependency_only,
     } = request;
+    let CompiledSource {
+        unit,
+        primary_source,
+        dependencies,
+    } = compile_dynamic_source(DynamicSourceRequest {
+        path,
+        path_origin,
+        source_text,
+        project_context,
+        compat,
+        top_level_await_enabled,
+        project_handoff,
+        callable: Some((name, phase)),
+    })
+    .await?;
+    seal_dynamic_product(
+        unit,
+        primary_source,
+        dependencies,
+        name,
+        phase,
+        dependency_only,
+    )
+}
+
+struct DynamicSourceRequest<'a> {
+    path: &'a Path,
+    path_origin: &'a runmat_runtime::builtins::common::path_search::FileCandidateOrigin,
+    source_text: &'a str,
+    project_context: Option<&'a super::super::super::compile::ProjectCompilationContext>,
+    compat: CompatMode,
+    top_level_await_enabled: bool,
+    project_handoff: Option<&'a runmat_package::FrozenProjectHandoff>,
+    callable: Option<(
+        &'a str,
+        &'a runmat_runtime::user_functions::DynamicFunctionLoadPhase,
+    )>,
+}
+
+struct CompiledSource {
+    unit: crate::ExecutableUnit,
+    primary_source: runmat_types::ProgramSourceId,
+    dependencies: Arc<[super::super::super::DynamicFunctionDependency]>,
+}
+
+// Both source inspection and callable admission need the authored compiler
+// product. Only a callable needs an entrypoint and a sealed transport bundle.
+async fn compile_dynamic_source(
+    request: DynamicSourceRequest<'_>,
+) -> Result<CompiledSource, RuntimeError> {
+    let DynamicSourceRequest {
+        path,
+        path_origin,
+        source_text,
+        project_context,
+        compat,
+        top_level_await_enabled,
+        project_handoff,
+        callable,
+    } = request;
     let path_name = path.to_string_lossy();
     let source_catalog = project_context.and_then(|context| context.source_catalog.clone());
     let mut ast = parse_with_options(source_text, ParserOptions::new(compat)).map_err(|error| {
@@ -50,13 +150,15 @@ pub(super) async fn compile_dynamic_product(
         .with_identifier("RunMat:FunctionParseError")
         .build()
     })?;
-    if matches!(
-        phase,
-        runmat_runtime::user_functions::DynamicFunctionLoadPhase::Handle { class: None, .. }
-    ) {
-        super::super::constructor::qualify_handle_source_classdef(name, &mut ast.body)?;
-    } else {
-        super::super::constructor::qualify_requested_source_classdef(phase, &mut ast.body)?;
+    if let Some((name, phase)) = callable {
+        if matches!(
+            phase,
+            runmat_runtime::user_functions::DynamicFunctionLoadPhase::Handle { class: None, .. }
+        ) {
+            super::super::constructor::qualify_handle_source_classdef(name, &mut ast.body)?;
+        } else {
+            super::super::constructor::qualify_requested_source_classdef(phase, &mut ast.body)?;
+        }
     }
     let mut companion = if let Some(context) = project_context {
         super::super::super::compile::compose_project_compilation_context_async(context, compat)
@@ -194,9 +296,6 @@ pub(super) async fn compile_dynamic_product(
         })?;
     let dependencies = super::super::dynamic_product_dependencies(&companion.observed_sources);
     let source_map = source_table.source_map;
-    let source_records = Arc::<[runmat_runtime::source_context::ProgramSourceRecord]>::from(
-        source_map.runtime_records(),
-    );
     super::super::attach_dynamic_function_origins(
         &mut bytecode,
         &revision.program_revision,
@@ -208,7 +307,6 @@ pub(super) async fn compile_dynamic_product(
             .with_source(error)
             .build()
     })?;
-    let leaf_name = name.rsplit('.').next().unwrap_or(name);
     bytecode.bound_functions = bytecode.function_registry.functions.clone();
     let mir = frontend.mir.take().ok_or_else(|| {
         build_runtime_error(format!(
@@ -246,6 +344,25 @@ pub(super) async fn compile_dynamic_product(
             .with_identifier("RunMat:ExecutableProduct")
             .build()
     })?;
+    Ok(CompiledSource {
+        unit,
+        primary_source,
+        dependencies,
+    })
+}
+
+fn seal_dynamic_product(
+    unit: crate::ExecutableUnit,
+    primary_source: runmat_types::ProgramSourceId,
+    dependencies: Arc<[super::super::super::DynamicFunctionDependency]>,
+    name: &str,
+    phase: &runmat_runtime::user_functions::DynamicFunctionLoadPhase,
+    dependency_only: bool,
+) -> Result<CompiledDynamicProduct, RuntimeError> {
+    let source_records = Arc::<[runmat_runtime::source_context::ProgramSourceRecord]>::from(
+        unit.source_map().runtime_records(),
+    );
+    let leaf_name = name.rsplit('.').next().unwrap_or(name);
     let envelope = match phase {
         runmat_runtime::user_functions::DynamicFunctionLoadPhase::RegisteredConstructorSource(
             class,

@@ -3,7 +3,8 @@
 mod tests;
 use crate::builtins::common::fs::path_to_string;
 use crate::builtins::common::path_search::{
-    file_candidates, find_file_with_extensions, path_is_file,
+    file_candidates_with_origin, find_file_with_extensions_with_origin, path_is_file,
+    FileCandidateOrigin,
 };
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use runmat_builtins::{
@@ -20,6 +21,7 @@ pub struct RunScriptSource {
     pub path: PathBuf,
     pub display_name: String,
     pub text: String,
+    pub origin: FileCandidateOrigin,
 }
 
 /// One selected file read and its original session-issued source identity.
@@ -151,18 +153,24 @@ fn bare_run_file_stem(script: &str) -> Option<&str> {
 
 async fn find_run_script(
     script: &str,
-) -> Result<Option<PathBuf>, crate::builtins::common::path_search::PathSearchError> {
-    if let Some(path) =
-        find_file_with_extensions(script, RUN_SCRIPT_EXTENSIONS, RUN_BUILTIN_NAME).await?
+) -> Result<
+    Option<(PathBuf, FileCandidateOrigin)>,
+    crate::builtins::common::path_search::PathSearchError,
+> {
+    if let Some(candidate) =
+        find_file_with_extensions_with_origin(script, RUN_SCRIPT_EXTENSIONS, RUN_BUILTIN_NAME)
+            .await?
     {
+        let (path, origin) = candidate.into_parts();
         let path = crate::builtins::io::repl_fs::pcode::prefer_pcode_source_path(&path).await?;
-        return Ok(Some(path));
+        return Ok(Some((path, origin)));
     }
 
     let Some(stem) = bare_run_file_stem(script) else {
         return Ok(None);
     };
-    for candidate in file_candidates(stem, RUN_SCRIPT_EXTENSIONS, RUN_BUILTIN_NAME)? {
+    for entry in file_candidates_with_origin(stem, RUN_SCRIPT_EXTENSIONS, RUN_BUILTIN_NAME)? {
+        let (candidate, origin) = entry.into_parts();
         if candidate
             .extension()
             .and_then(|extension| extension.to_str())
@@ -173,7 +181,7 @@ async fn find_run_script(
         {
             let candidate =
                 crate::builtins::io::repl_fs::pcode::prefer_pcode_source_path(&candidate).await?;
-            return Ok(Some(candidate));
+            return Ok(Some((candidate, origin)));
         }
     }
     Ok(None)
@@ -192,7 +200,7 @@ pub async fn resolve_run_source(value: &Value) -> BuiltinResult<RunScriptSource>
 /// Capture a source through run's normal ordered path and P-code resolution.
 /// Only a missing file returns None; provider and read failures remain errors.
 pub async fn try_resolve_run_source(script: &str) -> BuiltinResult<Option<RunScriptSource>> {
-    let Some(path) = find_run_script(script)
+    let Some((path, origin)) = find_run_script(script)
         .await
         .map_err(|error| error.into_builtin_error(RUN_BUILTIN_NAME, &RUN_ERROR_PATH_RESOLVE))?
     else {
@@ -224,6 +232,7 @@ pub async fn try_resolve_run_source(script: &str) -> BuiltinResult<Option<RunScr
         path: display_path.clone(),
         display_name: path_to_string(&display_path),
         text,
+        origin,
     }))
 }
 
@@ -252,7 +261,7 @@ pub async fn resolve_debuggable_source(
             if opaque(requested) {
                 return Err(unavailable(requested));
             }
-            let selected = find_run_script(name)
+            let (selected, origin) = find_run_script(name)
                 .await
                 .map_err(|error| {
                     error.into_identified_runtime_error("dbstop", "RunMat:dbstop:SourceResolution")
@@ -290,6 +299,7 @@ pub async fn resolve_debuggable_source(
                 display_name: path_to_string(&path),
                 path,
                 text,
+                origin,
             })
         })
         .await

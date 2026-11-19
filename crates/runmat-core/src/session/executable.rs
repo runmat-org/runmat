@@ -94,35 +94,16 @@ impl RunMatSession {
         let runtime = self.runtime_context.clone();
         runtime
             .cpu_cooperation()
-            .await_cancellable(runtime.scope(async {
-                let selected =
-                    runmat_runtime::builtins::io::repl_fs::run::resolve_debuggable_source(
-                        &runtime, name,
-                    )
-                    .await
-                    .map_err(RunError::Runtime)?;
-                let source = if let Some(handoff) = self.project_handoff.as_ref() {
-                    crate::ExecutableSource::from_project_primary_text(
-                        &handoff.project,
-                        &selected.path,
-                        selected.text,
-                    )
-                    .await
-                    .map_err(|error| {
-                        RunError::Runtime(
-                            build_runtime_error(error)
-                                .with_identifier("RunMat:ExecutableSourceIdentity")
-                                .build(),
-                        )
-                    })?
-                } else {
-                    let path = selected.path.to_string_lossy();
-                    crate::ExecutableSource::frozen("interactive", &*path, &*path, selected.text)
-                };
-                self.compile_executable_unit(source, None).await
-            }))
+            .await_cancellable(runtime.scope(super::dynamic::compile_debugger_source(
+                &runtime,
+                name,
+                self.compat_mode,
+                self.top_level_await_enabled,
+                self.project_handoff.as_ref(),
+            )))
             .await
             .map_err(|error| RunError::Runtime(error.into_runtime_error()))?
+            .map_err(RunError::Runtime)
     }
 
     #[cfg(all(test, not(target_arch = "wasm32")))]
