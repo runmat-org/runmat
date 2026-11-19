@@ -71,7 +71,7 @@ struct InputEntry {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct InputDocument {
-    #[serde(rename = "entryId")]
+    #[serde(rename = "entryId", deserialize_with = "uuid_from_wire")]
     _entry_id: Uuid,
     frontier: InputFrontier,
 }
@@ -79,7 +79,7 @@ struct InputDocument {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct InputFrontier {
-    #[serde(rename = "epoch")]
+    #[serde(rename = "epoch", deserialize_with = "uuid_from_wire")]
     _epoch: Uuid,
     sequence: i64,
 }
@@ -268,4 +268,8 @@ fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {
     Option::deserialize(deserializer)
+}
+
+fn uuid_from_wire<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Uuid, D::Error> {
+    Uuid::parse_str(&String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
 }

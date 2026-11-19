@@ -286,6 +286,11 @@ async fn pinned_inventory(
                 "/design/main.m" | "/design/short.m" => file(path),
                 "/design/missing.m" => Value::Null,
                 "/design/wrong.m" => file("/design/rebound.m"),
+                "/design/bad-frontier.m" => {
+                    let mut entry = file(path);
+                    entry["document"]["frontier"]["epoch"] = json!("not-a-uuid");
+                    entry
+                }
                 _ => panic!("unexpected input lookup: {path}"),
             };
             json!({"snapshotId": INPUT_SNAPSHOT, "entry": entry})
@@ -458,6 +463,14 @@ fn native_pinned_input_inventory_uses_exact_snapshot_and_versions() {
         );
         assert_eq!(
             authority
+                .lookup(INPUT_SNAPSHOT, "/design/bad-frontier.m")
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+        assert_eq!(
+            authority
                 .children(INPUT_SNAPSHOT, "/bad", None)
                 .await
                 .unwrap_err()
@@ -479,6 +492,7 @@ fn native_pinned_input_inventory_uses_exact_snapshot_and_versions() {
             "input lookup /design/missing.m",
             "input lookup /design/wrong.m",
             "input lookup /design/malformed.m",
+            "input lookup /design/bad-frontier.m",
             "input page /bad None",
         ]
     );
