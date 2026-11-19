@@ -371,6 +371,11 @@ pub mod standard {
     pub const UNIT_TEST_EXCEPTION_RECORD: StaticClassIdentity = StaticClassIdentity::new(
         "matlab.unittest.plugins.diagnosticrecord.ExceptionDiagnosticRecord",
     );
+    pub const UNIT_TEST_DIAGNOSTIC_RESULT: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.automation.diagnostics.DiagnosticResult");
+    pub const UNIT_TEST_SCOPE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.Scope");
+    pub const UNIT_TEST_SCOPE_MEMBERS: [&str; 3] = ["TestMethod", "TestClass", "SharedTestFixture"];
     pub const UNIT_TEST_CONSTRAINT: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.constraints.Constraint");
     pub const UNIT_TEST_RUNNER: StaticClassIdentity =

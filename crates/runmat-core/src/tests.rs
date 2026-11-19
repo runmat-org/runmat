@@ -10756,7 +10756,9 @@ function tests = selectionTests()
 end
 
 function testAlpha(testCase)
-  testCase.verifyFail('alpha must not be selected');
+  testCase.log('Terse', 'record-this');
+  testCase.log('Detailed', 'record-only-when-requested');
+  testCase.verifyEqual(1, 2, 'alpha-failed');
 end
 
 function testBeta(testCase)
@@ -10816,7 +10818,7 @@ end
     assert!(text.contains("runner-visible-log"), "{text:?}");
     let quiet = execute_text_request(
         &mut session,
-        "runner = matlab.unittest.TestRunner.withTextOutput('OutputDetail', 0, 'LoggingLevel', 4); results = runner.run(suite);",
+        "runner = testrunner('textoutput', 'OutputDetail', 0, 'LoggingLevel', 4); results = runner.run(suite);",
     )
     .expect("exec succeeds");
     assert!(quiet.diagnostics.is_empty(), "{:?}", quiet.diagnostics);
@@ -10840,6 +10842,32 @@ end
         result.properties().get("Details"),
         Some(runmat_value::Value::Struct(details)) if details.fields.is_empty()
     ));
+    let recorded = execute_text_request(
+        &mut session,
+        r#"
+        suite = testsuite('selectionTests.m', 'Name', 'testAlpha');
+        runner = testrunner('OutputDetail', 0);
+        results = runner.run(suite);
+        records = results.Details.DiagnosticRecord;
+        assert(results.Failed);
+        assert(numel(records) == 2);
+        assert(isa(records, 'matlab.unittest.plugins.diagnosticrecord.DiagnosticRecord'));
+        assert(isa(records(1), 'matlab.unittest.plugins.diagnosticrecord.LoggedDiagnosticRecord'));
+        assert(strcmp(records(1).Event, 'DiagnosticLogged'));
+        assert(strcmp(records(1).LoggedDiagnosticResult.DiagnosticText, 'record-this'));
+        assert(isa(records(2), 'matlab.unittest.plugins.diagnosticrecord.QualificationDiagnosticRecord'));
+        assert(strcmp(records(2).Event, 'VerificationFailed'));
+        assert(isa(records(2).EventScope, 'matlab.unittest.Scope'));
+        assert(isa(testrunner('minimal'), 'matlab.unittest.TestRunner'));
+        "#,
+    )
+    .expect("exec succeeds");
+    assert!(
+        recorded.diagnostics.is_empty(),
+        "{:?}",
+        recorded.diagnostics
+    );
+    assert!(recorded.streams.iter().next().is_none());
 }
 
 #[test]

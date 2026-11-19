@@ -133,14 +133,43 @@ pub(super) fn with_text_output(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,
 ) -> CallInference {
-    let diagnostics = if !request.arguments.len().is_multiple_of(2) {
+    finish_fixed(
+        entry,
+        request,
+        runner(),
+        runner_option_diagnostics(request, 0),
+    )
+}
+
+pub(super) fn testrunner(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let offset = request.arguments.len() % 2;
+    let mut diagnostics = runner_option_diagnostics(request, offset);
+    if offset == 1
+        && request.literals.literal_string_at(0).is_some_and(|name| {
+            !name.eq_ignore_ascii_case("minimal") && !name.eq_ignore_ascii_case("textoutput")
+        })
+    {
+        diagnostics.push(argument_error(
+            "RM-TESTING-RUNNER-PRESET",
+            "testrunner expects minimal or textoutput",
+            0,
+        ));
+    }
+    finish_fixed(entry, request, runner(), diagnostics)
+}
+
+fn runner_option_diagnostics(
+    request: &CallRequest,
+    offset: usize,
+) -> Vec<runmat_types::InferenceDiagnostic> {
+    if !(request.arguments.len() - offset).is_multiple_of(2) {
         vec![argument_error(
             "RM-TESTING-RUNNER-OPTIONS",
-            "withTextOutput requires name-value pairs",
+            "TestRunner options must be name-value pairs",
             request.arguments.len() - 1,
         )]
     } else {
-        (0..request.arguments.len())
+        (offset..request.arguments.len())
             .step_by(2)
             .filter_map(|index| {
                 let name = request.literals.literal_string_at(index)?;
@@ -149,14 +178,13 @@ pub(super) fn with_text_output(
                 .then(|| {
                     argument_error(
                         "RM-TESTING-UNSUPPORTED-RUNNER-OPTION",
-                        "withTextOutput expects OutputDetail or LoggingLevel",
+                        "TestRunner expects OutputDetail or LoggingLevel",
                         index,
                     )
                 })
             })
             .collect()
-    };
-    finish_fixed(entry, request, runner(), diagnostics)
+    }
 }
 
 pub(super) fn with_no_plugins(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {

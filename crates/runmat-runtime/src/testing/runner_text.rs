@@ -6,23 +6,32 @@ use runmat_types::standard::UNIT_TEST_VERBOSITY_MEMBERS;
 pub(crate) fn ensure_verbosity_class() {
     static REGISTRATION: crate::class_registry::ClassRegistration =
         crate::class_registry::ClassRegistration::new(TEST_VERBOSITY_CLASS);
-    REGISTRATION.ensure(|| {
-        crate::class_registry::register_builtin_class(
-            TEST_VERBOSITY_CLASS,
-            crate::class_registry::RuntimeClass {
-                display: None,
-                events: Default::default(),
-                name: TEST_VERBOSITY_CLASS.into(),
-                parent: None,
-                properties: Default::default(),
-                methods: Default::default(),
-            },
-        );
-        crate::class_registry::register_class_enumerations(
-            &TEST_VERBOSITY_CLASS.owned(),
-            UNIT_TEST_VERBOSITY_MEMBERS.map(str::to_owned),
-        );
-    });
+    REGISTRATION.ensure(|| register_enumeration(TEST_VERBOSITY_CLASS, UNIT_TEST_VERBOSITY_MEMBERS));
+}
+
+pub(crate) fn ensure_scope_class() {
+    use runmat_types::standard::{UNIT_TEST_SCOPE, UNIT_TEST_SCOPE_MEMBERS};
+    static REGISTRATION: crate::class_registry::ClassRegistration =
+        crate::class_registry::ClassRegistration::new(UNIT_TEST_SCOPE);
+    REGISTRATION.ensure(|| register_enumeration(UNIT_TEST_SCOPE, UNIT_TEST_SCOPE_MEMBERS));
+}
+
+fn register_enumeration<const N: usize>(
+    class: runmat_types::StaticClassIdentity,
+    members: [&str; N],
+) {
+    crate::class_registry::register_builtin_class(
+        class,
+        crate::class_registry::RuntimeClass {
+            display: None,
+            events: Default::default(),
+            name: class.into(),
+            parent: None,
+            properties: Default::default(),
+            methods: Default::default(),
+        },
+    );
+    crate::class_registry::register_class_enumerations(&class.owned(), members.map(str::to_owned));
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -36,6 +45,22 @@ pub enum TestVerbosity {
 }
 
 impl TestVerbosity {
+    pub fn logged_level(diagnostic: &runmat_test::result::Diagnostic) -> Option<Self> {
+        if diagnostic.identifier != "RunMat:Test:Log" {
+            return None;
+        }
+        diagnostic
+            .details
+            .iter()
+            .find(|detail| detail.label == "Verbosity")
+            .and_then(|detail| detail.value.parse().ok())
+            .and_then(Self::from_level)
+            .filter(|level| *level != Self::None)
+    }
+
+    pub(super) fn member(self) -> &'static str {
+        UNIT_TEST_VERBOSITY_MEMBERS[self as usize]
+    }
     pub fn from_level(level: u8) -> Option<Self> {
         match level {
             0 => Some(Self::None),
@@ -93,6 +118,12 @@ pub struct RunnerTextOutput {
     pub progress: TestVerbosity,
     pub diagnostics: TestVerbosity,
     pub logging: TestVerbosity,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TestRunnerOutput {
+    pub text: Option<RunnerTextOutput>,
+    pub record_logging: Option<TestVerbosity>,
 }
 
 impl Default for RunnerTextOutput {

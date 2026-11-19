@@ -90,7 +90,41 @@ pub fn ensure_testing_classes() {
             Some("matlab.unittest.plugins.TestRunnerPlugin"),
             &["Folders", "IncludingSubfolders"],
         );
+        register_test_records();
     });
+}
+
+fn register_test_records() {
+    use runmat_types::standard::{
+        UNIT_TEST_DIAGNOSTIC_RECORD, UNIT_TEST_DIAGNOSTIC_RESULT, UNIT_TEST_EXCEPTION_RECORD,
+        UNIT_TEST_LOGGED_RECORD, UNIT_TEST_QUALIFICATION_RECORD,
+    };
+    let root = UNIT_TEST_DIAGNOSTIC_RECORD.display_name();
+    register_plain_class(
+        root,
+        None,
+        &["Event", "EventScope", "EventLocation", "Report"],
+    );
+    register_plain_class(
+        UNIT_TEST_QUALIFICATION_RECORD.display_name(),
+        Some(root),
+        &[
+            "TestDiagnosticResults",
+            "FrameworkDiagnosticResults",
+            "AdditionalDiagnosticResults",
+        ],
+    );
+    register_plain_class(
+        UNIT_TEST_LOGGED_RECORD.display_name(),
+        Some(root),
+        &["LoggedDiagnosticResult", "Verbosity"],
+    );
+    register_plain_class(UNIT_TEST_EXCEPTION_RECORD.display_name(), Some(root), &[]);
+    register_plain_class(
+        UNIT_TEST_DIAGNOSTIC_RESULT.display_name(),
+        None,
+        &["DiagnosticText"],
+    );
 }
 
 fn register_test_case() {

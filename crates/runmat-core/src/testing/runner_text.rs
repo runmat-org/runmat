@@ -43,13 +43,8 @@ pub(super) fn report_case(
         .flat_map(|attempt| &attempt.diagnostics)
     {
         if diagnostic.identifier == "RunMat:Test:Log" {
-            let level = diagnostic
-                .details
-                .iter()
-                .find(|detail| detail.label == "Verbosity")
-                .and_then(|detail| detail.value.parse().ok())
-                .and_then(TestVerbosity::from_level);
-            if !level.is_some_and(|level| level > TestVerbosity::None && level <= settings.logging)
+            if !TestVerbosity::logged_level(diagnostic)
+                .is_some_and(|level| level <= settings.logging)
             {
                 continue;
             }

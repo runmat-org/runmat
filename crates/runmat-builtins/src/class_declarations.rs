@@ -45,7 +45,7 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                     ..Default::default()
                 },
             }],
-            methods: ["withNoPlugins", "withTextOutput"]
+            methods: ["withDefaultPlugins", "withNoPlugins", "withTextOutput"]
                 .into_iter()
                 .map(|name| ExternalMethodDeclaration {
                     name: name.into(),
@@ -61,15 +61,23 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
             array_shape: None,
         });
     }
-    if identity.is(standard::UNIT_TEST_VERBOSITY) {
+    let standard_members: Option<&[&str]> = if identity.is(standard::UNIT_TEST_VERBOSITY) {
+        Some(&standard::UNIT_TEST_VERBOSITY_MEMBERS)
+    } else if identity.is(standard::UNIT_TEST_SCOPE) {
+        Some(&standard::UNIT_TEST_SCOPE_MEMBERS)
+    } else {
+        None
+    };
+    if let Some(members) = standard_members {
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),
             parent: None,
             kind: ClassKind::Value,
             is_sealed: true,
             is_abstract: false,
-            properties: standard::UNIT_TEST_VERBOSITY_MEMBERS
-                .into_iter()
+            properties: members
+                .iter()
+                .copied()
                 .map(|name| ExternalPropertyDeclaration {
                     name: name.into(),
                     attributes: PropertyAttributes {

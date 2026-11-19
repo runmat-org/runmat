@@ -1,11 +1,64 @@
 use runmat_value::Value;
 
-use crate::testing::{RunnerTextOutput, TestVerbosity};
+use crate::testing::{RunnerTextOutput, TestRunnerOutput, TestVerbosity};
 use crate::{build_runtime_error, BuiltinResult};
 
 const TEST_RUNNER_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::standard::UNIT_TEST_RUNNER;
 const TEXT_OUTPUT_PROPERTY: &str = "__runmat_runner_text_output";
+const RECORD_LOGGING_PROPERTY: &str = "__runmat_runner_record_logging";
+
+#[runmat_macros::runtime_builtin(
+    name = "testrunner",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::testrunner"
+)]
+async fn testrunner(
+    runtime: Option<crate::context::RuntimeContext>,
+    options: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    let runtime = runtime.as_ref();
+    let output = if options.len().is_multiple_of(2) {
+        default_output(parse_text_options(runtime, &options)?)
+    } else {
+        let preset = scalar_text(runtime, options.first().expect("odd argument count"))?;
+        let options = options
+            .range(1..)
+            .map_err(|err| runner_error(err.to_string()))?;
+        let settings = parse_text_options(runtime, &options)?;
+        match preset.as_str() {
+            name if name.eq_ignore_ascii_case("minimal") => TestRunnerOutput::default(),
+            name if name.eq_ignore_ascii_case("textoutput") => TestRunnerOutput {
+                text: Some(settings),
+                record_logging: None,
+            },
+            _ => return Err(runner_error("testrunner: expected minimal or textoutput")),
+        }
+    };
+    new_runner(runtime, output).await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.TestRunner.withDefaultPlugins",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::testrunner"
+)]
+async fn with_default_plugins(
+    runtime: Option<crate::context::RuntimeContext>,
+    options: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    let settings = parse_text_options(runtime.as_ref(), &options)?;
+    new_runner(runtime.as_ref(), default_output(settings)).await
+}
+
+fn default_output(settings: RunnerTextOutput) -> TestRunnerOutput {
+    TestRunnerOutput {
+        text: Some(settings),
+        record_logging: Some(settings.logging),
+    }
+}
 
 #[runmat_macros::runtime_builtin(
     name = "matlab.unittest.TestRunner.withTextOutput",
@@ -18,7 +71,14 @@ async fn with_text_output(
     options: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValue> {
     let text_output = parse_text_options(runtime.as_ref(), &options)?;
-    new_runner(runtime.as_ref(), Some(text_output)).await
+    new_runner(
+        runtime.as_ref(),
+        TestRunnerOutput {
+            text: Some(text_output),
+            record_logging: None,
+        },
+    )
+    .await
 }
 
 #[runmat_macros::runtime_builtin(
@@ -30,12 +90,12 @@ async fn with_text_output(
 async fn with_no_plugins(
     runtime: Option<crate::context::RuntimeContext>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    new_runner(runtime.as_ref(), None).await
+    new_runner(runtime.as_ref(), TestRunnerOutput::default()).await
 }
 
 async fn new_runner(
     runtime: Option<&crate::context::RuntimeContext>,
-    text_output: Option<RunnerTextOutput>,
+    output: TestRunnerOutput,
 ) -> BuiltinResult<crate::execution::RootedValue> {
     crate::testing::ensure_testing_classes();
     let create = crate::new_handle_object_builtin(TEST_RUNNER_CLASS.into());
@@ -46,7 +106,14 @@ async fn new_runner(
     let runner = crate::execution::RootedValue::in_optional_context(runner, runtime)?;
     let plugins = crate::execution::structure::cell::from_values(runtime, &[1, 0], &[])?;
     set_runner_property(runtime, runner.value(), "Plugins", &plugins)?;
-    let Some(text_output) = text_output else {
+    if let Some(record_logging) = output.record_logging {
+        let level = crate::execution::RootedValue::in_optional_context(
+            Value::Num(f64::from(record_logging as u8)),
+            runtime,
+        )?;
+        set_runner_property(runtime, runner.value(), RECORD_LOGGING_PROPERTY, &level)?;
+    }
+    let Some(text_output) = output.text else {
         return Ok(runner);
     };
     let settings = [
@@ -73,9 +140,7 @@ fn parse_text_options(
     options: &crate::call::BuiltinArguments,
 ) -> BuiltinResult<RunnerTextOutput> {
     if !options.len().is_multiple_of(2) {
-        return Err(runner_error(
-            "TestRunner.withTextOutput options must be name-value pairs",
-        ));
+        return Err(runner_error("TestRunner options must be name-value pairs"));
     }
     let mut settings = RunnerTextOutput::default();
     let mut saw_detail = false;
@@ -92,7 +157,7 @@ fn parse_text_options(
         } else {
             return Err(build_runtime_error("expected OutputDetail or LoggingLevel")
                 .with_identifier("RunMat:Testing:UnsupportedRunnerOption")
-                .with_builtin("matlab.unittest.TestRunner.withTextOutput")
+                .with_builtin("matlab.unittest.TestRunner")
                 .build());
         };
         if std::mem::replace(seen, true) {
@@ -217,7 +282,7 @@ async fn run(
     {
         return Err(runner_error("TestRunner.run requires a TestRunner handle"));
     }
-    let (plugins, text_output) = runmat_gc::gc_with_value(&handle.target, |target| {
+    let (plugins, output) = runmat_gc::gc_with_value(&handle.target, |target| {
         let Value::Object(object) = target else {
             return Err(runner_error("TestRunner handle target is invalid"));
         };
@@ -244,10 +309,23 @@ async fn run(
             }
             _ => return Err(runner_error("TestRunner text output settings are invalid")),
         };
-        Ok((plugins, text_output))
+        let record_logging = object
+            .property(RECORD_LOGGING_PROPERTY)
+            .map(|level| {
+                TestVerbosity::from_numeric_scalar(level)
+                    .ok_or_else(|| runner_error("TestRunner diagnostic recording level is invalid"))
+            })
+            .transpose()?;
+        Ok((
+            plugins,
+            TestRunnerOutput {
+                text: text_output,
+                record_logging,
+            },
+        ))
     })
     .map_err(|error| runner_error(format!("failed to read test runner: {error}")))??;
-    crate::testing::run_test_suite_in_context(runtime, suite, plugins, text_output)?.await
+    crate::testing::run_test_suite_in_context(runtime, suite, plugins, output)?.await
 }
 
 fn set_runner_property(

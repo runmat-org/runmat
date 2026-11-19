@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use runmat_runtime::testing::RunnerTextOutput;
+use runmat_runtime::testing::{RunnerTextOutput, TestVerbosity};
 use runmat_test::descriptor::TestSelector;
 use runmat_test::discovery::{FrozenTestRunSnapshot, SavedRunSource};
 use runmat_value::Value;
@@ -19,6 +19,7 @@ enum MatlabResultDetails {
     #[default]
     LegacyText,
     Empty,
+    Recorded(TestVerbosity),
 }
 
 pub(crate) fn services(
@@ -62,7 +63,7 @@ pub(crate) fn services(
     #[cfg(not(target_arch = "wasm32"))]
     let discover_parent_mex_lane = parent_mex_lane;
     runmat_runtime::testing::RuntimeTestServices::new(
-        move |caller, suite, plugins, text_output| {
+        move |caller, suite, plugins, output| {
             let args = suite_targets(suite);
             let coverage = plugins.iter().find_map(coverage_plugin_selection);
             let args =
@@ -76,8 +77,10 @@ pub(crate) fn services(
                 args,
                 MatlabRunOptions {
                     coverage,
-                    text_output,
-                    details: MatlabResultDetails::Empty,
+                    text_output: output.text,
+                    details: output
+                        .record_logging
+                        .map_or(MatlabResultDetails::Empty, MatlabResultDetails::Recorded),
                 },
             )
         },
@@ -469,6 +472,8 @@ fn result_value(
         .tests()
         .map(|test| (test.id.clone(), test))
         .collect::<HashMap<_, _>>();
+    let event_ranges =
+        matches!(details, MatlabResultDetails::Recorded(_)).then(|| case_event_ranges(&run.events));
     let values = runmat_runtime::execution::RootedValues::try_initialize_in_context(
         run.results.len(),
         runtime,
@@ -488,6 +493,25 @@ fn result_value(
             let file = display_source_path(&descriptor.procedure.source);
             let details = match details {
                 MatlabResultDetails::Empty => Value::Struct(runmat_value::StructValue::new()),
+                MatlabResultDetails::Recorded(logging) => {
+                    let events = event_ranges
+                        .as_ref()
+                        .and_then(|ranges| ranges.get(&result.test_id))
+                        .map(|range| &run.events[range.clone()])
+                        .ok_or_else(|| {
+                            runtime_error(
+                                "RunMat:Testing:ResultProjection",
+                                "result has no matching case event range",
+                            )
+                        })?;
+                    runmat_runtime::testing::recorded_test_details_in_context(
+                        runtime,
+                        &descriptor.display_name,
+                        events,
+                        logging,
+                    )?
+                    .with_owned(|value| value)
+                }
                 MatlabResultDetails::LegacyText => {
                     let message = result
                         .attempts
@@ -551,6 +575,30 @@ fn result_value(
         values,
     )
     .map(|value| value.with_owned(|value| value))
+}
+
+fn case_event_ranges(
+    events: &[runmat_test::event::TestEvent],
+) -> HashMap<&runmat_test::identity::TestId, std::ops::Range<usize>> {
+    use runmat_test::event::TestEventPayload;
+    let mut active = None;
+    let mut result = HashMap::new();
+    for (index, event) in events.iter().enumerate() {
+        match &event.payload {
+            TestEventPayload::TestStarted { test_id, attempt } => {
+                active = Some((test_id, *attempt, index));
+            }
+            TestEventPayload::TestFinished { result: attempt } => {
+                if let Some((test_id, ordinal, start)) = active.take() {
+                    if test_id == &attempt.test_id && ordinal == attempt.attempt {
+                        result.insert(test_id, start..index);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    result
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

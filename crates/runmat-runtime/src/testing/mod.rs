@@ -2,6 +2,7 @@ mod class_registry;
 mod constraint_equality;
 mod context;
 mod objects;
+mod records;
 mod services;
 mod runner_text;
 
@@ -20,8 +21,9 @@ pub use objects::{
     test_result_object_in_context, test_suite_object, test_suite_object_in_context,
     TEST_CASE_CLASS, TEST_RESULT_CLASS, TEST_SUITE_CLASS,
 };
-pub(crate) use runner_text::ensure_verbosity_class;
-pub use runner_text::{RunnerTextOutput, TestVerbosity};
+pub use records::recorded_test_details_in_context;
+pub(crate) use runner_text::{ensure_scope_class, ensure_verbosity_class};
+pub use runner_text::{RunnerTextOutput, TestRunnerOutput, TestVerbosity};
 pub(crate) use services::run_test_suite_in_context;
 pub use services::{
     discover_tests, discover_tests_in_context, install_test_services, run_tests,

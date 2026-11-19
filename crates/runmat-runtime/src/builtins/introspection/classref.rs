@@ -15,6 +15,9 @@ pub async fn classref_builtin(class_name: String) -> crate::BuiltinResult<Value>
     if identity.is(runmat_types::standard::UNIT_TEST_VERBOSITY) {
         crate::testing::ensure_verbosity_class();
     }
+    if identity.is(runmat_types::standard::UNIT_TEST_SCOPE) {
+        crate::testing::ensure_scope_class();
+    }
     crate::classref_builtin(class_name).await
 }
 

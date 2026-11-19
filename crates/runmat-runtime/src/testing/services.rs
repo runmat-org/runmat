@@ -5,18 +5,14 @@ use std::rc::Rc;
 
 use runmat_value::{OutputListStorage, Value};
 
-use super::RunnerTextOutput;
+use super::TestRunnerOutput;
 use crate::context::RuntimeContext;
 use crate::execution::{rooted_continuation, RootedValue, RootedValueLease};
 use crate::BuiltinResult;
 
 pub type RunSuiteFuture = Pin<Box<dyn Future<Output = BuiltinResult<Value>>>>;
-pub type RunSuiteService = dyn Fn(
-    Option<RuntimeContext>,
-    Value,
-    OutputListStorage,
-    Option<RunnerTextOutput>,
-) -> RunSuiteFuture;
+pub type RunSuiteService =
+    dyn Fn(Option<RuntimeContext>, Value, OutputListStorage, TestRunnerOutput) -> RunSuiteFuture;
 pub type RunTestsService =
     dyn Fn(Option<RuntimeContext>, crate::call::BuiltinArguments) -> RunSuiteFuture;
 pub type DiscoverTestsService =
@@ -43,12 +39,7 @@ impl std::fmt::Debug for RuntimeTestServices {
 
 impl RuntimeTestServices {
     pub fn new(
-        run_suite: impl Fn(
-                Option<RuntimeContext>,
-                Value,
-                OutputListStorage,
-                Option<RunnerTextOutput>,
-            ) -> RunSuiteFuture
+        run_suite: impl Fn(Option<RuntimeContext>, Value, OutputListStorage, TestRunnerOutput) -> RunSuiteFuture
             + 'static,
         run_tests: impl Fn(Option<RuntimeContext>, crate::call::BuiltinArguments) -> RunSuiteFuture
             + 'static,
@@ -115,7 +106,7 @@ pub(crate) fn run_test_suite_in_context(
     runtime: Option<RuntimeContext>,
     suite: Value,
     plugins: OutputListStorage,
-    text_output: Option<RunnerTextOutput>,
+    output: TestRunnerOutput,
 ) -> BuiltinResult<rooted_continuation::RuntimeContinuationFuture<'static, RootedValue>> {
     let service = match runtime.as_ref() {
         Some(runtime) => runtime.state().test_services.borrow().last().cloned(),
@@ -153,7 +144,7 @@ pub(crate) fn run_test_suite_in_context(
                 root,
             } = inputs;
             let owner = SuiteServiceOwner {
-                future: (service.run_suite)(caller, suite, plugins, text_output),
+                future: (service.run_suite)(caller, suite, plugins, output),
                 _inputs_root: root,
             };
             async move {
@@ -260,7 +251,7 @@ mod tests {
                     None,
                     suite.clone(),
                     OutputListStorage::unbounded(Vec::new()),
-                    None,
+                    TestRunnerOutput::default(),
                 )
                 .unwrap()
             )
@@ -280,7 +271,7 @@ mod tests {
                     valid: true,
                 }),
                 OutputListStorage::empty(),
-                None,
+                TestRunnerOutput::default(),
             )
             .unwrap();
             drop(input);

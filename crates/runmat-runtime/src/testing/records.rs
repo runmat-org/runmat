@@ -1,0 +1,251 @@
+//! Project real sequenced test events to the language's diagnostic values.
+
+use runmat_test::event::{TestEvent, TestEventPayload};
+use runmat_test::lifecycle::{ExecutionPhase, QualificationKind};
+use runmat_test::result::Diagnostic;
+use runmat_types::standard::{
+    UNIT_TEST_DIAGNOSTIC_RESULT, UNIT_TEST_EXCEPTION_RECORD, UNIT_TEST_LOGGED_RECORD,
+    UNIT_TEST_QUALIFICATION_RECORD, UNIT_TEST_SCOPE, UNIT_TEST_VERBOSITY,
+};
+use runmat_value::{BuiltinObjectArrayFamily, Value};
+
+use crate::context::host_allocation::{
+    HostAllocationError, HostAllocationPolicy, HostAllocationReceipt,
+};
+use crate::context::RuntimeContext;
+use crate::execution::object_array::{Class, ObjectArrayConstruction};
+use crate::execution::{RootedValue, RootedValues};
+use crate::{BuiltinResult, RuntimeError};
+
+use super::runner_text::{ensure_scope_class, ensure_verbosity_class, TestVerbosity};
+
+#[derive(Clone, Copy)]
+enum RecordedEvent {
+    Qualification(QualificationKind),
+    Logged(TestVerbosity),
+    Exception,
+}
+
+impl RecordedEvent {
+    fn describe(self) -> (runmat_types::StaticClassIdentity, &'static str) {
+        match self {
+            Self::Qualification(kind) => (
+                UNIT_TEST_QUALIFICATION_RECORD,
+                match kind {
+                    QualificationKind::VerificationFailed => "VerificationFailed",
+                    QualificationKind::AssumptionFailed => "AssumptionFailed",
+                    QualificationKind::AssertionFailed => "AssertionFailed",
+                    QualificationKind::FatalAssertionFailed => "FatalAssertionFailed",
+                },
+            ),
+            Self::Logged(_) => (UNIT_TEST_LOGGED_RECORD, "DiagnosticLogged"),
+            Self::Exception => (UNIT_TEST_EXCEPTION_RECORD, "ExceptionThrown"),
+        }
+    }
+}
+
+fn event_to_record(
+    event: &TestEvent,
+    logging: TestVerbosity,
+) -> Option<(RecordedEvent, &Diagnostic)> {
+    match &event.payload {
+        TestEventPayload::Qualification {
+            kind, diagnostic, ..
+        } => Some((RecordedEvent::Qualification(*kind), diagnostic)),
+        TestEventPayload::Diagnostic { diagnostic, .. } => {
+            if let Some(level) = TestVerbosity::logged_level(diagnostic) {
+                (level <= logging).then_some((RecordedEvent::Logged(level), diagnostic))
+            } else if diagnostic.identifier == "runmat:test:UncaughtError" {
+                Some((RecordedEvent::Exception, diagnostic))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// `events` must be the exact slice for one case in its execution order.
+/// Console verbosity does not change the default recorder's filtering.
+pub fn recorded_test_details_in_context(
+    runtime: &RuntimeContext,
+    location: &str,
+    events: &[TestEvent],
+    logging: TestVerbosity,
+) -> BuiltinResult<RootedValue> {
+    crate::context::with_original_scope(Some(runtime), || {
+        super::ensure_testing_classes();
+        ensure_scope_class();
+        ensure_verbosity_class();
+        let mut selected = events
+            .iter()
+            .filter_map(|event| event_to_record(event, logging));
+        let values =
+            RootedValues::try_initialize_in_context(selected.clone().count(), runtime, |_| {
+                let (kind, diagnostic) = selected
+                    .next()
+                    .expect("record count from the same event slice");
+                record_value(runtime, location, kind, diagnostic)
+                    .map(|value| value.with_owned(|value| value))
+            })?;
+        let records = if values.len() == 1 {
+            RootedValue::in_context(values[0].clone(), runtime)?
+        } else {
+            let family = BuiltinObjectArrayFamily::DiagnosticRecord;
+            let class = family
+                .common_class(values.iter().map(Some))
+                .ok_or_else(|| {
+                    projection("diagnostic array contains a value of an unexpected class".into())
+                })?;
+            let mut output = ObjectArrayConstruction::new(
+                Some(runtime),
+                Class::BuiltinFamily(family, class),
+                values.len(),
+                &[1, values.len()],
+                std::iter::empty(),
+                false,
+            )?;
+            for value in values.iter() {
+                output.push(value.clone())?;
+            }
+            output.finish()?
+        };
+        crate::execution::construct_struct_from_fields_in_context(
+            runtime,
+            std::iter::once(("DiagnosticRecord", records.value())),
+        )
+    })
+}
+
+fn record_value(
+    runtime: &RuntimeContext,
+    location: &str,
+    kind: RecordedEvent,
+    diagnostic: &Diagnostic,
+) -> BuiltinResult<RootedValue> {
+    let (class, event) = kind.describe();
+    let scope = match diagnostic.phase {
+        ExecutionPhase::ClassSetup | ExecutionPhase::ClassTeardown => "TestClass",
+        ExecutionPhase::RunSetup
+        | ExecutionPhase::RunTeardown
+        | ExecutionPhase::SuiteSetup
+        | ExecutionPhase::SuiteTeardown => "SharedTestFixture",
+        _ => "TestMethod",
+    };
+    let scope = crate::object::resolve::enumeration_value_in(
+        Some(runtime),
+        &UNIT_TEST_SCOPE.owned(),
+        scope,
+    )?;
+    let report = char_value(runtime, &diagnostic.message)?;
+    let fields = [
+        ("Event", char_value(runtime, event)?),
+        ("EventScope", scope.value().clone()),
+        ("EventLocation", char_value(runtime, location)?),
+        ("Report", report.clone()),
+    ];
+    match kind {
+        RecordedEvent::Qualification(_) => {
+            let diagnosed = diagnostic_result(runtime, report)?;
+            let empty = empty_diagnostic_results(runtime)?;
+            let results = [
+                ("TestDiagnosticResults", empty.value()),
+                ("FrameworkDiagnosticResults", diagnosed.value()),
+                ("AdditionalDiagnosticResults", empty.value()),
+            ];
+            super::object_from_fields_in_context(
+                runtime,
+                class.display_name(),
+                fields.iter().map(|(k, v)| (*k, v)).chain(results),
+            )
+        }
+        RecordedEvent::Logged(level) => {
+            let detail = diagnostic_result(runtime, report)?;
+            let level = crate::object::resolve::enumeration_value_in(
+                Some(runtime),
+                &UNIT_TEST_VERBOSITY.owned(),
+                level.member(),
+            )?;
+            super::object_from_fields_in_context(
+                runtime,
+                class.display_name(),
+                fields.iter().map(|(k, v)| (*k, v)).chain([
+                    ("LoggedDiagnosticResult", detail.value()),
+                    ("Verbosity", level.value()),
+                ]),
+            )
+        }
+        RecordedEvent::Exception => super::object_from_fields_in_context(
+            runtime,
+            class.display_name(),
+            fields.iter().map(|(k, v)| (*k, v)),
+        ),
+    }
+}
+
+fn diagnostic_result(
+    runtime: &RuntimeContext,
+    diagnostic_text: Value,
+) -> BuiltinResult<RootedValue> {
+    super::object_from_fields_in_context(
+        runtime,
+        UNIT_TEST_DIAGNOSTIC_RESULT.display_name(),
+        std::iter::once(("DiagnosticText", &diagnostic_text)),
+    )
+}
+
+fn empty_diagnostic_results(runtime: &RuntimeContext) -> BuiltinResult<RootedValue> {
+    super::object_array_or_scalar_in_context(
+        runtime,
+        UNIT_TEST_DIAGNOSTIC_RESULT,
+        RootedValues::try_initialize_in_context(0, runtime, |_| -> BuiltinResult<Value> {
+            unreachable!("empty diagnostic result row")
+        })?,
+    )
+}
+
+fn char_value(runtime: &RuntimeContext, text: &str) -> BuiltinResult<Value> {
+    use crate::builtins::common::character_output::{self, CharacterBuildErrors};
+    if HostAllocationReceipt::policy(Some(runtime)).map_err(|source| allocation(runtime, source))?
+        == HostAllocationPolicy::Unbounded
+    {
+        return Ok(Value::CharArray(runmat_value::CharArray::new_row(text)));
+    }
+    let count = text.encode_utf16().count();
+    character_output::build(
+        runtime,
+        2,
+        count,
+        0,
+        |axis| Ok(if axis == 0 { 1 } else { count }),
+        |slots, _, receipt| {
+            for (index, (slot, unit)) in slots.iter_mut().zip(text.encode_utf16()).enumerate() {
+                if index.is_multiple_of(character_output::CHECKPOINT_CHUNK) {
+                    receipt
+                        .checkpoint(runtime)
+                        .map_err(|err| allocation(runtime, err))?;
+                }
+                *slot = runmat_value::Utf16CodeUnit::from_raw(unit);
+            }
+            Ok(())
+        },
+        CharacterBuildErrors {
+            admission: allocation,
+            invalid: projection,
+        },
+    )
+    .map(Value::CharArray)
+}
+
+fn allocation(runtime: &RuntimeContext, source: HostAllocationError) -> RuntimeError {
+    crate::context::host_allocation::host_allocation_runtime_error(
+        Some(runtime),
+        "RunMat:Testing:Allocation",
+        "diagnostic record allocation failed",
+        source,
+    )
+}
+
+fn projection(message: String) -> RuntimeError {
+    crate::runtime_error::semantic_error("Testing:Projection", message)
+}

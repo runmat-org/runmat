@@ -47,6 +47,18 @@ const MINIMAL_RUNNER_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
     },
 }];
 
+const TESTRUNNER_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
+    id: "run-with-default-diagnostics",
+    title: "Inspect a failing test's diagnostic",
+    program: "suite = sampleTest();\nrunner = testrunner;\nresults = runner.run(suite);\nrecord = results(2).Details.DiagnosticRecord;",
+    display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+    harness: BuiltinExampleHarness::NativeFilesystem, fixture: TEST_FILE,
+    requirements: BuiltinExampleRequirements::NONE,
+    verification: BuiltinExampleVerification::Assertions {
+        source: "assert(results(2).Failed);\nassert(strcmp(record.Event, 'VerificationFailed'));",
+    },
+}];
+
 const PLUGIN_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
     id: "attach-plugin", title: "Attach a plugin to the same runner handle",
     program: "runner = matlab.unittest.TestRunner.withTextOutput();\nplugin = matlab.unittest.plugins.TestRunnerPlugin();\nrunner = runner.addPlugin(plugin);",
@@ -113,6 +125,32 @@ pub(super) const WITH_NO_PLUGINS: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[], examples: MINIMAL_RUNNER_EXAMPLES, example_exemption: None, faqs: &[],
     links: &[BuiltinDocumentationLink { label: "MATLAB withNoPlugins", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.unittest.testrunner.withnoplugins.html") }],
     media: &[], evidence: EVIDENCE, introduced: None, status: None,
+};
+
+pub(super) const TESTRUNNER: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog, title: Some("testrunner"), slug: Some("testrunner"),
+    summary: "Create a runner for your test suite.",
+    description: "Use `runner = testrunner` to report test progress and record diagnostics. Pass the suite to `runner.run(suite)` and read `Details.DiagnosticRecord` on a result to inspect recorded events.",
+    keywords: &["test", "runner", "diagnostics", "suite"], related: &["testsuite", "matlab.unittest.TestRunner.run"],
+    sections: &[
+        BuiltinDocumentationSection { heading: "Choose a runner", paragraphs: &["Call `testrunner('minimal')` for a runner with no plugins or output. Call `testrunner('textoutput')` to print progress and diagnostics without storing records on the results. Use the default runner when you need records after the run."] },
+        BuiltinDocumentationSection { heading: "Control verbosity", paragraphs: &["Set `OutputDetail` to control the report. Set `LoggingLevel` to include messages at that level or lower, or to `None` to omit logged messages. Both options accept an integer from 0 through 4, an enumeration member, or its name. The minimal runner stays silent."] },
+        BuiltinDocumentationSection { heading: "Record contents", paragraphs: &["RunMat records qualification failures, logged messages, and uncaught-error reports from selected tests. It does not yet expose source stacks, diagnostic artifacts, or log timestamps on these records."] },
+    ],
+    examples: TESTRUNNER_EXAMPLES, example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MATLAB testrunner", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/testrunner.html") }],
+    media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub(super) const WITH_DEFAULT_PLUGINS: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("matlab.unittest.TestRunner.withDefaultPlugins"),
+    slug: Some("matlab.unittest.TestRunner.withDefaultPlugins"),
+    description: "Create the same runner as `testrunner` through the TestRunner class.",
+    related: &["testrunner", "matlab.unittest.TestRunner.run"],
+    example_exemption: Some("The testrunner example exercises the shared default runner."),
+    examples: &[],
+    links: &[BuiltinDocumentationLink { label: "MATLAB withDefaultPlugins", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.testrunner.withdefaultplugins.html") }],
+    ..TESTRUNNER
 };
 
 pub(super) const RUN: BuiltinDocumentation = BuiltinDocumentation {
