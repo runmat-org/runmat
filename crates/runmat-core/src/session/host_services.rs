@@ -5,6 +5,77 @@ use runmat_runtime::context::{RuntimeGraphicsPresentationService, RuntimeHostSer
 use super::RunMatSession;
 
 impl RunMatSession {
+    /// Explicit same-worker host selection. The application must have already
+    /// bound this exact live surface to a typed Figure. Reset never rebinds it.
+    #[cfg(target_arch = "wasm32")]
+    pub fn attach_web_graphics_surface(
+        &mut self,
+        surface: u32,
+        gui: &runmat_config::runtime::GuiConfig,
+    ) -> Result<(), runmat_runtime::RuntimeError> {
+        use runmat_runtime::context::{RuntimeGraphicsCallbackQueue, WebGraphicsAttachment};
+        let port = runmat_runtime::builtins::plotting::web::capture_surface_presentation_port(
+            &self.runtime_context,
+            surface,
+        )?;
+        let queue = RuntimeGraphicsCallbackQueue::new_for_selected(
+            &self.runtime_context,
+            gui.maximum_pending_callbacks,
+            gui.maximum_callback_registrations,
+        );
+        let presentation: Rc<dyn RuntimeGraphicsPresentationService> =
+            Rc::new(WebGraphicsAttachment::new(
+                &self.runtime_context,
+                port,
+                queue.downgrade(),
+                gui.maximum_snapshot_bytes,
+            )?);
+        let ports = self
+            .runtime_context
+            .service_ports()
+            .clone()
+            .with_graphics_callback_queue(queue.downgrade())
+            .with_graphics_presentation(presentation.clone());
+        let staged = self.runtime_context.clone().with_service_ports(ports);
+        if let Err(error) = queue.install_retained_graphics_properties(&staged) {
+            presentation.retire();
+            queue.close();
+            return Err(error);
+        }
+        let previous = self
+            .runtime_context
+            .service_ports()
+            .graphics_presentation()
+            .cloned();
+        let previous_queue = self.graphics_callbacks.replace(queue);
+        self.runtime_context = staged;
+        if let Some(previous) = previous {
+            previous.retire();
+        }
+        if let Some(previous) = previous_queue {
+            previous.close();
+        }
+        Ok(())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn detach_web_graphics_surface(&mut self) -> Result<(), runmat_runtime::RuntimeError> {
+        self.retire_graphics_host();
+        self.graphics_callbacks.take();
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(&self.runtime_context),
+            "detach web graphics",
+            "service snapshot replacement requires unrestricted workspace",
+        )?;
+        let ports = self
+            .runtime_context
+            .service_ports()
+            .clone()
+            .without_graphics_presentation();
+        self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
+        Ok(())
+    }
+
     pub(super) fn retire_graphics_host(&self) {
         if let Some(service) = self.runtime_context.service_ports().graphics_presentation() {
             service.retire();
@@ -79,10 +150,19 @@ impl RunMatSession {
             GraphicsCallbackPolicy, GraphicsFlushRate, GraphicsFlushRequest,
         };
         if let Some(service) = self.runtime_context.service_ports().graphics_presentation() {
-            let operation = service.flush(GraphicsFlushRequest {
-                rate: GraphicsFlushRate::Immediate,
-                callbacks: GraphicsCallbackPolicy::Process,
-            });
+            let operation = service.prepare_flush_in_context(
+                &self.runtime_context,
+                GraphicsFlushRequest {
+                    rate: GraphicsFlushRate::Immediate,
+                    callbacks: GraphicsCallbackPolicy::Process,
+                },
+            )?;
+            // Retain the canonical poll/drop authority without allocating a
+            // second Box around the provider's already admitted operation.
+            let operation = self
+                .runtime_context
+                .prepare_poll_scope()?
+                .construct_result_unboxed(move |_| operation);
             #[cfg(not(target_arch = "wasm32"))]
             self.local_tasks.participate_foreground(operation).await??;
             #[cfg(target_arch = "wasm32")]
@@ -193,6 +273,80 @@ mod tests {
 
     struct Host;
     struct Graphics(Rc<std::cell::Cell<usize>>);
+    struct ScopedGraphics {
+        expected: runmat_runtime::context::RuntimeContextLocalId,
+        dropped: Rc<std::cell::Cell<bool>>,
+    }
+    struct ScopedFlush {
+        expected: runmat_runtime::context::RuntimeContextLocalId,
+        dropped: Rc<std::cell::Cell<bool>>,
+        polled: bool,
+    }
+    impl std::future::Future for ScopedFlush {
+        type Output = Result<runmat_runtime::context::GraphicsFlushReceipt, RuntimeError>;
+        fn poll(
+            mut self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Self::Output> {
+            assert_eq!(
+                runmat_runtime::context::legacy::active_local_identity(),
+                Some(self.expected)
+            );
+            self.polled = true;
+            std::task::Poll::Ready(Ok(runmat_runtime::context::GraphicsFlushReceipt {
+                presentation: runmat_runtime::context::GraphicsPresentation::NoFigure,
+                callbacks: runmat_runtime::context::GraphicsCallbackReceipt::Processed,
+            }))
+        }
+    }
+    impl Drop for ScopedFlush {
+        fn drop(&mut self) {
+            assert!(self.polled);
+            assert_eq!(
+                runmat_runtime::context::legacy::active_local_identity(),
+                Some(self.expected)
+            );
+            self.dropped.set(true);
+        }
+    }
+    impl runmat_runtime::context::RuntimeGraphicsFlushOperation for ScopedFlush {
+        fn disposition(&self) -> runmat_runtime::context::GraphicsFlushDisposition {
+            if self.polled {
+                runmat_runtime::context::GraphicsFlushDisposition::Published
+            } else {
+                runmat_runtime::context::GraphicsFlushDisposition::NotPublished
+            }
+        }
+        fn abandon(
+            self: std::pin::Pin<&mut Self>,
+        ) -> runmat_runtime::context::GraphicsFlushDisposition {
+            self.disposition()
+        }
+    }
+    impl RuntimeGraphicsPresentationService for ScopedGraphics {
+        fn flush(
+            &self,
+            _: runmat_runtime::context::GraphicsFlushRequest,
+        ) -> std::pin::Pin<Box<dyn runmat_runtime::context::RuntimeGraphicsFlushOperation>>
+        {
+            panic!("Core must use context-aware preparation")
+        }
+        fn prepare_flush_in_context(
+            &self,
+            runtime: &runmat_runtime::context::RuntimeContext,
+            _: runmat_runtime::context::GraphicsFlushRequest,
+        ) -> Result<
+            std::pin::Pin<Box<dyn runmat_runtime::context::RuntimeGraphicsFlushOperation>>,
+            RuntimeError,
+        > {
+            assert_eq!(runtime.local_identity(), self.expected);
+            Ok(Box::pin(ScopedFlush {
+                expected: self.expected,
+                dropped: self.dropped.clone(),
+                polled: false,
+            }))
+        }
+    }
 
     impl runmat_runtime::context::RuntimeGraphicsPresentationService for Graphics {
         fn retire(&self) {
@@ -278,6 +432,16 @@ mod tests {
                 1,
                 "session drop retires even externally retained services"
             );
+            // Synthetic host operation: this checks Core preparation and exact
+            // poll/drop scope, not pixels or actual callback acknowledgement.
+            let mut scoped = RunMatSession::with_options(false, false).unwrap();
+            let dropped = Rc::new(std::cell::Cell::new(false));
+            scoped.install_graphics_presentation_service(Rc::new(ScopedGraphics {
+                expected: scoped.runtime_context.local_identity(),
+                dropped: dropped.clone(),
+            }));
+            futures::executor::block_on(scoped.flush_graphics()).unwrap();
+            assert!(dropped.get());
         });
     }
 

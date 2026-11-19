@@ -4,6 +4,28 @@ use crate::BuiltinResult;
 use super::handles::{handle_from_string, handles_from_value, parse_string};
 
 #[derive(Debug)]
+pub(crate) enum CloseTarget {
+    Number(FigureHandle),
+    Receiver(crate::builtins::plotting::state::GraphicsPropertySelection),
+}
+
+impl CloseTarget {
+    pub(crate) fn handle(&self) -> FigureHandle {
+        match self {
+            Self::Number(handle) => *handle,
+            Self::Receiver(selection) => selection.figure_handle(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum CloseAction {
+    Current,
+    Handles(Vec<CloseTarget>),
+    All,
+}
+
+#[derive(Debug)]
 pub enum FigureAction {
     Current,
     Handles(Vec<FigureHandle>),
@@ -52,19 +74,34 @@ pub fn parse_clf_action(
 }
 
 #[cfg(test)]
-pub fn parse_close_action(args: &[runmat_value::Value]) -> BuiltinResult<FigureAction> {
+pub(crate) fn parse_close_action(args: &[runmat_value::Value]) -> BuiltinResult<CloseAction> {
     parse_close_action_view(crate::call::FunctionArgumentView::from_slice(args))
 }
 
-pub fn parse_close_action_view(
+pub(crate) fn parse_close_action_view(
     args: crate::call::FunctionArgumentView<'_>,
-) -> BuiltinResult<FigureAction> {
+) -> BuiltinResult<CloseAction> {
     if args.is_empty() {
-        return Ok(FigureAction::Current);
+        return Ok(CloseAction::Current);
     }
     let mut handles = Vec::new();
     let mut close_all = false;
     for value in args {
+        if let Some(selection) =
+            crate::builtins::plotting::properties::select_graphics_property(value, "close")?
+        {
+            if !matches!(
+                selection.receiver().kind(),
+                runmat_value::GraphicsReceiverKind::Figure { .. }
+            ) {
+                return Err(crate::builtins::plotting::plotting_error(
+                    "close",
+                    "target must be a Figure",
+                ));
+            }
+            handles.push(CloseTarget::Receiver(selection));
+            continue;
+        }
         if let Some(text) = parse_string(value).map_err(|source| {
             crate::builtins::plotting::plotting_error_with_source(
                 "close",
@@ -83,16 +120,23 @@ pub fn parse_close_action_view(
             if normalized == "current" {
                 continue;
             }
-            handles.push(handle_from_string(&normalized, "close")?);
+            handles.push(CloseTarget::Number(handle_from_string(
+                &normalized,
+                "close",
+            )?));
             continue;
         }
-        handles.extend(handles_from_value(value, "close")?);
+        handles.extend(
+            handles_from_value(value, "close")?
+                .into_iter()
+                .map(CloseTarget::Number),
+        );
     }
     if close_all {
-        Ok(FigureAction::All)
+        Ok(CloseAction::All)
     } else if handles.is_empty() {
-        Ok(FigureAction::Current)
+        Ok(CloseAction::Current)
     } else {
-        Ok(FigureAction::Handles(handles))
+        Ok(CloseAction::Handles(handles))
     }
 }

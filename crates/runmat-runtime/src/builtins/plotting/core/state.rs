@@ -184,7 +184,10 @@ pub use clear_axes::clear_axes_target;
 pub(crate) use clear_axes::clear_axes_target_for_property;
 #[cfg(test)]
 pub use clear_axes::clear_current_axes;
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(target_arch = "wasm32", feature = "plot-web")
+))]
 pub(crate) use graphics_receiver::figure_scene_is_current;
 pub(crate) use graphics_receiver::graphics_receiver_class;
 use graphics_receiver::issue_graphics_receiver;
@@ -4695,6 +4698,25 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
 
 pub fn close_figure(target: Option<FigureHandle>) -> Result<FigureHandle, FigureError> {
     close_figure_selected(target, |_| true)
+}
+
+pub(crate) fn close_figure_receiver(
+    builtin: &'static str,
+    receiver: &GraphicsReceiverRef,
+) -> BuiltinResult<FigureHandle> {
+    let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
+        return Err(map_figure_error(
+            builtin,
+            FigureError::InvalidPlotObjectHandle,
+        ));
+    };
+    close_figure_selected(Some(FigureHandle::from(figure)), |state| {
+        state
+            .figure_receiver
+            .as_ref()
+            .is_some_and(|current| current.shares_lease(receiver))
+    })
+    .map_err(|error| map_figure_error(builtin, error))
 }
 
 fn close_figure_selected(

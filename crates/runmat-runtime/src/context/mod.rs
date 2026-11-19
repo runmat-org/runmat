@@ -15,6 +15,10 @@ mod cleanup_lifecycle;
 pub use cleanup_completion::RuntimeFunctionCleanup;
 mod current_class_product;
 mod graphics_presentation;
+#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+mod web_graphics;
+#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+pub use web_graphics::WebGraphicsAttachment;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 mod native_graphics;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -234,6 +238,8 @@ pub use runtime::{
     SelectedGraphFunctionResolver, SelectedMethodDispatch, DEFAULT_CALLSTACK_LIMIT,
     DEFAULT_ERROR_NAMESPACE,
 };
+#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+pub(crate) use scope::with_selected_web_render;
 pub(crate) use scope::{
     with_original_scope, LazyRuntimeScope, PreparedUnselectedScope, RuntimeScopeFactory,
 };

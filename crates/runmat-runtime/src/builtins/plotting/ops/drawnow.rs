@@ -94,7 +94,7 @@ async fn drawnow_in_context(
 
     let (receipt, disposition) = crate::context::await_graphics_completion(
         runtime,
-        service.flush(request),
+        service.prepare_flush_in_context(runtime, request)?,
         cancelled_flush,
         || {
             drawnow_error(

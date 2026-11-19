@@ -88,6 +88,17 @@ pub struct WgpuDeviceAccess {
     inner: Shared<Inner>,
 }
 
+/// Browser renderer identity without a raw device, queue, or strong owner.
+#[cfg(target_arch = "wasm32")]
+pub struct WgpuWebSurfaceDeviceIdentity(std::rc::Weak<Inner>);
+
+#[cfg(target_arch = "wasm32")]
+impl WgpuWebSurfaceDeviceIdentity {
+    pub fn matches(&self, access: &WgpuDeviceAccess) -> bool {
+        self.0.ptr_eq(&Shared::downgrade(&access.inner))
+    }
+}
+
 /// Fresh-device authority retained privately by the canonical provider. It
 /// cannot be reissued from a previously cloned `WgpuDeviceAccess`.
 pub struct CanonicalWgpuEmissionAuthority {
@@ -176,6 +187,44 @@ impl WgpuDeviceAccess {
 
     pub fn same_device(&self, other: &Self) -> bool {
         same_authority(&self.inner, &other.inner)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn web_surface_device_identity(&self) -> WgpuWebSurfaceDeviceIdentity {
+        WgpuWebSurfaceDeviceIdentity(Shared::downgrade(&self.inner))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn session_allows_device_access(&self) -> bool {
+        self.check_session_selection().is_ok()
+    }
+
+    /// Use the existing device-local gate for an explicitly selected browser
+    /// frame. Unrestricted/absent Runtime authorization cannot use this path.
+    #[cfg(target_arch = "wasm32")]
+    pub fn with_selected_web_surface_render<T>(
+        &self,
+        operation: impl for<'p> FnOnce(&WgpuEmission<'p>) -> T,
+    ) -> Result<T, WgpuAccessError> {
+        use crate::{
+            ExecutionDeviceEffect, ExecutionProviderAdmission, ExecutionProviderAuthorization,
+        };
+        if !matches!(
+            crate::EXECUTION_PROVIDER_AUTHORIZER.get().map(|authorize| {
+                authorize(ExecutionProviderAdmission::SelectedWebSurfaceRender(self))
+            }),
+            Some(ExecutionProviderAuthorization::Allowed)
+        ) {
+            return Err(WgpuAccessError::ProviderNotSelected);
+        }
+        self.inner.gate.shared(|| {
+            crate::observe_execution_device_effect(ExecutionDeviceEffect::PlotDeviceEmission);
+            operation(&WgpuEmission {
+                access: self,
+                mode: WgpuEmissionMode::Shared,
+                canonical: false,
+            })
+        })
     }
 
     /// A synchronous lexical emission. Return only completed resources, never

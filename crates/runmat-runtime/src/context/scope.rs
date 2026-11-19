@@ -36,6 +36,101 @@ pub(super) fn with_active_runtime_context<T>(read: impl FnOnce(Option<&RuntimeCo
     ACTIVE_CONTEXTS.with(|contexts| read(contexts.borrow().last().and_then(Option::as_ref)))
 }
 
+#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+struct SelectedWebRender {
+    context: super::RuntimeContextLocalId,
+    device: runmat_accelerate_api::WgpuWebSurfaceDeviceIdentity,
+    used: bool,
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+runmat_thread_local! {
+    static SELECTED_WEB_RENDER: RefCell<Option<SelectedWebRender>> = const { RefCell::new(None) };
+}
+
+/// The exact surface owner calls this only after checking its attachment and
+/// retained scene. Never retain the presentation admission across a poll.
+#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+pub(crate) fn with_selected_web_render<T>(
+    runtime: &RuntimeContext,
+    device: runmat_accelerate_api::WgpuWebSurfaceDeviceIdentity,
+    render: impl FnOnce() -> T,
+) -> Result<T, RuntimeError> {
+    let identity = runtime.local_identity();
+    // An explicit unselected scope is a fence, not a direct host poll.
+    let active = ACTIVE_CONTEXTS.with(|contexts| {
+        contexts
+            .borrow()
+            .last()
+            .map(|context| context.as_ref().map(RuntimeContext::local_identity))
+    });
+    if active.is_some_and(|active| active != Some(identity)) {
+        return Err(crate::build_runtime_error(
+            "selected web presentation cannot run in a foreign Runtime scope",
+        )
+        .with_identifier("RunMat:graphics:WebSurfaceScope")
+        .build());
+    }
+    // A trusted host may poll a prepared frame directly with no ambient
+    // context. Use its original scope, never an unrestricted device scope.
+    let _context = active.is_none().then(|| runtime.enter());
+    let installed = SELECTED_WEB_RENDER.with(|selected| {
+        let mut selected = selected.borrow_mut();
+        if selected.is_some() {
+            return false;
+        }
+        *selected = Some(SelectedWebRender {
+            context: identity,
+            device,
+            used: false,
+        });
+        true
+    });
+    if !installed {
+        return Err(
+            crate::build_runtime_error("selected web presentation is already active")
+                .with_identifier("RunMat:graphics:WebSurfaceScope")
+                .build(),
+        );
+    }
+    struct Retire;
+    impl Drop for Retire {
+        fn drop(&mut self) {
+            drop(SELECTED_WEB_RENDER.with(|selected| selected.borrow_mut().take()));
+        }
+    }
+    let _retire = Retire;
+    Ok(render())
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+fn take_selected_web_render_admission(
+    runtime: Option<&RuntimeContext>,
+    access: &runmat_accelerate_api::WgpuDeviceAccess,
+) -> bool {
+    runtime.is_some_and(|runtime| {
+        !runtime.is_cancelled()
+            && runtime.execution_assignment().is_none()
+            && !matches!(
+                runtime.gpu_device_selection(),
+                super::gpu_device::GpuDeviceSelection::Resetting(_)
+                    | super::gpu_device::GpuDeviceSelection::ResetFailed(_)
+            )
+            && SELECTED_WEB_RENDER.with(|selected| {
+                selected.borrow_mut().as_mut().is_some_and(|selected| {
+                    if selected.used
+                        || selected.context != runtime.local_identity()
+                        || !selected.device.matches(access)
+                    {
+                        return false;
+                    }
+                    selected.used = true;
+                    true
+                })
+            })
+    })
+}
+
 pub(super) fn execution_provider_authorization(
     admission: runmat_accelerate_api::ExecutionProviderAdmission<'_>,
 ) -> runmat_accelerate_api::ExecutionProviderAuthorization {
@@ -82,6 +177,8 @@ pub(super) fn execution_provider_authorization(
             | ExecutionProviderAdmission::CanonicalWgpuSubmit(_) => {
                 policy.enabled && policy.provider != super::RuntimeProviderPreference::InProcess
             }
+            #[cfg(target_arch = "wasm32")]
+            ExecutionProviderAdmission::SelectedWebSurfaceRender(_) => true,
             ExecutionProviderAdmission::DeviceEffect(_) => true,
         };
         if !permitted {
@@ -89,6 +186,16 @@ pub(super) fn execution_provider_authorization(
         }
     }
     match admission {
+        #[cfg(target_arch = "wasm32")]
+        ExecutionProviderAdmission::SelectedWebSurfaceRender(access) => {
+            #[cfg(feature = "plot-web")]
+            if take_selected_web_render_admission(context.as_ref(), access) {
+                return Authorization::Allowed;
+            }
+            #[cfg(not(feature = "plot-web"))]
+            let _ = access;
+            Authorization::Denied
+        }
         ExecutionProviderAdmission::DeviceAccess(access) => {
             let Some(context) = context else {
                 return Authorization::Unrestricted;

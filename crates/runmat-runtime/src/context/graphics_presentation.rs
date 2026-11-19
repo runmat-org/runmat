@@ -101,6 +101,16 @@ pub trait RuntimeGraphicsFlushOperation:
 pub trait RuntimeGraphicsPresentationService {
     fn flush(&self, request: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>>;
 
+    /// Admit invocation-local control storage before constructing a lazy host
+    /// operation. Existing providers retain their original flush behavior.
+    fn prepare_flush_in_context(
+        &self,
+        _runtime: &super::RuntimeContext,
+        request: GraphicsFlushRequest,
+    ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
+        Ok(self.flush(request))
+    }
+
     /// Same-host liveness/capability admission before property mutation. This
     /// is not a pixel receipt or a price for a not-yet-produced scene.
     #[cfg(feature = "plot-core")]

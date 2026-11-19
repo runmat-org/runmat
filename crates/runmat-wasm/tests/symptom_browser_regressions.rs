@@ -128,6 +128,28 @@ assert(isempty(get(fig, 'CurrentAxes')), 'App figure starts without axes');
 ax = uiaxes(fig, 'YLim', [-2 6], 'OuterPosition', [20 25 240 180]);
 assert(isvalid(ax), 'New UIAxes handle is live');
 assert(strcmp(class(ax), 'matlab.ui.control.UIAxes'), 'Exact UIAxes class');
+"#,
+    )
+    .await;
+    assert!(created.error.is_none(), "{:?}", created.error);
+    let [handle] = created.figures_touched.as_slice() else {
+        panic!("expected one app figure, got {:?}", created.figures_touched);
+    };
+    let canvas = create_canvas(640, 480);
+    let surface = runmat_wasm::create_plot_surface(canvas.clone().into())
+        .await
+        .expect("acceptance requires a canvas-compatible WebGPU adapter");
+    assert!(
+        runtime.attach_graphics_surface(surface).is_err(),
+        "an installed but unbound canvas cannot select a Figure implicitly"
+    );
+    runmat_wasm::bind_surface_to_figure(surface, *handle).expect("bind the actual app Figure");
+    runtime
+        .attach_graphics_surface(surface)
+        .expect("explicit same-worker selected presentation owner");
+    let updated = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
 parent = get(ax, 'Parent');
 set(parent, 'Name', 'Selected browser app');
 assert(strcmp(get(fig, 'Name'), 'Selected browser app'), 'Parent selects the originating figure');
@@ -142,10 +164,7 @@ assert(isequal(get(ax, 'YLim'), [-2 6]), 'Replacement keeps the configured limit
 "#,
     )
     .await;
-    assert!(created.error.is_none(), "{:?}", created.error);
-    let [handle] = created.figures_touched.as_slice() else {
-        panic!("expected one app figure, got {:?}", created.figures_touched);
-    };
+    assert!(updated.error.is_none(), "{:?}", updated.error);
     let exported = runtime
         .export_figure_scene(*handle, None)
         .await
@@ -164,6 +183,114 @@ assert(isequal(get(ax, 'YLim'), [-2 6]), 'Replacement keeps the configured limit
     assert_eq!(axes.next_plot, Some(AxesNextPlot::ReplaceChildren));
     assert_eq!(axes.y_limits, Some((-2.0, 6.0)));
 
+    // Complete the actual same-worker render path, rather than accepting a
+    // numeric routing acknowledgement or a legacy timeout-as-unit result.
+    let visible = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+set(fig, 'Visible', 'on');
+drawnow nocallbacks;
+compute_refused = false;
+try
+    gpuArray(single([1;2]));
+catch err
+    compute_refused = strcmp(err.identifier, 'RunMat:gpuArray:NoProvider');
+end
+assert(compute_refused, 'Canvas rendering must not select a compute provider');
+"#,
+    )
+    .await;
+    assert!(visible.error.is_none(), "{:?}", visible.error);
+    let compute: GpuStatusPayload =
+        serde_wasm_bindgen::from_value(runtime.gpu_status().expect("compute status"))
+            .expect("compute status payload");
+    assert!(
+        !compute.requested && !compute.active,
+        "selected surface rendering did not enable compute: {compute:?}"
+    );
+    runtime
+        .detach_graphics_surface()
+        .expect("retire the language session attachment before selecting the receipt fixture");
+    {
+        use runmat_runtime::context::{
+            GraphicsCallbackPolicy, GraphicsCallbackReceipt, GraphicsFlushDisposition,
+            GraphicsFlushRate, GraphicsFlushRequest, GraphicsPresentation, RuntimeContext,
+            RuntimeGraphicsCallbackQueue, RuntimeGraphicsPresentationService,
+            WebGraphicsAttachment,
+        };
+        use std::{num::NonZeroUsize, rc::Rc};
+        let selected = RuntimeContext::new(Rc::new(
+            runmat_runtime::execution::RuntimeExecutionService::new(),
+        ));
+        let gui = runmat_config::runtime::GuiConfig::default();
+        let callbacks = RuntimeGraphicsCallbackQueue::new_for_selected(
+            &selected,
+            NonZeroUsize::new(1).unwrap(),
+            NonZeroUsize::new(1).unwrap(),
+        );
+        let port = runmat_runtime::builtins::plotting::web::capture_surface_presentation_port(
+            &selected, surface,
+        )
+        .expect("capture the existing exact surface/Figure binding");
+        let presentation = WebGraphicsAttachment::new(
+            &selected,
+            port,
+            callbacks.downgrade(),
+            gui.maximum_snapshot_bytes,
+        )
+        .expect("real selected service for terminal receipt observation");
+        let request = GraphicsFlushRequest {
+            rate: GraphicsFlushRate::Immediate,
+            callbacks: GraphicsCallbackPolicy::Defer,
+        };
+        let mut foreign_attempt = presentation
+            .prepare_flush_in_context(&selected, request)
+            .expect("prepare against the original surface owner");
+        let foreign = RuntimeContext::new(Rc::new(
+            runmat_runtime::execution::RuntimeExecutionService::new(),
+        ));
+        let refused = {
+            let _scope = foreign.enter();
+            let mut poll_context = std::task::Context::from_waker(std::task::Waker::noop());
+            std::future::Future::poll(foreign_attempt.as_mut(), &mut poll_context)
+        };
+        let std::task::Poll::Ready(Err(error)) = refused else {
+            panic!("foreign Runtime must be refused before rendering");
+        };
+        assert_eq!(error.identifier(), Some("RunMat:graphics:WebSurfaceScope"));
+        assert_eq!(
+            foreign_attempt.disposition(),
+            GraphicsFlushDisposition::NotPublished
+        );
+
+        let mut operation = presentation
+            .prepare_flush_in_context(&selected, request)
+            .expect("prepare the exact retained frame");
+        assert_eq!(
+            operation.disposition(),
+            GraphicsFlushDisposition::NotPublished
+        );
+        let receipt = operation
+            .as_mut()
+            .await
+            .expect("actual canvas presentation");
+        assert_eq!(receipt.presentation, GraphicsPresentation::Presented);
+        assert_eq!(receipt.callbacks, GraphicsCallbackReceipt::Deferred);
+        assert_eq!(operation.disposition(), GraphicsFlushDisposition::Published);
+        wait_for_animation_frame().await;
+        let (nonzero, colors) = rendered_pixel_stats(&canvas);
+        assert!(nonzero > 0, "real canvas received a frame");
+        assert!(colors > 1, "real plotted scene, not only a blank canvas");
+        presentation.retire();
+        assert!(presentation
+            .prepare_flush_in_context(&selected, request)
+            .is_err());
+        callbacks.close();
+    }
+    runtime
+        .attach_graphics_surface(surface)
+        .expect("explicitly restore the language owner for close/reset checks");
+
     let closed = shared::execute_script_with_runtime(
         &runtime,
         r#"
@@ -172,12 +299,14 @@ assert(isvalid(ax), 'Reset preserves the axes handle');
 assert(strcmp(get(ax, 'NextPlot'), 'replace'), 'Reset selects replacement');
 assert(all(abs(get(ax, 'Position') - [20 25 240 180]) < 1e-10), 'Reset keeps the axes rectangle');
 close(fig);
+assert(~isvalid(fig), 'Closing typed app Figure retires its exact receiver');
 assert(~isvalid(ax), 'Closing the exact parent retires the axes');
 "#,
     )
     .await;
     assert!(closed.error.is_none(), "{:?}", closed.error);
     runtime.dispose();
+    runmat_wasm::destroy_plot_surface(surface);
 }
 
 fn create_canvas(width: u32, height: u32) -> HtmlCanvasElement {
