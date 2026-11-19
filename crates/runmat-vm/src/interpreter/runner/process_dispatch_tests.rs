@@ -246,13 +246,15 @@ fn nested_process_stack_calls_retire_a_pending_leaf_on_drop() {
             eprintln!("vm-process-dispatch-drop phase: first poll begins");
             assert!(matches!(pending.as_mut().poll(&mut cx), Poll::Pending));
             let active = runtime.profiler_collector_status().unwrap();
-            // interpret_workspace owns one additional unidentified root frame.
-            // Its lifetime encloses the selected semantic chain, even though
-            // this hand-authored bytecode issues no immutable script identity.
+            // The workspace route issues a script identity from its immutable
+            // bytecode owner. This fixture supplies no source lease for the
+            // script or its nested function bodies.
             let expected_frames = NESTED_PROCESS_DEPTH + 1;
             assert_eq!(active.active, expected_frames);
             assert_eq!(active.invocations, expected_frames);
-            assert_eq!(active.semantic, NESTED_PROCESS_DEPTH);
+            assert_eq!(active.semantic, expected_frames);
+            assert_eq!(active.source_backed, 0);
+            assert_eq!(active.unidentified_scripts, 0);
             assert_eq!(active.parented, NESTED_PROCESS_DEPTH);
             assert_eq!(active.completed, 0);
             eprintln!("vm-process-dispatch-drop phase: first poll returned Pending");
@@ -261,7 +263,10 @@ fn nested_process_stack_calls_retire_a_pending_leaf_on_drop() {
             let retired = runtime.profiler_collector_status().unwrap();
             assert_eq!(retired.active, 0);
             assert_eq!(retired.invocations, expected_frames);
-            assert_eq!(retired.semantic, NESTED_PROCESS_DEPTH);
+            assert_eq!(retired.semantic, expected_frames);
+            assert_eq!(retired.source_backed, 0);
+            assert_eq!(retired.unidentified_scripts, 0);
+            assert_eq!(retired.parented, NESTED_PROCESS_DEPTH);
             assert_eq!(
                 retired.completed, 0,
                 "abandonment cannot fabricate normal frame exits"
