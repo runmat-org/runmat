@@ -42,7 +42,8 @@ async fn clip_builtin(
     if args.len() < 3 {
         return Err(invalid("expected X, lower and upper"));
     }
-    if crate::output_count::current_output_count().is_some_and(|count| count > 1) {
+    if crate::output_count::current_output_count_in(runtime.as_ref()).is_some_and(|count| count > 1)
+    {
         return Err(invalid("expected at most one output"));
     }
     if matches!(&args[0], Value::Object(object) if crate::builtins::table::is_tabular_object(object))

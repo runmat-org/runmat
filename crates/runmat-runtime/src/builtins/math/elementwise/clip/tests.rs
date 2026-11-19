@@ -39,6 +39,36 @@ fn stored_double_scalar(number: f64) -> Value {
 }
 
 #[test]
+fn clip_respects_output_count_of_the_selected_invocation() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    use crate::context::RuntimeContext;
+    use crate::output_count::push_output_count;
+    use std::rc::Rc;
+
+    let make_runtime =
+        || RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+    let selected = make_runtime();
+    let foreign = make_runtime();
+    let args = || builtin_arguments(vec![Value::Num(8.0), Value::Num(0.0), Value::Num(5.0)]);
+
+    let _selected = selected.enter();
+    for (requested, foreign_requested) in [(0, 2), (1, 2), (2, 1)] {
+        let _count = push_output_count(Some(requested)).unwrap();
+        let _foreign = foreign.enter();
+        let _count = push_output_count(Some(foreign_requested)).unwrap();
+        let result = block_on(clip_builtin(Some(selected.clone()), args()));
+        if requested == 2 {
+            assert_eq!(
+                result.unwrap_err().identifier(),
+                Some("RunMat:clip:InvalidInput")
+            );
+        } else {
+            assert_eq!(result.unwrap().value(), &Value::Num(5.0));
+        }
+    }
+}
+
+#[test]
 fn categorical_clip_preserves_dictionary_missing_values_and_ordinal_semantics() {
     let x = ordinal_fixture(
         Value::Tensor(Tensor::new(vec![1.0, f64::NAN, 3.0, 1.0], vec![2, 2]).unwrap()),
