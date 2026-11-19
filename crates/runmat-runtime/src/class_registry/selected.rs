@@ -200,6 +200,35 @@ impl SelectedReceiverView {
             class,
         })
     }
+
+    /// Report visible ancestors from the issuing class product. The
+    /// intrinsic handle base terminates the sealed chain without its own
+    /// authored record. A nominal registry lookup cannot fill omitted facts.
+    #[cfg(test)]
+    pub(crate) fn visible_superclasses(
+        &self,
+    ) -> impl Iterator<Item = Result<&ClassIdentity, crate::RuntimeError>> + '_ {
+        use runmat_types::standard::HANDLE;
+        let ancestry = self.declarations.ancestry();
+        let classes = self.declarations.class_declarations();
+        let intrinsic = ancestry
+            .last()
+            .and_then(|name| classes[name].parent.as_ref())
+            .filter(|name| name.is(HANDLE));
+        ancestry
+            .iter()
+            .skip(1)
+            .filter_map(
+                move |name| match classes[name].display.and_then(|facts| facts.is_hidden) {
+                    Some(true) => None,
+                    Some(false) => Some(Ok(name)),
+                    None => Some(Err(display_metadata_unavailable(
+                        "superclass display visibility is unknown",
+                    ))),
+                },
+            )
+            .chain(intrinsic.map(Ok))
+    }
 }
 
 /// Borrowed, port-free display facts. Use the checked property indices for
@@ -256,6 +285,90 @@ impl SelectedReceiverDisplayLayout<'_> {
         &self,
     ) -> impl Iterator<Item = &runmat_value::SelectedReceiverMethodDeclaration> {
         self.declarations.owner_methods().values().map(Arc::as_ref)
+    }
+
+    /// Borrow the same effective declarations that drive selected method
+    /// lookup. A public ancestor does not replace a private or hidden
+    /// effective declaration. Constructors remain separate from dispatch.
+    pub(crate) fn public_method_inventory(&self) -> SelectedPublicMethodInventory<'_> {
+        SelectedPublicMethodInventory {
+            declarations: self.declarations,
+            constructor: &self.class.constructor,
+        }
+    }
+}
+
+/// Exact declared method members, with an independent check for omitted
+/// evidence. This owns no methods, code leases, or presentation targets.
+#[cfg(test)]
+pub(crate) struct SelectedPublicMethodInventory<'a> {
+    declarations: &'a runmat_value::SelectedReceiverDeclarations,
+    constructor: &'a runmat_value::SelectedReceiverConstructorDisplay,
+}
+
+#[cfg(test)]
+impl SelectedPublicMethodInventory<'_> {
+    fn candidates(&self) -> impl Iterator<Item = &runmat_value::SelectedReceiverMethodDeclaration> {
+        self.constructor
+            .declaration()
+            .into_iter()
+            .chain(self.declarations.methods().values().map(Arc::as_ref))
+    }
+
+    /// Proven public, nonhidden declared rows. Consumers choose their
+    /// presentation order; this iterator does not assert a MATLAB order.
+    pub(crate) fn declared_public_methods(
+        &self,
+    ) -> impl Iterator<Item = &runmat_value::SelectedReceiverMethodDeclaration> {
+        self.candidates()
+            .filter(|method| method_display_admission(method) == MethodDisplayAdmission::Include)
+    }
+
+    pub(crate) fn needs_more_evidence(&self) -> bool {
+        self.declarations.is_handle_class()
+            || self.constructor.declaration().is_none()
+            || self.candidates().any(|method| {
+                method_display_admission(method) == MethodDisplayAdmission::Unqualified
+            })
+            || self.constructor.declaration().is_some_and(|constructor| {
+                method_display_admission(constructor) == MethodDisplayAdmission::Include
+                    && self
+                        .declarations
+                        .method(&constructor.owner.method)
+                        .is_some_and(|method| {
+                            method_display_admission(method) == MethodDisplayAdmission::Include
+                        })
+            })
+    }
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum MethodDisplayAdmission {
+    Include,
+    Exclude,
+    Unqualified,
+}
+
+#[cfg(test)]
+fn method_display_admission(
+    method: &runmat_value::SelectedReceiverMethodDeclaration,
+) -> MethodDisplayAdmission {
+    use MethodDisplayAdmission::{Exclude, Include, Unqualified};
+    if method.access != MemberAccess::Public {
+        return Exclude;
+    }
+    match method.display.and_then(|display| display.is_hidden) {
+        Some(true) => Exclude,
+        Some(false)
+            if !method.owner.method.is_property_getter()
+                && !method.owner.method.is_property_setter() =>
+        {
+            Include
+        }
+        // The selected callable declares an accessor, but that alone does
+        // not tell us whether R2026a lists it under methods.
+        Some(false) | None => Unqualified,
     }
 }
 

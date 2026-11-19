@@ -700,6 +700,8 @@ fn frozen_recursive_totals_preserve_observed_intervals_without_double_counting_n
         futures::executor::block_on(snapshot.project_observed_function_relations(&runtime, 0))
             .unwrap();
     assert_eq!(relations.observed_children, 1);
+    assert_eq!(relations.children_without_qualified_time, 1);
+    assert_eq!(relations.observed_parents, 1);
     assert!(
         relations.children().is_none(),
         "recursive child time remains unqualified"
@@ -784,6 +786,21 @@ fn frozen_recursive_totals_preserve_observed_intervals_without_double_counting_n
     runtime.pause_profiler_collector().unwrap();
     let indirect = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
     assert!(indirect.has_indirect_recursion());
+    let relations =
+        futures::executor::block_on(indirect.project_observed_function_relations(&runtime, 1))
+            .unwrap();
+    assert_eq!(relations.observed_parents, 2);
+    let Value::StructArray(parents) = relations.parents().unwrap().value() else {
+        panic!("multiple observed parent rows");
+    };
+    assert_eq!(
+        parents.field_values("Index").unwrap(),
+        &[Value::Num(1.), Value::Num(3.)]
+    );
+    assert_eq!(
+        parents.field_values("NumCalls").unwrap(),
+        &[Value::Num(1.), Value::Num(1.)]
+    );
     let known = indirect.project_known_function_fields(&runtime, 1).unwrap();
     assert!(!known.availability.total_time);
     let Value::Struct(fields) = known.fields().value() else {
@@ -1205,7 +1222,7 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
         ProfilerKnownFunctionTableEvidence::default()
     );
     assert!(empty.project_known_function_table(&runtime).is_err());
-    start(&runtime, 3, 4, ProfilerHistoryMode::Sequence);
+    start(&runtime, 3, 6, ProfilerHistoryMode::Sequence);
     let (parent, parent_frame) = runtime.clone().enter_unidentified_profiler_frame().unwrap();
     let definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
     let (child, child_frame) = parent
@@ -1215,12 +1232,28 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
             None,
         )
         .unwrap();
+    let (leaf, leaf_frame) = child.clone().enter_unidentified_profiler_frame().unwrap();
+    leaf_frame.complete(&leaf, Ok(())).unwrap();
     child_frame.complete(&child, Ok(())).unwrap();
     parent_frame.complete(&parent, Ok(())).unwrap();
     runtime.pause_profiler_collector().unwrap();
     let unindexed = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
     assert_eq!(unindexed.functions().len(), 1);
     assert_eq!(unindexed.history()[0].function, None);
+    assert!(unindexed.edges().is_empty());
+    let relations =
+        futures::executor::block_on(unindexed.project_observed_function_relations(&runtime, 0))
+            .unwrap();
+    assert_eq!(
+        (relations.observed_parents, relations.observed_children),
+        (0, 0)
+    );
+    assert_eq!(relations.unidentified_direct_parent_calls, 1);
+    assert_eq!(relations.unidentified_direct_child_calls, 1);
+    assert!(relations.parents().is_none() && relations.children().is_none());
+    let prerequisites = unindexed.report_prerequisites();
+    assert_eq!(prerequisites.unidentified_direct_parent_calls, 1);
+    assert_eq!(prerequisites.unidentified_direct_child_calls, 1);
     match futures::executor::block_on(unindexed.project_known_report_fields(&runtime)) {
         Err(error) => assert_eq!(error.identifier(), Some("RunMat:Profiler:IncompleteReport")),
         Ok(_) => panic!("a known child row cannot supply its unnamed parent's history index"),
@@ -1534,7 +1567,11 @@ fn selected_live_controls_separate_stop_intervals_and_retire_old_frame_and_line_
     use futures::executor::block_on;
     let (outer, outer_frame, definition) = line_frame_with_policy(2, true);
     assert!(outer
-        .profiler_begin_line_instruction(&definition, 0, Some((0, 4)))
+        .profiler_begin_line_instruction(
+            &definition,
+            0,
+            ProfilerLineInstructionSite::StatementEntry((0, 4))
+        )
         .unwrap());
     let (inner, inner_frame) = outer.clone().enter_unidentified_profiler_frame().unwrap();
     assert!(
@@ -1561,6 +1598,14 @@ fn selected_live_controls_separate_stop_intervals_and_retire_old_frame_and_line_
     outer.profiler_finish_line_instruction(false).unwrap();
     let line = outer.profiler_line_observation(0).unwrap();
     assert_eq!(line.instructions(), Some((1, 0, 0)));
+    assert_eq!(
+        line.statement_evidence(),
+        Some(ProfilerStatementLineEvidence {
+            entries: 1,
+            instructions_started: 1,
+            ..ProfilerStatementLineEvidence::default()
+        })
+    );
     assert_eq!(line.control_stopped_instructions(), Some(1));
     let budget = outer.profiler_control_budget().unwrap();
     let ProfilerControlResult::Info(snapshot) =
@@ -1649,7 +1694,11 @@ fn pending_line_interval_is_unsettled_after_drop_not_a_zero_duration_exit() {
     let observer = runtime.clone();
     let mut pending = Box::pin(async move {
         assert!(runtime
-            .profiler_begin_line_instruction(&definition, 0, Some((0, 4)))
+            .profiler_begin_line_instruction(
+                &definition,
+                0,
+                ProfilerLineInstructionSite::StatementEntry((0, 4))
+            )
             .unwrap());
         futures::future::pending::<()>().await;
         runtime.profiler_finish_line_instruction(false).unwrap();
@@ -1667,6 +1716,7 @@ fn pending_line_interval_is_unsettled_after_drop_not_a_zero_duration_exit() {
     assert_eq!(status.fault, Some(ProfilerFault::Abandoned));
     let row = observer.profiler_line_observation(0).unwrap();
     assert_eq!(row.instructions(), Some((1, 0, 0)));
+    assert_eq!(row.statement_evidence().unwrap().instructions_completed, 0);
     observer.clear_profiler_collector().unwrap();
 }
 
@@ -1675,7 +1725,11 @@ fn pending_line_interval_is_unsettled_after_drop_not_a_zero_duration_exit() {
 fn line_backing_does_not_grow_and_exceptional_instruction_exit_is_measured() {
     let (runtime, frame, definition) = line_frame(1);
     runtime
-        .profiler_begin_line_instruction(&definition, 0, Some((0, 4)))
+        .profiler_begin_line_instruction(
+            &definition,
+            0,
+            ProfilerLineInstructionSite::StatementEntry((0, 4)),
+        )
         .unwrap();
     runtime.profiler_finish_line_instruction(true).unwrap();
     assert_eq!(
@@ -1683,7 +1737,11 @@ fn line_backing_does_not_grow_and_exceptional_instruction_exit_is_measured() {
         Some((1, 1, 1))
     );
     assert!(runtime
-        .profiler_begin_line_instruction(&definition, 1, Some((5, 9)))
+        .profiler_begin_line_instruction(
+            &definition,
+            1,
+            ProfilerLineInstructionSite::StatementEntry((5, 9))
+        )
         .is_err());
     assert_eq!(runtime.profiler_collector_status().unwrap().line_records, 1);
     assert_eq!(
@@ -1694,9 +1752,21 @@ fn line_backing_does_not_grow_and_exceptional_instruction_exit_is_measured() {
     runtime.clear_profiler_collector().unwrap();
 
     let (selected, frame, definition) = line_frame_with_policy(1, true);
-    assert!(selected.profiler_begin_line_instruction(&definition, 0, Some((0, 4))).unwrap());
+    assert!(selected
+        .profiler_begin_line_instruction(
+            &definition,
+            0,
+            ProfilerLineInstructionSite::StatementEntry((0, 4))
+        )
+        .unwrap());
     selected.profiler_finish_line_instruction(false).unwrap();
-    assert!(!selected.profiler_begin_line_instruction(&definition, 1, Some((5, 9))).unwrap());
+    assert!(!selected
+        .profiler_begin_line_instruction(
+            &definition,
+            1,
+            ProfilerLineInstructionSite::StatementEntry((5, 9))
+        )
+        .unwrap());
     assert_eq!(frame.complete(&selected, Ok(23)).unwrap(), 23);
     let status = selected.profiler_collector_status().unwrap();
     assert_eq!(status.truncated_by, Some(ProfilerTruncatedBy::Lines));

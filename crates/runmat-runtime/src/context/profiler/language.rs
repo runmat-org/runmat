@@ -12,6 +12,8 @@ pub struct ProfilerReportPrerequisites {
     pub unidentified_invocations: usize,
     pub unidentified_scripts: usize,
     pub script_function_table_unavailable: usize,
+    pub unidentified_direct_parent_calls: usize,
+    pub unidentified_direct_child_calls: usize,
     pub function_names_unavailable: bool,
     pub known_function_fields: ProfilerKnownFunctionTableEvidence,
     /// Known row fields do not establish the complete MATLAB field schema.
@@ -49,6 +51,15 @@ impl ProfilerSnapshot {
     pub fn report_prerequisites(&self) -> ProfilerReportPrerequisites {
         let status = self.status;
         let known_function_fields = self.known_function_table_evidence();
+        let (unidentified_direct_parent_calls, unidentified_direct_child_calls) = self
+            .functions()
+            .iter()
+            .fold((0, 0), |(parents, children), function| {
+                (
+                    parents + function.unidentified_direct_parent_calls,
+                    children + function.unidentified_direct_child_calls,
+                )
+            });
         ProfilerReportPrerequisites {
             incomplete_call_routes: !self.complete_call_coverage(),
             unidentified_invocations: self
@@ -57,6 +68,8 @@ impl ProfilerSnapshot {
                 .filter(|entry| entry.function.is_none() && entry.script_definition().is_none())
                 .count(),
             unidentified_scripts: status.unidentified_scripts,
+            unidentified_direct_parent_calls,
+            unidentified_direct_child_calls,
             script_function_table_unavailable: self
                 .invocations()
                 .iter()

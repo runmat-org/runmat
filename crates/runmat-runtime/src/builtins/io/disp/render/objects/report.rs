@@ -97,6 +97,18 @@ async fn object_lines(
     } else {
         ""
     };
+    // This console transport has no typed link action. Present the actual
+    // checked superclass list rather than an inert label or a command URL.
+    let mut ancestry = String::new();
+    for parent in subject.selected.visible_superclasses() {
+        let parent = parent?;
+        if ancestry.is_empty() {
+            ancestry.push_str("  Superclasses: ");
+        } else {
+            ancestry.push_str(", ");
+        }
+        ancestry.push_str(parent.display_name());
+    }
     let mut properties = subject.property_lines(runtime, allocation).await?;
     let qualifier = match value {
         Value::ObjectArray(array) if array.len() != 1 => {
@@ -106,13 +118,16 @@ async fn object_lines(
         }
         _ => format!("{class}{handle}"),
     };
-    // A plain console cannot promise documentation, methods or events links.
+    // Documentation, methods and events still need presentation owners.
     let header = if properties.is_empty() {
         qualifier
     } else {
         format!("{qualifier} with properties:")
     };
     properties.insert(0, header);
+    if !ancestry.is_empty() {
+        properties.push(ancestry);
+    }
     Ok(properties)
 }
 

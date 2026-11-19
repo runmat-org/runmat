@@ -154,9 +154,9 @@ renderer rechecks liveness and the exact declaration receipt after any getter.
 If a getter deletes the handle, the renderer discards the partial listing.
 
 The staged operation propagates getter errors and refuses finite workspaces
-before rooting or reading the receiver. Static properties, local abstract
-properties, dynamic dependent properties, and complete methods, events,
-and superclass sections remain open. The receiver's
+before rooting or reading the receiver. Scalar static constants, local
+abstract properties, dynamic dependent properties, and complete methods
+and events sections remain open. The receiver's
 ordinary method facts retain their original access, role and display attributes,
 including unknown attributes. The property fixture emits no console output and
 does not register `details`.
@@ -198,6 +198,14 @@ distinguishes inherited properties, scalar dynamic properties, and nonscalar
 class-only views. It does not specify combined detailed-display ordering;
 that order needs an R2026a observation before public registration.
 
+A names-only report includes public, nonhidden static constant declarations.
+It never evaluates a constant or invokes an instance getter to obtain a
+class-level value. A scalar report still needs authority over the constant's
+issuing value. The receiver's declaration seal retains facts rather than
+rooted defaults. The existing static-value map uses nominal class names, so
+reading it could return a replacement class's value. Do not use that map as a
+fallback or print an empty value for a constant whose initializer is unavailable.
+
 For a scalar ordinary handle that has already been deleted, the report
 prints its fully qualified class in the deleted-handle state and skips property
 reads. A one-element object array takes the same scalar route. The receiver
@@ -207,10 +215,27 @@ deletes a previously live receiver, the operation discards its partial report.
 See MathWorks' [default object display example](https://www.mathworks.com/help/matlab/matlab_oop/class-with-default-object-display.html)
 and the [R2026a handle validity reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/handle.isvalid.html).
 
-The plain text path does not publish placeholder links. The public methods,
-events and superclasses inventories and a host path for their links remain
-open. The report also needs coverage for arrays with deleted elements, other
-array representations, and finite workspaces before public registration.
+## Project a real superclass list for plain consoles
+
+The report lists nonhidden superclasses from the receiver's sealed ancestry,
+including the intrinsic `handle` base where applicable. It omits ancestors
+with a known Hidden flag and refuses unknown visibility before invoking any
+getter. The plain-text section uses the nearest-first order retained by the
+class receipt. The pinned [R2026a `details` reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/details.html)
+requires nonhidden superclasses; exact list ordering and footer placement
+still need an R2026a observation. The existing `superclasses` builtin
+resolves the nominal class against current registration, so the report
+does not use it to identify a receiver's issuing class.
+
+`ConsoleEntry` and the WASM console payload each carry stream, text, and
+timestamp. They have no typed action or class-documentation target. Links need
+an explicit host capability, an action that identifies the issuing class, and
+a consumer that opens the selected documentation or inventory. Do not publish
+command URLs or inert hyperlink labels. The complete method and event
+inventories and clickable documentation, method, event, and superclass links
+remain open.
+The report also needs coverage for arrays with deleted elements, other array
+representations, and finite workspaces before public registration.
 
 ## Keep constructor declarations separate from dispatch
 
@@ -237,6 +262,22 @@ a same-named registration cannot change the retained declaration. The scalar
 property fixture checks that its layout can borrow a hidden constructor without
 exposing it to ordinary method dispatch. Ordering and visibility of implicit
 default constructors still need a pinned oracle before the methods link ships.
+
+The staged public-method inventory borrows the effective ordinary declarations
+and the explicit constructor from the same sealed receiver. It keeps the
+declaring class, method identity, and static/constructor role. A private or
+hidden effective declaration cannot expose a same-named ancestor. The inventory
+selects proven public, nonhidden rows. It flags unresolved visibility, property
+accessor listing, missing or ambiguous constructor evidence, and missing
+intrinsic `handle` methods. It does not infer a public method from a missing
+attribute or a dispatch-only accessor. No presenter treats this projection
+as a complete list or assigns a MATLAB ordering to it.
+
+The report fixture checks an inherited static declaration, a private
+same-name override, a visible explicit constructor, and known display methods.
+It also checks that unknown visibility and accessors do not contribute
+proven public rows. The R2026a oracle still needs to settle accessor and default
+constructor inclusion, constructor name collisions, and list ordering.
 
 This work does not register `details` or render a complete MATLAB-compatible
 object report. No builds or tests were run in this source-only lane.

@@ -25,7 +25,7 @@ fn selected_receiver(
     known_visibility: bool,
     is_handle: bool,
 ) -> (ObjectInstance, BoundFunctionBinding) {
-    selected_receiver_with_ancestry(runtime, known_visibility, is_handle, false)
+    selected_receiver_with_ancestry(runtime, known_visibility, is_handle, false, false)
 }
 
 fn selected_receiver_with_ancestry(
@@ -33,9 +33,11 @@ fn selected_receiver_with_ancestry(
     known_visibility: bool,
     is_handle: bool,
     inherited: bool,
+    static_constant: bool,
 ) -> (ObjectInstance, BoundFunctionBinding) {
     let class = ClassIdentity::new("example.DetailedObject").unwrap();
     let ancestor = ClassIdentity::new("example.DisplayBase").unwrap();
+    let hidden_ancestor = ClassIdentity::new("example.HiddenDisplayBase").unwrap();
     let fields = [
         ("zeta", MemberAccess::Public, true, Some(false)),
         ("hidden", MemberAccess::Public, false, Some(true)),
@@ -70,6 +72,24 @@ fn selected_receiver_with_ancestry(
             },
         )
         .collect::<HashMap<_, _>>();
+    if static_constant {
+        let declaration_index = properties.len();
+        properties.insert(
+            MemberName::from("sharedConstant"),
+            SelectedReceiverPropertyDeclaration {
+                display: Some(PropertyDisplayFacts {
+                    declaration_index,
+                    is_hidden: Some(false),
+                    is_abstract: Some(false),
+                }),
+                is_static: true,
+                is_constant: true,
+                is_dependent: false,
+                get_access: MemberAccess::Public,
+                set_access: MemberAccess::Private,
+            },
+        );
+    }
     let ancestor_properties = if inherited {
         let mut getter = properties.remove(&MemberName::from("zeta")).unwrap();
         for property in properties.values_mut() {
@@ -140,6 +160,34 @@ fn selected_receiver_with_ancestry(
         );
         bindings.insert(owner, Some(bind(index + 1)));
     }
+    if inherited {
+        for (index, (declaring_class, name, is_static, access)) in [
+            (&ancestor, "assemble", true, MemberAccess::Public),
+            (&ancestor, "shadowedMethod", false, MemberAccess::Public),
+            (&class, "shadowedMethod", false, MemberAccess::Private),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let owner = ClassMethodOwner {
+                declaring_class: declaring_class.clone(),
+                method: name.into(),
+                is_static,
+                role: ClassMethodRole::Ordinary,
+            };
+            methods.insert(
+                owner.clone(),
+                Arc::new(SelectedReceiverMethodDeclaration {
+                    display: Some(ORDINARY),
+                    owner: owner.clone(),
+                    is_abstract: false,
+                    access,
+                    standard_substruct: false,
+                }),
+            );
+            bindings.insert(owner, Some(bind(index + 6)));
+        }
+    }
     let getter = bindings
         .iter()
         .find(|(owner, _)| owner.method.display_name() == "get.zeta")
@@ -155,7 +203,7 @@ fn selected_receiver_with_ancestry(
             constructor: SelectedReceiverConstructorDisplay::Declared(
                 SelectedReceiverMethodDeclaration {
                     display: Some(DisplayAttributeFacts {
-                        is_hidden: Some(true),
+                        is_hidden: Some(!inherited),
                         is_abstract: Some(false),
                     }),
                     owner: ClassMethodOwner {
@@ -165,7 +213,11 @@ fn selected_receiver_with_ancestry(
                         role: ClassMethodRole::Constructor,
                     },
                     is_abstract: false,
-                    access: MemberAccess::Protected,
+                    access: if inherited {
+                        MemberAccess::Public
+                    } else {
+                        MemberAccess::Protected
+                    },
                     standard_substruct: false,
                 },
             ),
@@ -179,16 +231,30 @@ fn selected_receiver_with_ancestry(
     let mut ancestry = vec![class.clone()];
     if let Some(properties) = ancestor_properties {
         ancestry.push(ancestor.clone());
+        ancestry.push(hidden_ancestor.clone());
         classes.insert(
             ancestor,
             SelectedReceiverClassDeclaration {
                 display: Some(DisplayAttributeFacts {
+                    is_hidden: known_visibility.then_some(false),
                     is_abstract: Some(true),
+                }),
+                constructor: SelectedReceiverConstructorDisplay::Absent,
+                parent: Some(hidden_ancestor.clone()),
+                properties,
+                events: HashMap::new(),
+            },
+        );
+        classes.insert(
+            hidden_ancestor,
+            SelectedReceiverClassDeclaration {
+                display: Some(DisplayAttributeFacts {
+                    is_hidden: Some(true),
                     ..ORDINARY
                 }),
                 constructor: SelectedReceiverConstructorDisplay::Absent,
                 parent: builtin_parent,
-                properties,
+                properties: HashMap::new(),
                 events: HashMap::new(),
             },
         );
@@ -219,8 +285,34 @@ fn selected_receiver_with_ancestry(
 fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility() {
     let runtime = exact_fixture_runtime();
     let _scope = runtime.enter();
-    let (object, getter) = selected_receiver_with_ancestry(&runtime, true, true, true);
+    let (object, getter) = selected_receiver_with_ancestry(&runtime, true, true, true, false);
     let class = object.class_name().clone();
+    let selected = crate::class_registry::checked_receiver_projection(&object)
+        .unwrap()
+        .unwrap();
+    let layout = selected.display_layout().unwrap();
+    let inventory = layout.public_method_inventory();
+    assert!(inventory.needs_more_evidence());
+    let mut methods = inventory.declared_public_methods().collect::<Vec<_>>();
+    methods.sort_unstable_by(|left, right| left.owner.method.cmp(&right.owner.method));
+    assert_eq!(
+        methods
+            .iter()
+            .map(|method| method.owner.method.display_name())
+            .collect::<Vec<_>>(),
+        ["DetailedObject", "assemble", "display"]
+    );
+    let [constructor, inherited_static, ordinary] = methods.as_slice() else {
+        unreachable!("confirmed exact declared method inventory")
+    };
+    assert_eq!(constructor.owner.role, ClassMethodRole::Constructor);
+    assert!(!selected.receiver_declares_method(&class, &constructor.owner.method));
+    assert!(inherited_static.owner.is_static);
+    assert_eq!(
+        inherited_static.owner.declaring_class.display_name(),
+        "example.DisplayBase"
+    );
+    assert_eq!(&ordinary.owner.declaring_class, &class);
     let mut builder = object.into_unbounded_builder().ok().unwrap();
     for (name, hidden, get_access) in [
         ("zDynamic", false, MemberAccess::Public),
@@ -318,7 +410,11 @@ fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility
     assert_eq!(entries.len(), 2, "no partial report on a visibility change");
     assert_eq!(
         entries[0].text.as_str(),
-        "1x2 example.DetailedObject (handle) array with properties:\n    alpha\n    zeta\n"
+        concat!(
+            "1x2 example.DetailedObject (handle) array with properties:\n",
+            "    alpha\n    zeta\n",
+            "  Superclasses: example.DisplayBase, handle\n"
+        )
     );
     assert_eq!(
         entries[1].text.as_str(),
@@ -327,7 +423,48 @@ fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility
             "    alpha: \"stored\"\n",
             "    zeta: \"inherited\"\n",
             "    zDynamic: \"zDynamic\"\n",
-            "    aDynamic: \"aDynamic\"\n"
+            "    aDynamic: \"aDynamic\"\n",
+            "  Superclasses: example.DisplayBase, handle\n"
+        )
+    );
+}
+
+#[test]
+fn selected_object_report_uses_exact_superclass_visibility_and_names_only_constants() {
+    let runtime = exact_fixture_runtime();
+    let _scope = runtime.enter();
+    let (object, _) = selected_receiver_with_ancestry(&runtime, true, false, true, true);
+    let class = object.class_name().clone();
+    let value = Value::Object(object);
+    let (unknown_ancestor, _) =
+        selected_receiver_with_ancestry(&runtime, false, false, true, false);
+    let report = |value| {
+        futures::executor::block_on(super::report::prepare_report(&runtime, value).unwrap())
+    };
+    let capture = crate::console::begin_capture().unwrap();
+    report(Value::ObjectArray(
+        runmat_value::ObjectArray::row(class, vec![value.clone(), value.clone()]).unwrap(),
+    ))
+    .unwrap();
+    let error = report(value).unwrap_err();
+    assert!(error.to_string().contains("issuing value owner"), "{error}");
+    let error = report(Value::Object(unknown_ancestor)).unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:ClassDisplayMetadataUnavailable")
+    );
+    assert!(
+        error.to_string().contains("superclass display visibility"),
+        "{error}"
+    );
+    let entries = capture.finish_entries();
+    assert_eq!(entries.len(), 1, "unknown or missing facts do not publish");
+    assert_eq!(
+        entries[0].text.as_str(),
+        concat!(
+            "1x2 example.DetailedObject array with properties:\n",
+            "    alpha\n    sharedConstant\n    zeta\n",
+            "  Superclasses: example.DisplayBase\n"
         )
     );
 }
@@ -368,6 +505,15 @@ fn selected_scalar_property_section(is_handle: bool) {
     assert!(layout
         .ordinary_methods()
         .any(|method| method.owner.method.display_name() == "disp" && method.display.is_none()));
+    let inventory = layout.public_method_inventory();
+    assert!(inventory.needs_more_evidence());
+    assert_eq!(
+        inventory
+            .declared_public_methods()
+            .map(|method| method.owner.method.display_name())
+            .collect::<Vec<_>>(),
+        ["display"]
+    );
 
     let calls = Rc::new(Cell::new(0));
     let observed = Rc::clone(&calls);
