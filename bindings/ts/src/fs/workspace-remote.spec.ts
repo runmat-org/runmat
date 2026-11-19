@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRemoteFsProvider, createRemoteWorkspaceTransport } from "./remote.js";
 import { encodeWorkspace, decodeWorkspace, encodeStreamedWorkspace, decodeStreamedWorkspace } from "./workspace-codec.js";
-import { WorkspacePublicationTranscript } from "./workspace-streamed-contracts.js";
+import { WorkspacePublicationTranscript, workspaceDigest } from "./workspace-streamed-contracts.js";
+import { createWorkspaceTransferBindings } from "./workspace-wasm.js";
+import { MAX_WORKSPACE_HOST_PART_BYTES } from "../generated/fea-workspace-contracts.js";
 import type { WorkspaceCaptureRequest } from "../generated/fea-workspace-contracts.js";
 const capture: WorkspaceCaptureRequest = { root: "/", excluded_subtrees: [], max_files: 100, max_bytes: 10000 };
 const revision = new Array(32).fill(1);
@@ -142,6 +144,41 @@ describe("streamed remote workspace transport", () => {
       expect([...fetch.mock.calls[index][1].headers.entries()]).toEqual([]);
     }
     expect(decodeStreamedWorkspace(new Uint8Array(fetch.mock.calls[5][1].body))).toEqual({ session_id: "session", chunk_count: 2 });
+  });
+
+  it("moves one acknowledged Wasm part at a time without changing storage multipart geometry", async () => {
+    const maximum = MAX_WORKSPACE_HOST_PART_BYTES;
+    const bytes = new Uint8Array(maximum + 1).fill(7);
+    const content = { size: bytes.length, sha256: workspaceDigest(bytes) };
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ download_url: "https://storage.example/download" }))
+      .mockResolvedValueOnce(new Response(bytes.buffer))
+      .mockResolvedValueOnce(response({ session_id: "session", chunk_size_bytes: bytes.length }))
+      .mockResolvedValueOnce(response({ index: 0, upload_url: "https://storage.example/upload", headers: [] }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(response({ stage_id: "session", content }));
+    vi.stubGlobal("fetch", fetch);
+    const bridge = createWorkspaceTransferBindings(transport());
+    const download = await bridge.openDownload({ selection, revision: revision as typeof content.sha256,
+      path: "main.m", version: "pinned" }, content, new AbortController().signal);
+    const first = await download.next(maximum);
+    expect(first).toEqual(bytes.slice(0, maximum));
+    expect(await download.next(maximum)).toEqual(Uint8Array.of(7));
+    expect(await download.next(maximum)).toBeNull();
+
+    const controller = new AbortController();
+    const upload = await bridge.openUpload(content, controller.signal);
+    const demand = await upload.demand();
+    expect(demand).toEqual({ offset: 0, length: maximum });
+    await upload.write(demand.offset, bytes.slice(0, maximum));
+    expect(fetch).toHaveBeenCalledTimes(3);
+    const last = await upload.demand();
+    expect(last).toEqual({ offset: maximum, length: 1 });
+    await upload.write(last.offset, bytes.slice(maximum));
+    await expect(upload.finish()).resolves.toEqual({ stage_id: "session", content });
+    expect(fetch.mock.calls[4][1]).toMatchObject({ method: "PUT", credentials: "omit" });
+    expect(new Uint8Array(fetch.mock.calls[4][1].body)).toEqual(bytes);
+    expect(decodeStreamedWorkspace(new Uint8Array(fetch.mock.calls[5][1].body))).toEqual({ session_id: "session", chunk_count: 1 });
   });
 
   it("seals the same ordered transcript as the Rust workspace contract", () => {

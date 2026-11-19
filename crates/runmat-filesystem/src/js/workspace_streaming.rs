@@ -18,9 +18,6 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{AbortController, AbortSignal};
 
-// Separate from the storage provider's negotiated multipart upload size.
-const PART_BYTES: usize = 256 * 1024;
-
 #[derive(Clone)]
 pub(super) struct JsWorkspaceTransfer {
     owner: JsValue,
@@ -131,7 +128,7 @@ impl WorkspaceTransfer for JsFsProvider {
             let part = invoke(
                 &file,
                 &next,
-                &[JsValue::from(PART_BYTES as u32)],
+                &[JsValue::from(MAX_WORKSPACE_HOST_PART_BYTES as u32)],
                 checkpoint,
             )
             .await?;
@@ -141,7 +138,7 @@ impl WorkspaceTransfer for JsFsProvider {
             let bytes: Uint8Array = part
                 .dyn_into()
                 .map_err(|_| invalid("workspace download must return a byte part or null"))?;
-            if bytes.length() == 0 || bytes.length() as usize > PART_BYTES {
+            if bytes.length() == 0 || bytes.length() as usize > MAX_WORKSPACE_HOST_PART_BYTES {
                 return Err(invalid(
                     "workspace download returned an invalid part length",
                 ));
@@ -190,7 +187,7 @@ impl WorkspaceTransfer for JsFsProvider {
         let demand = handle_method(&file, "demand")?;
         let write = handle_method(&file, "write")?;
         let finish = handle_method(&file, "finish")?;
-        let mut buffer = vec![0; expected.size.min(PART_BYTES as u64) as usize];
+        let mut buffer = vec![0; expected.size.min(MAX_WORKSPACE_HOST_PART_BYTES as u64) as usize];
         let mut offset = 0;
         while offset < expected.size {
             let part: UploadDemand = decode(invoke(&file, &demand, &[], checkpoint).await?)?;
@@ -501,12 +498,15 @@ mod tests {
                 },
                 openUpload(expected, signal) {
                     let offset = 0;
+                    const owner = this;
+                    this.uploaded = 0;
                     this.uploadSignal = signal;
                     return {
                         demand() { return { offset, length: 2 }; },
                         write(at, bytes) {
                             if (at !== offset || bytes.length !== 2 || signal.aborted) throw new Error('part');
                             offset += bytes.length;
+                            owner.uploaded = offset;
                         },
                         finish() {
                             if (offset !== 4) throw new Error('size');
@@ -561,6 +561,26 @@ mod tests {
                 .stage_id,
             "verified"
         );
+        file.seek(SeekFrom::Start(0)).unwrap();
+        let wrong = WorkspaceContentIdentity {
+            sha256: WorkspaceContentDigest([0; 32]),
+            ..identity
+        };
+        assert_eq!(
+            transfer
+                .stage_file(wrong, file.as_mut(), &mut || Ok(()))
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+        let uploaded = Reflect::get(&host, &"uploaded".into()).unwrap();
+        assert_eq!(uploaded.as_f64(), Some(2.0));
+        let signal: AbortSignal = Reflect::get(&host, &"uploadSignal".into())
+            .unwrap()
+            .dyn_into()
+            .unwrap();
+        assert!(signal.aborted());
 
         let revoked = Cell::new(false);
         let mut checkpoint = || {

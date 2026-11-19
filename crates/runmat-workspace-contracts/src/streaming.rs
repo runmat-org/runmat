@@ -17,6 +17,8 @@ pub const MAX_WORKSPACE_PAGE_ENTRIES: usize = 256;
 pub const MAX_WORKSPACE_SCOPE_EXCLUSIONS: usize = 1024;
 pub const MAX_WORKSPACE_TRANSFER_PATH_BYTES: usize = 1024;
 pub const MAX_WORKSPACE_TRANSFER_TOKEN_BYTES: usize = 4096;
+/// One Rust/JS host part. Independent of the storage multipart geometry.
+pub const MAX_WORKSPACE_HOST_PART_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -29,6 +29,7 @@ const limits = [
   "MAX_WORKSPACE_CONTROL_BYTES", "MAX_WORKSPACE_PAGE_ENTRIES",
   "MAX_WORKSPACE_SCOPE_EXCLUSIONS", "MAX_WORKSPACE_TRANSFER_PATH_BYTES",
   "MAX_WORKSPACE_TRANSFER_TOKEN_BYTES", "MAX_WORKSPACE_CONTENT_CHUNK_BYTES",
+  "MAX_WORKSPACE_HOST_PART_BYTES",
 ].map(name => {
   const expression = contractSource.match(new RegExp(`pub const ${name}: usize = ([^;]+);`))?.[1];
   if (!expression || !/^\s*[\d_]+(?:\s*\*\s*[\d_]+)*\s*$/.test(expression)) throw new Error(`Unsupported workspace limit ${name}`);

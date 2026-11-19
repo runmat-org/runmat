@@ -61,6 +61,7 @@ export type { InputManifest, AtomicCreateResult } from "./generated/collaboratio
 export { MAX_WORKSPACE_PUBLICATION_EDITS, MAX_WORKSPACE_PUBLICATION_BYTES } from "./generated/fea-workspace-contracts.js";
 export {
   MAX_WORKSPACE_CONTROL_BYTES,
+  MAX_WORKSPACE_HOST_PART_BYTES,
   MAX_WORKSPACE_PAGE_ENTRIES,
   MAX_WORKSPACE_SCOPE_EXCLUSIONS,
   MAX_WORKSPACE_TRANSFER_PATH_BYTES,
@@ -314,6 +315,7 @@ export {
   createDefaultFsProvider,
   createRemoteFsProvider,
   createRemoteWorkspaceTransport,
+  createWorkspaceTransferBindings,
   WorkspacePublicationTranscript,
   WorkspaceUploadCompletionError,
   MemoryVolume
@@ -334,6 +336,9 @@ export type {
   RunMatFilesystemDirEntry,
   RunMatFilesystemMetadata,
   RunMatFilesystemProvider,
+  RunMatWorkspaceTransfer,
+  RunMatWorkspaceDownload,
+  RunMatWorkspaceUpload,
   RunMatOpenFileDialogFilter,
   RunMatOpenFileDialogRequest,
   RunMatOpenFileDialogSelection
