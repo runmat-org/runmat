@@ -1,12 +1,33 @@
 use super::*;
+use crate::builtins::array::shape::flip::flip_tensor_with;
 use crate::builtins::common::tensor::tensor_values_f64;
 use runmat_value::NumericDType;
 
 pub(super) struct Input {
     pub axes: [Tensor; 3],
-    pub volume: Tensor,
+    volume: Tensor,
+    descending: [bool; 3],
     pub queries: Vec<Query>,
     pub method: &'static str,
+}
+
+impl Input {
+    pub(super) fn interpolation_grid(&self) -> BuiltinResult<([Tensor; 3], Tensor)> {
+        let mut axes = self.axes.clone();
+        let mut volume_dims = Vec::with_capacity(3);
+        for (axis, (descending, dim)) in axes
+            .iter_mut()
+            .zip(self.descending.into_iter().zip([2, 1, 3]))
+        {
+            if descending {
+                *axis = flip_tensor_with("slice", axis.clone(), &[1])?;
+                volume_dims.push(dim);
+            }
+        }
+        let volume = flip_tensor_with("slice", self.volume.clone(), &volume_dims)?;
+        let [x, y, z] = axes;
+        Ok(([y, x, z], volume))
+    }
 }
 
 pub(super) enum Query {
@@ -66,7 +87,8 @@ pub(super) fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResul
     }
     let dimensions = [volume.shape()[1], volume.shape()[0], volume.shape()[2]];
     let mut axes = Vec::with_capacity(3);
-    for axis in 0..3 {
+    let mut descending = [false; 3];
+    for (axis, reverse) in descending.iter_mut().enumerate() {
         let values = if offset == 0 {
             (1..=dimensions[axis]).map(|index| index as f64).collect()
         } else {
@@ -100,11 +122,12 @@ pub(super) fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResul
                 compact
             }
         };
+        *reverse = values.windows(2).all(|pair| pair[1] < pair[0]);
         if values.iter().any(|value| !value.is_finite())
-            || values.windows(2).any(|pair| pair[1] <= pair[0])
+            || (!*reverse && values.windows(2).any(|pair| pair[1] <= pair[0]))
         {
             return Err(invalid(
-                "slice: only finite strictly increasing coordinate grids are implemented",
+                "slice: coordinate grids must be finite and strictly monotonic",
             ));
         }
         axes.push(Tensor::new(values, vec![dimensions[axis], 1]).map_err(invalid)?);
@@ -122,7 +145,7 @@ pub(super) fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResul
         for (axis, tensor) in query.iter().enumerate() {
             let grid = tensor_values_f64(&axes[axis]);
             for location in tensor_values_f64(tensor) {
-                if !location.is_finite() || location < grid[0] || location > grid[grid.len() - 1] {
+                if !within_grid(location, &grid) {
                     return Err(invalid(
                         "slice: out-of-range or nonfinite slice locations are not yet implemented",
                     ));
@@ -150,6 +173,7 @@ pub(super) fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResul
     Ok(Input {
         axes,
         volume,
+        descending,
         queries,
         method,
     })
@@ -165,7 +189,7 @@ pub(super) fn validate_query(query: &[Tensor; 3], axes: &[Tensor; 3]) -> Builtin
         }
         if tensor_values_f64(tensor)
             .iter()
-            .any(|value| !value.is_finite() || *value < axis[0] || *value > axis[axis.len() - 1])
+            .any(|&value| !within_grid(value, &axis))
         {
             return Err(invalid(
                 "slice: out-of-range or nonfinite slice locations are not yet implemented",
@@ -173,4 +197,10 @@ pub(super) fn validate_query(query: &[Tensor; 3], axes: &[Tensor; 3]) -> Builtin
         }
     }
     Ok(())
+}
+
+fn within_grid(value: f64, axis: &[f64]) -> bool {
+    let first = axis[0];
+    let last = axis[axis.len() - 1];
+    value.is_finite() && value >= first.min(last) && value <= first.max(last)
 }

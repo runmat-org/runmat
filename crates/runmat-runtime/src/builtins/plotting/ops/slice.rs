@@ -37,11 +37,13 @@ async fn slice_with_runtime(
     runtime: Option<&crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
-    crate::output_count::validate_fixed_outputs(
+    crate::output_count::validate_bounded_outputs_in(
         &runmat_builtins::SLICE_DESCRIPTOR,
         &runmat_builtins::SLICE_ERROR_TOO_MANY_OUTPUTS,
         "slice",
+        runtime,
     )?;
+    let requested = crate::output_count::current_output_count_in(runtime);
     let work = CoordinateWork::admit(runtime, "slice")?;
     if args.first().is_some_and(|value| match value {
         Value::Int(_) => true,
@@ -56,25 +58,20 @@ async fn slice_with_runtime(
     let (target, args) = prepare_axes_call(runtime, "slice", args.view())?;
     let parsed = input::parse(args)?;
     let count = parsed.queries.len();
-    if count > 1 && crate::output_count::current_output_count() != Some(0) {
+    if count > 1 && requested != Some(0) {
         return Err(invalid("slice: multi-plane calls currently require zero outputs; MATLAB handle-array shape and ordering are unqualified"));
     }
 
-    // V is meshgrid ordered [ny,nx,nz]. The interpolant's ndgrid axes must
-    // therefore be [Y,X,Z], and queries must follow that same order.
-    let grid = CellArray::new(
-        vec![
-            Value::Tensor(parsed.axes[1].clone()),
-            Value::Tensor(parsed.axes[0].clone()),
-            Value::Tensor(parsed.axes[2].clone()),
-        ],
-        1,
-        3,
-    )
-    .map_err(invalid)?;
+    // Sample the original query geometry with the canonical increasing ndgrid.
+    // The interpolant axes follow V's row, column and page order: Y, X, Z.
+    work.check()?;
+    let (axes_ndgrid, volume) = parsed.interpolation_grid()?;
+    work.check()?;
+    let grid = CellArray::new(axes_ndgrid.into_iter().map(Value::Tensor).collect(), 1, 3)
+        .map_err(invalid)?;
     let interpolant_args = [
         Value::Cell(grid),
-        Value::Tensor(parsed.volume),
+        Value::Tensor(volume),
         Value::from(parsed.method),
         Value::from("none"),
     ];
@@ -102,7 +99,7 @@ async fn slice_with_runtime(
     let batch = target.prepare_surfaces(runtime, "slice", surfaces, vec![count, 1])?;
     work.finish(batch.render_checked(PlotRenderOptions::default(), || {
         work.check()?;
-        if count > 1 && crate::output_count::current_output_count() != Some(0) {
+        if crate::output_count::current_output_count_in(runtime) != requested {
             return Err(invalid("slice output request changed during preparation"));
         }
         Ok(())

@@ -308,6 +308,47 @@ fn general_surface_uses_explicit_axes_and_preserves_single_color_data() {
             surface.color_source().unwrap().materialize_f64(),
             vec![135., 155., 235., 255.]
         );
+
+        // Decreasing X and Z map to the second and third volume dimensions.
+        // Reverse only the interpolation grid; the plotted Z order stays intact.
+        invoke(vec![
+            axes.value().clone(),
+            tensor(vec![20., 10.], vec![1, 2]),
+            tensor(vec![2., 4.], vec![2, 1]),
+            tensor(vec![200., 100.], vec![1, 2]),
+            Value::Tensor(
+                Tensor::from_f32(
+                    vec![240., 260., 230., 250., 140., 160., 130., 150.],
+                    vec![2, 2, 2],
+                )
+                .unwrap(),
+            ),
+            Value::Num(15.),
+            empty(),
+            empty(),
+        ])
+        .unwrap();
+        let figure = state::clone_figure(handle).unwrap();
+        let surface = figure
+            .plots()
+            .zip(figure.plot_axes_indices())
+            .find_map(|(plot, axis)| match (plot, *axis) {
+                (PlotElement::Surface(surface), 0) => Some(surface),
+                _ => None,
+            })
+            .expect("surface in the explicit axes");
+        assert!(matches!(
+            surface.color_source().unwrap().storage(),
+            runmat_value::NumericStorage::F32(_)
+        ));
+        assert_eq!(
+            surface.color_source().unwrap().materialize_f64(),
+            vec![235., 255., 135., 155.]
+        );
+        assert_eq!(
+            surface.source_data().2.unwrap().materialize_f64(),
+            vec![200., 200., 100., 100.]
+        );
     });
 }
 
