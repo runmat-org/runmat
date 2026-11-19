@@ -1,18 +1,9 @@
 //! Table clipping retains the receiver's row and variable metadata.
 use super::*;
-use crate::context::host_allocation::{
-    host_allocation_runtime_error, HostAllocationError, HostAllocationPolicy, HostAllocationReceipt,
-};
+use crate::builtins::math::elementwise::clip::ClipAllocation;
+use crate::context::host_allocation::{host_allocation_runtime_error, HostAllocationError};
 use crate::context::RuntimeContext;
 use crate::execution::{CpuCooperationBudget, RootedValue};
-
-fn check(runtime: Option<&RuntimeContext>) -> BuiltinResult<()> {
-    crate::context::host_allocation::require_unbounded_workspace(
-        runtime,
-        "clip",
-        "tabular variable-selection and append metadata require an unrestricted workspace",
-    )
-}
 
 fn bound_table(value: &Value) -> BuiltinResult<Option<&ObjectInstance>> {
     if let Value::Object(object) = value {
@@ -100,25 +91,14 @@ pub(crate) async fn clip_tabular(
     upper: &Value,
     options: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
-    if options.is_empty() {
-        return replace_default(runtime, x, lower, upper, None, false).await;
-    }
+    let owner = ClipAllocation::capture(runtime)?;
     let (data_variables, append) = parse_options(options)?;
-    if HostAllocationReceipt::policy(runtime).map_err(|cause| {
-        host_allocation_runtime_error(
-            runtime,
-            "RunMat:clip:AllocationFailed",
-            "clip: option authority is unavailable",
-            cause,
-        )
-    })? == HostAllocationPolicy::Managed
-    {
-        return replace_default(runtime, x, lower, upper, data_variables, append).await;
+    if options.is_empty() || owner.is_managed() {
+        return replace_default(runtime, &owner, x, lower, upper, data_variables, append).await;
     }
-    check(runtime)?;
-    let source = RootedValue::in_optional_context(x.clone(), runtime)?;
-    let lower_root = RootedValue::in_optional_context(lower.clone(), runtime)?;
-    let upper_root = RootedValue::in_optional_context(upper.clone(), runtime)?;
+    let source = owner.root(x.clone())?;
+    let lower_root = owner.root(lower.clone())?;
+    let upper_root = owner.root(upper.clone())?;
     let Value::Object(object) = source.value() else {
         return Err(invalid_argument("clip: expected tabular input"));
     };
@@ -129,7 +109,7 @@ pub(crate) async fn clip_tabular(
     let names = table_variable_names_from_object(object)?;
     let variables = table_variables_ref(object)?
         .ok_or_else(|| invalid_variable("clip: missing table variable storage"))?;
-    let mut cooperation = runtime.map(RuntimeContext::cpu_cooperation);
+    let mut cooperation = owner.budget();
     let lower_vars = lower_table.map(table_variables_ref).transpose()?.flatten();
     let upper_vars = upper_table.map(table_variables_ref).transpose()?.flatten();
     validate_bound_variables(
@@ -137,7 +117,7 @@ pub(crate) async fn clip_tabular(
         variables,
         [lower_vars, upper_vars],
         data_variables.is_none(),
-        || check(runtime),
+        || owner.check(None),
         &mut cooperation,
     )
     .await?;
@@ -146,6 +126,7 @@ pub(crate) async fn clip_tabular(
         // and per-column row geometry were verified in the common preflight.
         table_variable_names_from_object(table)?;
     }
+    owner.check(None)?;
     let selected = if let Some(selector) = data_variables {
         parse_data_variable_selector(runtime, selector, object, &names).await?
     } else if let Some(bounds) = lower_vars.or(upper_vars) {
@@ -158,10 +139,11 @@ pub(crate) async fn clip_tabular(
     } else {
         names.clone()
     };
+    owner.check(None)?;
     validate_unique_names(&selected)?;
     let mut results = Vec::with_capacity(selected.len());
     for name in &selected {
-        check(runtime)?;
+        owner.check(None)?;
         let input = variables
             .fields
             .get(name)
@@ -172,7 +154,7 @@ pub(crate) async fn clip_tabular(
             runtime, input, lo, hi,
         ))
         .await?;
-        check(runtime)?;
+        owner.check(None)?;
         results.push(result);
         if let Some(cooperation) = &mut cooperation {
             cooperation
@@ -180,7 +162,7 @@ pub(crate) async fn clip_tabular(
                 .await
                 .map_err(|error| error.into_runtime_error_in_context(runtime))?;
         }
-        check(runtime)?;
+        owner.check(None)?;
     }
     let append_names = append.then(|| {
         selected
@@ -189,14 +171,22 @@ pub(crate) async fn clip_tabular(
             .collect()
     });
     let transformed = selected.into_iter().zip(results).collect::<Vec<_>>();
-    check(runtime)?;
-    super::structure::publish_transformed_variables(runtime, object, &transformed, append_names)
+    owner.check(None)?;
+    let output = super::structure::publish_transformed_variables(
+        runtime,
+        object,
+        &transformed,
+        append_names,
+    );
+    owner.check(None)?;
+    output
 }
 
 /// Borrow source keys and bounds. Replacement updates one private record;
 /// append retains only its admitted batch of rooted new columns and names.
 async fn replace_default(
     runtime: Option<&RuntimeContext>,
+    owner: &ClipAllocation<'_>,
     x: &Value,
     lower: &Value,
     upper: &Value,
@@ -209,25 +199,10 @@ async fn replace_default(
         error.gpu_gather_retry = crate::GpuGatherRetry::Never;
         error
     };
-    let owner = HostAllocationReceipt::capture_owner(runtime)
-        .map_err(|cause| allocation("clip: tabular authority admission failed", cause))?;
-    let check_owner = || {
-        let result = match &owner {
-            Some(owner) => owner.check(runtime.expect("owner has runtime")),
-            None => HostAllocationReceipt::policy(runtime).and_then(|policy| {
-                if policy == HostAllocationPolicy::Unbounded {
-                    Ok(())
-                } else {
-                    Err(HostAllocationError::StaleAuthority)
-                }
-            }),
-        };
-        result.map_err(|cause| allocation("clip: tabular authority is no longer current", cause))
-    };
-    check_owner()?;
-    let source = RootedValue::in_optional_context(x.clone(), runtime)?;
-    let lower = RootedValue::in_optional_context(lower.clone(), runtime)?;
-    let upper = RootedValue::in_optional_context(upper.clone(), runtime)?;
+    let check_owner = || owner.check(None);
+    let source = owner.root(x.clone())?;
+    let lower = owner.root(lower.clone())?;
+    let upper = owner.root(upper.clone())?;
     let Value::Object(object) = source.value() else {
         return Err(invalid_argument("clip: expected tabular input"));
     };
@@ -237,7 +212,7 @@ async fn replace_default(
     let upper_table = bound_table(upper.value())?;
     let lower_vars = lower_table.map(table_variables_ref).transpose()?.flatten();
     let upper_vars = upper_table.map(table_variables_ref).transpose()?.flatten();
-    let mut cooperation = runtime.map(RuntimeContext::cpu_cooperation);
+    let mut cooperation = owner.budget();
     validate_bound_variables(
         runtime,
         variables,
@@ -419,7 +394,7 @@ async fn replace_default(
         invalid_variable,
     )?;
     check_owner()?;
-    let output = RootedValue::in_optional_context(Value::Object(output), runtime)?;
+    let output = owner.root(Value::Object(output))?;
     drop(roots);
     Ok(output)
 }
@@ -678,6 +653,75 @@ mod tests {
             Some(&Value::Int(IntValue::U64(u64::MAX - 1)))
         );
         assert_eq!(vars.fields.get("Label"), Some(&Value::from("untouched")));
+    }
+
+    #[test]
+    fn clipping_does_not_publish_after_replacing_an_unbounded_invocation() {
+        use crate::context::RuntimeServiceFuture;
+        use crate::execution::{
+            CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService,
+        };
+        use runmat_execution::cancellation::CancellationSource;
+        use std::{
+            future::Future,
+            num::NonZeroU64,
+            rc::Rc,
+            task::{Context, Poll},
+        };
+
+        fn later_turn() -> RuntimeServiceFuture<Result<(), ExecutionServiceError>> {
+            let mut yielded = false;
+            Box::pin(std::future::poll_fn(move |cx| {
+                if std::mem::replace(&mut yielded, true) {
+                    Poll::Ready(Ok(()))
+                } else {
+                    cx.waker().wake_by_ref();
+                    Poll::Pending
+                }
+            }))
+        }
+
+        let input = table(
+            &["A", "B"],
+            vec![column(&[-1.0, 9.0]), column(&[-2.0, 8.0])],
+        );
+        let bound = table(&["A", "B"], vec![Value::Num(0.0), Value::Num(0.0)]);
+        let upper = Value::Num(5.0);
+        let pattern =
+            crate::builtins::strings::core::compat::pattern_object_in_context(None, "[AB]")
+                .unwrap();
+        let options = [
+            Value::from("DataVariables"),
+            pattern,
+            Value::from("ReplaceValues"),
+            Value::Bool(false),
+        ];
+        // Suspend in bound validation on the default path and in regex
+        // selection on the explicit-options path. Neither policy is changed.
+        for (lower, options) in [(&bound, &[][..]), (&Value::Num(0.0), &options[..])] {
+            let original = CancellationSource::new();
+            let execution = RuntimeExecutionService::new().with_cpu_task_turn(
+                CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
+                later_turn,
+            );
+            let runtime = RuntimeContext::with_cancellation(Rc::new(execution), original.token());
+            let mut call =
+                std::pin::pin!(clip_tabular(Some(&runtime), &input, lower, &upper, options));
+            let waker = futures::task::noop_waker();
+            let mut cx = Context::from_waker(&waker);
+            assert!(call.as_mut().poll(&mut cx).is_pending());
+            let replacement = CancellationSource::new();
+            runtime.replace_cancellation_token(replacement.token());
+            let Poll::Ready(Err(error)) = call.as_mut().poll(&mut cx) else {
+                panic!("the original call cannot continue under a replacement invocation");
+            };
+            assert!(!original.token().is_cancelled());
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:parallel:InfrastructureFailure")
+            );
+            assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+        }
     }
 
     #[test]

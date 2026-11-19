@@ -6,6 +6,7 @@ mod temporal;
 mod tests;
 
 use crate::{BuiltinResult, RuntimeError};
+pub(in crate::builtins) use allocation::ClipAllocation;
 use runmat_value::Value;
 
 fn invalid(message: impl std::fmt::Display) -> RuntimeError {
@@ -95,7 +96,7 @@ pub(crate) async fn evaluate(
             return temporal::evaluate(runtime, x, lower, upper).await;
         }
     }
-    let authority = allocation::ClipAllocation::capture(runtime)?;
+    let authority = ClipAllocation::capture(runtime)?;
     let value = numeric::evaluate_captured(&authority, x, lower, upper).await?;
     authority.root(value)
 }

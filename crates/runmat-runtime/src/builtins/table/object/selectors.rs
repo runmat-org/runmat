@@ -1,6 +1,7 @@
 use super::*;
 use crate::builtins::common::tensor as tensor_utils;
 use crate::builtins::strings::core::compat::{pattern_source, PatternSource};
+use crate::context::host_allocation::{host_allocation_runtime_error, CapturedHostAllocation};
 use runmat_value::NumericScalar;
 mod data_variables;
 pub(in crate::builtins::table) use data_variables::{
@@ -15,16 +16,39 @@ pub(crate) async fn parse_data_variable_selector(
     object: &ObjectInstance,
     names: &[String],
 ) -> BuiltinResult<Vec<String>> {
+    let allocation_error = |cause| {
+        host_allocation_runtime_error(
+            runtime,
+            "RunMat:DataVariables:StaleAuthority",
+            "DataVariables: selection lost its original authority",
+            cause,
+        )
+    };
+    let captured = runtime
+        .map(CapturedHostAllocation::capture)
+        .transpose()
+        .map_err(allocation_error)?;
     let check = || {
+        if let Some((runtime, captured)) = runtime.zip(captured.as_ref()) {
+            captured.check(runtime).map_err(allocation_error)?;
+            if !captured.is_managed() {
+                return Ok(());
+            }
+        }
         crate::context::host_allocation::require_unbounded_workspace(
             runtime,
             "DataVariables",
             "variable-name selection and pattern compilation require an unrestricted workspace",
-        )
+        )?;
+        if let Some((runtime, captured)) = runtime.zip(captured.as_ref()) {
+            captured.check(runtime).map_err(allocation_error)?;
+        }
+        Ok(())
     };
     check()?;
     let _source =
         crate::execution::RootedValue::in_optional_context(Value::Object(object.clone()), runtime)?;
+    check()?;
     if let Value::LogicalArray(array) = selector {
         if array.shape.iter().filter(|&&extent| extent > 1).count() > 1
             || array.data.len() > names.len()
@@ -80,7 +104,12 @@ pub(crate) async fn parse_data_variable_selector(
             _ => (None, source.finite_whole(check)?),
         };
         let mut selected = Vec::new();
-        let mut cooperation = runtime.map(crate::context::RuntimeContext::cpu_cooperation);
+        let mut cooperation = runtime.zip(captured.as_ref()).map(|(runtime, captured)| {
+            crate::execution::CpuCooperationBudget::new(
+                runtime.execution().clone(),
+                captured.cancellation_token(),
+            )
+        });
         for name in names {
             check()?;
             let matched = match &regex {
