@@ -100,6 +100,7 @@ pub use portable_host::{
     PortableForwardingConsoleHost,
 };
 mod runtime;
+pub(crate) mod scheduler_messages;
 #[cfg(feature = "plot-core")]
 pub(crate) use runtime::BackgroundCallbackAuthority;
 mod native_region_host_route;

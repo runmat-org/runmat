@@ -8,6 +8,7 @@ use super::*;
 mod inference;
 mod batch_startup_option_used;
 mod max_num_comp_threads;
+mod scheduler_messages;
 pub use max_num_comp_threads::*;
 
 const CURRENT_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
@@ -206,4 +207,6 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &GET_CURRENT_TASK_CATALOG_ENTRY,
     &GET_CURRENT_WORKER_CATALOG_ENTRY,
     &MAX_NUM_COMP_THREADS_CATALOG_ENTRY,
+    &scheduler_messages::MESSAGE_ENTRY,
+    &scheduler_messages::HANDLER_ENTRY,
 ];

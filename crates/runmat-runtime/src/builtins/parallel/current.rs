@@ -1,3 +1,4 @@
+use crate::execution::RootedValueSequence;
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 mod computational_threads;
@@ -10,6 +11,64 @@ fn active_context(operation: &str) -> crate::BuiltinResult<crate::context::Runti
             .with_builtin(operation)
             .with_identifier("RunMat:parallel:RuntimeContextUnavailable")
             .build()
+    })
+}
+
+#[runtime_builtin(
+    name = "dctSchedulerMessage",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    output_sequence = true,
+    builtin_path = "crate::builtins::parallel::current"
+)]
+async fn dct_scheduler_message_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    arguments: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<RootedValueSequence> {
+    let runtime = scheduler_context(runtime, requested_outputs)?;
+    crate::context::scheduler_messages::publish(&runtime, arguments).await
+}
+
+#[runtime_builtin(
+    name = "setSchedulerMessageHandler",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    output_sequence = true,
+    builtin_path = "crate::builtins::parallel::current"
+)]
+fn set_scheduler_message_handler_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    arguments: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<RootedValueSequence> {
+    let runtime = scheduler_context(runtime, requested_outputs)?;
+    let Some(callback) = arguments.first().filter(|_| arguments.len() == 1) else {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:setSchedulerMessageHandler:InvalidInput",
+            "setSchedulerMessageHandler expects one function handle",
+        ));
+    };
+    crate::context::scheduler_messages::install(&runtime, callback)
+}
+
+fn scheduler_context(
+    runtime: Option<crate::context::RuntimeContext>,
+    requested: Option<usize>,
+) -> crate::BuiltinResult<crate::context::RuntimeContext> {
+    if requested.is_some_and(|count| count > 0) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:schedulerMessages:TooManyOutputs",
+            "scheduler diagnostics do not return values",
+        ));
+    }
+    runtime.ok_or_else(|| {
+        crate::runtime_error::semantic_error(
+            "RunMat:parallel:RuntimeContextUnavailable",
+            "scheduler diagnostics require an active runtime context",
+        )
     })
 }
 

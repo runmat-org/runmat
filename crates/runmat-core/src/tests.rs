@@ -10417,6 +10417,38 @@ fn dynamic_workspace_evalc_captures_console_without_stream_leak() {
 }
 
 #[test]
+fn scheduler_messages_use_the_installed_session_handler() {
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let mut other = RunMatSession::with_options(false, false).expect("another session");
+    let outcome = execute_text_request(
+        &mut session,
+        "dctSchedulerMessage(4,'No handler %d',1); setSchedulerMessageHandler(@disp);",
+    )
+    .expect("install scheduler handler");
+    assert!(!outcome.has_errors());
+    assert_eq!(stdout_text(&outcome), "");
+
+    let outcome = execute_text_request(
+        &mut session,
+        r#"
+        assert(strcmp(disp('probe'), 'shadowed'));
+        dctSchedulerMessage(6,'%s: %d\nnext','job',17)
+        function text = disp(~)
+            text = 'shadowed';
+        end
+        "#,
+    )
+    .expect("deliver scheduler message");
+    assert!(!outcome.has_errors());
+    assert_eq!(stdout_text(&outcome), "job: 17\nnext\n");
+
+    let outcome = execute_text_request(&mut other, "dctSchedulerMessage(6,'Another session');")
+        .expect("run unrelated session");
+    assert!(!outcome.has_errors());
+    assert_eq!(stdout_text(&outcome), "");
+}
+
+#[test]
 fn dynamic_workspace_evalc_returns_empty_capture_for_silent_source() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let outcome = execute_text_request(&mut session, "captured = evalc('silent_x = 9;');")

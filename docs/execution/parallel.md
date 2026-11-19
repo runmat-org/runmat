@@ -29,6 +29,17 @@ runmat -batch "if batchStartupOptionUsed, disp('Running without prompts'); end"
 
 The option runs a statement once and returns a nonzero exit status on failure. Terminal input and input dialogs are unavailable in this mode. A regular file run, piped script, or scheduled `batch` job does not set this flag. See the [R2026a reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/batchstartupoptionused.html).
 
+### Show Scheduler Diagnostics
+
+Install a handler when you want to read diagnostics from client-side scheduler hooks:
+
+```matlab
+setSchedulerMessageHandler(@disp);
+dctSchedulerMessage(4, 'Prepared job %d.', 17);
+```
+
+The handler receives the formatted message as a character row. It stays with the current session. RunMat delivers every accepted level when a handler is installed and leaves the console unchanged when there is no handler.
+
 ### Pending Session Configuration
 
 [`pctconfig`](https://www.mathworks.com/help/releases/R2026a/parallel-computing/pctconfig.html) configures session-local communication settings and returns their current values. Its documented hostname and port-range settings require a transport that owns an advertised hostname and listening-port allocation. RunMat's native execution workers currently communicate through the existing stdio transport (`run_worker_stdio`); `NativeExecutionConfig` has no corresponding listener settings. Recording text in Runtime would not configure that transport. A future implementation needs a session-owned configuration operation on the selected transport, with validation before binding and an authoritative readback. It must preserve capability and resource admission. The reference's example also shows `poolstarttimeout`, whose exact setting contract still needs verification.
