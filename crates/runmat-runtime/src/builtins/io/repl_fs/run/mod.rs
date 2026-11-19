@@ -198,7 +198,6 @@ pub async fn try_resolve_run_source(script: &str) -> BuiltinResult<Option<RunScr
     else {
         return Ok(None);
     };
-
     let text = match crate::builtins::io::repl_fs::pcode::read_source_text_async(&path).await {
         Ok(text) => text,
         Err(crate::builtins::io::repl_fs::pcode::PcodeSourceReadError::InvalidPcode(err)) => {
@@ -226,6 +225,74 @@ pub async fn try_resolve_run_source(script: &str) -> BuiltinResult<Option<RunScr
         display_name: path_to_string(&display_path),
         text,
     }))
+}
+
+/// Capture debugger source with the same path precedence as `run`.
+/// A selected P-code file may shadow `.m`, but has no source statement sites.
+pub async fn resolve_debuggable_source(
+    runtime: &crate::context::RuntimeContext,
+    name: &str,
+) -> BuiltinResult<RunScriptSource> {
+    fn opaque(path: &Path) -> bool {
+        path.extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("p"))
+    }
+    fn unavailable(path: &Path) -> RuntimeError {
+        build_runtime_error(format!(
+            "dbstop: '{}' has no source statements available for debugging",
+            path.display()
+        ))
+        .with_builtin("dbstop")
+        .with_identifier("RunMat:dbstop:SourceUnavailable")
+        .build()
+    }
+    runtime
+        .scope(async {
+            let requested = Path::new(name);
+            if opaque(requested) {
+                return Err(unavailable(requested));
+            }
+            let selected = find_run_script(name)
+                .await
+                .map_err(|error| {
+                    error.into_identified_runtime_error("dbstop", "RunMat:dbstop:SourceResolution")
+                })?
+                .ok_or_else(|| {
+                    build_runtime_error(format!("dbstop: could not find source file '{name}'"))
+                        .with_builtin("dbstop")
+                        .with_identifier("RunMat:dbstop:FileNotFound")
+                        .build()
+                })?;
+            if opaque(&selected) {
+                return Err(unavailable(&selected));
+            }
+            let file_error = |path: &Path, error: std::io::Error| {
+                build_runtime_error(format!(
+                    "dbstop: could not capture source file '{}': {error}",
+                    path.display()
+                ))
+                .with_builtin("dbstop")
+                .with_identifier("RunMat:dbstop:SourceRead")
+                .with_source(error)
+                .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+                .build()
+            };
+            let path = runmat_filesystem::canonicalize_async(&selected)
+                .await
+                .map_err(|error| file_error(&selected, error))?;
+            if opaque(&path) {
+                return Err(unavailable(&path));
+            }
+            let text = runmat_filesystem::read_to_string_async(&path)
+                .await
+                .map_err(|error| file_error(&path, error))?;
+            Ok(RunScriptSource {
+                display_name: path_to_string(&path),
+                path,
+                text,
+            })
+        })
+        .await
 }
 
 #[runtime_builtin(

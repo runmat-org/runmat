@@ -181,7 +181,7 @@ impl ExecutableSource {
         Self::from_project_primary_text(project, &selected, text).await
     }
 
-    async fn from_project_primary_text(
+    pub(crate) async fn from_project_primary_text(
         project: &runmat_package::FrozenProject,
         selected: &Path,
         text: String,

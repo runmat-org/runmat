@@ -58,6 +58,48 @@ enum SelectedStatementStop<'a> {
 }
 
 impl RunMatSession {
+    /// Compile the file currently selected by the session's source path for a
+    /// statement pause. The returned unit holds the exact bytes that were
+    /// selected, even if the path later resolves to a different file.
+    pub async fn compile_source_for_statement_stop(
+        &mut self,
+        name: &str,
+    ) -> std::result::Result<crate::ExecutableUnit, RunError> {
+        self.ensure_user_path_hydrated().await?;
+        let runtime = self.runtime_context.clone();
+        runtime
+            .cpu_cooperation()
+            .await_cancellable(runtime.scope(async {
+                let selected =
+                    runmat_runtime::builtins::io::repl_fs::run::resolve_debuggable_source(
+                        &runtime, name,
+                    )
+                    .await
+                    .map_err(RunError::Runtime)?;
+                let source = if let Some(handoff) = self.project_handoff.as_ref() {
+                    crate::ExecutableSource::from_project_primary_text(
+                        &handoff.project,
+                        &selected.path,
+                        selected.text,
+                    )
+                    .await
+                    .map_err(|error| {
+                        RunError::Runtime(
+                            build_runtime_error(error)
+                                .with_identifier("RunMat:ExecutableSourceIdentity")
+                                .build(),
+                        )
+                    })?
+                } else {
+                    let path = selected.path.to_string_lossy();
+                    crate::ExecutableSource::frozen("interactive", &*path, &*path, selected.text)
+                };
+                self.compile_executable_unit(source, None).await
+            }))
+            .await
+            .map_err(|error| RunError::Runtime(error.into_runtime_error()))?
+    }
+
     #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn set_native_tiering_config_for_testing(
         &mut self,

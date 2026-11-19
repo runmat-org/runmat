@@ -451,12 +451,29 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
     use futures::future::{join, select, Either};
 
     let mut session = RunMatSession::with_options(false, false).unwrap();
+    let source = "function output = pausedFunction(input)\ndisp('before-function-stop');\noutput = input + 1;\n% select the next executable line\ndisp('resumed-function');\noutput = output + 1;\nend\n";
+    #[cfg(not(target_arch = "wasm32"))]
+    let temp = tempfile::tempdir().unwrap();
+    #[cfg(not(target_arch = "wasm32"))]
+    let unit = {
+        let _filesystem = runmat_filesystem::provider_override_lock();
+        let file = temp.path().join("pausedFunction.m");
+        std::fs::write(&file, source).unwrap();
+        let unit = block_on(session.compile_source_for_statement_stop(file.to_str().unwrap()))
+            .expect("the session prepares the selected file without execution");
+        assert_eq!(unit.source().text, source);
+        // Both pause routes below must execute the admitted source, not the
+        // current file behind the same name.
+        std::fs::write(
+            &file,
+            "function output = pausedFunction(input)\noutput = 0;\nend\n",
+        )
+        .unwrap();
+        unit
+    };
+    #[cfg(target_arch = "wasm32")]
     let unit = block_on(session.compile_executable_unit(
-        ExecutableSource::new(
-            "core-function-stop-test@1",
-            "pausedFunction.m",
-            "function output = pausedFunction(input)\ndisp('before-function-stop');\noutput = input + 1;\n% select the next executable line\ndisp('resumed-function');\noutput = output + 1;\nend\n",
-        ),
+        ExecutableSource::new("core-function-stop-test@1", "pausedFunction.m", source),
         None,
     ))
     .unwrap();

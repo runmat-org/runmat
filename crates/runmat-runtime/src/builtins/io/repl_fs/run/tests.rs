@@ -75,6 +75,24 @@ fn resolves_bare_m_filename_from_search_path() {
         block_on(resolve_run_source(&Value::from("path_worker.m"))).expect("resolve source");
     assert!(source.display_name.ends_with("path_worker.m"));
     assert_eq!(source.text, "path_value = 17;\n");
+
+    let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ))
+    .with_search_path(std::sync::Arc::new(
+        crate::builtins::common::path_state::SearchPath::new(
+            scripts.to_string_lossy().into_owned(),
+        ),
+    ));
+    let debug_source = block_on(resolve_debuggable_source(&runtime, "path_worker.m"))
+        .expect("resolve source through the selected session path");
+    assert_eq!(debug_source.path, source.path);
+    assert_eq!(debug_source.text, source.text);
+
+    std::fs::write(scripts.join("path_worker.p"), b"opaque").expect("write P-code shadow");
+    let error = block_on(resolve_debuggable_source(&runtime, "path_worker.m"))
+        .expect_err("the debugger must not select the shadowed source or decode P-code");
+    assert_eq!(error.identifier(), Some("RunMat:dbstop:SourceUnavailable"));
 }
 
 #[test]
