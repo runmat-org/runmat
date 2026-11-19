@@ -1,9 +1,10 @@
-//! Canonical borrowed storage for the fixed-offset forms of `datetime`.
+//! Canonical borrowed storage for absolute-instant forms of `datetime`.
 
 use crate::{
     ExactHostAllocationPermit, ExactHostNumericAllocationError, ExactHostTensorAllocation,
     IntValue, IntegerStorage, NumericDType, NumericScalar, ObjectInstance, Tensor, Value,
 };
+use runmat_time::IanaTimeZone;
 use runmat_types::standard::{
     DATETIME, DATETIME_INSTANT_NANOS_PROPERTY as NANOS,
     DATETIME_INSTANT_SECONDS_PROPERTY as SECONDS, DATETIME_SERIAL_PROPERTY as SERIAL,
@@ -66,11 +67,56 @@ pub fn fixed_offset_seconds(zone: &str) -> Option<i32> {
     Some(if sign == b'-' { -magnitude } else { magnitude })
 }
 
+/// A time zone backed by either a checked offset or a pinned IANA identity.
+#[derive(Clone, Copy)]
+pub struct DatetimeZone<'a>(ZoneKind<'a>);
+
+#[derive(Clone, Copy)]
+enum ZoneKind<'a> {
+    Fixed { label: &'a str, seconds: i32 },
+    Iana(IanaTimeZone),
+}
+
+impl<'a> DatetimeZone<'a> {
+    pub const MAX_LABEL_LEN: usize = IanaTimeZone::MAX_NAME_LEN;
+
+    pub fn parse(zone: &'a str) -> Option<Self> {
+        if let Some(seconds) = fixed_offset_seconds(zone) {
+            return Some(Self(ZoneKind::Fixed {
+                label: zone,
+                seconds,
+            }));
+        }
+        IanaTimeZone::find(zone).map(|zone| Self(ZoneKind::Iana(zone)))
+    }
+
+    pub fn label(self) -> &'a str {
+        match self.0 {
+            ZoneKind::Fixed { label, .. } => label,
+            ZoneKind::Iana(zone) => zone.name(),
+        }
+    }
+
+    pub fn fixed_offset(self) -> Option<i32> {
+        match self.0 {
+            ZoneKind::Fixed { seconds, .. } => Some(seconds),
+            ZoneKind::Iana(_) => None,
+        }
+    }
+
+    pub fn iana(self) -> Option<IanaTimeZone> {
+        match self.0 {
+            ZoneKind::Fixed { .. } => None,
+            ZoneKind::Iana(zone) => Some(zone),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct ZonedArray<'a> {
     seconds: InstantField<'a>,
     nanos: InstantField<'a>,
-    zone: &'a str,
+    zone: DatetimeZone<'a>,
 }
 
 impl<'a> ZonedArray<'a> {
@@ -89,11 +135,11 @@ impl<'a> ZonedArray<'a> {
             return Err("zoned datetime requires an absolute-instant component");
         };
         let Some(Value::String(zone)) = zone else {
-            return Err("zoned datetime requires a fixed-offset TimeZone");
+            return Err("zoned datetime requires a valid TimeZone");
         };
         let zone = zone
             .as_str()
-            .ok_or("zoned datetime requires a fixed-offset TimeZone")?;
+            .ok_or("zoned datetime requires a valid TimeZone")?;
         if object.property(SERIAL).is_some() {
             return Err("zoned datetime has inconsistent absolute-instant storage");
         }
@@ -106,9 +152,7 @@ impl<'a> ZonedArray<'a> {
         nanos: &'a Value,
         zone: &'a str,
     ) -> Result<Self, &'static str> {
-        if fixed_offset_seconds(zone).is_none() {
-            return Err("zoned datetime requires a fixed-offset TimeZone");
-        }
+        let zone = DatetimeZone::parse(zone).ok_or("zoned datetime requires a valid TimeZone")?;
         let seconds = InstantField::new(seconds, NumericDType::I64)?;
         let nanos = InstantField::new(nanos, NumericDType::U32)?;
         if seconds.shape() != nanos.shape() || seconds.len() != nanos.len() {
@@ -134,6 +178,10 @@ impl<'a> ZonedArray<'a> {
     }
 
     pub fn zone(self) -> &'a str {
+        self.zone.label()
+    }
+
+    pub fn time_zone(self) -> DatetimeZone<'a> {
         self.zone
     }
 

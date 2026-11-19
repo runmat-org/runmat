@@ -1,5 +1,6 @@
 //! Absolute calendar identity, deliberately separate from elapsed durations.
 use chrono::{DateTime, FixedOffset, NaiveDateTime, Timelike, Utc};
+use runmat_value::zoned_datetime::{DatetimeZone, PosixInstant};
 use std::time::Duration;
 
 /// Signed Unix seconds plus Chrono's validated leap-second representation.
@@ -14,15 +15,35 @@ impl RuntimeCalendarInstant {
 
     /// The fixed-offset datetime class can move an instant across zones, so
     /// each admitted POSIX timestamp must be representable in every fixed zone.
-    pub(crate) fn from_posix_instant(
-        value: runmat_value::zoned_datetime::PosixInstant,
-    ) -> Option<Self> {
+    fn from_posix_instant(value: PosixInstant) -> Option<Self> {
         let (seconds, nanos) = value.parts();
         let instant = Self::from_unix_timestamp(seconds, nanos)?;
         let margin = runmat_value::zoned_datetime::MAX_FIXED_OFFSET_SECONDS;
         instant.at_fixed_offset(-margin)?;
         instant.at_fixed_offset(margin)?;
         Some(instant)
+    }
+
+    /// Named zones also have to fit the shared Jiff calendar's civil range.
+    /// No TZif parsing or host clock access is needed to check this bound.
+    pub(crate) fn from_zoned_posix_instant(
+        value: PosixInstant,
+        zone: DatetimeZone<'_>,
+    ) -> Option<Self> {
+        let instant = Self::from_posix_instant(value)?;
+        if zone.iana().is_some() {
+            instant.as_jiff_timestamp()?;
+        }
+        Some(instant)
+    }
+
+    pub(super) fn as_jiff_timestamp(self) -> Option<jiff::Timestamp> {
+        use jiff::Timestamp;
+        let seconds = self.unix_seconds();
+        if !(Timestamp::MIN.as_second()..=Timestamp::MAX.as_second()).contains(&seconds) {
+            return None;
+        }
+        Timestamp::new(seconds, (self.nanosecond() % 1_000_000_000) as i32).ok()
     }
 
     pub fn from_epoch_duration(epoch: Duration) -> Option<Self> {

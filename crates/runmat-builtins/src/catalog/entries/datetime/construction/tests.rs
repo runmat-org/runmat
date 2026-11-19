@@ -215,7 +215,7 @@ fn datetime_infers_explicit_zoned_posix_input_shape() {
                 LiteralValue::String("ConvertFrom".into()),
                 LiteralValue::String("posixtime".into()),
                 LiteralValue::String("TimeZone".into()),
-                LiteralValue::String("+05:30".into()),
+                LiteralValue::String("America/New_York".into()),
             ],
             1,
         ),

@@ -1,20 +1,68 @@
 use super::super::RuntimeCalendarInstant;
+use crate::context::{
+    host_allocation::{host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError},
+    RuntimeContext,
+};
+use crate::BuiltinResult;
 #[cfg(test)]
 use chrono::NaiveDate;
 use chrono::{Datelike, NaiveDateTime, Timelike};
-use jiff::{civil, tz::TimeZone, Timestamp};
+#[cfg(test)]
+use jiff::Timestamp;
+use jiff::{civil, tz::TimeZone};
+use runmat_time::IanaTimeZone;
 #[cfg(test)]
 use std::time::Duration;
 
 /// One immutable set of host-local calendar rules captured for a timing
 /// service. The zone is never rediscovered while the service is alive.
-pub(super) struct CapturedCalendar {
+pub(crate) struct CapturedCalendar {
     zone: TimeZone,
 }
 
 impl CapturedCalendar {
     pub(super) fn try_system() -> Result<Self, jiff::Error> {
         Self::capture_with(TimeZone::try_system)
+    }
+
+    /// Load display rules from the exact bundle that validated the value's name.
+    /// Jiff's parser owns heap scratch that has no finite allocation contract.
+    pub(crate) fn for_bundled_display(
+        zone: IanaTimeZone,
+        runtime: Option<&RuntimeContext>,
+    ) -> BuiltinResult<Self> {
+        let error = |cause: HostAllocationError| {
+            host_allocation_runtime_error(
+                runtime,
+                "RunMat:datetime:ZoneDisplayAllocation",
+                "datetime: named time-zone display requires unbounded host allocation",
+                cause,
+            )
+        };
+        let owner = runtime
+            .map(CapturedHostAllocation::capture)
+            .transpose()
+            .map_err(error)?;
+        if owner
+            .as_ref()
+            .is_some_and(CapturedHostAllocation::is_managed)
+        {
+            return Err(error(HostAllocationError::MissingManagedOwner));
+        }
+        if let Some((runtime, owner)) = runtime.zip(owner.as_ref()) {
+            owner.check(runtime).map_err(error)?;
+        }
+        let calendar = Self::capture_with(|| TimeZone::tzif(zone.name(), zone.tzif()));
+        if let Some((runtime, owner)) = runtime.zip(owner.as_ref()) {
+            owner.check(runtime).map_err(error)?;
+        }
+        calendar.map_err(|cause| {
+            crate::build_runtime_error(format!(
+                "datetime: invalid bundled time-zone rules: {cause}"
+            ))
+            .with_identifier("RunMat:datetime:InvalidZoneRules")
+            .build()
+        })
     }
 
     fn capture_with<E>(capture: impl FnOnce() -> Result<TimeZone, E>) -> Result<Self, E> {
@@ -46,12 +94,11 @@ impl CapturedCalendar {
         &self,
         instant: RuntimeCalendarInstant,
     ) -> Option<NaiveDateTime> {
-        let timestamp = Timestamp::new(
-            instant.unix_seconds(),
-            i32::try_from(instant.nanosecond() % 1_000_000_000).ok()?,
-        )
-        .ok()?;
-        instant.at_fixed_offset(self.zone.to_offset(timestamp).seconds())
+        instant.at_fixed_offset(self.offset_at_instant(instant)?)
+    }
+
+    pub(crate) fn offset_at_instant(&self, instant: RuntimeCalendarInstant) -> Option<i32> {
+        Some(self.zone.to_offset(instant.as_jiff_timestamp()?).seconds())
     }
 }
 

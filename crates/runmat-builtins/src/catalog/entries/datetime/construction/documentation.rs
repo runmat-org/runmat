@@ -45,7 +45,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Options and compatibility",
             paragraphs: &[
-                "`Format` controls display, and `InputFormat` specifies how to parse text. `ConvertFrom='datenum'` interprets numeric input as serial date numbers. To construct a zoned datetime array from seconds since the Unix epoch, use `datetime(x,'ConvertFrom','posixtime','TimeZone','UTC')` or give a fixed offset such as `'+05:30'`. `NaN` entries become `NaT`. Named time zones, civil-time zone conversion, other epochs, `Locale`, `PivotYear`, `Epoch`, and `TicksPerSecond` are unavailable.",
+                "`Format` controls display, and `InputFormat` specifies how to parse text. `ConvertFrom='datenum'` interprets numeric input as serial date numbers. To construct a zoned datetime array from seconds since the Unix epoch, use `datetime(x,'ConvertFrom','posixtime','TimeZone','UTC')`. You can also give a fixed offset such as `'+05:30'` or a bundled IANA name such as `'America/New_York'`. Use the name's exact spelling. `NaN` entries become `NaT`. Civil-time zone conversion, the special `'local'` and `'UTCLeapSeconds'` zones, other epochs, `Locale`, `PivotYear`, `Epoch`, and `TicksPerSecond` are unavailable.",
                 "A one-argument numeric input outside the m-by-3 and m-by-6 date-vector forms is treated as a raw serial date only in RunMat mode. Four- and five-component calls, logical numeric inputs, and resident numeric inputs are also RunMat-only extensions. MATLAB mode rejects these extension forms, including resident input before provider access.",
             ],
         },
@@ -53,13 +53,13 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Representation and execution",
             paragraphs: &[
                 "A datetime is a host object. Unzoned values store serial dates; zoned values store signed whole seconds and nanoseconds separately and retain `TimeZone` and `Format`. Zoned POSIX construction takes real dense host input. RunMat mode may gather admitted resident input for unzoned construction; the result is still a host object.",
-                "The no-argument and relative-text forms read the local clock and are nondeterministic. The other supported forms have no filesystem, network, callback, workspace, randomness, or user-interface effect. Native and WebAssembly runtimes use the same host representation; shared injectable clock, timezone, and locale services are not implemented.",
+                "The no-argument and relative-text forms read the runtime clock. POSIX construction, comparisons and clipping do not consult the local clock or the operating system's time-zone files. Native and browser runtimes use the same value representation and bundled rules.",
             ],
         },
         BuiltinDocumentationSection {
             heading: "Related operations",
             paragraphs: &[
-                "Assign `t.Format` to change rendering without changing the stored date. For unzoned values, use linear indexing, component extraction, date arithmetic and calendarDuration arithmetic. Zoned values support absolute comparisons, dense array clipping and MAT file round trips. To display fractional seconds for zoned values, use 3, 6 or 9 `S` characters; use `Z` or `ZZZZZ` for the numeric offset. Changing the time zone, zoned arithmetic, indexing, component extraction and durable workspace snapshots are unavailable.",
+                "Assign `t.Format` to change rendering without changing the stored date. For unzoned values, use linear indexing, component extraction, date arithmetic and calendarDuration arithmetic. Zoned values support absolute comparisons, dense array clipping and MAT file round trips. To display fractional seconds for zoned values, use 3, 6 or 9 `S` characters; use `Z` or `ZZZZZ` for the numeric offset. RunMat uses its bundled time-zone rules for named-zone display. A session with a finite host memory budget can compare and clip named-zone values, but cannot format their local times. Changing the time zone, zoned arithmetic, indexing, component extraction and durable workspace snapshots are unavailable.",
                 "`datenum`, `datevec`, `datestr`, `weekday`, `eomday`, `etime`, and `isbetween` cover common legacy serial-date workflows. Business-day functions provide market-calendar calculations; their exact limitations are documented with those functions.",
             ],
         },
@@ -167,7 +167,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     media: &[],
     evidence: BuiltinDocumentationEvidence {
         implementation: &[SOURCE, TEXT_SOURCE], verification: TESTS,
-        notes: &["Locale, timezone, pivot-year, non-datenum epochs, and general nanosecond fidelity remain unsupported. A shared injectable clock and timezone service is not implemented; clock-dependent forms remain nondeterministic. Native/browser example execution and provider-owner behavior still need integrated qualification."],
+        notes: &["Named time zones, UTC and fixed offsets are available for POSIX-time construction. Civil-time zone conversion, Locale, PivotYear and other epoch conversions remain unsupported. Clock-dependent forms remain nondeterministic. Native/browser example execution and provider-owner behavior still need integrated qualification."],
     },
     introduced: None,
     status: Some(BuiltinDocumentationStatus::Partial),

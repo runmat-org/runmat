@@ -1,5 +1,8 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod iana;
+pub use iana::IanaTimeZone;
+
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 use js_sys::Date;
 

@@ -9503,6 +9503,7 @@ name = "runmat-time"
 version = "0.7.2"
 dependencies = [
  "instant",
+ "jiff-tzdb",
  "js-sys",
 ]
 
@@ -9532,6 +9533,7 @@ dependencies = [
  "runmat-execution",
  "runmat-gc-api",
  "runmat-thread-local",
+ "runmat-time",
  "runmat-types",
  "serde",
 ]

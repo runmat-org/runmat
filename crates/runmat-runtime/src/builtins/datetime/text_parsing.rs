@@ -92,7 +92,7 @@ pub(super) fn format_serial(serial: f64, format: &str) -> BuiltinResult<String> 
     Ok(naive.format(&chrono_format).to_string())
 }
 
-/// The fixed-offset subset of the calendar formatter preserves nanoseconds
+/// The zoned subset of the calendar formatter preserves nanoseconds
 /// and numeric offsets. Reject unsupported tokens rather than rendering them
 /// as if they were literal text.
 pub(super) fn zoned_display_format(format: &str) -> BuiltinResult<String> {

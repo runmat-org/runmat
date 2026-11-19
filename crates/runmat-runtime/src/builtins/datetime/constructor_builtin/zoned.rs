@@ -7,7 +7,7 @@ use crate::context::{
     RuntimeCalendarInstant, RuntimeContext,
 };
 use runmat_value::{
-    zoned_datetime::{fixed_offset_seconds, PosixInstant, ZonedArrayAllocation, NANOS_PER_SECOND},
+    zoned_datetime::{DatetimeZone, PosixInstant, ZonedArrayAllocation, NANOS_PER_SECOND},
     NumericDType, NumericScalar, Utf8Text,
 };
 
@@ -184,12 +184,12 @@ pub(super) async fn from_posix(
     options: &DatetimeOptions<'_>,
 ) -> BuiltinResult<Value> {
     let runtime = work.runtime;
-    let zone = options.time_zone.as_deref().expect("explicit zone");
-    if fixed_offset_seconds(zone).is_none() {
-        return Err(datetime_argument_error(
-            "datetime: POSIX conversion currently accepts UTC or a fixed ±HH:mm TimeZone",
-        ));
-    }
+    let label = options.time_zone.as_deref().expect("explicit zone");
+    let zone = DatetimeZone::parse(label).ok_or_else(|| {
+        datetime_argument_error(
+            "datetime: POSIX conversion requires UTC, a fixed ±HH:mm offset, or a bundled IANA TimeZone name",
+        )
+    })?;
     let (shape, len) = match input {
         Value::Tensor(tensor) => (tensor.shape(), tensor.len()),
         Value::Int(_) | Value::Num(_) => (&[1, 1][..], 1),
@@ -252,14 +252,14 @@ pub(super) async fn from_posix(
                     .ok_or_else(|| datetime_error("invalid numeric POSIX input storage"))?,
                 _ => unreachable!("validated POSIX input"),
             };
-            output.set(index, convert(numeric)?);
+            output.set(index, convert(numeric, zone)?);
         }
         work.cooperate((end - begin) as u64).await?;
         begin = end;
     }
     work.check()?;
     let format = work.option_value(options.format.as_ref(), DEFAULT_DATETIME_FORMAT)?;
-    let zone = work.option_value(options.time_zone.as_ref(), zone)?;
+    let zone = work.option_value(options.time_zone.as_ref(), zone.label())?;
     let fields = output.finish(shape).map_err(datetime_error)?;
     let metadata = [
         (FORMAT_FIELD, &format),
@@ -293,7 +293,7 @@ pub(super) async fn from_posix(
     Ok(object.into_value_and_lease().0)
 }
 
-fn convert(numeric: NumericScalar) -> BuiltinResult<Option<PosixInstant>> {
+fn convert(numeric: NumericScalar, zone: DatetimeZone<'_>) -> BuiltinResult<Option<PosixInstant>> {
     let out_of_range =
         || datetime_argument_error("datetime: POSIX time is outside the supported calendar range");
     let (seconds, nanos) = match numeric {
@@ -314,7 +314,7 @@ fn convert(numeric: NumericScalar) -> BuiltinResult<Option<PosixInstant>> {
         ),
     };
     let instant = PosixInstant::new(seconds, nanos).ok_or_else(out_of_range)?;
-    RuntimeCalendarInstant::from_posix_instant(instant).ok_or_else(out_of_range)?;
+    RuntimeCalendarInstant::from_zoned_posix_instant(instant, zone).ok_or_else(out_of_range)?;
     Ok(Some(instant))
 }
 

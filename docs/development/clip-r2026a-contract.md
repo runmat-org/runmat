@@ -38,14 +38,16 @@ NaN bounds, mixed-class conversion edges, zoned datetime comparisons and ordinal
 text-bound edge cases also need reference qualification. Host source coverage
 does not establish GPU/distributed execution or generated-code capability.
 
-Create zoned datetime variables and bounds from POSIX time in UTC or with a fixed
-offset. The table owner reads the row count from the datetime shape. The clip
+Create zoned datetime variables and bounds from POSIX time in UTC, with a fixed
+offset, or with an exact name from the pinned IANA database. The table owner
+reads the row count from the datetime shape. The clip
 kernel compares exact instants and keeps the input variable's TimeZone and
 Format. Replacement keeps the column name; append leaves the original variable
 unchanged. The R2026a table example establishes the one-row bound and append
-forms; the fixed-offset implementation uses the same instant comparison as a
-standalone array. This does not enable zoned RowTimes, datetime indexing or
-joins on zoned keys.
+forms. The table path uses the same instant comparison as a standalone array.
+Repeated local times at a DST transition still have distinct POSIX instants.
+Civil-time conversion, zoned RowTimes, datetime indexing and joins on zoned
+keys remain outside this implementation.
 
 The sparse mapping owner (`math/elementwise/sparse.rs::map_sparse_real_values`)
 currently materializes stored values through f64 and can create a dense result

@@ -298,21 +298,30 @@ pub(crate) fn datetime_row_times_from_calendar_step(
 }
 
 pub fn datetime_string_array(value: &Value) -> BuiltinResult<Option<StringArray>> {
+    let runtime = crate::context::legacy::active();
+    datetime_string_array_in(value, runtime.as_ref())
+}
+
+fn datetime_string_array_in(
+    value: &Value,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<Option<StringArray>> {
     let Value::Object(obj) = value else {
         return Ok(None);
     };
     if !obj.is_class(DATETIME_CLASS) {
         return Ok(None);
     }
-    let format = format_for_object(obj)?;
     if let Some(values) =
         runmat_value::zoned_datetime::ZonedArray::from_object(obj).map_err(datetime_error)?
     {
         use std::fmt::Write as _;
-        let offset = runmat_value::zoned_datetime::fixed_offset_seconds(values.zone())
-            .and_then(chrono::FixedOffset::east_opt)
-            .expect("validated fixed-offset zone");
-        let format = zoned_display_format(&format)?;
+        let zone = values.time_zone();
+        let rules = zone
+            .iana()
+            .map(|named| crate::context::CapturedCalendar::for_bundled_display(named, runtime))
+            .transpose()?;
+        let format = zoned_display_format(&format_for_object(obj)?)?;
         let mut strings = Vec::with_capacity(values.len());
         for index in 0..values.len() {
             let Some(instant) = values.at(index).map_err(datetime_error)? else {
@@ -320,6 +329,18 @@ pub fn datetime_string_array(value: &Value) -> BuiltinResult<Option<StringArray>
                 continue;
             };
             let (seconds, nanos) = instant.parts();
+            let offset = zone
+                .fixed_offset()
+                .or_else(|| {
+                    let instant = crate::context::RuntimeCalendarInstant::from_unix_timestamp(
+                        seconds, nanos,
+                    )?;
+                    rules.as_ref()?.offset_at_instant(instant)
+                })
+                .and_then(chrono::FixedOffset::east_opt)
+                .ok_or_else(|| {
+                    datetime_error("datetime: zoned date is outside the supported display range")
+                })?;
             let date = chrono::DateTime::from_timestamp(seconds, nanos)
                 .filter(|date| date.naive_utc().checked_add_offset(offset).is_some())
                 .ok_or_else(|| {
@@ -335,6 +356,7 @@ pub fn datetime_string_array(value: &Value) -> BuiltinResult<Option<StringArray>
             .map(Some)
             .map_err(datetime_error);
     }
+    let format = format_for_object(obj)?;
     let serials = serial_tensor_for_object(obj)?;
     let values = tensor::tensor_values_f64_cow(&serials);
     let mut strings = Vec::with_capacity(values.len());

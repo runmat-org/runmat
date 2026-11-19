@@ -1012,6 +1012,74 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
     ))
     .unwrap_err();
     assert!(error.message().contains("open lower bound"));
+
+    // These two New York timestamps share the same local 01:30 label. Only
+    // the earlier instant needs to move up to the UTC lower bound.
+    let fold = make(
+        &runtime,
+        vec![1_730_611_800.25, 1_730_615_400.5, 1_730_615_402., f64::NAN],
+        shape.to_vec(),
+        "America/New_York",
+        format,
+    );
+    let lower_fold = make(&runtime, vec![1_730_615_400.25], vec![1, 1], "UTC", format);
+    let upper_fold = make(&runtime, vec![1_730_615_401.], vec![1, 1], "+02:00", format);
+    let clipped_fold = block_on(evaluate(
+        Some(&runtime),
+        fold.value(),
+        lower_fold.value(),
+        upper_fold.value(),
+    ))
+    .unwrap();
+    let Value::Object(clipped_fold_object) = clipped_fold.value() else {
+        panic!("named datetime");
+    };
+    let fold_values = ZonedArray::from_object(clipped_fold_object)
+        .unwrap()
+        .unwrap();
+    assert_eq!(fold_values.zone(), "America/New_York");
+    assert_eq!(fold_values.shape(), &shape);
+    assert_eq!(
+        clipped_fold_object.property("Format"),
+        object.property("Format")
+    );
+    assert_eq!(
+        (0..4)
+            .map(|i| fold_values.at(i).unwrap().map(|instant| instant.parts()))
+            .collect::<Vec<_>>(),
+        [
+            Some((1_730_615_400, 250_000_000)),
+            Some((1_730_615_400, 500_000_000)),
+            Some((1_730_615_401, 0)),
+            None,
+        ]
+    );
+    {
+        let _active = runtime.enter();
+        let refusal = crate::builtins::datetime::datetime_string_array(clipped_fold.value())
+            .expect_err("finite clock rules parser is not admitted");
+        assert_eq!(
+            refusal.identifier(),
+            Some("RunMat:datetime:ZoneDisplayAllocation")
+        );
+    }
+    let outside_named_range = (jiff::Timestamp::MAX.as_second() + 1) as f64;
+    let far_bound = make(
+        &runtime,
+        vec![outside_named_range],
+        vec![1, 1],
+        "UTC",
+        format,
+    );
+    let error = block_on(evaluate(
+        Some(&runtime),
+        fold.value(),
+        far_bound.value(),
+        &Value::Num(f64::INFINITY),
+    ))
+    .unwrap_err();
+    assert!(error.message().contains("supported calendar range"));
+
     let ordinary = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
     let make_table = |name: &str, mut inputs: Vec<Value>| {
         inputs.extend([Value::from("VariableNames"), Value::from("Date")]);

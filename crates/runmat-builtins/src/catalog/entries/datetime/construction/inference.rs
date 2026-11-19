@@ -202,7 +202,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 if !matches!(value.as_str(), "datenum" | "posixtime") {
                     diagnostics.push(argument_error(
                         "RM-DATETIME-CONVERSION",
-                        "ConvertFrom supports 'datenum' and POSIX time with an explicit fixed TimeZone",
+                        "ConvertFrom supports 'datenum' and POSIX time with an explicit TimeZone",
                         value_index,
                     ));
                 }
@@ -248,12 +248,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
 
     let positional = &request.arguments[..positional_end];
-    let fixed_zone = timezone_literal
-        .map(|zone| runmat_value::zoned_datetime::fixed_offset_seconds(zone).is_some());
-    if posix_conversion && (!timezone_seen || fixed_zone == Some(false)) {
+    let supported_zone = timezone_literal
+        .map(|zone| runmat_value::zoned_datetime::DatetimeZone::parse(zone).is_some());
+    if posix_conversion && (!timezone_seen || supported_zone == Some(false)) {
         diagnostics.push(argument_error(
             "RM-DATETIME-CONVERSION-TIMEZONE",
-            "POSIX time requires an explicit UTC or fixed-offset TimeZone",
+            "POSIX time requires UTC, a fixed offset, or a bundled IANA TimeZone name",
             0,
         ));
     } else if !explicit_conversion && timezone_literal.is_some_and(|zone| !zone.is_empty()) {
@@ -383,7 +383,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     if !unresolved_options {
         use runmat_types::{standard, NumericClass, NumericDomain, NumericFact};
         let exact_zoned = posix_conversion
-            && fixed_zone == Some(true)
+            && supported_zone == Some(true)
             && diagnostics.is_empty()
             && matches!(positional, [input]
                 if input.residency == ResidencyFact::Host

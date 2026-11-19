@@ -1,4 +1,4 @@
-//! Native MAT value payloads for civil and fixed-offset datetime.
+//! Native MAT value payloads for civil and absolute-instant datetime.
 
 use crate::{
     builtins::io::mat::format::{MatArray, MatClass, MatData},
@@ -18,8 +18,8 @@ use runmat_types::standard::{
     DATETIME_TIME_ZONE_PROPERTY as ZONE,
 };
 use runmat_value::{
-    zoned_datetime::ZonedArray, NumericDType, ObjectInstance, StructValue, Utf16CodeUnit, Utf8Text,
-    Utf8TextCharBuilder, Value,
+    zoned_datetime::{DatetimeZone, ZonedArray},
+    NumericDType, ObjectInstance, StructValue, Utf16CodeUnit, Utf8Text, Utf8TextCharBuilder, Value,
 };
 
 const FORMAT: &str = "Format";
@@ -114,7 +114,7 @@ pub(super) fn validate_wire(array: &MatArray) -> BuiltinResult<()> {
         if field_names.len() != 4
             || !numeric(SECONDS, MatClass::Int64, NumericDType::I64)
             || !numeric(NANOS, MatClass::UInt32, NumericDType::U32)
-            || !get(ZONE).is_some_and(character)
+            || !get(ZONE).is_some_and(validate_wire_zone)
             || !get(FORMAT).is_some_and(character)
         {
             return Err(error("invalid zoned datetime MAT fields"));
@@ -132,6 +132,33 @@ pub(super) fn validate_wire(array: &MatArray) -> BuiltinResult<()> {
         }
     }
     Ok(())
+}
+
+fn validate_wire_zone(array: &MatArray) -> bool {
+    let MatData::Char { data } = &array.data else {
+        return false;
+    };
+    if array.class != MatClass::Char
+        || array.dims.first() != Some(&1)
+        || array.dims.get(1) != Some(&data.len())
+        || array.dims.iter().skip(2).any(|&dim| dim != 1)
+        || data.len() > DatetimeZone::MAX_LABEL_LEN
+    {
+        return false;
+    }
+    // Only the database identifiers and numeric offsets accepted by the live
+    // value schema are valid on the wire. Check before nested decoding.
+    let mut ascii = [0u8; DatetimeZone::MAX_LABEL_LEN];
+    for (&unit, byte) in data.iter().zip(&mut ascii) {
+        if unit > 0x7F {
+            return false;
+        }
+        *byte = unit as u8;
+    }
+    std::str::from_utf8(&ascii[..data.len()])
+        .ok()
+        .and_then(DatetimeZone::parse)
+        .is_some()
 }
 
 fn validate_civil<'a>(count: usize, get: impl Fn(&str) -> Option<&'a Value>) -> BuiltinResult<()> {
@@ -216,7 +243,7 @@ pub(super) async fn restore(
         return publish(runtime, authority, fields.fields.iter());
     }
     let fields = ZonedMatFields::read(fields.fields.len(), |field| fields.fields.get(field))?;
-    // Supported zone identifiers are ASCII and at most six code units.
+    // Keep the direct decoded-value path bounded as well as the raw reader.
     let zone_len = if let Value::CharArray(array) = fields.zone {
         array.data().len()
     } else {
@@ -225,8 +252,8 @@ pub(super) async fn restore(
             .as_str()
             .len()
     };
-    if zone_len > 6 {
-        return Err(error("zoned datetime requires a fixed-offset TimeZone"));
+    if zone_len > DatetimeZone::MAX_LABEL_LEN {
+        return Err(error("zoned datetime requires a valid TimeZone"));
     }
     let zone = work.copy_text(fields.zone).await?;
     let source =
@@ -489,7 +516,12 @@ impl<'a> SchemaWork<'a> {
             let end = start.saturating_add(self.limit()).min(source.len());
             for index in start..end {
                 if let Some(value) = source.at(index).map_err(error)? {
-                    if crate::context::RuntimeCalendarInstant::from_posix_instant(value).is_none() {
+                    if crate::context::RuntimeCalendarInstant::from_zoned_posix_instant(
+                        value,
+                        source.time_zone(),
+                    )
+                    .is_none()
+                    {
                         return Err(error(
                             "zoned datetime MAT instant is outside the supported calendar range",
                         ));

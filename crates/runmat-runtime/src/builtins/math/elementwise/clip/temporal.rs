@@ -202,6 +202,7 @@ async fn evaluate_zoned(
 ) -> BuiltinResult<[(&'static str, Value); 2]> {
     let lower = ZonedBound::read(lower, true)?;
     let upper = ZonedBound::read(upper, false)?;
+    let output_zone = x.time_zone();
     let retained = HostAllocationPlan::retained_tensor_bytes(NumericDType::I64, x.shape())
         .and_then(|bytes| {
             bytes
@@ -232,6 +233,18 @@ async fn evaluate_zoned(
         },
         |output, index, chosen| {
             let instant = match chosen {
+                Some(Limit::At(instant))
+                    if output_zone.iana().is_some()
+                        && crate::context::RuntimeCalendarInstant::from_zoned_posix_instant(
+                            instant,
+                            output_zone,
+                        )
+                        .is_none() =>
+                {
+                    return Err(invalid(
+                        "clipped instant is outside the input time zone's supported calendar range",
+                    ));
+                }
                 Some(Limit::At(instant)) => Some(instant),
                 None => None,
                 Some(Limit::Below | Limit::Above) => unreachable!("open bounds are never selected"),

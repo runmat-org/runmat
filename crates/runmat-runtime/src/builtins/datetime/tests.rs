@@ -1015,11 +1015,19 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
                 .await
                 .unwrap_err();
             assert_eq!(error.identifier(), Some("RunMat:MAT:InvalidZonedDatetime"));
-            for (name, seconds) in [
-                ("instant", Value::Num(-1e-9)),
+            for (name, seconds, zone) in [
+                ("instant", Value::Num(-1e-9), "+05:30"),
                 (
                     "series",
                     Value::Tensor(Tensor::new(vec![-1e-9, f64::NAN], vec![2, 1]).unwrap()),
+                    "+05:30",
+                ),
+                (
+                    "fold",
+                    Value::Tensor(
+                        Tensor::new(vec![1_730_611_800.25, 1_730_615_400.25], vec![2, 1]).unwrap(),
+                    ),
+                    "America/New_York",
                 ),
             ] {
                 let instant = super::constructor_builtin::datetime_builtin_source(
@@ -1029,7 +1037,7 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
                         Value::from("ConvertFrom"),
                         Value::from("posixtime"),
                         Value::from("TimeZone"),
-                        Value::from("+05:30"),
+                        Value::from(zone),
                         Value::from("Format"),
                         Value::from("yyyy-MM-dd HH:mm:ss.SSSSSSSSS Z"),
                     ],
@@ -1049,8 +1057,11 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
                     let Value::Object(object) = &instant else {
                         panic!("zoned datetime object")
                     };
-                    for (field, invalid) in [("Format", Value::Num(1.)), ("extra", Value::Num(2.))]
-                    {
+                    for (field, invalid) in [
+                        ("Format", Value::Num(1.)),
+                        ("extra", Value::Num(2.)),
+                        ("TimeZone", Value::from("America/Unknown_City")),
+                    ] {
                         let mut malformed = object.clone().into_unbounded_builder().unwrap();
                         malformed.insert(field.to_owned(), invalid);
                         let malformed = malformed.finish();
@@ -1181,16 +1192,33 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
     let Value::Struct(workspace) = restored.value() else {
         panic!("MAT variables");
     };
-    for (name, shape) in [("instant", [1, 1]), ("series", [2, 1])] {
+    for (name, shape) in [("instant", [1, 1]), ("series", [2, 1]), ("fold", [2, 1])] {
         let value = workspace.fields.get(name).unwrap();
         let Value::Object(object) = value else {
             panic!("zoned datetime");
         };
         let dates = ZonedArray::from_object(object).unwrap().unwrap();
         assert_eq!(dates.shape(), &shape);
+        let text = datetime_string_array(value).unwrap().unwrap();
+        if name == "fold" {
+            assert_eq!(dates.zone(), "America/New_York");
+            for (index, (seconds, render)) in [
+                (1_730_611_800, "2024-11-03 01:30:00.250000000 -0400"),
+                (1_730_615_400, "2024-11-03 01:30:00.250000000 -0500"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                assert_eq!(
+                    dates.at(index).unwrap().unwrap().parts(),
+                    (seconds, 250_000_000)
+                );
+                assert_eq!(text.data()[index].as_str(), Some(render));
+            }
+            continue;
+        }
         assert_eq!(dates.zone(), "+05:30");
         assert_eq!(dates.at(0).unwrap().unwrap().parts(), (-1, 999_999_999));
-        let text = datetime_string_array(value).unwrap().unwrap();
         assert_eq!(
             text.data()[0].as_str(),
             Some("1970-01-01 05:29:59.999999999 +0530")

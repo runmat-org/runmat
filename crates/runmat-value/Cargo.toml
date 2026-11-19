@@ -15,6 +15,7 @@ runmat-async = { workspace = true }
 runmat-execution = { workspace = true }
 runmat-gc-api = { workspace = true }
 runmat-thread-local = { workspace = true }
+runmat-time = { workspace = true }
 runmat-types = { workspace = true }
 indexmap = { version = "1.9", features = ["std"] }
 num-bigint = "0.4"
