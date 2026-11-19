@@ -5,8 +5,11 @@ mod benchmark;
 mod deterministic;
 mod calendar_instant;
 mod observation;
+pub use benchmark::{
+    measure_selected_benchmark, measure_selected_numerical_benchmark,
+    measure_selected_workload_column, BenchmarkTask, NumericalBenchmarkTask,
+};
 pub use calendar_instant::RuntimeCalendarInstant;
-pub use benchmark::measure_selected_workload_column;
 pub use deterministic::DeterministicTimingService;
 pub use observation::{
     RuntimeObservationClockDomain, RuntimeObservationClockMode, RuntimeObservationComparisonError,

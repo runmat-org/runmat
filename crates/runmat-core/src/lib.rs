@@ -36,11 +36,12 @@ pub use foreign_unit_host::{ForeignUnitHost, ForeignUnitRetirement};
 pub use fusion::*;
 pub use runmat_parser::CompatMode;
 pub use session::{
-    CheckedFeaSessionSource, FeaCapturedDependency, FeaExecutionTimingKey,
+    CheckedFeaSessionSource, CompiledNumericalBenchmark, FeaCapturedDependency, FeaExecutionTimingKey,
     FeaExecutionTimingObservation, FeaExecutionTimingProfile, FeaTimingRoute,
     FeaWorkingCheckRequest, FeaWorkingSource, FeaWorkspaceCapture, FeaWorkspaceCheckRequest,
     FeaWorkspaceCheckResult, PreparedFeaWorkspacePublication, RunMatSession,
     SelectedNativeSourceEvaluator, SessionGraphicsHost, SessionRetirement,
+    NUMERICAL_BENCHMARK_RECIPE_V1,
 };
 pub use telemetry::{
     TelemetryFailureInfo, TelemetryHost, TelemetryPlatformInfo, TelemetryRunConfig,

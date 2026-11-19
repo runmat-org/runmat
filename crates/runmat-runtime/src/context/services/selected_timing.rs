@@ -128,6 +128,55 @@ mod tests {
             let before = clock.observe().unwrap();
             let after = repeated.observe().unwrap();
             assert!(after.checked_elapsed_since(&before).is_ok());
+
+            use crate::context::{measure_selected_benchmark, BenchmarkTask};
+            let runtime = crate::context::RuntimeContext::new(Rc::new(
+                crate::execution::RuntimeExecutionService::new(),
+            ))
+            .with_service_ports(ports.clone());
+            let count = std::num::NonZeroUsize::new(2).unwrap();
+            let mut observed = Vec::new();
+            let completed = futures::executor::block_on(measure_selected_benchmark(
+                &runtime,
+                count,
+                async |task| -> crate::BuiltinResult<()> {
+                    observed.push(task);
+                    Ok(())
+                },
+            ))
+            .unwrap();
+            assert_eq!(observed, BenchmarkTask::ORDER.repeat(2));
+            let runmat_value::Value::Tensor(samples) = completed.value() else {
+                panic!("one exact five-column timing matrix");
+            };
+            assert_eq!(samples.shape(), &[2, 5]);
+            assert!(samples
+                .as_f64_slice()
+                .unwrap()
+                .iter()
+                .all(|seconds| seconds.is_finite() && *seconds >= 0.));
+
+            observed.clear();
+            let incomplete = futures::executor::block_on(measure_selected_benchmark(
+                &runtime,
+                count,
+                async |task| -> crate::BuiltinResult<()> {
+                    observed.push(task);
+                    if task == BenchmarkTask::Graphics {
+                        return Err(
+                            crate::build_runtime_error("fixture: no graphics completion")
+                                .with_identifier("RunMat:bench:FixtureGraphicsUnavailable")
+                                .build(),
+                        );
+                    }
+                    Ok(())
+                },
+            ));
+            assert_eq!(observed, BenchmarkTask::ORDER);
+            assert_eq!(
+                incomplete.unwrap_err().identifier(),
+                Some("RunMat:bench:FixtureGraphicsUnavailable")
+            );
         }
         #[cfg(target_arch = "wasm32")]
         assert!(clock.is_none());

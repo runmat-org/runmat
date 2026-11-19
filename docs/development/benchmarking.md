@@ -52,14 +52,34 @@ Return an error if the selected host cannot establish that completion.
 The selected physical clock and original cancellation govern both steps.
 The operation publishes an N-by-1 double column after all N finish.
 
-The MATLAB language function `bench` remains unavailable. The [MathWorks
-reference](https://www.mathworks.com/help/matlab/ref/bench.html) specifies LU,
-FFT, van der Pol ODE, sparse solve, and graphics timings, plus reference-machine
-comparisons. Its version history identifies the five-task form beginning in
-R2025a. This entrypoint does not select MATLAB workload parameters, historical
-reference data, or the graphics presentation and render-completion boundary.
-`bench(0)` would require the verified reference data and comparison display
-without running any local task.
+For the versioned numerical diagnostic, call
+`RunMatSession::compile_numerical_benchmark` in a standalone session with an
+empty workspace, then `RunMatSession::measure_compiled_numerical_benchmark`.
+Each row reports one pass through these four `runmat-bench-numerical-v1`
+programs, in seconds:
+
+| Column | Workload |
+| --- | --- |
+| LU | Factor a deterministic, diagonally dominant 512-by-512 dense matrix. |
+| FFT | Transform a sum of two sampled sinusoids with 65,536 real inputs. |
+| ODE | Solve the van der Pol system with `ode45` for μ = 1 over [0, 20,000], starting from [2; 0]. |
+| Sparse | Solve a 4,096-by-4,096 symmetric tridiagonal system with `mldivide`. |
+
+Each sample includes input construction, the computation, and gathering its
+outputs. Compilation is outside the sample. Compare results from the same
+recipe version and equivalent host settings. The ODE inputs come from
+[MathWorks' R2023a van der Pol example](https://blogs.mathworks.com/matlab/2023/03/16/function-handles-are-faster-in-matlab-r2023a/),
+which describes the example as inspired by `bench`. These four programs are
+RunMat workloads; their times are not comparable to MATLAB's published reference
+times.
+
+The [MathWorks reference](https://www.mathworks.com/help/matlab/ref/bench.html)
+dates the current five-task format to R2025a. The selected-clock timing loop
+supports that shape, with graphics last. Public `bench` still needs a
+graphics recipe and a host receipt for the frames it renders. A general
+presentation flush can succeed without presenting a benchmark frame.
+`bench(0)` also needs the reference data and comparison display, and it
+must run without invoking any local workload.
 
 ## Cross-Language Benchmark Suite
 

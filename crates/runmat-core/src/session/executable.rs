@@ -8,6 +8,7 @@ mod ready_route;
 mod selected_product;
 mod selection;
 mod benchmark;
+pub use benchmark::{CompiledNumericalBenchmark, NUMERICAL_BENCHMARK_RECIPE_V1};
 
 type InvocationResult =
     std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError>;
