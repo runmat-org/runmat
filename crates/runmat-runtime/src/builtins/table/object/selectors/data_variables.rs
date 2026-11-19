@@ -299,18 +299,18 @@ pub(in crate::builtins::table) async fn managed_data_variable_mask<'a>(
         Value::Object(value) if value.is_class(runmat_types::standard::PATTERN) => {
             let source = pattern_source(value)
                 .ok_or_else(|| invalid_variable("DataVariables: invalid pattern object"))?;
-            if matches!(source, PatternSource::Regex(_)) {
+            let Some(pattern) = source.finite_whole(|| mask.checkpoint(runtime))? else {
                 crate::context::host_allocation::require_unbounded_workspace(
                     Some(runtime),
                     "DataVariables",
                     "pattern compilation has no exact finite workspace owner",
                 )?;
+                // A policy change cannot upgrade this already-managed mask
+                // to permission for unrestricted regex compilation.
                 return Err(allocation(runtime, HostAllocationError::StaleAuthority));
-            }
+            };
             for index in 0..width {
-                let selected = source
-                    .try_matches_whole(mask.name(index), || mask.checkpoint(runtime))?
-                    .expect("typed pattern");
+                let selected = pattern.matches(mask.name(index), || mask.checkpoint(runtime))?;
                 mask.bits.as_mut_slice()[index] = u8::from(selected);
                 step(runtime, &mask, &mut budget).await?;
             }

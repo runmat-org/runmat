@@ -116,6 +116,85 @@ fn managed_composition_preserves_literal_and_contiguous_decimal_forms() {
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 
+#[test]
+fn finite_literal_alternatives_agree_with_whole_name_regex_and_check_control() {
+    for source in [
+        "Column",
+        "Var1|Var12|Var٢",
+        "coût|測定|Var🌐",
+        "A B|A_B|A-B|A#B|A&B|A~B",
+    ] {
+        let compiled = regex::Regex::new(&format!("^(?:{source})$")).unwrap();
+        let finite = PatternSource::Regex(source)
+            .finite_whole(|| Ok::<_, ()>(()))
+            .unwrap()
+            .expect("literal-only regex");
+        for text in [
+            "",
+            "Column",
+            "Column\n",
+            "XColumn",
+            "Var1",
+            "Var12",
+            "Var١",
+            "Var٢",
+            "Var12suffix",
+            "coût",
+            "測定",
+            "Var🌐",
+            "A B",
+            "A_B",
+            "A-B",
+            "A#B",
+            "A&B",
+            "A~B",
+        ] {
+            assert_eq!(
+                finite.matches(text, || Ok::<_, ()>(())).unwrap(),
+                compiled.is_match(text),
+                "{source} on {text:?}"
+            );
+        }
+    }
+    for source in ["", "A|", "A||B", "A.*", r"A\|B", "(A|B)", "(?i)Var"] {
+        assert!(PatternSource::Regex(source)
+            .finite_whole(|| Ok::<_, ()>(()))
+            .unwrap()
+            .is_none());
+    }
+
+    let source = format!("{}|B", "A".repeat(10_000));
+    let mut checks = 0;
+    let mut checkpoint = || {
+        checks += 1;
+        if checks == 2 {
+            Err("cancelled")
+        } else {
+            Ok(())
+        }
+    };
+    assert!(matches!(
+        PatternSource::Regex(&source).finite_whole(&mut checkpoint),
+        Err("cancelled")
+    ));
+    let finite = PatternSource::Regex(&source)
+        .finite_whole(|| Ok::<_, ()>(()))
+        .unwrap()
+        .unwrap();
+    let mut checks = 0;
+    assert_eq!(
+        finite.matches("B", || {
+            checks += 1;
+            if checks == 2 {
+                Err("cancelled")
+            } else {
+                Ok(())
+            }
+        }),
+        Err("cancelled")
+    );
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn decimal_pattern_mat_round_trip_restores_typed_utf8_and_exact_counts() {

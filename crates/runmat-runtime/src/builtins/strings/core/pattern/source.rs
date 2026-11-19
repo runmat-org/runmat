@@ -3,6 +3,8 @@
 use super::decimal::{DecimalRun, MAXIMUM, MINIMUM, PREFIX, SUFFIX};
 use runmat_value::{IntValue, ObjectInstance, Value};
 
+pub(crate) mod whole;
+
 #[derive(Clone, Copy)]
 pub(crate) enum PatternSource<'a> {
     Literal(&'a str),
@@ -65,33 +67,15 @@ fn parse_decimal<'a>(
 }
 
 impl PatternSource<'_> {
-    /// `None` means the caller must choose admission for the regex engine.
+    #[cfg(test)]
     pub(crate) fn try_matches_whole<E>(
         self,
         text: &str,
         mut checkpoint: impl FnMut() -> Result<(), E>,
     ) -> Result<Option<bool>, E> {
-        match self {
-            Self::Literal(literal) => {
-                checkpoint()?;
-                if text.len() != literal.len() {
-                    return Ok(Some(false));
-                }
-                for (actual, expected) in text
-                    .as_bytes()
-                    .chunks(4096)
-                    .zip(literal.as_bytes().chunks(4096))
-                {
-                    checkpoint()?;
-                    if actual != expected {
-                        return Ok(Some(false));
-                    }
-                }
-                Ok(Some(true))
-            }
-            Self::Decimal(run) => run.matches_whole(text, checkpoint).map(Some),
-            Self::Regex(_) => Ok(None),
-        }
+        self.finite_whole(&mut checkpoint)?
+            .map(|pattern| pattern.matches(text, checkpoint))
+            .transpose()
     }
 
     pub(crate) fn append_regex(self, output: &mut String) {

@@ -662,6 +662,12 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
         ),
     )
     .expect("managed ordered Pattern overload");
+    let alternatives = block_on(crate::call_builtin_async_in_context(
+        &runtime,
+        "regexpPattern",
+        &[Value::string("Var1|Var٢|Var12")],
+    ))
+    .expect("managed regex-backed Pattern value");
 
     let names = [
         "Var1",
@@ -681,33 +687,63 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
     )
     .unwrap();
     let input_metadata = unclaimed_object_metadata_bytes(&input_table);
-    let options = [Value::from("DataVariables"), pattern.value().clone()];
-    let result = block_on(crate::builtins::table::clip_tabular(
+    for (pattern, selected) in [
+        (pattern.value(), ["Var1", "Var٢", "Var𝟞"]),
+        (alternatives.value(), ["Var1", "Var٢", "Var12"]),
+    ] {
+        let options = [Value::from("DataVariables"), pattern.clone()];
+        let result = block_on(crate::builtins::table::clip_tabular(
+            Some(&runtime),
+            &input_table,
+            &Value::Num(0.),
+            &Value::Num(5.),
+            crate::call::FunctionArgumentView::from_slice(&options),
+        ))
+        .expect("managed clip using a finite whole-name Pattern");
+        let Value::Object(table) = result.value() else {
+            panic!("table")
+        };
+        let columns = crate::builtins::table::table_variables_ref(table)
+            .unwrap()
+            .unwrap();
+        for name in names {
+            let Some(Value::Tensor(column)) = columns.fields.get(name) else {
+                panic!("numeric column {name}")
+            };
+            assert_eq!(
+                column.materialize_f64(),
+                if selected.contains(&name) {
+                    [0., 5.]
+                } else {
+                    [-1., 9.]
+                },
+                "{name}"
+            );
+        }
+    }
+    let general = block_on(crate::call_builtin_async_in_context(
+        &runtime,
+        "regexpPattern",
+        &[Value::string("Var[0-9]+")],
+    ))
+    .unwrap();
+    let options = [Value::from("DataVariables"), general.value().clone()];
+    let error = block_on(crate::builtins::table::clip_tabular(
         Some(&runtime),
         &input_table,
         &Value::Num(0.),
         &Value::Num(5.),
         crate::call::FunctionArgumentView::from_slice(&options),
     ))
-    .expect("managed clip using a typed decimal Pattern");
-    let Value::Object(table) = result.value() else {
-        panic!("table")
-    };
-    let columns = crate::builtins::table::table_variables_ref(table)
-        .unwrap()
-        .unwrap();
-    for (index, name) in names.iter().enumerate() {
-        let Some(Value::Tensor(column)) = columns.fields.get(*name) else {
-            panic!("numeric column {name}")
-        };
-        assert_eq!(
-            column.materialize_f64(),
-            if index < 3 { [0., 5.] } else { [-1., 9.] },
-            "{name}"
-        );
-    }
-    drop(result);
+    .err()
+    .expect("a general regex still needs unrestricted compilation");
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:Placement:InsufficientResourceEvidence")
+    );
     drop(options);
+    drop(general);
+    drop(alternatives);
     drop(pattern);
     drop(digits);
     // Replacement admits the source's immutable class and property keys.
