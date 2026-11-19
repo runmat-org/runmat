@@ -16,6 +16,8 @@ use once_cell::sync::Lazy;
 use reqwest::blocking::{Client, Response};
 use reqwest::StatusCode;
 
+#[path = "native/pinned_inputs.rs"]
+mod pinned_inputs;
 #[path = "native/workspace_streaming.rs"]
 mod workspace_streaming;
 use serde::{Deserialize, Serialize};
@@ -340,7 +342,7 @@ impl RemoteInner {
                 ("length", length.to_string()),
             ],
         )?;
-        let mut body = handle_error(resp)?;
+        let body = handle_error(resp)?;
         if let Some(content_type) = body.headers().get(reqwest::header::CONTENT_TYPE) {
             if content_type
                 .to_str()
@@ -351,9 +353,7 @@ impl RemoteInner {
                 return self.download_range_from_url(&json.download_url, offset, length as u64);
             }
         }
-        let mut buf = Vec::with_capacity(length);
-        body.copy_to(&mut buf).map_err(map_http_err)?;
-        Ok(buf)
+        self.read_range_body(body, length)
     }
 
     fn download_range_from_url(&self, url: &str, offset: u64, length: u64) -> io::Result<Vec<u8>> {
@@ -362,9 +362,27 @@ impl RemoteInner {
         }
         let end = offset + length - 1;
         let resp = self.get_url_with_retry(url, Some(format!("bytes={offset}-{end}")))?;
-        let mut body = handle_error(resp)?;
-        let mut buf = Vec::with_capacity(length as usize);
-        body.copy_to(&mut buf).map_err(map_http_err)?;
+        let length = usize::try_from(length)
+            .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
+        self.read_range_body(handle_error(resp)?, length)
+    }
+
+    fn read_range_body(&self, mut body: Response, length: usize) -> io::Result<Vec<u8>> {
+        let mut buf = Vec::with_capacity(length);
+        if self.pinned_version.is_some() {
+            // The parallel reader fills an already-sized destination. A
+            // missing or oversized range must never become padded input.
+            body.take((length as u64).saturating_add(1))
+                .read_to_end(&mut buf)?;
+            if buf.len() != length {
+                return Err(io::Error::new(
+                    ErrorKind::InvalidData,
+                    "immutable version range length mismatch",
+                ));
+            }
+        } else {
+            body.copy_to(&mut buf).map_err(map_http_err)?;
+        }
         Ok(buf)
     }
 
@@ -573,6 +591,7 @@ impl RemoteInner {
 pub struct RemoteFsProvider {
     inner: Arc<RemoteInner>,
     workspace_auth: Option<Arc<dyn NativeWorkspaceAuth>>,
+    pinned_input_inventory: bool,
 }
 
 impl RemoteFsProvider {
@@ -580,6 +599,7 @@ impl RemoteFsProvider {
         Ok(Self {
             inner: Arc::new(RemoteInner::new(config)?),
             workspace_auth: None,
+            pinned_input_inventory: false,
         })
     }
 
@@ -588,6 +608,19 @@ impl RemoteFsProvider {
     pub fn with_workspace_auth(mut self, auth: Arc<dyn NativeWorkspaceAuth>) -> Self {
         self.workspace_auth = Some(auth);
         self
+    }
+
+    /// Select the committed run-input inventory protocol on this project's
+    /// authenticated Server connection. The host must qualify support before
+    /// enabling it; ordinary reads and inline inventories do not imply it.
+    pub fn with_pinned_input_inventory(mut self) -> Self {
+        self.pinned_input_inventory = true;
+        self
+    }
+
+    fn owns_pinned_input_inventory(&self) -> bool {
+        self.pinned_input_inventory
+            && (self.workspace_auth.is_some() || self.inner.auth_header.is_some())
     }
 
     /// Fetch a dataset manifest descriptor through the provider-neutral data contract endpoint.
@@ -1176,6 +1209,11 @@ struct UploadTask {
 
 #[async_trait(?Send)]
 impl FsProvider for RemoteFsProvider {
+    fn pinned_input_inventory(&self) -> Option<&dyn crate::pinned::PinnedInputInventory> {
+        self.owns_pinned_input_inventory()
+            .then_some(self as &dyn crate::pinned::PinnedInputInventory)
+    }
+
     fn workspace_transfer(&self) -> Option<&dyn crate::workspace::streaming::WorkspaceTransfer> {
         Some(self)
     }
@@ -1268,6 +1306,26 @@ impl FsProvider for RemoteFsProvider {
         snapshot: &str,
     ) -> io::Result<Vec<u8>> {
         let mut inner = self.inner.as_ref().clone();
+        let normalized = self.normalize(path);
+        if self.owns_pinned_input_inventory() && !snapshot.is_empty() {
+            if !pinned_inputs::canonical_id(snapshot, "snap_")
+                || !pinned_inputs::canonical_id(version, "fsv_")
+                || !pinned_inputs::canonical_path(&normalized)
+                || normalized == "/"
+                || i64::try_from(size).is_err()
+            {
+                return Err(io::Error::new(
+                    ErrorKind::InvalidInput,
+                    "invalid pinned input version read",
+                ));
+            }
+            if let Some(auth) = &self.workspace_auth {
+                inner.auth_header = Some(format!("Bearer {}", auth.credential()?.token));
+            }
+            // An immutable range and its bearer are scoped to the requested
+            // endpoint, like pinned inventory controls on the same project.
+            inner.client = inner.workspace_client.clone();
+        }
         inner.pinned_version = Some(version.to_owned());
         inner.pinned_snapshot = (!snapshot.is_empty()).then(|| snapshot.to_owned());
         // The read endpoint also reconstructs sharded file versions. Do not
@@ -1276,12 +1334,13 @@ impl FsProvider for RemoteFsProvider {
         let pinned = Self {
             inner: Arc::new(inner),
             workspace_auth: None,
+            pinned_input_inventory: false,
         };
         // An empty version has no bytes to fetch; asking for one is out of range.
         if size == 0 {
             return Ok(Vec::new());
         }
-        let bytes = pinned.download_raw_file(&self.normalize(path), size)?;
+        let bytes = pinned.download_raw_file(&normalized, size)?;
         if bytes.len() as u64 != size {
             return Err(io::Error::new(
                 ErrorKind::InvalidData,
@@ -1500,6 +1559,7 @@ impl Clone for RemoteFsProvider {
         Self {
             inner: Arc::clone(&self.inner),
             workspace_auth: self.workspace_auth.clone(),
+            pinned_input_inventory: self.pinned_input_inventory,
         }
     }
 }
