@@ -30,6 +30,17 @@ impl CoreDistributedService {
     fn reserve_generation(&self) -> Result<u64, RuntimeError> {
         reserve_generation(&self.next_generation)
     }
+
+    fn selected_owner(
+        &self,
+        runtime: &runmat_runtime::context::RuntimeContext,
+    ) -> Option<Rc<dyn RuntimeDistributedService>> {
+        runtime
+            .service_ports()
+            .distributed()
+            .filter(|owner| std::ptr::addr_eq(Rc::as_ptr(owner), std::ptr::from_ref(self)))
+            .cloned()
+    }
 }
 
 fn reserve_generation(next: &Cell<u64>) -> Result<u64, RuntimeError> {
@@ -253,23 +264,45 @@ impl RuntimeDistributedService for CoreDistributedService {
         rows: usize,
     ) -> RuntimeServiceFuture<Result<runmat_value::SharedDistributedHandle, RuntimeError>> {
         let cancellation = runtime.cancellation();
-        let selected = runtime
-            .service_ports()
-            .distributed()
-            .filter(|owner| std::ptr::addr_eq(Rc::as_ptr(owner), std::ptr::from_ref(self)))
-            .cloned();
+        let selected = self.selected_owner(&runtime);
         let store = Rc::clone(&self.store);
         let next_generation = Rc::clone(&self.next_generation);
         Box::pin(async move {
             row_suffix::select(
                 store,
-                &runtime,
-                &cancellation,
-                selected.as_ref(),
+                row_suffix::Invocation {
+                    runtime: &runtime,
+                    cancellation: &cancellation,
+                    selected: selected.as_ref(),
+                },
                 &next_generation,
                 handle,
                 rows,
             )
+        })
+    }
+
+    fn preview_row_suffix(
+        &self,
+        runtime: runmat_runtime::context::RuntimeContext,
+        handle: runmat_value::SharedDistributedHandle,
+        rows: usize,
+    ) -> RuntimeServiceFuture<Result<runmat_runtime::execution::RootedValue, RuntimeError>> {
+        let cancellation = runtime.cancellation();
+        let selected = self.selected_owner(&runtime);
+        let store = Rc::clone(&self.store);
+        Box::pin(async move {
+            row_suffix::preview(
+                store,
+                row_suffix::Invocation {
+                    runtime: &runtime,
+                    cancellation: &cancellation,
+                    selected: selected.as_ref(),
+                },
+                handle,
+                rows,
+            )
+            .await
         })
     }
 
@@ -806,8 +839,15 @@ async fn materialize(
             "this distributed value contract forbids driver materialization",
         ));
     }
-    let shape = handle
-        .global_shape
+    materialize_parts(&handle.global_shape, &handle.scheme, parts).await
+}
+
+async fn materialize_parts(
+    global_shape: &[u64],
+    scheme: &DistributionScheme,
+    parts: Result<Vec<OwnedPartition>, RuntimeError>,
+) -> Result<runmat_runtime::execution::RootedValue, RuntimeError> {
+    let shape = global_shape
         .iter()
         .map(|dimension| {
             usize::try_from(*dimension).map_err(|_| error("distributed shape exceeds this host"))
@@ -817,9 +857,7 @@ async fn materialize(
     parts
         .with_owned_async(async |parts| {
             let value = runmat_runtime::parallel::distribution::materialize_partitions(
-                &shape,
-                &handle.scheme,
-                &parts.0,
+                &shape, scheme, &parts.0,
             )
             .await?;
             runmat_runtime::execution::RootedValue::new(value)

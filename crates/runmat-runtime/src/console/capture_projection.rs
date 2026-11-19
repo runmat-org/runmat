@@ -114,12 +114,13 @@ impl ConsoleCaptureProjection {
         owner: &PollProjection<Self>,
         entry: ConsoleEntry,
         context: &RuntimeContext,
+        commit_check: super::ConsoleCommitCheck<'_>,
     ) -> Result<CaptureRoute, HostAllocationError> {
         let frame = owner.borrow().active_frames().last().cloned();
         let Some(frame) = frame else {
             return Ok(CaptureRoute::Uncaptured(entry));
         };
-        frame.record(entry, context)?;
+        frame.record(entry, context, commit_check)?;
         Ok(CaptureRoute::Captured)
     }
 
@@ -223,19 +224,33 @@ mod tests {
         let child = PollProjection::legacy(parent.borrow().snapshot());
         let inner = ConsoleCaptureProjection::begin(&child, &context).unwrap();
         assert!(matches!(
-            ConsoleCaptureProjection::record(&child, entry("inner"), &context).unwrap(),
+            ConsoleCaptureProjection::record(
+                &child,
+                entry("stale"),
+                &context,
+                Some(&|| Err(HostAllocationError::StaleAuthority)),
+            ),
+            Err(HostAllocationError::StaleAuthority)
+        ));
+        assert!(matches!(
+            ConsoleCaptureProjection::record(&child, entry("inner"), &context, None).unwrap(),
             CaptureRoute::Captured
         ));
-        assert_eq!(inner.finish()[0].text, "inner");
+        let inner = inner.finish();
+        assert_eq!(inner.len(), 1);
+        assert_eq!(inner[0].text, "inner");
         assert!(matches!(
-            ConsoleCaptureProjection::record(&child, entry("outer"), &context).unwrap(),
+            ConsoleCaptureProjection::record(&child, entry("outer"), &context, None).unwrap(),
             CaptureRoute::Captured
         ));
         assert_eq!(outer.finish()[0].text, "outer");
-        let CaptureRoute::Uncaptured(entry) =
-            ConsoleCaptureProjection::record(&child, entry("after parent retirement"), &context)
-                .unwrap()
-        else {
+        let CaptureRoute::Uncaptured(entry) = ConsoleCaptureProjection::record(
+            &child,
+            entry("after parent retirement"),
+            &context,
+            None,
+        )
+        .unwrap() else {
             panic!("retired capture must return the entry")
         };
         assert_eq!(entry.text, "after parent retirement");

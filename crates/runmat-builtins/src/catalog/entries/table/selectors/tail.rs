@@ -30,8 +30,8 @@ const DISTRIBUTED_PLACEMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
 const DISTRIBUTED_DISPLAY: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.TAIL.DISTRIBUTED_DISPLAY_UNAVAILABLE",
     identifier: Some("RunMat:tail:DistributedDisplayUnavailable"),
-    when: "A distributed input is passed without assigning the output.",
-    message: "tail: assign the distributed result, then gather it explicitly to display its rows",
+    when: "The distributed owner cannot prepare a console preview, the value cannot be materialized, or the selected rows exceed the preview budget.",
+    message: "tail: distributed console preview is unavailable",
 };
 pub const TAIL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
@@ -84,7 +84,8 @@ pub const TAIL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "Sparse variables stay sparse. For datetime, duration, and calendar duration values, the same row selection applies to every component and keeps the original metadata.",
                 "With finite host memory, table and timetable subsets retain their original properties through admitted column and row-axis owners. Named rows are selected by ordinal, and datetime or duration row times are selected without extrapolation. Empty-width tables retain their row count. Dense numeric, logical, text and cell columns use the admitted indexing path; sparse columns stay sparse.",
                 "Display and top-level categorical selection still require an unrestricted workspace. The finite tabular route requires canonical property storage and datetime or duration timetable axes. Nested table variables and variables without an indexing or temporal row owner remain unsupported. Tall inputs are outside this implementation.",
-                "From the client, use `B = tail(D, k)` to select the last global rows of a distributed numeric or logical array whose native owner retains every partition. The result stays distributed. This form requires an unrestricted workspace and supports replicated arrays and one-dimensional block and cyclic distributions. To view the selected values, explicitly gather `B` and display it. Two-dimensional block-cyclic and custom distributions do not support this form.",
+                "From the client, use `B = tail(D, k)` to select the last global rows of a distributed numeric or logical array whose native owner retains every partition. The result stays distributed. This form requires an unrestricted workspace and supports replicated arrays and one-dimensional block and cyclic distributions. Two-dimensional block-cyclic and custom distributions do not support this form.",
+                "Call `tail(D, k)` without an output to display just the selected rows if the owner permits materialization and they fit the console preview budget. The call leaves `ans` unchanged and creates no distributed value.",
             ],
         }],
         examples: &[BuiltinExample {

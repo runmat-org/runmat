@@ -1,8 +1,8 @@
 //! Canonical thread-buffer ownership, admission, and stable batch publication.
 
 use super::{
-    console_admission, console_text_error, with_console_state, CapturedConsoleEntries,
-    ConsoleEntry, ConsoleText,
+    check_console_commit, console_admission, console_text_error, with_console_state,
+    CapturedConsoleEntries, ConsoleCommitCheck, ConsoleEntry, ConsoleText,
 };
 use crate::context::host_allocation::{
     HostAllocationError, HostAllocationPlan, HostAllocationPolicy, HostAllocationReceipt,
@@ -13,8 +13,10 @@ use crate::context::overlay_storage::AdmittedOverlayVec;
 pub(super) fn append_buffer_entry(
     entry: ConsoleEntry,
     runtime: Option<&crate::context::RuntimeContext>,
+    commit_check: ConsoleCommitCheck<'_>,
 ) -> Result<(), crate::RuntimeError> {
     let Some(runtime) = runtime else {
+        check_console_commit(commit_check).map_err(|error| console_admission(None, error))?;
         return with_console_state(|state| state.buffer.push_unbounded(entry)).map_err(|_| {
             crate::runtime_error::semantic_error(
                 "RunMat:console:Buffer",
@@ -30,6 +32,7 @@ pub(super) fn append_buffer_entry(
     let prepared = prepared
         .checkpoint(runtime)
         .map_err(|(error, _)| console_admission(Some(runtime), error))?;
+    check_console_commit(commit_check).map_err(|error| console_admission(Some(runtime), error))?;
     let result = with_console_state(|state| state.buffer.install_push(prepared, entry));
     match result {
         Ok(retirement) => {

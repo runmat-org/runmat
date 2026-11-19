@@ -112,6 +112,68 @@ pub fn select_partition_row_span(
     crate::indexing::value::read_with_plan_in_context(Some(runtime), source, &plan)
 }
 
+/// Bound the canonical numeric/logical renderer before assembling a console
+/// preview. The same console text ceiling bounds the staged grid and headings.
+pub fn check_row_preview_geometry(rows: u64, trailing: &[u64]) -> Result<(), RuntimeError> {
+    use runmat_execution::console::MAX_CONSOLE_TEXT_BYTES;
+    // Bank format can print the full integer part of both components. Sparse
+    // coordinates and paged headings may include full-width indices.
+    let numeric_width = 2 * (f64::MAX_10_EXP as u64 + 5);
+    let index_width = u64::from(u64::MAX.ilog10() + 2);
+    let position_bytes = numeric_width
+        .checked_add(std::mem::size_of::<String>() as u64)
+        .and_then(|bytes| bytes.checked_add(8))
+        .and_then(|bytes| bytes.checked_add(index_width.checked_mul(trailing.len() as u64 + 2)?));
+    let work = trailing.iter().try_fold(rows.max(1), |count, &extent| {
+        count.checked_mul(extent.max(1))
+    });
+    if !work
+        .zip(position_bytes)
+        .and_then(|(count, width)| count.checked_mul(width))
+        .is_some_and(|bytes| bytes <= MAX_CONSOLE_TEXT_BYTES)
+    {
+        return Err(semantic_error(
+            "RunMat:tail:DistributedDisplayUnavailable",
+            "tail: selected rows exceed the console preview budget",
+        ));
+    }
+    Ok(())
+}
+
+/// The preview service returns an ordinary, transient numeric or logical
+/// value, with the exact projected geometry and the source's class.
+pub(crate) fn validate_row_preview(
+    value: &Value,
+    rows: u64,
+    trailing: &[u64],
+    source: &runmat_types::ValueKindFact,
+) -> Result<(), RuntimeError> {
+    let valid = matches!(
+        value,
+        Value::Num(_)
+            | Value::Int(_)
+            | Value::Complex(..)
+            | Value::Bool(_)
+            | Value::Tensor(_)
+            | Value::ComplexTensor(_)
+            | Value::SparseTensor(_)
+            | Value::LogicalArray(_)
+    ) && distributable_shape(value).is_some_and(|shape| {
+        shape.len() == 1 + trailing.len()
+            && shape
+                .into_iter()
+                .map(|dimension| u64::try_from(dimension).ok())
+                .eq(std::iter::once(Some(rows)).chain(trailing.iter().copied().map(Some)))
+    }) && &crate::value_fact::value_fact(value).kind == source;
+    if !valid {
+        return Err(semantic_error(
+            "RunMat:tail:DistributedDisplayUnavailable",
+            "tail: the distributed owner returned a preview with different geometry or class",
+        ));
+    }
+    Ok(())
+}
+
 fn scalar_partition_source(value: &Value) -> Result<Option<Value>, RuntimeError> {
     let source = match value {
         Value::Num(value) => {
