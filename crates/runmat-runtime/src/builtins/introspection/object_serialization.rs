@@ -636,6 +636,31 @@ pub(crate) async fn restore_mat_object_element(
                 )
             });
     }
+    if class.is(runmat_types::standard::PATTERN)
+        && matches!(
+            product,
+            crate::context::CurrentClassProductResolution::RegisteredBuiltin(_)
+        )
+        && crate::builtins::strings::core::pattern::persistence::is_decimal_pattern_payload(
+            payload.value(),
+        )
+    {
+        return payload.with_owned(|payload| {
+            let Value::Struct(fields) = payload else {
+                unreachable!("decimal Pattern payload has validated struct envelope")
+            };
+            if handle {
+                return Err(serialization_error(
+                    LOADOBJ_METHOD.display_name(),
+                    &SERIALIZATION_ERROR_ARGUMENT,
+                    "pattern is a value class",
+                ));
+            }
+            crate::builtins::strings::core::pattern::persistence::restore_decimal_pattern_mat(
+                runtime, &fields,
+            )
+        });
+    }
     if class.is(runmat_types::standard::CATEGORICAL)
         && matches!(
             product,

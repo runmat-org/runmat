@@ -2,8 +2,8 @@
 
 use crate::catalog::inference::argument_error;
 use runmat_types::{
-    CallRequest, InferenceDiagnostic, LiteralValue, NumericDomain, ObjectFact, ResidencyFact,
-    ShapeFact, StorageFact, ValueFact, ValueKindFact,
+    CallRequest, InferenceDiagnostic, LiteralValue, NumericClass, NumericDomain, NumericFact,
+    ObjectFact, ResidencyFact, ShapeFact, StorageFact, ValueFact, ValueKindFact,
 };
 use std::collections::BTreeMap;
 
@@ -15,14 +15,52 @@ pub(super) fn literal_pattern_fact() -> ValueFact {
     pattern_fact_with_source("Literal")
 }
 
+pub(super) fn composed_pattern_fact() -> ValueFact {
+    pattern_fact_with_properties(BTreeMap::new(), false)
+}
+
+pub(in crate::catalog::entries::strings::core) fn decimal_pattern_fact() -> ValueFact {
+    // DecimalMaximum is present for a finite repetition bound. The output
+    // still has this exact class/shape when the bound is not yet known.
+    pattern_fact_with_properties(
+        BTreeMap::from([
+            (
+                "DecimalPrefix".into(),
+                ValueFact::scalar(ValueKindFact::String),
+            ),
+            (
+                "DecimalSuffix".into(),
+                ValueFact::scalar(ValueKindFact::String),
+            ),
+            (
+                "DecimalMinimum".into(),
+                ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+                    class: NumericClass::UInt64,
+                    domain: NumericDomain::Real,
+                })),
+            ),
+        ]),
+        false,
+    )
+}
+
 fn pattern_fact_with_source(property: &str) -> ValueFact {
-    let properties = BTreeMap::from([(property.into(), ValueFact::scalar(ValueKindFact::String))]);
+    pattern_fact_with_properties(
+        BTreeMap::from([(property.into(), ValueFact::scalar(ValueKindFact::String))]),
+        true,
+    )
+}
+
+fn pattern_fact_with_properties(
+    properties: BTreeMap<String, ValueFact>,
+    properties_complete: bool,
+) -> ValueFact {
     ValueFact::proven(
         ValueKindFact::Object(ObjectFact {
             class: None,
             runtime_class: Some(runmat_types::standard::PATTERN.owned()),
             properties,
-            properties_complete: true,
+            properties_complete,
             handle_semantics: Some(false),
         }),
         ShapeFact::Scalar,

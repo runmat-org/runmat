@@ -1,7 +1,7 @@
 use crate::*;
 const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection { heading: "Unicode digits", paragraphs: &["`digitsPattern` greedily matches one or more Unicode digit characters. `digitsPattern(N)` matches exactly N, and `digitsPattern(minCharacters,maxCharacters)` matches an inclusive range. Positive infinity in the maximum position removes the upper bound.", "Counts accept integer-valued host single/double or any of the eight native integer classes, read exactly from integer storage. Negative, fractional, logical, nonscalar, oversized, reversed-range, and resident controls reject before provider access."] },
-    BuiltinDocumentationSection { heading: "Placement", paragraphs: &["Construction produces host pattern metadata in native and browser runtimes. There is no GPU kernel, fusion form, callback, or ambient effect. At most one output is available."] },
+    BuiltinDocumentationSection { heading: "Placement", paragraphs: &["Construction produces host pattern metadata in native and browser runtimes. There is no GPU kernel, fusion form, callback, or ambient effect. At most one output is available.", "Whole table-variable names can match decimal-run patterns without regex compilation, including in finite-memory sessions. Consumers that still compile a regular expression require ordinary host workspace."] },
 ];
 const EXAMPLES: &[BuiltinExample] = &[
     BuiltinExample {

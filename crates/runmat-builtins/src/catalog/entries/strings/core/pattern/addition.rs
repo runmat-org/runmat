@@ -15,7 +15,7 @@ const RHS: BuiltinParamDescriptor = BuiltinParamDescriptor {
 pub const PATTERN_PLUS_ERROR_INVALID_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.PATTERN.PLUS.INVALID_INPUT",
     identifier: Some("RunMat:pattern.plus:InvalidInput"),
-    when: "The operands are not scalar pattern or text values, or neither operand is a pattern.",
+    when: "An operand is not a scalar pattern or text, neither operand is a pattern, or a combined repetition count overflows.",
     message: "pattern.plus: expected scalar pattern or text operands with at least one pattern",
 };
 
@@ -56,7 +56,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     related: &["pattern", "digitsPattern", "matches", "clip"],
     sections: &[BuiltinDocumentationSection {
         heading: "Placement and limits",
-        paragraphs: &["Compose host operands in ordinary sessions. Finite-memory sessions reject composition because the regular-expression workspace is not bounded by their allocation policy."],
+        paragraphs: &["Finite-memory sessions support literal concatenation and a single contiguous decimal run from `digitsPattern` with optional literal text before and after it. Whole table-variable names use this representation directly. Regex-based consumers and general regular-expression composition require an ordinary session."],
     }],
     examples: &[BuiltinExample {
         id: "numbered-variable-name",
@@ -90,7 +90,7 @@ fn infer(
     crate::catalog::inference::finish_fixed(
         entry,
         request,
-        super::facts::pattern_fact(),
+        super::facts::composed_pattern_fact(),
         Vec::new(),
     )
 }

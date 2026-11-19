@@ -3,7 +3,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection { heading: "Literal matching", paragraphs: &["`pattern(text)` treats every character in `text` literally, including punctuation such as `.` or `*`. Use a string scalar or character vector. To supply a regular expression instead, use `regexpPattern`."] },
     BuiltinDocumentationSection {
         heading: "Concatenate patterns",
-        paragraphs: &["In an ordinary session, use `\"Var\" + digitsPattern(1)` to match `Var` followed by one Unicode decimal digit. Either operand can be text if the other is a scalar pattern. Finite-memory sessions do not support this operation."],
+        paragraphs: &["Use `\"Var\" + digitsPattern(1)` to match `Var` followed by one Unicode decimal digit. Either operand can be text if the other is a scalar pattern. Finite-memory sessions can compose literal text and one contiguous decimal run for whole table-variable names. General regular-expression composition requires an ordinary session."],
     },
     BuiltinDocumentationSection { heading: "Use and placement", paragraphs: &["Pattern-aware string operations including `matches`, `contains`, `startsWith`, `endsWith`, `erase`, and `replace` accept the result. Construction has no GPU kernel or fusion form; the object is host metadata. At most one output is available."] },
 ];

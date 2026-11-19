@@ -606,6 +606,83 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
 }
 
 #[test]
+fn finite_clip_uses_the_documented_composed_decimal_selector() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+    };
+    use std::rc::Rc;
+
+    let ledger = ManagedHostEffectLedger::new(1 << 20);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let digits = block_on(crate::call_builtin_async_in_context(
+        &runtime,
+        "digitsPattern",
+        &[Value::Num(1.)],
+    ))
+    .unwrap();
+    let pattern = block_on(
+        crate::object::dispatch::call_rhs_object_operator_method_ordered_in_context(
+            &runtime,
+            Value::from("Var"),
+            digits.value().clone(),
+            "plus",
+        ),
+    )
+    .expect("managed ordered Pattern overload");
+
+    let names = [
+        "Var1",
+        "Var٢",
+        "Var𝟞",
+        "Var²",
+        "Var12",
+        "XVar3",
+        "Var1suffix",
+    ];
+    let table = crate::builtins::table::table_from_columns(
+        names.iter().map(|name| (*name).to_owned()).collect(),
+        names
+            .iter()
+            .map(|_| Value::Tensor(Tensor::new(vec![-1., 9.], vec![2, 1]).unwrap()))
+            .collect(),
+    )
+    .unwrap();
+    let options = [Value::from("DataVariables"), pattern.value().clone()];
+    let result = block_on(crate::builtins::table::clip_tabular(
+        Some(&runtime),
+        &table,
+        &Value::Num(0.),
+        &Value::Num(5.),
+        crate::call::FunctionArgumentView::from_slice(&options),
+    ))
+    .expect("managed clip using a typed decimal Pattern");
+    let Value::Object(table) = result.value() else {
+        panic!("table")
+    };
+    let columns = crate::builtins::table::table_variables_ref(table)
+        .unwrap()
+        .unwrap();
+    for (index, name) in names.iter().enumerate() {
+        let Some(Value::Tensor(column)) = columns.fields.get(*name) else {
+            panic!("numeric column {name}")
+        };
+        assert_eq!(
+            column.materialize_f64(),
+            if index < 3 { [0., 5.] } else { [-1., 9.] },
+            "{name}"
+        );
+    }
+    drop(result);
+    drop(options);
+    drop(pattern);
+    drop(digits);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
 fn temporal_clipping_preserves_format_shape_and_missing_components() {
     for datetime in [false, true] {
         let make = |data: Vec<f64>, shape: Vec<usize>, format: &str| {

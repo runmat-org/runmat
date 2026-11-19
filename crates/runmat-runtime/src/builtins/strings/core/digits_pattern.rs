@@ -9,8 +9,8 @@ use runmat_macros::runtime_builtin;
 use runmat_value::{NumericScalar, Value};
 
 use crate::builtins::common::tensor as tensor_utils;
-use crate::builtins::strings::core::compat::pattern_object_in_context;
 use crate::builtins::strings::core::numeric_length::parse_nonnegative_usize;
+use crate::builtins::strings::core::pattern::decimal_pattern_in_context;
 use crate::{build_runtime_error, BuiltinResult};
 
 #[runtime_builtin(
@@ -45,13 +45,16 @@ pub(crate) async fn digits_pattern_builtin(
             "digitsPattern: counts must be host nonnegative numeric integer scalars",
         ));
     }
-    let regex = match (rest.len(), rest.get(0), rest.get(1)) {
-        (0, _, _) => "\\d+".to_string(),
-        (1, Some(count), _) => format!("\\d{{{}}}", parse_count(count)?),
+    let (minimum, maximum) = match (rest.len(), rest.get(0), rest.get(1)) {
+        (0, _, _) => (1, None),
+        (1, Some(count), _) => {
+            let count = parse_count(count)?;
+            (count, Some(count))
+        }
         (2, Some(minimum), Some(maximum)) => {
             let minimum = parse_count(minimum)?;
             if is_positive_infinity_scalar(maximum) {
-                format!("\\d{{{minimum},}}")
+                (minimum, None)
             } else {
                 let maximum = parse_count(maximum)?;
                 if minimum > maximum {
@@ -60,12 +63,12 @@ pub(crate) async fn digits_pattern_builtin(
                         DIGITS_PATTERN_ERROR_INVALID_RANGE.message,
                     ));
                 }
-                format!("\\d{{{minimum},{maximum}}}")
+                (minimum, Some(maximum))
             }
         }
         _ => unreachable!("argument count was validated"),
     };
-    pattern_object_in_context(runtime.as_ref(), &regex)
+    decimal_pattern_in_context(runtime.as_ref(), minimum, maximum)
 }
 
 fn parse_count(value: &Value) -> BuiltinResult<usize> {

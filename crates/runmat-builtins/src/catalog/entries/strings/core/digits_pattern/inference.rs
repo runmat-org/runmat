@@ -5,7 +5,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     finish_fixed(
         entry,
         request,
-        super::super::pattern::facts::pattern_fact(),
+        super::super::pattern::facts::decimal_pattern_fact(),
         super::super::pattern::facts::bounded_count_diagnostics(request, "digitsPattern", true),
     )
 }

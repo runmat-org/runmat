@@ -11,12 +11,17 @@ use runmat_value::Value;
 use crate::builtins::strings::common::{
     has_unsupported_character_pages, scalar_text_input, text_input_admission, TextInput,
 };
-use crate::builtins::strings::core::compat::{
-    compat_error, literal_pattern_in_context, pattern_object_in_context, pattern_source,
-    PatternSource,
-};
+use crate::builtins::strings::core::compat::{compat_error, literal_pattern_in_context};
 use crate::context::{host_allocation::require_unbounded_workspace, RuntimeContext};
 use crate::BuiltinResult;
+
+mod decimal;
+pub(crate) mod persistence;
+mod publication;
+pub(crate) mod source;
+use decimal::DecimalRun;
+use publication::PatternPublication;
+use source::{pattern_source, PatternSource};
 
 #[cfg(test)]
 mod tests;
@@ -72,55 +77,137 @@ pub(crate) async fn pattern_plus_builtin(
 }
 
 fn concatenate(runtime: Option<&RuntimeContext>, lhs: &Value, rhs: &Value) -> BuiltinResult<Value> {
-    require_unbounded_workspace(runtime, ADDITION, ADDITION_WORKSPACE)?;
+    let publication = PatternPublication::capture(runtime)?;
     let is_pattern =
         |value: &Value| matches!(value, Value::Object(object) if object.is_class(PATTERN));
     if !is_pattern(lhs) && !is_pattern(rhs) {
         return Err(invalid_addition());
     }
+    // Read both source kinds before decoding character text. Raw regex forms
+    // cannot become available by admitting only their literal operands.
+    for argument in [lhs, rhs] {
+        if let Value::Object(object) = argument {
+            if matches!(
+                pattern_source(object).ok_or_else(invalid_addition)?,
+                PatternSource::Regex(_)
+            ) {
+                require_unbounded_workspace(runtime, ADDITION, ADDITION_WORKSPACE)?;
+            }
+        }
+    }
+    let left = addition_operand(lhs, &publication)?;
+    let right = addition_operand(rhs, &publication)?;
+    let result = match (&left, &right) {
+        (Operand::Literal(a), Operand::Literal(b)) => {
+            publication.single("Literal", publication.parts(&[a.as_str(), b.as_str()])?)?
+        }
+        (Operand::Literal(a), Operand::Decimal(b)) => publication.decimal(
+            publication.parts(&[a.as_str(), b.prefix])?,
+            publication.parts(&[b.suffix])?,
+            b.minimum,
+            b.maximum,
+        )?,
+        (Operand::Decimal(a), Operand::Literal(b)) => publication.decimal(
+            publication.parts(&[a.prefix])?,
+            publication.parts(&[a.suffix, b.as_str()])?,
+            a.minimum,
+            a.maximum,
+        )?,
+        (Operand::Decimal(a), Operand::Decimal(b))
+            if a.suffix.is_empty() && b.prefix.is_empty() =>
+        {
+            let minimum = a
+                .minimum
+                .checked_add(b.minimum)
+                .ok_or_else(invalid_addition)?;
+            let maximum = match a.maximum.zip(b.maximum) {
+                Some((a, b)) => Some(a.checked_add(b).ok_or_else(invalid_addition)?),
+                None => None,
+            };
+            publication.decimal(
+                publication.parts(&[a.prefix])?,
+                publication.parts(&[b.suffix])?,
+                minimum,
+                maximum,
+            )?
+        }
+        _ => regex_concatenation(runtime, &publication, [left, right])?,
+    };
+    result.with_owned(Ok)
+}
+
+fn addition_operand<'a>(
+    value: &'a Value,
+    publication: &PatternPublication<'_>,
+) -> BuiltinResult<Operand<'a>> {
+    match value {
+        Value::Object(object) => match pattern_source(object).ok_or_else(invalid_addition)? {
+            PatternSource::Literal(text) => Ok(Operand::Literal(TextInput::Borrowed(text))),
+            PatternSource::Regex(regex) => Ok(Operand::Regex(regex)),
+            PatternSource::Decimal(run) => Ok(Operand::Decimal(run)),
+        },
+        Value::CharArray(array) if !has_unsupported_character_pages(value) && array.rows <= 1 => {
+            array.validate_layout().map_err(|_| invalid_addition())?;
+            Ok(Operand::Literal(TextInput::Owned(
+                publication.characters(array.data())?,
+            )))
+        }
+        Value::String(text) => text
+            .as_str()
+            .map(TextInput::Borrowed)
+            .map(Operand::Literal)
+            .ok_or_else(invalid_addition),
+        Value::StringArray(text) if text.data().len() == 1 => text.data()[0]
+            .as_str()
+            .map(TextInput::Borrowed)
+            .map(Operand::Literal)
+            .ok_or_else(invalid_addition),
+        _ => Err(invalid_addition()),
+    }
+}
+
+fn regex_concatenation(
+    runtime: Option<&RuntimeContext>,
+    publication: &PatternPublication<'_>,
+    operands: [Operand<'_>; 2],
+) -> BuiltinResult<crate::execution::RootedValue> {
+    require_unbounded_workspace(runtime, ADDITION, ADDITION_WORKSPACE)?;
+    publication.check()?;
     let mut expression = String::new();
-    for operand in [lhs, rhs] {
-        require_unbounded_workspace(runtime, ADDITION, ADDITION_WORKSPACE)?;
-        let source = match operand {
-            Value::Object(object) => match pattern_source(object).ok_or_else(invalid_addition)? {
-                PatternSource::Literal(text) => Operand::Literal(TextInput::Borrowed(text)),
-                PatternSource::Regex(regex) => Operand::Regex(regex),
-            },
-            text if !has_unsupported_character_pages(text) => Operand::Literal(
-                scalar_text_input(text, runtime, |runtime, cause| {
-                    text_input_admission(ADDITION, runtime, cause)
-                })?
-                .ok_or_else(invalid_addition)?,
-            ),
-            _ => return Err(invalid_addition()),
-        };
+    for operand in operands {
         // Scope alternation and inline flags to the original operand.
         expression.push_str("(?:");
-        let (fragment, escape) = match &source {
-            Operand::Literal(text) => (text.as_str(), true),
-            Operand::Regex(regex) => (*regex, false),
-        };
-        append_fragment(runtime, &mut expression, fragment, escape)?;
+        match operand {
+            Operand::Literal(text) => {
+                append_fragment(publication, &mut expression, text.as_str(), true)?
+            }
+            Operand::Regex(regex) => append_fragment(publication, &mut expression, regex, false)?,
+            Operand::Decimal(run) => {
+                append_fragment(publication, &mut expression, run.prefix, true)?;
+                run.append_quantifier(&mut expression);
+                append_fragment(publication, &mut expression, run.suffix, true)?;
+            }
+        }
         expression.push(')');
     }
-    require_unbounded_workspace(runtime, ADDITION, ADDITION_WORKSPACE)?;
-    pattern_object_in_context(runtime, &expression)
+    publication.single("Regex", runmat_value::Utf8Text::new(expression))
 }
 
 enum Operand<'a> {
     Literal(TextInput<'a>),
     Regex(&'a str),
+    Decimal(DecimalRun<'a>),
 }
 
 fn append_fragment(
-    runtime: Option<&RuntimeContext>,
+    publication: &PatternPublication<'_>,
     expression: &mut String,
     mut fragment: &str,
     escape: bool,
 ) -> BuiltinResult<()> {
     const CHECKPOINT_BYTES: usize = 4096;
     while !fragment.is_empty() {
-        require_unbounded_workspace(runtime, ADDITION, ADDITION_WORKSPACE)?;
+        publication.check()?;
         let mut end = fragment.len().min(CHECKPOINT_BYTES);
         while !fragment.is_char_boundary(end) {
             end -= 1;
@@ -134,6 +221,22 @@ fn append_fragment(
         fragment = rest;
     }
     Ok(())
+}
+
+pub(super) fn decimal_pattern_in_context(
+    runtime: Option<&RuntimeContext>,
+    minimum: usize,
+    maximum: Option<usize>,
+) -> BuiltinResult<Value> {
+    let publication = PatternPublication::capture(runtime)?;
+    publication
+        .decimal(
+            "".into(),
+            "".into(),
+            minimum as u64,
+            maximum.map(|n| n as u64),
+        )?
+        .with_owned(Ok)
 }
 
 fn invalid_addition() -> crate::RuntimeError {

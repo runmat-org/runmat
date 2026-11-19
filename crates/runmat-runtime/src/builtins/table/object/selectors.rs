@@ -63,23 +63,30 @@ pub(crate) async fn parse_data_variable_selector(
         Value::Object(value) if value.is_class(runmat_types::standard::PATTERN) => Some(value),
         _ => None,
     } {
-        let (literal, regex) = match pattern_source(pattern) {
-            Some(PatternSource::Literal(text)) => (Some(text), None),
-            Some(PatternSource::Regex(source)) => (
-                None,
+        let source = pattern_source(pattern)
+            .ok_or_else(|| invalid_variable("DataVariables: invalid pattern object"))?;
+        let regex = match source {
+            PatternSource::Regex(source) => {
+                check()?;
                 Some(
                     regex::Regex::new(&format!("^(?:{source})$")).map_err(|error| {
                         invalid_variable(format!("DataVariables: invalid pattern: {error}"))
                     })?,
-                ),
-            ),
-            None => return Err(invalid_variable("DataVariables: invalid pattern object")),
+                )
+            }
+            _ => None,
         };
         let mut selected = Vec::new();
         let mut cooperation = runtime.map(crate::context::RuntimeContext::cpu_cooperation);
         for name in names {
             check()?;
-            if literal == Some(name.as_str()) || regex.as_ref().is_some_and(|r| r.is_match(name)) {
+            let matched = match &regex {
+                Some(regex) => regex.is_match(name),
+                None => source
+                    .try_matches_whole(name, check)?
+                    .expect("typed pattern"),
+            };
+            if matched {
                 selected.push(name.clone());
             }
             if let Some(cooperation) = &mut cooperation {

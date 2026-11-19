@@ -463,22 +463,7 @@ pub(crate) fn scalar_text(value: &Value, fn_name: &str) -> BuiltinResult<String>
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum PatternSource<'a> {
-    Literal(&'a str),
-    Regex(&'a str),
-}
-
-pub(crate) fn pattern_source(object: &runmat_value::ObjectInstance) -> Option<PatternSource<'_>> {
-    if !object.is_class(runmat_types::standard::PATTERN) {
-        return None;
-    }
-    match (object.property("Literal"), object.property("Regex")) {
-        (Some(Value::String(text)), None) => text.as_str().map(PatternSource::Literal),
-        (None, Some(Value::String(text))) => text.as_str().map(PatternSource::Regex),
-        _ => None,
-    }
-}
+pub(crate) use super::pattern::source::{pattern_source, PatternSource};
 
 pub(crate) fn pattern_regex(value: &Value, fn_name: &str) -> BuiltinResult<String> {
     match value {
@@ -486,10 +471,17 @@ pub(crate) fn pattern_regex(value: &Value, fn_name: &str) -> BuiltinResult<Strin
             let source = pattern_source(object).ok_or_else(|| {
                 compat_error(fn_name, format!("{fn_name}: invalid pattern object"))
             })?;
-            Ok(match source {
-                PatternSource::Literal(text) => regex::escape(text),
-                PatternSource::Regex(text) => text.to_owned(),
-            })
+            if matches!(source, PatternSource::Decimal(_)) {
+                let runtime = crate::context::legacy::active();
+                crate::context::host_allocation::require_unbounded_workspace(
+                    runtime.as_ref(),
+                    "pattern",
+                    "this consumer requires an unbounded regex workspace for decimal patterns",
+                )?;
+            }
+            let mut regex = String::new();
+            source.append_regex(&mut regex);
+            Ok(regex)
         }
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
             Ok(regex::escape(&scalar_text(value, fn_name)?))
