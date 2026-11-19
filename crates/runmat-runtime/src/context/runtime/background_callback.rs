@@ -117,6 +117,7 @@ impl RuntimeContext {
                 Default::default(),
             ),
             debugger_observation: true,
+            debugger_parent_can_catch: false,
             debugger_warning_capture: None,
             output_projection: super::super::poll_projection::PollProjection::legacy(
                 Default::default(),
@@ -190,6 +191,7 @@ impl RuntimeContext {
             source_catalog_view,
             debug_projection,
             debugger_observation,
+            debugger_parent_can_catch: _,
             debugger_warning_capture: _,
             output_projection,
             call_projection,
@@ -278,6 +280,7 @@ impl RuntimeContext {
                     source_catalog_view: source_catalog_view.clone(),
                     debug_projection: debug_projection.clone(),
                     debugger_observation,
+                    debugger_parent_can_catch: false,
                     debugger_warning_capture: None,
                     output_projection: output_projection.clone(),
                     call_projection: call_projection.clone(),

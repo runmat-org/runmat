@@ -3,8 +3,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("dbclear"),
     slug: Some("dbclear"),
-    summary: "Remove file breakpoints in the current session.",
-    description: "Clear a breakpoint by location, remove all stops in one file, or reset the file-breakpoint list for this session.",
+    summary: "Remove breakpoints in the current session.",
+    description: "Clear a breakpoint by location or event, remove all stops in one file, or reset the session's breakpoint list.",
     keywords: &["dbclear",
         "debug",
         "breakpoints"],
@@ -13,7 +13,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Clear recorded stops",
             paragraphs: &["Run `dbclear all` to clear the session's file and event breakpoints.",
                 "Run `dbclear in file` to clear all stops in a file. Use `dbclear in file at location` to remove the stop selected by that location in the saved revision.",
-                "Use `dbclear if unsuppressed output` to remove the output stop. `dbclear if warning` clears all warning stops. Add an identifier to clear just that warning's stop. Use `dbstatus` to see which stops remain."]
+                "Use `dbclear if unsuppressed output` to remove the output stop. Use `dbclear if warning`, `dbclear if error`, or `dbclear if caught error` to clear all stops of that kind. Add an identifier to clear a stop for a specific message. Run `dbstatus` to see which stops remain."]
         },
     ],
     examples: &[BuiltinExample {

@@ -233,7 +233,6 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
     } = loop_context;
     use runmat_runtime::testing::TestDiagnosticInstructionScope;
     let test_diagnostics = TestDiagnosticInstructionScope::select(catch_runtime);
-    let precise_dispatch = statement_stop.is_some();
     #[cfg(feature = "native-accel")]
     let private_temp_bridges = if fusion_plan.is_some() {
         crate::bytecode::fusion_private_temp::bridges(bytecode)
@@ -334,6 +333,8 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         #[cfg(feature = "native-accel")]
         set_current_pc(*pc);
         interp_engine::check_cancelled(&context.runtime)?;
+        let observing_errors = context.runtime.has_debugger_error_breakpoints();
+        let precise_dispatch = statement_stop.is_some() || observing_errors;
         let active_catch = bytecode
             .catch_scopes
             .get(*pc)
@@ -352,7 +353,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         #[cfg(all(feature = "native-accel", feature = "wgpu"))]
         let mut image_original_source = false;
         #[cfg(feature = "native-accel")]
-        if let Some(installation) = image_installation.as_ref() {
+        if let Some(installation) = image_installation.as_ref().filter(|_| !precise_dispatch) {
             let prepared_image = image_stages::prepare(
                 installation,
                 *pc,
@@ -450,6 +451,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         if let (Some(plan), Some(graph)) = (
             fusion_plan
                 .as_ref()
+                .filter(|_| !precise_dispatch)
                 .and_then(|plan| plan.group_for_pc_clone(*pc)),
             fusion_accel_graph.as_ref(),
         ) {
@@ -809,15 +811,20 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             }
         }
         let warning_capture = context.runtime.fresh_debugger_warning_capture()?;
-        let warning_runtime = warning_capture.as_ref().map(|capture| {
-            context
-                .runtime
-                .clone()
-                .with_debugger_warning_capture(capture.clone())
+        let project_parent = !try_stack.is_empty() && !context.runtime.debugger_parent_can_catch();
+        let dispatch_runtime = (project_parent || warning_capture.is_some()).then(|| {
+            let mut projected = context.runtime.clone();
+            if project_parent {
+                projected = projected.with_debugger_catching_parent();
+            }
+            if let Some(capture) = &warning_capture {
+                projected = projected.with_debugger_warning_capture(capture.clone());
+            }
+            projected
         });
         #[cfg(not(feature = "native-accel"))]
-        let previous_warning_runtime = warning_runtime.as_ref().map(|_| context.runtime.clone());
-        if let Some(runtime) = &warning_runtime {
+        let previous_dispatch_runtime = dispatch_runtime.as_ref().map(|_| context.runtime.clone());
+        if let Some(runtime) = &dispatch_runtime {
             context.runtime = runtime.clone();
         }
         #[cfg(all(
@@ -957,12 +964,12 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                 dispatch.as_mut(),
             );
             if let Some(exception) = active_catch {
-                warning_runtime
+                dispatch_runtime
                     .as_ref()
                     .unwrap_or(catch_runtime)
                     .scope_active_catch_unboxed_shared(Some(exception), observed_dispatch)
                     .await
-            } else if let Some(runtime) = &warning_runtime {
+            } else if let Some(runtime) = &dispatch_runtime {
                 runtime.scope(observed_dispatch).await
             } else {
                 observed_dispatch.await
@@ -973,7 +980,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             context.runtime = outer_runtime;
         }
         #[cfg(not(feature = "native-accel"))]
-        if let Some(previous) = previous_warning_runtime {
+        if let Some(previous) = previous_dispatch_runtime {
             context.runtime = previous;
         }
         if let Some(capture) = warning_capture {
@@ -1007,9 +1014,19 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         );
         let dispatch_result = match dispatch_result {
             Ok(result) => result,
-            Err(err) => {
+            Err(mut err) => {
                 // Calls return their failure here too. Keep one owner for
                 // retiring operands and entering the enclosing catch.
+                if context.runtime.has_debugger_error_breakpoints() {
+                    crate::interpreter::statement_stop::pause_on_exception(
+                        &context.runtime,
+                        bytecode,
+                        executed_pc,
+                        !try_stack.is_empty(),
+                        &mut err,
+                    )
+                    .await?;
+                }
                 #[cfg(feature = "native-accel")]
                 fusion_observations.abort();
                 sequence_register.clear(stack);

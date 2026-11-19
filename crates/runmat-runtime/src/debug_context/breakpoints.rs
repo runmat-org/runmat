@@ -15,20 +15,49 @@ use std::{
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialOrd, PartialEq)]
 pub enum EventBreakpoint {
     UnsuppressedOutput,
-    Warning(Option<Arc<str>>),
+    Message {
+        kind: DebuggerMessageEvent,
+        identifier: Option<Arc<str>>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialOrd, PartialEq)]
+pub enum DebuggerMessageEvent {
+    Error,
+    CaughtError,
+    Warning,
+}
+
+impl DebuggerMessageEvent {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::CaughtError => "caught error",
+            Self::Warning => "warning",
+        }
+    }
+
+    pub fn from_label(label: &str) -> Option<Self> {
+        match label {
+            "error" => Some(Self::Error),
+            "caught error" => Some(Self::CaughtError),
+            "warning" => Some(Self::Warning),
+            _ => None,
+        }
+    }
 }
 
 impl EventBreakpoint {
     pub fn label(&self) -> &'static str {
         match self {
             Self::UnsuppressedOutput => "unsuppressed output",
-            Self::Warning(_) => "warning",
+            Self::Message { kind, .. } => kind.label(),
         }
     }
 
     pub fn identifier(&self) -> Option<&str> {
         match self {
-            Self::Warning(identifier) => identifier.as_deref(),
+            Self::Message { identifier, .. } => identifier.as_deref(),
             Self::UnsuppressedOutput => None,
         }
     }
@@ -324,10 +353,20 @@ impl RuntimeContext {
                 .contains(event)
     }
 
-    pub(crate) fn stops_on_debugger_warning(&self, identifier: &str) -> bool {
-        self.observes_debugger_breakpoints() && self.state().debugger_breakpoints.borrow().events.iter().any(|event| {
-            matches!(event, EventBreakpoint::Warning(filter) if filter.as_deref().is_none_or(|filter| filter == identifier))
-        })
+    pub fn stops_on_debugger_message(
+        &self,
+        kind: DebuggerMessageEvent,
+        identifier: Option<&str>,
+    ) -> bool {
+        self.observes_debugger_breakpoints()
+            && self.state().debugger_breakpoints.borrow().events.iter().any(|event| {
+                matches!(event, EventBreakpoint::Message { kind: selected, identifier: filter }
+                    if *selected == kind && filter.as_deref().is_none_or(|filter| Some(filter) == identifier))
+            })
+    }
+
+    pub fn has_debugger_error_breakpoints(&self) -> bool {
+        self.observes_debugger_breakpoints() && self.state().debugger_errors_enabled.get()
     }
 
     pub fn set_event_breakpoint(
@@ -345,18 +384,28 @@ impl RuntimeContext {
         let mut state = self.state().debugger_breakpoints.borrow_mut();
         if enabled {
             state.events.insert(event);
-        } else if matches!(event, EventBreakpoint::Warning(None)) {
-            state
-                .events
-                .retain(|event| !matches!(event, EventBreakpoint::Warning(_)));
+        } else if let EventBreakpoint::Message {
+            kind,
+            identifier: None,
+        } = &event
+        {
+            state.events.retain(|event| {
+                !matches!(event, EventBreakpoint::Message { kind: selected, .. } if selected == kind)
+            });
         } else {
             state.events.remove(&event);
         }
-        self.state().debugger_warnings_enabled.set(
-            state
-                .events
-                .iter()
-                .any(|event| matches!(event, EventBreakpoint::Warning(_))),
+        let has_message_kind = |wanted| {
+            state.events.iter().any(
+                |event| matches!(event, EventBreakpoint::Message { kind, .. } if *kind == wanted),
+            )
+        };
+        self.state()
+            .debugger_warnings_enabled
+            .set(has_message_kind(DebuggerMessageEvent::Warning));
+        self.state().debugger_errors_enabled.set(
+            has_message_kind(DebuggerMessageEvent::Error)
+                || has_message_kind(DebuggerMessageEvent::CaughtError),
         );
         Ok(())
     }
@@ -379,5 +428,6 @@ impl RuntimeContext {
         state.sources.clear();
         state.events.clear();
         self.state().debugger_warnings_enabled.set(false);
+        self.state().debugger_errors_enabled.set(false);
     }
 }

@@ -163,10 +163,23 @@ impl RunMatSession {
                                 .build()
                         })?;
                     if let DebugStopRequest::Event(event) = request {
+                        use runmat_parser::debugger::DebugStopEvent;
+                        use runmat_runtime::debug_context::breakpoints::DebuggerMessageEvent;
                         let event = match event {
-                            runmat_parser::debugger::DebugStopEvent::UnsuppressedOutput => EventBreakpoint::UnsuppressedOutput,
-                            runmat_parser::debugger::DebugStopEvent::Warning(identifier) => EventBreakpoint::Warning(identifier.map(Arc::from)),
-                            _ => return Err(build_runtime_error("this event breakpoint is not available")
+                            DebugStopEvent::UnsuppressedOutput => EventBreakpoint::UnsuppressedOutput,
+                            DebugStopEvent::Warning(identifier) => EventBreakpoint::Message {
+                                kind: DebuggerMessageEvent::Warning,
+                                identifier: identifier.map(Arc::from),
+                            },
+                            DebugStopEvent::Error(identifier) => EventBreakpoint::Message {
+                                kind: DebuggerMessageEvent::Error,
+                                identifier: identifier.map(Arc::from),
+                            },
+                            DebugStopEvent::CaughtError(identifier) => EventBreakpoint::Message {
+                                kind: DebuggerMessageEvent::CaughtError,
+                                identifier: identifier.map(Arc::from),
+                            },
+                            DebugStopEvent::Nonfinite => return Err(build_runtime_error("this event breakpoint is not available")
                                 .with_identifier("RunMat:dbstop:EventUnavailable").build()),
                         };
                         runtime.set_event_breakpoint(event, event_enabled)?;

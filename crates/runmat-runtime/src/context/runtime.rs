@@ -169,6 +169,7 @@ pub struct RuntimeContext {
     debug_projection:
         super::poll_projection::PollProjection<crate::debug_context::DebugFrameProjection>,
     debugger_observation: bool,
+    debugger_parent_can_catch: bool,
     debugger_warning_capture: Option<crate::debug_context::DebuggerWarningCapture>,
     output_projection: super::poll_projection::PollProjection<
         super::output_projection::InvocationOutputProjection,
@@ -368,6 +369,7 @@ impl RuntimeContext {
             source_catalog_view: None,
             debug_projection: super::poll_projection::PollProjection::legacy(Default::default()),
             debugger_observation: true,
+            debugger_parent_can_catch: false,
             debugger_warning_capture: None,
             output_projection: super::poll_projection::PollProjection::legacy(Default::default()),
             call_projection: super::poll_projection::PollProjection::legacy(Default::default()),
@@ -1329,6 +1331,8 @@ impl RuntimeContext {
         // environment and debug ancestry belong to its physical caller.
         self.environment = Rc::clone(&parent.environment);
         self.debug_projection = parent.debug_projection.clone();
+        self.debugger_observation = parent.debugger_observation;
+        self.debugger_parent_can_catch = parent.debugger_parent_can_catch;
         self.command_profiling = parent.command_profiling.clone();
         // Differentiation belongs to the physical callback invocation. A
         // retained target must neither reuse a completed tape nor lose the
@@ -1893,6 +1897,16 @@ impl RuntimeContext {
         self
     }
 
+    /// True for a live child of a caller that can catch its error.
+    pub fn debugger_parent_can_catch(&self) -> bool {
+        self.debugger_parent_can_catch
+    }
+
+    pub fn with_debugger_catching_parent(mut self) -> Self {
+        self.debugger_parent_can_catch = true;
+        self
+    }
+
     pub fn fresh_debugger_warning_capture(
         &self,
     ) -> Result<Option<crate::debug_context::DebuggerWarningCapture>, crate::RuntimeError> {
@@ -1922,7 +1936,8 @@ impl RuntimeContext {
 
     pub(crate) fn observe_debugger_warning(&self, identifier: &str) {
         if let Some(capture) = &self.debugger_warning_capture {
-            if self.stops_on_debugger_warning(identifier) {
+            use crate::debug_context::breakpoints::DebuggerMessageEvent;
+            if self.stops_on_debugger_message(DebuggerMessageEvent::Warning, Some(identifier)) {
                 capture.record();
             }
         }

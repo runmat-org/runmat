@@ -945,6 +945,54 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         assert!(!warning.has_errors(), "{warning:?}");
         assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 1);
         assert!(!session.runtime_context().has_debugger_breakpoints());
+
+        let observed = prompts.clone();
+        prompts.store(0, std::sync::atomic::Ordering::Relaxed);
+        session.install_async_input_handler(move |request| {
+            observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(request.prompt, "Paused at line 1\nK>> ");
+            async { Ok(crate::InputResponse::Line("dbcont".into())) }
+        });
+        let setup = command_request(
+            &mut session,
+            "dbstop if error; dbstop if caught error RunMat:Fixture:Nested; savedErrors = dbstatus; dbclear all; dbstop(savedErrors);",
+        );
+        assert!(!setup.has_errors(), "{setup:?}");
+        drop(setup);
+        let caught = command_request(
+            &mut session,
+            concat!(
+                "fail = @() error('RunMat:Fixture:Nested','nested failure');\n",
+                "try\n  value = 1 + fail();\ncatch e\n",
+                "  assert(strcmp(e.identifier, 'RunMat:Fixture:Nested'));\nend\n",
+                "try\n  error('RunMat:Fixture:Other','unmatched');\ncatch\nend\n",
+            ),
+        );
+        assert!(!caught.has_errors(), "{caught:?}");
+        assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(caught.stdin_events.len(), 1);
+        drop(caught);
+
+        let observed = prompts.clone();
+        prompts.store(0, std::sync::atomic::Ordering::Relaxed);
+        session.install_async_input_handler(move |request| {
+            observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(request.prompt, "Paused at line 2\nK>> ");
+            async { Ok(crate::InputResponse::Line("dbcont".into())) }
+        });
+        let uncaught = command_request(
+            &mut session,
+            "dbclear if caught error;\nerror('RunMat:Fixture:Final','uncaught');",
+        );
+        assert!(uncaught
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "RunMat:Fixture:Final"));
+        assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 1);
+        drop(uncaught);
+        let cleared = command_request(&mut session, "dbclear if error;");
+        assert!(!cleared.has_errors(), "{cleared:?}");
+        assert!(!session.runtime_context().has_debugger_breakpoints());
     }
 }
 

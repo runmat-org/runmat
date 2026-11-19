@@ -366,6 +366,34 @@ pub(crate) async fn pause_after_event(
     }
 }
 
+/// Observe the original failure while its instruction and frame still exist.
+/// The same owned error can cross several nested call boundaries on unwind.
+pub(crate) async fn pause_on_exception(
+    runtime: &RuntimeContext,
+    bytecode: &Bytecode,
+    pc: usize,
+    catches_locally: bool,
+    error: &mut RuntimeError,
+) -> Result<(), RuntimeError> {
+    use runmat_runtime::debug_context::breakpoints::DebuggerMessageEvent;
+    use runmat_runtime::runtime_error::RuntimeFailureOrigin;
+    if error.debugger_stop_seen()
+        || error.failure_origin() == RuntimeFailureOrigin::ExecutionControlCancellation
+    {
+        return Ok(());
+    }
+    let event = if catches_locally || runtime.debugger_parent_can_catch() {
+        DebuggerMessageEvent::CaughtError
+    } else {
+        DebuggerMessageEvent::Error
+    };
+    if runtime.stops_on_debugger_message(event, error.identifier()) {
+        pause_after_event(runtime, bytecode, pc).await?;
+        error.note_debugger_stop();
+    }
+    Ok(())
+}
+
 fn check_authority(
     runtime: &RuntimeContext,
     owner: RuntimeContextLocalId,

@@ -3,7 +3,8 @@
 use super::{integer_value, text_value, BuiltinResult, FunctionArgumentView, NumericDType, Value};
 use crate::builtins::common::tensor;
 use crate::debug_context::{
-    breakpoints::EventBreakpoint, DebuggerCommand, SavedBreakpoint, SavedFileBreakpoint,
+    breakpoints::{DebuggerMessageEvent, EventBreakpoint},
+    DebuggerCommand, SavedBreakpoint, SavedFileBreakpoint,
 };
 use std::num::NonZeroUsize;
 
@@ -51,24 +52,28 @@ fn append_row<'a>(
             saved.push(SavedBreakpoint::Event(EventBreakpoint::UnsuppressedOutput));
             return Ok(());
         }
-        if condition == "warning" {
+        if let Some(kind) = DebuggerMessageEvent::from_label(&condition) {
             let qualifiers = match field("identifier") {
                 Some(Value::Cell(values)) => values.data(),
                 None => &[][..],
-                _ => return Err(invalid("saved warning identifiers must be a cell vector")),
+                _ => return Err(invalid("saved message identifiers must be a cell vector")),
             };
             if qualifiers.is_empty() {
-                saved.push(SavedBreakpoint::Event(EventBreakpoint::Warning(None)));
+                saved.push(SavedBreakpoint::Event(EventBreakpoint::Message {
+                    kind,
+                    identifier: None,
+                }));
             } else {
                 for qualifier in qualifiers {
                     let value = text_value(qualifier, "dbstop")?
                         .filter(|value| !value.is_empty())
                         .ok_or_else(|| {
-                            invalid("saved warning identifiers must be nonempty character text")
+                            invalid("saved message identifiers must be nonempty character text")
                         })?;
-                    saved.push(SavedBreakpoint::Event(EventBreakpoint::Warning(Some(
-                        value.into(),
-                    ))));
+                    saved.push(SavedBreakpoint::Event(EventBreakpoint::Message {
+                        kind,
+                        identifier: Some(value.into()),
+                    }));
                 }
             }
             return Ok(());

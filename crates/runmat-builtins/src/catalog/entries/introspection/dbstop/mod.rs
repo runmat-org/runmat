@@ -5,14 +5,14 @@ const COMMAND: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::StringScalar,
     arity: BuiltinParamArity::Variadic,
     default: None,
-    description: "File, optional location, and optional condition for the breakpoint.",
+    description: "File location, conditional expression, or debugger event.",
 }];
 const SAVED: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "breakpoints",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Structure array containing saved file breakpoint records.",
+    description: "Structure array containing saved breakpoint records.",
 }];
 
 pub const DBSTOP_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
@@ -41,6 +41,16 @@ pub const DBSTOP_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         },
         BuiltinSignatureDescriptor {
             label: "dbstop if warning [identifier]",
+            inputs: &COMMAND,
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "dbstop if error [identifier]",
+            inputs: &COMMAND,
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "dbstop if caught error [identifier]",
             inputs: &COMMAND,
             outputs: &[],
         },
@@ -111,7 +121,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("dbstop"),
     slug: Some("dbstop"),
-    summary: "Pause execution at a selected statement in a saved MATLAB file.",
+    summary: "Pause execution at a selected statement or debugger event.",
     description: "Set a breakpoint before running a saved script or function. Use the debugger prompt to continue or quit when execution reaches the breakpoint.",
     keywords: &["dbstop", "breakpoint", "debugger"],
     related: &["dbstack", "dbtype"],
@@ -125,13 +135,19 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             ],
         },
         BuiltinDocumentationSection {
-            heading: "Current limits",
+            heading: "Pause on warnings, errors, or output",
             paragraphs: &[
-                "Breakpoints apply to the saved revision used when you set them. Set the breakpoint again after editing the file.",
-                "`dbstop(b)` restores the file breakpoints in a saved structure. It resolves the recorded files and lines again before installing the breakpoints.",
+                "Run `dbstop if error` to pause on an error outside a `try` block. Run `dbstop if caught error` to pause on an error that a `catch` will handle, even if it occurs in a function called inside the `try` block. Add a message identifier to either command to select one error.",
+                "Run `dbstop if warning` to pause when RunMat emits a warning. Add an identifier to select one warning. Warnings disabled by `warning off` do not trigger a stop.",
                 "Run `dbstop if unsuppressed output` to pause after RunMat displays a statement's value. Output from `disp` and `fprintf` does not trigger this stop. Remove it with `dbclear if unsuppressed output`.",
-                "Run `dbstop if warning` to pause when RunMat emits a warning. Add an identifier to stop only on that warning. Warnings disabled by `warning off` do not trigger a stop.",
-                "Error, nonfinite-value, and anonymous-function stops are unavailable in this implementation.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Save and restore breakpoints",
+            paragraphs: &[
+                "Save the session's breakpoints with `b = dbstatus` and restore them with `dbstop(b)`. RunMat resolves each saved file and line before it installs the stops.",
+                "File breakpoints apply to the saved revision used when you set them. Set the breakpoint again after editing the file.",
+                "Nonfinite-value and anonymous-function stops are unavailable in this implementation.",
             ],
         },
     ],

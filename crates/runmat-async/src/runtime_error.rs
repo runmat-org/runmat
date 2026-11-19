@@ -210,6 +210,8 @@ pub struct RuntimeError {
     pub context: ErrorContext,
     pub gpu_gather_retry: GpuGatherRetry,
     pub failure_origin: RuntimeFailureOrigin,
+    // VM-local observation, deliberately excluded from diagnostic codecs.
+    debugger_stop_seen: bool,
     /// An owning charge for original diagnostic allocations only. Its final
     /// drop follows message, source, identifier and context physical drops.
     /// Mutating public text/context fields requires a separate authority.
@@ -274,7 +276,10 @@ impl RuntimeError {
     /// language-visible metadata into the new outward error.
     pub fn from_shared_original(original: RuntimeErrorOwner) -> Self {
         match RuntimeErrorOwner::try_unwrap(original) {
-            Ok(error) => error,
+            Ok(mut error) => {
+                error.debugger_stop_seen = false;
+                error
+            }
             Err(original) => Self {
                 message: original.message.clone(),
                 span: original.span,
@@ -285,6 +290,7 @@ impl RuntimeError {
                 context: original.context.clone(),
                 gpu_gather_retry: original.gpu_gather_retry,
                 failure_origin: original.failure_origin,
+                debugger_stop_seen: false,
                 // The source retains the original charge. These copied
                 // presentation fields require independent allocation authority.
                 retained_diagnostic_allocation: None,
@@ -301,6 +307,7 @@ impl RuntimeError {
             context: ErrorContext::default(),
             gpu_gather_retry: GpuGatherRetry::Legacy,
             failure_origin: RuntimeFailureOrigin::Unclassified,
+            debugger_stop_seen: false,
             retained_diagnostic_allocation: None,
         }
     }
@@ -319,6 +326,15 @@ impl RuntimeError {
 
     pub fn failure_origin(&self) -> RuntimeFailureOrigin {
         self.failure_origin
+    }
+
+    /// An observed error can travel through several interpreter frames.
+    pub fn debugger_stop_seen(&self) -> bool {
+        self.debugger_stop_seen
+    }
+
+    pub fn note_debugger_stop(&mut self) {
+        self.debugger_stop_seen = true;
     }
 
     pub fn contains(&self, needle: &str) -> bool {
