@@ -67,7 +67,7 @@ pub(super) async fn matfile_write_step(
     resource_liveness: Option<std::sync::Arc<dyn HostEffectResourceLivenessLease>>,
 ) -> BuiltinResult<RootedValue> {
     let preflight = MatDeferredPreflight::capture(runtime)?;
-    let _input_roots = preflight.retain_batch([&obj, &rhs].into_iter())?;
+    let input_roots = preflight.retain_batch([&obj, &rhs].into_iter())?;
     let payload = step.selector_value()?;
     let object = into_matfile_object(obj, MATFILE_SUBSASGN)?;
     if step.kind() != crate::object::indexing::ObjectIndexKind::Member {
@@ -104,23 +104,24 @@ pub(super) async fn matfile_write_step(
         .inspect_with(&rhs, async |work| cooperation.completed(work).await)
         .await?;
 
-    let mut entries =
+    let entries =
         read_existing_entries_for_assignment(runtime, &object, &owner.source, &mut cooperation)
             .await?;
     resolve_matfile(runtime, &object)?;
-    let value = cooperation.await_io(gather_if_needed_async(&rhs)).await??;
-    let _value_root = preflight.retain_batch(std::iter::once(&value))?;
+    let value = cooperation
+        .await_io(crate::dispatcher::gather_if_needed_from_leased_source(
+            &rhs,
+            preflight.runtime(),
+            &input_roots,
+        ))
+        .await??;
     resolve_matfile(runtime, &object)?;
-    entries = entries.try_map_owned(
-        |mut entries| {
-            replace_or_append(&mut entries.0, field, value);
-            Ok::<_, crate::RuntimeError>(entries)
-        },
-        |error| error.into_runtime_error(),
-    )?;
+    let (mut entries, _existing_roots) = entries.into_value_and_lease();
+    replace_or_append(&mut entries.0, field, value);
     cooperation.completed(0).await?;
     let bytes =
-        encode_matfile_workspace_to_mat_bytes(&entries, &mut cooperation, &preflight).await?;
+        encode_matfile_workspace_to_mat_bytes(entries.as_slice(), &mut cooperation, &preflight)
+            .await?;
     cooperation.completed(bytes.len()).await?;
     resolve_matfile(runtime, &object)?;
     cooperation
@@ -137,7 +138,10 @@ pub(super) async fn matfile_write_step(
             )
         })?;
     resolve_matfile(runtime, &object)?;
-    RootedValue::new(Value::Object(object)).map_err(|error| error.into_runtime_error())
+    Ok(RootedValue::from_source_lease(
+        Value::Object(object),
+        &input_roots,
+    ))
 }
 
 async fn read_existing_entries_for_assignment(

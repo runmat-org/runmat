@@ -90,13 +90,16 @@ pub fn encode_workspace_to_mat_bytes(
 }
 
 pub(super) async fn encode_matfile_workspace_to_mat_bytes(
-    entries: &super::load::RootedMatEntries,
+    entries: &[(String, Value)],
     cooperation: &mut MatCodecCooperation<'_>,
     preflight: &MatDeferredPreflight,
 ) -> BuiltinResult<Vec<u8>> {
-    let roots = entries.root_lease();
+    // This newly merged batch combines two caller-owned source leases. Admit
+    // its exact root set once rather than asking the generic result mapper to
+    // re-register using ordinary allocation.
+    let roots = preflight.retain_batch(entries.iter().map(|(_, value)| value))?;
     encode_rooted_workspace(
-        entries.value().as_slice(),
+        entries,
         MatEncodingOwner::MatFile,
         Some(cooperation),
         preflight,
