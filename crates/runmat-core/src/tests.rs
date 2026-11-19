@@ -15947,6 +15947,7 @@ assert(all(lastDistributor.Partition == uint64([0, 0, 0, 1])));
 assert(isequal(gather(last), rows(5, :, :)));
 assert(isequal(gather(tail(byRow)), rows));
 assert(isequal(gather(tail(byColumn, 2)), input(3:4, :)));
+expectedCyclicSuffix = rows(4:5, :, :);
 "#,
     )
     .expect("typed redistribution executes");
@@ -15969,6 +15970,49 @@ assert(isequal(gather(tail(byColumn, 2)), input(3:4, :)));
         .service_ports()
         .require_distributed("test row selection")
         .expect("selected distributed owner");
+    {
+        use runmat_execution::PartitionSelection;
+        use runmat_types::{DistributionScheme, LabRank};
+        use runmat_value::Value;
+        let _scope = runtime.enter();
+        let scheme = DistributionScheme::Cyclic { dimension: 1 };
+        let cyclic = block_on(owner.redistribute(by_block.clone(), scheme.clone()))
+            .expect("create a typed cyclic source")
+            .into();
+        let result = block_on(
+            runmat_runtime::dispatcher::call_builtin_async_with_outputs_in_context(
+                &runtime,
+                "tail",
+                &[Value::Distributed(cyclic), Value::Num(2.0)],
+                1,
+            ),
+        )
+        .expect("select the global row-cyclic suffix");
+        let Value::Distributed(result) = &*result else {
+            panic!("assigned tail must retain distributed placement");
+        };
+        let snapshot = block_on(owner.inspect(result.clone())).expect("inspect the result ranks");
+        assert_eq!(snapshot.handle.scheme, scheme);
+        assert_eq!(snapshot.handle.global_shape, vec![2, 3, 2]);
+        for (rank, part) in snapshot.partitions.iter().enumerate() {
+            let rank = rank as u32;
+            let count = u64::from(rank < 2);
+            assert_eq!(part.rank, LabRank(rank + 1));
+            assert_eq!(part.local_shape, vec![count, 3, 2]);
+            assert_eq!(
+                part.selections[0],
+                PartitionSelection::Strided {
+                    dimension: 1,
+                    start: u64::from(rank),
+                    step: 4,
+                    count,
+                },
+            );
+        }
+        let gathered =
+            block_on(owner.materialize(result.clone())).expect("explicitly gather result");
+        assert_eq!(&*gathered, variables.get("expectedCyclicSuffix").unwrap());
+    }
     for rows in [1, usize::MAX] {
         let pending = owner.select_row_suffix(runtime.clone(), by_block.clone(), rows);
         let successor = runmat_execution::CancellationSource::new();
