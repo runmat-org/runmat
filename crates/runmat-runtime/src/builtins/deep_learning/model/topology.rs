@@ -122,7 +122,7 @@ impl Topology {
                 "named predictor metadata requires multiple typed data roots and a numbered join",
             ));
         }
-        let graph = Self::inspect(layers, connections, function)?;
+        let graph = Self::inspect_in(layers, connections, runtime, function)?;
         binding.checkpoint()?;
         let data = graph
             .data_sources
@@ -276,10 +276,20 @@ impl Topology {
         value: Option<&Value>,
         function: &'static str,
     ) -> BuiltinResult<Self> {
+        let active = crate::context::legacy::active();
+        Self::inspect_in(layers, value, active.as_ref(), function)
+    }
+
+    fn inspect_in(
+        layers: &[Value],
+        value: Option<&Value>,
+        runtime: Option<&crate::context::RuntimeContext>,
+        function: &'static str,
+    ) -> BuiltinResult<Self> {
         if implicit_connections(value) {
             return Ok(Self::default());
         }
-        admit_numbered_graph_scratch(layers, function)?;
+        admit_numbered_graph_scratch_in(layers, runtime, function)?;
         let Some(Value::Object(table)) = value else {
             return Err(connection_error(
                 function,
@@ -413,11 +423,18 @@ pub(super) fn admit_numbered_graph_scratch(
     layers: &[Value],
     function: &'static str,
 ) -> BuiltinResult<()> {
+    let active = crate::context::legacy::active();
+    admit_numbered_graph_scratch_in(layers, active.as_ref(), function)
+}
+
+pub(super) fn admit_numbered_graph_scratch_in(
+    layers: &[Value],
+    runtime: Option<&crate::context::RuntimeContext>,
+    function: &'static str,
+) -> BuiltinResult<()> {
     if !has_numbered_data_inputs(layers) {
         return Ok(());
     }
-    let active = crate::context::legacy::active();
-    let runtime = active.as_ref();
     let policy = HostAllocationReceipt::policy(runtime).map_err(|source| {
         host_allocation_runtime_error(
             runtime,

@@ -448,12 +448,13 @@ fn managed_numbered_graph_declines_before_reading_connection_rows() {
         "test",
     )
     .unwrap();
+    let (named_layers, named_edges, names) = named_predictor_fixture();
     let ledger = ManagedHostEffectLedger::new(0);
     let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
         .with_service_ports(
             RuntimeServicePorts::default().with_parallel(Rc::new(Managed(ledger.clone()))),
         );
-    let _entry = runtime.enter();
+    let entry = runtime.enter();
     // Invalid Connections is intentional: a finite invocation declines the
     // scratch route before inspecting, copying or decoding any table rows.
     let error = Topology::for_dlnetwork(&[input, relu, add], Some(&Value::Num(0.0)), "dlnetwork")
@@ -461,6 +462,32 @@ fn managed_numbered_graph_declines_before_reading_connection_rows() {
         .expect("managed graph analysis must decline");
     assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
     assert!(error.message().contains("managed host budget"));
+    drop(entry);
+
+    // The named approach takes a selected runtime. An unrelated ambient
+    // runtime cannot lend it more scratch or constrain an unbounded call.
+    let unbounded = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+    let entry = unbounded.enter();
+    let error = Topology::for_named_predictors(
+        &named_layers,
+        Some(&Value::Num(0.0)),
+        &names,
+        Some(&runtime),
+        "dlnetwork",
+    )
+    .err()
+    .expect("selected managed context must decline before inspecting rows");
+    assert!(error.message().contains("managed host budget"));
+    drop(entry);
+    let _entry = runtime.enter();
+    assert!(Topology::for_named_predictors(
+        &named_layers,
+        Some(&named_edges),
+        &names,
+        Some(&unbounded),
+        "dlnetwork",
+    )
+    .is_ok());
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 

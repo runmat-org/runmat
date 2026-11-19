@@ -115,7 +115,7 @@ fn reconcile_serialized_graph(
         Some(Value::StringArray(value)) if value.shape == [0, 1] => &[][..],
         _ => super::layer_collection::stored_layers(object, FUNCTION)?,
     };
-    super::topology::admit_numbered_graph_scratch(layers, FUNCTION)?;
+    super::topology::admit_numbered_graph_scratch_in(layers, runtime, FUNCTION)?;
     let names = layer_names(layers, FUNCTION)?;
     let shape = [names.len(), 1];
     if let Some(saved) = object.property("LayerNames") {
@@ -186,7 +186,7 @@ fn reconcile_serialized_network(
             "load: named predictor metadata requires a numbered join",
         ));
     }
-    super::topology::admit_numbered_graph_scratch(layers, FUNCTION)?;
+    super::topology::admit_numbered_graph_scratch_in(layers, runtime, FUNCTION)?;
     if legacy && !is_host_dag {
         let configured = layers.iter().any(|layer| {
             matches!(layer, Value::Object(layer) if
