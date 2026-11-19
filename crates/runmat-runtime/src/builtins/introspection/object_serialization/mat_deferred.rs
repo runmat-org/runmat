@@ -10,6 +10,7 @@ use crate::context::{
     host_allocation::{host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError},
     RuntimeContext,
 };
+use crate::execution::{RootedValueAdmissionError, RootedValueLease};
 use crate::{BuiltinResult, RuntimeError};
 use runmat_gc_api::{GcHandle, Tracer};
 use runmat_value::{Value, ValueTraceProgress, ValueTraceVisit, ValueTraceWorkspace};
@@ -41,8 +42,41 @@ impl MatDeferredPreflight {
             capture
                 .check(runtime)
                 .map_err(|source| allocation_error(Some(runtime), source))?;
+        } else if crate::context::legacy::active().is_some() {
+            // A context-free embedding request cannot acquire the policy of
+            // a later invocation merely because it polls there.
+            return Err(allocation_error(None, HostAllocationError::StaleAuthority));
         }
         Ok(())
+    }
+
+    pub(crate) fn runtime(&self) -> Option<&RuntimeContext> {
+        self.runtime.as_ref()
+    }
+
+    pub(crate) fn retain_batch<'a>(
+        &self,
+        values: impl Iterator<Item = &'a Value> + Clone,
+    ) -> BuiltinResult<RootedValueLease> {
+        self.check_current()?;
+        match self.runtime.as_ref().zip(self.captured.as_ref()) {
+            Some((runtime, captured)) => RootedValueLease::for_values_iterator_captured(
+                values, runtime, captured,
+            )
+            .map_err(|source| match source {
+                RootedValueAdmissionError::Host(source) => allocation_error(Some(runtime), source),
+                RootedValueAdmissionError::Gc(source) => {
+                    crate::runtime_error::semantic_error_with_source(
+                        "RunMat:tall:PersistenceInspection",
+                        "could not retain MAT input roots",
+                        source,
+                    )
+                }
+            }),
+            None => {
+                RootedValueLease::for_values(values).map_err(|source| source.into_runtime_error())
+            }
+        }
     }
 
     pub(crate) async fn inspect_with(
@@ -108,7 +142,8 @@ impl MatDeferredPreflight {
         let mut workspace = match &scratch {
             Some(permit) => ValueTraceWorkspace::admitted(permit),
             None => ValueTraceWorkspace::unbounded(),
-        };
+        }
+        .value_nodes_only();
         workspace.start(source);
         loop {
             // The bounded cursor can see at most one handle per step. Its

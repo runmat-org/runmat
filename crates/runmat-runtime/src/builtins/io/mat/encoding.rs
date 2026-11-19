@@ -53,12 +53,55 @@ use scalars::tensor_dtype_mat_class;
 mod writer;
 pub(in crate::builtins::io::mat) use writer::write_mat_bytes_cooperative;
 pub(super) use writer::write_mat_file;
-pub async fn encode_workspace_to_mat_bytes(entries: &[(String, Value)]) -> BuiltinResult<Vec<u8>> {
-    let preflight = MatDeferredPreflight::capture(None)?;
-    encode_workspace_to_mat_bytes_for_owner(entries, MatEncodingOwner::Save, None, &preflight).await
+pub fn encode_workspace_to_mat_bytes(
+    entries: &[(String, Value)],
+) -> impl std::future::Future<Output = BuiltinResult<Vec<u8>>> + '_ {
+    // The caller passed borrowed values without a root lease. Admit the entire
+    // batch now, before an unpolled future or its first preflight yield.
+    let prepared = MatDeferredPreflight::capture(None).and_then(|preflight| {
+        let roots = preflight.retain_batch(entries.iter().map(|(_, value)| value))?;
+        Ok((preflight, roots))
+    });
+    async move {
+        let (preflight, _roots) = prepared?;
+        let encode = async {
+            let mut cooperation = MatCodecCooperation::new(
+                preflight.runtime(),
+                None,
+                "save",
+                &runmat_builtins::SAVE_ERROR_IO,
+            )
+            .with_allocation_liveness(&preflight);
+            encode_rooted_workspace(
+                entries,
+                MatEncodingOwner::Save,
+                Some(&mut cooperation),
+                &preflight,
+            )
+            .await
+        };
+        match preflight.runtime() {
+            Some(runtime) => runtime.scope(encode).await,
+            None => encode.await,
+        }
+    }
 }
 
-pub(crate) async fn encode_workspace_to_mat_bytes_for_owner(
+pub(super) async fn encode_matfile_workspace_to_mat_bytes(
+    entries: &super::load::RootedMatEntries,
+    cooperation: &mut MatCodecCooperation<'_>,
+    preflight: &MatDeferredPreflight,
+) -> BuiltinResult<Vec<u8>> {
+    encode_rooted_workspace(
+        entries.value().as_slice(),
+        MatEncodingOwner::MatFile,
+        Some(cooperation),
+        preflight,
+    )
+    .await
+}
+
+async fn encode_rooted_workspace(
     entries: &[(String, Value)],
     owner: MatEncodingOwner,
     mut cooperation: Option<&mut MatCodecCooperation<'_>>,
@@ -85,13 +128,152 @@ pub(crate) async fn encode_workspace_to_mat_bytes_for_owner(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::execution::{CpuCooperationBudget, CpuCooperationPolicy, ExecutionServiceError};
+    use crate::execution::{
+        CpuCooperationBudget, CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService,
+    };
     use futures::executor::block_on;
     use runmat_execution::cancellation::CancellationSource;
     use runmat_value::StringArray;
     use std::num::NonZeroU64;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+
+    fn one_pending_turn() -> crate::context::RuntimeServiceFuture<Result<(), ExecutionServiceError>>
+    {
+        let mut first = true;
+        Box::pin(std::future::poll_fn(move |context| {
+            if std::mem::take(&mut first) {
+                context.waker().wake_by_ref();
+                std::task::Poll::Pending
+            } else {
+                std::task::Poll::Ready(Ok(()))
+            }
+        }))
+    }
+
+    #[test]
+    fn borrowed_mat_batch_roots_later_entries_before_first_preflight_yield() {
+        runmat_gc::gc_test_context(|| {
+            let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+                RuntimeExecutionService::new().with_cpu_task_turn(
+                    CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
+                    one_pending_turn,
+                ),
+            ));
+            let active = runtime.enter();
+            let setup = runmat_gc::gc_allocate_rooted(Value::Object(
+                runmat_value::ObjectInstance::new("MatBatchRootFixture"),
+            ))
+            .unwrap();
+            let target = setup.handle();
+            let entries = [
+                ("first".into(), Value::Num(1.0)),
+                (
+                    "later".into(),
+                    Value::HandleObject(runmat_value::HandleRef {
+                        class_name: "MatBatchRootFixture".into(),
+                        valid: true,
+                        target,
+                    }),
+                ),
+            ];
+            let mut future = Box::pin(encode_workspace_to_mat_bytes(&entries));
+            drop(active);
+            setup.unroot().unwrap();
+            assert!(matches!(
+                crate::builtins::io::mat::tests::receipt::poll_once(future.as_mut()),
+                std::task::Poll::Pending
+            ));
+            runmat_gc::gc_collect_major().unwrap();
+            assert!(runmat_gc::gc_clone_value(&target).is_ok());
+            drop(future);
+            runmat_gc::gc_collect_major().unwrap();
+            assert!(runmat_gc::gc_clone_value(&target).is_err());
+        });
+    }
+
+    #[test]
+    fn revoked_mat_allocation_owner_cannot_publish_after_an_encoding_yield() {
+        use crate::builtins::io::mat::tests::receipt::{poll_once, PendingWriteFs};
+        use crate::context::{
+            host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeContext,
+            RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
+        };
+        use std::{path::PathBuf, rc::Rc};
+
+        struct Finite(ManagedHostEffectLedger);
+        impl RuntimeParallelService for Finite {
+            fn supports(&self, _: ParallelCapability) -> bool {
+                false
+            }
+            fn placement_resources(&self) -> RuntimeParallelResources {
+                let snapshot = self.0.snapshot();
+                RuntimeParallelResources {
+                    memory_available_bytes: Some(snapshot.free_bytes()),
+                    epoch: snapshot.epoch,
+                    ..Default::default()
+                }
+            }
+            fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+                Some(self.0.clone())
+            }
+        }
+
+        let _state = crate::builtins::io::mat::tests::state_guard();
+        let ledger = ManagedHostEffectLedger::new(8 << 20);
+        let runtime =
+            RuntimeContext::new(Rc::new(RuntimeExecutionService::new().with_cpu_task_turn(
+                CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(4096).unwrap()),
+                one_pending_turn,
+            )))
+            .with_service_ports(
+                RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+            );
+        let filesystem = Arc::new(PendingWriteFs::new("/mat"));
+        let _provider = runmat_filesystem::replace_provider(filesystem.clone());
+        runmat_filesystem::set_current_dir("/mat").unwrap();
+        let path =
+            super::super::authority::MatFsPath::capture(PathBuf::from("/mat/never-published.mat"))
+                .unwrap();
+        let preflight = MatDeferredPreflight::capture(Some(&runtime)).unwrap();
+        let mut cooperation = MatCodecCooperation::new(
+            Some(&runtime),
+            Some(&path),
+            "save",
+            &runmat_builtins::SAVE_ERROR_IO,
+        )
+        .with_allocation_liveness(&preflight);
+        let vars = [MatVar {
+            name: "large".into(),
+            array: MatArray {
+                class: MatClass::Double,
+                dims: vec![1, 131_072],
+                data: MatData::Numeric {
+                    real: NumericStorage::F64(vec![2.0; 131_072]),
+                    imag: None,
+                },
+            },
+        }];
+        let mut future = Box::pin(write_mat_file(
+            &path,
+            &vars,
+            MatEncodingOwner::Save,
+            &mut cooperation,
+        ));
+        assert!(matches!(
+            poll_once(future.as_mut()),
+            std::task::Poll::Pending
+        ));
+        assert_eq!(
+            filesystem.writes(),
+            0,
+            "the encoder yielded before publication"
+        );
+        ledger.revoke();
+        let error = block_on(future).unwrap_err();
+        assert!(error.message().contains("MAT serialization"));
+        assert_eq!(filesystem.writes(), 0);
+    }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]

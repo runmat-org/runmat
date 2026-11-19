@@ -129,6 +129,7 @@ async fn save_builtin(
                 .as_ref()
                 .map(|selected| selected.resource_liveness_lease()),
         )
+        .with_allocation_liveness(&deferred_preflight)
         .with_workspace_liveness(workspace_read.liveness_service());
         cooperation.completed(0).await?;
 
@@ -142,8 +143,9 @@ async fn save_builtin(
         workspace_read.retain_values(entries.iter().map(|(_, value)| value))?;
         let mut unique_entries = deduplicate_entries(entries);
         if request.append {
-            preflight_deferred_values(&unique_entries, &mut cooperation, &deferred_preflight)
-                .await?;
+            let _append_roots =
+                preflight_deferred_values(&unique_entries, &mut cooperation, &deferred_preflight)
+                    .await?;
             unique_entries = append_existing_entries(
                 &destination,
                 unique_entries,
@@ -273,7 +275,7 @@ async fn encode_selected_entries(
     cooperation: &mut MatCodecCooperation<'_>,
     preflight: &MatDeferredPreflight,
 ) -> BuiltinResult<()> {
-    preflight_deferred_values(&entries, cooperation, preflight).await?;
+    let _roots = preflight_deferred_values(&entries, cooperation, preflight).await?;
     let mut mat_vars = Vec::with_capacity(entries.len());
     for (name, value) in entries {
         cooperation.completed(0).await?;
@@ -297,13 +299,14 @@ async fn preflight_deferred_values(
     entries: &[(String, Value)],
     cooperation: &mut MatCodecCooperation<'_>,
     preflight: &MatDeferredPreflight,
-) -> BuiltinResult<()> {
+) -> BuiltinResult<crate::execution::RootedValueLease> {
+    let roots = preflight.retain_batch(entries.iter().map(|(_, value)| value))?;
     for (_, value) in entries {
         preflight
             .inspect_with(value, async |work| cooperation.completed(work).await)
             .await?;
     }
-    Ok(())
+    Ok(roots)
 }
 
 mod controls;

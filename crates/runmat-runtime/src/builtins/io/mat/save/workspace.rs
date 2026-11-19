@@ -96,13 +96,12 @@ async fn read_existing_entries_for_append(
             ));
         }
     }
-    match read_mat_file_on_with_resource_liveness(
+    let read_existing = read_mat_file_on_with_resource_liveness(
         path,
         runtime,
         cooperation.resource_liveness_lease(),
-    )
-    .await
-    {
+    );
+    match cooperation.await_io(read_existing).await? {
         Ok(entries) => Ok(entries),
         Err(err) => Err(save_error_with_source(
             &SAVE_ERROR_IO,

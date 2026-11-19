@@ -2,6 +2,7 @@
 //! policy and the exact captured filesystem owner across awaits.
 
 use super::authority::MatFsPath;
+use crate::builtins::introspection::object_serialization::MatDeferredPreflight;
 use crate::context::host_effect::HostEffectResourceLivenessLease;
 use crate::context::RuntimeContext;
 use crate::execution::{CpuCooperationBudget, ExecutionServiceError};
@@ -10,6 +11,7 @@ use runmat_builtins::BuiltinErrorDescriptor;
 use std::future::Future;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::task::Poll;
 
 pub(in crate::builtins::io::mat) struct MatCodecCooperation<'a> {
     runtime: Option<&'a RuntimeContext>,
@@ -17,6 +19,7 @@ pub(in crate::builtins::io::mat) struct MatCodecCooperation<'a> {
     source: Option<&'a MatFsPath>,
     resource_liveness: Option<Arc<dyn HostEffectResourceLivenessLease>>,
     workspace_liveness: Option<Rc<dyn crate::context::RuntimeWorkspaceService>>,
+    allocation_liveness: Option<&'a MatDeferredPreflight>,
     builtin: &'static str,
     io_error: &'static BuiltinErrorDescriptor,
 }
@@ -73,6 +76,7 @@ impl<'a> MatCodecCooperation<'a> {
             source,
             resource_liveness: None,
             workspace_liveness: None,
+            allocation_liveness: None,
             builtin,
             io_error,
         })
@@ -90,6 +94,7 @@ impl<'a> MatCodecCooperation<'a> {
             source,
             resource_liveness: None,
             workspace_liveness: None,
+            allocation_liveness: None,
             builtin,
             io_error,
         }
@@ -107,6 +112,7 @@ impl<'a> MatCodecCooperation<'a> {
             source: None,
             resource_liveness: None,
             workspace_liveness: None,
+            allocation_liveness: None,
             builtin,
             io_error,
         }
@@ -138,6 +144,14 @@ impl<'a> MatCodecCooperation<'a> {
         self
     }
 
+    pub(in crate::builtins::io::mat) fn with_allocation_liveness(
+        mut self,
+        allocation: &'a MatDeferredPreflight,
+    ) -> Self {
+        self.allocation_liveness = Some(allocation);
+        self
+    }
+
     pub(in crate::builtins::io::mat) async fn completed(
         &mut self,
         bytes: usize,
@@ -158,13 +172,23 @@ impl<'a> MatCodecCooperation<'a> {
         F: Future<Output = Result<T, E>>,
     {
         self.completed(0).await?;
+        let allocation = self.allocation_liveness;
+        let mut future = std::pin::pin!(future);
+        let guarded = std::future::poll_fn(|context| {
+            if let Some(allocation) = allocation {
+                if let Err(error) = allocation.check_current() {
+                    return Poll::Ready(Err(error));
+                }
+            }
+            future.as_mut().poll(context).map(Ok)
+        });
         let result = if let Some(budget) = self.budget.as_ref() {
             budget
-                .await_cancellable(future)
+                .await_cancellable(guarded)
                 .await
-                .map_err(|error| self.runtime_error(error))?
+                .map_err(|error| self.runtime_error(error))??
         } else {
-            future.await
+            guarded.await?
         };
         if result.is_ok() {
             self.completed(0).await?;
@@ -173,6 +197,9 @@ impl<'a> MatCodecCooperation<'a> {
     }
 
     fn check_source(&self) -> BuiltinResult<()> {
+        if let Some(allocation) = self.allocation_liveness {
+            allocation.check_current()?;
+        }
         if let Some(service) = self.workspace_liveness.as_ref() {
             let liveness = match self.runtime {
                 Some(runtime) => service.ensure_effect_authority_with_context(runtime),

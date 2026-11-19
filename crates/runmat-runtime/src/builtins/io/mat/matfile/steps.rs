@@ -66,8 +66,8 @@ pub(super) async fn matfile_write_step(
     rhs: Value,
     resource_liveness: Option<std::sync::Arc<dyn HostEffectResourceLivenessLease>>,
 ) -> BuiltinResult<RootedValue> {
-    let _input_roots = RootedValueLease::for_values([&obj, &rhs].into_iter())
-        .map_err(|error| error.into_runtime_error())?;
+    let preflight = MatDeferredPreflight::capture(runtime)?;
+    let _input_roots = preflight.retain_batch([&obj, &rhs].into_iter())?;
     let payload = step.selector_value()?;
     let object = into_matfile_object(obj, MATFILE_SUBSASGN)?;
     if step.kind() != crate::object::indexing::ObjectIndexKind::Member {
@@ -92,24 +92,24 @@ pub(super) async fn matfile_write_step(
             "matfile: object is not writable; construct it with matfile(filename, 'Writable', true)",
         ));
     }
-    let preflight = MatDeferredPreflight::capture(runtime)?;
-
     let mut cooperation = MatCodecCooperation::new(
         runtime,
         Some(&owner.source),
         BUILTIN_NAME,
         &MATFILE_ERROR_IO,
     )
-    .with_resource_liveness(resource_liveness);
-    cooperation.completed(0).await?;
+    .with_resource_liveness(resource_liveness)
+    .with_allocation_liveness(&preflight);
+    preflight
+        .inspect_with(&rhs, async |work| cooperation.completed(work).await)
+        .await?;
 
     let mut entries =
         read_existing_entries_for_assignment(runtime, &object, &owner.source, &mut cooperation)
             .await?;
     resolve_matfile(runtime, &object)?;
     let value = cooperation.await_io(gather_if_needed_async(&rhs)).await??;
-    let _value_root = RootedValueLease::for_values(std::iter::once(&value))
-        .map_err(|error| error.into_runtime_error())?;
+    let _value_root = preflight.retain_batch(std::iter::once(&value))?;
     resolve_matfile(runtime, &object)?;
     entries = entries.try_map_owned(
         |mut entries| {
@@ -119,13 +119,8 @@ pub(super) async fn matfile_write_step(
         |error| error.into_runtime_error(),
     )?;
     cooperation.completed(0).await?;
-    let bytes = encode_workspace_to_mat_bytes_for_owner(
-        &entries.value().0,
-        MatEncodingOwner::MatFile,
-        Some(&mut cooperation),
-        &preflight,
-    )
-    .await?;
+    let bytes =
+        encode_matfile_workspace_to_mat_bytes(&entries, &mut cooperation, &preflight).await?;
     cooperation.completed(bytes.len()).await?;
     resolve_matfile(runtime, &object)?;
     cooperation
@@ -154,13 +149,13 @@ async fn read_existing_entries_for_assignment(
     match cooperation.await_io(path.metadata()).await? {
         Ok(_) => {
             resolve_matfile(runtime, object)?;
-            let entries = read_mat_file_for_builtin_on_with_resource_liveness(
+            let read_existing = read_mat_file_for_builtin_on_with_resource_liveness(
                 path,
                 BUILTIN_NAME,
                 runtime,
                 cooperation.resource_liveness_lease(),
-            )
-            .await?;
+            );
+            let entries = cooperation.await_io(read_existing).await??;
             resolve_matfile(runtime, object)?;
             Ok(entries)
         }

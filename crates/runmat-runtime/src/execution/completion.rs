@@ -317,6 +317,19 @@ impl RootedValueLease {
         RootedValueHandles::for_value_in_context(value, runtime).map(|_roots| Self { _roots })
     }
 
+    /// Root a borrowed batch through the operation's original allocation
+    /// fence, without recapturing a potentially different policy.
+    pub(crate) fn for_values_iterator_captured<'a>(
+        values: impl Iterator<Item = &'a Value> + Clone,
+        runtime: &crate::context::RuntimeContext,
+        captured: &crate::context::host_allocation::CapturedHostAllocation,
+    ) -> Result<Self, RootedValueAdmissionError> {
+        RootedValueHandles::for_values_and_handles_iterator_captured(
+            values, std::iter::empty(), runtime, captured,
+        )
+        .map(|_roots| Self { _roots })
+    }
+
     pub(crate) fn empty() -> Self {
         Self {
             _roots: RootedValueHandles::empty(),
