@@ -130,6 +130,7 @@ mod tests {
                     methods.insert(
                         name.owned(),
                         RuntimeMethod {
+                            display: None,
                             name: name.owned(),
                             is_static,
                             is_abstract: false,
@@ -142,6 +143,7 @@ mod tests {
                     );
                 }
                 crate::class_registry::register_class(RuntimeClass {
+                    display: None,
                     name: class.clone(),
                     parent: None,
                     properties: Default::default(),

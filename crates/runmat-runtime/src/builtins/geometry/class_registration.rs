@@ -4,6 +4,7 @@ pub(super) fn ensure_geometry_classes_registered() {
     static REGISTER: OnceLock<()> = OnceLock::new();
     REGISTER.get_or_init(|| {
         crate::class_registry::register_builtin_class(GEOMETRY_ASSET_CLASS, crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: GEOMETRY_ASSET_CLASS.into(),
             parent: None,
@@ -11,6 +12,7 @@ pub(super) fn ensure_geometry_classes_registered() {
             methods: geometry_asset_methods(),
         });
         crate::class_registry::register_builtin_class(GEOMETRY_INSPECT_RESULT_CLASS, crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: GEOMETRY_INSPECT_RESULT_CLASS.into(),
             parent: None,
@@ -47,6 +49,7 @@ pub(super) fn geometry_asset_methods(
         (
             name.into(),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: name.into(),
                 is_static: false,
                 is_abstract: false,

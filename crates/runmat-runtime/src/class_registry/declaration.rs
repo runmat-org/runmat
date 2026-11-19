@@ -40,6 +40,7 @@ pub fn method(name: &str, function_name: &str, is_static: bool) -> (MethodName, 
     (
         name.into(),
         RuntimeMethod {
+            display: None,
             name: name.into(),
             role: ClassMethodRole::Ordinary,
             is_static,
@@ -79,6 +80,7 @@ pub fn register_value_class(
     methods: HashMap<MethodName, RuntimeMethod>,
 ) {
     register_class(RuntimeClass {
+        display: None,
         name: name.into(),
         parent: None,
         properties,

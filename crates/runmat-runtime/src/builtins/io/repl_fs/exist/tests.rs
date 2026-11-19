@@ -352,6 +352,7 @@ fn exist_method_uses_registered_class_metadata_including_inheritance() {
     parent_methods.insert(
         "parentOnly".into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: "parentOnly".into(),
             is_static: false,
             is_abstract: false,
@@ -363,6 +364,7 @@ fn exist_method_uses_registered_class_metadata_including_inheritance() {
         },
     );
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: parent_name.clone().into(),
         parent: None,
@@ -370,6 +372,7 @@ fn exist_method_uses_registered_class_metadata_including_inheritance() {
         methods: parent_methods,
     });
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: child_name.clone().into(),
         parent: Some(parent_name.clone().into()),

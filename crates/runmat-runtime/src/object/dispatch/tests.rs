@@ -18,6 +18,7 @@ fn rhs_operator_callee_failures_are_not_retried_or_reordered() {
         .expect("call-port scope");
     let class = ClassIdentity::from("RhsFailureFixture");
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: class.clone(),
         parent: None,
@@ -25,6 +26,7 @@ fn rhs_operator_callee_failures_are_not_retried_or_reordered() {
         methods: std::collections::HashMap::from([(
             runmat_types::MethodName::from("plus"),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: "plus".into(),
                 is_static: false,
                 is_abstract: false,
@@ -89,6 +91,7 @@ fn zero_argument_method_precedes_member_subsref_without_retrying_callee_failure(
     .expect("call-port scope");
     let class = ClassIdentity::from("ZeroArgumentMethodFixture");
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: class.clone(),
         parent: None,
@@ -99,6 +102,7 @@ fn zero_argument_method_precedes_member_subsref_without_retrying_callee_failure(
                 (
                     runmat_types::MethodName::from(name),
                     crate::class_registry::RuntimeMethod {
+                        display: None,
                         name: name.into(),
                         is_static: false,
                         is_abstract: false,
@@ -190,6 +194,7 @@ fn rhs_operator_uses_selected_session_not_unrelated_ambient_session() {
         .expect("call-port scope");
     let class = ClassIdentity::from("SelectedSessionRhs");
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: class.clone(),
         parent: None,
@@ -197,6 +202,7 @@ fn rhs_operator_uses_selected_session_not_unrelated_ambient_session() {
         methods: std::collections::HashMap::from([(
             runmat_types::MethodName::from("plus"),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: "plus".into(),
                 is_static: false,
                 is_abstract: false,
@@ -264,6 +270,7 @@ fn dependent_property_setter_uses_selected_session_not_unrelated_ambient_session
         .expect("call-port scope");
     let class = ClassIdentity::from("SelectedSessionProperty");
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: class.clone(),
         parent: None,
@@ -283,6 +290,7 @@ fn dependent_property_setter_uses_selected_session_not_unrelated_ambient_session
         methods: std::collections::HashMap::from([(
             runmat_types::MethodName::from("set.p"),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: "set.p".into(),
                 is_static: false,
                 is_abstract: false,

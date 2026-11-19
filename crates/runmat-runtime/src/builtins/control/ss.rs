@@ -112,6 +112,7 @@ fn ensure_ss_class_registered() {
         crate::class_registry::register_builtin_class(
             SS_CLASS,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: SS_CLASS.into(),
                 parent: None,

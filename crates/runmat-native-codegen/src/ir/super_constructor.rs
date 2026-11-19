@@ -19,6 +19,12 @@ pub struct NativeConstructorMethod {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NativeClassDeclaration {
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_display_attributes",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub class: ClassIdentity,
     pub parent: Option<ClassIdentity>,
     pub is_sealed: bool,
@@ -52,13 +58,40 @@ where
     bool::deserialize(deserializer).map(Some)
 }
 
+fn deserialize_present_display_attributes<'de, D>(
+    deserializer: D,
+) -> Result<Option<runmat_types::DisplayAttributeFacts>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    runmat_types::DisplayAttributeFacts::deserialize(deserializer).map(Some)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NativeClassMethod {
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_display_attributes",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub name: MethodName,
     pub function: FunctionId,
     pub is_static: bool,
     pub attributes: MethodAttributes,
+}
+
+impl NativeClassMethod {
+    /// Earlier Native IR already carried normalized method attributes. Keep
+    /// those actual facts; an explicit newer record may instead retain unknown
+    /// authored expressions without falling back to execution-control flags.
+    pub fn display_attributes(&self) -> runmat_types::DisplayAttributeFacts {
+        self.display.unwrap_or(runmat_types::DisplayAttributeFacts {
+            is_hidden: Some(self.attributes.is_hidden),
+            is_abstract: Some(self.attributes.is_abstract),
+        })
+    }
 }
 
 impl super::NativeFunction {

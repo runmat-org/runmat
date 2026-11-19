@@ -155,6 +155,7 @@ fn expansion_lifecycle(completion: Completion) {
                 },
             )).expect("call-port scope");
             let method = RuntimeMethod {
+                display: None,
                 name: "subsref".into(),
                 is_static: false,
                 is_abstract: false,
@@ -165,6 +166,7 @@ fn expansion_lifecycle(completion: Completion) {
                 role: runmat_types::ClassMethodRole::Ordinary,
             };
             crate::class_registry::register_class(RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: "ExpansionRootFixture".into(),
                 parent: None,

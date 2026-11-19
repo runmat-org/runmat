@@ -122,6 +122,7 @@ mod tests {
                     FunctionBytecode {
                         function: FunctionId(*id),
                         instructions: vec![Instr::RegisterClass {
+                            display: None,
                             name: class.clone(),
                             super_class: None,
                             is_sealed: false,

@@ -1512,6 +1512,7 @@ mod tests {
     fn class_and_static_property_state_is_session_owned() {
         fn class(name: &str) -> crate::class_registry::RuntimeClass {
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: name.into(),
                 parent: None,

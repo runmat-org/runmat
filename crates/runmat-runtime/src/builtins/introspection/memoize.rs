@@ -413,6 +413,7 @@ fn ensure_memoized_function_class_registered() {
         methods.insert(
             method_name.into(),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: method_name.into(),
                 is_static: false,
                 is_abstract: false,
@@ -428,6 +429,7 @@ fn ensure_memoized_function_class_registered() {
     crate::class_registry::register_builtin_class(
         MEMOIZED_FUNCTION_CLASS,
         crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: MEMOIZED_FUNCTION_CLASS.into(),
             parent: Some(runmat_types::standard::HANDLE.into()),

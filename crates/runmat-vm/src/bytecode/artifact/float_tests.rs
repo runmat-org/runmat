@@ -116,6 +116,7 @@ fn registry_capture_preserves_defaults_validation_bounds_and_class_defaults() {
         .unwrap()
         .instructions
         .push(Instr::RegisterClass {
+            display: None,
             name: runmat_types::ClassIdentity::new("FloatDefaults").unwrap(),
             super_class: None,
             is_sealed: false,

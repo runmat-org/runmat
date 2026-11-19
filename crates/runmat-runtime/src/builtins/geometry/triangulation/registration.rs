@@ -40,6 +40,7 @@ pub(super) fn ensure_registered() {
             methods.insert(
                 name.into(),
                 crate::class_registry::RuntimeMethod {
+                    display: None,
                     name: name.into(),
                     is_static: false,
                     is_abstract: false,
@@ -55,6 +56,7 @@ pub(super) fn ensure_registered() {
         crate::class_registry::register_builtin_class(
             DELAUNAY_TRI_CLASS,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: DELAUNAY_TRI_CLASS.into(),
                 parent: None,

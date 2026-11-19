@@ -221,6 +221,7 @@ pub(in crate::builtins::io::repl_fs::compat) fn ensure_class_registered() {
             methods.insert(
                 name.into(),
                 crate::class_registry::RuntimeMethod {
+                    display: None,
                     name: name.into(),
                     is_static: false,
                     is_abstract: false,
@@ -235,6 +236,7 @@ pub(in crate::builtins::io::repl_fs::compat) fn ensure_class_registered() {
         crate::class_registry::register_builtin_class(
             MEMMAPFILE_CLASS,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: MEMMAPFILE_CLASS.into(),
                 parent: None,

@@ -75,6 +75,7 @@ fn cached_receiver_preserves_ordinal_before_later_and_deeper_suspensions() {
     ))
     .expect("call-port scope");
     let method = |name: &str, function_name: &str| runmat_runtime::class_registry::RuntimeMethod {
+        display: None,
         name: name.into(),
         is_static: false,
         is_abstract: false,
@@ -85,6 +86,7 @@ fn cached_receiver_preserves_ordinal_before_later_and_deeper_suspensions() {
         role: runmat_types::ClassMethodRole::Ordinary,
     };
     runmat_runtime::class_registry::register_class(runmat_runtime::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "ReceiverReplayObject".into(),
         parent: None,

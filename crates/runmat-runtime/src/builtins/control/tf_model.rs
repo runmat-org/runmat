@@ -154,6 +154,7 @@ pub fn ensure_tf_class_registered() {
             methods.insert(
                 method_name.into(),
                 crate::class_registry::RuntimeMethod {
+                    display: None,
                     name: method_name.into(),
                     is_static: false,
                     is_abstract: false,
@@ -169,6 +170,7 @@ pub fn ensure_tf_class_registered() {
         crate::class_registry::register_builtin_class(
             TF_CLASS,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: TF_CLASS.into(),
                 parent: None,

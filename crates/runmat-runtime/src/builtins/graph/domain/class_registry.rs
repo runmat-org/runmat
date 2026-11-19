@@ -37,6 +37,7 @@ pub(super) fn register_graph_class(name: runmat_types::StaticClassIdentity) {
     crate::class_registry::register_builtin_class(
         name,
         crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: name.into(),
             parent: None,

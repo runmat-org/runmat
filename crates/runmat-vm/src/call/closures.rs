@@ -116,6 +116,7 @@ mod tests {
         let resolved_name = format!("{class_name}.remote_inc");
         runmat_runtime::class_registry::register_class(
             runmat_runtime::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: class_name.clone(),
                 parent: None,
@@ -262,6 +263,7 @@ mod tests {
         methods.insert(
             "inst".into(),
             runmat_runtime::class_registry::RuntimeMethod {
+                display: None,
                 name: "inst".into(),
                 is_static: false,
                 is_abstract: false,
@@ -274,6 +276,7 @@ mod tests {
         );
         runmat_runtime::class_registry::register_class(
             runmat_runtime::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: class_name.clone(),
                 parent: None,

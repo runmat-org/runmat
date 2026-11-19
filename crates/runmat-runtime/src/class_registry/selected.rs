@@ -195,6 +195,7 @@ pub struct SelectedClassProjection {
 
 #[derive(Clone, Debug)]
 pub struct SelectedReceiverMethodDeclaration {
+    pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub owner: ClassMethodOwner,
     pub is_abstract: bool,
     pub access: MemberAccess,
@@ -243,6 +244,7 @@ impl SelectedClassProjection {
                 methods.insert(
                     owner.clone(),
                     Arc::new(runmat_value::SelectedReceiverMethodDeclaration {
+                        display: method.display,
                         owner,
                         is_abstract: method.is_abstract,
                         access: method.access,
@@ -253,6 +255,7 @@ impl SelectedClassProjection {
             classes.insert(
                 name.clone(),
                 runmat_value::SelectedReceiverClassDeclaration {
+                    display: selected.display,
                     parent: selected.parent.clone(),
                     properties: selected
                         .properties
@@ -556,6 +559,7 @@ impl SelectedClassProjection {
             {
                 methods.entry(method.name.clone()).or_insert_with(|| {
                     SelectedReceiverMethodDeclaration {
+                        display: method.display,
                         owner: ClassMethodOwner {
                             declaring_class: name.clone(),
                             method: method.name.clone(),

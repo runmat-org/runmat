@@ -44,6 +44,7 @@ pub(super) fn ensure_containers_map_class_registered() {
             methods.insert(
                 name.into(),
                 crate::class_registry::RuntimeMethod {
+                    display: None,
                     name: name.into(),
                     is_static: false,
                     is_abstract: false,
@@ -59,6 +60,7 @@ pub(super) fn ensure_containers_map_class_registered() {
         crate::class_registry::register_builtin_class(
             CLASS_IDENTITY,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: CLASS_IDENTITY.into(),
                 parent: None,

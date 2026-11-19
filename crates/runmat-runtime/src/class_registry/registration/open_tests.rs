@@ -4,6 +4,7 @@ use std::{collections::HashMap, rc::Rc};
 fn declaration(name: &str, parent: Option<&str>) -> CheckedClassRegistration {
     CheckedClassRegistration {
         class: RuntimeClass {
+            display: None,
             name: ClassIdentity::new(name).expect("class"),
             parent: parent.map(|name| ClassIdentity::new(name).expect("parent")),
             properties: HashMap::new(),

@@ -254,6 +254,7 @@ mod tests {
         parent_methods.insert(
             OBJECT_PROTOCOL_SUBSREF.into(),
             runmat_runtime::class_registry::RuntimeMethod {
+                display: None,
                 name: OBJECT_PROTOCOL_SUBSREF.into(),
                 is_static: false,
                 is_abstract: false,
@@ -266,6 +267,7 @@ mod tests {
         );
         runmat_runtime::class_registry::register_class(
             runmat_runtime::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: parent_name.clone(),
                 parent: None,
@@ -275,6 +277,7 @@ mod tests {
         );
         runmat_runtime::class_registry::register_class(
             runmat_runtime::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: child_name.clone(),
                 parent: Some(parent_name),
@@ -303,6 +306,7 @@ mod tests {
         parent_methods.insert(
             OBJECT_PROTOCOL_SUBSASGN.into(),
             runmat_runtime::class_registry::RuntimeMethod {
+                display: None,
                 name: OBJECT_PROTOCOL_SUBSASGN.into(),
                 is_static: false,
                 is_abstract: false,
@@ -315,6 +319,7 @@ mod tests {
         );
         runmat_runtime::class_registry::register_class(
             runmat_runtime::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: parent_name.clone(),
                 parent: None,
@@ -324,6 +329,7 @@ mod tests {
         );
         runmat_runtime::class_registry::register_class(
             runmat_runtime::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: child_name.clone(),
                 parent: Some(parent_name),

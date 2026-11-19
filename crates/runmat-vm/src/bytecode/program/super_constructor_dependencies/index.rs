@@ -149,6 +149,7 @@ impl<'a> SuperConstructorIndex<'a> {
 pub(crate) fn same_class_registration(left: &Instr, right: &Instr) -> bool {
     let (
         Instr::RegisterClass {
+            display: left_display,
             name: left_name,
             super_class: left_parent,
             is_sealed: left_sealed,
@@ -159,6 +160,7 @@ pub(crate) fn same_class_registration(left: &Instr, right: &Instr) -> bool {
             enumerations: left_enumerations,
         },
         Instr::RegisterClass {
+            display: right_display,
             name: right_name,
             super_class: right_parent,
             is_sealed: right_sealed,
@@ -172,7 +174,8 @@ pub(crate) fn same_class_registration(left: &Instr, right: &Instr) -> bool {
     else {
         return false;
     };
-    left_name == right_name
+    left_display == right_display
+        && left_name == right_name
         && left_parent == right_parent
         && left_sealed == right_sealed
         && left_abstract == right_abstract

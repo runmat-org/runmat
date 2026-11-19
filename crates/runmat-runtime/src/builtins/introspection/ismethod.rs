@@ -151,6 +151,7 @@ mod tests {
         is_static: bool,
     ) -> crate::class_registry::RuntimeMethod {
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: name.into(),
             is_static,
             is_abstract: false,
@@ -177,6 +178,7 @@ mod tests {
         );
 
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: parent.clone().into(),
             parent: None,
@@ -193,6 +195,7 @@ mod tests {
         );
 
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: child.clone().into(),
             parent: Some(parent.clone().into()),

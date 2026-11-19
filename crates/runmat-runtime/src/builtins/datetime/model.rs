@@ -119,6 +119,7 @@ pub(super) fn ensure_datetime_class_registered() {
         crate::class_registry::register_builtin_class(
             DATETIME_CLASS,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: DATETIME_CLASS.into(),
                 parent: None,
@@ -153,6 +154,7 @@ pub(super) fn ensure_calendar_duration_class_registered() {
         crate::class_registry::register_builtin_class(
             CALENDAR_DURATION_CLASS,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: CALENDAR_DURATION_CLASS.into(),
                 parent: None,

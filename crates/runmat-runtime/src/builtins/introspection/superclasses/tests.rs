@@ -29,6 +29,7 @@ fn inferred_storage_matches_runtime_cell_storage() {
 
 fn method(name: &str) -> crate::class_registry::RuntimeMethod {
     crate::class_registry::RuntimeMethod {
+        display: None,
         name: name.into(),
         is_static: false,
         is_abstract: false,
@@ -54,6 +55,7 @@ fn register_hierarchy(label: &str) -> (String, String, String) {
     let child = unique_class_name(&format!("{label}Child"));
 
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: grand.clone().into(),
         parent: None,
@@ -61,6 +63,7 @@ fn register_hierarchy(label: &str) -> (String, String, String) {
         methods: HashMap::from([("root".into(), method("root"))]),
     });
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: parent.clone().into(),
         parent: Some(grand.clone().into()),
@@ -68,6 +71,7 @@ fn register_hierarchy(label: &str) -> (String, String, String) {
         methods: HashMap::from([("mid".into(), method("mid"))]),
     });
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: child.clone().into(),
         parent: Some(parent.clone().into()),

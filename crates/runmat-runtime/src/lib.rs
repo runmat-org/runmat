@@ -1524,6 +1524,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     methods.insert(
         "move".into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: "move".into(),
             is_static: false,
             is_abstract: false,
@@ -1537,6 +1538,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     methods.insert(
         "origin".into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: "origin".into(),
             is_static: true,
             is_abstract: false,
@@ -1548,6 +1550,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
         },
     );
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "Point".into(),
         parent: None,
@@ -1585,6 +1588,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     );
     let ns_methods = std::collections::HashMap::new();
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "pkg.PointNS".into(),
         parent: None,
@@ -1598,6 +1602,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     shape_methods.insert(
         "area".into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: "area".into(),
             is_static: false,
             is_abstract: false,
@@ -1609,6 +1614,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
         },
     );
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "Shape".into(),
         parent: None,
@@ -1634,6 +1640,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     circle_methods.insert(
         "area".into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: "area".into(),
             is_static: false,
             is_abstract: false,
@@ -1645,6 +1652,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
         },
     );
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "Circle".into(),
         parent: Some("Shape".into()),
@@ -1658,6 +1666,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     ctor_methods.insert(
         "Ctor".into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: "Ctor".into(),
             is_static: true,
             is_abstract: false,
@@ -1669,6 +1678,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
         },
     );
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "Ctor".into(),
         parent: None,
@@ -1682,6 +1692,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     overidx_methods.insert(
         OBJECT_SUBSREF_METHOD.into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: OBJECT_SUBSREF_METHOD.into(),
             is_static: false,
             is_abstract: false,
@@ -1695,6 +1706,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     overidx_methods.insert(
         OBJECT_SUBSASGN_METHOD.into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: OBJECT_SUBSASGN_METHOD.into(),
             is_static: false,
             is_abstract: false,
@@ -1708,6 +1720,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
     overidx_methods.insert(
         crate::builtins::introspection::object_indexing::NUM_ARGUMENTS_FROM_SUBSCRIPT_METHOD.into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name:
                 crate::builtins::introspection::object_indexing::NUM_ARGUMENTS_FROM_SUBSCRIPT_METHOD
                     .into(),
@@ -1736,6 +1749,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
         overidx_methods.insert(
             name.into(),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: name.into(),
                 is_static,
                 is_abstract: false,
@@ -1754,6 +1768,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
         overidx_methods.insert(
             name.into(),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: name.into(),
                 is_static: false,
                 is_abstract: false,
@@ -1766,6 +1781,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
         );
     }
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "OverIdx".into(),
         parent: None,
@@ -1775,6 +1791,7 @@ pub(crate) async fn register_test_classes_builtin() -> crate::BuiltinResult<Valu
 
     // Class without indexing protocol methods, used by negative subsref/subsasgn contracts.
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "NoIdx".into(),
         parent: None,
@@ -1859,6 +1876,7 @@ mod tests {
             })
             .collect();
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             name: "EventTarget".into(),
             parent: Some(runmat_types::standard::HANDLE.owned()),
             properties: Default::default(),
@@ -1939,6 +1957,7 @@ mod tests {
     fn handle_validity_requires_exact_target_class_and_retains_derived_receivers() {
         let child: runmat_types::ClassIdentity = "HandleValidityDerivedSourceTest".into();
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             name: child.clone(),
             parent: Some(runmat_types::standard::HANDLE.owned()),
             properties: Default::default(),
@@ -2668,6 +2687,7 @@ mod tests {
         );
 
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: class_a.clone().into(),
             parent: Some(class_b.clone().into()),
@@ -2675,6 +2695,7 @@ mod tests {
             methods: HashMap::new(),
         });
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: class_b.into(),
             parent: Some(class_a.clone().into()),
@@ -2697,6 +2718,7 @@ mod tests {
         let class_name = unique_class_name("runtime_ctor_abstract");
         crate::class_registry::register_class_with_modifiers(
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: class_name.clone().into(),
                 parent: None,

@@ -4,6 +4,7 @@ use runmat_hir::FunctionId;
 
 fn native_class(name: &str, parent: Option<&str>) -> Instr {
     Instr::RegisterClass {
+        display: None,
         name: runmat_types::ClassIdentity::new(name).expect("class identity"),
         super_class: parent
             .map(|name| runmat_types::ClassIdentity::new(name).expect("superclass identity")),

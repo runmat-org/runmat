@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 
 mod display;
 pub use display::{
-    ClassDisplayDeclarationView, DisplayPropertyDeclarationView, PropertyDisplayFacts,
+    ClassDisplayDeclarationView, DisplayAttributeFacts, DisplayPropertyDeclarationView,
+    PropertyDisplayFacts,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

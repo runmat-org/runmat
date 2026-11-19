@@ -1466,6 +1466,7 @@ fn dispatch_immediate(
             )))
         }
         Instr::RegisterClass {
+            display,
             name,
             super_class,
             is_sealed,
@@ -1476,6 +1477,7 @@ fn dispatch_immediate(
             enumerations,
         } => {
             handle_register_class(crate::object::class_def::ClassRegistration {
+                display: *display,
                 name: name.clone(),
                 super_class: super_class.clone(),
                 is_sealed: *is_sealed,

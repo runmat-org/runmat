@@ -18,6 +18,7 @@ fn origin(program: &str, function: u32) -> FunctionBindingOrigin {
 
 fn declaration(class: &ClassIdentity, parent: Option<ClassIdentity>) -> Instr {
     Instr::RegisterClass {
+        display: None,
         name: class.clone(),
         super_class: parent,
         is_sealed: false,

@@ -22,6 +22,7 @@ pub(super) fn ensure_duration_class_registered() {
         crate::class_registry::register_builtin_class(
             DURATION_CLASS,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: DURATION_CLASS.into(),
                 parent: None,

@@ -245,6 +245,7 @@ fn checked_class_instruction(
     instruction: &Instr,
 ) -> Option<runmat_runtime::class_registry::CheckedClassRegistration> {
     if let Instr::RegisterClass {
+        display,
         name,
         super_class,
         is_sealed,
@@ -257,6 +258,7 @@ fn checked_class_instruction(
     {
         Some(interp_dispatch::checked_class_registration(
             crate::object::class_def::ClassRegistration {
+                display: *display,
                 name: name.clone(),
                 super_class: super_class.clone(),
                 is_sealed: *is_sealed,

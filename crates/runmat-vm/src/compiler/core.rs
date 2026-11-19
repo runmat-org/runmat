@@ -26,6 +26,7 @@ mod subscript_path;
 
 #[derive(Clone)]
 pub struct ClassRegistration {
+    display: Option<runmat_types::DisplayAttributeFacts>,
     name: runmat_types::ClassIdentity,
     super_class: Option<runmat_types::ClassIdentity>,
     is_sealed: bool,
@@ -39,6 +40,7 @@ pub struct ClassRegistration {
 impl ClassRegistration {
     fn into_instruction(self) -> Instr {
         Instr::RegisterClass {
+            display: self.display,
             name: self.name,
             super_class: self.super_class,
             is_sealed: self.is_sealed,
@@ -295,6 +297,7 @@ fn hir_class_registrations_for_source(
                         .map(|function| function.name.0.clone())
                         .unwrap_or_else(|| method.name.0.clone());
                     BytecodeClassMethod {
+                        display: Some(method.display_attributes()),
                         name: method.name.clone(),
                         function_name,
                         role: method.role,
@@ -313,6 +316,7 @@ fn hir_class_registrations_for_source(
                 .collect();
             let events = class.declaration.events.clone();
             ClassRegistration {
+                display: Some(class.declaration.display_declaration().attributes()),
                 name,
                 super_class,
                 is_sealed: class.declaration.is_sealed,
@@ -5123,6 +5127,7 @@ mod tests {
         assert_ne!(public_instruction, hidden_instruction);
         let register = |instruction: Instr| {
             let Instr::RegisterClass {
+                display,
                 name,
                 super_class,
                 is_sealed,
@@ -5137,6 +5142,7 @@ mod tests {
             };
             crate::interpreter::dispatch::checked_class_registration(
                 crate::object::class_def::ClassRegistration {
+                    display,
                     name,
                     super_class,
                     is_sealed,
@@ -5149,6 +5155,91 @@ mod tests {
             )
         };
         let public_registration = register(public_instruction.clone());
+        for (attribute, hidden) in [
+            ("Hidden", true),
+            ("Hidden=false", false),
+            ("~Hidden", false),
+        ] {
+            let (_, instruction) = project(&format!("classdef ({attribute}) VisibilitySource\n properties\n Value = 1\n end\n methods({attribute})\n function out = method(obj)\n out = obj.Value;\n end\n end\n end"));
+            assert!(crate::bytecode::program::same_class_registration(
+                &instruction,
+                &instruction
+            ));
+            let mut different = instruction.clone();
+            let Instr::RegisterClass { display, .. } = &mut different else {
+                unreachable!()
+            };
+            display.as_mut().unwrap().is_hidden = Some(!hidden);
+            assert!(!crate::bytecode::program::same_class_registration(
+                &instruction,
+                &different
+            ));
+            let runtime = runmat_runtime::context::RuntimeContext::new(std::rc::Rc::new(
+                runmat_runtime::execution::RuntimeExecutionService::new(),
+            ));
+            let _entry = runtime.enter();
+            let registration = register(instruction);
+            let expected = Some(runmat_types::DisplayAttributeFacts {
+                is_hidden: Some(hidden),
+                is_abstract: Some(false),
+            });
+            assert_eq!(registration.class.display, expected);
+            assert_eq!(
+                registration.class.methods.get("method").unwrap().display,
+                expected
+            );
+            let selected = runmat_runtime::class_registry::prepare_selected_class_projection(vec![
+                registration,
+            ])
+            .unwrap();
+            let retained = selected
+                .receiver_declarations(&"VisibilitySource".into())
+                .unwrap();
+            assert_eq!(
+                retained
+                    .class_declarations()
+                    .get("VisibilitySource")
+                    .unwrap()
+                    .display,
+                expected
+            );
+            assert_eq!(retained.methods().get("method").unwrap().display, expected);
+            let Instr::RegisterClass { methods, .. } = &mut different else {
+                unreachable!()
+            };
+            methods
+                .iter_mut()
+                .find(|method| method.name.display_name() == "method")
+                .unwrap()
+                .display
+                .as_mut()
+                .unwrap()
+                .is_hidden = Some(!hidden);
+            runmat_runtime::class_registry::register_checked_classes(vec![register(different)])
+                .unwrap();
+            let current =
+                runmat_runtime::class_registry::get_class(&"VisibilitySource".into()).unwrap();
+            assert_eq!(current.display.unwrap().is_hidden, Some(!hidden));
+            assert_eq!(
+                current
+                    .methods
+                    .get("method")
+                    .unwrap()
+                    .display
+                    .unwrap()
+                    .is_hidden,
+                Some(!hidden)
+            );
+            assert_eq!(
+                retained
+                    .class_declarations()
+                    .get("VisibilitySource")
+                    .unwrap()
+                    .display,
+                expected
+            );
+            assert_eq!(retained.methods().get("method").unwrap().display, expected);
+        }
         for (attribute, expected) in [
             ("Abstract", true),
             ("Abstract=false", false),

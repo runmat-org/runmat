@@ -75,6 +75,7 @@ fn builder_cardinality_is_consumed_once_by_contextual_member_fallback_assignment
     assert!(fixture.live_claimed_bytes > 0);
     assert_eq!(fixture.live_reserved_bytes, fixture.live_claimed_bytes);
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "MemberFallback322".into(),
         parent: None,
@@ -95,6 +96,7 @@ fn builder_cardinality_is_consumed_once_by_contextual_member_fallback_assignment
         methods: [(
             "numArgumentsFromSubscript".into(),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: "numArgumentsFromSubscript".into(),
                 is_static: false,
                 is_abstract: false,

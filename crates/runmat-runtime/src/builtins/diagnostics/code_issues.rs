@@ -159,6 +159,7 @@ fn register() {
         register_builtin_class(
             CLASS,
             RuntimeClass {
+                display: None,
                 name: CLASS.into(),
                 parent: None,
                 properties,
@@ -168,6 +169,7 @@ fn register() {
                         (
                             name.into(),
                             RuntimeMethod {
+                                display: None,
                                 name: name.into(),
                                 role: runmat_types::ClassMethodRole::Ordinary,
                                 is_static: false,

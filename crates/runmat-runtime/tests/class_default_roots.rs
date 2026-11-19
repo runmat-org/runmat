@@ -23,6 +23,7 @@ fn class_default_is_the_sole_owner_before_any_static_setter() {
             })),
         };
         register_class(RuntimeClass {
+            display: None,
             events: Default::default(),
             name: "SoleDefaultOwner".into(),
             parent: None,

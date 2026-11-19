@@ -342,6 +342,7 @@ mod admission_tests {
             event("Changed", EventAccess::Public),
         );
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             name: parent.clone(),
             parent: Some(standard::HANDLE.owned()),
             properties: Default::default(),
@@ -349,6 +350,7 @@ mod admission_tests {
             events: parent_events,
         });
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             name: child.clone(),
             parent: Some(parent.clone()),
             properties: Default::default(),
@@ -366,6 +368,7 @@ mod admission_tests {
         };
         admission.recheck(&target).expect("unchanged event");
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             name: parent,
             parent: Some(standard::HANDLE.owned()),
             properties: Default::default(),
@@ -384,6 +387,7 @@ mod admission_tests {
             event("Secret", EventAccess::Private),
         );
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             name: owner.clone(),
             parent: Some(standard::HANDLE.owned()),
             properties: Default::default(),

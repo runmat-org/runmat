@@ -76,6 +76,7 @@ async fn events_addlistener_notify_impl() {
         let _entry = runtime.enter();
         runmat_runtime::class_registry::register_checked_class(
             runmat_runtime::class_registry::RuntimeClass {
+                display: None,
                 name: class.clone(),
                 parent: Some(runmat_types::standard::HANDLE.owned()),
                 properties: Default::default(),

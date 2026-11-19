@@ -242,6 +242,7 @@ fn registered_constructor_precedes_native_and_source_but_builtin_collision_wins(
     let _scope = crate::context::RuntimeContextGuard::enter(runtime);
     for name in ["sin", "__registered_class_collision__"] {
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             name: runmat_types::ClassIdentity::new(name).expect("class identity"),
             parent: None,
             properties: HashMap::new(),
@@ -317,6 +318,7 @@ fn registered_static_method_is_later_than_native_and_source_name_routes() {
     methods.insert(
         "zero".into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: "zero".into(),
             is_static: true,
             is_abstract: false,
@@ -328,6 +330,7 @@ fn registered_static_method_is_later_than_native_and_source_name_routes() {
         },
     );
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         name: runmat_types::ClassIdentity::new("ObservedClass").expect("class identity"),
         parent: None,
         properties: HashMap::new(),

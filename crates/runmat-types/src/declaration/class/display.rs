@@ -5,6 +5,59 @@ use super::{
     ClassDeclaration, ClassKind, ExternalClassDeclaration, MemberAccess, MemberName,
     PropertyAttributes, QualifiedName, SemanticAttribute,
 };
+use serde::{Deserialize, Serialize};
+
+/// Authored display attributes, independently of execution-control flags.
+/// Missing evidence remains unknown, including in older executable receipts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DisplayAttributeFacts {
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_bool",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub is_hidden: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_bool",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub is_abstract: Option<bool>,
+}
+
+fn deserialize_present_bool<'de, D>(deserializer: D) -> Result<Option<bool>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    bool::deserialize(deserializer).map(Some)
+}
+
+impl super::MethodDeclaration {
+    pub fn display_attributes(&self) -> DisplayAttributeFacts {
+        DisplayAttributeFacts {
+            is_hidden: literal_boolean_attribute(
+                &self.declared_attributes,
+                "Hidden",
+                self.attributes.is_hidden,
+            ),
+            is_abstract: literal_boolean_attribute(
+                &self.declared_attributes,
+                "Abstract",
+                self.attributes.is_abstract,
+            ),
+        }
+    }
+}
+
+impl super::ExternalMethodDeclaration {
+    pub fn display_attributes(&self) -> DisplayAttributeFacts {
+        DisplayAttributeFacts {
+            is_hidden: Some(self.attributes.is_hidden),
+            is_abstract: Some(self.attributes.is_abstract),
+        }
+    }
+}
 
 /// Inline facts projected from one ordered declaration. Known order does not
 /// establish visibility: older canonical declarations may omit Hidden.
@@ -15,12 +68,16 @@ pub struct PropertyDisplayFacts {
     pub is_abstract: Option<bool>,
 }
 
-fn literal_boolean_attribute(attributes: &[SemanticAttribute], name: &str) -> Option<bool> {
+fn literal_boolean_attribute(
+    attributes: &[SemanticAttribute],
+    name: &str,
+    normalized_default: bool,
+) -> Option<bool> {
     let mut matching = attributes
         .iter()
         .filter(|attribute| attribute.name.eq_ignore_ascii_case(name));
     let Some(attribute) = matching.next() else {
-        return Some(false);
+        return Some(normalized_default);
     };
     if matching.next().is_some() {
         return None;
@@ -57,18 +114,28 @@ impl ExternalClassDeclaration {
 }
 
 impl<'a> ClassDisplayDeclarationView<'a> {
+    pub fn attributes(self) -> DisplayAttributeFacts {
+        DisplayAttributeFacts {
+            is_hidden: self.declared_hidden(),
+            is_abstract: self.declared_abstract(),
+        }
+    }
     /// Only actual local semantic attributes establish class Hidden. External
     /// declarations have no equivalent field; older receipts remain unknown.
     pub fn declared_hidden(self) -> Option<bool> {
         match self {
-            Self::Local(class) => literal_boolean_attribute(&class.declared_attributes, "Hidden"),
+            Self::Local(class) => {
+                literal_boolean_attribute(&class.declared_attributes, "Hidden", false)
+            }
             Self::External(_) => None,
         }
     }
 
     pub fn declared_abstract(self) -> Option<bool> {
         match self {
-            Self::Local(class) => literal_boolean_attribute(&class.declared_attributes, "Abstract"),
+            Self::Local(class) => {
+                literal_boolean_attribute(&class.declared_attributes, "Abstract", class.is_abstract)
+            }
             Self::External(class) => Some(class.is_abstract),
         }
     }
@@ -163,7 +230,9 @@ pub struct DisplayPropertyDeclarationView<'a> {
 impl<'a> DisplayPropertyDeclarationView<'a> {
     pub fn declared_hidden(self) -> Option<bool> {
         match self.declared_attributes {
-            Some(attributes) => literal_boolean_attribute(attributes, "Hidden"),
+            Some(attributes) => {
+                literal_boolean_attribute(attributes, "Hidden", self.attributes.is_hidden)
+            }
             None => Some(self.attributes.is_hidden),
         }
     }
@@ -172,7 +241,7 @@ impl<'a> DisplayPropertyDeclarationView<'a> {
     /// evaluating attribute expressions. Missing external evidence is unknown.
     pub fn declared_abstract(self) -> Option<bool> {
         self.declared_attributes
-            .and_then(|attributes| literal_boolean_attribute(attributes, "Abstract"))
+            .and_then(|attributes| literal_boolean_attribute(attributes, "Abstract", false))
     }
     pub fn name(self) -> &'a MemberName {
         self.name

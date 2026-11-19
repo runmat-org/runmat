@@ -51,6 +51,7 @@ fn target_handle(class_name: &str) -> (Value, runmat_gc::ExplicitRoot) {
 
 fn dynamic_target_handle(class_name: &str) -> (Value, runmat_gc::ExplicitRoot) {
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: class_name.into(),
         parent: Some(DYNAMICPROPS_CLASS.into()),
@@ -285,6 +286,7 @@ fn dynamic_property_supports_value_access_and_metadata_mutation() {
 fn addprop_rejects_handle_classes_without_dynamicprops_parent() {
     {
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: "PlainHandleForDynamicProps".into(),
             parent: Some(runmat_types::standard::HANDLE.into()),

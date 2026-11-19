@@ -258,8 +258,23 @@ where
     bool::deserialize(deserializer).map(Some)
 }
 
+fn deserialize_present_display_attributes<'de, D>(
+    deserializer: D,
+) -> Result<Option<runmat_types::DisplayAttributeFacts>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    runmat_types::DisplayAttributeFacts::deserialize(deserializer).map(Some)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BytecodeClassMethod {
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_display_attributes",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub name: MethodName,
     pub function_name: String,
     /// Compiler-sealed role; older bytecode component revisions are rejected.
@@ -581,6 +596,12 @@ pub enum Instr {
 
     // Registers a runtime class definition produced by `classdef` lowering.
     RegisterClass {
+        #[serde(
+            default,
+            deserialize_with = "deserialize_present_display_attributes",
+            skip_serializing_if = "Option::is_none"
+        )]
+        display: Option<runmat_types::DisplayAttributeFacts>,
         name: ClassIdentity,
         super_class: Option<ClassIdentity>,
         is_sealed: bool,

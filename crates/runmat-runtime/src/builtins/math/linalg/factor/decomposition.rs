@@ -148,6 +148,7 @@ fn ensure_decomposition_class_registered() {
             methods.insert(
                 method_name.into(),
                 crate::class_registry::RuntimeMethod {
+                    display: None,
                     name: method_name.into(),
                     is_static: false,
                     is_abstract: false,
@@ -163,6 +164,7 @@ fn ensure_decomposition_class_registered() {
         crate::class_registry::register_builtin_class(
             CLASS_IDENTITY,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: CLASS_IDENTITY.into(),
                 parent: None,

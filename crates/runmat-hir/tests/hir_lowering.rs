@@ -1287,6 +1287,49 @@ fn class_attributes_lower_to_semantic_metadata() {
             !hidden
         );
     }
+
+    // Normalized declarations can retain real attributes without an original
+    // authored list. Preserve those facts, while explicit literals above and
+    // below take precedence over presence-only execution normalization.
+    let mut normalized = class.declaration.clone();
+    normalized.declared_attributes.clear();
+    normalized.is_abstract = true;
+    normalized.properties[0].declared_attributes.clear();
+    normalized.properties[0].attributes.is_hidden = true;
+    normalized.methods[0].declared_attributes.clear();
+    normalized.methods[0].attributes.is_hidden = true;
+    normalized.methods[0].attributes.is_abstract = true;
+    assert_eq!(
+        normalized.display_declaration().declared_abstract(),
+        Some(true)
+    );
+    assert_eq!(
+        normalized.properties[0]
+            .display_declaration()
+            .declared_hidden(),
+        Some(true)
+    );
+    let attributes = normalized.methods[0].display_attributes();
+    assert_eq!(attributes.is_hidden, Some(true));
+    assert_eq!(attributes.is_abstract, Some(true));
+
+    let explicit = lower_semantic(
+        "classdef (Abstract=false) ConcreteDisplay\n methods(Abstract=false)\n function out = method(obj)\n out = obj;\n end\n end\n end",
+    );
+    let declaration = &explicit.classes[0].declaration;
+    assert_eq!(
+        declaration.display_declaration().declared_abstract(),
+        Some(false)
+    );
+    assert_eq!(
+        declaration.methods[0].display_attributes().is_abstract,
+        Some(false)
+    );
+    let mut unresolved = declaration.clone();
+    unresolved.declared_attributes[0].value = Some("logical(0)".into());
+    unresolved.methods[0].declared_attributes[0].value = Some("logical(0)".into());
+    assert_eq!(unresolved.display_declaration().declared_abstract(), None);
+    assert_eq!(unresolved.methods[0].display_attributes().is_abstract, None);
 }
 
 #[test]

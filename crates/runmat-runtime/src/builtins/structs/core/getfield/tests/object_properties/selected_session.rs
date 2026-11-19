@@ -63,6 +63,7 @@ fn public_getfield_dependent_getter_uses_selected_session() {
     let selected_scope = selected.enter();
     let class = runmat_types::ClassIdentity::from("SelectedGetfieldSession");
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: class.clone(),
         parent: None,
@@ -82,6 +83,7 @@ fn public_getfield_dependent_getter_uses_selected_session() {
         methods: std::collections::HashMap::from([(
             runmat_types::MethodName::from("get.p"),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: "get.p".into(),
                 is_static: false,
                 is_abstract: false,

@@ -102,6 +102,7 @@ fn register_class() {
                 (
                     name.into(),
                     crate::class_registry::RuntimeMethod {
+                        display: None,
                         name: name.into(),
                         is_static: false,
                         is_abstract: false,
@@ -117,6 +118,7 @@ fn register_class() {
         crate::class_registry::register_builtin_class(
             MINIBATCHQUEUE_CLASS,
             crate::class_registry::RuntimeClass {
+                display: None,
                 name: MINIBATCHQUEUE_CLASS.owned(),
                 parent: Some(runmat_types::standard::HANDLE.owned()),
                 properties,

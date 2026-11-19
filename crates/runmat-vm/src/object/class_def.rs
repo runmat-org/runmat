@@ -14,6 +14,7 @@ pub struct RuntimeClassPropertyRegistration {
 }
 
 pub struct ClassRegistration<P> {
+    pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub name: ClassIdentity,
     pub super_class: Option<ClassIdentity>,
     pub is_sealed: bool,
@@ -27,6 +28,7 @@ pub struct ClassRegistration<P> {
 impl<P> ClassRegistration<P> {
     pub fn map_properties<Q>(self, convert: impl FnMut(P) -> Q) -> ClassRegistration<Q> {
         ClassRegistration {
+            display: self.display,
             name: self.name,
             super_class: self.super_class,
             is_sealed: self.is_sealed,
@@ -43,6 +45,7 @@ pub(crate) fn checked_class_registration(
     registration: ClassRegistration<RuntimeClassPropertyRegistration>,
 ) -> runmat_runtime::class_registry::CheckedClassRegistration {
     let ClassRegistration {
+        display,
         name,
         super_class,
         is_sealed,
@@ -77,6 +80,7 @@ pub(crate) fn checked_class_registration(
         method_map.insert(
             method.name.clone(),
             runmat_runtime::class_registry::RuntimeMethod {
+                display: method.display,
                 name: method.name,
                 role: method.role,
                 is_static: method.is_static,
@@ -90,6 +94,7 @@ pub(crate) fn checked_class_registration(
     }
 
     let def = runmat_runtime::class_registry::RuntimeClass {
+        display,
         events: events
             .into_iter()
             .map(|event| (event.name.clone(), event))

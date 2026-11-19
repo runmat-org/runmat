@@ -45,6 +45,7 @@ fn overloaded_reads_execute_once_for_zero_and_multiple_outputs_and_failures() {
     )))
     .expect("call-port scope");
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "CutoverSequenceRead".into(),
         parent: None,
@@ -52,6 +53,7 @@ fn overloaded_reads_execute_once_for_zero_and_multiple_outputs_and_failures() {
         methods: [(
             "subsref".into(),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: "subsref".into(),
                 is_static: false,
                 is_abstract: false,

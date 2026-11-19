@@ -100,6 +100,7 @@ fn register_test_case() {
             (
                 name.into(),
                 RuntimeMethod {
+                    display: None,
                     name: name.into(),
                     is_static: false,
                     is_abstract: false,
@@ -113,6 +114,7 @@ fn register_test_case() {
         })
         .collect();
     crate::class_registry::register_class(RuntimeClass {
+        display: None,
         events: Default::default(),
         name: TEST_CASE_CLASS.into(),
         parent: Some("handle".into()),
@@ -120,6 +122,7 @@ fn register_test_case() {
         methods,
     });
     crate::class_registry::register_class(RuntimeClass {
+        display: None,
         events: Default::default(),
         name: FUNCTION_TEST_CASE_CLASS.into(),
         parent: Some(TEST_CASE_CLASS.into()),
@@ -160,6 +163,7 @@ fn register_class_with_methods(
     method_names: &[&str],
 ) {
     crate::class_registry::register_class(RuntimeClass {
+        display: None,
         events: Default::default(),
         name: name.into(),
         parent: parent.map(runmat_types::ClassIdentity::from),
@@ -170,6 +174,7 @@ fn register_class_with_methods(
                 (
                     (*method_name).into(),
                     RuntimeMethod {
+                        display: None,
                         name: (*method_name).into(),
                         is_static: false,
                         is_abstract: false,

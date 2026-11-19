@@ -52,6 +52,7 @@ pub(crate) fn ensure_registered() {
         crate::class_registry::register_builtin_class(
             schema::CLASS,
             crate::class_registry::RuntimeClass {
+                display: None,
                 name: schema::CLASS.owned(),
                 parent: None,
                 properties,

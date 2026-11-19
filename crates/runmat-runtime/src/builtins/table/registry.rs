@@ -45,6 +45,7 @@ fn register_nominal_class() {
     crate::class_registry::register_builtin_class(
         NOMINAL_CLASS,
         crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: NOMINAL_CLASS.into(),
             parent: None,
@@ -79,6 +80,7 @@ fn register_tabular_class(name: runmat_types::StaticClassIdentity) {
     crate::class_registry::register_builtin_class(
         name,
         crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: name.into(),
             parent: None,
@@ -108,6 +110,7 @@ fn register_plain_object_class(name: runmat_types::StaticClassIdentity, property
     crate::class_registry::register_builtin_class(
         name,
         crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: name.into(),
             parent: None,
@@ -140,6 +143,7 @@ fn register_dictionary_class() {
         methods.insert(
             method_name.into(),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: method_name.into(),
                 is_static: false,
                 is_abstract: false,
@@ -154,6 +158,7 @@ fn register_dictionary_class() {
     crate::class_registry::register_builtin_class(
         DICTIONARY_CLASS,
         crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: DICTIONARY_CLASS.into(),
             parent: None,

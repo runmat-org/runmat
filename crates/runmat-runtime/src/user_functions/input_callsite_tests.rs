@@ -331,6 +331,7 @@ fn registered_constructor_loads_only_an_unresolved_declared_source() {
             methods.insert(
                 runmat_types::MethodName::from(leaf.as_str()),
                 crate::class_registry::RuntimeMethod {
+                    display: None,
                     name: runmat_types::MethodName::from(leaf.as_str()),
                     is_static: false,
                     is_abstract: false,
@@ -343,6 +344,7 @@ fn registered_constructor_loads_only_an_unresolved_declared_source() {
             );
         }
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             name: identity,
             parent: None,
             properties: std::collections::HashMap::new(),

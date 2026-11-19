@@ -105,12 +105,14 @@ mod tests {
                 role: ClassMethodRole::Constructor,
             }),
             instructions: vec![Instr::RegisterClass {
+                display: None,
                 name: class,
                 super_class: None,
                 is_sealed: false,
                 is_abstract: false,
                 properties: Vec::new(),
                 methods: vec![BytecodeClassMethod {
+                    display: None,
                     name: method,
                     function_name: display_name,
                     role: runmat_types::ClassMethodRole::Constructor,

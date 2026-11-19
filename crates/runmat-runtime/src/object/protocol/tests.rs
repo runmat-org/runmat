@@ -455,6 +455,7 @@ fn owned_path_suffix_uses_selected_session_after_first_step() {
         .expect("call-port scope");
     let class = runmat_types::ClassIdentity::from("OwnedSuffixSession");
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: class.clone(),
         parent: None,
@@ -462,6 +463,7 @@ fn owned_path_suffix_uses_selected_session_after_first_step() {
         methods: std::collections::HashMap::from([(
             runmat_types::MethodName::from("subsref"),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: "subsref".into(),
                 is_static: false,
                 is_abstract: false,

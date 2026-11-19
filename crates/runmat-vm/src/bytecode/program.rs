@@ -2738,12 +2738,14 @@ mod function_registry_tests {
         let mut caller = test_function(1, "caller", "");
         caller.instructions = vec![
             Instr::RegisterClass {
+                display: None,
                 name: "Example".into(),
                 super_class: None,
                 is_sealed: false,
                 is_abstract: false,
                 properties: Vec::new(),
                 methods: vec![crate::bytecode::instr::BytecodeClassMethod {
+                    display: None,
                     name: "plus".into(),
                     function_name: "Example.plus".into(),
                     role: runmat_types::ClassMethodRole::Ordinary,
@@ -2774,6 +2776,7 @@ mod function_registry_tests {
         let mut caller = test_function(1, "caller", "");
         caller.instructions = vec![
             Instr::RegisterClass {
+                display: None,
                 name: "Example".into(),
                 super_class: None,
                 is_sealed: false,
@@ -2790,6 +2793,7 @@ mod function_registry_tests {
                     set_access: runmat_types::MemberAccess::Public,
                 }],
                 methods: vec![crate::bytecode::instr::BytecodeClassMethod {
+                    display: None,
                     name: "get.data".into(),
                     function_name: "Example.get.data".into(),
                     role: runmat_types::ClassMethodRole::Ordinary,

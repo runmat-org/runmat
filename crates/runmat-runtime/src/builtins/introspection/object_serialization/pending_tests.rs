@@ -68,6 +68,7 @@ fn install_pending_saveobj(
 
 fn register_pending_class() {
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "PendingMatSave".into(),
         parent: None,
@@ -75,6 +76,7 @@ fn register_pending_class() {
         methods: [(
             "saveobj".into(),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: "saveobj".into(),
                 is_static: false,
                 is_abstract: false,
@@ -168,6 +170,7 @@ fn selected_load_product(runtime: &crate::context::RuntimeContext) -> Rc<Selecte
             HashMap::from([(
                 class.clone(),
                 SelectedReceiverClassDeclaration {
+                    display: None,
                     parent: None,
                     properties: HashMap::from([(
                         runmat_types::MemberName::from("child"),
@@ -186,6 +189,7 @@ fn selected_load_product(runtime: &crate::context::RuntimeContext) -> Rc<Selecte
             HashMap::from([(
                 owner.clone(),
                 Arc::new(SelectedReceiverMethodDeclaration {
+                    display: None,
                     owner: owner.clone(),
                     is_abstract: false,
                     access: runmat_types::MemberAccess::Public,
@@ -315,6 +319,7 @@ fn typed_mat_load_keeps_decoded_child_rooted_during_pending_selected_loadobj() {
         crate::class_registry::register_builtin_class(
             runmat_types::StaticClassIdentity::new("PendingMatChild"),
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: "PendingMatChild".into(),
                 parent: None,

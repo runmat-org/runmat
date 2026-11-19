@@ -49,6 +49,7 @@ fn ensure_bag_of_ngrams_class_registered() {
         crate::class_registry::register_builtin_class(
             BAG_OF_NGRAMS_CLASS,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: BAG_OF_NGRAMS_CLASS.into(),
                 parent: None,

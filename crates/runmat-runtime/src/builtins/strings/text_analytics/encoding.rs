@@ -377,6 +377,7 @@ fn ensure_word_encoding_class_registered() {
         crate::class_registry::register_builtin_class(
             WORD_ENCODING_CLASS,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: WORD_ENCODING_CLASS.into(),
                 parent: None,

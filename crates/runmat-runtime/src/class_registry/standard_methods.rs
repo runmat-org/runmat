@@ -16,6 +16,7 @@ pub(crate) fn standard_runtime_methods(
         .methods
         .into_iter()
         .map(|method| {
+            let display = Some(method.display_attributes());
             let function_name = match method.callable {
                 CallableIdentity::Builtin(id) => id.0,
                 CallableIdentity::ExternalName(name) => name
@@ -30,6 +31,7 @@ pub(crate) fn standard_runtime_methods(
             (
                 name.clone(),
                 RuntimeMethod {
+                    display,
                     name,
                     is_static: method.is_static,
                     is_abstract: method.attributes.is_abstract,
@@ -69,6 +71,7 @@ mod tests {
                 assert_eq!(actual.is_abstract, declared.attributes.is_abstract);
                 assert_eq!(actual.is_sealed, declared.attributes.is_sealed);
                 assert_eq!(actual.access, declared.attributes.access);
+                assert_eq!(actual.display, Some(declared.display_attributes()));
                 assert_eq!(
                     actual.implicit_class_argument,
                     declared.implicit_class_argument

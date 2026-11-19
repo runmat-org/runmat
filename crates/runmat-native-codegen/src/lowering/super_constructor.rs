@@ -72,6 +72,7 @@ pub(super) fn lower(
             .iter()
             .map(|method| {
                 Ok(NativeClassMethod {
+                    display: Some(method.display_attributes()),
                     name: method.name.clone(),
                     function: method.function,
                     is_static: method.is_static,
@@ -115,6 +116,7 @@ pub(super) fn lower(
             }
         }
         classes.push(NativeClassDeclaration {
+            display: Some(class.display_declaration().attributes()),
             class: identity,
             parent,
             is_sealed: class.is_sealed,

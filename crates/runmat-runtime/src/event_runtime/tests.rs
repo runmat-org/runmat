@@ -44,6 +44,7 @@ fn register_source(name: &str, access: EventAccess) -> runmat_types::ClassIdenti
         span: Default::default(),
     };
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         name: identity.clone(),
         parent: Some(standard::HANDLE.owned()),
         properties: HashMap::new(),
@@ -161,6 +162,7 @@ fn default_and_subclass_event_data_reach_callbacks_as_second_argument() {
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         let derived = runmat_types::ClassIdentity::from("EventAdmissionPayloadDerived");
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             name: derived.clone(),
             parent: Some(standard::EVENT_DATA.owned()),
             properties: HashMap::new(),
@@ -191,6 +193,7 @@ fn callback_republication_stops_later_delivery_without_replay() {
                 assert_eq!(args.len(), 2);
                 observed.fetch_add(1, Ordering::SeqCst);
                 crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+                    display: None,
                     name: changed_source.clone(),
                     parent: Some(standard::HANDLE.owned()),
                     properties: HashMap::new(),

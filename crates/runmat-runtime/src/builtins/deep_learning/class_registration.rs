@@ -16,6 +16,7 @@ pub(in crate::builtins) fn ensure_dlarray_class_registered() {
         crate::class_registry::register_builtin_class(
             runmat_types::standard::DL_ARRAY,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: runmat_types::standard::DL_ARRAY.owned(),
                 parent: None,
@@ -59,6 +60,7 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
         crate::class_registry::register_abstract_builtin_class(
             LAYER_CLASS,
             crate::class_registry::RuntimeClass {
+                display: None,
                 name: LAYER_CLASS.owned(),
                 parent: None,
                 properties: ["Name", "Description"]
@@ -137,6 +139,7 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
         crate::class_registry::register_builtin_class(
             identity,
             crate::class_registry::RuntimeClass {
+                display: None,
                 name: identity.owned(),
                 parent: Some(LAYER_CLASS.owned()),
                 properties,
@@ -153,6 +156,7 @@ pub(in crate::builtins) fn ensure_layer_graph_class_registered() {
         crate::class_registry::register_builtin_class(
             identity,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: identity.owned(),
                 parent: None,
@@ -254,6 +258,7 @@ pub(in crate::builtins) fn ensure_network_class_registered(
             methods.insert(
                 name.into(),
                 crate::class_registry::RuntimeMethod {
+                    display: None,
                     name: name.into(),
                     is_static: false,
                     is_abstract: false,
@@ -268,6 +273,7 @@ pub(in crate::builtins) fn ensure_network_class_registered(
         crate::class_registry::register_builtin_class(
             identity,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: identity.owned(),
                 parent: None,

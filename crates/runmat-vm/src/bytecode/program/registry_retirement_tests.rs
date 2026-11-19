@@ -1054,12 +1054,14 @@ fn retained_execution_stack_does_not_borrow_published_method_targets() {
 
     let mut published_registration = function(1, "first", 7);
     published_registration.instructions = vec![super::Instr::RegisterClass {
+        display: None,
         name: "Example".into(),
         super_class: None,
         is_sealed: false,
         is_abstract: false,
         properties: Vec::new(),
         methods: vec![crate::bytecode::instr::BytecodeClassMethod {
+            display: None,
             name: "pure".into(),
             function_name: "Example.pure".into(),
             role: runmat_types::ClassMethodRole::Ordinary,

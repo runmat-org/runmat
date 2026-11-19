@@ -233,6 +233,7 @@ fn ensure_on_cleanup_class_registered() {
     methods.insert(
         "delete".into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: "delete".into(),
             is_static: false,
             is_abstract: false,
@@ -246,6 +247,7 @@ fn ensure_on_cleanup_class_registered() {
     methods.insert(
         "cancel".into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: "cancel".into(),
             is_static: false,
             is_abstract: false,
@@ -259,6 +261,7 @@ fn ensure_on_cleanup_class_registered() {
     crate::class_registry::register_builtin_class(
         ON_CLEANUP_CLASS,
         crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: ON_CLEANUP_CLASS.into(),
             parent: Some(runmat_types::standard::HANDLE.into()),

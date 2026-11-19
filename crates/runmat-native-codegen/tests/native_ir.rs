@@ -1002,6 +1002,7 @@ fn native_class_declarations_reject_forged_parent_default_and_constructor_owner(
     forged
         .class_declarations
         .push(runmat_native_codegen::NativeClassDeclaration {
+            display: None,
             class: identity.clone(),
             parent: Some(identity.clone()),
             is_sealed: false,
@@ -1085,6 +1086,7 @@ fn native_class_declarations_reject_forged_parent_default_and_constructor_owner(
     forged
         .class_declarations
         .push(runmat_native_codegen::NativeClassDeclaration {
+            display: None,
             class: parent,
             parent: Some(identity),
             is_sealed: false,
@@ -1191,6 +1193,67 @@ fn generic_native_retains_unused_super_call_without_closing_external_parent() {
                 && owner.role == runmat_types::ClassMethodRole::Constructor
         }) && function.super_constructor_calls() == vec![(class.clone(), parent.clone())]
     }));
+    let known = runmat_types::DisplayAttributeFacts {
+        is_hidden: Some(false),
+        is_abstract: Some(false),
+    };
+    assert_eq!(assembly.class_declarations[0].display, Some(known));
+    assert_eq!(
+        assembly.class_declarations[0].methods[0].display,
+        Some(known)
+    );
+    for expected in [
+        None,
+        Some(known),
+        Some(runmat_types::DisplayAttributeFacts {
+            is_hidden: Some(true),
+            ..known
+        }),
+        Some(runmat_types::DisplayAttributeFacts {
+            is_hidden: None,
+            is_abstract: None,
+        }),
+    ] {
+        let mut changed = assembly.clone();
+        changed.class_declarations[0].display = expected;
+        changed.class_declarations[0].methods[0].display = expected;
+        let bytes = changed.canonical_bytes().unwrap();
+        let decoded = runmat_native_codegen::NativeAssembly::from_canonical_bytes(&bytes).unwrap();
+        assert_eq!(decoded.class_declarations[0].display, expected);
+        assert_eq!(decoded.class_declarations[0].methods[0].display, expected);
+        // Legacy method booleans already exist in Native IR. Class Hidden
+        // does not: it remains None, independently of the execution flags.
+        assert_eq!(
+            decoded.class_declarations[0].methods[0].display_attributes(),
+            expected.unwrap_or(known)
+        );
+        assert_eq!(decoded.canonical_bytes().unwrap(), bytes);
+        if expected.is_none() {
+            let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert!(value["class_declarations"][0].get("display").is_none());
+            assert!(value["class_declarations"][0]["methods"][0]
+                .get("display")
+                .is_none());
+            for invalid in [
+                serde_json::Value::Null,
+                serde_json::json!({"is_hidden":null}),
+                serde_json::json!({"is_hidden":false,"unknown":true}),
+            ] {
+                let mut malformed = value.clone();
+                malformed["class_declarations"][0]["display"] = invalid.clone();
+                assert!(runmat_native_codegen::NativeAssembly::from_canonical_bytes(
+                    &serde_json::to_vec(&malformed).unwrap()
+                )
+                .is_err());
+                let mut malformed = value.clone();
+                malformed["class_declarations"][0]["methods"][0]["display"] = invalid;
+                assert!(runmat_native_codegen::NativeAssembly::from_canonical_bytes(
+                    &serde_json::to_vec(&malformed).unwrap()
+                )
+                .is_err());
+            }
+        }
+    }
 }
 
 #[test]

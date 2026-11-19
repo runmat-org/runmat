@@ -15,6 +15,7 @@ fn register_source_constructor(session: &RunMatSession, class_name: &str) {
     methods.insert(
         method.clone(),
         runmat_runtime::class_registry::RuntimeMethod {
+            display: None,
             name: method,
             is_static: false,
             is_abstract: false,
@@ -27,6 +28,7 @@ fn register_source_constructor(session: &RunMatSession, class_name: &str) {
     );
     let _selected = session.runtime_context().enter();
     runmat_runtime::class_registry::register_class(runmat_runtime::class_registry::RuntimeClass {
+        display: None,
         name: class,
         parent: None,
         properties: std::collections::HashMap::new(),

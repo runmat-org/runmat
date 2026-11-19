@@ -16,6 +16,7 @@ use std::sync::{
 
 fn class(name: &str) -> RuntimeClass {
     let mut class = RuntimeClass {
+        display: None,
         events: Default::default(),
         name: name.into(),
         parent: None,
@@ -56,6 +57,7 @@ fn setter(class: &mut RuntimeClass, function: &str) {
     class.methods.insert(
         "set.Dependent".into(),
         RuntimeMethod {
+            display: None,
             name: "set.Dependent".into(),
             is_static: false,
             is_abstract: false,
@@ -508,6 +510,7 @@ fn overloaded_assignment_runs_once_and_listener_writes_remain_unsupported() {
             definition.methods.insert(
                 "subsasgn".into(),
                 RuntimeMethod {
+                    display: None,
                     name: "subsasgn".into(),
                     is_static: false,
                     is_abstract: false,

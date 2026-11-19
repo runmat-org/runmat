@@ -15,6 +15,7 @@ fn optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown
         Bytecode::with_instructions(
             vec![
                 Instr::RegisterClass {
+                    display: None,
                     name: "ClassDisplayWireFixture".into(),
                     super_class: None,
                     is_sealed: false,
@@ -44,6 +45,92 @@ fn optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown
         _ => panic!("class instruction"),
     };
     let public = script(Some(false));
+    let attribute_cases = [
+        None,
+        Some(runmat_types::DisplayAttributeFacts {
+            is_hidden: Some(false),
+            is_abstract: Some(false),
+        }),
+        Some(runmat_types::DisplayAttributeFacts {
+            is_hidden: Some(true),
+            is_abstract: Some(true),
+        }),
+        Some(runmat_types::DisplayAttributeFacts {
+            is_hidden: None,
+            is_abstract: None,
+        }),
+    ];
+    for expected in attribute_cases {
+        let mut code = script(None);
+        let Instr::RegisterClass {
+            display,
+            methods,
+            is_abstract,
+            ..
+        } = &mut code.instructions[0]
+        else {
+            unreachable!()
+        };
+        *display = expected;
+        *is_abstract = expected
+            .and_then(|facts| facts.is_abstract)
+            .unwrap_or(false);
+        methods.push(crate::bytecode::instr::BytecodeClassMethod {
+            display: expected,
+            name: "method".into(),
+            function_name: "ClassDisplayWireFixture.method".into(),
+            role: runmat_types::ClassMethodRole::Ordinary,
+            is_static: false,
+            is_abstract: *is_abstract,
+            is_sealed: false,
+            access: runmat_types::MemberAccess::Public,
+        });
+        let bytes = encode_interpreter_script_v2(&code).unwrap();
+        if expected.is_some() {
+            let mut absent = code.clone();
+            let Instr::RegisterClass {
+                display, methods, ..
+            } = &mut absent.instructions[0]
+            else {
+                unreachable!()
+            };
+            *display = None;
+            methods[0].display = None;
+            assert_ne!(bytes, encode_interpreter_script_v2(&absent).unwrap());
+            assert_ne!(
+                crate::bytecode::program::local_bytecode_semantic_fingerprint(&code).unwrap(),
+                crate::bytecode::program::local_bytecode_semantic_fingerprint(&absent).unwrap()
+            );
+        }
+        let decoded = decode_interpreter_script_v2(&bytes).unwrap();
+        let Instr::RegisterClass {
+            display, methods, ..
+        } = &decoded.instructions[0]
+        else {
+            unreachable!()
+        };
+        assert_eq!(*display, expected);
+        assert_eq!(methods[0].display, expected);
+        assert_eq!(encode_interpreter_script_v2(&decoded).unwrap(), bytes);
+        let registry = FunctionRegistry::new(HashMap::from([(
+            FunctionId(0),
+            FunctionBytecode {
+                instructions: code.instructions,
+                ..Default::default()
+            },
+        )]));
+        let bytes = encode_interpreter_program_v2(&registry).unwrap();
+        let decoded = decode_interpreter_program_v2(&bytes).unwrap();
+        let Instr::RegisterClass {
+            display, methods, ..
+        } = &decoded.functions[&FunctionId(0)].instructions[0]
+        else {
+            unreachable!()
+        };
+        assert_eq!(*display, expected);
+        assert_eq!(methods[0].display, expected);
+        assert_eq!(encode_interpreter_program_v2(&decoded).unwrap(), bytes);
+    }
     // Abstract is independently optional. Earlier same-revision receipts
     // cannot acquire a concrete-property default from the current reader.
     for expected in [None, Some(false), Some(true)] {
@@ -117,6 +204,9 @@ fn optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown
     // This is not a migration of older component versions or 0.7.2 data.
     let earlier = script(None);
     let earlier_value = serde_json::to_value(&earlier).unwrap();
+    assert!(earlier_value["instructions"][0]["RegisterClass"]
+        .get("display")
+        .is_none());
     assert!(
         earlier_value["instructions"][0]["RegisterClass"]["properties"][0]
             .get("is_hidden")
@@ -139,6 +229,7 @@ fn optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown
     // Same class spelling, including a current registry publication, is not
     // evidence that an earlier executable's absent visibility is false.
     runmat_runtime::class_registry::register_class(runmat_runtime::class_registry::RuntimeClass {
+        display: None,
         name: "ClassDisplayWireFixture".into(),
         parent: None,
         properties: HashMap::new(),
@@ -174,6 +265,26 @@ fn optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown
     )
     .unwrap();
     assert!(decode_interpreter_script_v2(&noncanonical).is_err());
+    for invalid in [
+        serde_json::Value::Null,
+        serde_json::json!({"is_hidden":null}),
+        serde_json::json!({"is_hidden":false,"unrecognized":true}),
+    ] {
+        let mut value = serde_json::to_value(&earlier).unwrap();
+        value["instructions"][0]["RegisterClass"]["display"] = invalid.clone();
+        let noncanonical = super::envelope::encode_payload(
+            InterpreterPayloadForm::ScriptV2,
+            SCRIPT_V2_PREAMBLE,
+            &[("bytecode", BYTECODE_SCHEMA_VERSION)],
+            &value,
+        )
+        .unwrap();
+        assert!(decode_interpreter_script_v2(&noncanonical).is_err());
+        assert!(serde_json::from_value::<crate::bytecode::instr::BytecodeClassMethod>(serde_json::json!({
+            "display":invalid, "name":"method", "function_name":"ClassDisplayWireFixture.method",
+            "role":"Ordinary", "is_static":false, "is_abstract":false, "is_sealed":false, "access":"Public"
+        })).is_err());
+    }
     let mut explicit_null = earlier_value;
     explicit_null["instructions"][0]["RegisterClass"]["properties"][0]["is_hidden"] =
         serde_json::Value::Null;

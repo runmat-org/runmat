@@ -102,6 +102,7 @@ fn unary_object_overloads_preserve_errors_and_reject_missing_method() {
     )))
     .expect("call-port scope");
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "UnaryFixture".into(),
         parent: None,
@@ -109,6 +110,7 @@ fn unary_object_overloads_preserve_errors_and_reject_missing_method() {
         methods: [(
             "uminus".into(),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: "uminus".into(),
                 is_static: false,
                 is_abstract: false,

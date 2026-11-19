@@ -2401,6 +2401,7 @@ mod tests {
         parent_methods.insert(
             child_name.clone().into(),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: child_name.clone().into(),
                 is_static: true,
                 is_abstract: false,
@@ -2412,6 +2413,7 @@ mod tests {
             },
         );
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: parent_name.clone().into(),
             parent: None,
@@ -2419,6 +2421,7 @@ mod tests {
             methods: parent_methods,
         });
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: child_name.clone().into(),
             parent: Some(parent_name.into()),
@@ -2442,6 +2445,7 @@ mod tests {
         private_methods.insert(
             private_class_name.clone().into(),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: private_class_name.clone().into(),
                 is_static: true,
                 is_abstract: false,
@@ -2453,6 +2457,7 @@ mod tests {
             },
         );
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: private_class_name.clone().into(),
             parent: None,
@@ -2468,6 +2473,7 @@ mod tests {
         public_methods.insert(
             public_class_name.clone().into(),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: public_class_name.clone().into(),
                 is_static: true,
                 is_abstract: false,
@@ -2479,6 +2485,7 @@ mod tests {
             },
         );
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: public_class_name.clone().into(),
             parent: None,
@@ -2499,6 +2506,7 @@ mod tests {
         let class_name = unique_class_name("runtime_static_dispatch");
         let fn_name = unique_class_name("runtime_static_fn");
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: class_name.clone().into(),
             parent: None,
@@ -2508,6 +2516,7 @@ mod tests {
                 methods.insert(
                     "zero".into(),
                     crate::class_registry::RuntimeMethod {
+                        display: None,
                         name: "zero".into(),
                         is_static: true,
                         is_abstract: false,
@@ -2578,6 +2587,7 @@ mod tests {
         assert_eq!(out, Value::Num(77.0));
         let child = unique_class_name("runtime_static_child");
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             events: Default::default(),
             name: child.clone().into(),
             parent: Some(class_name.clone().into()),
@@ -2679,6 +2689,7 @@ mod tests {
             },
         };
         let declaration = crate::class_registry::RuntimeMethod {
+            display: None,
             name: method.clone(),
             is_static: true,
             is_abstract: false,
@@ -2714,6 +2725,7 @@ mod tests {
         crate::class_registry::register_checked_classes(vec![
             crate::class_registry::CheckedClassRegistration {
                 class: crate::class_registry::RuntimeClass {
+                    display: None,
                     name: class.clone(),
                     parent: None,
                     properties: HashMap::new(),
@@ -2722,6 +2734,7 @@ mod tests {
                         (
                             instance_method.clone(),
                             crate::class_registry::RuntimeMethod {
+                                display: None,
                                 name: instance_method.clone(),
                                 is_static: false,
                                 is_abstract: false,

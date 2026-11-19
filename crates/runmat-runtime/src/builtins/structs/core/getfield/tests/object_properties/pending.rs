@@ -37,6 +37,7 @@ fn pending_public_getfield_restores_enclosing_session_and_drops_getter() {
     let selected_setup_scope = selected.enter();
     let class = runmat_types::ClassIdentity::from("PendingSelectedGetfieldSession");
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: class.clone(),
         parent: None,
@@ -56,6 +57,7 @@ fn pending_public_getfield_restores_enclosing_session_and_drops_getter() {
         methods: std::collections::HashMap::from([(
             runmat_types::MethodName::from("get.p"),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: "get.p".into(),
                 is_static: false,
                 is_abstract: false,

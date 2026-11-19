@@ -6,6 +6,7 @@ pub(super) fn ensure() {
     CLASS_REGISTRATION.ensure(|| {
         let declaration = runmat_builtins::standard_class_declaration(&CLASS.owned())
             .expect("canonical optimization variable class");
+        let display = Some(declaration.display_declaration().attributes());
         let properties = declaration
             .properties
             .into_iter()
@@ -34,6 +35,7 @@ pub(super) fn ensure() {
         crate::class_registry::register_builtin_class(
             CLASS,
             crate::class_registry::RuntimeClass {
+                display,
                 name: CLASS.owned(),
                 parent: None,
                 properties,

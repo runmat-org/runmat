@@ -323,6 +323,7 @@ mod tests {
         let declaration = FunctionBytecode {
             function: FunctionId(4),
             instructions: vec![Instr::RegisterClass {
+                display: None,
                 name: base.clone(),
                 super_class: None,
                 is_sealed: false,

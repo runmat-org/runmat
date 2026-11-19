@@ -279,6 +279,7 @@ mod tests {
 
     fn class(name: &str, parent: Option<ClassIdentity>) -> RuntimeClass {
         RuntimeClass {
+            display: None,
             name: ClassIdentity::new(name).expect("class identity"),
             parent,
             properties: HashMap::new(),

@@ -162,6 +162,7 @@ fn object_overload_uses_inherited_remapped_method_metadata() {
     methods.insert(
         NUM_ARGUMENTS_FROM_SUBSCRIPT_METHOD.into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: NUM_ARGUMENTS_FROM_SUBSCRIPT_METHOD.into(),
             is_static: false,
             is_abstract: false,
@@ -173,6 +174,7 @@ fn object_overload_uses_inherited_remapped_method_metadata() {
         },
     );
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: base.into(),
         parent: None,
@@ -180,6 +182,7 @@ fn object_overload_uses_inherited_remapped_method_metadata() {
         methods,
     });
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: child.into(),
         parent: Some(base.into()),

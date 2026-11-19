@@ -14,6 +14,7 @@ use crate::BoundFunctionBinding;
 /// unit from the constructor. Local function numbers alone select nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectedReceiverMethodDeclaration {
+    pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub owner: ClassMethodOwner,
     pub is_abstract: bool,
     pub access: MemberAccess,
@@ -32,6 +33,7 @@ pub struct SelectedReceiverPropertyDeclaration {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectedReceiverClassDeclaration {
+    pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub parent: Option<ClassIdentity>,
     pub properties: HashMap<MemberName, SelectedReceiverPropertyDeclaration>,
     pub events: HashMap<MemberName, EventDeclaration>,
@@ -312,6 +314,7 @@ mod tests {
         let derived_owner = owner(&derived);
         let declaration = |owner| {
             Arc::new(SelectedReceiverMethodDeclaration {
+                display: None,
                 owner,
                 is_abstract: false,
                 access: MemberAccess::Public,
@@ -327,6 +330,7 @@ mod tests {
                     (
                         derived.clone(),
                         SelectedReceiverClassDeclaration {
+                            display: None,
                             parent: Some(base.clone()),
                             properties: HashMap::new(),
                             events: HashMap::new(),
@@ -335,6 +339,7 @@ mod tests {
                     (
                         base.clone(),
                         SelectedReceiverClassDeclaration {
+                            display: None,
                             parent: None,
                             properties: HashMap::new(),
                             events: HashMap::new(),
@@ -406,6 +411,7 @@ mod tests {
                 HashMap::from([(
                     class.clone(),
                     SelectedReceiverClassDeclaration {
+                        display: None,
                         parent: None,
                         properties: HashMap::new(),
                         events: HashMap::new(),

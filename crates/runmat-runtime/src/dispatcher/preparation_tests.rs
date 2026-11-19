@@ -118,6 +118,7 @@ fn registered_instance_method_sees_original_operand_and_skips_legacy_service() {
     methods.insert(
         "mean".into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: "mean".into(),
             is_static: false,
             is_abstract: false,
@@ -129,6 +130,7 @@ fn registered_instance_method_sees_original_operand_and_skips_legacy_service() {
         },
     );
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: class.into(),
         parent: None,

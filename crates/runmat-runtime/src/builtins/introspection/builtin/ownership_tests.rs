@@ -61,6 +61,7 @@ fn builtin_bypasses_methods_and_constructors_without_republishing_captures() {
         methods.insert(
             "mean".into(),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: "mean".into(),
                 is_static: false,
                 is_abstract: false,
@@ -72,6 +73,7 @@ fn builtin_bypasses_methods_and_constructors_without_republishing_captures() {
             },
         );
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+            display: None,
             name: class.into(),
             parent: None,
             properties: Default::default(),

@@ -15,6 +15,7 @@ fn class_name(prefix: &str) -> ClassIdentity {
 
 fn method(name: &str, access: MemberAccess, is_static: bool) -> RuntimeMethod {
     RuntimeMethod {
+        display: None,
         name: name.into(),
         is_static,
         is_abstract: false,
@@ -32,6 +33,7 @@ fn register(
     methods: impl IntoIterator<Item = RuntimeMethod>,
 ) {
     crate::class_registry::register_class(RuntimeClass {
+        display: None,
         events: Default::default(),
         name,
         parent,
@@ -227,6 +229,7 @@ fn method_frame_context_requires_the_exact_current_binding() {
         let projection = crate::class_registry::prepare_selected_class_projection(vec![
             crate::class_registry::CheckedClassRegistration {
                 class: RuntimeClass {
+                    display: None,
                     name: class.clone(),
                     parent: None,
                     properties: HashMap::from([(

@@ -198,6 +198,7 @@ mod tests {
     fn standard_data_identity_and_subclass_admission() {
         let name = ClassIdentity::from("EventDataDerivedSourceTest");
         register_class(RuntimeClass {
+            display: None,
             name: name.clone(),
             parent: Some(standard::EVENT_DATA.owned()),
             properties: Default::default(),

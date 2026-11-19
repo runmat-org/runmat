@@ -34,9 +34,9 @@ facts through script and function-registry artifacts.
 The existing HIR declaration fixtures exercise local/external definition order,
 hidden/public-get visibility, private-set visibility and borrowed identity.
 
-## Carry an exact receipt to Runtime next
+## Retain facts in the selected Runtime receipt
 
-The current executable path still loses facts after the new view:
+The executable path carries declaration facts through the existing records:
 
 1. `compiler/core.rs::hir_class_registrations_for_source` has the original class
    declaration and now visits its typed display view.
@@ -80,9 +80,43 @@ These Copy facts add no map, Arc, names, Values, execution lease or backedge.
 They live in existing property records and follow those records' ownership.
 This does not certify finite class-registration/container allocation, nor
 grant a renderer allocation budget. Unknown visibility keeps detailed object
-display unavailable. Method/class Hidden still need portable/receiver retention.
-Inherited abstract-property ordering and superclass visibility still need
-qualification before rendering.
+display unavailable. Inherited abstract-property ordering and complete
+superclass/method surfaces still need qualification before rendering.
+
+Class and method display attributes now use one optional DisplayAttributeFacts
+record containing optional Hidden and authored Abstract evidence. RegisterClass,
+BytecodeClassMethod, Native IR, ordinary RuntimeClass/RuntimeMethod and the
+existing frozen receiver records carry these inline facts. They add no separate
+map or Arc. Forwarding and same-class declaration comparison include the record.
+The compiler and Native IR producer read the original declaration view, and
+normalized standard method registration retains its already-owned attributes.
+Other literal registrations remain explicitly unknown.
+
+Current normalized source declarations can retain real Hidden/Abstract facts
+without an original attribute list. The view preserves those existing fields;
+an explicit authored boolean takes precedence. An unevaluated or duplicate
+attribute remains unknown. This source projection does not infer evidence for
+an older wire record that omitted its display facts.
+
+Absent class/method records in earlier bytecode remain unknown; they do not
+acquire false from execution flags or a later registry. Native IR already stored
+normalized method attributes, so older Native IR method records retain those
+actual booleans. A newer explicit record can retain unknown authored expressions
+without falling back to those flags. Earlier Native IR class records have no
+Hidden evidence and remain unknown. Optional objects and their optional booleans
+reject explicit null, and known records participate in canonical identity.
+
+Authored Abstract display evidence is independent of the existing execution
+control. Literal Abstract=false and Sealed=false execution normalization has a
+separate known presence-only issue; this bridge does not repair those controls.
+Property/method Hidden=false and negated attribute syntax have separate source
+repairs. Nonliteral attribute expressions are not evaluated by the display view.
+
+SelectedReceiverDeclarations intentionally retains executable Ordinary methods;
+constructor declarations stay in the existing selected product and separate
+constructor binding. Do not widen that execution map to manufacture a complete
+public-method list. Constructor display metadata on an issued receiver needs
+an explicit non-executable owner before that list can be declared complete.
 
 ## Reuse the display and console owners
 

@@ -63,6 +63,7 @@ fn ensure_class() {
         crate::class_registry::register_builtin_class(
             GPU_DEVICE_CLASS,
             RuntimeClass {
+                display: None,
                 name: GPU_DEVICE_CLASS.into(),
                 parent: Some(runmat_types::standard::HANDLE.into()),
                 methods,
@@ -74,6 +75,7 @@ fn ensure_class() {
 }
 fn method(name: MethodName, binding: &'static str) -> RuntimeMethod {
     RuntimeMethod {
+        display: None,
         name,
         is_static: false,
         is_abstract: false,

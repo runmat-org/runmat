@@ -169,6 +169,7 @@ fn owned_object_array_projection_preserves_class_shape_and_source_aliases() {
                 HashMap::from([(
                     class.clone(),
                     SelectedReceiverClassDeclaration {
+                        display: None,
                         parent: None,
                         properties: HashMap::new(),
                         events: HashMap::new(),

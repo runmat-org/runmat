@@ -160,6 +160,7 @@ fn visit<'a>(
             .insert(
                 method.name.clone(),
                 RuntimeMethod {
+                    display: Some(method.display_attributes()),
                     name: method.name.clone(),
                     is_static: method.is_static,
                     is_abstract: method.attributes.is_abstract,
@@ -189,6 +190,7 @@ fn visit<'a>(
         .map(|event| (event.name.clone(), event.clone()))
         .collect();
     let definition = RuntimeClass {
+        display: class.display,
         name: class.class.clone(),
         parent: class.parent.clone(),
         properties,
@@ -218,6 +220,7 @@ mod tests {
     #[test]
     fn unsupported_class_default_rejects_before_any_registration() {
         let class = NativeClassDeclaration {
+            display: None,
             class: ClassIdentity::new("DefaultClass").expect("class"),
             parent: None,
             is_sealed: false,

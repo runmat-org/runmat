@@ -102,6 +102,7 @@ fn load_static_member_resolves_inherited_static_property_value() {
         },
     );
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: parent_name.clone(),
         parent: None,
@@ -109,6 +110,7 @@ fn load_static_member_resolves_inherited_static_property_value() {
         methods: HashMap::new(),
     });
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: child_name.clone(),
         parent: Some(parent_name.clone()),
@@ -142,6 +144,7 @@ fn store_member_updates_inherited_static_property_owner_slot() {
         },
     );
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: parent_name.clone(),
         parent: None,
@@ -149,6 +152,7 @@ fn store_member_updates_inherited_static_property_owner_slot() {
         methods: HashMap::new(),
     });
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: child_name.clone(),
         parent: Some(parent_name.clone()),
@@ -180,6 +184,7 @@ fn load_static_member_resolves_inherited_static_method() {
     parent_methods.insert(
         "build".into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: "build".into(),
             is_static: true,
             is_abstract: false,
@@ -191,6 +196,7 @@ fn load_static_member_resolves_inherited_static_method() {
         },
     );
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: parent_name.clone(),
         parent: None,
@@ -198,6 +204,7 @@ fn load_static_member_resolves_inherited_static_method() {
         methods: parent_methods,
     });
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: child_name.clone(),
         parent: Some(parent_name.clone()),
@@ -222,6 +229,7 @@ fn load_member_uses_inherited_subsref_for_missing_property() {
     parent_methods.insert(
         "subsref".into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: "subsref".into(),
             is_static: false,
             is_abstract: false,
@@ -233,6 +241,7 @@ fn load_member_uses_inherited_subsref_for_missing_property() {
         },
     );
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: parent_name.clone(),
         parent: None,
@@ -240,6 +249,7 @@ fn load_member_uses_inherited_subsref_for_missing_property() {
         methods: parent_methods,
     });
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: child_name.clone(),
         parent: Some(parent_name),
@@ -262,6 +272,7 @@ fn store_member_uses_inherited_subsasgn_for_missing_property() {
     parent_methods.insert(
         "subsasgn".into(),
         crate::class_registry::RuntimeMethod {
+            display: None,
             name: "subsasgn".into(),
             is_static: false,
             is_abstract: false,
@@ -273,6 +284,7 @@ fn store_member_uses_inherited_subsasgn_for_missing_property() {
         },
     );
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: parent_name.clone(),
         parent: None,
@@ -280,6 +292,7 @@ fn store_member_uses_inherited_subsasgn_for_missing_property() {
         methods: parent_methods,
     });
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: child_name.clone(),
         parent: Some(parent_name),

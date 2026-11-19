@@ -67,6 +67,7 @@ fn ensure_class_registered() {
         crate::class_registry::register_builtin_class(
             CLASS_IDENTITY,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: CLASS_IDENTITY.into(),
                 parent: Some(runmat_types::standard::HANDLE.into()),

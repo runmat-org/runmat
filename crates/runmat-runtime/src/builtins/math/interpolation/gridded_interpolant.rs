@@ -241,6 +241,7 @@ fn ensure_gridded_interpolant_class_registered() {
         methods.insert(
             OBJECT_SUBSREF_METHOD.into(),
             crate::class_registry::RuntimeMethod {
+                display: None,
                 name: OBJECT_SUBSREF_METHOD.into(),
                 is_static: false,
                 is_abstract: false,
@@ -254,6 +255,7 @@ fn ensure_gridded_interpolant_class_registered() {
         crate::class_registry::register_builtin_class(
             CLASS_IDENTITY,
             crate::class_registry::RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: CLASS_IDENTITY.into(),
                 parent: None,

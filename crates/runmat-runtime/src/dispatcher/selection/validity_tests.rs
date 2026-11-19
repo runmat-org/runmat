@@ -141,12 +141,14 @@ fn validity_query_uses_selected_binding_for_execution_and_observation() {
         crate::class_registry::register_checked_classes(vec![
             crate::class_registry::CheckedClassRegistration {
                 class: crate::class_registry::RuntimeClass {
+                    display: None,
                     name: class.clone(),
                     parent: None,
                     properties: Default::default(),
                     methods: std::collections::HashMap::from([(
                         method.clone(),
                         crate::class_registry::RuntimeMethod {
+                            display: None,
                             name: method.clone(),
                             is_static: false,
                             is_abstract: false,

@@ -876,6 +876,7 @@ fn suspending_subscript_prefix_is_prepared_once_before_end_and_suffix() {
     ))
     .expect("call-port scope");
     runmat_runtime::class_registry::register_class(runmat_runtime::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "SuspendingPrefixObject".into(),
         parent: None,
@@ -883,6 +884,7 @@ fn suspending_subscript_prefix_is_prepared_once_before_end_and_suffix() {
         methods: [(
             "subsref".into(),
             runmat_runtime::class_registry::RuntimeMethod {
+                display: None,
                 name: "subsref".into(),
                 is_static: false,
                 is_abstract: false,
@@ -957,6 +959,7 @@ fn suspending_object_end_and_final_path_do_not_replay_prior_stages() {
     ))
     .expect("call-port scope");
     let method = |name: &str, function_name: &str| runmat_runtime::class_registry::RuntimeMethod {
+        display: None,
         name: name.into(),
         is_static: false,
         is_abstract: false,
@@ -967,6 +970,7 @@ fn suspending_object_end_and_final_path_do_not_replay_prior_stages() {
         role: runmat_types::ClassMethodRole::Ordinary,
     };
     runmat_runtime::class_registry::register_class(runmat_runtime::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "StagedPathObject".into(),
         parent: None,
@@ -1131,6 +1135,7 @@ fn generic_super_dispatch_uses_runtime_class_and_semantic_call_services() {
     let runtime = runtime_context();
     let activation = runtime.enter();
     runmat_runtime::class_registry::register_class(runmat_runtime::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "NativeParent".into(),
         parent: None,
@@ -1138,6 +1143,7 @@ fn generic_super_dispatch_uses_runtime_class_and_semantic_call_services() {
         methods: [(
             "increment".into(),
             runmat_runtime::class_registry::RuntimeMethod {
+                display: None,
                 name: "increment".into(),
                 is_static: false,
                 is_abstract: false,
@@ -1152,6 +1158,7 @@ fn generic_super_dispatch_uses_runtime_class_and_semantic_call_services() {
         .collect(),
     });
     runmat_runtime::class_registry::register_class(runmat_runtime::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "NativeChild".into(),
         parent: Some("NativeParent".into()),
@@ -1195,6 +1202,7 @@ fn generic_super_dispatch_uses_runtime_class_and_semantic_call_services() {
     let runtime = runtime_context();
     let activation = runtime.enter();
     runmat_runtime::class_registry::register_class(runmat_runtime::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "NativeParent".into(),
         parent: None,
@@ -1202,6 +1210,7 @@ fn generic_super_dispatch_uses_runtime_class_and_semantic_call_services() {
         methods: std::collections::HashMap::new(),
     });
     runmat_runtime::class_registry::register_class(runmat_runtime::class_registry::RuntimeClass {
+        display: None,
         events: Default::default(),
         name: "NativeChild".into(),
         parent: Some("NativeParent".into()),

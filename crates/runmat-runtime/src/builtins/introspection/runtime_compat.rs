@@ -71,6 +71,7 @@ async fn matlab_release_builtin(
         crate::class_registry::register_builtin_class(
             RELEASE_CLASS,
             crate::class_registry::RuntimeClass {
+                display: None,
                 name: RELEASE_CLASS.into(),
                 parent: None,
                 properties,

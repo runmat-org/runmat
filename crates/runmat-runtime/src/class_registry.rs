@@ -74,6 +74,7 @@ pub(crate) fn receiver_property_declaration(
 
 #[derive(Debug, Clone)]
 pub struct RuntimeMethod {
+    pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub name: MethodName,
     pub role: runmat_types::ClassMethodRole,
     pub is_static: bool,
@@ -107,6 +108,7 @@ pub struct BoundRuntimeMethod {
 
 #[derive(Debug, Clone)]
 pub struct RuntimeClass {
+    pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub name: ClassIdentity,
     pub parent: Option<ClassIdentity>,
     pub properties: HashMap<MemberName, RuntimeProperty>,
@@ -291,6 +293,7 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RuntimeClass> {
         registry.insert(
             class_name.owned(),
             RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: class_name.owned(),
                 parent: None,
@@ -309,6 +312,7 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RuntimeClass> {
         registry.insert(
             name.owned(),
             RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: name.owned(),
                 parent: parent.map(StaticClassIdentity::owned),
@@ -321,6 +325,7 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RuntimeClass> {
         registry.insert(
             class_name.owned(),
             RuntimeClass {
+                display: None,
                 events: Default::default(),
                 name: class_name.owned(),
                 parent: None,
@@ -352,6 +357,7 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RuntimeClass> {
         class.methods.insert(
             "delete".into(),
             RuntimeMethod {
+                display: None,
                 name: "delete".into(),
                 is_static: false,
                 is_abstract: false,
@@ -1048,6 +1054,7 @@ mod tests {
 
     fn empty_class(name: ClassIdentity, parent: Option<ClassIdentity>) -> RuntimeClass {
         RuntimeClass {
+            display: None,
             events: Default::default(),
             name,
             parent,
@@ -1059,6 +1066,7 @@ mod tests {
     fn class_with_method(name: ClassIdentity, method: &str, function: &str) -> RuntimeClass {
         let mut class = empty_class(name, None);
         let declaration = RuntimeMethod {
+            display: None,
             name: method.into(),
             is_static: false,
             is_abstract: false,
@@ -1405,6 +1413,7 @@ mod tests {
         parent_class.methods.insert(
             "parentOnly".into(),
             RuntimeMethod {
+                display: None,
                 name: "parentOnly".into(),
                 is_static: false,
                 is_abstract: false,

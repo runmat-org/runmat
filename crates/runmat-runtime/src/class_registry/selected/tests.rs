@@ -24,6 +24,7 @@ fn product(seed: f64) -> Rc<super::SelectedClassProjection> {
     };
     let class = |name, parent, properties| CheckedClassRegistration {
         class: RuntimeClass {
+            display: None,
             name,
             parent,
             properties,
@@ -97,6 +98,7 @@ fn selected_receiver_retains_canonical_dynamicprops_ancestry() {
     let derived = ClassIdentity::new("SelectedDynamicDerived").expect("class identity");
     let registration = |name, parent| CheckedClassRegistration {
         class: RuntimeClass {
+            display: None,
             name,
             parent,
             properties: HashMap::new(),

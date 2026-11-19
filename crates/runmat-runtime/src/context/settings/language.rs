@@ -83,6 +83,7 @@ fn ensure_classes(runtime: &RuntimeContext) {
             methods.insert(
                 name.into(),
                 RuntimeMethod {
+                    display: None,
                     name: name.into(),
                     function_name: name.into(),
                     is_static: false,
@@ -119,6 +120,7 @@ fn ensure_classes(runtime: &RuntimeContext) {
         class_registry::register_builtin_class(
             identity,
             RuntimeClass {
+                display: None,
                 name: identity.into(),
                 parent: Some(runmat_types::standard::HANDLE.into()),
                 properties,

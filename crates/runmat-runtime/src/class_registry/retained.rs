@@ -99,6 +99,7 @@ mod tests {
             default_value: Some(Value::String("default".into())),
         };
         let class = RuntimeClass {
+            display: None,
             events: Default::default(),
             name: "RetainedRoots".into(),
             parent: None,

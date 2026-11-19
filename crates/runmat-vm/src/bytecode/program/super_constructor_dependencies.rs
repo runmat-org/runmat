@@ -343,6 +343,7 @@ mod tests {
                     "Base",
                     None,
                     vec![BytecodeClassMethod {
+                        display: None,
                         name: MethodName::from("Base"),
                         function_name: "Base".into(),
                         role: runmat_types::ClassMethodRole::Constructor,
@@ -466,6 +467,7 @@ mod tests {
                 "Base",
                 None,
                 vec![BytecodeClassMethod {
+                    display: None,
                     name: MethodName::from("Base"),
                     function_name: "Base".into(),
                     role: runmat_types::ClassMethodRole::Constructor,
@@ -706,6 +708,7 @@ mod tests {
 
     fn declaration(name: &str, parent: Option<&str>, methods: Vec<BytecodeClassMethod>) -> Instr {
         Instr::RegisterClass {
+            display: None,
             name: ClassIdentity::new(name).expect("class"),
             super_class: parent.map(|parent| ClassIdentity::new(parent).expect("parent")),
             is_sealed: false,
@@ -729,6 +732,7 @@ mod tests {
                     "Base",
                     None,
                     vec![BytecodeClassMethod {
+                        display: None,
                         name: MethodName::from("Base"),
                         function_name: "Base".into(),
                         role: runmat_types::ClassMethodRole::Constructor,

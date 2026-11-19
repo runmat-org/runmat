@@ -50,6 +50,7 @@ fn ensure_selected(
         .map(runmat_types::ClassIdentity::from_qualified_name)
         .transpose()
         .map_err(|source| policy.invalid(source))?;
+    let display = Some(declaration.display_declaration().attributes());
     let properties = declaration
         .properties
         .into_iter()
@@ -78,6 +79,7 @@ fn ensure_selected(
     crate::class_registry::register_builtin_class(
         class,
         crate::class_registry::RuntimeClass {
+            display,
             name: identity,
             parent,
             properties,
