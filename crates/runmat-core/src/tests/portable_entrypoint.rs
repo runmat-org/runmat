@@ -801,11 +801,25 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         let script = temp.path().join("pausedScript.m");
         std::fs::write(&script, "debugValue = 41;\ndebugValue = debugValue + 1;\n").unwrap();
         let script_path = script.to_str().unwrap();
+        let command_request = |session: &mut RunMatSession, text: &str| {
+            block_on(session.execute_request(crate::abi::ExecutionRequest {
+                source: crate::abi::SourceInput::Text {
+                    name: "<debugger test>".into(),
+                    text: text.into(),
+                },
+                compatibility: crate::CompatMode::RunMat,
+                host_policy: crate::abi::HostExecutionPolicy::default(),
+                requested_outputs: runmat_hir::RequestedOutputCount::Zero,
+                workspace: crate::abi::WorkspaceHandle(uuid::Uuid::from_u128(96)),
+            }))
+            .result
+            .unwrap()
+        };
         let command = format!(
             "dbstop in '{}' at 2 if debugValue == 41",
             script_path.replace('\'', "''")
         );
-        let registration = block_on(session.run(&command)).unwrap();
+        let registration = command_request(&mut session, &command);
         assert!(!registration.has_errors(), "{registration:?}");
         assert!(
             registration.stdin_events.is_empty(),
@@ -832,30 +846,23 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 1);
         assert_eq!(outcome.stdin_events.len(), 1);
         let script_unit = block_on(session.compile_source_for_statement_stop(script_path)).unwrap();
-        let script_stop = script_unit
-            .locate_debugger_statement(
-                session.runtime_context(),
-                None,
-                runmat_parser::debugger::DebugStopLocation::Line(
-                    std::num::NonZeroUsize::new(2).unwrap(),
-                ),
-            )
-            .unwrap()
-            .unwrap();
-        assert!(session
-            .runtime_context()
-            .remove_source_breakpoint(script_stop.source_site().unwrap()));
-        let restore = format!(
-            "s.file = '{}'; s.line = 2; s.anonymous = 0; s.expression = {{'debugValue == 41'}};",
-            script_path.replace('\'', "''"),
+        let saved = command_request(&mut session,
+            "s = dbstatus('-completenames'); assert(isstruct(s) && s.line == 2 && strcmp(s.expression{1},'debugValue == 41'));",
         );
-        let saved = block_on(session.run(&restore)).unwrap();
         assert!(!saved.has_errors(), "{saved:?}");
         drop(saved);
-        let invalid = block_on(
-            session.run("bad = [s s]; bad(2).file = 'missing_breakpoint_fixture.m'; dbstop(bad);"),
-        )
-        .unwrap();
+        let clear = format!(
+            "dbclear('in','{}','at','2');",
+            script_path.replace('\'', "''")
+        );
+        let cleared = command_request(&mut session, &clear);
+        assert!(!cleared.has_errors(), "{cleared:?}");
+        assert!(!session.runtime_context().has_source_breakpoints());
+        drop(cleared);
+        let invalid = command_request(
+            &mut session,
+            "bad = [s s]; bad(2).file = 'missing_breakpoint_fixture.m'; dbstop(bad);",
+        );
         assert!(
             invalid
                 .diagnostics
@@ -868,7 +875,7 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
             "restore must not publish only the first file"
         );
         drop(invalid);
-        let restored = block_on(session.run("dbstop(s);")).unwrap();
+        let restored = command_request(&mut session, "dbstop(s);");
         assert!(!restored.has_errors(), "{restored:?}");
         drop(restored);
         prompts.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -881,9 +888,12 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         .as_slice()
         .is_empty());
         assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 1);
-        assert!(session
-            .runtime_context()
-            .remove_source_breakpoint(script_stop.source_site().unwrap()));
+        let cleared = command_request(
+            &mut session,
+            "dbclear all; b = dbstatus; assert(isstruct(b) && isempty(b));",
+        );
+        assert!(!cleared.has_errors(), "{cleared:?}");
+        assert!(!session.runtime_context().has_source_breakpoints());
     }
 }
 

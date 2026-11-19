@@ -15,7 +15,7 @@ fn default_binding_output_facts_and_bounds_are_typed() {
     assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
     assert_eq!(
         result.outputs[0].shape,
-        ShapeFact::from(vec![Some(0), Some(0)])
+        ShapeFact::from(vec![None, Some(1)])
     );
     let result = inference::infer(&request(2), entry);
     assert!(!result.diagnostics.is_empty());

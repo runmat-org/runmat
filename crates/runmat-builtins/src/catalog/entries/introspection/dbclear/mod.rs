@@ -18,7 +18,7 @@ pub const DBCLEAR_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             inference::infer,
         )),
         compatibility: BuiltinCompatibility::Matlab,
-        async_behavior: BuiltinAsyncBehavior::NeverSuspends,
+        async_behavior: BuiltinAsyncBehavior::MaySuspend,
         purity: BuiltinPurity::Impure,
         semantic_kind: BuiltinSemanticKind::General,
         workspace_effect: None,
@@ -26,9 +26,14 @@ pub const DBCLEAR_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         effects: &[
             runmat_types::EffectKind::EnvironmentRead,
             runmat_types::EffectKind::EnvironmentWrite,
+            runmat_types::EffectKind::FilesystemRead,
+            runmat_types::EffectKind::MaySuspend,
             runmat_types::EffectKind::MayThrow,
         ],
-        capabilities: &[runmat_types::CapabilityRequirement::HostRuntime],
+        capabilities: &[
+            runmat_types::CapabilityRequirement::HostRuntime,
+            runmat_types::CapabilityRequirement::Filesystem,
+        ],
     },
     placement: BuiltinPlacementContract {
         preparation: BuiltinOperandPreparation::RuntimeOwned,

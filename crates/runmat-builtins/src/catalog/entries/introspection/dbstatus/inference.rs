@@ -18,12 +18,29 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
     }
     let outputs = vec![ValueFact::proven(
-        ValueKindFact::Cell(CellFact {
-            element: Box::new(ValueFact::unknown(DynamicReason::RuntimeValue)),
-            elements: vec![],
-            elements_complete: true,
-        }),
-        ShapeFact::from(vec![Some(0), Some(0)]),
+        ValueKindFact::Struct(StructFact::array(
+            [
+                "name",
+                "file",
+                "line",
+                "anonymous",
+                "expression",
+                "cond",
+                "identifier",
+            ]
+            .into_iter()
+            .map(|field| {
+                (
+                    field.into(),
+                    ValueFact::unknown(DynamicReason::RuntimeValue),
+                )
+            })
+            .collect(),
+            true,
+            Vec::new(),
+            false,
+        )),
+        ShapeFact::from(vec![None, Some(1)]),
         StorageFact::Dense,
     )];
     finish_fixed_outputs(entry, request, outputs, diagnostics)

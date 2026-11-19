@@ -12,14 +12,20 @@ pub const DBSTATUS_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
         outputs: &DBSTATUS_OUTPUT,
     },
 ];
-pub const DBSTATUS_OPTION_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor { name:"options", ty:BuiltinParamType::StringScalar, arity:BuiltinParamArity::Variadic, default:None, description:"Compatibility command text. Execution breakpoints are not implemented; these words do not enable breakpoint execution." }];
+pub const DBSTATUS_OPTION_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "options",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Variadic,
+    default: None,
+    description: "Optional file name and -completenames option.",
+}];
 
 pub const DBSTATUS_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "b",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Empty 0-by-0 cell list; execution breakpoints are not implemented.",
+    description: "Column structure array of recorded file breakpoints.",
 }];
 
 pub const DBSTATUS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {

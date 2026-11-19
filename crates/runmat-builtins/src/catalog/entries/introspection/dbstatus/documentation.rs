@@ -3,28 +3,19 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("dbstatus"),
     slug: Some("dbstatus"),
-    summary: "Return RunMat debugger breakpoint status.",
-    description: "`dbstatus` returns RunMat's breakpoint registry state.",
+    summary: "List file breakpoints in the current session.",
+    description: "Use `dbstatus` to show each file breakpoint. Assign its output to a variable to save the selected files, lines, and conditions.",
     keywords: &["dbstatus",
         "debug",
         "breakpoints"],
     related: &["dbclear",
         "dbstack"],
     sections: &[BuiltinDocumentationSection {
-            heading: "Behavior",
-            paragraphs: &["`dbstatus` accepts MATLAB-style file and `'-completenames'` text arguments.",
-                "RunMat does not yet implement execution breakpoints or `dbstop`, so the current status is an empty 0-by-0 cell list.",
-                "Until breakpoint records are implemented, the empty result uses the existing 0-by-0 cell-list contract."]
+            heading: "List or save breakpoints",
+            paragraphs: &["Run `dbstatus` to print all file breakpoints, or `dbstatus file` to list only the selected file's breakpoints.",
+                "Add `-completenames` to show absolute paths and nested function names. `b = dbstatus('-completenames')` returns a column structure array you can pass to `dbstop(b)` later.",
+                "An empty registry returns a 0-by-1 structure array with the same fields as a populated result."]
         },
-        BuiltinDocumentationSection {
-            heading: "Execution and placement",
-            paragraphs: &["Host-side debugger state only.",
-                "`dbstatus` is host-side debugger state and has no GPU/provider behavior."]
-        },
-        BuiltinDocumentationSection {
-            heading: "Compatibility command text",
-            paragraphs: &["Text arguments are admitted as compatibility words, not interpreted into executable breakpoint records. Unknown text does not create a breakpoint, condition or debugger action."]
-        }
     ],
     examples: &[BuiltinExample {
             id: "example-1",
@@ -36,16 +27,12 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             fixture: BuiltinExampleFixture::None,
             requirements: BuiltinExampleRequirements::NONE,
             verification: BuiltinExampleVerification::Assertions {
-                source: "assert(iscell(b) && isequal(size(b),[0 0]));"
+                source: "assert(isstruct(b) && isequal(size(b),[0 1]));"
             }
         }
     ],
     example_exemption: None,
-    faqs: &[BuiltinDocumentationFaq {
-            question: "Does `dbstatus` list MATLAB breakpoints?",
-            answer: "Not yet. The interactive breakpoint engine is a broader runtime feature; this compatibility helper returns the currently empty registry."
-        }
-    ],
+    faqs: &[],
     links: &[BuiltinDocumentationLink {
             label: "dbclear",
             target: BuiltinDocumentationLinkTarget::Documentation("./dbclear")

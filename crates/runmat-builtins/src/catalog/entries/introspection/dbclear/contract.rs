@@ -5,7 +5,13 @@ pub const DBCLEAR_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatur
     inputs: &DBCLEAR_OPTION_INPUTS,
     outputs: &[],
 }];
-pub const DBCLEAR_OPTION_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor { name:"options", ty:BuiltinParamType::StringScalar, arity:BuiltinParamArity::Variadic, default:None, description:"Compatibility command text. Execution breakpoints are not implemented; these words do not enable breakpoint execution." }];
+pub const DBCLEAR_OPTION_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "options",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Variadic,
+    default: None,
+    description: "All, a file name, or a file and breakpoint location.",
+}];
 
 pub const DBCLEAR_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &DBCLEAR_SIGNATURES,

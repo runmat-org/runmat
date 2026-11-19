@@ -119,13 +119,37 @@ impl ExecutableUnit {
         let bytecode = self.runtime_bytecode(&runtime)?;
         let site = locate_projected_debugger_statement(&runtime, &owner, &bytecode, selector)
             .map_err(|error| error.to_string())?;
-        Ok(site.map(|site| DebuggerStatementLocation {
+        let Some(site) = site else { return Ok(None) };
+        let function_path = self.debugger_presentation_path(site.origin())?;
+        let anonymous = match location {
+            DebugStopLocation::Anonymous { ordinal, .. } => Some(ordinal),
+            _ => None,
+        };
+        Ok(Some(DebuggerStatementLocation {
             origin: site.origin(),
             source_revision: Digest::sha256(self.source().text.as_bytes()),
             span: site.span(),
             line: site.line(),
-            source_site: runtime.debugger_source_site(&owner, site.source(), site.span()),
+            source_site: runtime
+                .debugger_source_site(&owner, site.source(), site.span())
+                .map(|site| site.with_presentation(function_path, anonymous)),
         }))
+    }
+
+    fn debugger_presentation_path(
+        &self,
+        origin: FunctionBindingOrigin,
+    ) -> Result<Option<String>, String> {
+        let mut function = self.local_function_for_origin(origin)?;
+        let mut names = Vec::new();
+        while let Some(body) = function.and_then(|id| self.mir().functions.get(&id)) {
+            if body.kind == FunctionKind::Named {
+                names.push(function_leaf_name(&body.name.0));
+            }
+            function = body.parent;
+        }
+        names.reverse();
+        Ok((!names.is_empty()).then(|| names.join(">")))
     }
 
     /// Select the exact compiled function for an explicit debugger location.

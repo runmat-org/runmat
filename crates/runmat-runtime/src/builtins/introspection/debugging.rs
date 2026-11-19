@@ -12,7 +12,7 @@ pub use runmat_builtins::{
 };
 use runmat_macros::runtime_builtin;
 use runmat_thread_local::runmat_thread_local;
-use runmat_value::{CellArray, NumericDType, StructArray, StructValue, Tensor, Value};
+use runmat_value::{NumericDType, StructArray, StructValue, Tensor, Value};
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -23,6 +23,7 @@ use crate::console::{record_console_line, ConsoleStream};
 use crate::{BuiltinResult, RuntimeError};
 
 mod saved;
+mod status;
 
 runmat_thread_local! {
     static LOCKED_FUNCTIONS: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
@@ -118,18 +119,6 @@ fn stack_struct(frame: &crate::debug_context::DebugFrameInfo, complete_names: bo
     st.insert("name", Value::string(frame.function.clone()));
     st.insert("line", Value::Num(frame.line as f64));
     st.finish()
-}
-
-fn cell_column(values: Vec<Value>) -> BuiltinResult<Value> {
-    if values.is_empty() {
-        return Ok(Value::Cell(CellArray::new(Vec::new(), 0, 0).map_err(
-            |err| debug_error("debugger", &DEBUG_ERROR_INVALID_INPUT, &err),
-        )?));
-    }
-    let rows = values.len();
-    Ok(Value::Cell(CellArray::new(values, rows, 1).map_err(
-        |err| debug_error("debugger", &DEBUG_ERROR_INVALID_INPUT, &err),
-    )?))
 }
 
 fn stack_value(skip: usize, complete_names: bool) -> BuiltinResult<Value> {
@@ -317,32 +306,6 @@ pub(crate) fn dispatch_mislocked(args: FunctionArgumentView<'_>) -> BuiltinResul
     let key = optional_lock_key(args, "mislocked")?;
     let locked = LOCKED_FUNCTIONS.with(|locks| locks.borrow().contains(&key));
     Ok(Value::Bool(locked))
-}
-
-fn empty_breakpoint_list() -> BuiltinResult<Value> {
-    cell_column(Vec::new())
-}
-
-pub(crate) fn dispatch_dbstatus(args: FunctionArgumentView<'_>) -> BuiltinResult<Value> {
-    for arg in args.iter() {
-        if text_value(arg, "dbstatus")?.is_none() {
-            return Err(debug_error("dbstatus", &DEBUG_ERROR_INVALID_INPUT, ""));
-        }
-    }
-    let status = empty_breakpoint_list()?;
-    match crate::output_count::current_output_count() {
-        Some(0) => Ok(empty_value()),
-        _ => Ok(status),
-    }
-}
-
-pub(crate) fn dispatch_dbclear(args: FunctionArgumentView<'_>) -> BuiltinResult<Value> {
-    for arg in args.iter() {
-        if text_value(arg, "dbclear")?.is_none() {
-            return Err(debug_error("dbclear", &DEBUG_ERROR_INVALID_INPUT, ""));
-        }
-    }
-    Ok(empty_value())
 }
 
 fn parse_line_range(value: Option<&Value>) -> BuiltinResult<Option<(usize, usize)>> {
@@ -542,15 +505,20 @@ fn mislocked_builtin(args: BuiltinArguments) -> BuiltinResult<Value> {
 #[runtime_builtin(
     name = "dbstatus",
     binding_variant = "default",
+    context = true,
     builtin_path = "crate::builtins::introspection::debugging"
 )]
-fn dbstatus_builtin(args: BuiltinArguments) -> BuiltinResult<Value> {
+async fn dbstatus_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: BuiltinArguments,
+) -> BuiltinResult<Value> {
     crate::output_count::validate_bounded_outputs(
         &DBSTATUS_DESCRIPTOR,
         &DBSTATUS_ERROR_TOO_MANY_OUTPUTS,
         "dbstatus",
     )?;
-    dispatch_dbstatus(args.view())
+    let output = crate::output_count::current_output_count() != Some(0);
+    status::list(runtime.as_ref(), args.view(), output).await
 }
 
 #[runtime_builtin(
@@ -586,15 +554,19 @@ async fn dbstop_builtin(
 #[runtime_builtin(
     name = "dbclear",
     binding_variant = "default",
+    context = true,
     builtin_path = "crate::builtins::introspection::debugging"
 )]
-fn dbclear_builtin(args: BuiltinArguments) -> BuiltinResult<Value> {
+async fn dbclear_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: BuiltinArguments,
+) -> BuiltinResult<Value> {
     crate::output_count::validate_bounded_outputs(
         &DBCLEAR_DESCRIPTOR,
         &DBCLEAR_ERROR_TOO_MANY_OUTPUTS,
         "dbclear",
     )?;
-    dispatch_dbclear(args.view())
+    status::clear(runtime.as_ref(), args.view()).await
 }
 
 #[runtime_builtin(
@@ -631,19 +603,12 @@ mod tests {
             keyboard_builtin(arguments()).unwrap_err(),
             mlock_builtin(arguments()).unwrap_err(),
             munlock_builtin(arguments()).unwrap_err(),
-            dbclear_builtin(arguments()).unwrap_err(),
+            futures::executor::block_on(dbclear_builtin(None, arguments())).unwrap_err(),
         ] {
             assert!(error
                 .identifier()
                 .is_some_and(|id| id.ends_with(":TooManyOutputs")));
         }
-    }
-
-    fn cell_len(value: &Value) -> usize {
-        let Value::Cell(cell) = value else {
-            panic!("expected cell row, got {value:?}");
-        };
-        cell.data().len()
     }
 
     fn stack_len(value: &Value) -> usize {
@@ -813,9 +778,16 @@ mod tests {
     }
 
     #[test]
-    fn dbstatus_returns_empty_breakpoint_cell() {
-        let value = dispatch_dbstatus(FunctionArgumentView::from_slice(&[])).expect("dbstatus");
-        assert_eq!(cell_len(&value), 0);
+    fn dbstatus_returns_empty_breakpoint_structure() {
+        let value = futures::executor::block_on(status::list(
+            None,
+            FunctionArgumentView::from_slice(&[]),
+            true,
+        ))
+        .expect("dbstatus");
+        assert!(
+            matches!(value, Value::StructArray(array) if array.is_empty() && array.shape() == [0, 1])
+        );
     }
 
     #[test]

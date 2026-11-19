@@ -13,6 +13,10 @@ pub mod breakpoints;
 pub enum DebuggerCommand {
     Words(Vec<String>),
     Restore(Vec<SavedFileBreakpoint>),
+    ClearFile {
+        file: String,
+        location: Option<String>,
+    },
 }
 
 #[derive(Debug)]

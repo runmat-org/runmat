@@ -13,24 +13,56 @@ use std::{collections::HashMap, sync::Arc};
 /// matched after recompilation, without trusting a reusable runtime source ID
 /// or a function's ordinal in a different compiler product.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub struct SourceBreakpointSite {
+struct SourceBreakpointKey {
     session: RuntimeContextLocalId,
     path: Arc<str>,
     revision: Digest,
     span: Span,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SourceBreakpointSite {
+    key: SourceBreakpointKey,
+    line: u64,
+    function_path: Option<Arc<str>>,
+    anonymous: Option<std::num::NonZeroUsize>,
+}
+
 impl SourceBreakpointSite {
     pub fn path(&self) -> &str {
-        &self.path
+        &self.key.path
     }
 
     pub fn revision(&self) -> Digest {
-        self.revision
+        self.key.revision
     }
 
     pub fn span(&self) -> Span {
-        self.span
+        self.key.span
+    }
+
+    pub fn line(&self) -> u64 {
+        self.line
+    }
+
+    pub fn function_path(&self) -> Option<&str> {
+        self.function_path.as_deref()
+    }
+
+    pub fn anonymous(&self) -> Option<std::num::NonZeroUsize> {
+        self.anonymous
+    }
+
+    /// Add presentation data from the same compiled unit. Revision and span
+    /// remain the authority used for runtime matching.
+    pub fn with_presentation(
+        mut self,
+        function_path: Option<String>,
+        anonymous: Option<std::num::NonZeroUsize>,
+    ) -> Self {
+        self.function_path = function_path.map(Arc::from);
+        self.anonymous = anonymous;
+        self
     }
 }
 
@@ -54,7 +86,7 @@ impl SourceBreakpoint {
 
 #[derive(Debug, Default)]
 pub(crate) struct BreakpointState {
-    sources: HashMap<SourceBreakpointSite, Option<Arc<str>>>,
+    sources: HashMap<SourceBreakpointKey, SourceBreakpoint>,
 }
 
 impl RuntimeContext {
@@ -96,6 +128,25 @@ impl RuntimeContext {
         source: RuntimeSourceRef,
         span: Span,
     ) -> Option<SourceBreakpointSite> {
+        let (key, text) = self.debugger_source_key(owner, source, span)?;
+        let (line, _) = crate::CallFrameDiagnosticSource::line_column_from_text(
+            text,
+            Some((span.start, span.end)),
+        )?;
+        Some(SourceBreakpointSite {
+            key,
+            line,
+            function_path: None,
+            anonymous: None,
+        })
+    }
+
+    fn debugger_source_key<'a>(
+        &self,
+        owner: &'a SelectedProgramSourceOwner,
+        source: RuntimeSourceRef,
+        span: Span,
+    ) -> Option<(SourceBreakpointKey, &'a str)> {
         if !owner.is_issued_in(self) {
             return None;
         }
@@ -104,16 +155,19 @@ impl RuntimeContext {
         if info.text.get(span.start..span.end)?.is_empty() {
             return None;
         }
-        Some(SourceBreakpointSite {
-            session: self.local_identity(),
-            path: Arc::clone(
-                info.fullpath_name
-                    .as_ref()
-                    .filter(|path| !path.is_empty())?,
-            ),
-            revision: info.portable_identity()?.content_revision,
-            span,
-        })
+        Some((
+            SourceBreakpointKey {
+                session: self.local_identity(),
+                path: Arc::clone(
+                    info.fullpath_name
+                        .as_ref()
+                        .filter(|path| !path.is_empty())?,
+                ),
+                revision: info.portable_identity()?.content_revision,
+                span,
+            },
+            &info.text,
+        ))
     }
 
     /// Retain a source selector in the originating session. Replacing one
@@ -140,7 +194,7 @@ impl RuntimeContext {
         let sites = sites
             .into_iter()
             .map(|(site, condition)| {
-                if site.session != self.local_identity() {
+                if site.key.session != self.local_identity() {
                     return Err(build_runtime_error(
                         "breakpoint belongs to a different runtime session",
                     )
@@ -154,7 +208,13 @@ impl RuntimeContext {
                     .with_identifier("RunMat:Debug:InvalidCondition")
                     .build());
                 }
-                Ok((site, condition.map(Arc::from)))
+                Ok((
+                    site.key.clone(),
+                    SourceBreakpoint {
+                        site,
+                        condition: condition.map(Arc::from),
+                    },
+                ))
             })
             .collect::<Result<Vec<_>, _>>()?;
         self.state()
@@ -177,20 +237,42 @@ impl RuntimeContext {
         if state.sources.is_empty() {
             return None;
         }
-        let site = self.debugger_source_site(owner, source, span)?;
-        let condition = state.sources.get(&site)?.clone();
-        Some(SourceBreakpoint { site, condition })
+        let (key, _) = self.debugger_source_key(owner, source, span)?;
+        state.sources.get(&key).cloned()
     }
 
     /// Remove just the specified site. Another runtime cannot remove it.
     pub fn remove_source_breakpoint(&self, site: &SourceBreakpointSite) -> bool {
-        site.session == self.local_identity()
+        site.key.session == self.local_identity()
             && self
                 .state()
                 .debugger_breakpoints
                 .borrow_mut()
                 .sources
-                .remove(site)
+                .remove(&site.key)
                 .is_some()
+    }
+
+    pub fn source_breakpoints(&self) -> Vec<SourceBreakpoint> {
+        self.state()
+            .debugger_breakpoints
+            .borrow()
+            .sources
+            .values()
+            .cloned()
+            .collect()
+    }
+
+    pub fn clear_source_breakpoints(&self, path: Option<&str>, function_path: Option<&str>) {
+        self.state()
+            .debugger_breakpoints
+            .borrow_mut()
+            .sources
+            .retain(|_, breakpoint| {
+                let site = breakpoint.site();
+                let matches = path.is_none_or(|path| site.path() == path)
+                    && function_path.is_none_or(|name| site.function_path() == Some(name));
+                !matches
+            });
     }
 }

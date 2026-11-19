@@ -92,6 +92,25 @@ impl RunMatSession {
                 Box::pin(async move {
                     let words = match command {
                         DebuggerCommand::Words(words) => words,
+                        DebuggerCommand::ClearFile { file, location } => {
+                            let mut words = vec!["in", file.as_str()];
+                            if let Some(location) = location.as_deref() { words.extend(["at", location]); }
+                            let DebugStopRequest::File { target, location: selected, .. } =
+                                parse_debug_stop_request(&words, ParserOptions::new(compat)).map_err(|error| {
+                                    build_runtime_error(format!("dbclear: {error}")).with_identifier("RunMat:dbclear:InvalidInput").build()
+                                })?
+                            else { return Err(build_runtime_error("dbclear requires a file").with_identifier("RunMat:dbclear:InvalidInput").build()) };
+                            if location.is_some() {
+                                let unit = compile_debugger_unit(&runtime, target.path, compat, awaits, project.as_ref()).await?;
+                                let (_, site) = unit.prepare_debugger_breakpoint(&runtime, target.function_path, selected)?;
+                                runtime.remove_source_breakpoint(&site);
+                            } else {
+                                let source = runmat_runtime::builtins::io::repl_fs::run::resolve_debuggable_source(&runtime, target.path).await?;
+                                let path = runmat_runtime::builtins::common::fs::path_to_string(&source.path);
+                                runtime.clear_source_breakpoints(Some(&path), target.function_path);
+                            }
+                            return Ok(());
+                        }
                         DebuggerCommand::Restore(saved) => {
                             let mut compiled = HashMap::new();
                             let mut sites = Vec::with_capacity(saved.len());
