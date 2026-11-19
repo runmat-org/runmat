@@ -190,6 +190,11 @@ pub(crate) async fn set(
     let runtime = runtime.ok_or_else(|| failure(name, "requires the original runtime"))?;
     let work = CoordinateWork::admit(Some(runtime), name)?;
     if args.len() == 2
+        && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("Layout"))
+    {
+        return grid::reaccept_layout(runtime, &work, selection, &args[1], name);
+    }
+    if args.len() == 2
         && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("SelectedTab"))
     {
         return tabs::assign(runtime, &work, selection, &args[1], name).await;

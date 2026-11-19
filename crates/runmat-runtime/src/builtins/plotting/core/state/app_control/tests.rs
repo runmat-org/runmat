@@ -539,8 +539,96 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         ))
         .unwrap();
         assert_eq!(cell(&nested_grid).row, [1, 1]);
+        use crate::object::resolve::{load_member_with_context, store_member_traced_in_context};
+        use crate::sequence::destination::{
+            AssignmentStepSpec, SequenceDestinationBuilder, SequenceEndpointSpec,
+        };
+        let member = |base: &Value, field: &str| {
+            futures::executor::block_on(load_member_with_context(
+                Some(&runtime),
+                base.clone(),
+                field.into(),
+                false,
+                None,
+            ))
+        };
+        let options = member(left.value(), "Layout").unwrap();
+        let Value::HandleObject(handle) = options.value() else {
+            panic!("expected live grid layout options");
+        };
+        assert_eq!(
+            handle.class_name,
+            runmat_types::standard::UI_GRID_LAYOUT_OPTIONS
+        );
+        assert_eq!(
+            member(left.value(), "Layout").unwrap().value(),
+            options.value()
+        );
+        assert_eq!(
+            member(options.value(), "Row").unwrap().value(),
+            &Value::Num(1.0)
+        );
+        let ordinary_layout = member(grid.value(), "Layout").unwrap();
+        assert!(
+            matches!(ordinary_layout.value(), Value::ObjectArray(array) if
+            array.is_empty() && array.class_name().is(runmat_types::standard::UI_LAYOUT_OPTIONS))
+        );
+
+        let mut path = SequenceDestinationBuilder::new_in_context(&runtime, left.value()).unwrap();
+        futures::executor::block_on(path.push_step_in_context(
+            &runtime,
+            AssignmentStepSpec::Member("Layout".into()),
+            None,
+        ))
+        .unwrap();
+        let prepared = futures::executor::block_on(
+            path.finish_in_context(&runtime, SequenceEndpointSpec::Member("Column".into())),
+        )
+        .unwrap();
+        let span = Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap());
+        futures::executor::block_on(prepared.assign_fixed_in_context(
+            &runtime,
+            left.value().clone(),
+            span.clone(),
+            None,
+        ))
+        .unwrap();
+        assert_eq!(member(options.value(), "Column").unwrap().value(), &span);
+        assert_eq!(cell(&left).column, [1, 2]);
+        futures::executor::block_on(store_member_traced_in_context(
+            &runtime,
+            options.value().clone(),
+            "Row".into(),
+            Value::Num(2.0),
+            None,
+        ))
+        .unwrap();
+        assert_eq!(cell(&left).row, [2, 2]);
+        assert_eq!(
+            member(options.value(), "Row").unwrap().value(),
+            &Value::Num(2.0)
+        );
+        assert!(futures::executor::block_on(store_member_traced_in_context(
+            &runtime,
+            right.value().clone(),
+            "Layout".into(),
+            options.value().clone(),
+            None,
+        ))
+        .is_err());
+        let foreign_runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        assert!(futures::executor::block_on(load_member_with_context(
+            Some(&foreign_runtime),
+            options.value().clone(),
+            "Row".into(),
+            false,
+            None,
+        ))
+        .is_err());
         let nested_receiver = selected(right.value()).receiver().clone();
         assert!(futures::executor::block_on(try_delete(Some(&runtime), grid.value())).unwrap());
         assert!(!graphics_receiver_valid(&nested_receiver));
+        assert!(member(options.value(), "Row").is_err());
     });
 }

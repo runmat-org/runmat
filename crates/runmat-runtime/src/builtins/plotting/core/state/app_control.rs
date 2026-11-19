@@ -30,12 +30,48 @@ mod tabs;
 #[path = "app_control/grid.rs"]
 mod grid;
 pub use grid::{assign_grid_layout_axes, grid_layout_cell};
+pub(crate) use grid::{read_layout_member, set_layout_members};
 
 pub(super) struct Entry {
     pub(super) receiver: GraphicsReceiverRef,
     pub(super) owner: RuntimeContextLocalId,
     pub(super) app_data: AppData,
+    layout: Option<LayoutEntry>,
     action: Option<activation::RegisteredAction>,
+}
+
+struct LayoutEntry {
+    receiver: GraphicsReceiverRef,
+    value: callbacks::GraphicsValueToken,
+}
+
+/// Validate layout identity, the original child and its current direct grid
+/// parent together. A slot, class name or replayed frame grants no authority.
+pub(super) fn layout_cell_in_state(
+    state: &FigureState,
+    slot: u32,
+    receiver: &GraphicsReceiverRef,
+) -> Option<runmat_plot::plots::app_grid::GridCell> {
+    let entry = state.app_controls.get(&slot)?;
+    if !entry
+        .layout
+        .as_ref()
+        .is_some_and(|owner| owner.receiver.shares_lease(receiver))
+    {
+        return None;
+    }
+    let frames = state.figure.app_control_frames();
+    let child = frames.iter().find(|frame| frame.slot == slot)?;
+    let parent = child.parent_slot?;
+    if state.app_controls.get(&parent)?.owner != entry.owner {
+        return None;
+    }
+    let grid = frames
+        .iter()
+        .find(|frame| frame.slot == parent)?
+        .grid
+        .as_ref()?;
+    child.grid_cell.filter(|cell| grid.contains(*cell))
 }
 
 pub(super) fn class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
@@ -205,6 +241,7 @@ async fn create_with_action(
         ));
     }
     let identity = class(frame.kind);
+    let has_grid_layout = frame.grid_cell.is_some();
     frames.push(frame);
     reconcile_tab_selection(&mut frames);
     let (service, candidate) = admit(runtime, &work, parent.selection(), source, frames, NAME)?;
@@ -213,6 +250,25 @@ async fn create_with_action(
         slot,
     })
     .map_err(|source| map_figure_error(NAME, source.into()))?;
+    let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
+    retirement.arm();
+    let layout = if has_grid_layout {
+        let _entered = runtime.enter();
+        let receiver = issue_graphics_receiver(GraphicsReceiverKind::GridLayoutOptions {
+            figure: figure.as_u32(),
+            slot,
+        })
+        .map_err(|source| map_figure_error(NAME, source.into()))?;
+        let value = graphics_receiver::materialize_receiver_object(
+            runmat_types::standard::UI_GRID_LAYOUT_OPTIONS,
+            receiver.clone(),
+        )
+        .map_err(|source| plotting_error_with_source(NAME, source.to_string(), source))?;
+        let value = callbacks::retain_value_in_context(Some(runtime), value, NAME)?;
+        Some(LayoutEntry { receiver, value })
+    } else {
+        None
+    };
     let rooted = {
         let _enter = runtime.enter();
         let object = graphics_receiver::materialize_receiver_object(identity, receiver.clone())
@@ -239,6 +295,7 @@ async fn create_with_action(
                 receiver: receiver.clone(),
                 owner: runtime.local_identity(),
                 app_data: AppData::default(),
+                layout,
                 action: None,
             },
         );
@@ -328,6 +385,9 @@ pub(crate) fn read(
         ));
     }
     let value = match name.to_ascii_lowercase().as_str() {
+        "layout" if frame.kind != AppControlKind::Tab => {
+            grid::layout_value(runtime, selection, builtin)?
+        }
         "text" if !frame.kind.accepts_children() => Value::string(frame.text),
         "title" if frame.kind.has_panel_title() => Value::string(frame.text),
         "parent" => graphics_receiver::graphics_receiver_object(parent)
@@ -489,13 +549,18 @@ pub(crate) async fn try_delete(
     let Value::HandleObject(handle) = value else {
         return Ok(false);
     };
-    let is_control = runmat_gc::gc_with_value(&handle.target, |value| {
-        matches!(value, Value::Object(object) if object.graphics_receiver().is_some_and(|receiver|
-            matches!(receiver.kind(), GraphicsReceiverKind::AppControl { .. })))
+    let kind = runmat_gc::gc_with_value(&handle.target, |value| match value {
+        Value::Object(object) => object.graphics_receiver().map(GraphicsReceiverRef::kind),
+        _ => None,
     })
-    .unwrap_or(false);
-    if !is_control {
-        return Ok(false);
+    .ok()
+    .flatten();
+    match kind {
+        Some(GraphicsReceiverKind::AppControl { .. }) => {}
+        Some(GraphicsReceiverKind::GridLayoutOptions { .. }) => {
+            return Err(failure(NAME, "layout options retire with their grid child"));
+        }
+        _ => return Ok(false),
     }
     let selection = super::super::properties::select_graphics_property(value, NAME)?
         .ok_or_else(|| failure(NAME, "control retired"))?;
@@ -606,8 +671,10 @@ fn owned_slot(
     state: &FigureState,
     name: &'static str,
 ) -> BuiltinResult<u32> {
-    let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind() else {
-        return Err(failure(name, "requires an app control"));
+    let slot = match selection.receiver().kind() {
+        GraphicsReceiverKind::AppControl { slot, .. }
+        | GraphicsReceiverKind::GridLayoutOptions { slot, .. } => slot,
+        _ => return Err(failure(name, "requires an app control")),
     };
     if !state
         .app_controls

@@ -1,6 +1,7 @@
 //! Grid declaration, placement and property access on the selected app scene.
 
 use super::*;
+use crate::call::FunctionArgumentView;
 use runmat_plot::plots::app_grid::{GridCell, GridSpec, GridTrack, MAX_GRID_TRACKS};
 
 pub(super) fn attach(
@@ -89,6 +90,139 @@ pub(super) fn validate_placement(
         }
     }
     Ok(())
+}
+
+pub(super) fn layout_value(
+    runtime: &RuntimeContext,
+    selection: &GraphicsPropertySelection,
+    name: &'static str,
+) -> BuiltinResult<Value> {
+    let layout = {
+        let guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|error| map_figure_error(name, error))?;
+        let slot = owned_slot(runtime, selection, state, name)?;
+        state.app_controls[&slot]
+            .layout
+            .as_ref()
+            .map(|layout| layout.value.clone())
+    };
+    match layout {
+        Some(layout) => layout
+            .resolve_in_context(Some(runtime))
+            .ok_or_else(|| failure(name, "layout options retired")),
+        None => {
+            runmat_value::ObjectArray::empty(runmat_types::standard::UI_LAYOUT_OPTIONS, vec![0, 0])
+                .map(Value::ObjectArray)
+                .map_err(|_| failure(name, "empty layout options could not be materialized"))
+        }
+    }
+}
+
+pub(crate) fn read_layout_member(
+    runtime: Option<&RuntimeContext>,
+    selection: &GraphicsPropertySelection,
+    property: Option<&str>,
+    name: &'static str,
+) -> BuiltinResult<Value> {
+    let runtime = runtime.ok_or_else(|| failure(name, "requires the original layout runtime"))?;
+    let work = CoordinateWork::admit(Some(runtime), name)?;
+    let cell = {
+        let guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|error| map_figure_error(name, error))?;
+        let slot = owned_slot(runtime, selection, state, name)?;
+        layout_cell_in_state(state, slot, selection.receiver())
+            .ok_or_else(|| failure(name, "layout options retired"))?
+    };
+    let span = match property {
+        Some(property) if property.eq_ignore_ascii_case("Row") => cell.row,
+        Some(property) if property.eq_ignore_ascii_case("Column") => cell.column,
+        _ => return Err(failure(name, "select the layout Row or Column property")),
+    };
+    let value = if span[0] == span[1] {
+        Value::Num(f64::from(span[0]))
+    } else {
+        Value::Tensor(
+            Tensor::new(span.map(f64::from).to_vec(), vec![1, 2])
+                .map_err(|_| failure(name, "layout span could not be materialized"))?,
+        )
+    };
+    work.check()?;
+    selection
+        .ensure_current()
+        .map_err(|error| map_figure_error(name, error))?;
+    Ok(value)
+}
+
+pub(crate) async fn set_layout_members(
+    runtime: Option<&RuntimeContext>,
+    selection: &GraphicsPropertySelection,
+    args: FunctionArgumentView<'_>,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let runtime = runtime.ok_or_else(|| failure(name, "requires the original layout runtime"))?;
+    let work = CoordinateWork::admit(Some(runtime), name)?;
+    if args.is_empty() || args.len() > 64 || !args.len().is_multiple_of(2) {
+        return Err(failure(
+            name,
+            "layout properties require Row or Column name-value pairs",
+        ));
+    }
+    let (mut row, mut column) = (None, None);
+    for pair in args.chunks_exact(2) {
+        match language::text(&pair[0], 6, name)?
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "row" => row = Some(span(&pair[1], name)?),
+            "column" => column = Some(span(&pair[1], name)?),
+            _ => return Err(failure(name, "select the layout Row or Column property")),
+        }
+    }
+    assign_axes(runtime, &work, selection, row, column, name).await
+}
+
+/// Dotted assignment writes its intermediate receiver back to the child
+/// after the Row/Column setter has run. That exact owned view is already
+/// installed; accepting it never changes the child or admits a foreign view.
+pub(super) fn reaccept_layout(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    child: &GraphicsPropertySelection,
+    options: &Value,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let options = super::super::super::properties::select_graphics_property(options, name)?
+        .ok_or_else(|| {
+            failure(
+                name,
+                "Layout assignment requires this child's owned layout options",
+            )
+        })?;
+    {
+        let guard = registry();
+        let state = child
+            .validate(&guard)
+            .map_err(|error| map_figure_error(name, error))?;
+        let slot = owned_slot(runtime, child, state, name)?;
+        if !child
+            .figure_receiver()
+            .shares_lease(options.figure_receiver())
+            || layout_cell_in_state(state, slot, options.receiver()).is_none()
+        {
+            return Err(failure(
+                name,
+                "Layout assignment requires this child's owned layout options",
+            ));
+        }
+        options
+            .validate(&guard)
+            .map_err(|error| map_figure_error(name, error))?;
+    }
+    work.check()
 }
 
 pub(super) fn apply_size(
@@ -298,28 +432,39 @@ pub async fn assign_grid_layout_axes(
             let column = column.map(|value| span(value, NAME)).transpose()?;
             let selection = super::super::super::properties::select_graphics_property(child, NAME)?
                 .ok_or_else(|| failure(NAME, "requires an exact live grid child"))?;
-            let defer = runtime.graphics_callback_mutation().is_some();
-            let ((), updated) = update_frame(
-                runtime,
-                &work,
-                &selection,
-                NAME,
-                |frame| {
-                    let cell = frame
-                        .grid_cell
-                        .as_mut()
-                        .ok_or_else(|| failure(NAME, "child is not placed in a grid"))?;
-                    if let Some(row) = row {
-                        cell.row = row;
-                    }
-                    if let Some(column) = column {
-                        cell.column = column;
-                    }
-                    Ok(())
-                },
-                defer,
-            )?;
-            complete_update(runtime, &work, updated, defer).await
+            assign_axes(runtime, &work, &selection, row, column, NAME).await
         })
         .await
+}
+
+async fn assign_axes(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    selection: &GraphicsPropertySelection,
+    row: Option<[u8; 2]>,
+    column: Option<[u8; 2]>,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let defer = runtime.graphics_callback_mutation().is_some();
+    let ((), updated) = update_frame(
+        runtime,
+        work,
+        selection,
+        name,
+        |frame| {
+            let cell = frame
+                .grid_cell
+                .as_mut()
+                .ok_or_else(|| failure(name, "child is not placed in a grid"))?;
+            if let Some(row) = row {
+                cell.row = row;
+            }
+            if let Some(column) = column {
+                cell.column = column;
+            }
+            Ok(())
+        },
+        defer,
+    )?;
+    complete_update(runtime, work, updated, defer).await
 }

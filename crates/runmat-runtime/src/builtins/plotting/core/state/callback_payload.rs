@@ -87,7 +87,8 @@ fn validate(
             match target.kind() {
                 GraphicsReceiverKind::Figure { .. } => target.shares_lease(figure),
                 GraphicsReceiverKind::Axes { .. } => target.shares_lease(axes),
-                GraphicsReceiverKind::AppControl { .. } => false,
+                GraphicsReceiverKind::AppControl { .. }
+                | GraphicsReceiverKind::GridLayoutOptions { .. } => false,
                 GraphicsReceiverKind::PlotChild { id } => {
                     reg.plot_children.entries.get(&id).is_some_and(|entry| {
                         entry

@@ -332,6 +332,10 @@ pub mod standard {
     pub const UI_TAB_GROUP: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.container.TabGroup");
     pub const UI_TAB: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.container.Tab");
     pub const UI_GRID_LAYOUT: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.container.GridLayout");
+    pub const UI_LAYOUT_OPTIONS: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.layout.LayoutOptions");
+    pub const UI_GRID_LAYOUT_OPTIONS: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.layout.GridLayoutOptions");
     pub const UI_PUSH_BUTTON: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.Button");
     pub const UI_STATE_BUTTON: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.StateButton");
     pub const ZOOM_CONTROL: StaticClassIdentity =

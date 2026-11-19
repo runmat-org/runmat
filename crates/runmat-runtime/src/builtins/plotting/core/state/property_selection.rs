@@ -17,6 +17,7 @@ enum PropertyBinding {
     Figure,
     Axes,
     AppControl,
+    GridLayoutOptions,
     Child(Arc<PlotChildHandleState>),
 }
 
@@ -41,9 +42,8 @@ impl GraphicsPropertySelection {
         let figure = match receiver.kind() {
             GraphicsReceiverKind::Figure { figure }
             | GraphicsReceiverKind::Axes { figure, .. }
-            | GraphicsReceiverKind::AppControl { figure, .. } => {
-                FigureHandle::from(figure)
-            }
+            | GraphicsReceiverKind::AppControl { figure, .. }
+            | GraphicsReceiverKind::GridLayoutOptions { figure, .. } => FigureHandle::from(figure),
             GraphicsReceiverKind::PlotChild { id } => {
                 registry
                     .plot_children
@@ -63,6 +63,7 @@ impl GraphicsPropertySelection {
             GraphicsReceiverKind::Figure { .. } => PropertyBinding::Figure,
             GraphicsReceiverKind::Axes { .. } => PropertyBinding::Axes,
             GraphicsReceiverKind::AppControl { .. } => PropertyBinding::AppControl,
+            GraphicsReceiverKind::GridLayoutOptions { .. } => PropertyBinding::GridLayoutOptions,
             GraphicsReceiverKind::PlotChild { id } => PropertyBinding::Child(
                 registry
                     .plot_children
@@ -116,10 +117,13 @@ impl GraphicsPropertySelection {
                         PropertyBinding::Child(child) => {
                             matches!(child.as_ref(), PlotChildHandleState::Text(text) if text.axes_index == axes && text.annotation_index == annotation)
                         }
-                        PropertyBinding::AppControl => false,
+                        PropertyBinding::AppControl | PropertyBinding::GridLayoutOptions => false,
                     }
             }
-            PropertyLocation::Figure(figure) => figure == self.figure,
+            PropertyLocation::Figure(figure) => {
+                figure == self.figure
+                    && !matches!(&self.binding, PropertyBinding::GridLayoutOptions)
+            }
             PropertyLocation::Axes(figure, index) => {
                 figure == self.figure
                     && match (&self.binding, self.receiver.kind()) {
@@ -201,9 +205,20 @@ impl GraphicsPropertySelection {
                         .is_some_and(|owned| owned.receiver.shares_lease(&self.receiver))
             }
             (GraphicsReceiverKind::AppControl { slot, .. }, PropertyBinding::AppControl) => {
-                state.app_controls.get(&slot).is_some_and(|entry| entry.receiver.shares_lease(&self.receiver))
-                    && state.figure.app_control_frames().iter().any(|frame| frame.slot == slot)
+                state
+                    .app_controls
+                    .get(&slot)
+                    .is_some_and(|entry| entry.receiver.shares_lease(&self.receiver))
+                    && state
+                        .figure
+                        .app_control_frames()
+                        .iter()
+                        .any(|frame| frame.slot == slot)
             }
+            (
+                GraphicsReceiverKind::GridLayoutOptions { slot, .. },
+                PropertyBinding::GridLayoutOptions,
+            ) => super::app_control::layout_cell_in_state(state, slot, &self.receiver).is_some(),
             (GraphicsReceiverKind::PlotChild { id }, PropertyBinding::Child(selected)) => registry
                 .plot_children
                 .entries

@@ -22,6 +22,7 @@ pub(crate) fn set(
                 matches!(
                     receiver.kind(),
                     runmat_value::GraphicsReceiverKind::AppControl { .. }
+                        | runmat_value::GraphicsReceiverKind::GridLayoutOptions { .. }
                 )
             })).then(|| object.clone())
         }

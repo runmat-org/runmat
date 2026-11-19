@@ -20,6 +20,11 @@ pub enum GraphicsReceiverKind {
         figure: u32,
         slot: u32,
     },
+    /// The layout property of an exact live app child, never a separate scene node.
+    GridLayoutOptions {
+        figure: u32,
+        slot: u32,
+    },
     /// The numeric child key is a diagnostic coordinate, not object authority.
     PlotChild {
         id: u64,

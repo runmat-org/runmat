@@ -230,6 +230,10 @@ pub(super) fn graphics_receiver_class_in_registry(
                 .is_some_and(|entry| entry.receiver.shares_lease(receiver)))
             .and_then(|state| state.figure.app_control_frames().iter().find(|frame| frame.slot == slot))
             .map(|frame| super::app_control::class(frame.kind)),
+        GraphicsReceiverKind::GridLayoutOptions { figure, slot } => registry
+            .figures.get(&FigureHandle::from(figure))
+            .and_then(|state| super::app_control::layout_cell_in_state(state, slot, receiver))
+            .map(|_| runmat_types::standard::UI_GRID_LAYOUT_OPTIONS),
         GraphicsReceiverKind::PlotChild { id } => registry
             .plot_children
             .entries
