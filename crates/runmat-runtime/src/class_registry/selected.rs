@@ -200,6 +200,35 @@ impl SelectedReceiverView {
             class,
         })
     }
+
+    /// Report visible ancestors from the issuing class product. The
+    /// intrinsic handle base terminates the sealed chain without its own
+    /// authored record. A nominal registry lookup cannot fill omitted facts.
+    #[cfg(test)]
+    pub(crate) fn visible_superclasses(
+        &self,
+    ) -> impl Iterator<Item = Result<&ClassIdentity, crate::RuntimeError>> + '_ {
+        use runmat_types::standard::HANDLE;
+        let ancestry = self.declarations.ancestry();
+        let classes = self.declarations.class_declarations();
+        let intrinsic = ancestry
+            .last()
+            .and_then(|name| classes[name].parent.as_ref())
+            .filter(|name| name.is(HANDLE));
+        ancestry
+            .iter()
+            .skip(1)
+            .filter_map(
+                move |name| match classes[name].display.and_then(|facts| facts.is_hidden) {
+                    Some(true) => None,
+                    Some(false) => Some(Ok(name)),
+                    None => Some(Err(display_metadata_unavailable(
+                        "superclass display visibility is unknown",
+                    ))),
+                },
+            )
+            .chain(intrinsic.map(Ok))
+    }
 }
 
 /// Borrowed, port-free display facts. Use the checked property indices for

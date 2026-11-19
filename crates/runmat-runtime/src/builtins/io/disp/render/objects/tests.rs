@@ -25,7 +25,7 @@ fn selected_receiver(
     known_visibility: bool,
     is_handle: bool,
 ) -> (ObjectInstance, BoundFunctionBinding) {
-    selected_receiver_with_ancestry(runtime, known_visibility, is_handle, false)
+    selected_receiver_with_ancestry(runtime, known_visibility, is_handle, false, false)
 }
 
 fn selected_receiver_with_ancestry(
@@ -33,9 +33,11 @@ fn selected_receiver_with_ancestry(
     known_visibility: bool,
     is_handle: bool,
     inherited: bool,
+    static_constant: bool,
 ) -> (ObjectInstance, BoundFunctionBinding) {
     let class = ClassIdentity::new("example.DetailedObject").unwrap();
     let ancestor = ClassIdentity::new("example.DisplayBase").unwrap();
+    let hidden_ancestor = ClassIdentity::new("example.HiddenDisplayBase").unwrap();
     let fields = [
         ("zeta", MemberAccess::Public, true, Some(false)),
         ("hidden", MemberAccess::Public, false, Some(true)),
@@ -70,6 +72,24 @@ fn selected_receiver_with_ancestry(
             },
         )
         .collect::<HashMap<_, _>>();
+    if static_constant {
+        let declaration_index = properties.len();
+        properties.insert(
+            MemberName::from("sharedConstant"),
+            SelectedReceiverPropertyDeclaration {
+                display: Some(PropertyDisplayFacts {
+                    declaration_index,
+                    is_hidden: Some(false),
+                    is_abstract: Some(false),
+                }),
+                is_static: true,
+                is_constant: true,
+                is_dependent: false,
+                get_access: MemberAccess::Public,
+                set_access: MemberAccess::Private,
+            },
+        );
+    }
     let ancestor_properties = if inherited {
         let mut getter = properties.remove(&MemberName::from("zeta")).unwrap();
         for property in properties.values_mut() {
@@ -179,16 +199,30 @@ fn selected_receiver_with_ancestry(
     let mut ancestry = vec![class.clone()];
     if let Some(properties) = ancestor_properties {
         ancestry.push(ancestor.clone());
+        ancestry.push(hidden_ancestor.clone());
         classes.insert(
             ancestor,
             SelectedReceiverClassDeclaration {
                 display: Some(DisplayAttributeFacts {
+                    is_hidden: known_visibility.then_some(false),
                     is_abstract: Some(true),
+                }),
+                constructor: SelectedReceiverConstructorDisplay::Absent,
+                parent: Some(hidden_ancestor.clone()),
+                properties,
+                events: HashMap::new(),
+            },
+        );
+        classes.insert(
+            hidden_ancestor,
+            SelectedReceiverClassDeclaration {
+                display: Some(DisplayAttributeFacts {
+                    is_hidden: Some(true),
                     ..ORDINARY
                 }),
                 constructor: SelectedReceiverConstructorDisplay::Absent,
                 parent: builtin_parent,
-                properties,
+                properties: HashMap::new(),
                 events: HashMap::new(),
             },
         );
@@ -219,7 +253,7 @@ fn selected_receiver_with_ancestry(
 fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility() {
     let runtime = exact_fixture_runtime();
     let _scope = runtime.enter();
-    let (object, getter) = selected_receiver_with_ancestry(&runtime, true, true, true);
+    let (object, getter) = selected_receiver_with_ancestry(&runtime, true, true, true, false);
     let class = object.class_name().clone();
     let mut builder = object.into_unbounded_builder().ok().unwrap();
     for (name, hidden, get_access) in [
@@ -318,7 +352,11 @@ fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility
     assert_eq!(entries.len(), 2, "no partial report on a visibility change");
     assert_eq!(
         entries[0].text.as_str(),
-        "1x2 example.DetailedObject (handle) array with properties:\n    alpha\n    zeta\n"
+        concat!(
+            "1x2 example.DetailedObject (handle) array with properties:\n",
+            "    alpha\n    zeta\n",
+            "  Superclasses: example.DisplayBase, handle\n"
+        )
     );
     assert_eq!(
         entries[1].text.as_str(),
@@ -327,7 +365,48 @@ fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility
             "    alpha: \"stored\"\n",
             "    zeta: \"inherited\"\n",
             "    zDynamic: \"zDynamic\"\n",
-            "    aDynamic: \"aDynamic\"\n"
+            "    aDynamic: \"aDynamic\"\n",
+            "  Superclasses: example.DisplayBase, handle\n"
+        )
+    );
+}
+
+#[test]
+fn selected_object_report_uses_exact_superclass_visibility_and_names_only_constants() {
+    let runtime = exact_fixture_runtime();
+    let _scope = runtime.enter();
+    let (object, _) = selected_receiver_with_ancestry(&runtime, true, false, true, true);
+    let class = object.class_name().clone();
+    let value = Value::Object(object);
+    let (unknown_ancestor, _) =
+        selected_receiver_with_ancestry(&runtime, false, false, true, false);
+    let report = |value| {
+        futures::executor::block_on(super::report::prepare_report(&runtime, value).unwrap())
+    };
+    let capture = crate::console::begin_capture().unwrap();
+    report(Value::ObjectArray(
+        runmat_value::ObjectArray::row(class, vec![value.clone(), value.clone()]).unwrap(),
+    ))
+    .unwrap();
+    let error = report(value).unwrap_err();
+    assert!(error.to_string().contains("issuing value owner"), "{error}");
+    let error = report(Value::Object(unknown_ancestor)).unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:ClassDisplayMetadataUnavailable")
+    );
+    assert!(
+        error.to_string().contains("superclass display visibility"),
+        "{error}"
+    );
+    let entries = capture.finish_entries();
+    assert_eq!(entries.len(), 1, "unknown or missing facts do not publish");
+    assert_eq!(
+        entries[0].text.as_str(),
+        concat!(
+            "1x2 example.DetailedObject array with properties:\n",
+            "    alpha\n    sharedConstant\n    zeta\n",
+            "  Superclasses: example.DisplayBase\n"
         )
     );
 }

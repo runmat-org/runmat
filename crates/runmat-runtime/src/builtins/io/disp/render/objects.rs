@@ -180,9 +180,14 @@ impl Subject<'_> {
             if is_abstract && depth != 0 {
                 continue;
             }
-            if property.is_static || is_abstract {
+            if is_abstract || (property.is_static && !property.is_constant) {
                 return Err(unavailable(
-                    "local abstract or static property presentation remains unavailable",
+                    "local abstract or nonconstant static property presentation remains unavailable",
+                ));
+            }
+            if property.is_static && self.scalar.is_some() {
+                return Err(unavailable(
+                    "scalar static constant presentation requires its issuing value owner",
                 ));
             }
             properties.push((depth, facts.declaration_index, name));
