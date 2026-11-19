@@ -62,6 +62,7 @@ pub trait WorkspaceTransfer: Send + Sync {
     async fn manifest(
         &self,
         request: &WorkspaceManifestRequest,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<WorkspaceManifestOutcome>;
 
     /// Write the verified version to a caller-owned staging handle. Discard
@@ -85,21 +86,25 @@ pub trait WorkspaceTransfer: Send + Sync {
     async fn start_publication(
         &self,
         request: &WorkspacePublicationStart,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<WorkspacePublicationAppendAck>;
 
     async fn append_publication(
         &self,
         request: &WorkspacePublicationAppend,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<WorkspacePublicationAppendAck>;
 
     /// An ambiguous response is resolved with lookup of the original request.
     async fn finish_publication(
         &self,
         request: &WorkspacePublicationFinish,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<WorkspacePublicationOutcome>;
 
     async fn lookup_publication(
         &self,
         request: &WorkspacePublicationFinish,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<Option<WorkspacePublicationOutcome>>;
 }

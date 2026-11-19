@@ -94,7 +94,7 @@ impl WorkspaceTransaction {
             let request = traversal
                 .request()
                 .ok_or_else(|| invalid("incomplete workspace traversal"))?;
-            let outcome = access.transfer.manifest(request).await?;
+            let outcome = access.transfer.manifest(request, &mut check).await?;
             check()?;
             match outcome {
                 WorkspaceManifestOutcome::Page { page } => {
@@ -241,7 +241,11 @@ impl WorkspaceTransaction {
         // Nothing after this call can safely assume an error means rejection.
         // Reconcile the exact operation with the same provider's receipt;
         // a cancelled computation does not invalidate that completed commit.
-        match access.transfer.finish_publication(&request).await {
+        match access
+            .transfer
+            .finish_publication(&request, &mut check)
+            .await
+        {
             Ok(outcome) => validate_receipt(request.id, outcome).map(Some),
             Err(finish_error) => {
                 check_resource(self.resource.as_ref()).map_err(|_| {
@@ -249,7 +253,12 @@ impl WorkspaceTransaction {
                         "workspace commit response was lost after its resource lease was revoked",
                     )
                 })?;
-                match access.transfer.lookup_publication(&request).await {
+                let mut check_receipt = || check_resource(self.resource.as_ref());
+                match access
+                    .transfer
+                    .lookup_publication(&request, &mut check_receipt)
+                    .await
+                {
                     Ok(Some(outcome)) => validate_receipt(request.id, outcome).map(Some),
                     _ => Err(finish_error),
                 }
@@ -379,7 +388,13 @@ impl<'a> Publisher<'a> {
         }
         check()?;
         if !self.started {
-            if self.transfer.start_publication(self.start).await?.next != 0 {
+            if self
+                .transfer
+                .start_publication(self.start, check)
+                .await?
+                .next
+                != 0
+            {
                 return Err(invalid(
                     "new workspace publication returned a nonzero offset",
                 ));
@@ -393,7 +408,7 @@ impl<'a> Publisher<'a> {
             edits: std::mem::take(&mut self.edits),
         };
         let acknowledgement = self.transcript.append(&page).map_err(invalid)?;
-        if self.transfer.append_publication(&page).await? != acknowledgement {
+        if self.transfer.append_publication(&page, check).await? != acknowledgement {
             return Err(invalid(
                 "workspace append did not acknowledge the original page",
             ));
