@@ -5,9 +5,12 @@ use runmat_core::RunMatSession;
 use runmat_runtime::context::RuntimeExternalWebService;
 use std::rc::Rc;
 
+#[cfg(windows)]
+mod windows;
+
 pub(crate) fn install_interactive_external_web(session: &mut RunMatSession, stdin_is_tty: bool) {
     let environment = InteractiveHostEnvironment::current();
-    if let Some(launcher) = selected_launcher(stdin_is_tty, &environment) {
+    if let Some(launcher) = selected_launcher(stdin_is_tty, &environment, visible_desktop) {
         session.install_external_web_service(launcher);
     }
 }
@@ -15,19 +18,35 @@ pub(crate) fn install_interactive_external_web(session: &mut RunMatSession, stdi
 fn selected_launcher(
     stdin_is_tty: bool,
     environment: &InteractiveHostEnvironment,
+    desktop_available: impl FnOnce() -> bool,
 ) -> Option<Rc<dyn RuntimeExternalWebService>> {
     // `--plot-headless` and the plotting configuration choose a plot backend
     // only. Process restrictions and remote-session hints govern this port.
-    if !stdin_is_tty || !environment.allows_external_web() {
+    if !stdin_is_tty || !environment.allows_external_web() || !desktop_available() {
         return None;
     }
     #[cfg(target_os = "macos")]
     {
         Some(Rc::new(macos::Launcher))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        Some(Rc::new(windows::Launcher))
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         None
+    }
+}
+
+fn visible_desktop() -> bool {
+    #[cfg(windows)]
+    {
+        windows::has_visible_window_station()
+    }
+    #[cfg(not(windows))]
+    {
+        true
     }
 }
 
@@ -236,10 +255,14 @@ mod tests {
     #[test]
     fn external_web_selection_requires_interactive_stdin_and_supported_platform() {
         let ordinary = InteractiveHostEnvironment::from_presence(|_| false);
-        assert!(selected_launcher(false, &ordinary).is_none());
+        let deny_probe =
+            || -> bool { panic!("a restricted invocation must not probe its desktop") };
+        assert!(selected_launcher(false, &ordinary, deny_probe).is_none());
+        assert!(selected_launcher(true, &ordinary, || false).is_none());
+        let supported = cfg!(any(target_os = "macos", windows));
         assert_eq!(
-            selected_launcher(true, &ordinary).is_some(),
-            cfg!(target_os = "macos")
+            selected_launcher(true, &ordinary, || true).is_some(),
+            supported
         );
         for marker in [
             "HEADLESS",
@@ -251,10 +274,21 @@ mod tests {
             "SSH_TTY",
         ] {
             let restricted = InteractiveHostEnvironment::from_presence(|name| name == marker);
-            assert!(selected_launcher(true, &restricted).is_none(), "{marker}");
+            assert!(
+                selected_launcher(true, &restricted, deny_probe).is_none(),
+                "{marker}"
+            );
         }
         let forwarded =
             InteractiveHostEnvironment::from_presence(|name| matches!(name, "SSH_TTY" | "DISPLAY"));
-        assert!(selected_launcher(true, &forwarded).is_none());
+        assert!(selected_launcher(true, &forwarded, deny_probe).is_none());
+
+        // An RDP desktop has its own interactive window station. Session
+        // metadata alone grants nothing and must not exclude its terminal.
+        let rdp = InteractiveHostEnvironment::from_presence(|name| {
+            matches!(name, "SESSIONNAME" | "CLIENTNAME")
+        });
+        assert!(selected_launcher(true, &rdp, || false).is_none());
+        assert_eq!(selected_launcher(true, &rdp, || true).is_some(), supported);
     }
 }

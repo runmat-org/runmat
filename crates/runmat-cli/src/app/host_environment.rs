@@ -28,8 +28,8 @@ impl InteractiveHostEnvironment {
     }
 
     pub(crate) fn allows_external_web(&self) -> bool {
-        // A forwarded display can present plots over SSH; it cannot select
-        // the Mac's local desktop and browser for a remote terminal.
+        // A forwarded display can present plots over SSH; it does not grant
+        // a remote terminal access to the system browser.
         !self.suppressed && !self.ssh
     }
 }
