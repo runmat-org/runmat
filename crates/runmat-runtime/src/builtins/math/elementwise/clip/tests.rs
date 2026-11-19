@@ -683,22 +683,25 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
     drop(timetable);
     drop(times);
     drop(append);
-    let nonlogical = [
-        Value::from("DataVariables"),
-        Value::function_handle("numel".into()),
-    ];
-    let error = block_on(crate::builtins::table::clip_tabular(
-        Some(&runtime),
-        &x,
-        &Value::Num(2.0),
-        &Value::Num(4.0),
-        crate::call::FunctionArgumentView::from_slice(&nonlogical),
-    ))
-    .err()
-    .expect("a numeric predicate result is not a logical scalar");
-    assert!(error
-        .message()
-        .contains("predicate must return one logical scalar"));
+    {
+        // The input handle retains its admitted name until it is dropped.
+        let nonlogical = [
+            Value::from("DataVariables"),
+            Value::function_handle("numel".into()),
+        ];
+        let error = block_on(crate::builtins::table::clip_tabular(
+            Some(&runtime),
+            &x,
+            &Value::Num(2.0),
+            &Value::Num(4.0),
+            crate::call::FunctionArgumentView::from_slice(&nonlogical),
+        ))
+        .err()
+        .expect("a numeric predicate result is not a logical scalar");
+        assert!(error
+            .message()
+            .contains("predicate must return one logical scalar"));
+    }
     drop(x);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
