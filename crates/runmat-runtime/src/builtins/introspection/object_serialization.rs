@@ -583,7 +583,7 @@ pub(crate) async fn resolve_mat_object_class(
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::class_registry::ensure_datetime_registered();
     }
-    if class.is(runmat_types::standard::TABLE) || class.is(runmat_types::standard::CATEGORICAL) {
+    if class.is(runmat_types::standard::TABLE) || categorical_mat_class(&class).is_some() {
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::builtins::table::ensure_table_class_registered();
     }
@@ -610,6 +610,17 @@ pub(crate) async fn resolve_mat_object_class(
             ))?,
     };
     Ok((class, product))
+}
+
+fn categorical_mat_class(
+    class: &runmat_types::ClassIdentity,
+) -> Option<runmat_types::StaticClassIdentity> {
+    [
+        runmat_types::standard::CATEGORICAL,
+        runmat_types::standard::NOMINAL,
+    ]
+    .into_iter()
+    .find(|kind| class.is(*kind))
 }
 
 pub(crate) fn validate_mat_object_product_current(
@@ -783,28 +794,28 @@ pub(crate) async fn restore_mat_object_element(
             )
         });
     }
-    if class.is(runmat_types::standard::CATEGORICAL)
-        && matches!(
+    if let Some(kind) = categorical_mat_class(class).filter(|_| {
+        matches!(
             product,
             crate::context::CurrentClassProductResolution::RegisteredBuiltin(_)
         )
-    {
+    }) {
         return payload.with_owned(|payload| {
             let Value::Struct(fields) = payload else {
                 return Err(serialization_error(
                     LOADOBJ_METHOD.display_name(),
                     &SERIALIZATION_ERROR_ARGUMENT,
-                    "categorical requires its saved property structure",
+                    format!("{kind} requires its saved property structure"),
                 ));
             };
             if handle {
                 return Err(serialization_error(
                     LOADOBJ_METHOD.display_name(),
                     &SERIALIZATION_ERROR_ARGUMENT,
-                    "categorical is a value class",
+                    format!("{kind} is a value class"),
                 ));
             }
-            crate::builtins::table::restore_categorical_mat(runtime, &fields)
+            crate::builtins::table::restore_categorical_mat(runtime, &fields, kind)
         });
     }
     if !handle

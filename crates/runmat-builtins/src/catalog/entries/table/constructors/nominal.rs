@@ -87,6 +87,9 @@ const DEFINITION: entry::Definition = entry::Definition {
                 "Use `B.getlabels()` to read level labels as a row cell array of character vectors. The result includes declared levels that have no observations. Parenthesis selection uses ordinary array indices, including logical indices, colon and multidimensional selectors. Selected arrays retain the original level dictionary, including unused levels and undefined observations.",
                 "Label output and single-step parenthesis selection support finite managed host allocation. Dotted and chained method resolution currently require unrestricted host workspace. Assignment, level mutation, legacy conversions and grouping methods remain unsupported. The ordinal constructor currently returns an ordinal categorical array; these nominal methods do not change that separate compatibility limit.",
             ]},
+            BuiltinDocumentationSection { heading: "Save and load", paragraphs: &[
+                "RunMat MAT files preserve the nominal class, observation shape, undefined entries, and unused levels. Loading requires unrestricted host workspace. MATLAB's legacy object serialization format is not covered by this path.",
+            ]},
         ],
         examples: &[BuiltinExample {
             id: "nominal-class",
@@ -107,11 +110,18 @@ const DEFINITION: entry::Definition = entry::Definition {
         media: &[],
         evidence: BuiltinDocumentationEvidence {
             implementation: &[SOURCE],
-            verification: &[BuiltinEvidenceReference {
-                kind: BuiltinEvidenceKind::UnitTest,
-                label: "Shared ordered and nominal constructor behavior",
-                location: "crates/runmat-runtime/src/builtins/table/tests.rs",
-            }],
+            verification: &[
+                BuiltinEvidenceReference {
+                    kind: BuiltinEvidenceKind::UnitTest,
+                    label: "Shared ordered and nominal constructor behavior",
+                    location: "crates/runmat-runtime/src/builtins/table/tests.rs",
+                },
+                BuiltinEvidenceReference {
+                    kind: BuiltinEvidenceKind::UnitTest,
+                    label: "Nominal class and level dictionary round trip in a RunMat MAT file",
+                    location: "crates/runmat-runtime/src/builtins/io/mat/load/tests.rs",
+                },
+            ],
             notes: &[],
         },
         introduced: None,

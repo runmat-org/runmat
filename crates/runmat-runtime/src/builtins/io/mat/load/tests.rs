@@ -354,6 +354,90 @@ fn load_roundtrip_numeric() {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
+fn load_roundtrip_nominal_restores_its_class_and_typed_dictionary() {
+    use runmat_types::standard::NOMINAL;
+    use runmat_value::CharArray;
+
+    let _state = crate::builtins::io::mat::tests::state_guard();
+    ensure_test_resolver();
+    let nominal = |data, shape| {
+        block_on(crate::call_builtin_async(
+            "nominal",
+            &[
+                Value::Tensor(Tensor::new(data, shape).unwrap()),
+                Value::Cell(
+                    CellArray::new(
+                        ["low", "high", "unused"]
+                            .map(|label| Value::CharArray(CharArray::new_row(label)))
+                            .to_vec(),
+                        1,
+                        3,
+                    )
+                    .unwrap(),
+                ),
+                Value::Tensor(Tensor::new(vec![1., 3., 5.], vec![1, 3]).unwrap()),
+            ],
+        ))
+        .unwrap()
+        .value()
+        .clone()
+    };
+    set_workspace(&[
+        ("A", nominal(vec![3., 1., f64::NAN, 3.], vec![2, 2])),
+        ("B", nominal(vec![f64::NAN], vec![1, 1])),
+    ]);
+    let directory = tempdir().unwrap();
+    let file = Value::from(
+        directory
+            .path()
+            .join("nominal.mat")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    block_on(crate::call_builtin_async("save", std::slice::from_ref(&file))).unwrap();
+
+    let restored = block_on(evaluate(&[file])).expect("load nominal arrays");
+    let expected: [(&str, &[usize], &[f64]); 2] = [
+        ("A", &[2, 2], &[2., 1., f64::NAN, 2.]),
+        ("B", &[1, 1], &[f64::NAN]),
+    ];
+    for (name, shape, expected_codes) in expected {
+        let (_, value) = restored
+            .variables()
+            .iter()
+            .find(|(key, _)| key == name)
+            .unwrap();
+        let Value::Object(object) = value else {
+            panic!("{name} must remain a nominal value");
+        };
+        assert!(object.is_class(NOMINAL));
+        let Some(Value::StringArray(labels)) = object.property("Categories") else {
+            panic!("{name} must restore its typed level dictionary");
+        };
+        assert_eq!(labels.shape(), &[1, 3]);
+        assert_eq!(labels.data(), ["low", "high", "unused"]);
+        let Some(Value::Tensor(codes)) = object.property("Codes") else {
+            panic!("{name} must restore typed codes, even for a scalar");
+        };
+        assert_eq!(codes.shape(), shape);
+        for (actual, &expected) in codes.materialize_f64().into_iter().zip(expected_codes) {
+            assert!(actual == expected || (actual.is_nan() && expected.is_nan()));
+        }
+        let labels = block_on(crate::call_builtin_async("getlabels", std::slice::from_ref(value)))
+            .expect("restored class dispatches its label accessor");
+        let Value::Cell(labels) = labels.value() else {
+            panic!("expected cell array of level names");
+        };
+        assert_eq!((labels.rows, labels.cols), (1, 3));
+        assert_eq!(
+            labels.data()[2],
+            Value::CharArray(CharArray::new_row("unused"))
+        );
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
 fn load_selected_variables() {
     let _state = crate::builtins::io::mat::tests::state_guard();
     ensure_test_resolver();

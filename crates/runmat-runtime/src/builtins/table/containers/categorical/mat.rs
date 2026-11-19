@@ -1,15 +1,16 @@
-//! Reconstruct typed categorical storage after MAT scalar and string decoding.
+//! Reconstruct typed categorical and nominal storage after MAT decoding.
 use super::*;
 use crate::{context::RuntimeContext, execution::RootedValue};
 
 pub(crate) fn restore_categorical_mat(
     runtime: Option<&RuntimeContext>,
     fields: &StructValue,
+    class: runmat_types::StaticClassIdentity,
 ) -> BuiltinResult<RootedValue> {
     crate::context::host_allocation::require_unbounded_workspace(
         runtime,
         "load",
-        "categorical MAT restoration has no finite workspace bound",
+        "category dictionary restoration has no finite workspace bound",
     )?;
     let property = |name| {
         fields
@@ -80,6 +81,11 @@ pub(crate) fn restore_categorical_mat(
     };
     let ordinal = flag("Ordinal", false)?;
     let protected = flag("Protected", ordinal)?;
+    if class == NOMINAL_CLASS && (ordinal || protected) {
+        return Err(invalid_variable(
+            "nominal: saved levels cannot be ordinal or protected",
+        ));
+    }
     if ordinal && !protected {
         return Err(invalid_variable(
             "categorical: an ordinal dictionary must be protected",
@@ -103,7 +109,7 @@ pub(crate) fn restore_categorical_mat(
         .filter(|(name, _)| !canonical.iter().any(|(key, _)| name == key));
     crate::execution::object::construct_object_from_borrowed_fields(
         runtime,
-        CATEGORICAL_CLASS.display_name(),
+        class.display_name(),
         canonical
             .iter()
             .map(|(name, value)| (*name, value))
@@ -117,20 +123,24 @@ mod tests {
 
     #[test]
     fn categorical_mat_restore_preserves_undefined_and_rejects_out_of_range_code() {
-        let restore = |number| {
+        let restore = |number, class| {
             let mut fields = runmat_value::UnboundedStructValueBuilder::new();
             fields.insert("Codes", Value::Num(number));
             fields.insert("Categories", Value::CharArray(CharArray::new_row("sample")));
             fields.insert("Ordinal", Value::Bool(true));
-            restore_categorical_mat(None, &fields.finish())
+            restore_categorical_mat(None, &fields.finish(), class)
         };
-        let restored = restore(f64::NAN).unwrap();
+        let restored = restore(f64::NAN, CATEGORICAL_CLASS).unwrap();
         let Value::Object(object) = restored.value() else {
             panic!("restored categorical")
         };
         assert_eq!(categorical_categories(object).unwrap(), ["sample"]);
         assert_eq!(categorical_observation_labels(object).unwrap(), [None]);
         assert_eq!(object.property("Protected"), Some(&Value::Bool(true)));
-        assert!(restore(2.0).is_err());
+        assert!(restore(2.0, CATEGORICAL_CLASS).is_err());
+        let Err(error) = restore(f64::NAN, NOMINAL_CLASS) else {
+            panic!("nominal must reject an ordinal dictionary");
+        };
+        assert!(error.message().contains("saved levels cannot be ordinal"));
     }
 }

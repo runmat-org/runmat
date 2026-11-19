@@ -74,6 +74,11 @@ an independent receipt. Assignment, concatenation, reshape, conversions,
 `isundefined`, summary and grouping require their actual legacy dispatch
 contracts. Categorical support alone does not establish nominal support.
 
+RunMat MAT files retain the nominal class, level dictionary and array shape.
+The shared MAT decoder restores the typed codes and dictionary before method
+dispatch. Managed MAT restoration still needs an exact workspace bound. This
+path does not establish compatibility with MATLAB's saved legacy object format.
+
 The existing table indexing fixture covers distinct class identity, dictionary
 retention, undefined/scalar/empty selections, bound/dotted label lookup and exact
 managed label and subset admission/release. The existing object indexing fixture
