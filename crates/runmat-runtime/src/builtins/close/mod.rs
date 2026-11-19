@@ -1,7 +1,7 @@
 //! Canonical `close` builtin dispatcher.
 //!
 //! This module owns the single runtime registration for `close` and routes
-//! requests to plotting or networking close handlers.
+//! exact HTML Viewer receivers, networking objects, and Figure requests.
 
 mod dispatch;
 
