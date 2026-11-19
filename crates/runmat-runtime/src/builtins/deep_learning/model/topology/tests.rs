@@ -137,10 +137,7 @@ fn connection_table(sources: &[&str], destinations: &[&str]) -> Value {
     .unwrap()
 }
 
-#[test]
-fn declared_predictor_order_is_independent_of_layers_and_connection_rows() {
-    use super::super::ports::named_predictors::NamedPredictors;
-    use crate::call::FunctionArgumentView;
+fn named_predictor_fixture() -> ([Value; 4], Value, runmat_value::StringArray) {
     use runmat_builtins::DeepLearningLayerKind as K;
     use runmat_value::{CharArray, StringArray};
 
@@ -168,6 +165,20 @@ fn declared_predictor_order_is_independent_of_layers_and_connection_rows() {
         &["seg_ids/out", "attention_mask", "入力🧪/out"],
         &["result/in2", "result/in3", "result/in1"],
     );
+    let names = StringArray::new(
+        vec!["入力🧪".into(), "attention_mask".into(), "seg_ids".into()],
+        vec![1, 3],
+    )
+    .unwrap();
+    (layers, edges, names)
+}
+
+#[test]
+fn declared_predictor_order_is_independent_of_layers_and_connection_rows() {
+    use super::super::ports::named_predictors::NamedPredictors;
+    use crate::call::FunctionArgumentView;
+
+    let (layers, edges, names) = named_predictor_fixture();
     // Topology still owns destination port order, not the order an importer
     // happened to supply external predictors or Connection-table rows.
     let graph = Topology::inspect(&layers, Some(&edges), "test").unwrap();
@@ -176,11 +187,6 @@ fn declared_predictor_order_is_independent_of_layers_and_connection_rows() {
         graph.data_sources.as_ref().unwrap()[3],
         [source(1), source(2), source(0)]
     );
-    let names = StringArray::new(
-        vec!["入力🧪".into(), "attention_mask".into(), "seg_ids".into()],
-        vec![1, 3],
-    )
-    .unwrap();
     let bindings = NamedPredictors::admit(&layers, &names, None, "test").unwrap();
     let source_values = [
         Value::Num(4.),
@@ -212,6 +218,95 @@ fn declared_predictor_order_is_independent_of_layers_and_connection_rows() {
     assert!(error
         .to_string()
         .contains("layer is not supported by the host DAG inference profile"));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn named_predictor_metadata_roundtrips_exact_order_without_enabling_execution() {
+    use super::super::persistence::{fresh_mat_roundtrip, reconcile_serialized_layer_collection};
+
+    let _provider = runmat_filesystem::provider_override_lock();
+    let directory = tempfile::tempdir().unwrap();
+    let (layers, edges, names) = named_predictor_fixture();
+    let names = Value::StringArray(names);
+    let construct = |edges, initialize| {
+        network_object_from_layer_graph(
+            DLNETWORK_CLASS,
+            CellArray::new(layers.to_vec(), layers.len(), 1).unwrap(),
+            Some(edges),
+            std::collections::BTreeMap::from([
+                ("InputNames".into(), names.clone()),
+                ("Initialize".into(), Value::Bool(initialize)),
+            ]),
+            "test",
+        )
+    };
+    assert!(construct(edges.clone(), true).is_err());
+    let unbound = connection_table(
+        &["seg_ids", "attention_mask"],
+        &["result/in2", "result/in3"],
+    );
+    let error = construct(unbound, false).unwrap_err();
+    assert!(error
+        .message()
+        .contains("requires every data port to be bound"));
+    let network = construct(edges, false).expect("typed named network metadata");
+    let Value::Object(source) = &network else {
+        panic!("expected dlnetwork");
+    };
+    assert_eq!(source.property("InputNames"), Some(&names));
+    assert_eq!(source.property("Initialized"), Some(&Value::Bool(false)));
+    let (reader, loaded) = fresh_mat_roundtrip(
+        &network,
+        &directory.path().join("named-predictor-network.mat"),
+    );
+    let loaded = loaded.expect("fresh-session MAT load of named predictor metadata");
+    let Value::Struct(workspace) = loaded.value() else {
+        panic!("expected named MAT members");
+    };
+    let Some(Value::Object(restored)) = workspace.fields.get("network") else {
+        panic!("expected restored dlnetwork");
+    };
+    assert!(restored.class_name().is(DLNETWORK_CLASS));
+    assert_eq!(restored.property("InputNames"), Some(&names));
+    assert_eq!(restored.property("Initialized"), Some(&Value::Bool(false)));
+    let layers = super::super::layer_collection::stored_layers(restored, "test").unwrap();
+    let graph = Topology::inspect(layers, restored.property("Connections"), "test").unwrap();
+    let source = |layer| Some(DataPort { layer, port: 0 });
+    assert_eq!(
+        graph.data_sources.as_ref().unwrap()[3],
+        [source(1), source(2), source(0)]
+    );
+    let error = block_on(
+        reader.scope(super::super::predict_deep_learning_object_in_runtime(
+            Some(&reader),
+            Some(1),
+            restored.clone(),
+            Value::Num(1.),
+            crate::builtins::common::test_support::builtin_arguments(vec![]),
+        )),
+    )
+    .unwrap_err();
+    assert!(error
+        .message()
+        .contains("multiple named predictors is not supported"));
+
+    for (field, value) in [
+        ("Initialized", Value::Bool(true)),
+        (
+            "InputNames",
+            string_array(
+                vec!["入力🧪".into(), "seg_ids".into(), "seg_ids".into()],
+                vec![1, 3],
+                "test",
+            )
+            .unwrap(),
+        ),
+    ] {
+        let mut invalid = restored.clone();
+        invalid.replace_dl_property(field, value).unwrap();
+        assert!(reconcile_serialized_layer_collection(&mut invalid, Some(&reader)).is_err());
+    }
 }
 
 #[test]

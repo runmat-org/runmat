@@ -113,20 +113,70 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
     mut options: std::collections::BTreeMap<String, Value>,
     function: &'static str,
 ) -> BuiltinResult<Value> {
+    use super::topology::{
+        Topology, HOST_DAG_FEEDFORWARD, NAMED_PREDICTOR_METADATA, SEQUENTIAL_FEEDFORWARD,
+    };
+
     let context = crate::context::legacy::active();
+    // This is an internal producer property, not a public constructor option.
+    let declared_inputs = options.remove("InputNames");
+    let named_topology = if let Some(value) = declared_inputs.as_ref() {
+        let Value::StringArray(declaration) = value else {
+            return Err(deep_learning_error(
+                function,
+                "named InputNames must be a string row",
+            ));
+        };
+        if !matches!(declaration.shape(), [1, _]) {
+            return Err(deep_learning_error(
+                function,
+                "named InputNames must be a string row",
+            ));
+        }
+        if class_name != DLNETWORK_CLASS || take_initialize(&mut options, function)? != Some(false)
+        {
+            return Err(deep_learning_error(
+                function,
+                "named predictor construction requires an explicitly uninitialized dlnetwork",
+            ));
+        }
+        if options.len() > 1
+            || options.keys().any(|name| {
+                DeepLearningNetworkOption::from_name(name)
+                    != Some(DeepLearningNetworkOption::OutputNames)
+            })
+        {
+            return Err(deep_learning_error(
+                function,
+                "named predictor construction accepts only an optional output selection",
+            ));
+        }
+        Some(Topology::for_named_predictors(
+            layers.data(),
+            connections.as_ref(),
+            declaration,
+            context.as_ref(),
+            function,
+        )?)
+    } else {
+        None
+    };
+    let named = named_topology.is_some();
     let _layer_roots = crate::execution::structure::replacement::lease(
         &Value::Cell(layers.clone()),
         context.as_ref(),
     )?;
     let layers_data = layers.data();
     let names = layer_names(layers_data, function)?;
-    let (topology, dag) = if class_name == super::DAG_NETWORK_CLASS {
-        super::topology::Topology::for_inference(layers_data, connections.as_ref(), function)?
+    let (topology, dag) = if let Some(topology) = named_topology {
+        (topology, None)
+    } else if class_name == super::DAG_NETWORK_CLASS {
+        Topology::for_inference(layers_data, connections.as_ref(), function)?
     } else if class_name == super::DLNETWORK_CLASS {
-        super::topology::Topology::for_dlnetwork(layers_data, connections.as_ref(), function)?
+        Topology::for_dlnetwork(layers_data, connections.as_ref(), function)?
     } else {
         (
-            super::topology::Topology::admit(layers_data, connections.as_ref(), function)?,
+            Topology::admit(layers_data, connections.as_ref(), function)?,
             None,
         )
     };
@@ -188,13 +238,19 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
         ports.output_names()
     };
     let layer_count = layers_data.len();
-    let input_names = ports.input_names();
-    let input_count = input_names.len();
+    let input_names = if let Some(value) = declared_inputs {
+        value
+    } else {
+        let names = ports.input_names();
+        let count = names.len();
+        string_array(names, vec![1, count], function)?
+    };
     let output_count = output_names.len();
-    let requested_initialize =
-        remove_case_insensitive_option(&mut options, DeepLearningNetworkOption::Initialize)
-            .map(|value| logical_scalar(&value, function, "Initialize"))
-            .transpose()?;
+    let requested_initialize = if named {
+        Some(false)
+    } else {
+        take_initialize(&mut options, function)?
+    };
     let initial_state = super::state::initial_with_defaults(
         layers_data,
         requested_initialize.unwrap_or(true),
@@ -209,10 +265,7 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
             "LayerNames".to_string(),
             string_array(names.clone(), vec![layer_count, 1], function)?,
         ),
-        (
-            "InputNames".to_string(),
-            string_array(input_names, vec![1, input_count], function)?,
-        ),
+        ("InputNames".to_string(), input_names),
         (
             "OutputNames".to_string(),
             string_array(output_names, vec![1, output_count], function)?,
@@ -225,10 +278,12 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
         ("Initialized".to_string(), Value::Bool(true)),
         (
             "SupportedExecution".to_string(),
-            Value::string(if dag.is_some() {
-                super::topology::HOST_DAG_FEEDFORWARD
+            Value::string(if named {
+                NAMED_PREDICTOR_METADATA
+            } else if dag.is_some() {
+                HOST_DAG_FEEDFORWARD
             } else {
-                super::topology::SEQUENTIAL_FEEDFORWARD
+                SEQUENTIAL_FEEDFORWARD
             }),
         ),
     ];
@@ -254,6 +309,15 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
         && super::state::all_filled(object, function)?;
     object.replace_dl_property("Initialized", Value::Bool(initialized))?;
     Ok(network)
+}
+
+fn take_initialize(
+    options: &mut std::collections::BTreeMap<String, Value>,
+    function: &'static str,
+) -> BuiltinResult<Option<bool>> {
+    remove_case_insensitive_option(options, DeepLearningNetworkOption::Initialize)
+        .map(|value| logical_scalar(&value, function, "Initialize"))
+        .transpose()
 }
 
 pub(super) struct NetworkOptions {

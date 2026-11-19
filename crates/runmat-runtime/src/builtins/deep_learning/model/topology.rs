@@ -1,5 +1,5 @@
 //! Canonical producer-port bindings for sequential and supported DAG inference.
-use super::ports::DataInputs;
+use super::ports::{named_predictors::NamedPredictors, DataInputs};
 use super::*;
 use crate::context::host_allocation::{
     host_allocation_runtime_error, HostAllocationPolicy, HostAllocationReceipt,
@@ -11,6 +11,7 @@ mod tests;
 
 pub(super) const SEQUENTIAL_FEEDFORWARD: &str = "sequential-feedforward";
 pub(super) const HOST_DAG_FEEDFORWARD: &str = "host-dag-feedforward";
+pub(super) const NAMED_PREDICTOR_METADATA: &str = "named-predictor-metadata";
 
 pub(in crate::builtins) fn validate_sequential_connections(
     network: &ObjectInstance,
@@ -87,6 +88,14 @@ impl Topology {
         function: &'static str,
     ) -> BuiltinResult<(Self, Option<HostDag>)> {
         if network.class_name().is(DLNETWORK_CLASS) && network.property("Layers").is_some() {
+            if matches!(network.property("SupportedExecution"), Some(Value::String(profile))
+                if profile.as_str() == Some(NAMED_PREDICTOR_METADATA))
+            {
+                return Err(connection_error(
+                    function,
+                    "execution with multiple named predictors is not supported",
+                ));
+            }
             let layers = super::layer_collection::stored_layers(network, function)?;
             return Self::for_dlnetwork(layers, network.property("Connections"), function);
         }
@@ -95,6 +104,73 @@ impl Topology {
         }
         let layers = super::layer_collection::stored_layers(network, function)?;
         Self::for_inference(layers, network.property("Connections"), function)
+    }
+
+    /// Admit metadata for an explicitly wired, uninitialized single-result
+    /// graph. No parameter geometry or executable plan is inferred here.
+    pub(super) fn for_named_predictors(
+        layers: &[Value],
+        connections: Option<&Value>,
+        declaration: &runmat_value::StringArray,
+        runtime: Option<&crate::context::RuntimeContext>,
+        function: &'static str,
+    ) -> BuiltinResult<Self> {
+        let fail = |detail| connection_error(function, detail);
+        let binding = NamedPredictors::admit(layers, declaration, runtime, function)?;
+        if binding.root_count() < 2 || !has_numbered_data_inputs(layers) {
+            return Err(fail(
+                "named predictor metadata requires multiple typed data roots and a numbered join",
+            ));
+        }
+        let graph = Self::inspect(layers, connections, function)?;
+        binding.checkpoint()?;
+        let data = graph
+            .data_sources
+            .as_ref()
+            .ok_or_else(|| fail("named predictors require explicit data connections"))?;
+        let ports = super::ports::from_layers(layers, function)?;
+        if !graph.hidden_edges.is_empty() || ports.has_recurrent_ports() {
+            return Err(fail(
+                "named predictor metadata does not support recurrent side ports",
+            ));
+        }
+        // As in the host DAG profile, forward ordering plus at least one
+        // downstream use of every nonterminal layer proves a single sink.
+        let mut used = vec![false; layers.len()];
+        for (index, (layer, slots)) in layers.iter().zip(data).enumerate() {
+            if index.is_multiple_of(128) {
+                binding.checkpoint()?;
+            }
+            let Value::Object(layer) = layer else {
+                unreachable!("inspected layers");
+            };
+            let kind = ForwardLayerKind::from_identity(layer.class_name())
+                .filter(|kind| !kind.is_output())
+                .ok_or_else(|| {
+                    fail("named predictor metadata requires canonical non-loss layers")
+                })?;
+            if kind.is_input() != slots.is_empty() {
+                return Err(fail("named graph roots must be typed input layers"));
+            }
+            for slot in slots {
+                let Some(source) = slot else {
+                    return Err(fail(
+                        "named predictor metadata requires every data port to be bound",
+                    ));
+                };
+                if source.port != 0 || source.layer >= index {
+                    return Err(fail("data producers must precede their consumers"));
+                }
+                used[source.layer] = true;
+            }
+        }
+        if used[..used.len() - 1].contains(&false) {
+            return Err(fail(
+                "named predictor metadata requires a single terminal result",
+            ));
+        }
+        binding.checkpoint()?;
+        Ok(graph)
     }
 
     pub(super) fn for_dlnetwork(

@@ -142,7 +142,12 @@ fn reconcile_serialized_network(
     object: &mut ObjectInstance,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<()> {
-    use super::topology::{Topology, HOST_DAG_FEEDFORWARD, SEQUENTIAL_FEEDFORWARD};
+    use super::{
+        ports::named_predictors::NamedPredictors,
+        topology::{
+            Topology, HOST_DAG_FEEDFORWARD, NAMED_PREDICTOR_METADATA, SEQUENTIAL_FEEDFORWARD,
+        },
+    };
     const FUNCTION: &str = "load";
     if !is_deep_learning_network_object(object) {
         return Ok(());
@@ -153,6 +158,13 @@ fn reconcile_serialized_network(
         .property("SupportedExecution")
         .and_then(|value| scalar_text(value, FUNCTION).ok());
     let is_host_dag = profile.as_deref() == Some(HOST_DAG_FEEDFORWARD);
+    let is_named = profile.as_deref() == Some(NAMED_PREDICTOR_METADATA);
+    if is_named && legacy {
+        return Err(deep_learning_error(
+            FUNCTION,
+            "load: named predictor metadata requires a dlnetwork",
+        ));
+    }
     if is_host_dag && (!cell || (legacy && !object.class_name().is(DAG_NETWORK_CLASS))) {
         return Err(deep_learning_error(
             FUNCTION,
@@ -168,6 +180,12 @@ fn reconcile_serialized_network(
     let _entry = runtime.map(crate::context::RuntimeContext::enter);
     let active = crate::context::legacy::active();
     let runtime = runtime.or(active.as_ref());
+    if is_named && !super::topology::has_numbered_data_inputs(layers) {
+        return Err(deep_learning_error(
+            FUNCTION,
+            "load: named predictor metadata requires a numbered join",
+        ));
+    }
     super::topology::admit_numbered_graph_scratch(layers, FUNCTION)?;
     if legacy && !is_host_dag {
         let configured = layers.iter().any(|layer| {
@@ -200,11 +218,48 @@ fn reconcile_serialized_network(
             }
         }
     }
+    let field = |name| {
+        object.property(name).ok_or_else(|| {
+            deep_learning_error(
+                FUNCTION,
+                format!("load: configured model is missing {name}"),
+            )
+        })
+    };
+    let declared_inputs = if is_named {
+        if logical_scalar(field("Initialized")?, FUNCTION, "Initialized")?
+            || object
+                .property("Initialize")
+                .map(|value| logical_scalar(value, FUNCTION, "Initialize"))
+                .transpose()?
+                == Some(true)
+        {
+            return Err(deep_learning_error(
+                FUNCTION,
+                "load: named predictor metadata cannot claim initialized execution",
+            ));
+        }
+        let saved = field("InputNames")?;
+        let shape = NamedPredictors::persisted_row(saved, FUNCTION)?;
+        let restored = string_array(
+            decode_text(saved, shape, FUNCTION)?,
+            shape.to_vec(),
+            FUNCTION,
+        )?;
+        let Value::StringArray(restored) = restored else {
+            unreachable!("canonical InputNames")
+        };
+        Some(restored)
+    } else {
+        None
+    };
     let connections = restore_connections(object.property("Connections"), FUNCTION)?;
     let stored_connections = connections
         .as_ref()
         .or_else(|| object.property("Connections"));
-    let topology = if is_host_dag {
+    let topology = if let Some(inputs) = declared_inputs.as_ref() {
+        Topology::for_named_predictors(layers, stored_connections, inputs, runtime, FUNCTION)?
+    } else if is_host_dag {
         let (topology, routes) = if legacy {
             Topology::for_inference(layers, stored_connections, FUNCTION)?
         } else {
@@ -222,31 +277,38 @@ fn reconcile_serialized_network(
     };
     let ports = super::ports::from_layers(layers, FUNCTION)?.with_topology(&topology);
     let layer_names = layer_names(layers, FUNCTION)?;
-    let input_names = ports.input_names();
-    let field = |name| {
-        object.property(name).ok_or_else(|| {
-            deep_learning_error(
-                FUNCTION,
-                format!("load: configured model is missing {name}"),
-            )
-        })
-    };
     let layer_shape = [layer_names.len(), 1];
-    let input_shape = [1, input_names.len()];
-    if decode_text(field("LayerNames")?, layer_shape, FUNCTION)? != layer_names
-        || decode_text(field("InputNames")?, input_shape, FUNCTION)? != input_names
-    {
-        return Err(deep_learning_error(
+    let mismatched_names = || {
+        deep_learning_error(
             FUNCTION,
             "load: configured model names differ from its Layers and input ports",
-        ));
+        )
+    };
+    if decode_text(field("LayerNames")?, layer_shape, FUNCTION)? != layer_names {
+        return Err(mismatched_names());
     }
+    let input_names = if let Some(names) = declared_inputs {
+        Value::StringArray(names)
+    } else {
+        let input_names = ports.input_names();
+        let input_shape = [1, input_names.len()];
+        if decode_text(field("InputNames")?, input_shape, FUNCTION)? != input_names {
+            return Err(mismatched_names());
+        }
+        string_array(input_names, input_shape.to_vec(), FUNCTION)?
+    };
     let output = field("OutputNames")?;
     let count = match output {
         Value::StringArray(value) => value.data().len(),
         Value::Cell(value) => value.data().len(),
         _ => 1,
     };
+    if is_named && count != 1 {
+        return Err(deep_learning_error(
+            FUNCTION,
+            "load: named predictor metadata requires a single terminal result",
+        ));
+    }
     let output_shape = [1, count];
     let output_names = decode_text(output, output_shape, FUNCTION)?;
     // Legacy trained classifiers persist their single canonical terminal
@@ -266,7 +328,6 @@ fn reconcile_serialized_network(
         FUNCTION,
     )?;
     let layer_names = string_array(layer_names, layer_shape.to_vec(), FUNCTION)?;
-    let input_names = string_array(input_names, input_shape.to_vec(), FUNCTION)?;
     let initialized = if is_host_dag {
         Some(logical_scalar(
             field("Initialized")?,
@@ -287,6 +348,13 @@ fn reconcile_serialized_network(
     object.replace_dl_property("InputNames", input_names)?;
     object.replace_dl_property("OutputNames", outputs)?;
     object.replace_dl_property(super::state::STORAGE_PROPERTY, state)?;
+    if is_named {
+        object.replace_dl_property("Initialized", Value::Bool(false))?;
+        object.replace_dl_property(
+            "SupportedExecution",
+            Value::string(NAMED_PREDICTOR_METADATA),
+        )?;
+    }
     if let Some(initialized) = initialized {
         let parameters_filled = super::parameters::all_filled(object, FUNCTION)?;
         let state_filled = super::state::all_filled(object, FUNCTION)?;

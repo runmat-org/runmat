@@ -4,12 +4,14 @@
 //! It grants no topology, geometry, placement, or execution authority.
 
 use super::{fail, K, MAX_DATA_INPUTS};
+#[cfg(test)]
+use crate::call::FunctionArgumentView;
 use crate::context::{
     host_allocation::{host_allocation_runtime_error, HostAllocationError},
     RuntimeContext,
 };
 use crate::execution::ExecutionServiceError;
-use crate::{call::FunctionArgumentView, BuiltinResult};
+use crate::BuiltinResult;
 use runmat_execution::CancellationToken;
 use runmat_value::{StringArray, Utf16CodeUnit, Value};
 
@@ -25,16 +27,19 @@ pub(in crate::builtins::deep_learning::model) struct NamedPredictors<'a> {
 }
 
 #[derive(Clone, Copy)]
+#[cfg(test)]
 pub(in crate::builtins::deep_learning::model) struct BoundPredictor<'a> {
     pub layer_index: usize,
     pub value: &'a Value,
 }
 
+#[cfg(test)]
 pub(in crate::builtins::deep_learning::model) struct BoundPredictors<'a> {
     slots: [Option<BoundPredictor<'a>>; MAX_DATA_INPUTS],
     len: usize,
 }
 
+#[cfg(test)]
 impl<'a> BoundPredictors<'a> {
     pub(in crate::builtins::deep_learning::model) fn ordered(
         &self,
@@ -150,6 +155,56 @@ impl<'a> NamedPredictors<'a> {
         self.declaration.data().len()
     }
 
+    pub(in crate::builtins::deep_learning::model) fn root_count(&self) -> usize {
+        self.len()
+    }
+
+    // A published named-root profile uses a canonical row. Validate a known
+    // MAT carrier before decode_text clones any of its names.
+    pub(in crate::builtins::deep_learning::model) fn persisted_row(
+        value: &Value,
+        function: &'static str,
+    ) -> BuiltinResult<[usize; 2]> {
+        let invalid = || {
+            fail(
+                function,
+                "named InputNames must be a bounded row of data-root names",
+            )
+        };
+        let (shape, count) = match value {
+            Value::StringArray(names) => (names.shape(), names.data().len()),
+            Value::Cell(names) => (names.shape(), names.data().len()),
+            _ => return Err(invalid()),
+        };
+        if !(2..=MAX_DATA_INPUTS).contains(&count) || shape != [1, count] {
+            return Err(invalid());
+        }
+        let bounded = match value {
+            Value::StringArray(names) => {
+                names.validate_layout().is_ok()
+                    && names
+                        .data()
+                        .iter()
+                        .all(|name| name.as_str().is_some_and(valid_name))
+            }
+            Value::Cell(names) => {
+                names.validate_layout().is_ok()
+                    && names
+                        .data()
+                        .iter()
+                        .all(|name| RootName::borrow(name).is_some())
+            }
+            _ => unreachable!("matched MAT carrier"),
+        };
+        if !bounded {
+            return Err(invalid());
+        }
+        Ok([1, count])
+    }
+
+    // The host executor still binds one primary predictor. The test callers
+    // exercise these helpers until the host plan consumes every bound root.
+    #[cfg(test)]
     pub(in crate::builtins::deep_learning::model) fn bind_named<'b>(
         &'b self,
         named: &[(&str, &'b Value)],
@@ -178,6 +233,7 @@ impl<'a> NamedPredictors<'a> {
         Ok(output)
     }
 
+    #[cfg(test)]
     pub(in crate::builtins::deep_learning::model) fn bind_positional<'b>(
         &'b self,
         values: FunctionArgumentView<'b>,
@@ -191,6 +247,7 @@ impl<'a> NamedPredictors<'a> {
         Ok(output)
     }
 
+    #[cfg(test)]
     fn prepare_binding(&self, len: usize) -> BuiltinResult<BoundPredictors<'_>> {
         self.checkpoint()?;
         if len != self.len() {
@@ -205,6 +262,7 @@ impl<'a> NamedPredictors<'a> {
         })
     }
 
+    #[cfg(test)]
     fn binding<'b>(&self, index: usize, value: &'b Value) -> BoundPredictor<'b> {
         BoundPredictor {
             layer_index: self.producers[index].expect("admitted predictor root"),
@@ -212,7 +270,7 @@ impl<'a> NamedPredictors<'a> {
         }
     }
 
-    fn checkpoint(&self) -> BuiltinResult<()> {
+    pub(in crate::builtins::deep_learning::model) fn checkpoint(&self) -> BuiltinResult<()> {
         if let (Some(runtime), Some(token)) = (self.runtime, &self.cancellation) {
             if token.is_cancelled() {
                 return Err(

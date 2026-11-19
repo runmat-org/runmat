@@ -7,9 +7,6 @@ use super::topology::Topology;
 use super::{deep_learning_error, layer_names, logical_scalar, scalar_text, DLNETWORK_CLASS};
 use crate::{call::FunctionArgumentView, BuiltinResult};
 
-// The host plan still admits one primary predictor. Keep this prerequisite
-// test-compiled until a caller can carry all bound roots through execution.
-#[cfg(test)]
 pub(super) mod named_predictors;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -175,6 +172,14 @@ pub(super) fn from_layers(layers: &[Value], function: &'static str) -> BuiltinRe
 }
 
 impl Ports {
+    pub(super) fn has_recurrent_ports(&self) -> bool {
+        self.hidden_inputs().next().is_some()
+            || self
+                .outputs
+                .iter()
+                .any(|(port, _)| matches!(port, Port::Hidden(_)))
+    }
+
     pub(super) fn with_topology(mut self, topology: &Topology) -> Self {
         self.connected_hidden = self
             .outputs
