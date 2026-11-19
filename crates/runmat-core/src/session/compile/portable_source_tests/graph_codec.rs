@@ -25,6 +25,23 @@ fn admitted_capture_free_nested_graph_uses_the_selected_source_path() {
         "fixture must distinguish compiler and portable coordinates"
     );
     let nested_origin = nested.binding_origin.expect("nested binding origin");
+    use runmat_parser::debugger::DebugStopLocation;
+    assert_eq!(
+        unit.debugger_function_origin(Some("outer>inner"), DebugStopLocation::First)
+            .unwrap(),
+        Some(nested_origin)
+    );
+    assert_eq!(
+        unit.debugger_function_origin(Some("inner"), DebugStopLocation::First)
+            .unwrap(),
+        Some(nested_origin)
+    );
+    assert!(unit
+        .debugger_function_origin(Some("other>inner"), DebugStopLocation::First)
+        .is_err());
+    assert!(unit
+        .debugger_function_origin(None, DebugStopLocation::LocalFunction("inner"))
+        .is_err());
     let nested_envelope = unit
         .portable_envelope_for_function(nested.portable_function)
         .expect("origin-selected nested product");
@@ -241,6 +258,54 @@ fn admitted_capture_free_nested_graph_uses_the_selected_source_path() {
     };
     assert_eq!(rebuilt.source_file.as_deref(), Some("/selected/outer.m"));
     assert!(rebuilt.lexical_environment.is_none());
+}
+
+#[test]
+fn debugger_anonymous_locations_use_authored_order() {
+    use runmat_parser::debugger::DebugStopLocation;
+    use std::num::NonZeroUsize;
+
+    let code = "function handlers = chooser()\nhandlers = {@(x) x+1, @(y) y+2, @helper};\nend\nfunction n = helper()\nn = 5;\nend\n";
+    let mut session = crate::RunMatSession::with_options(false, false).expect("session");
+    let unit = futures::executor::block_on(session.compile_executable_unit(
+        crate::ExecutableSource::new("debugger-test", "chooser.m", code),
+        None,
+    ))
+    .expect("compiled function with two anonymous definitions on one line");
+    let line = NonZeroUsize::new(2).unwrap();
+    for (index, prefix) in ["@(x)", "@(y)"].into_iter().enumerate() {
+        let target = DebugStopLocation::Anonymous {
+            line,
+            ordinal: NonZeroUsize::new(index + 1).unwrap(),
+        };
+        let origin = unit
+            .debugger_function_origin(None, target)
+            .unwrap()
+            .unwrap();
+        let function = unit.local_function_for_origin(origin).unwrap().unwrap();
+        assert_eq!(
+            unit.mir().functions[&function].span.start,
+            code.find(prefix).unwrap()
+        );
+    }
+    assert!(unit
+        .debugger_function_origin(
+            None,
+            DebugStopLocation::Anonymous {
+                line,
+                ordinal: NonZeroUsize::new(3).unwrap(),
+            }
+        )
+        .is_err());
+    let local = unit
+        .debugger_function_origin(None, DebugStopLocation::LocalFunction("helper"))
+        .unwrap();
+    assert!(local.is_some());
+    assert_eq!(
+        unit.debugger_function_origin(Some("helper"), DebugStopLocation::First)
+            .unwrap(),
+        local
+    );
 }
 
 #[test]

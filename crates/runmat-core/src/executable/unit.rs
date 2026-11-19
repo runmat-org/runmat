@@ -37,6 +37,8 @@ pub(crate) use class_products::RuntimeConstructorAdmissions;
 mod code_cache;
 #[path = "unit/function_identity.rs"]
 mod function_identity;
+#[path = "unit/debugger.rs"]
+mod debugger;
 #[path = "unit/selected_runtime.rs"]
 mod selected_runtime;
 
