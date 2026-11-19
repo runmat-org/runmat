@@ -996,6 +996,16 @@ fn datetime_missing_serial_renders_as_nat() {
         datetime_display_text(&value).expect("display"),
         Some("NaT".to_string())
     );
+    let year = futures::executor::block_on(year_builtin(
+        None,
+        value.clone(),
+        crate::builtins::common::test_support::builtin_arguments(Vec::new()),
+    ))
+    .expect("missing datetime has a missing numeric year");
+    assert!(matches!(year, Value::Num(number) if number.is_nan()));
+    let second = futures::executor::block_on(super::second_builtin::second_builtin(None, value))
+        .expect("missing datetime has a missing numeric second");
+    assert!(matches!(second, Value::Num(number) if number.is_nan()));
 }
 
 #[test]

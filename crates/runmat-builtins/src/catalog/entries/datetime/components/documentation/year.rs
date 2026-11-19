@@ -23,8 +23,7 @@ pub(in crate::catalog::entries::datetime::components) const DOCUMENTATION: Built
             paragraphs: &[
                 "`year(t)` accepts datetime scalars and arrays. The optional year type is `'iso'` or `'gregorian'`.",
                 "For compatibility with existing code, serial date numbers and text dates are also accepted; an optional date format can be supplied for legacy input.",
-                "The output shape matches the input shape.",
-                "The returned values are numeric doubles, even when the years are mathematically integers.",
+                "The result is a double array with the same shape as the input. A `NaT` entry returns `NaN`.",
                 "RunMat mode additionally accepts single-precision and native integer legacy serial-date storage.",
             ],
         },
@@ -93,7 +92,7 @@ pub(in crate::catalog::entries::datetime::components) const DOCUMENTATION: Built
         },
         BuiltinDocumentationFaq {
             question: "Does `year` return integers?",
-            answer: "It returns MATLAB-style doubles whose values are whole-number years.",
+            answer: "It returns whole-number years as doubles, and `NaN` for missing datetimes.",
         },
         BuiltinDocumentationFaq {
             question: "Does `year` run on the GPU?",

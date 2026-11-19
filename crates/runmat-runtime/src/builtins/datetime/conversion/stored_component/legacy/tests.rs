@@ -123,6 +123,29 @@ fn selected_numeric_components_keep_native_array_geometry_and_retained_owner() {
     assert_eq!(before - ledger.snapshot().free_bytes(), quote * 5);
     drop(retained);
     assert_eq!(before, ledger.snapshot().free_bytes());
+
+    let dates = crate::builtins::datetime::datetime_object_from_serial_tensor(
+        None,
+        Tensor::new(vec![serial(2024, 1, 2, 3, 4), f64::NAN], vec![2, 1]).unwrap(),
+        crate::builtins::datetime::capabilities::DEFAULT_DATETIME_FORMAT,
+    )
+    .unwrap();
+    let years = futures::executor::block_on(year_builtin(
+        Some(runtime),
+        dates,
+        builtin_arguments(Vec::new()),
+    ))
+    .expect("managed datetime components preserve missing entries");
+    let Value::Tensor(years) = years else {
+        panic!("datetime components must retain array geometry");
+    };
+    assert_eq!(years.shape(), &[2, 1]);
+    let years_data = years.as_f64_slice().unwrap();
+    assert_eq!(years_data[0], 2024.0);
+    assert!(years_data[1].is_nan());
+    assert_eq!(before - ledger.snapshot().free_bytes(), quote);
+    drop(years);
+    assert_eq!(before, ledger.snapshot().free_bytes());
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

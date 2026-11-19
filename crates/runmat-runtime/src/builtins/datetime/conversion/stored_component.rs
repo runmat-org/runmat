@@ -172,8 +172,7 @@ pub(in crate::builtins::datetime) async fn map(
     let source = SerialView::borrow(value)?;
     if source.len() == 1 {
         work.charge(1).await?;
-        let naive = super::super::naive_from_datenum(source.at(0))?;
-        let result = Value::Num(extract(&naive));
+        let result = Value::Num(super::stored_datetime_component(source.at(0), &extract)?);
         work.flush().await?;
         work.check()?;
         return Ok(result);
@@ -190,8 +189,10 @@ pub(in crate::builtins::datetime) async fn map(
         output.check(&work)?;
         let count = work.capacity().min(source.len() - start);
         for index in start..start + count {
-            let naive = super::super::naive_from_datenum(source.at(index))?;
-            output.set(index, extract(&naive));
+            output.set(
+                index,
+                super::stored_datetime_component(source.at(index), &extract)?,
+            );
         }
         work.charge(count).await?;
         output.check(&work)?;

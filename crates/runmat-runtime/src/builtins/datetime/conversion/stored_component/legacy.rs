@@ -1,5 +1,6 @@
 //! Selected numeric component mapping over borrowed native serial storage.
 //! Text and named-cell forms require their own exact text/collection owners.
+use super::super::stored_datetime_component;
 use super::{allocation_error, input::SerialView, never_retry, output, Work};
 use crate::builtins::datetime::{
     allocation::numeric_view::NumericView,
@@ -9,7 +10,7 @@ use crate::builtins::datetime::{
         MONTH_TYPED_LEGACY_NUMERIC_EXTENSION, YEAR_TYPED_LEGACY_NUMERIC_EXTENSION,
     },
     datetime_error, datetime_gather_error, datetime_utf16_error, is_datetime_object,
-    is_typed_legacy_numeric, naive_from_datenum,
+    is_typed_legacy_numeric,
     text_parsing::{encode_utf16_chunk, parse_legacy_component_text_borrowed, utf16_chunk_end},
 };
 use crate::call::FunctionArgumentView;
@@ -202,9 +203,7 @@ async fn component_at(
         return if !source.stored() && !serial.is_finite() {
             Ok(f64::NAN)
         } else {
-            naive_from_datenum(serial)
-                .map(|naive| mode.extract(&naive))
-                .map_err(never_retry)
+            stored_datetime_component(serial, |date| mode.extract(date)).map_err(never_retry)
         };
     };
     let text = match value {

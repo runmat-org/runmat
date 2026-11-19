@@ -48,8 +48,7 @@ pub(super) fn component_tensor_from_datetime(
     let values = tensor::tensor_values_f64_cow(&serials);
     let mut out = Vec::with_capacity(values.len());
     for serial in values.iter().copied() {
-        let naive = naive_from_datenum(serial)?;
-        out.push(extractor(&naive));
+        out.push(stored_datetime_component(serial, &extractor)?);
     }
     if out.len() == 1 {
         Ok(Value::Num(out[0]))
@@ -59,6 +58,18 @@ pub(super) fn component_tensor_from_datetime(
             Tensor::new(out, shape).map_err(|err| datetime_error(format!("{label}: {err}")))?;
         Ok(Value::Tensor(tensor))
     }
+}
+
+/// Missing stored datetimes have no numeric calendar component. Keep other
+/// invalid serials on the normal conversion error path.
+fn stored_datetime_component(
+    serial: f64,
+    extract: impl FnOnce(&NaiveDateTime) -> f64,
+) -> BuiltinResult<f64> {
+    if serial.is_nan() {
+        return Ok(f64::NAN);
+    }
+    naive_from_datenum(serial).map(|date| extract(&date))
 }
 
 pub(super) fn component_tensor_from_serials(
