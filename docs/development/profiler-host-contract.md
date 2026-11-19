@@ -607,15 +607,24 @@ An interval stays open across an awaited instruction. It includes performance
 wall time during that wait and can overlap child-call measurements; it is not
 exclusive self time or device execution time. Scheduler cooperation before
 instruction entry, control/prologue work without a physical span, and region
-selection overhead are unassigned. Unmapped control/prologue instructions also
-produce unavailable-PC observations; branch/loop headers represented only by
-terminators need a canonical source-span bridge before MATLAB line parity.
+selection overhead are unassigned. Unmapped control/prologue instructions,
+including loop transitions without a source-owned condition, produce
+unavailable-PC observations.
 A normal or language-error instruction
 result settles its real interval. Drop leaves started work unsettled and
 invalidates collection; function completion cannot manufacture a missing
 instruction exit. Arithmetic overflow, backing exhaustion and metadata or clock
 failure remain explicit faults. No RefCell borrow survives service callbacks or
 awaits, and completion rechecks its interval incarnation after observation.
+
+MIR branches retain the tested expression's span, including each distinct
+`elseif` test and short-circuit await guards. The VM compiler preserves that
+span on condition loads and tests beyond the last ordinary statement PC. The
+selected-source observer uses that span to record those instruction intervals.
+The unconditional successor transfer keeps no source span and remains a
+coverage gap. The compiled fixture exercises both branch outcomes and
+distinct definitions backed by the same source. These observations do not
+establish MATLAB's line counts for control headers.
 
 Fusion and image execution paths remain unchanged. The existing region
 observation owner reports skipped ordinary-dispatch spans, with no elapsed time

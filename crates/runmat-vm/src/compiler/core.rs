@@ -547,8 +547,14 @@ impl Compiler {
                     then_block,
                     else_block,
                 } => {
-                    self.compile_mir_operand(cond)?;
-                    let false_pc = self.emit(Instr::JumpIfFalse(usize::MAX));
+                    let false_pc = {
+                        // The condition operand/test runs outside the ordinary
+                        // statement PC range but has a compiler-owned span.
+                        // The unconditional transfer below is synthetic.
+                        let _span = SpanGuard::new(self, block.terminator.span);
+                        self.compile_mir_operand(cond)?;
+                        self.emit(Instr::JumpIfFalse(usize::MAX))
+                    };
                     pending_jumps.push((false_pc, *else_block, true));
                     let true_pc = self.emit(Instr::Jump(usize::MAX));
                     pending_jumps.push((true_pc, *then_block, false));

@@ -249,7 +249,7 @@ impl ControlFlowBuilder {
                                 then_block,
                                 else_block,
                             },
-                            span: stmt.span,
+                            span: guard.left.span,
                         },
                     });
                 }
@@ -384,6 +384,7 @@ impl ControlFlowBuilder {
                 )?;
                 self.blocks.push(then_block);
                 self.blocks.push(else_block);
+                let condition_span = cond.span;
                 let cond = lower_operand_with_replacements(
                     ctx,
                     cond,
@@ -399,7 +400,7 @@ impl ControlFlowBuilder {
                             then_block: then_id,
                             else_block: else_id,
                         },
-                        span: stmt.span,
+                        span: condition_span,
                     },
                 });
             }
@@ -449,6 +450,7 @@ impl ControlFlowBuilder {
                 )?;
                 self.blocks.push(body_block);
                 let mut header_statements = Vec::new();
+                let condition_span = cond.span;
                 let cond = lower_operand_with_replacements(
                     ctx,
                     cond,
@@ -464,7 +466,7 @@ impl ControlFlowBuilder {
                             then_block: loop_body_id,
                             else_block: exit_id,
                         },
-                        span: stmt.span,
+                        span: condition_span,
                     },
                 };
                 if header_id != id {

@@ -252,7 +252,7 @@ fn inactive_semantic_profiler_needs_no_clock_and_retains_no_definition_lease() {
 #[cfg(not(target_arch = "wasm32"))]
 fn semantic_profiler_lines_use_compiler_statements_and_retained_definition_keys() {
     use runmat_runtime::context::{ProfilerCapacities, ProfilerHistoryMode, ProfilerLineKind};
-    let text = "out=profile_lines(2);\nfunction y=profile_lines(x)\n tmp=x;\n y=tmp;\nend\n";
+    let text = "out=profile_lines(2);\nfunction y=profile_lines(x)\n tmp=x;\n if tmp > 3\n  tmp=x+0;\n elseif tmp == 2\n  tmp=x;\n end\n y=tmp;\nend\n";
     let ast = runmat_parser::parse(text).unwrap();
     let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty()).unwrap();
     let mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
@@ -264,6 +264,24 @@ fn semantic_profiler_lines_use_compiler_statements_and_retained_definition_keys(
         .find(|body| body.display_name == "profile_lines")
         .unwrap()
         .clone();
+    let test_pc = body
+        .instructions
+        .iter()
+        .position(|instruction| matches!(instruction, Instr::JumpIfFalse(_)))
+        .expect("compiled condition");
+    let test_span = body.instr_spans[test_pc];
+    assert_eq!(text.get(test_span.start..test_span.end), Some("tmp > 3"));
+    assert!(body
+        .instructions
+        .iter()
+        .enumerate()
+        .any(|(pc, instruction)| {
+            let span = body.instr_spans[pc];
+            matches!(instruction, Instr::JumpIfFalse(_))
+                && text.get(span.start..span.end) == Some("tmp == 2")
+        }));
+    let transfer_span = body.instr_spans[test_pc + 1];
+    assert_eq!(transfer_span.start, transfer_span.end);
     let runtime = selected_runtime_for(text).with_acceleration_policy(
         runmat_runtime::context::RuntimeAccelerationPolicy {
             enabled: false,
@@ -297,13 +315,13 @@ fn semantic_profiler_lines_use_compiler_statements_and_retained_definition_keys(
             ProfilerCapacities {
                 invocations: 4,
                 history: 0,
-                lines: 16,
+                lines: 32,
             },
             ProfilerHistoryMode::None,
         )
         .unwrap();
     runtime.commit_profiler_collector(prepared).unwrap();
-    for x in [2., 5.] {
+    for x in [2., 0.] {
         let result = futures::executor::block_on(invoke_semantic_function_value_in_context(
             function.0,
             &[Value::Num(x)],
@@ -341,7 +359,7 @@ fn semantic_profiler_lines_use_compiler_statements_and_retained_definition_keys(
     let rows = (0..status.line_records)
         .map(|index| runtime.profiler_line_observation(index).unwrap())
         .collect::<Vec<_>>();
-    for line in [3, 4] {
+    for line in [3, 4, 9] {
         let old = rows
             .iter()
             .find(|row| {
@@ -369,6 +387,18 @@ fn semantic_profiler_lines_use_compiler_statements_and_retained_definition_keys(
             "equal source does not collapse distinct definition identity"
         );
     }
+    let old_elseif = rows
+        .iter()
+        .find(|row| row.kind() == ProfilerLineKind::SourceLine(6) && row.matches_definition(&owner))
+        .expect("elseif condition mapped to its own line");
+    assert_eq!(old_elseif.visits(), 2);
+    assert!(!rows.iter().any(|row| {
+        row.kind() == ProfilerLineKind::SourceLine(6) && row.matches_definition(&new_owner)
+    }));
+    assert!(rows.iter().any(|row| matches!(row.kind(),
+        ProfilerLineKind::UnavailableVmSpan { start, end }
+        if start == test_pc + 1 && end == test_pc + 2
+    )));
     runtime.clear_profiler_collector().unwrap();
     assert!(
         owner.has_handles(),

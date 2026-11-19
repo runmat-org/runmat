@@ -107,7 +107,7 @@ impl ControlFlowBuilder {
                 condition,
                 then_block,
                 else_block,
-                target.span,
+                guard.left.span,
             ));
         }
         let HirExprKind::Await(future_expression) = &await_expr.kind else {

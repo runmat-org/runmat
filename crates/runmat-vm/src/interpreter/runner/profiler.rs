@@ -179,7 +179,8 @@ impl<'a> LineSites<'a> {
                 .build()
         })?;
         // Compiler SpanGuard attaches the owning statement span to every
-        // emitted instruction. Do not derive a statement from its opcode.
+        // instruction in the range. Some instructions outside those ranges
+        // have separately issued spans (currently MIR branch conditions).
         for range in projection.iter().filter(|range| range.start < range.end) {
             let spans = bytecode.instr_spans.get(range.start..range.end);
             if spans.is_none_or(|spans| spans.iter().any(|span| Some(span) != spans.first())) {
@@ -246,11 +247,11 @@ impl<'a> LineSites<'a> {
             .as_ref()
             .filter(|range| range.start <= pc && pc < range.end)
             .and_then(|range| spans.get(range.start))
+            .or_else(|| spans.get(pc))
             .filter(|span| span.start < span.end)
             .map(|span| (span.start, span.end));
         if span.is_none() {
-            // A dispatch outside a compiler statement has no qualified line.
-            // Retain that coverage gap instead of silently inventing line 1.
+            // Synthetic dispatch with no compiler-issued source stays a gap.
             runtime.profiler_unavailable_line_span(definition.target(), pc, pc + 1)?;
         }
         runtime.profiler_begin_line_instruction(definition.target(), pc, span)
