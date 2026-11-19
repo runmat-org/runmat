@@ -214,7 +214,8 @@ impl RuntimeContext {
         }
     }
     /// Actual session transitions, without a MATLAB output schema or registered
-    /// command. Live frames and history reinterpretation remain fenced.
+    /// command. Selected live frames use explicit control-stop evidence;
+    /// raw embedding frames and history reinterpretation remain fenced.
     pub async fn control_profiler(
         &self,
         request: ProfilerControlRequest,
@@ -242,12 +243,24 @@ impl RuntimeContext {
             }
             Some(ProfilerAction::Off) => {
                 if before.collector.is_some_and(|status| status.running) {
-                    self.set_profiler_running(false)?;
+                    if self.profiler_control_budget().is_some()
+                        && before.collector.is_some_and(|status| status.active != 0)
+                    {
+                        self.stop_selected_profiler_at_control_boundary()?;
+                    } else {
+                        self.set_profiler_running(false)?;
+                    }
                 }
             }
             Some(ProfilerAction::Info) => {
                 if before.collector.is_some_and(|status| status.running) {
-                    self.set_profiler_running(false)?;
+                    if self.profiler_control_budget().is_some()
+                        && before.collector.is_some_and(|status| status.active != 0)
+                    {
+                        self.stop_selected_profiler_at_control_boundary()?;
+                    } else {
+                        self.set_profiler_running(false)?;
+                    }
                 }
                 return self
                     .snapshot_stopped_profiler()
@@ -278,7 +291,11 @@ impl RuntimeContext {
                     options.history,
                 )?;
                 prepared.options = Some(options);
-                self.commit_profiler_collector(prepared)?;
+                self.commit_profiler_collector_owned(
+                    prepared,
+                    request.action == Some(ProfilerAction::On)
+                        && self.profiler_control_budget().is_some(),
+                )?;
             }
             None if before.collector.is_some() => {
                 self.configure_stopped_profiler(options, budget.maximum_history)

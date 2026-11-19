@@ -654,7 +654,7 @@ mod tests {
         let mut session = RunMatSession::with_options(false, false).unwrap();
         let selected = ProfilerControlBudget {
             invocations: 4,
-            lines: 0,
+            lines: 16,
             maximum_history: 8,
         };
         assert_eq!(session.runtime_context().profiler_control_budget(), None);
@@ -713,6 +713,117 @@ mod tests {
                 .identifier(),
             Some("RunMat:Profiler:IncompleteReport")
         );
+
+        // A real selected input host drives Rust controls during actual VM
+        // calls. This is not a registered MATLAB profile command or viewer.
+        struct ControlHost(
+            Rc<std::cell::RefCell<Vec<runmat_runtime::context::ProfilerInfoProjection>>>,
+        );
+        impl runmat_runtime::context::RuntimeHostService for ControlHost {
+            fn console(
+                &self,
+                _: runmat_runtime::console::ConsoleStream,
+                _: runmat_runtime::console::ConsoleText,
+            ) {
+            }
+            fn warning(&self, _: runmat_runtime::warning_store::RuntimeWarning) {}
+            fn accepts_queued_interaction(&self) -> bool {
+                false
+            }
+            fn interact(
+                &self,
+                request: runmat_runtime::context::HostInteraction,
+            ) -> runmat_runtime::context::RuntimeServiceFuture<
+                Result<
+                    runmat_runtime::interaction::InteractionResponse,
+                    runmat_runtime::RuntimeError,
+                >,
+            > {
+                // The existing interaction host has no explicit context
+                // argument; capture its original scoped invocation once.
+                let runtime =
+                    runmat_runtime::context::legacy::active().expect("selected input scope");
+                let snapshots = self.0.clone();
+                Box::pin(async move {
+                    let runmat_runtime::context::HostInteraction::Line { prompt, .. } = request
+                    else {
+                        panic!("line interaction")
+                    };
+                    let values = [Value::from(prompt.as_str())];
+                    let args = runmat_runtime::call::BuiltinArguments::from_borrowed(
+                        &values,
+                        Some(&runtime),
+                    )?;
+                    let requested = usize::from(prompt == "info");
+                    let result = runtime
+                        .dispatch_selected_profile_arguments(args, requested)
+                        .await?;
+                    match result {
+                        ProfilerLanguageProjection::Changed => {}
+                        ProfilerLanguageProjection::Info(info) => snapshots.borrow_mut().push(info),
+                        _ => panic!("control fixture requested only On/Info"),
+                    }
+                    Ok(runmat_runtime::interaction::InteractionResponse::Line(
+                        "0".into(),
+                    ))
+                })
+            }
+        }
+        let snapshots = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let ports = session
+            .runtime_context
+            .service_ports()
+            .clone()
+            .with_host(Rc::new(ControlHost(snapshots.clone())));
+        session.runtime_context = session.runtime_context.clone().with_service_ports(ports);
+        let live = session.compile_executable_unit(crate::ExecutableSource::new(
+            "live-selected-profiler-control", "entry.m",
+            "function y=entry()\ninput('on','s');\ny=outer();\ninput('info','s');\nend\nfunction y=outer()\ny=inner();\ninput('on','s');\ny=leaf();\nend\nfunction y=inner()\ninput('info','s');\ny=2;\nend\nfunction y=leaf()\ny=3;\nend\n",
+        ), None).await.unwrap();
+        let output = session
+            .invoke_executable(
+                &live,
+                crate::ProcedureInvocation {
+                    target: crate::ProcedureTarget::Function("entry".into()),
+                    arguments: crate::ProcedureArguments::Source(vec![]),
+                    requested_outputs: 1,
+                },
+                &crate::InvocationControl::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(output.as_slice(), &[Value::Num(3.)]);
+        let snapshots = snapshots.borrow();
+        assert_eq!(snapshots.len(), 2);
+        let stopped = snapshots[0].snapshot();
+        assert_eq!(
+            (
+                stopped.status.completed,
+                stopped.status.control_stopped,
+                stopped.status.active
+            ),
+            (0, 2, 0)
+        );
+        assert_eq!(stopped.functions().len(), 2);
+        assert_eq!(stopped.history().len(), 2);
+        assert!(stopped.history().iter().all(|event| !event.exit));
+        assert!(stopped
+            .lines()
+            .iter()
+            .any(|line| line.control_stopped_instructions() == Some(1)));
+        assert_eq!(stopped.status.fault, None);
+        let restarted = snapshots[1].snapshot();
+        assert_eq!(
+            (
+                restarted.status.completed,
+                restarted.status.control_stopped,
+                restarted.status.active
+            ),
+            (1, 0, 0)
+        );
+        assert_eq!(restarted.functions().len(), 1);
+        assert_eq!(restarted.history().len(), 2);
+        assert_eq!(restarted.status.fault, None);
     }
 
     #[test]

@@ -21,6 +21,8 @@ pub(super) struct LineRecord {
     completed: u64,
     failed: u64,
     elapsed: Duration,
+    control_stopped: u64,
+    control_elapsed: Duration,
 }
 impl LineRecord {
     pub(super) fn observation(&self) -> ProfilerLineObservation {
@@ -42,6 +44,14 @@ pub struct ProfilerLineObservation {
     record: LineRecord,
 }
 impl ProfilerLineObservation {
+    pub fn control_stopped_instructions(&self) -> Option<u64> {
+        matches!(self.record.kind, ProfilerLineKind::SourceLine(_))
+            .then_some(self.record.control_stopped)
+    }
+    pub fn control_stopped_elapsed(&self) -> Option<Duration> {
+        matches!(self.record.kind, ProfilerLineKind::SourceLine(_))
+            .then_some(self.record.control_elapsed)
+    }
     pub fn kind(&self) -> ProfilerLineKind {
         self.record.kind
     }
@@ -97,6 +107,65 @@ fn fault(
     collector.fault.get_or_insert(cause);
     collector.running = false;
     collection_error(error)
+}
+
+pub(super) struct ControlLineDelta {
+    stopped: u64,
+    elapsed: Duration,
+    added: usize,
+}
+
+pub(super) fn plan_control_stop(
+    collector: &Collector,
+    open: &OpenLine,
+    end: &RuntimePhysicalClockObservation,
+    plans: &mut [Option<ControlLineDelta>],
+) -> Result<(), ProfilerCollectorError> {
+    let row = collector
+        .lines
+        .get(open.record)
+        .ok_or(ProfilerCollectorError::InvalidLineMetadata)?;
+    if open.sequence == 0 || open.sequence > row.started {
+        return Err(ProfilerCollectorError::InvalidLineMetadata);
+    }
+    let elapsed = end
+        .checked_elapsed_since(&open.start)
+        .map_err(|_| ProfilerCollectorError::ObservationFailed)?;
+    let slot = plans
+        .get_mut(open.record)
+        .ok_or(ProfilerCollectorError::TransitionConflict)?;
+    let (stopped, previous, added) = slot
+        .as_ref()
+        .map_or((row.control_stopped, row.control_elapsed, 0), |delta| {
+            (delta.stopped, delta.elapsed, delta.added)
+        });
+    *slot = Some(ControlLineDelta {
+        stopped: stopped
+            .checked_add(1)
+            .ok_or(ProfilerCollectorError::ArithmeticOverflow)?,
+        elapsed: previous
+            .checked_add(elapsed)
+            .ok_or(ProfilerCollectorError::ArithmeticOverflow)?,
+        added: added
+            .checked_add(1)
+            .ok_or(ProfilerCollectorError::ArithmeticOverflow)?,
+    });
+    Ok(())
+}
+
+pub(super) fn apply_control_stops(
+    collector: &mut Collector,
+    plans: &[Option<ControlLineDelta>],
+) -> usize {
+    let mut stopped = 0;
+    for (index, delta) in plans.iter().enumerate() {
+        if let Some(delta) = delta {
+            collector.lines[index].control_stopped = delta.stopped;
+            collector.lines[index].control_elapsed = delta.elapsed;
+            stopped += delta.added;
+        }
+    }
+    stopped
 }
 
 impl RuntimeContext {
@@ -330,6 +399,8 @@ impl RuntimeContext {
                     completed: 0,
                     failed: 0,
                     elapsed: Duration::ZERO,
+                    control_stopped: 0,
+                    control_elapsed: Duration::ZERO,
                 };
                 if collector.lines.try_push(row).is_err() {
                     return Err(fault(
@@ -364,6 +435,12 @@ impl RuntimeContext {
         let expected = {
             let state = self.state().profiler.borrow();
             if state.generation != id.generation {
+                if state.control_budget.is_some()
+                    && id.session == self.local_identity()
+                    && id.generation < state.generation
+                {
+                    return Ok(());
+                }
                 return Err(collection_error(ProfilerCollectorError::TransitionConflict));
             }
             state
@@ -478,6 +555,8 @@ impl RuntimeContext {
                 completed: 0,
                 failed: 0,
                 elapsed: Duration::ZERO,
+                control_stopped: 0,
+                control_elapsed: Duration::ZERO,
             };
             if collector.lines.try_push(row).is_err() {
                 return Err(fault(

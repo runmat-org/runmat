@@ -133,7 +133,7 @@ impl RuntimeContext {
             ));
         }
         let guard = self
-            .begin_profiler_invocation(self.profiler_parent)
+            .begin_profiler_invocation(self.profiler_parent_for_new_frame())
             .map_err(collection_error)?;
         {
             let mut state = self.state().profiler.borrow_mut();

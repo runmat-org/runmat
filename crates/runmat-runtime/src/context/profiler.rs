@@ -8,6 +8,8 @@ use std::{rc::Weak, time::Duration};
 mod control;
 mod frame_epoch;
 use frame_epoch::ProfilerFrameEpoch;
+mod live_control;
+pub use live_control::ProfilerLiveStopReceipt;
 mod history_projection;
 mod lines;
 mod language;
@@ -118,6 +120,7 @@ struct Invocation {
     parent: Option<ProfilerInvocationId>,
     start: RuntimePhysicalClockObservation,
     elapsed: Option<Duration>,
+    control_elapsed: Option<Duration>,
     active: bool,
     failed: bool,
     semantic: Option<SemanticIdentity>,
@@ -225,6 +228,8 @@ pub struct ProfilerCollectorStatus {
     pub history: usize,
     pub history_truncated: bool,
     pub completed: usize,
+    /// Intervals stopped by an explicit control, without a normal body exit.
+    pub control_stopped: usize,
     pub failed: usize,
     /// Frames with retained function or immutable-script definition identity.
     pub semantic: usize,
@@ -434,6 +439,14 @@ impl RuntimeContext {
         &self,
         prepared: PreparedProfilerCollector,
     ) -> Result<(), ProfilerCollectorError> {
+        self.commit_profiler_collector_owned(prepared, false)
+    }
+
+    fn commit_profiler_collector_owned(
+        &self,
+        prepared: PreparedProfilerCollector,
+        retire_active: bool,
+    ) -> Result<(), ProfilerCollectorError> {
         if self.cancellation().is_cancelled() {
             return Err(ProfilerCollectorError::Cancelled);
         }
@@ -464,6 +477,12 @@ impl RuntimeContext {
                 .collector
                 .as_ref()
                 .is_some_and(|collector| collector.active() != 0)
+                && !(retire_active
+                    && prepared.collector.frame_epoch.is_some()
+                    && state
+                        .collector
+                        .as_ref()
+                        .is_some_and(|collector| collector.frame_epoch.is_some()))
             {
                 return Err(ProfilerCollectorError::ActiveInvocations);
             }
@@ -530,16 +549,40 @@ impl RuntimeContext {
     }
 
     pub(crate) fn set_profiler_running(&self, running: bool) -> Result<(), ProfilerCollectorError> {
-        let generation = {
+        let (generation, revision, allocation, rotate_epoch) = {
             let state = self.state().profiler.borrow();
             if state.snapshot_busy {
                 return Err(ProfilerCollectorError::TransitionConflict);
             }
-            state.generation
+            let collector = state
+                .collector
+                .as_ref()
+                .ok_or(ProfilerCollectorError::NotRunning)?;
+            (
+                state.generation,
+                state.revision,
+                collector.allocation.clone(),
+                running
+                    && collector
+                        .frame_epoch
+                        .as_ref()
+                        .is_some_and(|epoch| epoch.get().is_retired()),
+            )
         };
         self.profiler_observation(generation)?;
+        let epoch = if rotate_epoch {
+            // Resuming a retired selected epoch adds exact storage. An old
+            // unbounded collector cannot authorize that storage in a newly
+            // finite invocation, or conversely adopt a different policy.
+            if HostControlAllocationOwner::capture(self)?.is_some() != allocation.is_some() {
+                return Err(HostAllocationError::StaleAuthority.into());
+            }
+            ProfilerFrameEpoch::prepare(self, allocation.as_ref())?
+        } else {
+            None
+        };
         let mut state = self.state().profiler.borrow_mut();
-        if state.generation != generation || state.snapshot_busy {
+        if state.generation != generation || state.revision != revision || state.snapshot_busy {
             return Err(ProfilerCollectorError::TransitionConflict);
         }
         let revision = state
@@ -556,8 +599,14 @@ impl RuntimeContext {
         if collector.fault.is_some() {
             return Err(ProfilerCollectorError::Invalidated);
         }
+        let retired = epoch.and_then(|epoch| {
+            epoch.get().issue(generation);
+            collector.frame_epoch.replace(epoch)
+        });
         collector.running = running;
         state.revision = revision;
+        drop(state);
+        drop(retired);
         Ok(())
     }
 
@@ -627,6 +676,7 @@ impl RuntimeContext {
                 parent,
                 start: start.clone(),
                 elapsed: None,
+                control_elapsed: None,
                 active: true,
                 failed: false,
                 semantic: None,
@@ -668,6 +718,11 @@ impl RuntimeContext {
                     .invocations
                     .iter()
                     .filter(|entry| entry.elapsed.is_some())
+                    .count(),
+                control_stopped: collector
+                    .invocations
+                    .iter()
+                    .filter(|entry| entry.control_elapsed.is_some())
                     .count(),
                 failed: collector
                     .invocations
@@ -758,7 +813,7 @@ impl RuntimeContext {
         mut self,
     ) -> Result<(Self, RuntimeProfilerFrame), crate::RuntimeError> {
         let guard = self
-            .begin_profiler_invocation(self.profiler_parent)
+            .begin_profiler_invocation(self.profiler_parent_for_new_frame())
             .map_err(collection_error)?;
         self.profiler_parent = Some(guard.id);
         let frame = self.own_profiler_frame(guard);
@@ -795,7 +850,7 @@ impl RuntimeContext {
             }
         }
         let guard = self
-            .begin_profiler_invocation(self.profiler_parent)
+            .begin_profiler_invocation(self.profiler_parent_for_new_frame())
             .map_err(collection_error)?;
         {
             let mut state = self.state().profiler.borrow_mut();
@@ -822,6 +877,25 @@ impl RuntimeContext {
             .as_ref()
             .and_then(|collector| collector.frame_epoch.clone());
         RuntimeProfilerFrame { guard, epoch }
+    }
+
+    fn profiler_parent_for_new_frame(&self) -> Option<ProfilerInvocationId> {
+        let parent = self.profiler_parent?;
+        let state = self.state().profiler.borrow();
+        if state.control_budget.is_some() && parent.session == self.local_identity() {
+            if parent.generation < state.generation {
+                return None;
+            }
+            if state
+                .collector
+                .as_ref()
+                .and_then(|collector| collector.invocations.get(parent.ordinal))
+                .is_some_and(|entry| entry.id == parent && entry.control_elapsed.is_some())
+            {
+                return None;
+            }
+        }
+        Some(parent)
     }
 
     pub(super) fn without_profiler_parent(mut self) -> Self {

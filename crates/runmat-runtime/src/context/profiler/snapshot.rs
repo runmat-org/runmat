@@ -7,6 +7,9 @@ pub struct ProfilerFunctionTotals {
         Option<runmat_execution::resource::ExactShared<runmat_value::FunctionObservationMetadata>>,
     pub calls: usize,
     pub completed: usize,
+    pub control_stopped_calls: usize,
+    /// Inclusive intervals stopped by control, not normal completed calls.
+    pub control_stopped_elapsed: Duration,
     pub failed: usize,
     pub recursive_calls: usize,
     /// Sum of completed inclusive invocation intervals, including recursion.
@@ -48,6 +51,8 @@ pub struct ProfilerCallEdge {
     pub calls: usize,
     pub completed: usize,
     pub elapsed: Duration,
+    pub control_stopped_calls: usize,
+    pub control_stopped_elapsed: Duration,
 }
 pub struct ProfilerSnapshotHistoryObservation {
     pub invocation_ordinal: usize,
@@ -62,6 +67,7 @@ pub struct ProfilerInvocationObservation {
     pub parent: Option<usize>,
     pub function: Option<usize>,
     pub completed_elapsed: Option<Duration>,
+    pub control_stopped_elapsed: Option<Duration>,
     pub failed: bool,
     pub unidentified_script: bool,
     script_definition: Option<ProfilerScriptDefinition>,
@@ -122,6 +128,7 @@ struct FrozenInvocation {
     parent: Option<ProfilerInvocationId>,
     semantic: Option<SemanticIdentity>,
     elapsed: Option<Duration>,
+    control_elapsed: Option<Duration>,
     failed: bool,
     script: bool,
     script_definition: Option<ProfilerScriptDefinition>,
@@ -250,6 +257,7 @@ impl RuntimeContext {
                     parent: entry.parent,
                     semantic: entry.semantic.clone(),
                     elapsed: entry.elapsed,
+                    control_elapsed: entry.control_elapsed,
                     failed: entry.failed,
                     script: entry.script,
                     script_definition: entry.script_definition.clone(),
@@ -335,6 +343,8 @@ impl RuntimeContext {
                             metadata: invocation.metadata.clone(),
                             calls: 0,
                             completed: 0,
+                            control_stopped_calls: 0,
+                            control_stopped_elapsed: Duration::ZERO,
                             failed: 0,
                             recursive_calls: 0,
                             inclusive_elapsed: Duration::ZERO,
@@ -363,6 +373,10 @@ impl RuntimeContext {
             function.calls += 1;
             function.failed += usize::from(invocation.failed);
             function.recursive_calls += usize::from(recursive);
+            if let Some(elapsed) = invocation.control_elapsed {
+                function.control_stopped_calls += 1;
+                function.control_stopped_elapsed = add(function.control_stopped_elapsed, elapsed)?;
+            }
             if let Some(elapsed) = invocation.elapsed {
                 function.completed += 1;
                 function.inclusive_elapsed = add(function.inclusive_elapsed, elapsed)?;
@@ -391,6 +405,8 @@ impl RuntimeContext {
                                 calls: 0,
                                 completed: 0,
                                 elapsed: Duration::ZERO,
+                                control_stopped_calls: 0,
+                                control_stopped_elapsed: Duration::ZERO,
                             },
                         )?;
                         i
@@ -398,6 +414,10 @@ impl RuntimeContext {
                 };
                 let edge = &mut snapshot.edges[edge_index];
                 edge.calls += 1;
+                if let Some(elapsed) = invocation.control_elapsed {
+                    edge.control_stopped_calls += 1;
+                    edge.control_stopped_elapsed = add(edge.control_stopped_elapsed, elapsed)?;
+                }
                 if let Some(elapsed) = invocation.elapsed {
                     edge.completed += 1;
                     edge.elapsed = add(edge.elapsed, elapsed)?;
@@ -413,6 +433,7 @@ impl RuntimeContext {
                     parent: invocation.parent.map(|parent| parent.ordinal),
                     function: mapping[ordinal],
                     completed_elapsed: invocation.elapsed,
+                    control_stopped_elapsed: invocation.control_elapsed,
                     failed: invocation.failed,
                     unidentified_script: invocation.script
                         && invocation.script_definition.is_none(),

@@ -1375,6 +1375,42 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
     context.commit_profiler_collector(staged).unwrap();
     let funded = ledger.snapshot().live_reserved_bytes;
     let (frame_context, frame) = context.clone().enter_unidentified_profiler_frame().unwrap();
+    let owner = HostControlAllocationOwner::capture(&context)
+        .unwrap()
+        .unwrap();
+    let blocker = owner
+        .claim(usize::try_from(ledger.snapshot().free_bytes()).unwrap() - header)
+        .unwrap();
+    assert!(matches!(
+        frame_context.stop_selected_profiler_at_control_boundary(),
+        Err(ProfilerCollectorError::Allocation(_))
+    ));
+    let unchanged = context.profiler_collector_status().unwrap();
+    assert!(unchanged.running);
+    assert_eq!((unchanged.active, unchanged.control_stopped), (1, 0));
+    drop(blocker);
+    let stop = frame_context
+        .stop_selected_profiler_at_control_boundary()
+        .unwrap();
+    assert_eq!(stop.stopped_invocations, 1);
+    assert_eq!(
+        ledger.snapshot().live_reserved_bytes,
+        funded,
+        "temporary stop plans physically retire"
+    );
+    let blocker = owner
+        .claim(usize::try_from(ledger.snapshot().free_bytes()).unwrap() - header)
+        .unwrap();
+    assert!(matches!(
+        futures::executor::block_on(frame_context.control_profiler(
+            crate::context::ProfilerControlRequest::parse(&["resume"]).unwrap(),
+            context.profiler_control_budget().unwrap(),
+        )),
+        Err(ProfilerCollectorError::Allocation(_))
+    ));
+    assert!(!context.profiler_collector_status().unwrap().running);
+    drop(blocker);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, funded);
     context.clear_profiler_collector().unwrap();
     let epoch_only = ledger.snapshot().live_reserved_bytes;
     assert!(

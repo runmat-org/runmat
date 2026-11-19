@@ -48,7 +48,9 @@ described below now uses this collector.
 Preparation captures the physical clock and original allocation owner, then
 admits fixed invocation and history backing through `HostControlVec`. Commit
 checks session identity, control revision, clock domain, allocation authority
-and the absence of active invocations before replacing state. Failed preparation
+and the absence of active invocations before replacing state. Selected `on`
+may instead retire exact selected frame epochs when replacing its collector.
+Failed preparation
 or a conflicting commit leaves the established collector and configuration
 unchanged. Retired backing drops outside the session borrow. Clear invalidates
 the generation and retires backing while preserving established configuration.
@@ -60,9 +62,9 @@ the sealed clock; completion records inclusive elapsed time. A parent cannot
 complete before its active children. Guards retain only a weak session owner.
 Clear fences a late completion or guard Drop from the next generation. An
 abandoned guard invalidates its own collector without inventing an exit stamp.
-Clock, cancellation and authority failures remain typed faults. Stop/resume
-are private transitions restricted to settled frames; the behavior of public
-controls inside live functions remains unqualified.
+Clock, cancellation and authority failures remain typed faults. Raw embedding
+pause remains restricted to settled frames. Selected live controls use the
+separate timed-stop transition described below; public controls remain gated.
 
 History can be absent, sequence-only or timestamped. Filling history backing
 truncates additional history while invocation timing continues. Exhausting the
@@ -75,7 +77,8 @@ storage never grow their backing implicitly.
 
 `snapshot_stopped_profiler` admits separate function, edge, history and line
 backing, plus temporary invocation, index and history backing. Copying requires
-a stopped collector with no live frames. A session gate excludes resume and
+a stopped collector with no active observation intervals. Retired physical
+frames may still be returning. A session gate excludes resume and
 replacement while the copy yields through the existing CPU cooperation owner.
 Clear invalidates that generation and can still retire live backing. Dropping
 the copy future releases its gate and admitted storage. After copying, aggregation
@@ -86,7 +89,9 @@ They count observed calls and completed/error returns, sum completed inclusive
 intervals, and separately sum intervals without the same definition in the
 ancestor chain. Edges retain observed direct parent/child calls and completed
 child intervals. Child sums can overlap other intervals; they are not exclusive
-time. Abandoned invocations retain no manufactured elapsed interval or exit.
+time. Explicit control stops retain separate invocation, edge and line intervals
+and counts. They do not increase normal completion counts or emit exit events.
+Abandoned invocations retain no manufactured elapsed interval or exit.
 History preserves its original mode, actual optional clock samples and truncation.
 Unidentified raw lifecycle entries have no function index.
 Frozen invocation receipts separately retain their ordinal, parent ordinal,
@@ -130,8 +135,28 @@ before dropping observations. A later matching frame completion preserves its
 user result without sampling a clock or inventing a profiler exit; a foreign
 Runtime cannot use that retirement. Live selected frames can retain only this
 charged small token after collector retirement. Raw embedding guards remain
-weak and keep their existing stale-generation and pause behavior. Timed live
-stop evidence and active On/Off/Info ordering remain separate prerequisites.
+weak and keep their existing stale-generation and pause behavior.
+
+Selected `off` and `info` close live observation intervals at one actual sample
+from the collector's original performance-clock domain. Before that sample,
+the current allocation owner admits exact temporary invocation and line plans.
+One synchronous collector borrow validates every elapsed interval and checked
+aggregate before applying any changes. It runs no callbacks, allocations or
+suspensions. Cancellation and original/current grant checks precede commit.
+Admission failure leaves the live observations unchanged. The work scans the
+retained invocation and line rows; hosts must choose ceilings that make this
+atomic control turn responsive. Very large selected ceilings are not a
+cooperative stop implementation.
+
+The committed stop retires the current frame epoch, closes open line intervals
+with typed control-stop evidence, and leaves normal exits and history unchanged.
+Snapshots expose these intervals separately; their MATLAB timing/line rendering
+remains unqualified. Resume funds a new exact epoch before collecting new frames.
+New calls from an already stopped or replaced parent start without that retired
+parent. Later old frame and line completions cannot add exits or change a newer
+generation. Selected `on` admits replacement backing before retiring the old
+collector; clear releases it. A frame already running before `on` gets no
+invented entry or pre-On elapsed time.
 
 Stopped, healthy idle collectors accept a changed history size in the same
 history mode. The existing copy gate fences cooperative preparation; exact new
@@ -144,8 +169,9 @@ the future size preference without allocating event backing. Drop, cancellation
 or an intervening clear retires unpublished preparation. Managed grant renewal
 or a change between finite and unbounded policy is not provided by this operation.
 
-Only performance time is available. Live-frame stop/resume, history-mode changes
-over retained history, zero history size, token aliases/duplication, language
+Only performance time is available. MATLAB rendering of control-stopped
+intervals, history-mode changes over retained history, zero history size,
+token aliases/duplication, language
 argument conversion/output arity, viewer presentation and empty info schema
 remain unqualified or explicitly refused. No builtin registration is added.
 The exact R2026a reference is
@@ -161,9 +187,13 @@ owner and uses the same typed control parser. A numeric history size uses the
 existing exact positive-integer scalar parser. Arity is checked before control
 effects: this packet accepts zero outputs for controls and one for status/info.
 Implicit display remains unqualified.
-Language controls inside active frames are refused before effects, including
-clear. The Rust embedding's clear operation remains available for retirement
-and cleanup of an abandoned or cancelled generation.
+With an installed control ceiling, typed language dispatch accepts On, Off,
+Info, Clear and Status inside active selected frames. Other live actions remain
+refused before effects. Without that selected policy, active language controls
+remain refused. The Rust embedding's clear operation remains available for
+retirement and cleanup of an abandoned or cancelled generation. An existing Core
+fixture drives On and nested Info through a selected test interaction host while
+executing real compiled functions; it does not register a language command.
 
 Status publishes the five documented fields in reference order through the
 canonical ordered structure and character owners. Finite contexts admit every

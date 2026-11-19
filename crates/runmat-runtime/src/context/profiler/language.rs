@@ -16,6 +16,7 @@ pub struct ProfilerReportPrerequisites {
     pub clock_precision_unavailable: bool,
     pub clock_speed_unavailable: bool,
     pub collection_fault: Option<ProfilerFault>,
+    pub control_stopped_invocations: usize,
 }
 impl std::fmt::Display for ProfilerReportPrerequisites {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -57,6 +58,7 @@ impl ProfilerInfoProjection {
             clock_precision_unavailable: self.snapshot.clock_precision().is_none(),
             clock_speed_unavailable: self.snapshot.clock_speed_hz().is_none(),
             collection_fault: status.fault,
+            control_stopped_invocations: status.control_stopped,
         }
     }
 }
@@ -337,6 +339,16 @@ impl RuntimeContext {
             .profiler_collector_status()
             .is_some_and(|status| status.active != 0)
             && request.action != Some(ProfilerAction::Status)
+            && !(self.profiler_control_budget().is_some()
+                && matches!(
+                    request.action,
+                    Some(
+                        ProfilerAction::On
+                            | ProfilerAction::Off
+                            | ProfilerAction::Info
+                            | ProfilerAction::Clear
+                    )
+                ))
         {
             return Err(invalid(
                 "language controls within live profiler frames are unqualified",

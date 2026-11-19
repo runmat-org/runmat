@@ -51,6 +51,10 @@ impl ProfilerFrameEpoch {
         self.retired.set(true);
     }
 
+    pub(super) fn is_retired(&self) -> bool {
+        self.retired.get()
+    }
+
     pub(super) fn is_retired_for(
         &self,
         id: ProfilerInvocationId,

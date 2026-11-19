@@ -474,8 +474,14 @@ fn language_dispatch_projects_status_and_refuses_missing_report_metadata_after_s
         .clone()
         .enter_unidentified_profiler_script()
         .unwrap();
-    assert!(apply(&[Value::String("clear".into())], 0).is_err());
-    assert_eq!(runtime.profiler_collector_status().unwrap().active, 1);
+    apply(&[Value::String("clear".into())], 0).unwrap();
+    assert!(runtime.profiler_collector_status().is_none());
+    script.complete(&script_runtime, Ok(())).unwrap();
+    apply(&[Value::String("on".into())], 0).unwrap();
+    let (script_runtime, script) = runtime
+        .clone()
+        .enter_unidentified_profiler_script()
+        .unwrap();
     script.complete(&script_runtime, Ok(())).unwrap();
     let info = apply(&[Value::String("info".into())], 1).unwrap();
     let ProfilerLanguageProjection::Info(projection) = &info else {
@@ -1046,6 +1052,18 @@ fn line_frame(
     RuntimeProfilerFrame,
     std::sync::Arc<runmat_value::FunctionDefinitionOwner>,
 ) {
+    line_frame_with_policy(capacity, false)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn line_frame_with_policy(
+    capacity: usize,
+    selected: bool,
+) -> (
+    RuntimeContext,
+    RuntimeProfilerFrame,
+    std::sync::Arc<runmat_value::FunctionDefinitionOwner>,
+) {
     use runmat_execution::{Digest, ExecutableSourceMapV2, ExecutableSourceRecordV2};
     use runmat_types::ProgramSourceId;
     let text = "a=1;\nb=2;";
@@ -1059,12 +1077,21 @@ fn line_frame(
     }])
     .unwrap();
     let runtime = crate::source_context::bind_portable_source_map_v2(runtime(), &map).unwrap();
+    if selected {
+        runtime
+            .install_profiler_control_budget(ProfilerControlBudget {
+                invocations: 4,
+                lines: capacity,
+                maximum_history: 4,
+            })
+            .unwrap();
+    }
     let owner = crate::source_context::SelectedProgramSourceOwner::capture(&runtime, &map).unwrap();
     let reference = runtime.program_source_ref(ProgramSourceId(0)).unwrap();
     let prepared = runtime
         .prepare_profiler_collector(
             ProfilerCapacities {
-                invocations: 2,
+                invocations: if selected { 4 } else { 2 },
                 history: 0,
                 lines: capacity,
             },
@@ -1078,6 +1105,110 @@ fn line_frame(
         .enter_semantic_profiler_frame(lease, Some((owner, reference)))
         .unwrap();
     (runtime, frame, definition)
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn selected_live_controls_separate_stop_intervals_and_retire_old_frame_and_line_owners() {
+    use futures::executor::block_on;
+    let (outer, outer_frame, definition) = line_frame_with_policy(2, true);
+    assert!(outer
+        .profiler_begin_line_instruction(&definition, 0, Some((0, 4)))
+        .unwrap());
+    let (inner, inner_frame) = outer.clone().enter_unidentified_profiler_frame().unwrap();
+    assert!(
+        matches!(
+            outer.pause_profiler_collector(),
+            Err(ProfilerCollectorError::ActiveInvocations)
+        ),
+        "raw embedding pause keeps its existing contract"
+    );
+    let stopped = inner.stop_selected_profiler_at_control_boundary().unwrap();
+    assert_eq!((stopped.stopped_invocations, stopped.stopped_lines), (2, 1));
+    let status = outer.profiler_collector_status().unwrap();
+    assert_eq!(
+        (
+            status.active,
+            status.completed,
+            status.control_stopped,
+            status.open_lines,
+            status.abandoned_lines
+        ),
+        (0, 0, 2, 0, 0)
+    );
+    assert_eq!(status.fault, None);
+    outer.profiler_finish_line_instruction(false).unwrap();
+    let line = outer.profiler_line_observation(0).unwrap();
+    assert_eq!(line.instructions(), Some((1, 0, 0)));
+    assert_eq!(line.control_stopped_instructions(), Some(1));
+    let budget = outer.profiler_control_budget().unwrap();
+    let ProfilerControlResult::Info(snapshot) =
+        block_on(inner.control_profiler(ProfilerControlRequest::parse(&["info"]).unwrap(), budget))
+            .unwrap()
+    else {
+        panic!("stopped snapshot")
+    };
+    assert_eq!(snapshot.invocations().len(), 2);
+    assert!(snapshot
+        .invocations()
+        .iter()
+        .all(|entry| entry.completed_elapsed.is_none() && entry.control_stopped_elapsed.is_some()));
+    let a = snapshot.invocations()[0].control_stopped_elapsed.unwrap();
+    let b = snapshot.invocations()[1].control_stopped_elapsed.unwrap();
+    assert!(a >= b, "nested intervals use the same real end observation");
+    assert_eq!(snapshot.functions()[0].completed, 0);
+    assert_eq!(snapshot.functions()[0].control_stopped_calls, 1);
+    assert_eq!(snapshot.functions()[0].control_stopped_elapsed, a);
+    assert_eq!(
+        snapshot.lines()[0].control_stopped_elapsed(),
+        line.control_stopped_elapsed()
+    );
+    block_on(inner.control_profiler(ProfilerControlRequest::parse(&["resume"]).unwrap(), budget))
+        .unwrap();
+    let (fresh, fresh_frame) = inner.clone().enter_unidentified_profiler_frame().unwrap();
+    assert_eq!(outer_frame.complete(&outer, Ok(1)).unwrap(), 1);
+    assert_eq!(inner_frame.complete(&inner, Ok(2)).unwrap(), 2);
+    assert_eq!(outer.profiler_collector_status().unwrap().active, 1);
+    assert_eq!(outer.profiler_collector_status().unwrap().completed, 0);
+    block_on(fresh.control_profiler(ProfilerControlRequest::parse(&["on"]).unwrap(), budget))
+        .unwrap();
+    assert_eq!(fresh_frame.complete(&fresh, Ok(3)).unwrap(), 3);
+    outer.profiler_finish_line_instruction(false).unwrap();
+    assert_eq!(
+        outer.profiler_collector_status().unwrap().invocations,
+        0,
+        "On cannot infer elapsed observations before its call"
+    );
+    let (new, new_frame) = inner.clone().enter_unidentified_profiler_frame().unwrap();
+    new_frame.complete(&new, Ok(())).unwrap();
+    let status = outer.profiler_collector_status().unwrap();
+    assert_eq!(
+        (
+            status.invocations,
+            status.completed,
+            status.control_stopped,
+            status.parented
+        ),
+        (1, 1, 0, 0)
+    );
+    let (pending, pending_frame) = new.clone().enter_unidentified_profiler_frame().unwrap();
+    block_on(pending.control_profiler(ProfilerControlRequest::parse(&["off"]).unwrap(), budget))
+        .unwrap();
+    drop(pending_frame);
+    let status = outer.profiler_collector_status().unwrap();
+    assert!(!status.running);
+    assert_eq!(
+        (status.active, status.completed, status.control_stopped),
+        (0, 1, 1)
+    );
+    assert_eq!(
+        status.fault, None,
+        "dropping a stopped frame is not abandonment"
+    );
+    assert_eq!(
+        snapshot.status.control_stopped, 2,
+        "prior stop evidence stays immutable"
+    );
 }
 
 #[test]
