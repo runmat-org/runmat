@@ -4,7 +4,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use runmat_execution::{Digest, JobHandle, JobId, OutputContract, RunId};
+use runmat_execution::{identity::AttemptId, Digest, JobHandle, JobId, OutputContract, RunId};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -619,10 +619,8 @@ impl JobStore {
     pub(super) fn driver_marker(
         &self,
         job_id: JobId,
+        attempt_id: Option<AttemptId>,
     ) -> NativeExecutionResult<Option<DriverMarker>> {
-        let attempt_id = self
-            .program_assignment(job_id)?
-            .map(|assignment| assignment.request.id);
         let path = marker_path(&self.job_dir(job_id), attempt_id);
         let Some(marker) = read_optional_json::<DriverMarker>(&path)? else {
             return Ok(None);

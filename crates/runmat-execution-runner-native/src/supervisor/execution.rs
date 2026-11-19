@@ -9,8 +9,9 @@ use super::service::LocalSupervisor;
 use super::store::JobStore;
 use crate::{NativeExecutionError, NativeExecutionResult};
 use runmat_execution::state::TaskState;
-use runmat_execution_runner::{AttemptReport, DriverAction, DriverCommand};
+use runmat_execution_runner::{AttemptReport, AttemptRequest, DriverAction, DriverCommand};
 use std::collections::VecDeque;
+use std::path::Path;
 
 impl LocalSupervisor {
     pub async fn execution_context(
@@ -91,65 +92,67 @@ impl LocalSupervisor {
         let history = scheduler
             .history(record.handle.id)?
             .ok_or_else(|| invalid("durable program lacks original scheduler history"))?;
+        let job_directory = store.job_dir(record.handle.id);
         for attempt in history
             .attempts
             .iter()
             .filter(|attempt| attempt.terminal.is_none())
         {
-            let mut completed = store.program_report(record.handle.id, &attempt.request)?;
-            if completed.is_none() {
-                let owned =
-                    super::ownership::is_owned(&store.job_dir(record.handle.id), &attempt.request)?;
-                if owned {
-                    if let Some(marker) = store.driver_marker(record.handle.id)? {
-                        if record.state == LocalJobState::Starting
-                            || record.driver_process_id.is_none()
-                        {
-                            record.state = LocalJobState::Running;
-                            record.driver_process_id = Some(marker.process_id);
-                            record.updated_unix_millis = unix_millis();
-                            store.write_record(record)?;
+            let unowned = super::ownership::probe_unowned(&job_directory, &attempt.request)?;
+            // If the lease is unowned, the probe excludes new providers from
+            // the final report read until we have recorded any closure.
+            let completed = store.program_report(record.handle.id, &attempt.request)?;
+            if completed.is_some()
+                && super::ownership::has_closure(&job_directory, &attempt.request)?
+            {
+                return Err(invalid("closed durable attempt has a provider completion"));
+            }
+            if let Some(probe) = &unowned {
+                let closed = probe.is_closed()?;
+                if completed.is_none() {
+                    if attempt.unverified_retirement.is_some() {
+                        if !closed {
+                            probe.close()?;
                         }
-                    }
-                } else {
-                    // The provider publishes while owning the lease. Re-read after
-                    // observing release so publication cannot race a false loss report.
-                    completed = store.program_report(record.handle.id, &attempt.request)?;
-                    if completed.is_none() {
-                        if record.state == LocalJobState::Queued {
-                            actions.push(DriverAction::Launch(attempt.request.clone()));
-                        } else if store.driver_marker(record.handle.id)?.is_some()
-                            || unix_millis().saturating_sub(record.updated_unix_millis)
+                    } else if closed
+                        || store
+                            .driver_marker(record.handle.id, Some(attempt.request.id))?
+                            .is_some()
+                        || record.state != LocalJobState::Queued
+                            && unix_millis().saturating_sub(record.updated_unix_millis)
                                 >= super::service::STARTING_RECOVERY_GRACE_MILLIS
-                        {
-                            let mut report = runmat_execution_runner::port::BackendReport::for_request(
-                                &attempt.request,
-                                AttemptReport::Lost {
-                                    message: "original durable provider ownership ended without a committed report; physical worker quiescence is unknown".into(),
-                                },
-                            );
-                            report.console = super::console_journal::read_transcript(
-                                &store.job_dir(record.handle.id),
-                                &attempt.request,
-                            )?
-                            .map(Box::new);
-                            actions.extend(scheduler.command(
-                                DriverCommand::WorkerLostWithReport {
-                                    worker_id: attempt.request.worker_id,
-                                    report: Box::new(report),
-                                },
-                            )?);
-                        }
+                    {
+                        probe.close()?;
+                        actions.extend(
+                            scheduler.command(lost_provider(&job_directory, &attempt.request)?)?,
+                        );
+                    } else if record.state == LocalJobState::Queued {
+                        actions.push(DriverAction::Launch(attempt.request.clone()));
                     }
                 }
+            } else if completed.is_none()
+                && matches!(
+                    record.state,
+                    LocalJobState::Starting | LocalJobState::Cancelling
+                )
+                && record.driver_process_id.is_none()
+            {
+                if let Some(marker) =
+                    store.driver_marker(record.handle.id, Some(attempt.request.id))?
+                {
+                    if record.state == LocalJobState::Starting {
+                        record.state = LocalJobState::Running;
+                    }
+                    record.driver_process_id = Some(marker.process_id);
+                    record.updated_unix_millis = unix_millis();
+                    store.write_record(record)?;
+                }
             }
+            drop(unowned);
             if let Some(completed) = completed {
                 // Reaffirm visible report retention before committing its original
                 // fenced evidence, including after uncertain producer delivery.
-                super::program_store::write_program_completion(
-                    &store.job_dir(record.handle.id),
-                    completed.clone(),
-                )?;
+                super::program_store::write_program_completion(&job_directory, completed.clone())?;
                 actions.extend(scheduler.command(DriverCommand::BackendReport(completed.report))?);
             }
         }
@@ -173,11 +176,25 @@ impl LocalSupervisor {
         };
         if current.state.is_terminal() {
             current.driver_process_id = None;
-            current.message = history
-                .attempts
-                .last()
-                .and_then(|a| a.terminal.as_ref())
-                .and_then(|t| t.diagnostic.clone());
+            current.message = history.attempts.last().and_then(|attempt| {
+                attempt
+                    .terminal
+                    .as_ref()
+                    .and_then(|terminal| terminal.diagnostic.clone())
+                    .or_else(|| {
+                        if current.state != LocalJobState::Indeterminate {
+                            None
+                        } else if record.state == LocalJobState::Indeterminate {
+                            // Do not extend the retention of existing terminal records.
+                            record.message.clone()
+                        } else {
+                            attempt
+                                .unverified_retirement
+                                .as_ref()
+                                .map(|retirement| retirement.diagnostic.clone())
+                        }
+                    })
+            });
         }
         if current != *record {
             current.updated_unix_millis = unix_millis();
@@ -267,14 +284,24 @@ impl LocalSupervisor {
                     let id = scheduler.route(request.task_id)?;
                     let _request_snapshot = self.prepare_request(store, id).await?;
                     let record = store.record(id)?;
-                    if super::ownership::is_owned(&store.job_dir(id), &request)? {
+                    let directory = store.job_dir(id);
+                    let Some(probe) = super::ownership::probe_unowned(&directory, &request)? else {
+                        continue;
+                    };
+                    if probe.is_closed()? {
+                        // Reconciliation reapplies a closure that survived a
+                        // crash before the scheduler recorded the loss.
                         continue;
                     }
+                    if store.driver_marker(id, Some(request.id))?.is_some() {
+                        continue;
+                    }
+                    drop(probe);
                     let assignment = DurableProgramAttempt {
                         schema_version: 1,
                         request: request.clone(),
                         config: self.config.execution.clone(),
-                        job_directory: store.job_dir(id),
+                        job_directory: directory.clone(),
                     };
                     store.assign_program(id, &assignment)?;
                     actions.extend(scheduler.command(DriverCommand::BackendReport(
@@ -285,18 +312,29 @@ impl LocalSupervisor {
                     ))?);
                     let record = self.launch(store, record).await?;
                     if record.state == LocalJobState::Failed {
-                        let report = runmat_execution_runner::port::BackendReport::for_request(
-                            &request,
-                            AttemptReport::Lost {
-                                message: record.message.unwrap_or_else(|| {
-                                    "durable provider launch unconfirmed".into()
-                                }),
-                            },
-                        );
-                        actions.extend(scheduler.command(DriverCommand::WorkerLostWithReport {
-                            worker_id: request.worker_id,
-                            report: Box::new(report),
-                        })?);
+                        if let Some(probe) = super::ownership::probe_unowned(&directory, &request)?
+                        {
+                            if let Some(completed) = store.program_report(id, &request)? {
+                                if probe.is_closed()? {
+                                    return Err(invalid(
+                                        "closed durable attempt has a provider completion",
+                                    ));
+                                }
+                                super::program_store::write_program_completion(
+                                    &directory,
+                                    completed.clone(),
+                                )?;
+                                actions.extend(
+                                    scheduler
+                                        .command(DriverCommand::BackendReport(completed.report))?,
+                                );
+                            } else {
+                                probe.close()?;
+                                actions.extend(
+                                    scheduler.command(lost_provider(&directory, &request)?)?,
+                                );
+                            }
+                        }
                     }
                 }
                 DriverAction::Cancel(request) | DriverAction::Terminate(request) => {
@@ -331,6 +369,22 @@ impl LocalSupervisor {
         }
         Ok(())
     }
+}
+
+fn lost_provider(
+    directory: &Path,
+    request: &AttemptRequest,
+) -> NativeExecutionResult<DriverCommand> {
+    let mut report = runmat_execution_runner::port::BackendReport::for_request(
+        request,
+        AttemptReport::Lost {
+            message: "original durable provider ownership ended without a committed report; physical worker quiescence is unknown".into(),
+        },
+    );
+    report.console = super::console_journal::read_transcript(directory, request)?.map(Box::new);
+    // A local child owns one detached attempt. Losing that child does not
+    // prove another process assigned to the same slot lost its provider.
+    Ok(DriverCommand::BackendReport(report))
 }
 fn invalid(message: impl Into<String>) -> NativeExecutionError {
     NativeExecutionError::Protocol(message.into())

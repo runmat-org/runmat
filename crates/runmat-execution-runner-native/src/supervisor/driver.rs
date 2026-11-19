@@ -17,7 +17,21 @@ pub fn prepare_batch_driver() -> NativeExecutionResult<BatchDriverInvocation> {
                 "durable driver is missing its supervisor job directory".into(),
             )
         })?;
-    let invocation = load_driver_invocation(&job_directory)?;
+    let assigned =
+        match std::env::var(super::program_store::ATTEMPT_ID_ENV) {
+            Ok(value) => Some(value.parse().map_err(
+                |error: runmat_execution::ContractError| {
+                    NativeExecutionError::Protocol(error.to_string())
+                },
+            )?),
+            Err(std::env::VarError::NotPresent) => None,
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err(NativeExecutionError::Protocol(
+                    "durable driver assignment identity is not UTF-8".into(),
+                ));
+            }
+        };
+    let invocation = load_driver_invocation(&job_directory, assigned)?;
     let attempt_id = match &invocation {
         BatchDriverInvocation::Program { attempt, .. }
         | BatchDriverInvocation::GraphTask { attempt, .. } => Some(attempt.request.id),

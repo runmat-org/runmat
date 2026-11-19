@@ -1,9 +1,12 @@
 //! Frozen driver invocation and marker files; job retention belongs to JobStore.
 use super::filesystem::{atomic_json, io_error, read_json};
+use super::model::DurableProgramAttempt;
 use super::model::{BatchDriverInvocation, BatchSubmission, DriverCompletion, DriverMarker};
+use super::program_store::{load_assignment, validate_assignment};
 use super::store::{PersistedRequest, PersistedWorkload};
+use super::DurableAttemptLease;
 use crate::{NativeExecutionError, NativeExecutionResult};
-use runmat_execution::Digest;
+use runmat_execution::{identity::AttemptId, Digest, JobId};
 use std::path::{Path, PathBuf};
 
 pub(super) fn write_completion(
@@ -45,17 +48,39 @@ pub(super) fn marker_path(
 
 pub(super) fn load_driver_invocation(
     job_dir: &Path,
+    assigned: Option<AttemptId>,
+) -> NativeExecutionResult<BatchDriverInvocation> {
+    load_driver_invocation_with(job_dir, assigned, read_json)
+}
+
+pub(super) fn load_driver_invocation_with(
+    job_dir: &Path,
+    assigned: Option<AttemptId>,
+    read_request: impl FnOnce(&Path) -> NativeExecutionResult<PersistedRequest>,
 ) -> NativeExecutionResult<BatchDriverInvocation> {
     if !job_dir.is_absolute() {
         return Err(NativeExecutionError::Configuration(
             "durable driver job directory must be absolute".into(),
         ));
     }
-    let request: PersistedRequest = read_json(&job_dir.join("request.json"))?;
-    let expected_name = request.handle.id.to_string();
-    if request.schema_version != 1
-        || job_dir.file_name().and_then(|name| name.to_str()) != Some(expected_name.as_str())
-    {
+    let directory_id: JobId = job_dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.parse().ok())
+        .ok_or_else(|| invalid("durable driver job directory has no valid job identity"))?;
+    // Claim the exact routed attempt before reading or hashing the workload.
+    // This reservation stays private until the full request authenticates its
+    // task. The provider marker is written only after that authentication.
+    let pending = assigned
+        .map(|id| -> NativeExecutionResult<_> {
+            let attempt = load_assignment(job_dir, id)?;
+            let lease =
+                DurableAttemptLease::acquire_for_job(job_dir, &attempt.request, directory_id)?;
+            Ok((attempt, lease))
+        })
+        .transpose()?;
+    let request = read_request(&job_dir.join("request.json"))?;
+    if request.schema_version != 1 || request.handle.id != directory_id {
         return Err(NativeExecutionError::Protocol(
             "durable driver request identity is invalid".into(),
         ));
@@ -67,6 +92,7 @@ pub(super) fn load_driver_invocation(
             arguments,
             working_directory,
         } => {
+            require_legacy_invocation(pending)?;
             if !super::model::valid_source_name(&source_name) {
                 return Err(NativeExecutionError::Protocol(
                     "frozen source name is invalid".into(),
@@ -118,8 +144,7 @@ pub(super) fn load_driver_invocation(
                     "durable program request no longer matches its identity".into(),
                 ));
             }
-            let attempt = super::program_store::load_assignment(job_dir, &submission.task)?;
-            let lease = super::DurableAttemptLease::acquire(job_dir, &attempt.request)?;
+            let (attempt, lease) = bind_assignment(pending, &submission.task)?;
             Ok(BatchDriverInvocation::Program {
                 job_directory: job_dir.to_path_buf(),
                 attempt: Box::new(attempt),
@@ -140,12 +165,7 @@ pub(super) fn load_driver_invocation(
                 ));
             }
             if let Some(task) = &submission.task {
-                let attempt = super::program_store::load_assignment(job_dir, task)?;
-                let lease = super::DurableAttemptLease::acquire_for_job(
-                    job_dir,
-                    &attempt.request,
-                    request.handle.id,
-                )?;
+                let (attempt, lease) = bind_assignment(pending, task)?;
                 return Ok(BatchDriverInvocation::GraphTask {
                     job_directory: job_dir.to_path_buf(),
                     attempt: Box::new(attempt),
@@ -153,6 +173,7 @@ pub(super) fn load_driver_invocation(
                     lease: Box::new(lease),
                 });
             }
+            require_legacy_invocation(pending)?;
             Ok(BatchDriverInvocation::Graph {
                 job_directory: job_dir.to_path_buf(),
                 job_id: request.handle.id,
@@ -160,4 +181,29 @@ pub(super) fn load_driver_invocation(
             })
         }
     }
+}
+
+fn bind_assignment(
+    pending: Option<(DurableProgramAttempt, DurableAttemptLease)>,
+    task: &runmat_execution_runner::TaskSubmission,
+) -> NativeExecutionResult<(DurableProgramAttempt, DurableAttemptLease)> {
+    let (attempt, lease) = pending
+        .ok_or_else(|| invalid("durable provider lacks its original assignment identity"))?;
+    validate_assignment(&attempt, task)?;
+    Ok((attempt, lease))
+}
+
+fn require_legacy_invocation(
+    pending: Option<(DurableProgramAttempt, DurableAttemptLease)>,
+) -> NativeExecutionResult<()> {
+    if pending.is_some() {
+        return Err(invalid(
+            "legacy driver invocation carries a retained assignment",
+        ));
+    }
+    Ok(())
+}
+
+fn invalid(message: &str) -> NativeExecutionError {
+    NativeExecutionError::Protocol(message.into())
 }

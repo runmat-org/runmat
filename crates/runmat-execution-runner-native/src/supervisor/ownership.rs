@@ -59,12 +59,18 @@ impl DurableAttemptLease {
     ) -> NativeExecutionResult<Self> {
         let started = std::time::Instant::now();
         let claimed = super::driver_files::marker_path(directory, Some(request.id));
+        let closed = closed_path(directory, request);
         let guard = loop {
             // An attempt gets one physical execution. A released old lease is
             // not authority to replay the same assignment after a provider loss.
             if claimed.try_exists().map_err(io_error)? {
                 return Err(NativeExecutionError::Configuration(
                     "original durable attempt already claimed its physical provider".into(),
+                ));
+            }
+            if closed.try_exists().map_err(io_error)? {
+                return Err(NativeExecutionError::Configuration(
+                    "original durable attempt was closed before provider admission".into(),
                 ));
             }
             if let Some(guard) =
@@ -74,6 +80,11 @@ impl DurableAttemptLease {
                 if claimed.try_exists().map_err(io_error)? {
                     return Err(NativeExecutionError::Configuration(
                         "original durable provider claim prevents attempt replay".into(),
+                    ));
+                }
+                if closed.try_exists().map_err(io_error)? {
+                    return Err(NativeExecutionError::Configuration(
+                        "original durable attempt was closed before provider admission".into(),
                     ));
                 }
                 break guard;
@@ -111,17 +122,59 @@ impl DurableAttemptLease {
     }
 }
 
+/// The supervisor holds the same kernel lock as the provider while checking
+/// for a final report and closing the attempt to late admission.
+pub(super) struct UnownedAttempt {
+    closed_path: PathBuf,
+    _guard: ExclusiveFileLock,
+}
+
+impl UnownedAttempt {
+    pub(super) fn is_closed(&self) -> NativeExecutionResult<bool> {
+        self.closed_path.try_exists().map_err(io_error)
+    }
+
+    pub(super) fn close(&self) -> NativeExecutionResult<()> {
+        // Existing identical publication is reaffirmed after a restart before
+        // the scheduler can record loss. The path names the exact attempt.
+        super::filesystem::immutable_json(&self.closed_path, &1_u16)
+    }
+}
+
+pub(super) fn probe_unowned(
+    directory: &Path,
+    request: &AttemptRequest,
+) -> NativeExecutionResult<Option<UnownedAttempt>> {
+    Ok(ExclusiveFileLock::try_acquire(&path(directory, request))
+        .map_err(io_error)?
+        .map(|guard| UnownedAttempt {
+            closed_path: closed_path(directory, request),
+            _guard: guard,
+        }))
+}
+
 /// Probe the original persistent inode without replacing or deleting it.
 /// `false` means the provider guard is absent; it does not prove its descendants
 /// exited, recover missing consumption, or establish terminal result authority.
 pub(super) fn is_owned(directory: &Path, request: &AttemptRequest) -> NativeExecutionResult<bool> {
-    Ok(ExclusiveFileLock::try_acquire(&path(directory, request))
-        .map_err(io_error)?
-        .is_none())
+    Ok(probe_unowned(directory, request)?.is_none())
+}
+
+pub(super) fn has_closure(
+    directory: &Path,
+    request: &AttemptRequest,
+) -> NativeExecutionResult<bool> {
+    closed_path(directory, request)
+        .try_exists()
+        .map_err(io_error)
 }
 
 fn path(directory: &Path, request: &AttemptRequest) -> PathBuf {
     directory.join(format!("{}.provider.lock", request.id))
+}
+
+fn closed_path(directory: &Path, request: &AttemptRequest) -> PathBuf {
+    directory.join(format!("{}.provider-closed.json", request.id))
 }
 
 #[cfg(all(test, unix))]

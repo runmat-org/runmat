@@ -188,20 +188,15 @@ impl JobStore {
 
 pub(super) fn load_assignment(
     job: &Path,
-    submission: &runmat_execution_runner::TaskSubmission,
+    id: AttemptId,
 ) -> NativeExecutionResult<DurableProgramAttempt> {
-    let encoded = std::env::var(ATTEMPT_ID_ENV)
-        .map_err(|_| invalid("durable provider lacks its original assignment identity"))?;
-    let id: AttemptId = encoded
-        .parse()
-        .map_err(|error: runmat_execution::ContractError| invalid(error.to_string()))?;
     let assignment: DurableProgramAttempt = read_json(&assignment_path(job, id))?;
-    validate_assignment(&assignment, submission)?;
     if assignment.request.id != id || assignment.job_directory != job {
         return Err(invalid(
             "durable assignment differs from its original routing directory",
         ));
     }
+    validate_assignment_location(&assignment)?;
     Ok(assignment)
 }
 
@@ -230,21 +225,30 @@ fn assignment_path(job: &Path, id: AttemptId) -> PathBuf {
 fn report_path(job: &Path, id: AttemptId) -> PathBuf {
     job.join(format!("{id}.completion.json"))
 }
-fn validate_assignment(
-    assignment: &DurableProgramAttempt,
-    submission: &runmat_execution_runner::TaskSubmission,
-) -> NativeExecutionResult<()> {
+fn validate_assignment_location(assignment: &DurableProgramAttempt) -> NativeExecutionResult<()> {
     if assignment.job_directory.parent()
         != Some(assignment.config.store_root.join("jobs").as_path())
         || assignment.schema_version != 1
-        || assignment.request.task_id != submission.request.id
-        || assignment.request.task != submission.request
+        || assignment.request.task_id != assignment.request.task.id
     {
+        return Err(invalid(
+            "durable assignment has an invalid routing identity",
+        ));
+    }
+    assignment.config.validate().map_err(invalid)
+}
+
+pub(super) fn validate_assignment(
+    assignment: &DurableProgramAttempt,
+    submission: &runmat_execution_runner::TaskSubmission,
+) -> NativeExecutionResult<()> {
+    validate_assignment_location(assignment)?;
+    if assignment.request.task != submission.request {
         return Err(invalid(
             "durable assignment lacks the original caller-admitted task",
         ));
     }
-    assignment.config.validate().map_err(invalid)
+    Ok(())
 }
 
 pub(super) fn verify_owned_assignment(

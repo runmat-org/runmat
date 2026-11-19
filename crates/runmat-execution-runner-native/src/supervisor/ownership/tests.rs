@@ -129,6 +129,107 @@ async fn saved_live_pid_without_original_lease_cannot_keep_attempt_alive() {
 }
 
 #[tokio::test]
+async fn preflight_lease_preserves_an_unmarked_start_and_its_provider_report() {
+    let temp = tempfile::tempdir().unwrap();
+    let (supervisor, config, job, request) = admitted(&temp);
+    let directory = config.paths.jobs.join(job.to_string());
+    let invocation = crate::supervisor::driver_files::load_driver_invocation_with(
+        &directory,
+        Some(request.id),
+        |request_path| {
+            assert!(is_owned(&directory, &request).unwrap());
+            assert!(
+                !crate::supervisor::driver_files::marker_path(&directory, Some(request.id))
+                    .exists()
+            );
+            read_json(request_path)
+        },
+    )
+    .unwrap();
+    let crate::supervisor::model::BatchDriverInvocation::Program { lease, .. } = invocation else {
+        panic!("expected the originally assigned Program driver");
+    };
+    {
+        let store = supervisor.store.lock().await;
+        let mut record = store.record(job).unwrap();
+        let old_start =
+            unix_millis() - 2 * crate::supervisor::service::STARTING_RECOVERY_GRACE_MILLIS;
+        record.state = LocalJobState::Starting;
+        record.submitted_unix_millis = old_start;
+        record.updated_unix_millis = old_start;
+        store.write_record(&mut record).unwrap();
+    }
+    let attached = supervisor.attach(job, 0, 0).await.unwrap();
+    assert_eq!(attached.record.state, LocalJobState::Starting);
+    let attempt = &attached.execution.as_ref().unwrap().attempts[0];
+    assert!(attempt.terminal.is_none());
+    assert!(attempt.unverified_retirement.is_none());
+    assert!(!closed_path(&directory, &request).exists());
+
+    let message = "original worker failure after preflight".to_owned();
+    let report = runmat_execution_runner::port::BackendReport::for_request(
+        &request,
+        AttemptReport::Failed {
+            kind: runmat_execution_runner::AttemptFailureKind::Execution,
+            message: message.clone(),
+        },
+    );
+    crate::supervisor::program_store::write_program_completion(
+        &directory,
+        crate::supervisor::model::ProgramBatchExecution {
+            response: crate::protocol::WorkerResponse::Failure { message },
+            report,
+            latest_progress: None,
+        },
+    )
+    .unwrap();
+    drop(lease);
+    let attached = supervisor.attach(job, 0, 0).await.unwrap();
+    assert_eq!(attached.record.state, LocalJobState::Failed);
+    assert!(attached.execution.as_ref().unwrap().attempts[0]
+        .terminal
+        .is_some());
+    assert!(!closed_path(&directory, &request).exists());
+}
+
+#[tokio::test]
+async fn durable_closure_rejects_a_late_claim_and_replays_loss_after_restart() {
+    let temp = tempfile::tempdir().unwrap();
+    let (supervisor, config, job, request) = admitted(&temp);
+    let directory = config.paths.jobs.join(job.to_string());
+    let probe = probe_unowned(&directory, &request).unwrap().unwrap();
+    assert!(!probe.is_closed().unwrap());
+    probe.close().unwrap();
+    drop(probe);
+    // No driver marker or scheduler loss has yet been published.
+    assert!(!crate::supervisor::driver_files::marker_path(&directory, Some(request.id)).exists());
+    let claim = DurableAttemptLease::acquire_for_job(&directory, &request, job);
+    assert!(
+        matches!(claim, Err(NativeExecutionError::Configuration(message))
+        if message.contains("closed before provider admission"))
+    );
+
+    drop(supervisor);
+    let reopened = LocalSupervisor::open(config).unwrap();
+    let attached = reopened.attach(job, 0, 0).await.unwrap();
+    assert_eq!(attached.record.state, LocalJobState::Indeterminate);
+    assert!(attached
+        .record
+        .message
+        .unwrap()
+        .contains("provider ownership ended"));
+    let history = attached.execution.unwrap();
+    let first = history.attempts[0].unverified_retirement.as_ref().unwrap();
+    assert!(first.retired_at_driver_millis.is_none());
+    let second = reopened.attach(job, 0, 0).await.unwrap().execution.unwrap();
+    assert_eq!(second.attempts.len(), 1);
+    assert_eq!(
+        second.attempts[0].unverified_retirement.as_ref().unwrap(),
+        first
+    );
+}
+
+#[tokio::test]
 async fn escalation_routes_original_control_and_cannot_signal_a_foreign_saved_pid() {
     let temp = tempfile::tempdir().unwrap();
     let (supervisor, _config, job, request) = admitted(&temp);

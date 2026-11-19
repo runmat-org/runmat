@@ -52,7 +52,7 @@ impl LocalSupervisor {
         }
         let process_id = record.driver_process_id.or_else(|| {
             store
-                .driver_marker(job_id)
+                .driver_marker(job_id, None)
                 .ok()
                 .flatten()
                 .map(|value| value.process_id)

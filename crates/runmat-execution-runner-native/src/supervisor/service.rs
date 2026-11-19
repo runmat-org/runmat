@@ -355,7 +355,7 @@ impl LocalSupervisor {
                     let _ = self.launch(&mut store, record).await?;
                 }
                 LocalJobState::Starting => {
-                    if let Some(marker) = store.driver_marker(record.handle.id)? {
+                    if let Some(marker) = store.driver_marker(record.handle.id, None)? {
                         if is_process_alive(marker.process_id) {
                             record.state = LocalJobState::Running;
                             record.driver_process_id = Some(marker.process_id);
@@ -429,7 +429,10 @@ impl LocalSupervisor {
         let job_dir = store.job_dir(record.handle.id);
         let mut command = HostCommand::new(&self.config.execution.executable);
         command.arguments = vec![HiddenMode::ExecutionDriver.marker().into()];
-        command.environment_policy = EnvironmentPolicy::InheritExcept(vec!["RUNMAT_ORG_ID".into()]);
+        command.environment_policy = EnvironmentPolicy::InheritExcept(vec![
+            "RUNMAT_ORG_ID".into(),
+            super::program_store::ATTEMPT_ID_ENV.into(),
+        ]);
         if let Some(org) =
             crate::config::local_organization_environment(record.local_fea_organization)
         {
@@ -448,7 +451,8 @@ impl LocalSupervisor {
                 .to_string_lossy()
                 .into_owned(),
         );
-        if let Some(assignment) = store.program_assignment(record.handle.id)? {
+        let assignment = store.program_assignment(record.handle.id)?;
+        if let Some(assignment) = &assignment {
             command.environment.insert(
                 super::program_store::ATTEMPT_ID_ENV.into(),
                 assignment.request.id.to_string(),
@@ -473,12 +477,14 @@ impl LocalSupervisor {
         let process_id = child.id().ok_or_else(|| {
             NativeExecutionError::Protocol("batch driver did not expose a process id".into())
         })?;
-        if store.program_assignment(record.handle.id)?.is_none() {
+        if assignment.is_none() {
             // Program markers are published only by the original leased provider.
             // A parent PID observation cannot establish physical attempt ownership.
             write_driver_marker(&job_dir, process_id, None)?;
         }
         drop(child);
+        // The spawn PID is display metadata. Retained reconciliation uses the
+        // provider lease and exact per-attempt marker for authority.
         record.state = LocalJobState::Running;
         record.driver_process_id = Some(process_id);
         record.updated_unix_millis = unix_millis();
