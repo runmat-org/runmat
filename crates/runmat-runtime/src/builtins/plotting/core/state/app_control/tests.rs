@@ -264,5 +264,73 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &label, Some("Text"), "test").unwrap(),
             Value::from("Implicit")
         );
+
+        let panel = |container: &Value, title| {
+            futures::executor::block_on(create_panel(
+                &runtime,
+                FunctionArgumentView::from_slice(&[
+                    container.clone(),
+                    Value::from("Title"),
+                    Value::from(title),
+                ]),
+            ))
+            .unwrap()
+        };
+        let outer = panel(parent.value(), "Inputs");
+        let inner = panel(outer.value(), "Materials");
+        let nested = futures::executor::block_on(create_button(
+            &runtime,
+            FunctionArgumentView::from_slice(&[inner.value().clone(), Value::from("state")]),
+        ))
+        .unwrap();
+        let selected_nested = selected(nested.value());
+        let direct_parent = read(Some(&runtime), &selected_nested, Some("Parent"), "test").unwrap();
+        assert!(selected(&direct_parent)
+            .receiver()
+            .shares_lease(selected(inner.value()).receiver()));
+        assert_eq!(
+            read(
+                Some(&runtime),
+                &selected(outer.value()),
+                Some("Title"),
+                "test"
+            )
+            .unwrap(),
+            Value::from("Inputs")
+        );
+        let update_visibility = |visible| {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(outer.value()),
+                FunctionArgumentView::from_slice(&[Value::from("Visible"), Value::Bool(visible)]),
+                "set",
+            ))
+            .unwrap();
+        };
+        let request_nested = || {
+            let selected = selected(nested.value());
+            let GraphicsReceiverKind::AppControl { slot, .. } = selected.receiver().kind() else {
+                panic!("expected live nested button");
+            };
+            let scene = {
+                let guard = registry();
+                selected.validate(&guard).unwrap().scene_lease.clone()
+            };
+            request_activation(selected.figure_receiver(), &scene, slot).unwrap()
+        };
+        update_visibility(false);
+        assert!(request_nested().is_none());
+        update_visibility(true);
+        let queued = request_nested().unwrap();
+        let inner_receiver = selected(inner.value()).receiver().clone();
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), outer.value())).unwrap());
+        assert!(!graphics_receiver_valid(&inner_receiver));
+        assert!(!graphics_receiver_valid(selected_nested.receiver()));
+        assert!(graphics_receiver_valid(successor.receiver()));
+        futures::executor::block_on(queue.process()).unwrap();
+        assert_eq!(
+            futures::executor::block_on(queued),
+            Err(GraphicsCallbackHostFailure::Retired)
+        );
     });
 }

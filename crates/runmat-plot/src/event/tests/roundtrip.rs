@@ -10,13 +10,22 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
     let mut figure = Figure::new_with_kind(FigureKind::Ui);
     let before = figure.retained_snapshot_bytes().unwrap();
     let label = AppControlFrame::defaults(0, AppControlKind::Label);
-    let button = AppControlFrame::defaults(1, AppControlKind::StateButton { value: true });
+    let panel = AppControlFrame::defaults(2, AppControlKind::Panel);
+    let mut button = AppControlFrame::defaults(1, AppControlKind::StateButton { value: true });
+    button.parent_slot = Some(panel.slot);
     assert!(figure
         .replace_app_control_frames(vec![label.clone(), label.clone()])
         .is_err());
     assert!(figure.app_control_frames().is_empty());
+    assert!(figure.replace_app_control_frames(vec![button.clone()]).is_err());
+    assert!(figure
+        .replace_app_control_frames(vec![button.clone(), panel.clone()])
+        .is_err());
+    let mut leaf_as_parent = button.clone();
+    leaf_as_parent.parent_slot = Some(label.slot);
+    assert!(figure.replace_app_control_frames(vec![label.clone(), leaf_as_parent]).is_err());
     figure
-        .replace_app_control_frames(vec![label.clone(), button.clone()])
+        .replace_app_control_frames(vec![label.clone(), panel.clone(), button.clone()])
         .unwrap();
     assert!(figure.retained_snapshot_bytes().unwrap() > before);
     let saved = FigureScene::capture(&figure);
@@ -28,7 +37,7 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
         .unwrap()
         .into_figure()
         .unwrap();
-    assert_eq!(restored.app_control_frames(), &[label, button]);
+    assert_eq!(restored.app_control_frames(), &[label, panel, button]);
 }
 
 #[test]

@@ -708,11 +708,7 @@ impl Figure {
         &mut self,
         frames: Vec<super::app_control::AppControlFrame>,
     ) -> Result<(), &'static str> {
-        if self.geometry_source.is_some()
-            || frames.len() > super::app_control::MAX_APP_CONTROLS_PER_FIGURE
-            || frames.iter().enumerate().any(|(index, frame)| {
-                !frame.is_valid() || frames[..index].iter().any(|old| old.slot == frame.slot)
-            })
+        if self.geometry_source.is_some() || !super::app_control::valid_tree(&frames)
         {
             return Err("invalid or oversized app control frame list");
         }

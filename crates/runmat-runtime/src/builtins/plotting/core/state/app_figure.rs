@@ -10,6 +10,7 @@ pub(crate) struct SelectedAppFigure {
     selection: GraphicsPropertySelection,
     figure: FigureOwner,
     revision: u64,
+    parent_slot: Option<u32>,
 }
 
 impl SelectedAppFigure {
@@ -17,24 +18,60 @@ impl SelectedAppFigure {
         selection: GraphicsPropertySelection,
         builtin: &'static str,
     ) -> BuiltinResult<Self> {
+        Self::capture_for(selection, None, builtin)
+    }
+
+    /// The selected control must be the same live container in the original
+    /// app Figure and owned by the requesting runtime.
+    pub(super) fn capture_child_parent(
+        selection: GraphicsPropertySelection,
+        runtime: &crate::context::RuntimeContext,
+        builtin: &'static str,
+    ) -> BuiltinResult<Self> {
+        Self::capture_for(selection, Some(runtime.local_identity()), builtin)
+    }
+
+    fn capture_for(
+        selection: GraphicsPropertySelection,
+        runtime: Option<crate::context::RuntimeContextLocalId>,
+        builtin: &'static str,
+    ) -> BuiltinResult<Self> {
         let guard = registry();
         let state = selection
             .validate(&guard)
             .map_err(|source| super::map_figure_error(builtin, source))?;
-        if !matches!(
-            selection.receiver().kind(),
-            GraphicsReceiverKind::Figure { .. }
-        ) || state.figure.kind() != FigureKind::Ui
-        {
-            return Err(super::super::plotting_error(
+        let invalid = || {
+            super::super::plotting_error(
                 builtin,
-                format!("{builtin}: Parent must be a live app figure"),
-            ));
+                format!("{builtin}: Parent must be an admitted live app container"),
+            )
+        };
+        if state.figure.kind() != FigureKind::Ui {
+            return Err(invalid());
         }
+        let parent_slot = match selection.receiver().kind() {
+            GraphicsReceiverKind::Figure { .. } => None,
+            GraphicsReceiverKind::AppControl { slot, .. }
+                if runtime.is_some_and(|runtime| {
+                    state
+                        .app_controls
+                        .get(&slot)
+                        .is_some_and(|entry| entry.owner == runtime)
+                }) && state
+                    .figure
+                    .app_control_frames()
+                    .iter()
+                    .any(|child| child.slot == slot && child.kind.accepts_children()) =>
+            {
+                Some(slot)
+            }
+            _ => return Err(invalid()),
+        };
         Ok(Self {
             selection,
             figure: state.figure.snapshot(),
             revision: state.revision,
+            parent_slot,
         })
     }
 
@@ -44,6 +81,10 @@ impl SelectedAppFigure {
 
     pub(crate) fn selection(&self) -> &GraphicsPropertySelection {
         &self.selection
+    }
+
+    pub(super) fn parent_slot(&self) -> Option<u32> {
+        self.parent_slot
     }
 
     /// Revalidate the original receiver, scene lease and Figure version under

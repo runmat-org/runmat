@@ -27,6 +27,17 @@ pub async fn create_button(
         .await
 }
 
+/// Construct an explicitly parented panel in an admitted app Figure. The
+/// language registration still needs ordinary Figure/default-parent rules.
+pub async fn create_panel(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    runtime
+        .scope(construct(runtime, args, AppControlKind::Panel, "uipanel"))
+        .await
+}
+
 async fn construct(
     runtime: &RuntimeContext,
     mut args: FunctionArgumentView<'_>,
@@ -44,6 +55,12 @@ async fn construct(
     } else {
         None
     };
+    if kind == AppControlKind::Panel && parent.is_none() {
+        return Err(failure(
+            name,
+            "requires an explicit live app Figure or panel",
+        ));
+    }
     if kind == AppControlKind::PushButton && !args.len().is_multiple_of(2) {
         let (style, properties) = args.split_first().expect("odd arguments");
         kind = match text(style, 8, name)?.to_ascii_lowercase().as_str() {
@@ -193,10 +210,20 @@ fn edit<'a>(
         let key = text(pair.get(0).expect("property pair"), 32, name)?;
         let value = pair.get(1).expect("property pair");
         match key.to_ascii_lowercase().as_str() {
-            "text" => frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?,
+            "text" if frame.kind != AppControlKind::Panel => {
+                frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?
+            }
+            "title" if frame.kind == AppControlKind::Panel => {
+                frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?
+            }
             "position" => frame.position = numeric_row(value, name)?,
             "fontsize" => frame.points = number(value, name)?,
-            "fontcolor" => frame.font_color = Some(parse_color(value, name)?),
+            "fontcolor" if frame.kind != AppControlKind::Panel => {
+                frame.font_color = Some(parse_color(value, name)?)
+            }
+            "foregroundcolor" if frame.kind == AppControlKind::Panel => {
+                frame.font_color = Some(parse_color(value, name)?)
+            }
             "backgroundcolor" => {
                 frame.background_color = if text(value, 64, name)
                     .is_ok_and(|s| s.eq_ignore_ascii_case("none"))
@@ -207,7 +234,7 @@ fn edit<'a>(
                     Some(parse_color(value, name)?)
                 };
             }
-            "horizontalalignment" => {
+            "horizontalalignment" if frame.kind != AppControlKind::Panel => {
                 frame.alignment = match text(value, 8, name)?.to_ascii_lowercase().as_str() {
                     "left" => AppTextAlignment::Left,
                     "center" => AppTextAlignment::Center,
@@ -220,9 +247,17 @@ fn edit<'a>(
                     }
                 };
             }
-            "wordwrap" => frame.wrap = on_off(value, name)?,
+            "titleposition" if frame.kind == AppControlKind::Panel => {
+                frame.alignment = match text(value, 9, name)?.to_ascii_lowercase().as_str() {
+                    "lefttop" => AppTextAlignment::Left,
+                    "centertop" => AppTextAlignment::Center,
+                    "righttop" => AppTextAlignment::Right,
+                    _ => return Err(failure(name, "unsupported panel title position")),
+                };
+            }
+            "wordwrap" if frame.kind != AppControlKind::Panel => frame.wrap = on_off(value, name)?,
             "visible" => frame.visible = on_off(value, name)?,
-            "enable" if frame.kind != AppControlKind::Label => frame.enabled = on_off(value, name)?,
+            "enable" if frame.kind.is_button() => frame.enabled = on_off(value, name)?,
             "value" if matches!(frame.kind, AppControlKind::StateButton { .. }) => {
                 frame.kind = AppControlKind::StateButton {
                     value: on_off(value, name)?,

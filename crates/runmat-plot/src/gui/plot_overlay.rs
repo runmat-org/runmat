@@ -1197,10 +1197,10 @@ impl PlotOverlay {
                 plot_area = Some(self.render_plot_area(ui, plot_renderer, config));
                 if let Some(figure) = &plot_renderer.last_figure {
                     let layer = ui.id().with("app-controls");
-                    for frame in figure.app_control_frames() {
-                        // A replayed frame has no callback ingress binding.
-                        let _ = crate::overlay::app_control::paint(ui, viewport, layer, frame, false);
-                    }
+                    // A replayed frame has no callback ingress binding.
+                    crate::overlay::app_control::paint_tree(
+                        ui, viewport, layer, figure.app_control_frames(), false, |_| {},
+                    );
                 }
             });
 

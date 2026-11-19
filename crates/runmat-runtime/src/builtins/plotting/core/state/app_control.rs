@@ -10,13 +10,15 @@ use crate::context::{
     RuntimeGraphicsScene, RuntimeGraphicsSceneProposal,
 };
 use crate::execution::RootedValue;
-use runmat_plot::plots::app_control::{AppControlFrame, AppControlKind, AppTextAlignment};
+use runmat_plot::plots::app_control::{
+    is_in_subtree, visible_in_hierarchy, AppControlFrame, AppControlKind, AppTextAlignment,
+};
 use runmat_value::Value;
 
 #[path = "app_control/language.rs"]
 mod language;
 pub(crate) use language::set;
-pub use language::{create_button, create_label};
+pub use language::{create_button, create_label, create_panel};
 #[path = "app_control/activation.rs"]
 mod activation;
 pub use activation::request_activation;
@@ -31,6 +33,7 @@ pub(super) struct Entry {
 pub(super) fn class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
     use runmat_types::standard::*;
     match kind {
+        AppControlKind::Panel => UI_PANEL,
         AppControlKind::Label => UI_LABEL,
         AppControlKind::PushButton => UI_PUSH_BUTTON,
         AppControlKind::StateButton { .. } => UI_STATE_BUTTON,
@@ -39,7 +42,7 @@ pub(super) fn class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
 
 fn button_role(kind: AppControlKind) -> Option<GraphicsCallbackKind> {
     match kind {
-        AppControlKind::Label => None,
+        AppControlKind::Label | AppControlKind::Panel => None,
         AppControlKind::PushButton => Some(GraphicsCallbackKind::AppButtonPushed),
         AppControlKind::StateButton { .. } => Some(GraphicsCallbackKind::AppButtonValueChanged),
     }
@@ -63,7 +66,9 @@ pub(super) fn button_matches(
         && state.figure.app_control_frames().iter().any(|frame| {
             frame.slot == slot
                 && button_role(frame.kind) == Some(role)
-                && (!activating || (frame.visible && frame.enabled))
+                && (!activating
+                    || (frame.enabled
+                        && visible_in_hierarchy(state.figure.app_control_frames(), slot)))
         })
 }
 
@@ -111,7 +116,7 @@ pub fn attach_button_response(
             .iter()
             .find(|frame| frame.slot == slot)
             .and_then(|frame| button_role(frame.kind))
-            .ok_or_else(|| failure(NAME, "labels do not accept button gestures"))?
+            .ok_or_else(|| failure(NAME, "this child does not accept button gestures"))?
     };
     let queue = runtime
         .service_ports()
@@ -146,7 +151,7 @@ async fn create_with_action(
     let work = CoordinateWork::admit(Some(runtime), NAME)?;
     let parent = super::super::properties::select_graphics_property(parent, NAME)?
         .ok_or_else(|| failure(NAME, "requires an exact live app parent"))?;
-    let parent = SelectedAppFigure::capture(parent, NAME)?;
+    let parent = SelectedAppFigure::capture_child_parent(parent, runtime, NAME)?;
     let figure = parent.selection().figure_handle();
     let source = parent.figure();
     let mut frames = source.app_control_frames().to_vec();
@@ -154,6 +159,7 @@ async fn create_with_action(
         .find(|slot| !frames.iter().any(|frame| frame.slot == *slot))
         .ok_or_else(|| failure(NAME, "control limit reached"))?;
     frame.slot = slot;
+    frame.parent_slot = parent.parent_slot();
     if !frame.is_valid() {
         return Err(failure(
             NAME,
@@ -239,7 +245,7 @@ pub(crate) fn read(
 ) -> BuiltinResult<Value> {
     let runtime = runtime.ok_or_else(|| failure(builtin, "requires the original runtime"))?;
     let work = CoordinateWork::admit(Some(runtime), builtin)?;
-    let (frame, action) = {
+    let (frame, action, parent) = {
         let guard = registry();
         let state = selection
             .validate(&guard)
@@ -252,37 +258,59 @@ pub(crate) fn read(
             .find(|frame| frame.slot == slot)
             .ok_or_else(|| failure(builtin, "control retired"))?
             .clone();
+        let parent = frame.parent_slot.map_or_else(
+            || Ok(selection.figure_receiver().clone()),
+            |slot| {
+                state
+                    .app_controls
+                    .get(&slot)
+                    .map(|entry| entry.receiver.clone())
+                    .ok_or_else(|| failure(builtin, "app container retired"))
+            },
+        )?;
         (
             frame,
             state.app_controls[&slot]
                 .action
                 .as_ref()
                 .and_then(|action| action.token.clone()),
+            parent,
         )
     };
     let name = name.ok_or_else(|| failure(builtin, "select one control property"))?;
     let value = match name.to_ascii_lowercase().as_str() {
-        "text" => Value::string(frame.text),
-        "parent" => {
-            graphics_receiver::graphics_receiver_object(selection.figure_receiver().clone())
-                .map_err(|source| plotting_error_with_source(builtin, source.to_string(), source))?
-                .ok_or_else(|| failure(builtin, "app figure retired"))?
-        }
+        "text" if frame.kind != AppControlKind::Panel => Value::string(frame.text),
+        "title" if frame.kind == AppControlKind::Panel => Value::string(frame.text),
+        "parent" => graphics_receiver::graphics_receiver_object(parent)
+            .map_err(|source| plotting_error_with_source(builtin, source.to_string(), source))?
+            .ok_or_else(|| failure(builtin, "app parent retired"))?,
         "position" | "outerposition" => Value::Tensor(
             Tensor::new(frame.position.to_vec(), vec![1, 4])
                 .map_err(|_| failure(builtin, "control position cannot be materialized"))?,
         ),
         "fontsize" => Value::Num(frame.points),
-        "fontcolor" => color(frame.font_color, builtin)?,
+        "fontcolor" if frame.kind != AppControlKind::Panel => color(frame.font_color, builtin)?,
+        "foregroundcolor" if frame.kind == AppControlKind::Panel => {
+            color(frame.font_color, builtin)?
+        }
         "backgroundcolor" => color(frame.background_color, builtin)?,
         "visible" => Value::Bool(frame.visible),
-        "enable" if !matches!(frame.kind, AppControlKind::Label) => Value::Bool(frame.enabled),
-        "wordwrap" => Value::Bool(frame.wrap),
-        "horizontalalignment" => Value::from(match frame.alignment {
-            AppTextAlignment::Left => "left",
-            AppTextAlignment::Center => "center",
-            AppTextAlignment::Right => "right",
-        }),
+        "enable" if frame.kind.is_button() => Value::Bool(frame.enabled),
+        "wordwrap" if frame.kind != AppControlKind::Panel => Value::Bool(frame.wrap),
+        "horizontalalignment" if frame.kind != AppControlKind::Panel => {
+            Value::from(match frame.alignment {
+                AppTextAlignment::Left => "left",
+                AppTextAlignment::Center => "center",
+                AppTextAlignment::Right => "right",
+            })
+        }
+        "titleposition" if frame.kind == AppControlKind::Panel => {
+            Value::from(match frame.alignment {
+                AppTextAlignment::Left => "lefttop",
+                AppTextAlignment::Center => "centertop",
+                AppTextAlignment::Right => "righttop",
+            })
+        }
         "value" => match frame.kind {
             AppControlKind::StateButton { value } => Value::Bool(value),
             _ => return Err(failure(builtin, "this control has no Value property")),
@@ -398,18 +426,12 @@ pub(crate) async fn try_delete(
             owned_slot(runtime, &selection, state, NAME)?,
         )
     };
-    let frames = source
-        .app_control_frames()
-        .iter()
-        .filter(|frame| frame.slot != slot)
-        .cloned()
-        .collect();
+    let (frames, slots) = remove_subtree(source.app_control_frames(), slot);
     let (service, candidate) = admit(runtime, &work, &selection, &source, frames, NAME)?;
     let defer_paint = runtime.graphics_callback_mutation().is_some();
     if defer_paint {
         stage_for_callback(runtime, &work, service.as_ref(), &selection, NAME)?;
     }
-    let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     let (retired, scene) = {
         let mut guard = registry();
         let state = selection
@@ -423,7 +445,7 @@ pub(crate) async fn try_delete(
         let mutation = admitted_mutation(runtime, &selection, state, NAME)?;
         let predecessor = state.scene_lease.clone();
         let state = get_state_mut(&mut guard, figure);
-        let removed = state.app_controls.remove(&slot);
+        let removed = retire_subtree(state, &slots);
         (
             removed,
             publish_with_successor(
@@ -436,21 +458,7 @@ pub(crate) async fn try_delete(
             ),
         )
     };
-    retirement.arm();
-    drop(retired);
-    drop(retirement);
-    if let Some(queue) = runtime
-        .service_ports()
-        .graphics_callback_queue()
-        .and_then(|queue| queue.upgrade())
-    {
-        for role in [
-            GraphicsCallbackKind::AppButtonPushed,
-            GraphicsCallbackKind::AppButtonValueChanged,
-        ] {
-            queue.clear_graphics_property_response(selection.receiver(), role);
-        }
-    }
+    release_entries(runtime, retired);
     let mut correction = RepaintOnDrop {
         runtime,
         parent: Some(scene.receiver.clone()),
@@ -462,6 +470,47 @@ pub(crate) async fn try_delete(
     let _ = correction.parent.take();
     notify_current(&scene);
     Ok(true)
+}
+
+fn remove_subtree(frames: &[AppControlFrame], root: u32) -> (Vec<AppControlFrame>, Vec<u32>) {
+    let mut kept = Vec::with_capacity(frames.len());
+    let mut removed = Vec::new();
+    for frame in frames {
+        if is_in_subtree(frames, frame.slot, root) {
+            removed.push(frame.slot);
+        } else {
+            kept.push(frame.clone());
+        }
+    }
+    (kept, removed)
+}
+
+fn retire_subtree(state: &mut FigureState, slots: &[u32]) -> Vec<Entry> {
+    slots
+        .iter()
+        .filter_map(|slot| state.app_controls.remove(slot))
+        .collect()
+}
+
+fn release_entries(runtime: &RuntimeContext, entries: Vec<Entry>) {
+    let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
+    if let Some(queue) = runtime
+        .service_ports()
+        .graphics_callback_queue()
+        .and_then(|queue| queue.upgrade())
+    {
+        for entry in &entries {
+            // Also retire trusted adapters that registered directly with the queue.
+            for role in [
+                GraphicsCallbackKind::AppButtonPushed,
+                GraphicsCallbackKind::AppButtonValueChanged,
+            ] {
+                queue.clear_graphics_property_response(&entry.receiver, role);
+            }
+        }
+    }
+    retirement.arm();
+    drop(entries);
 }
 
 fn owned_slot(
@@ -668,7 +717,7 @@ impl Drop for UnreturnedControl<'_> {
             return;
         };
         let figure = FigureHandle::from(figure);
-        let entry = {
+        let entries = {
             let mut guard = registry();
             let Some(state) = guard.figures.get(&figure) else {
                 return;
@@ -680,39 +729,16 @@ impl Drop for UnreturnedControl<'_> {
             {
                 return;
             }
+            let (frames, slots) = remove_subtree(state.figure.app_control_frames(), slot);
             let state = get_state_mut(&mut guard, figure);
-            let frames = state
-                .figure
-                .app_control_frames()
-                .iter()
-                .filter(|frame| frame.slot != slot)
-                .cloned()
-                .collect();
             state
                 .figure
                 .replace_app_control_frames(frames)
                 .expect("a subset of the retained frames");
             state.revision = state.revision.wrapping_add(1);
-            state.app_controls.remove(&slot)
+            retire_subtree(state, &slots)
         };
-        if let Some(role) = entry
-            .as_ref()
-            .and_then(|entry| entry.action.as_ref())
-            .map(|action| action.role)
-        {
-            if let Some(queue) = self
-                .runtime
-                .service_ports()
-                .graphics_callback_queue()
-                .and_then(|queue| queue.upgrade())
-            {
-                queue.clear_graphics_property_response(&receiver, role);
-            }
-        }
-        let mut retirement = callbacks::retire_revoked_values_on_exit(Some(self.runtime));
-        retirement.arm();
-        drop(entry);
-        drop(retirement);
+        release_entries(self.runtime, entries);
         drop(RepaintOnDrop {
             runtime: self.runtime,
             parent: Some(self.parent.clone()),
