@@ -38,6 +38,7 @@ struct Harness {
     host: String,
     observed: Arc<Mutex<Vec<String>>>,
     staged: Arc<Mutex<Vec<u8>>>,
+    edited: Arc<Mutex<Vec<String>>>,
 }
 
 impl Harness {
@@ -70,25 +71,44 @@ async fn control(
                     revision: ABSENT_REVISION,
                 });
             }
-            assert_eq!(request.selection.root, "/design");
+            assert!(matches!(
+                request.selection.root.as_str(),
+                "/design" | "/design/.artifacts"
+            ));
+            let mut entries = Vec::new();
+            if request.selection.root == "/design/.artifacts" {
+                entries.push(WorkspaceManifestEntry {
+                    path: "old.m".into(),
+                    version: "frontier-12".into(),
+                    content: identity(FILE),
+                    readonly: false,
+                });
+            }
+            entries.push(WorkspaceManifestEntry {
+                path: "selected.m".into(),
+                version: "frontier-13".into(),
+                content: identity(FILE),
+                readonly: true,
+            });
             reply(WorkspaceManifestOutcome::Page {
                 page: WorkspaceManifestPage {
                     revision: REVISION,
-                    entries: vec![WorkspaceManifestEntry {
-                        path: "selected.m".into(),
-                        version: "frontier-13".into(),
-                        content: identity(FILE),
-                        readonly: true,
-                    }],
+                    entries,
                     next: None,
                 },
             })
         }
         "content/read" => {
             let request: WorkspaceContentReadRequest = wire::decode(&body).unwrap();
-            assert_eq!(request.path, "selected.m");
-            assert_eq!(request.version, "frontier-13");
+            assert!(matches!(
+                (request.path.as_str(), request.version.as_str()),
+                ("selected.m", "frontier-13") | ("old.m", "frontier-12")
+            ));
             assert_eq!(request.revision, REVISION);
+            assert!(matches!(
+                request.selection.root.as_str(),
+                "/design" | "/design/.artifacts"
+            ));
             reply(WorkspaceContentReadGrant {
                 download_url: Some(format!("{}/object", harness.host)),
             })
@@ -144,6 +164,14 @@ async fn control(
                 matches!(&request.edits[0], StagedWorkspaceEdit::Write { upload, .. }
                 if upload.stage_id == "completed-test-stage")
             );
+            let mut paths = harness.edited.lock().unwrap();
+            for edit in &request.edits {
+                match edit {
+                    StagedWorkspaceEdit::Write { path, .. } => paths.push(path.clone()),
+                    StagedWorkspaceEdit::Remove { path } => paths.push(format!("remove:{path}")),
+                    StagedWorkspaceEdit::Rename { .. } => panic!("fixture expects no renames"),
+                }
+            }
             reply(request.validate().unwrap())
         }
         "publication/finish" | "publication/lookup" => {
@@ -184,8 +212,7 @@ async fn upload(State(harness): State<Harness>, headers: HeaderMap, body: Bytes)
     StatusCode::OK
 }
 
-#[test]
-fn workspace_streaming_uses_pinned_content_and_invisible_staging() {
+fn spawn_streaming_server() -> (Harness, RemoteFsProvider, tokio::runtime::Runtime) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let host = format!("http://{}", listener.local_addr().unwrap());
@@ -193,6 +220,7 @@ fn workspace_streaming_uses_pinned_content_and_invisible_staging() {
         host: host.clone(),
         observed: Arc::default(),
         staged: Arc::default(),
+        edited: Arc::default(),
     };
     let server = Router::new()
         .route(
@@ -213,6 +241,12 @@ fn workspace_streaming_uses_pinned_content_and_invisible_staging() {
         ..RemoteFsConfig::default()
     })
     .unwrap();
+    (harness, provider, rt)
+}
+
+#[test]
+fn workspace_streaming_uses_pinned_content_and_invisible_staging() {
+    let (harness, provider, _rt) = spawn_streaming_server();
     let transfer = provider.workspace_transfer().unwrap();
     block_on(async {
         let absent = WorkspaceTransferScope {
@@ -348,4 +382,136 @@ fn workspace_streaming_uses_pinned_content_and_invisible_staging() {
             "publication/lookup",
         ]
     );
+}
+
+struct CapturedMount {
+    provider: RemoteFsProvider,
+    misroute: bool,
+}
+
+#[async_trait::async_trait(?Send)]
+impl crate::CapturedIo for CapturedMount {
+    fn open_workspace_transfer(
+        &self,
+        logical: WorkspaceTransferScope,
+        mut wire: WorkspaceTransferScope,
+        writable: bool,
+    ) -> std::io::Result<Option<WorkspaceTransferAccess<'_>>> {
+        if self.misroute {
+            wire.root = "/other-project-scope".into();
+        }
+        WorkspaceTransferAccess::new(
+            self.provider.workspace_transfer().unwrap(),
+            logical,
+            wire,
+            writable,
+        )
+        .map(Some)
+    }
+
+    async fn read_version(
+        &self,
+        _: &std::path::Path,
+        _: &str,
+        _: u64,
+        _: &str,
+    ) -> std::io::Result<Vec<u8>> {
+        panic!("staging must read the exact manifest content grant")
+    }
+    async fn publish_output(
+        &self,
+        _: &std::path::Path,
+        _: &[u8],
+        _: Option<&str>,
+    ) -> std::io::Result<String> {
+        panic!("staging must not publish individual files")
+    }
+    async fn remove_output(&self, _: &std::path::Path, _: &str) -> std::io::Result<()> {
+        panic!("staging must not remove individual files")
+    }
+    async fn capture_workspace(
+        &self,
+        _: crate::workspace::WorkspaceCaptureRequest,
+    ) -> std::io::Result<crate::workspace::WorkspaceSnapshot> {
+        panic!("remote staged capture must not use the inline route")
+    }
+}
+
+#[test]
+fn scoped_workspace_streaming_publishes_only_the_staged_artifact_changes() {
+    use crate::workspace_access::WorkspaceTransaction;
+    let (harness, provider, _rt) = spawn_streaming_server();
+    let sandbox_dir = tempfile::tempdir().unwrap();
+    let mount = |misroute| {
+        crate::SandboxFsProvider::new(sandbox_dir.path().to_path_buf())
+            .unwrap()
+            .with_captured_io(Arc::new(CapturedMount {
+                provider: provider.clone(),
+                misroute,
+            }))
+            .with_workspace_transfer_prefix("/design".into())
+            .unwrap()
+    };
+    let admitted = WorkspaceTransferScope {
+        root: "/.artifacts".into(),
+        excluded_subtrees: vec![],
+    };
+    assert_eq!(
+        mount(true)
+            .open_workspace_transfer(admitted.clone(), true)
+            .err()
+            .unwrap()
+            .kind(),
+        ErrorKind::PermissionDenied,
+    );
+    let underlying: Arc<dyn FsProvider> = Arc::new(mount(false));
+    let read_only = crate::SelectedFsProvider::new(underlying.clone(), true, false).unwrap();
+    assert_eq!(
+        read_only
+            .open_workspace_transfer(admitted, true)
+            .err()
+            .unwrap()
+            .kind(),
+        ErrorKind::PermissionDenied,
+    );
+    assert!(read_only.workspace_transfer().is_none());
+    assert!(harness.observed.lock().unwrap().is_empty());
+    let selected: Arc<dyn FsProvider> =
+        Arc::new(crate::SelectedFsProvider::new(underlying, true, true).unwrap());
+    block_on(async {
+        let transaction = WorkspaceTransaction::capture(
+            selected,
+            ".artifacts".into(),
+            true,
+            1 << 20,
+            &mut || Ok(()),
+        )
+        .await
+        .unwrap();
+        let owned_view = transaction.view();
+        let scope = owned_view
+            .workspace_access(std::path::Path::new(".artifacts"), true, 1 << 20)
+            .unwrap();
+        let captured = std::path::Path::new("selected.m");
+        assert_eq!(scope.read(captured, 64).unwrap(), FILE);
+        assert!(scope.metadata(captured).unwrap().is_readonly());
+        // Running the ordinary synchronous artifact operation creates a
+        // private journal and a new file, neither yet visible on the server.
+        scope
+            .atomic_create_new(std::path::Path::new("new-result.m"), FILE, 64)
+            .unwrap();
+        scope.remove_file(std::path::Path::new("old.m")).unwrap();
+        drop(scope);
+        assert!(harness.edited.lock().unwrap().is_empty());
+        assert!(harness.staged.lock().unwrap().is_empty());
+        assert!(matches!(
+            transaction.commit(&mut || Ok(())).await.unwrap(),
+            Some(WorkspacePublicationOutcome::Published { .. })
+        ));
+    });
+    assert_eq!(
+        *harness.edited.lock().unwrap(),
+        ["new-result.m", "remove:old.m"]
+    );
+    assert!(!sandbox_dir.path().join(".artifacts").exists());
 }

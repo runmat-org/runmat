@@ -114,6 +114,24 @@ fn denied() -> io::Error {
 
 #[async_trait(?Send)]
 impl FsProvider for SelectedFsProvider {
+    fn open_workspace_transfer(
+        &self,
+        scope: workspace::streaming::WorkspaceTransferScope,
+        writable: bool,
+    ) -> io::Result<Option<workspace::streaming::WorkspaceTransferAccess<'_>>> {
+        self.require_read()?;
+        if writable {
+            self.require_write()?;
+        }
+        workspace::streaming::validate_scope(&scope)?;
+        self.require_absolute(Path::new(&scope.root))?;
+        let opened = self.inner.open_workspace_transfer(scope.clone(), writable)?;
+        if opened.as_ref().is_some_and(|bound| !bound.matches(&scope, writable)) {
+            return Err(denied());
+        }
+        Ok(opened)
+    }
+
     fn supports_workspace_transactions(&self) -> bool {
         self.read && self.write && self.inner.supports_workspace_transactions()
     }

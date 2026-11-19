@@ -9,6 +9,54 @@ use std::io;
 /// before completing a staged operation.
 pub type WorkspaceTransferCheckpoint<'a> = &'a mut dyn FnMut() -> io::Result<()>;
 
+/// One admitted workspace selection on its original provider. Remote
+/// operations use the wire scope selected by the host, while any local
+/// staging tree retains the original logical scope.
+pub struct WorkspaceTransferAccess<'a> {
+    pub(crate) transfer: &'a dyn WorkspaceTransfer,
+    pub(crate) logical: WorkspaceTransferScope,
+    pub(crate) wire: WorkspaceTransferScope,
+    writable: bool,
+}
+
+impl<'a> WorkspaceTransferAccess<'a> {
+    /// Construct after the host has authorized the logical root and selected
+    /// its corresponding scoped root on the same project authority.
+    pub fn new(
+        transfer: &'a dyn WorkspaceTransfer,
+        logical: WorkspaceTransferScope,
+        wire: WorkspaceTransferScope,
+        writable: bool,
+    ) -> io::Result<Self> {
+        validate_scope(&logical)?;
+        validate_scope(&wire)?;
+        // Exclusions and entries are relative. A mounted subtree changes
+        // the absolute root only, never the semantics of any relative path.
+        if wire.excluded_subtrees != logical.excluded_subtrees {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "workspace exclusions changed across the mount",
+            ));
+        }
+        Ok(Self {
+            transfer,
+            logical,
+            wire,
+            writable,
+        })
+    }
+
+    pub(crate) fn matches(&self, scope: &WorkspaceTransferScope, writable: bool) -> bool {
+        self.logical == *scope && self.writable == writable
+    }
+}
+
+pub(crate) fn validate_scope(scope: &WorkspaceTransferScope) -> io::Result<()> {
+    scope
+        .validate()
+        .map_err(|error| io::Error::new(io::ErrorKind::PermissionDenied, error))
+}
+
 #[async_trait(?Send)]
 pub trait WorkspaceTransfer: Send + Sync {
     async fn manifest(

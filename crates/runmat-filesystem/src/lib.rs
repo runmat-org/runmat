@@ -433,6 +433,20 @@ pub trait FsProvider: Send + Sync + 'static {
         None
     }
 
+    /// Open the exact workspace selection for a staged operation. Scoped
+    /// wrappers implement this hook without forwarding their raw transport.
+    fn open_workspace_transfer(
+        &self,
+        scope: workspace::streaming::WorkspaceTransferScope,
+        writable: bool,
+    ) -> io::Result<Option<workspace::streaming::WorkspaceTransferAccess<'_>>> {
+        self.workspace_transfer()
+            .map(|transfer| workspace::streaming::WorkspaceTransferAccess::new(
+                transfer, scope.clone(), scope, writable,
+            ))
+            .transpose()
+    }
+
     /// Capability metadata only; capture and publication still perform admission.
     fn supports_workspace_transactions(&self) -> bool {
         false
