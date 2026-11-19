@@ -174,6 +174,13 @@ or an intervening clear retires unpublished preparation without resuming or
 publishing changed settings. Managed grant renewal
 or a change between finite and unbounded policy is not provided by this operation.
 
+Resume uses a nonmutating original-domain clock preflight. Missing or different
+clock authority and cancellation refuse the proposed transition without faulting
+the retained stopped observations. On and Resume recheck cancellation and the
+original allocation owner after host selection/checkpoint callbacks and before
+publication, including unbounded contexts. Ordinary live function sampling keeps
+its existing fault-reporting behavior; raw embedding pause retains that behavior.
+
 Only performance time is available. MATLAB rendering of control-stopped
 intervals, history-mode changes over retained history, zero history size,
 token aliases/duplication, language

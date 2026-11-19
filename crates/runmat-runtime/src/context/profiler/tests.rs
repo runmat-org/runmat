@@ -285,11 +285,43 @@ fn control_options_persist_without_reinterpreting_recorded_history() {
         after
             .timestamp
             .unwrap()
-            .checked_elapsed_since(&before.timestamp.unwrap()),
+            .checked_elapsed_since(before.timestamp.as_ref().unwrap()),
         Ok(Duration::ZERO)
     );
     assert_eq!(runtime.profiler_collector_status().unwrap().completed, 1);
     assert_eq!(runtime.profiler_configuration().unwrap().0.invocations, 3);
+    let other_clock = runtime
+        .clone()
+        .with_service_ports(super::super::RuntimeServicePorts::default());
+    for tokens in [&["resume"][..], &["resume", "-historysize", "7"][..]] {
+        assert!(matches!(
+            block_on(other_clock.control_profiler(
+                ProfilerControlRequest::parse(tokens).unwrap(),
+                ProfilerControlBudget {
+                    invocations: 3,
+                    lines: 0,
+                    maximum_history: 8
+                }
+            )),
+            Err(ProfilerCollectorError::TransitionConflict)
+        ));
+        let status = runtime.profiler_collector_status().unwrap();
+        assert!(!status.running);
+        assert_eq!(
+            (status.completed, status.history, status.fault),
+            (1, 2, None)
+        );
+        assert_eq!(runtime.profiler_control_status().options.history_size, 6);
+        assert_eq!(runtime.profiler_configuration().unwrap().0.history, 6);
+        let retained = runtime.profiler_history_observation(0).unwrap();
+        assert_eq!(
+            retained
+                .timestamp
+                .unwrap()
+                .checked_elapsed_since(before.timestamp.as_ref().unwrap()),
+            Ok(Duration::ZERO)
+        );
+    }
     apply(&["-historysize", "2"]).unwrap();
     apply(&["resume"]).unwrap();
     runtime
@@ -1055,6 +1087,121 @@ fn preparation_conflicts_and_clear_fence_old_guards_without_mutating_new_generat
         .history
         .iter()
         .all(|event| event.timestamp.is_none()));
+
+    // A host may cancel while selecting the original physical clock. The
+    // sample itself remains sealed and genuine; only selection is injected.
+    struct CancelOnSelection {
+        delegate: Rc<dyn super::super::RuntimeTimingService>,
+        cancellation: runmat_execution::cancellation::CancellationSource,
+        calls: std::cell::Cell<usize>,
+        cancel_at: usize,
+    }
+    impl super::super::RuntimeTimingService for CancelOnSelection {
+        fn physical_observation_clock(
+            &self,
+            mode: RuntimeObservationClockMode,
+        ) -> Option<RuntimePhysicalObservationClock> {
+            let calls = self.calls.get() + 1;
+            self.calls.set(calls);
+            if calls == self.cancel_at {
+                self.cancellation
+                    .cancel(runmat_execution::CancellationReason::User);
+            }
+            self.delegate.physical_observation_clock(mode)
+        }
+        fn monotonic_elapsed(&self) -> Duration {
+            self.delegate.monotonic_elapsed()
+        }
+        fn wall_time_since_epoch(&self) -> Duration {
+            self.delegate.wall_time_since_epoch()
+        }
+        fn local_datetime_to_instant(
+            &self,
+            local: chrono::NaiveDateTime,
+        ) -> Option<super::super::RuntimeCalendarInstant> {
+            self.delegate.local_datetime_to_instant(local)
+        }
+        fn local_datetime_at_instant(
+            &self,
+            instant: super::super::RuntimeCalendarInstant,
+        ) -> Option<chrono::NaiveDateTime> {
+            self.delegate.local_datetime_at_instant(instant)
+        }
+        fn process_cpu_seconds(&self) -> Option<f64> {
+            self.delegate.process_cpu_seconds()
+        }
+        fn sleep(
+            &self,
+            duration: Duration,
+        ) -> super::super::RuntimeServiceFuture<Result<(), crate::RuntimeError>> {
+            self.delegate.sleep(duration)
+        }
+    }
+    for (tokens, live, cancel_at) in [
+        (&["resume"][..], false, 1),
+        (&["resume", "-historysize", "4"][..], false, 1),
+        (&["on"][..], true, 2),
+    ] {
+        let cancellation = runmat_execution::cancellation::CancellationSource::new();
+        let runtime = self::runtime().with_cancellation_token(cancellation.token());
+        let budget = ProfilerControlBudget {
+            invocations: 3,
+            lines: 0,
+            maximum_history: 4,
+        };
+        runtime.install_profiler_control_budget(budget).unwrap();
+        start(&runtime, 3, 2, ProfilerHistoryMode::Sequence);
+        let (active, frame) = runtime.clone().enter_unidentified_profiler_frame().unwrap();
+        let frame = if live {
+            Some(frame)
+        } else {
+            frame.complete(&active, Ok(())).unwrap();
+            runtime.pause_profiler_collector().unwrap();
+            None
+        };
+        let revision = runtime.state().profiler.borrow().revision;
+        let generation = runtime.state().profiler.borrow().generation;
+        let before = runtime.profiler_collector_status().unwrap();
+        let ports = runtime
+            .service_ports()
+            .clone()
+            .with_timing(Rc::new(CancelOnSelection {
+                delegate: runtime.service_ports().timing().unwrap().clone(),
+                cancellation,
+                calls: std::cell::Cell::new(0),
+                cancel_at,
+            }));
+        let selected = runtime.clone().with_service_ports(ports);
+        assert!(matches!(
+            futures::executor::block_on(
+                selected.control_profiler(ProfilerControlRequest::parse(tokens).unwrap(), budget)
+            ),
+            Err(ProfilerCollectorError::Cancelled)
+        ));
+        let after = runtime.profiler_collector_status().unwrap();
+        assert_eq!(
+            (
+                after.running,
+                after.active,
+                after.completed,
+                after.history,
+                after.fault
+            ),
+            (
+                before.running,
+                before.active,
+                before.completed,
+                before.history,
+                None
+            )
+        );
+        assert_eq!(runtime.profiler_control_status().options.history_size, 2);
+        assert_eq!(runtime.profiler_configuration().unwrap().0.history, 2);
+        assert_eq!(runtime.state().profiler.borrow().revision, revision);
+        assert_eq!(runtime.state().profiler.borrow().generation, generation);
+        runtime.clear_profiler_collector().unwrap();
+        drop(frame);
+    }
 }
 
 #[test]

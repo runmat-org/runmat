@@ -409,6 +409,9 @@ impl RuntimeContext {
             .physical_observation_clock(RuntimeObservationClockMode::Performance)
             .map_err(ProfilerCollectorError::ClockSelection)?
             .ok_or(ProfilerCollectorError::UnavailableClock)?;
+        if self.cancellation().is_cancelled() {
+            return Err(ProfilerCollectorError::Cancelled);
+        }
         let allocation = HostControlAllocationOwner::capture(self)?;
         let invocations =
             HostControlVec::with_capacity(capacities.invocations, allocation.as_ref())?;
@@ -471,6 +474,7 @@ impl RuntimeContext {
         clock
             .observe()
             .ok_or(ProfilerCollectorError::ObservationFailed)?;
+        self.profiler_control_authority(prepared.collector.allocation.as_ref())?;
         let retired = {
             let mut state = self.state().profiler.borrow_mut();
             if prepared.revision != state.revision || state.snapshot_busy {
@@ -572,7 +576,11 @@ impl RuntimeContext {
                         .is_some_and(|epoch| epoch.get().is_retired()),
             )
         };
-        self.profiler_observation(generation)?;
+        if running {
+            self.sample_profiler_observation(generation)?;
+        } else {
+            self.profiler_observation(generation)?;
+        }
         let epoch = if rotate_epoch {
             // Resuming a retired selected epoch adds exact storage. An old
             // unbounded collector cannot authorize that storage in a newly
@@ -584,6 +592,7 @@ impl RuntimeContext {
         } else {
             None
         };
+        self.profiler_control_authority(allocation.as_ref())?;
         let mut state = self.state().profiler.borrow_mut();
         if state.generation != generation || state.revision != revision || state.snapshot_busy {
             return Err(ProfilerCollectorError::TransitionConflict);
@@ -911,7 +920,9 @@ impl RuntimeContext {
         self.state().profiler.borrow().configuration
     }
 
-    fn profiler_observation(
+    /// Control preparation must not invalidate the established observations
+    /// when the proposed transition cannot obtain its original clock/grant.
+    fn sample_profiler_observation(
         &self,
         generation: u64,
     ) -> Result<RuntimePhysicalClockObservation, ProfilerCollectorError> {
@@ -926,25 +937,49 @@ impl RuntimeContext {
                 .ok_or(ProfilerCollectorError::NotRunning)?;
             (collector.clock.clone(), collector.allocation.clone())
         };
-        let result = (|| {
-            if self.cancellation().is_cancelled() {
-                return Err(ProfilerCollectorError::Cancelled);
-            }
-            if let Some(owner) = &allocation {
-                owner.checkpoint(self)?;
-            }
-            let selected = self
-                .service_ports()
-                .physical_observation_clock(RuntimeObservationClockMode::Performance)
-                .map_err(ProfilerCollectorError::ClockSelection)?
-                .ok_or(ProfilerCollectorError::UnavailableClock)?;
-            if selected.domain() != clock.domain() {
-                return Err(ProfilerCollectorError::TransitionConflict);
-            }
-            clock
-                .observe()
-                .ok_or(ProfilerCollectorError::ObservationFailed)
-        })();
+        self.profiler_control_authority(allocation.as_ref())?;
+        let selected = self
+            .service_ports()
+            .physical_observation_clock(RuntimeObservationClockMode::Performance)
+            .map_err(ProfilerCollectorError::ClockSelection)?
+            .ok_or(ProfilerCollectorError::UnavailableClock)?;
+        if selected.domain() != clock.domain() {
+            return Err(ProfilerCollectorError::TransitionConflict);
+        }
+        let observation = clock
+            .observe()
+            .ok_or(ProfilerCollectorError::ObservationFailed)?;
+        self.profiler_control_authority(allocation.as_ref())?;
+        Ok(observation)
+    }
+
+    fn profiler_control_authority(
+        &self,
+        original: Option<&HostControlAllocationOwner>,
+    ) -> Result<(), ProfilerCollectorError> {
+        if self.cancellation().is_cancelled() {
+            return Err(ProfilerCollectorError::Cancelled);
+        }
+        if HostControlAllocationOwner::capture(self)?.is_some() != original.is_some() {
+            return Err(HostAllocationError::StaleAuthority.into());
+        }
+        if let Some(owner) = original {
+            owner.checkpoint(self)?;
+            owner.check_current()?;
+        }
+        // Selection/checkpoint service callbacks may cancel even an unbounded
+        // invocation. There is no service callback after this publication fence.
+        if self.cancellation().is_cancelled() {
+            return Err(ProfilerCollectorError::Cancelled);
+        }
+        Ok(())
+    }
+
+    fn profiler_observation(
+        &self,
+        generation: u64,
+    ) -> Result<RuntimePhysicalClockObservation, ProfilerCollectorError> {
+        let result = self.sample_profiler_observation(generation);
         if result.is_err() {
             let mut state = self.state().profiler.borrow_mut();
             if state.generation == generation {

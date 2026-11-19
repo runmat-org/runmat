@@ -440,11 +440,12 @@ impl RuntimeContext {
         if resume {
             // No settings or running state are published until this original
             // clock and the replacement epoch have both been admitted.
-            self.profiler_observation(gate.generation)?;
+            self.sample_profiler_observation(gate.generation)?;
             check_original()?;
             if let Some(owner) = &owner {
                 owner.checkpoint(self)?;
             }
+            self.profiler_control_authority(original_owner.as_ref())?;
         }
         let retired = {
             let mut state = self.state().profiler.borrow_mut();
