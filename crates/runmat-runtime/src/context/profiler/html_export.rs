@@ -4,7 +4,7 @@
 use crate::call::BuiltinArguments;
 use crate::context::host_allocation::{CapturedHostAllocation, HostAllocationError};
 use crate::context::RuntimeContext;
-use crate::execution::RootedValue;
+use crate::execution::{CpuCooperationBudget, RootedValue};
 use crate::{BuiltinResult, RuntimeError};
 use runmat_filesystem::{self as fs, AtomicReplaceOutcome, CapturedFsResourceLease, FsProvider};
 use runmat_value::{StructArray, StructValue, Value};
@@ -133,7 +133,7 @@ impl SelectedExport {
         report: &Value,
     ) -> BuiltinResult<AtomicReplaceOutcome> {
         self.check(runtime)?;
-        let rendered = prepare(runtime, &self.captured, report).await?;
+        let rendered = prepare(runtime, self, report).await?;
         self.publish(runtime, rendered).await
     }
 
@@ -243,12 +243,16 @@ impl<'a> Table<'a> {
                 .and_then(|field| field.first()),
             _ => None,
         };
-        match table {
-            Some(Value::Struct(table)) => Ok(Self::Single(table)),
-            Some(Value::StructArray(table)) => Ok(Self::Many(table)),
-            _ => Err(invalid(
-                "expected a scalar profiler report with a structure FunctionTable",
-            )),
+        table.and_then(Self::from_structure).ok_or_else(|| {
+            invalid("expected a scalar profiler report with a structure FunctionTable")
+        })
+    }
+
+    fn from_structure(value: &'a Value) -> Option<Self> {
+        match value {
+            Value::Struct(table) => Some(Self::Single(table)),
+            Value::StructArray(table) => Some(Self::Many(table)),
+            _ => None,
         }
     }
 
@@ -267,9 +271,25 @@ impl<'a> Table<'a> {
     }
 }
 
+struct RenderChecks<'a> {
+    runtime: &'a RuntimeContext,
+    selected: &'a SelectedExport,
+    cooperation: CpuCooperationBudget,
+}
+
+impl RenderChecks<'_> {
+    async fn checkpoint(&mut self, units: u64) -> BuiltinResult<()> {
+        self.cooperation
+            .checkpoint(units)
+            .await
+            .map_err(|source| source.into_runtime_error_in_context(Some(self.runtime)))?;
+        self.selected.check(self.runtime)
+    }
+}
+
 async fn prepare(
     runtime: &RuntimeContext,
-    captured: &CapturedHostAllocation,
+    selected: &SelectedExport,
     report: &Value,
 ) -> BuiltinResult<RenderedReport> {
     let table = Table::for_report(report)?;
@@ -285,33 +305,37 @@ async fn prepare(
     let mut remaining = MAX_REPORT_BYTES;
     let mut index = Page::new(MAX_REPORT_BYTES);
     index.write_str("<!doctype html><meta charset=utf-8><title>Profile results</title><h1>Profile results</h1><table><thead><tr><th>Function</th><th>Calls</th><th>Total seconds</th></tr></thead><tbody>").map_err(|_| too_large())?;
-    let mut cooperation = runtime.cpu_cooperation();
+    let mut checks = RenderChecks {
+        runtime,
+        selected,
+        cooperation: runtime.cpu_cooperation(),
+    };
     for row in 0..table.len() {
-        cooperation
-            .checkpoint(1)
-            .await
-            .map_err(|source| source.into_runtime_error_in_context(Some(runtime)))?;
-        captured
-            .check(runtime)
-            .map_err(|source| allocation(runtime, source))?;
+        checks.checkpoint(1).await?;
         let name = table
             .field(row, "FunctionName")
             .ok_or_else(|| invalid("missing FunctionName"))?;
-        let calls = statistic(table.field(row, "NumCalls"), "NumCalls")?;
-        if calls.fract() != 0.0 {
-            return Err(invalid("NumCalls must be a nonnegative whole number"));
-        }
+        let calls = whole_statistic(table.field(row, "NumCalls"), "NumCalls")?;
         let seconds = statistic(table.field(row, "TotalTime"), "TotalTime")?;
-        let mut page = Page::new(remaining);
+        let mut page = Page::new(
+            remaining
+                .checked_sub(index.text.len())
+                .ok_or_else(too_large)?,
+        );
         page.write_str("<!doctype html><meta charset=utf-8><title>Profile function</title><p><a href=\"index.html\">Profile results</a></p><h1>").map_err(|_| too_large())?;
-        write_text(&mut page, name)?;
+        write_text(&mut page, name, &mut checks).await?;
         write!(
             page,
             "</h1><dl><dt>Calls</dt><dd>{calls}</dd><dt>Total seconds</dt><dd>{seconds}</dd></dl>"
         )
         .map_err(|_| too_large())?;
         if let Some(lines) = table.field(row, "ExecutedLines") {
-            write_lines(&mut page, lines)?;
+            write_lines(&mut page, lines, &mut checks).await?;
+        }
+        for kind in [Relation::Parent, Relation::Child] {
+            if let Some(relations) = table.field(row, kind.field()) {
+                write_relations(&mut page, &table, kind, relations, &mut checks).await?;
+            }
         }
         let html = page.text;
         remaining = remaining.checked_sub(html.len()).ok_or_else(too_large)?;
@@ -322,7 +346,7 @@ async fn prepare(
         );
         index.limit = remaining;
         write!(index, "<tr><td><a href=\"{filename}\">").map_err(|_| too_large())?;
-        write_text(&mut index, name)?;
+        write_text(&mut index, name, &mut checks).await?;
         write!(index, "</a></td><td>{calls}</td><td>{seconds}</td></tr>")
             .map_err(|_| too_large())?;
         functions.push(FunctionPage { filename, html });
@@ -330,16 +354,18 @@ async fn prepare(
     index
         .write_str("</tbody></table>")
         .map_err(|_| too_large())?;
-    captured
-        .check(runtime)
-        .map_err(|source| allocation(runtime, source))?;
+    checks.checkpoint(0).await?;
     Ok(RenderedReport {
         functions,
         index: index.text,
     })
 }
 
-fn write_lines(page: &mut Page, lines: &Value) -> BuiltinResult<()> {
+async fn write_lines(
+    page: &mut Page,
+    lines: &Value,
+    checks: &mut RenderChecks<'_>,
+) -> BuiltinResult<()> {
     let Value::Tensor(tensor) = lines else {
         return Err(invalid("ExecutedLines must be a double matrix"));
     };
@@ -354,6 +380,7 @@ fn write_lines(page: &mut Page, lines: &Value) -> BuiltinResult<()> {
     };
     page.write_str("<h2>Executed lines</h2><table><thead><tr><th>Line</th><th>Calls</th><th>Total seconds</th></tr></thead><tbody>").map_err(|_| too_large())?;
     for row in 0..*rows {
+        checks.checkpoint(1).await?;
         let (line, calls, seconds) = (data[row], data[row + rows], data[row + rows * 2]);
         if !line.is_finite()
             || line < 1.
@@ -375,6 +402,84 @@ fn write_lines(page: &mut Page, lines: &Value) -> BuiltinResult<()> {
     page.write_str("</tbody></table>").map_err(|_| too_large())
 }
 
+#[derive(Clone, Copy)]
+enum Relation {
+    Parent,
+    Child,
+}
+
+impl Relation {
+    fn field(self) -> &'static str {
+        match self {
+            Self::Parent => "Parents",
+            Self::Child => "Children",
+        }
+    }
+}
+
+async fn write_relations(
+    page: &mut Page,
+    functions: &Table<'_>,
+    relation: Relation,
+    value: &Value,
+    checks: &mut RenderChecks<'_>,
+) -> BuiltinResult<()> {
+    let field = relation.field();
+    // A supplied report can use plain [] for no rows. It supplies no facts.
+    if matches!(value, Value::Tensor(empty)
+        if empty.shape() == [0, 0] && empty.as_f64_slice().is_some())
+    {
+        return Ok(());
+    }
+    let rows = Table::from_structure(value)
+        .ok_or_else(|| invalid(format!("{field} must contain structures")))?;
+    let count = rows.len();
+    if count == 0 {
+        return Ok(());
+    }
+    write!(
+        page,
+        "<h2>{field}</h2><table><thead><tr><th>Index</th><th>Function</th><th>Calls</th>"
+    )
+    .map_err(|_| too_large())?;
+    if matches!(relation, Relation::Child) {
+        page.write_str("<th>Total seconds</th>")
+            .map_err(|_| too_large())?;
+    }
+    page.write_str("</tr></thead><tbody>")
+        .map_err(|_| too_large())?;
+    for row in 0..count {
+        checks.checkpoint(1).await?;
+        let index = whole_statistic(rows.field(row, "Index"), "Index")?;
+        if index < 1.0 || index > functions.len() as f64 {
+            return Err(invalid(format!("{field} index is outside FunctionTable")));
+        }
+        let name = functions
+            .field(index as usize - 1, "FunctionName")
+            .ok_or_else(|| invalid("missing related FunctionName"))?;
+        let calls = whole_statistic(rows.field(row, "NumCalls"), "NumCalls")?;
+        write!(page, "<tr><td>{index}</td><td>").map_err(|_| too_large())?;
+        write_text(page, name, checks).await?;
+        write!(page, "</td><td>{calls}</td>").map_err(|_| too_large())?;
+        if matches!(relation, Relation::Child) {
+            let seconds = statistic(rows.field(row, "TotalTime"), "TotalTime")?;
+            write!(page, "<td>{seconds}</td>").map_err(|_| too_large())?;
+        }
+        page.write_str("</tr>").map_err(|_| too_large())?;
+    }
+    page.write_str("</tbody></table>").map_err(|_| too_large())
+}
+
+fn whole_statistic(value: Option<&Value>, field: &'static str) -> BuiltinResult<f64> {
+    let value = statistic(value, field)?;
+    if value.fract() != 0.0 || value > (1u64 << 53) as f64 {
+        return Err(invalid(format!(
+            "{field} must be an exact nonnegative whole number"
+        )));
+    }
+    Ok(value)
+}
+
 fn statistic(value: Option<&Value>, field: &'static str) -> BuiltinResult<f64> {
     let number = match value {
         Some(Value::Num(number)) => Some(*number),
@@ -392,27 +497,47 @@ fn statistic(value: Option<&Value>, field: &'static str) -> BuiltinResult<f64> {
         })
 }
 
-fn write_text(page: &mut Page, value: &Value) -> BuiltinResult<()> {
-    let write_error = |_| too_large();
+async fn write_text(
+    page: &mut Page,
+    value: &Value,
+    checks: &mut RenderChecks<'_>,
+) -> BuiltinResult<()> {
     match value {
         Value::CharArray(text) if matches!(text.shape(), [1, _] | [0, 0]) => {
-            for scalar in char::decode_utf16(text.data().iter().map(|unit| unit.raw())) {
-                page.write_escaped(scalar.map_err(|_| invalid("invalid UTF-16 FunctionName"))?)
-                    .map_err(write_error)?;
-            }
+            let characters = char::decode_utf16(text.data().iter().map(|unit| unit.raw()))
+                .map(|scalar| scalar.map_err(|_| invalid("invalid UTF-16 FunctionName")));
+            write_escaped_characters(page, characters, checks).await
         }
         Value::String(text) if text.as_str().is_some() => {
-            for scalar in text.as_str().expect("validated nonmissing text").chars() {
-                page.write_escaped(scalar).map_err(write_error)?;
-            }
+            let characters = text
+                .as_str()
+                .expect("validated nonmissing text")
+                .chars()
+                .map(Ok);
+            write_escaped_characters(page, characters, checks).await
         }
-        _ => {
-            return Err(invalid(
-                "FunctionName must be a character row or nonmissing string",
-            ))
-        }
+        _ => Err(invalid(
+            "FunctionName must be a character row or nonmissing string",
+        )),
     }
-    Ok(())
+}
+
+async fn write_escaped_characters(
+    page: &mut Page,
+    characters: impl Iterator<Item = BuiltinResult<char>>,
+    checks: &mut RenderChecks<'_>,
+) -> BuiltinResult<()> {
+    const CHECK_EVERY: u64 = 256;
+    let mut completed = 0;
+    for scalar in characters {
+        if completed == CHECK_EVERY {
+            checks.checkpoint(completed).await?;
+            completed = 0;
+        }
+        page.write_escaped(scalar?).map_err(|_| too_large())?;
+        completed += 1;
+    }
+    checks.checkpoint(completed).await
 }
 
 struct Page {
@@ -491,7 +616,7 @@ mod tests {
     use super::*;
     use std::rc::Rc;
 
-    fn supplied_report(name: &str) -> Value {
+    fn supplied_report(name: &str, related_index: f64) -> Value {
         let row = StructValue::from_fields_unbounded([
             (
                 "FunctionName".into(),
@@ -502,6 +627,21 @@ mod tests {
             (
                 "ExecutedLines".into(),
                 Value::Tensor(runmat_value::Tensor::new_2d(vec![4., 2., 0.5], 1, 3).unwrap()),
+            ),
+            (
+                "Parents".into(),
+                Value::Struct(StructValue::from_fields_unbounded([
+                    ("Index".into(), Value::Num(related_index)),
+                    ("NumCalls".into(), Value::Num(2.)),
+                ])),
+            ),
+            (
+                "Children".into(),
+                Value::Struct(StructValue::from_fields_unbounded([
+                    ("Index".into(), Value::Num(related_index)),
+                    ("NumCalls".into(), Value::Num(2.)),
+                    ("TotalTime".into(), Value::Num(0.75)),
+                ])),
             ),
         ]);
         Value::Struct(StructValue::from_fields_unbounded([(
@@ -524,8 +664,8 @@ mod tests {
                 path: directory.clone(),
                 lease: None,
             };
-            let first = supplied_report("<source&name>");
-            let rendered = prepare(&runtime, &selected.captured, &first).await.unwrap();
+            let first = supplied_report("<source&name>", 1.);
+            let rendered = prepare(&runtime, &selected, &first).await.unwrap();
             let function_file = rendered.functions[0].filename.clone();
             let unsupported = SelectedExport {
                 captured: CapturedHostAllocation::capture(&runtime).unwrap(),
@@ -555,18 +695,26 @@ mod tests {
             let details = std::fs::read_to_string(directory.join(&function_file)).unwrap();
             assert!(details.contains("&lt;source&amp;name&gt;"));
             assert!(details.contains("<td>4</td><td>2</td><td>0.5</td>"));
+            assert!(details.contains("<h2>Parents</h2>"));
+            assert!(details.contains("<h2>Children</h2>"));
+            assert!(details.contains("<td>1</td><td>&lt;source&amp;name&gt;</td><td>2</td></tr>"));
+            assert!(details
+                .contains("<td>1</td><td>&lt;source&amp;name&gt;</td><td>2</td><td>0.75</td>"));
 
-            let malformed = [Value::Struct(StructValue::new()), folder];
-            assert!(crate::call_builtin_sequence_async_with_outputs_in_context(
+            let malformed = [supplied_report("must not be published", 2.), folder];
+            let error = crate::call_builtin_sequence_async_with_outputs_in_context(
                 &runtime, "profsave", &malformed, 0,
             )
             .await
-            .is_err());
+            .unwrap_err();
+            assert_eq!(error.identifier(), Some("RunMat:profsave:InvalidReport"));
+            assert!(error.to_string().contains("outside FunctionTable"));
             assert_eq!(
                 std::fs::read_to_string(directory.join("index.html")).unwrap(),
                 index
             );
             assert!(directory.join(function_file).exists());
+            assert_eq!(std::fs::read_dir(directory).unwrap().count(), 2);
         });
     }
 }

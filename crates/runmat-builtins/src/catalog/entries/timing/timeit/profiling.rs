@@ -216,7 +216,7 @@ const PROFSAVE_DOCS: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[BuiltinDocumentationSection {
         heading: "Save a report",
         paragraphs: &[
-            "The function reads FunctionName, NumCalls, TotalTime, and any supplied ExecutedLines values. It does not read source files named in the report.",
+            "The function reads FunctionName, NumCalls, and TotalTime. Function pages show any supplied ExecutedLines, Parents, and Children. Each relationship Index refers to a one-based FunctionTable row. The exporter does not read source files named in the report.",
             "The destination requires an unrestricted workspace and a filesystem with atomic replacement. The exporter accepts up to 4,096 functions and 16 MiB of HTML.",
             "Saving the current profiler without a supplied report is unavailable.",
         ],
