@@ -13207,6 +13207,34 @@ fn dynamic_function_handle_multi_output_with_expansion_uses_semantic_vm() {
 }
 
 #[test]
+fn hess_compiled_forms_reconstruct_and_preserve_triangular_structure() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    let result = execute_text_request(
+        &mut session,
+        concat!(
+            "A = [1 2 3;4 5 6;7 8 10];\n",
+            "H = hess(A); [P, H2] = hess(A);\n",
+            "assert(norm(H-H2) < 1e-10 && H(3,1) == 0);\n",
+            "assert(norm(P*H2*P'-A) < 1e-9 && norm(P'*P-eye(3)) < 1e-9);\n",
+            "B = [1 0 1;2 0 1;3 0 1];\n",
+            "C = A + 1i*eye(3);\n",
+            "[AA,BB,Q,Z] = hess(C,B);\n",
+            "assert(abs(AA(3,1)) < 1e-10 && norm(tril(BB,-1)) < 1e-10);\n",
+            "assert(norm(Q*C*Z-AA) < 1e-9 && norm(Q*B*Z-BB) < 1e-9);\n",
+            "assert(norm(Q'*Q-eye(3)) < 1e-9 && norm(Z'*Z-eye(3)) < 1e-9);\n",
+            "AAonly = hess(C,B); [AApair,BBpair] = hess(C,B);\n",
+            "assert(norm(AA-AAonly) < 1e-10 && norm(AA-AApair) < 1e-10);\n",
+            "assert(norm(BB-BBpair) < 1e-10);\n",
+            "[AAt,BBt,Qt] = hess(C,B);\n",
+            "assert(norm(AA-AAt) < 1e-10 && norm(BB-BBt) < 1e-10 && norm(Q-Qt) < 1e-10);\n",
+            "[Ps,Hs] = hess(single(A)); assert(isa(Ps,'single') && isa(Hs,'single'));\n",
+        ),
+    )
+    .expect("compile and execute the public hess forms");
+    assert!(!result.has_errors(), "{result:?}");
+}
+
+#[test]
 fn try_catch_uses_semantic_vm() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source = "try\n  error('boom');\n  y = 1;\ncatch\n  y = 2;\nend";
