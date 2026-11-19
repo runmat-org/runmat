@@ -11,7 +11,7 @@ pub(super) const ISTABULAR_DOCUMENTATION: BuiltinDocumentation = BuiltinDocument
         PLACEMENT,
         BuiltinDocumentationSection {
             heading: "Tall arrays",
-            paragraphs: &["MATLAB also supports tall arrays and classifies them by their underlying type. RunMat does not currently provide a tall-array value type. Passing a datastore does not test the type of the values it reads."],
+            paragraphs: &["If `T` was created with `tall(A)`, call `istabular(gather(T))`. Passing a datastore tests the datastore's own class."],
         },
     ],
     examples: &[BuiltinExample {

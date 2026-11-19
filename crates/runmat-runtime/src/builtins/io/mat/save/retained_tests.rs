@@ -50,7 +50,8 @@ fn pending_selection(
     snapshot: bool,
 ) -> Pin<Box<dyn Future<Output = ()>>> {
     Box::pin(async move {
-        let mut reads = WorkspaceReadSet::capture(Some(&runtime)).unwrap();
+        let preflight = MatDeferredPreflight::capture(Some(&runtime)).unwrap();
+        let mut reads = WorkspaceReadSet::capture(Some(&runtime), &preflight).unwrap();
         if snapshot {
             let mut cooperation =
                 MatCodecCooperation::new(Some(&runtime), None, BUILTIN_NAME, &SAVE_ERROR_IO);
@@ -113,7 +114,8 @@ fn snapshot_selection_roots_nested_handles_across_pending_close_until_drop() {
 #[test]
 fn codec_checkpoint_rejects_a_closed_captured_workspace_after_pending_without_rebinding() {
     let (runtime, owner) = runtime_with_workspace();
-    let reads = WorkspaceReadSet::capture(Some(&runtime)).unwrap();
+    let preflight = MatDeferredPreflight::capture(Some(&runtime)).unwrap();
+    let reads = WorkspaceReadSet::capture(Some(&runtime), &preflight).unwrap();
     let mut cooperation =
         MatCodecCooperation::new(Some(&runtime), None, BUILTIN_NAME, &SAVE_ERROR_IO)
             .with_workspace_liveness(reads.liveness_service());

@@ -2959,6 +2959,7 @@ mod tests {
                 "suptitle",
                 "syms",
                 "system",
+                "tall",
                 "tempdir",
                 "tempname",
                 "terminate",

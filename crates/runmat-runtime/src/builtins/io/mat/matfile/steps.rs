@@ -1,5 +1,6 @@
 use super::receiver::replace_or_append;
 use super::*;
+use crate::builtins::introspection::object_serialization::MatDeferredPreflight;
 use crate::execution::{RootedValue, RootedValueLease};
 
 pub(super) async fn matfile_read_step(
@@ -65,8 +66,8 @@ pub(super) async fn matfile_write_step(
     rhs: Value,
     resource_liveness: Option<std::sync::Arc<dyn HostEffectResourceLivenessLease>>,
 ) -> BuiltinResult<RootedValue> {
-    let _input_roots = RootedValueLease::for_values([&obj, &rhs].into_iter())
-        .map_err(|error| error.into_runtime_error())?;
+    let preflight = MatDeferredPreflight::capture(runtime)?;
+    let input_roots = preflight.retain_batch([&obj, &rhs].into_iter())?;
     let payload = step.selector_value()?;
     let object = into_matfile_object(obj, MATFILE_SUBSASGN)?;
     if step.kind() != crate::object::indexing::ObjectIndexKind::Member {
@@ -91,38 +92,36 @@ pub(super) async fn matfile_write_step(
             "matfile: object is not writable; construct it with matfile(filename, 'Writable', true)",
         ));
     }
-
     let mut cooperation = MatCodecCooperation::new(
         runtime,
         Some(&owner.source),
         BUILTIN_NAME,
         &MATFILE_ERROR_IO,
     )
-    .with_resource_liveness(resource_liveness);
-    cooperation.completed(0).await?;
+    .with_resource_liveness(resource_liveness)
+    .with_allocation_liveness(&preflight);
+    preflight
+        .inspect_with(&rhs, async |work| cooperation.completed(work).await)
+        .await?;
 
-    let mut entries =
+    let entries =
         read_existing_entries_for_assignment(runtime, &object, &owner.source, &mut cooperation)
             .await?;
     resolve_matfile(runtime, &object)?;
-    let value = cooperation.await_io(gather_if_needed_async(&rhs)).await??;
-    let _value_root = RootedValueLease::for_values(std::iter::once(&value))
-        .map_err(|error| error.into_runtime_error())?;
+    let value = cooperation
+        .await_io(crate::dispatcher::gather_if_needed_from_leased_source(
+            &rhs,
+            preflight.runtime(),
+            &input_roots,
+        ))
+        .await??;
     resolve_matfile(runtime, &object)?;
-    entries = entries.try_map_owned(
-        |mut entries| {
-            replace_or_append(&mut entries.0, field, value);
-            Ok::<_, crate::RuntimeError>(entries)
-        },
-        |error| error.into_runtime_error(),
-    )?;
+    let (mut entries, _existing_roots) = entries.into_value_and_lease();
+    replace_or_append(&mut entries.0, field, value);
     cooperation.completed(0).await?;
-    let bytes = encode_workspace_to_mat_bytes_for_owner(
-        &entries.value().0,
-        MatEncodingOwner::MatFile,
-        Some(&mut cooperation),
-    )
-    .await?;
+    let bytes =
+        encode_matfile_workspace_to_mat_bytes(entries.as_slice(), &mut cooperation, &preflight)
+            .await?;
     cooperation.completed(bytes.len()).await?;
     resolve_matfile(runtime, &object)?;
     cooperation
@@ -139,7 +138,10 @@ pub(super) async fn matfile_write_step(
             )
         })?;
     resolve_matfile(runtime, &object)?;
-    RootedValue::new(Value::Object(object)).map_err(|error| error.into_runtime_error())
+    Ok(RootedValue::from_source_lease(
+        Value::Object(object),
+        &input_roots,
+    ))
 }
 
 async fn read_existing_entries_for_assignment(
@@ -151,13 +153,13 @@ async fn read_existing_entries_for_assignment(
     match cooperation.await_io(path.metadata()).await? {
         Ok(_) => {
             resolve_matfile(runtime, object)?;
-            let entries = read_mat_file_for_builtin_on_with_resource_liveness(
+            let read_existing = read_mat_file_for_builtin_on_with_resource_liveness(
                 path,
                 BUILTIN_NAME,
                 runtime,
                 cooperation.resource_liveness_lease(),
-            )
-            .await?;
+            );
+            let entries = cooperation.await_io(read_existing).await??;
             resolve_matfile(runtime, object)?;
             Ok(entries)
         }

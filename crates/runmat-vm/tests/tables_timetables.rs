@@ -171,6 +171,30 @@ istabular(T);
 }
 
 #[test]
+fn tall_gather_preserves_in_memory_source_class_shape_and_values() {
+    let _strict = runmat_runtime::compatibility::push_runmat_extensions_enabled(false);
+    execute_source(
+        r#"
+A = uint64(9007199254740992) + uint64([1; 2]);
+T = table(A, 'VariableNames', {'Amount'});
+TT = timetable(seconds([1; 2]), A, 'VariableNames', {'Amount'});
+X = tall(A);
+TX = tall(T);
+TTX = tall(TT);
+assert(strcmp(class(X), 'tall'));
+A(1) = uint64(0);
+[values, tab, times] = gather(X, TX, TTX);
+assert(isa(values, 'uint64') && isequal(size(values), [2, 1]));
+assert(isequal(values, uint64(9007199254740992) + uint64([1; 2])));
+assert(istable(tab) && isequal(tab.Amount, values));
+assert(istimetable(times) && isequal(times.Amount, values));
+assert(istabular(gather(tall(table()))));
+"#,
+    )
+    .expect("compiled in-memory tall and gather calls");
+}
+
+#[test]
 fn categorical_dictionary_and_selector_surface_executes_from_scripts() {
     let _runmat = runmat_runtime::compatibility::push_runmat_extensions_enabled(true);
     let vars = execute_source(

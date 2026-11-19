@@ -35,6 +35,7 @@ fn control(
 pub(super) async fn borrowed(
     source: &Value,
     runtime: &RuntimeContext,
+    roots: Option<&crate::execution::RootedValueLease>,
 ) -> Result<Value, RuntimeError> {
     let mut budget = runtime.cpu_cooperation();
     budget
@@ -44,7 +45,10 @@ pub(super) async fn borrowed(
     let owner = HostAllocationReceipt::capture_owner(Some(runtime))
         .map_err(|source| allocation(Some(runtime), source))?;
     runmat_value::validate_no_transient_sequence(source).map_err(|_| transient())?;
-    let _roots = super::structure_alias::lease(source, Some(runtime))?;
+    let _roots = match roots {
+        Some(roots) => roots.clone(),
+        None => super::structure_alias::lease(source, Some(runtime))?,
+    };
     let mut value = retain_alias(source)?;
     walk_if_needed(&mut value, runtime, &mut budget).await?;
     budget

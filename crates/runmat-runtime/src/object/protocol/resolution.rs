@@ -165,10 +165,27 @@ pub(crate) fn selected_receiver_facts(
     }
 }
 
-/// A selected receiver's absent method cannot be filled by a later ambient
+/// An issued receiver's absent method cannot be filled by a later ambient
 /// same-named class publication. Stored properties remain a separate route.
 pub fn selected_receiver_has_authority(base: &Value) -> Result<bool, RuntimeError> {
-    Ok(selected_receiver_facts(base)?.is_some())
+    Ok(is_deferred_tall_receiver(base) || selected_receiver_facts(base)?.is_some())
+}
+
+pub(crate) fn is_deferred_tall_receiver(value: &Value) -> bool {
+    match value {
+        Value::Object(object) => object.deferred_tall().is_some(),
+        Value::ObjectArray(array) if array.class_name().is(runmat_types::standard::TALL) => {
+            array.data().iter().any(is_deferred_tall_receiver)
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn deferred_tall_member_error() -> RuntimeError {
+    semantic_error(
+        "RunMat:tall:UnsupportedOperation",
+        "gather a tall value before accessing its members or indices",
+    )
 }
 
 fn selected_method(
@@ -263,6 +280,9 @@ pub fn resolve_object_protocol(
     protocol: ObjectProtocol,
     access: &ObjectAccessContext,
 ) -> Result<ProtocolResolution, RuntimeError> {
+    if is_deferred_tall_receiver(base) {
+        return Err(deferred_tall_member_error());
+    }
     let Some(class) = crate::object::indexing::class_name_from_base(base).cloned() else {
         return Ok(None);
     };
@@ -400,6 +420,9 @@ fn resolve_declared_object_method_kind(
     access: &ObjectAccessContext,
     kind: DeclaredMethodKind,
 ) -> Result<Option<ResolvedObjectMethod>, RuntimeError> {
+    if is_deferred_tall_receiver(base) {
+        return Ok(None);
+    }
     let Some(class) = crate::object::indexing::class_name_from_base(base).cloned() else {
         return Ok(None);
     };

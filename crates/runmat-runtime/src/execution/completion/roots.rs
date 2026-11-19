@@ -259,7 +259,7 @@ impl RootedValueHandles {
         )
     }
 
-    fn for_values_and_handles_iterator_captured<'a>(
+    pub(super) fn for_values_and_handles_iterator_captured<'a>(
         values: impl Iterator<Item = &'a Value> + Clone,
         handles: impl Iterator<Item = runmat_gc::GcHandle> + Clone,
         runtime: &RuntimeContext,

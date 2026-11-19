@@ -10,7 +10,7 @@ use runmat_value::{ObjectInstance, Value};
 
 use super::authority::{issue_matfile, resolve_matfile, MatFsPath};
 use super::cooperation::MatCodecCooperation;
-use super::encoding::{encode_workspace_to_mat_bytes_for_owner, MatEncodingOwner};
+use super::encoding::encode_matfile_workspace_to_mat_bytes;
 use super::load::read_mat_file_for_builtin_on_with_resource_liveness;
 use crate::context::host_effect::{
     HostEffectResourceLivenessLease, HostEffectWorkload, MatAssignmentSuffix, MatDecodeOutput,

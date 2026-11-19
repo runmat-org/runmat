@@ -5,10 +5,12 @@ mod descriptor;
 mod documentation;
 mod inference;
 mod integer;
+mod tall;
 #[cfg(test)]
 mod tests;
 
 pub use descriptor::*;
+pub use tall::*;
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &ISCATEGORICAL_ENTRY,
@@ -16,6 +18,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &ISTABLE_ENTRY,
     &ISTIMETABLE_ENTRY,
     &ISTABULAR_ENTRY,
+    &TALL_ENTRY,
 ];
 
 const fn entry(

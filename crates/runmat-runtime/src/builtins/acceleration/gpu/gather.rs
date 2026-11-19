@@ -59,11 +59,15 @@ fn gather_error_with_message(
 
 #[runtime_builtin(
     name = "gather",
+    context = true,
     binding_variant = "default",
     builtin_path = "crate::builtins::acceleration::gpu::gather"
 )]
-async fn gather_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
-    let eval = evaluate_arguments(args.view()).await?;
+async fn gather_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    let eval = evaluate_arguments(args.view(), runtime.as_ref()).await?;
     let len = eval.len();
     if let Some(out_count) = crate::output_count::current_output_count() {
         if out_count == 0 {
@@ -128,23 +132,35 @@ impl GatherResult {
 
 /// Evaluate `gather` for arbitrary argument lists and return all outputs.
 pub async fn evaluate(args: &[Value]) -> crate::BuiltinResult<GatherResult> {
-    evaluate_arguments(crate::call::FunctionArgumentView::from_slice(args)).await
+    let runtime = crate::context::legacy::active();
+    evaluate_arguments(
+        crate::call::FunctionArgumentView::from_slice(args),
+        runtime.as_ref(),
+    )
+    .await
 }
 
 async fn evaluate_arguments(
     args: crate::call::FunctionArgumentView<'_>,
+    runtime: Option<&crate::context::RuntimeContext>,
 ) -> crate::BuiltinResult<GatherResult> {
     if args.is_empty() {
         return Err(gather_error(&GATHER_ERROR_NOT_ENOUGH_INPUTS).into());
     }
     let mut outputs = Vec::with_capacity(args.len());
     for value in args {
-        outputs.push(gather_argument(value).await?);
+        outputs.push(gather_argument(value, runtime).await?);
     }
     Ok(GatherResult::new(outputs))
 }
 
-async fn gather_argument(value: &Value) -> crate::BuiltinResult<Value> {
+async fn gather_argument(
+    value: &Value,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> crate::BuiltinResult<Value> {
+    if let Some(materialized) = crate::builtins::table::builtins::gather_tall(runtime, value)? {
+        return Ok(materialized);
+    }
     if !matches!(value, Value::GpuTensor(_)) && crate::dispatcher::value_contains_gpu(value) {
         crate::compatibility::ensure_builtin_extension_enabled(
             &GATHER_CONTAINER_EXTENSION,
@@ -159,6 +175,10 @@ pub(crate) mod tests {
     use super::*;
     use crate::builtins::common::test_support;
     use futures::executor::block_on;
+
+    async fn gather_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
+        super::gather_builtin(crate::context::legacy::active(), args).await
+    }
     use runmat_accelerate_api::HostTensorView;
     use runmat_value::{CellArray, Tensor};
 

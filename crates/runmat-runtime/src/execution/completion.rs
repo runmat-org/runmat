@@ -317,6 +317,22 @@ impl RootedValueLease {
         RootedValueHandles::for_value_in_context(value, runtime).map(|_roots| Self { _roots })
     }
 
+    /// Root a borrowed batch through the operation's original allocation
+    /// fence, without recapturing a potentially different policy.
+    pub(crate) fn for_values_iterator_captured<'a>(
+        values: impl Iterator<Item = &'a Value> + Clone,
+        runtime: &crate::context::RuntimeContext,
+        captured: &crate::context::host_allocation::CapturedHostAllocation,
+    ) -> Result<Self, RootedValueAdmissionError> {
+        RootedValueHandles::for_values_and_handles_iterator_captured(
+            values,
+            std::iter::empty(),
+            runtime,
+            captured,
+        )
+        .map(|_roots| Self { _roots })
+    }
+
     pub(crate) fn empty() -> Self {
         Self {
             _roots: RootedValueHandles::empty(),
@@ -897,6 +913,16 @@ impl<T: Trace> RootedResult<T> {
 }
 
 impl RootedResult<Value> {
+    /// Transfer an existing registration to a root-preserving projection.
+    /// Every managed identity in the projection must belong to the leased
+    /// source. A callback result that may introduce identities needs admission.
+    pub(crate) fn from_source_lease(value: Value, source: &RootedValueLease) -> Self {
+        Self {
+            value,
+            _roots: source.shared_handles(),
+        }
+    }
+
     /// Wrap the existing single Value without changing its root registration.
     pub fn try_into_sequence(self) -> Result<RootedValueSequence, crate::RuntimeError> {
         let Self { value, _roots } = self;
@@ -982,6 +1008,16 @@ impl RootedResult<Value> {
 }
 
 impl RootedResult<ValueSequence> {
+    /// Legacy ABI projection changes the carrier without introducing managed
+    /// identities. Transfer the sequence's existing registration.
+    pub(crate) fn into_legacy_value_with_roots(self) -> RootedValue {
+        let Self { value, _roots } = self;
+        RootedResult {
+            value: value.into_legacy_value(),
+            _roots,
+        }
+    }
+
     /// Select the required single result while transferring its existing roots.
     /// Inline results need no collection, and shared columns retain their
     /// original backing until the selected canonical Value has been projected.

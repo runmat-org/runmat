@@ -40,13 +40,21 @@ impl RootedValues {
         // The raw embedding batch is rooted before final-slot admission can
         // trigger any external allocator callback. Its SAME registration is
         // retained by the destination, without tracing the cloned slots again.
-        let mut destination = ArgumentTransform::from_source_lease(values.len(), &roots, runtime)?;
+        Self::copy_leased_arguments(values, &roots, runtime)
+    }
+
+    /// Copy the final argument slots without retracing the leased source.
+    /// All managed identities in these slots must belong to the original lease.
+    pub(crate) fn copy_leased_arguments(
+        values: &[Value],
+        roots: &super::RootedValueLease,
+        runtime: Option<&RuntimeContext>,
+    ) -> Result<Self, RuntimeError> {
+        let mut destination = ArgumentTransform::from_source_lease(values.len(), roots, runtime)?;
         for value in values {
             destination.push(value.clone())?;
         }
-        let result = destination.finish();
-        drop(roots);
-        result
+        destination.finish()
     }
     pub(crate) fn insert_argument_in_context(
         source: &RootedFunctionArguments,

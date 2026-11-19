@@ -12,6 +12,9 @@ fn declared_or_stored(
     obj: &runmat_value::ObjectInstance,
     field: &runmat_types::MemberName,
 ) -> Result<MemberPresence, RuntimeError> {
+    if obj.deferred_tall().is_some() {
+        return Ok(MemberPresence::Absent);
+    }
     let selected = crate::class_registry::checked_receiver_projection(obj)?;
     if obj.properties().contains_key(&field.0)
         || obj.has_dynamic_property(&field.0)

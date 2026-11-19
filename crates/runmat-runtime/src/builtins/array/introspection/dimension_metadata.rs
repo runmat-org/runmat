@@ -61,6 +61,9 @@ impl VisibleDimensions {
 
 pub(super) async fn visible_dimensions(value: &Value) -> Result<Vec<u64>, String> {
     match value {
+        Value::Object(object) if object.is_class(runmat_types::standard::TALL) => {
+            Err("deferred tall dimensions are not supported; gather the value first".into())
+        }
         Value::Object(object) if crate::builtins::table::is_tabular_object(object) => Ok(vec![
             u64::try_from(
                 crate::builtins::table::table_height(object).map_err(|error| error.to_string())?,
