@@ -197,6 +197,18 @@ async fn run_arguments(
     let test_selector = &selector;
     let mut completed_run = None;
     let completed_report = &mut completed_run;
+    let mut reporting_error = None;
+    let mut report_case = |result: &runmat_test::result::TestResult| {
+        if let Some((settings, destination)) = &reporter {
+            if reporting_error.is_none() {
+                reporting_error =
+                    super::runner_text::report_case(destination, result, *settings).err();
+            }
+        }
+    };
+    let case_reporter = reporter
+        .is_some()
+        .then_some(&mut report_case as &mut dyn FnMut(&runmat_test::result::TestResult));
     // The nested lifecycle/child-execution future is large. Construct its
     // one exact-admitted continuation inside the admission boundary, after
     // the caller's poll frame has passed only these small references. A
@@ -206,7 +218,7 @@ async fn run_arguments(
     runmat_runtime::execution::admit_domain_continuation_with(&runtime, move || async move {
         *completed_report = Some(
             test_session
-                .run_test_snapshot(test_snapshot, test_selector)
+                .run_test_snapshot_with_case_reporter(test_snapshot, test_selector, case_reporter)
                 .await
                 .map_err(domain_error)?,
         );
@@ -214,6 +226,9 @@ async fn run_arguments(
     })?
     .await?;
     let run = completed_run.expect("successful test continuation produces its report");
+    if let Some(error) = reporting_error {
+        return Err(error);
+    }
     let coverage = options
         .coverage
         .or_else(|| requested_coverage.then(MatlabCoverageSelection::default));
@@ -224,7 +239,7 @@ async fn run_arguments(
         options.text_output.is_some(),
     )?;
     if let Some((settings, destination)) = reporter {
-        super::runner_text::report(&destination, &run, settings)?;
+        super::runner_text::report_summary(&destination, &run, settings)?;
     }
     Ok(value)
 }

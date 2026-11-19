@@ -43,6 +43,16 @@ impl RunMatSession {
         snapshot: &FrozenTestRunSnapshot,
         selector: &TestSelector,
     ) -> Result<CoreTestRun, TestDomainError> {
+        self.run_test_snapshot_with_case_reporter(snapshot, selector, None)
+            .await
+    }
+
+    pub(super) async fn run_test_snapshot_with_case_reporter(
+        &mut self,
+        snapshot: &FrozenTestRunSnapshot,
+        selector: &TestSelector,
+        mut report_case: Option<&mut dyn FnMut(&TestResult)>,
+    ) -> Result<CoreTestRun, TestDomainError> {
         let plan = self
             .discover_tests(snapshot)?
             .select(selector)
@@ -131,6 +141,9 @@ impl RunMatSession {
                                 &suite.display_name,
                                 test,
                             ));
+                        if let Some(report_case) = report_case.as_deref_mut() {
+                            report_case(&result);
+                        }
                         results.push(result);
                     }
                     if abort_run {
@@ -191,16 +204,22 @@ mod tests {
     fn function_test_executes_exact_discovered_procedure_without_workspace_publication() {
         let mut session = RunMatSession::with_options(false, false).unwrap();
         let before = session.workspace_snapshot().unwrap();
-        let run = futures::executor::block_on(session.run_test_snapshot(
+        let mut reported = Vec::new();
+        let run = futures::executor::block_on(session.run_test_snapshot_with_case_reporter(
             &snapshot(
                 "tests/arithmeticTest.m",
                 "function tests = arithmeticTest()\n tests = functiontests(localfunctions);\nend\nfunction testAddition(testCase)\n testCase.verifyEqual(1 + 1, 2);\nend\n",
             ),
             &TestSelector::default(),
+            Some(&mut |result| reported.push((result.test_id.clone(), result.state))),
         ))
         .unwrap();
 
         assert_eq!(run.results.len(), 1, "{run:#?}");
+        assert_eq!(
+            reported,
+            [(run.results[0].test_id.clone(), run.results[0].state)]
+        );
         assert_eq!(
             run.results[0].state.disposition,
             TerminalDisposition::Passed,

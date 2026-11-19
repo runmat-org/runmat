@@ -2980,6 +2980,7 @@ mod tests {
                 "vartype",
                 "verLessThan",
                 "version",
+                "web",
                 "what",
                 "which",
                 "who",
