@@ -624,6 +624,26 @@ fn portable_script_entrypoint_rejects_registry_and_layout_identity_mismatches() 
             .is_none(),
         "the selected script body must not fall into its local function"
     );
+    let file_site = |line| {
+        bound.selected_primary_source_line(
+            bound.runtime(),
+            std::num::NonZeroUsize::new(line).unwrap(),
+        )
+    };
+    assert_eq!(file_site(2).unwrap().unwrap().line(), 3);
+    assert!(matches!(
+        file_site(4),
+        Err(runmat_vm::StatementSiteError::UnsupportedBoundary(_))
+    ));
+    let local = file_site(9)
+        .unwrap()
+        .expect("file-wide search reaches the local function");
+    assert_eq!(local.line(), 10);
+    assert_ne!(
+        Some(local.origin().function),
+        envelope.manifest.identity.entrypoint_function
+    );
+    assert!(file_site(99).unwrap().is_none());
     {
         use futures::future::{select, Either};
         use runmat_execution::{CancellationReason, CancellationSource};

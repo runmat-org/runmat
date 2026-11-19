@@ -144,6 +144,21 @@ fn admitted_capture_free_nested_graph_uses_the_selected_source_path() {
     assert_eq!(site.origin(), origin);
     assert_eq!(site.range().statement.function, body.portable_function);
     assert_eq!(site.source(), body.source_id.unwrap().runtime().unwrap());
+    let file_site = |line| {
+        bound
+            .selected_primary_source_line(
+                bound.runtime(),
+                std::num::NonZeroUsize::new(line).unwrap(),
+            )
+            .unwrap()
+            .unwrap()
+    };
+    let nested_site = file_site(3);
+    assert_eq!(nested_site.origin(), origin);
+    assert_eq!(nested_site.line(), 3);
+    let parent_site = file_site(4);
+    assert_ne!(parent_site.origin(), origin);
+    assert_eq!(parent_site.line(), 5);
     assert!(
         bound
             .selected_statement_site(

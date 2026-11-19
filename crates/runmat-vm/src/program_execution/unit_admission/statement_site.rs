@@ -40,6 +40,19 @@ pub enum SelectedStatementLine {
     AtOrAfter(NonZeroUsize),
 }
 
+impl SelectedStatementLine {
+    fn start_offset(self, text: &str) -> Option<usize> {
+        let line = match self {
+            Self::First => return Some(0),
+            Self::AtOrAfter(line) if line.get() == 1 => return Some(0),
+            Self::AtOrAfter(line) => line,
+        };
+        text.match_indices('\n')
+            .nth(line.get() - 2)
+            .map(|(offset, _)| offset + 1)
+    }
+}
+
 /// Read-only location in one immutable admission. This is not a pause token.
 #[derive(Debug)]
 pub struct SelectedStatementSite<'a> {
@@ -88,6 +101,8 @@ pub enum StatementSiteError {
     InvalidSpan(usize),
     #[error("instruction {0} is source-owned but has no statement boundary")]
     UnsupportedBoundary(usize),
+    #[error("multiple executable bodies claim the source statement at byte {0}")]
+    AmbiguousBoundary(usize),
     #[error("the interpreter stream differs from the admitted root script")]
     DifferentScriptCode,
     #[error("the selected function code differs from the admitted definition")]
@@ -95,18 +110,15 @@ pub enum StatementSiteError {
 }
 
 impl RuntimeBoundExecutableUnit {
-    /// Resolve a line in this selected revision without reading disk or
-    /// selecting the current definition by name or a numeric ID alone.
-    pub fn selected_statement_site(
+    fn statement_source_admission(
         &self,
         runtime: &RuntimeContext,
-        body: SelectedStatementBody<'_>,
-        line: SelectedStatementLine,
-    ) -> Result<Option<SelectedStatementSite<'_>>, StatementSiteError> {
-        let admission = self
+    ) -> Result<(&ProgramRevision, &SelectedProgramSourceOwner), StatementSiteError> {
+        let revision = &self
             .admission
             .as_ref()
-            .ok_or(StatementSiteError::MissingAdmission)?;
+            .ok_or(StatementSiteError::MissingAdmission)?
+            .revision;
         let owner = self
             .selected_source_owner()
             .ok_or(StatementSiteError::MissingAdmission)?;
@@ -115,6 +127,18 @@ impl RuntimeBoundExecutableUnit {
         {
             return Err(StatementSiteError::ForeignSource);
         }
+        Ok((revision, owner))
+    }
+
+    /// Resolve a line in this selected revision without reading disk or
+    /// selecting the current definition by name or a numeric ID alone.
+    pub fn selected_statement_site(
+        &self,
+        runtime: &RuntimeContext,
+        body: SelectedStatementBody<'_>,
+        line: SelectedStatementLine,
+    ) -> Result<Option<SelectedStatementSite<'_>>, StatementSiteError> {
+        let (revision, owner) = self.statement_source_admission(runtime)?;
         let stream = match body {
             SelectedStatementBody::Entrypoint => match self.entrypoint {
                 RuntimeBoundEntrypoint::Script(origin) => {
@@ -144,7 +168,67 @@ impl RuntimeBoundExecutableUnit {
                 StatementStream::function(body, owner)?
             }
         };
-        stream.site(runtime, owner, &admission.revision, line)
+        stream.site(runtime, owner, revision, line)
+    }
+
+    /// Find the next source statement at or after a file-wide line in the
+    /// primary source. It may belong to a script, local, or nested body.
+    /// Anonymous functions require their separate ordinal selection.
+    pub fn selected_primary_source_line(
+        &self,
+        runtime: &RuntimeContext,
+        line: NonZeroUsize,
+    ) -> Result<Option<SelectedStatementSite<'_>>, StatementSiteError> {
+        let (revision, owner) = self.statement_source_admission(runtime)?;
+        let (source, text) = statement_source_text(runtime, owner, self.bytecode.source_id)?;
+        let Some(first) = SelectedStatementLine::AtOrAfter(line).start_offset(text) else {
+            return Ok(None);
+        };
+        let program = revision
+            .identity_digest()
+            .map_err(|_| StatementSiteError::MissingAdmission)?;
+        let mut best: Option<(FunctionBindingOrigin, SourceBoundary)> = None;
+        let mut ambiguous = false;
+        let mut consider = |stream: StatementStream<'_>| -> Result<(), StatementSiteError> {
+            if stream.origin.program != program {
+                return Err(StatementSiteError::ForeignFunction);
+            }
+            if let Some(candidate) = stream.locate_from(text, first)? {
+                let offset = candidate.start();
+                if let Some((_, previous)) = &best {
+                    match offset.cmp(&previous.start()) {
+                        std::cmp::Ordering::Greater => return Ok(()),
+                        std::cmp::Ordering::Equal => {
+                            ambiguous = true;
+                            return Ok(());
+                        }
+                        std::cmp::Ordering::Less => {}
+                    }
+                }
+                best = Some((stream.origin, candidate));
+                ambiguous = false;
+            }
+            Ok(())
+        };
+        if let RuntimeBoundEntrypoint::Script(origin) = self.entrypoint {
+            consider(StatementStream::script(&self.bytecode, origin))?;
+        }
+        for body in self.registry().functions.values() {
+            if !matches!(
+                body.source_role,
+                FunctionSourceRole::Anonymous | FunctionSourceRole::Synthetic
+            ) && body.source_id.and_then(BytecodeSourceRef::runtime) == Some(source)
+            {
+                consider(StatementStream::function(body, owner)?)?;
+            }
+        }
+        let Some((origin, boundary)) = best else {
+            return Ok(None);
+        };
+        if ambiguous {
+            return Err(StatementSiteError::AmbiguousBoundary(boundary.start()));
+        }
+        boundary.into_site(text, revision, source, origin).map(Some)
     }
 
     /// Prepare one actual stop in this unit's root script frame. The exact
@@ -484,6 +568,64 @@ struct StatementStream<'a> {
     instruction_count: usize,
 }
 
+enum SourceBoundary {
+    Statement { range: StatementPcRange, span: Span },
+    Unsupported { offset: usize, pc: usize },
+}
+
+impl SourceBoundary {
+    fn start(&self) -> usize {
+        match self {
+            Self::Statement { span, .. } => span.start,
+            Self::Unsupported { offset, .. } => *offset,
+        }
+    }
+
+    fn into_site<'revision>(
+        self,
+        text: &str,
+        revision: &'revision ProgramRevision,
+        source: RuntimeSourceRef,
+        origin: FunctionBindingOrigin,
+    ) -> Result<SelectedStatementSite<'revision>, StatementSiteError> {
+        let (range, span) = match self {
+            Self::Statement { range, span } => (range, span),
+            Self::Unsupported { pc, .. } => {
+                return Err(StatementSiteError::UnsupportedBoundary(pc))
+            }
+        };
+        let (line, _) = runmat_runtime::CallFrameDiagnosticSource::line_column_from_text(
+            text,
+            Some((span.start, span.end)),
+        )
+        .ok_or(StatementSiteError::InvalidSpan(range.start))?;
+        Ok(SelectedStatementSite {
+            revision,
+            source,
+            origin,
+            range,
+            span,
+            line,
+        })
+    }
+}
+
+fn statement_source_text<'a>(
+    runtime: &RuntimeContext,
+    owner: &'a SelectedProgramSourceOwner,
+    source: Option<BytecodeSourceRef>,
+) -> Result<(RuntimeSourceRef, &'a str), StatementSiteError> {
+    let source = source
+        .and_then(BytecodeSourceRef::runtime)
+        .filter(|source| source.resolve_in(runtime).is_some())
+        .ok_or(StatementSiteError::ForeignSource)?;
+    let info = owner
+        .source_ordinal_for(source)
+        .and_then(|ordinal| owner.issued_source_info_for(ordinal))
+        .ok_or(StatementSiteError::ForeignSource)?;
+    Ok((source, &info.text))
+}
+
 impl<'a> StatementStream<'a> {
     fn script(bytecode: &'a Bytecode, origin: FunctionBindingOrigin) -> Self {
         Self {
@@ -529,43 +671,20 @@ impl<'a> StatementStream<'a> {
         revision: &'revision ProgramRevision,
         line: SelectedStatementLine,
     ) -> Result<Option<SelectedStatementSite<'revision>>, StatementSiteError> {
-        let source = self
-            .source
-            .and_then(BytecodeSourceRef::runtime)
-            .filter(|source| source.resolve_in(runtime).is_some())
-            .ok_or(StatementSiteError::ForeignSource)?;
-        let info = owner
-            .source_ordinal_for(source)
-            .and_then(|ordinal| owner.issued_source_info_for(ordinal))
-            .ok_or(StatementSiteError::ForeignSource)?;
-        let Some((range, span, line)) = self.locate(&info.text, line)? else {
+        let (source, text) = statement_source_text(runtime, owner, self.source)?;
+        let Some(first) = line.start_offset(text) else {
             return Ok(None);
         };
-        Ok(Some(SelectedStatementSite {
-            revision,
-            source,
-            origin: self.origin,
-            range,
-            span,
-            line,
-        }))
+        self.locate_from(text, first)?
+            .map(|boundary| boundary.into_site(text, revision, source, self.origin))
+            .transpose()
     }
 
-    fn locate(
+    fn locate_from(
         &self,
         text: &str,
-        request: SelectedStatementLine,
-    ) -> Result<Option<(StatementPcRange, Span, u64)>, StatementSiteError> {
-        let first = match request {
-            SelectedStatementLine::First => Some(0),
-            SelectedStatementLine::AtOrAfter(line) if line.get() == 1 => Some(0),
-            SelectedStatementLine::AtOrAfter(line) => text
-                .bytes()
-                .enumerate()
-                .filter_map(|(offset, byte)| (byte == b'\n').then_some(offset + 1))
-                .nth(line.get() - 2),
-        };
-        let Some(first) = first else { return Ok(None) };
+        first: usize,
+    ) -> Result<Option<SourceBoundary>, StatementSiteError> {
         if self.spans.len() != self.instruction_count {
             return Err(StatementSiteError::InvalidSpan(
                 self.spans.len().min(self.instruction_count),
@@ -613,20 +732,12 @@ impl<'a> StatementStream<'a> {
         examine_gap(cursor, self.instruction_count)?;
         // Some compiler-owned branch tests are intentionally outside the MIR
         // statement projection. Never move a stop silently past one.
-        if let Some((_, pc)) =
+        if let Some((offset, pc)) =
             blocked.filter(|key| best.is_none_or(|(range, span)| *key <= (span.start, range.start)))
         {
-            return Err(StatementSiteError::UnsupportedBoundary(pc));
+            return Ok(Some(SourceBoundary::Unsupported { offset, pc }));
         }
-        let Some((range, span)) = best else {
-            return Ok(None);
-        };
-        let (line, _) = runmat_runtime::CallFrameDiagnosticSource::line_column_from_text(
-            text,
-            Some((span.start, span.end)),
-        )
-        .ok_or(StatementSiteError::InvalidSpan(range.start))?;
-        Ok(Some((range, span, line)))
+        Ok(best.map(|(range, span)| SourceBoundary::Statement { range, span }))
     }
 }
 
