@@ -2064,6 +2064,7 @@ impl RuntimeContext {
             .without_workspace()
             .without_base_workspace()
             .without_graphics_presentation()
+            .without_external_web()
             .without_callable_artifacts();
         let mut child = if inherit_language_state {
             Self::with_cancellation(self.execution.clone(), self.cancellation())

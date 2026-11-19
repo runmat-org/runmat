@@ -1850,6 +1850,7 @@ impl RuntimeServicePorts {
                 base_workspace: None,
                 object: None,
                 host: None,
+                external_web: None,
                 graphics_presentation: None,
                 graphics_callbacks: None,
                 http: None,
@@ -1902,6 +1903,7 @@ impl std::fmt::Debug for RuntimeServicePorts {
             .field("base_workspace", &self.shared.base_workspace.is_some())
             .field("object", &self.shared.object.is_some())
             .field("host", &self.shared.host.is_some())
+            .field("external_web", &self.external_web().is_some())
             .field(
                 "graphics_presentation",
                 &self.shared.graphics_presentation.is_some(),
@@ -2315,6 +2317,30 @@ impl RuntimeServicePorts {
     );
     pub fn with_host(mut self, service: Rc<dyn RuntimeHostService>) -> Self {
         Rc::make_mut(&mut self.shared).host = Some(service);
+        self
+    }
+
+    pub fn with_external_web(
+        mut self,
+        service: Rc<dyn crate::context::RuntimeExternalWebService>,
+    ) -> Self {
+        Rc::make_mut(&mut self.shared).external_web = Some(service);
+        self
+    }
+
+    pub(super) fn external_web(
+        &self,
+    ) -> Option<&Rc<dyn crate::context::RuntimeExternalWebService>> {
+        // A local session port does not bypass a separately selected invocation's
+        // UI service (or its absence).
+        if self.shared.deny_ambient_local || self.shared.selected_local.is_some() {
+            return None;
+        }
+        self.shared.external_web.as_ref()
+    }
+
+    pub(super) fn without_external_web(mut self) -> Self {
+        Rc::make_mut(&mut self.shared).external_web = None;
         self
     }
 

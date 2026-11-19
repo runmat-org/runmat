@@ -7675,6 +7675,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "clap",
+ "core-foundation 0.9.4",
  "crossbeam-channel",
  "dirs 5.0.1",
  "ed25519-dalek",

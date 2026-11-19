@@ -105,6 +105,20 @@ impl RunMatSession {
         self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
     }
 
+    /// Select an external URL launcher without replacing console, interaction,
+    /// graphics or the host's separate captured-file launch authority.
+    pub fn install_external_web_service(
+        &mut self,
+        service: Rc<dyn runmat_runtime::context::RuntimeExternalWebService>,
+    ) {
+        let ports = self
+            .runtime_context
+            .service_ports()
+            .clone()
+            .with_external_web(service);
+        self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
+    }
+
     /// Install the owning application's frame-presentation and callback-pump
     /// service. A host must supply actual completion receipts; merely having
     /// a plot registry or numeric figure handle does not grant this port.

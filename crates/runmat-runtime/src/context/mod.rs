@@ -190,9 +190,10 @@ pub use host_dialog::{
 pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
 pub use host_web::{
-    ExternalWebLaunch, ExternalWebTarget, RuntimeWebViewerTab, SelectedWebDocument, WebFileLocation,
-    WebCallOutputs, WebNavigation, WebViewerContent, WebViewerHandle, WebViewerHostPresentation,
-    WebViewerOpened, WebViewerOptions, WebViewerRequest, WebViewerTab,
+    ExternalWebLaunch, ExternalWebTarget, RuntimeExternalWebService, RuntimeWebViewerTab,
+    SelectedWebDocument, WebCallOutputs, WebFileLocation, WebNavigation, WebViewerContent,
+    WebViewerHandle, WebViewerHostPresentation, WebViewerOpened, WebViewerOptions,
+    WebViewerRequest, WebViewerTab,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use host_web::ExternalWebFile;

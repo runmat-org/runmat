@@ -95,6 +95,7 @@ pub(crate) async fn execute_repl_with_graphics(
         return Ok(());
     }
 
+    crate::commands::session::external_web::install_interactive_external_web(&mut engine, true);
     let mut rl = DefaultEditor::new().context("Failed to initialize line editor")?;
     print_repl_banner(config);
     let prompt = presentation::stdout().brand("runmat> ");

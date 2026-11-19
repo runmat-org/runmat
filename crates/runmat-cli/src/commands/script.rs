@@ -300,6 +300,10 @@ async fn execute_script_request(
         graphics,
     )?;
     let _project_lease = install_project_for_source(&mut engine, &script, cli).await?;
+    crate::commands::session::external_web::install_interactive_external_web(
+        &mut engine,
+        matches!(&request_source, SourceInput::Path(_)) && atty::is(atty::Stream::Stdin),
+    );
     let mut script_run = engine.telemetry_run(TelemetryRunConfig {
         kind: TelemetryRunKind::Script,
         jit_enabled: config.jit.enabled,
