@@ -97,6 +97,70 @@ fn sparse_native_four_select_and_shift_without_dense_coefficients() {
         }
     }
 }
+
+#[test]
+fn smallest_sparse_laplacian_modes_pass_matrix_backward_error() {
+    let runtime = runtime();
+    let n = 500;
+    let k = 5;
+    let mut offsets = vec![0];
+    let mut rows = Vec::new();
+    let mut coefficients = Vec::new();
+    for column in 0..n {
+        if column > 0 {
+            rows.push(column - 1);
+            coefficients.push(-1.0);
+        }
+        rows.push(column);
+        coefficients.push(2.0);
+        if column + 1 < n {
+            rows.push(column + 1);
+            coefficients.push(-1.0);
+        }
+        offsets.push(rows.len());
+    }
+    let matrix = SparseTensor::new(n, n, offsets, rows, coefficients).unwrap();
+    let _outputs = crate::output_count::push_output_count(Some(3)).unwrap();
+    let output = call(
+        &runtime,
+        Value::SparseTensor(matrix),
+        vec![
+            Value::Num(k as f64),
+            Value::String("smallestabs".into()),
+            Value::String("MaxIterations".into()),
+            Value::Num(5.0),
+        ],
+    )
+    .unwrap();
+    let Value::OutputList(list) = output else {
+        panic!("expected vectors, eigenvalues and convergence flag");
+    };
+    assert_eq!(list.as_slice()[2], Value::Num(0.0));
+    let vectors = values(&list.as_slice()[0]);
+    let diagonal = values(&list.as_slice()[1]);
+    for j in 0..k {
+        let angle = std::f64::consts::PI * (j + 1) as f64 / (2 * (n + 1)) as f64;
+        let expected = 4.0 * angle.sin().powi(2);
+        let lambda = diagonal[j * (k + 1)];
+        assert!((lambda - expected).norm() < 1e-10 * expected);
+        let vector = &vectors[j * n..(j + 1) * n];
+        let mut residual_inf = 0.0_f64;
+        let mut vector_inf = 0.0_f64;
+        for (r, &entry) in vector.iter().enumerate() {
+            let mut residual = (2.0 - lambda) * entry;
+            if r > 0 {
+                residual -= vector[r - 1];
+            }
+            if r + 1 < n {
+                residual -= vector[r + 1];
+            }
+            residual_inf = residual_inf.max(residual.norm());
+            vector_inf = vector_inf.max(entry.norm());
+        }
+        assert!(vector_inf > 0.0);
+        assert!(residual_inf <= 1e-14 * (4.0 + lambda.norm()) * vector_inf);
+    }
+}
 #[test]
 fn tiny_complex_publication_and_huge_residual_scale_are_not_clipped() {
     let runtime = runtime();

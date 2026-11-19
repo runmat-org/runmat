@@ -6,6 +6,8 @@ use runmat_types::{
     ValueSequenceFact,
 };
 
+mod documentation;
+
 fn infer_job(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     crate::catalog::inference::finish_fixed(
         entry,
@@ -168,65 +170,11 @@ const WAIT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     ],
 };
 
-const SECTIONS: &[BuiltinDocumentationSection] = &[
-    BuiltinDocumentationSection { heading: "Wait for a function job", paragraphs: &[
-        "`wait(j)` returns after the scalar job is terminal, including scheduler failure. `wait(j,'finished')` waits for completed tasks; `tf = wait(j,'finished',timeout)` additionally returns false if the client wait expires. Timeout is nonnegative finite scalar integer seconds; zero checks the current state without waiting for completion. A finished task with a runtime error or a cancelled task still has job State finished. fetchOutputs retains the original error or cancellation. An explicit finished-state wait raises RunMat:wait:JobFailed for a scheduler-failed snapshot. If the issuing progress operation already returned a specific error before that failed snapshot, the wait preserves its identifier, message and source instead of replacing it with the generic status error.",
-        "A zero timeout polls one admitted job inspection, returns its finished-state result if ready or false if that inspection remains pending, and releases the inspection future. It never starts a progress waiter and needs no clock or timer. Plain waits and explicit finished-state waits without a timeout use the existing inspection/progress owner, with admitted empty-result storage. These forms support managed finite callers when their issuing host provides the required admitted job services. State names are compared against existing scalar text backing without a temporary allocation.",
-        "The current native local-job adapter still requires unrestricted workspace for inspection and progress: its bridge channels, command storage and supervisor protocol buffers are not covered by the waiter-future quote. It rejects a managed finite caller before entering that bridge. This adapter admission gap remains even for zero-timeout or untimed waits; an admitted in-process host can use the finite runtime control path without a platform timer.",
-        "A positive timeout uses the session's selected monotonic timing service and the job's existing async inspection/progress owner. Its platform timer registration and control storage do not yet have a complete finite allocation owner, so positive timeouts require unrestricted host allocation. Timeout abandons only this client wait. It does not cancel the job, consume its outputs, manufacture a state transition or discard the issuing result authority. You can wait again or cancel explicitly. Transport, resource-admission and cancellation errors are propagated instead of being converted to false.",
-        "Native local scheduler-backed jobs support queued and running states using the issuing durable scheduler's retained events. A prior queued or running transition returns immediately, even after completion or supervisor reopen. A terminal snapshot or an assigned attempt alone does not establish historical running. A zero timeout performs one admitted historical observation and returns whether the state was reached. Untimed and positive-timeout historical waits observe the original journal at the existing local bridge cadence; they do not wait for terminal output delivery or consume outputs. The original request, complete handle and issuing session are validated before exposing history.",
-        "Providers without exact retained history, including current remote transports, reject queued/running waits with RunMat:wait:UnsupportedState. A nonzero/untimed observer of a terminal journal that never reached the requested state reports RunMat:wait:StateNotReached; pinned MATLAB failure-case comparison remains required. Old supervisors reject the additive historical-observation command without fabricating an answer; existing protocol operations and persisted journal formats are unchanged. Job arrays, Future/GPUDevice wait dispatch, positive finite-control timeouts, timeout fractions/infinity and full pinned failure/history behavior remain unqualified. The implementation remains incomplete.",
-    ] },
-    BuiltinDocumentationSection { heading: "Run a function in a local job", paragraphs: &[
-        "Create a selector with `c = parcluster()` or `parcluster('Processes')`, submit `j = batch(c,@myFunction,N,{arguments})`, call `wait(j)`, then retrieve `data = fetchOutputs(j)`. The result is a 1-by-N cell array. `cancel(j)` requests cancellation through the existing supervisor. `j.State` queries that supervisor. Completed tasks, including tasks with runtime errors and cancelled tasks, expose the job state `finished`; scheduler failures expose `failed`. Fetching outputs preserves the original worker error or cancellation.",
-        "Function arguments expand in MATLAB linear order, like C{:}. For example, `batch(@f,1,{1 2;3 4})` calls `f(1,3,2,4)`. Nested cells remain individual arguments; `batch(@f,1,{{7,9}})` passes one cell array to f.",
-        "The function argument also accepts a character vector or nonmissing string scalar, for example `j = batch('plus',1,{2,3})` or `j = batch(c,\"size\",2,{[1 2 3]})`. Supply the function name without a file extension or @ prefix. The current caller resolves it to an existing exact selected function body or catalog builtin before submission; workers execute the captured target and do not look up that text on an ambient path. Unresolved names, expressions and malformed text are rejected before submitting work. Loading a previously unselected function from a path remains unsupported.",
-        "Without an explicit cluster, a function job accepts one Profile name-value option, for example `batch(@plus,1,{2,3},'Profile','Processes')` or `batch(@plus,1,{2,3},Profile=\"local\")`. Selection uses the same session-owned authority as parcluster: local aliases use the durable local owner; a remote name uses the selected authenticated project transport. Validation and callable capture precede profile resolution and submission. The invocation remains rooted during suspended selection. Combining an explicit cluster with Profile, repeated Profile options and other name-value options are refused until their full precedence/lifecycle contracts are supported.",
-        "Submission captures the selected executable, callable, arguments, environment and source authority through the same admission path as parfeval. Local jobs use the native process supervisor independently of the interactive pool. parcluster does not create a pool or start a job. Each selector and result handle belongs to its issuing execution session.",
-    ] },
-    BuiltinDocumentationSection { heading: "Submit to a remote cluster", paragraphs: &[
-        "In the native CLI, run from a resolved frozen project, sign in and select the remote project using the ordinary CLI configuration, then use `c = parcluster('engineering')` with the cluster's name. Submit `j = batch(c,@myFunction,N,{arguments})`, call `wait(j)` and read `data = fetchOutputs(j)`. `j.RunID` is the Server run ID. This explicit remote form currently supports CPU-only selected callable graphs on the default queue with one driver allocation and no additional pool workers.",
-        "Remote selection retains the authenticated Server, project and resolved cluster identity. Submission shares the CLI's signed endpoint admission, optional RUNMAT_TRUST_IDENTITY pin, encryption, run-key storage, cancellation and validated result download. It does not create another scheduler. The selected callable's exact executable/capture graph is transferred; typed results and failures are reconstructed only under its issuing source receipt.",
-        "The host captures project-only runtime policy from the explicit frozen manifest document at project installation and binds its canonical digest to that program revision. A missing policy, changed policy for the same revision, language-policy mismatch or incompatible foreign authority is rejected. Merged user settings and worker filesystem configuration do not substitute for that policy. Saved-run result access retains the ordinary CLI checks against the active Server and project. If you change either, restore the issuing selection before fetching.",
-        "Remote State reads await the actual scheduler. wait blocks without blocking the async executor; cancel sends the normal authenticated run cancellation. Interrupting a remote wait stops that client wait and leaves the run's scheduler disposition unchanged. A later wait/fetch in the issuing session can retry a transport read. Results and console output are validated before publication, and repeated fetches reuse the retained completion.",
-    ] },
-    BuiltinDocumentationSection { heading: "Current limits", paragraphs: &[
-        "Scalar function jobs retain their argument-cell and Profile forms. An explicitly selected native V15/process service also admits batch(script), batch(localCluster,script), and a local/Processes Profile option without an explicit cluster. Default inputs require a publishing caller. Workspace accepts a scalar Struct whose fields replace caller variables, with one optional Profile in either order; repeated options reject. An isolated caller can submit explicit inputs only with its actual live workspace and current selected source generation. Core roots and traverses the input graph before asynchronous file selection; graph fields and compiler names share one ordered projection. A worker never reopens the caller or argument. Top-level typed Job and Task variables are omitted in both input forms. Nested handles and unrelated serialization errors are not suppressed. Named results use load(job) or S = load(job) after wait(job), with optional exact names and original session authority. Default services, expressions and wildcard/regular-expression job load remain unsupported. Other batch options, pools, attachment staging, scheduler callbacks, job discovery/deletion, saved MATLAB profiles and cluster property mutation remain pending. Unknown options reject before submission. Historical waits require the local retained scheduler journal. The language Script path requires native qualification.",
-        "The native CLI supplies the current remote transport. Browser and other embeddings must explicitly install their own equivalent host transport and project policy; an absent service reports a capability error. Accelerator graphs, externalized result objects and nested remote batch submission from a remote driver remain unsupported. This API does not enroll nodes: existing nodes join through `runmat cluster join`, and the same Server scheduler selects their allocations for both batch and `runmat ... --cluster`.",
-        "Local jobs request native worker CPU, memory, scratch and message limits, a 24-hour wall-time limit and 24-hour result retention. Remote jobs use the ordinary CLI admission budgets and artifact retention, including its one-hour maximum run duration. The selected scheduler owns admission. Handles retain issuing-session result authority; reconnecting a MATLAB job object by run ID from another session and loading MATLAB job storage remain unsupported.",
-    ] },
-];
-const EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
-    id: "local-function-job",
-    title: "Submit a function to the local supervisor",
-    program: "c = parcluster();\nj = batch(c,'plus',1,{2,3});\nwait(j);\nfinished = wait(j,'finished',0);\ndata = fetchOutputs(j);",
-    display_output: None,
-    compatibility: BuiltinExampleCompatibility::Matlab,
-    harness: BuiltinExampleHarness::Native,
-    fixture: BuiltinExampleFixture::None,
-    requirements: BuiltinExampleRequirements::NONE,
-    verification: BuiltinExampleVerification::Assertions {
-        source: "assert(islogical(finished) && finished); assert(iscell(data)); assert(isequal(size(data),[1 1])); assert(data{1} == 5);",
-    },
-}];
-macro_rules! job_documentation {
-    ($name:literal, $summary:literal) => { BuiltinDocumentation {
-        authority: BuiltinDocumentationAuthority::Catalog, title: Some($name), slug: Some($name),
-        summary: $summary, description: $summary, keywords: &["parallel", "cluster", "batch", "job"],
-        related: &["batch", "parcluster", "wait", "fetchOutputs", "cancel"], sections: SECTIONS,
-        examples: EXAMPLES, example_exemption: None, faqs: &[], links: &[BuiltinDocumentationLink { label: "MATLAB R2026a job wait", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/parallel-computing/parallel.job.wait.html") }], media: &[],
-        evidence: BuiltinDocumentationEvidence {
-            implementation: &[BuiltinDocumentationLink { label: "Local batch adapter", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/parallel/cluster.rs") }],
-            verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Batch job lifecycle regressions", location: "crates/runmat-cli/tests/parallel_execution.rs" }],
-            notes: &["Selected job checkpoint; the full batch API and qualification remain incomplete."],
-        }, introduced: Some("0.7.3"), status: Some(BuiltinDocumentationStatus::Partial),
-    } };
-}
 parallel_entry!(
     BATCH_CATALOG_ENTRY,
     "batch",
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_job)),
-    job_documentation!(
+    documentation::for_entry(
         "batch",
         "Submit a function as a durable local or selected remote job."
     ),
@@ -243,7 +191,7 @@ parallel_entry!(
     PARCLUSTER_CATALOG_ENTRY,
     "parcluster",
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_dynamic)),
-    job_documentation!(
+    documentation::for_entry(
         "parcluster",
         "Select the current session's local supervisor or an authenticated remote cluster."
     ),
@@ -262,7 +210,7 @@ parallel_entry!(
     WAIT_CATALOG_ENTRY,
     "wait",
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_wait)),
-    job_documentation!(
+    documentation::for_entry(
         "wait",
         "Wait for a scalar batch job to reach a terminal state."
     ),

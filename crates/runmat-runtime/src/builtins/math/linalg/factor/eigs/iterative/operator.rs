@@ -1,5 +1,6 @@
 //! One selected operator and reusable inverse action for the entire solve.
 mod residual;
+mod scale;
 pub(super) mod cholesky;
 mod normalization;
 use super::{request::Request, scalar::Scalar, work::Work};
@@ -41,6 +42,11 @@ pub(super) struct Operator<'a, T: Scalar> {
     first: Option<RootedValueSequence>,
     metric: bool,
     range_seed: bool,
+}
+#[derive(Clone, Copy)]
+pub(super) struct PencilNorms {
+    a: f64,
+    b: f64,
 }
 const ERRORS: CallbackErrorPolicy = CallbackErrorPolicy {
     name: "eigs",

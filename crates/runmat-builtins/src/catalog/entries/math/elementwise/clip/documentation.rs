@@ -1,0 +1,91 @@
+use crate::*;
+
+pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("clip"),
+    slug: Some("clip"),
+    summary: "Clip values to inclusive lower and upper bounds.",
+    description: "`clip(X,lower,upper)` replaces values below the lower bound or above the upper bound and preserves the size and class of X. Missing input values stay unchanged. Bounds broadcast into the existing input geometry; they cannot expand the result.",
+    keywords: &["clip", "bounds", "range", "clipping"],
+    related: &["min", "max", "isbetween", "rescale"],
+    sections: &[
+        BuiltinDocumentationSection {
+            heading: "Clip numeric and logical arrays",
+            paragraphs: &[
+                "Real dense double, single, logical and all eight integer classes use borrowed native storage. Comparisons preserve wide integer ordering. Only selected bound values are converted to the input class, using the ordinary integer rounding and saturation rules. Negative and positive infinity remove lower and upper clipping respectively.",
+                "Every lower bound must compare less than or equal to its upper bound; missing bounds report an error. NaN input elements are preserved.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Clip datetime and duration arrays",
+            paragraphs: &[
+                "Unzoned datetime and duration inputs clip their real floating components using bounds of the same temporal class. Scalar negative and positive infinity remove a clipping side. The result keeps the input shape, Format, class and retained object metadata. Missing NaT and duration components stay missing.",
+                "A nonempty TimeZone on any datetime operand is unavailable: the current datetime storage does not carry an absolute-instant/zone mapping, so its serial components cannot establish zoned comparisons. Finite numeric bounds and calendarDuration inputs are not accepted.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Clip ordinal categories",
+            paragraphs: &[
+                "Categorical input must be ordinal. Categorical bounds must have the same categories in the same order. Text scalar, string-array and cell-array bounds identify existing input categories. Bounds outside the category dictionary report an error. The result retains its categories, order and protection metadata; undefined observations remain undefined.",
+                "Categorical clipping admits text-bound code storage before conversion and checks cancellation during dictionary lookup. Nonordinal categorical arrays do not define the ordering needed for clipping.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Choose table variables and keep original values",
+            paragraphs: &[
+                "Table and timetable inputs accept DataVariables as names, numeric indices, logical vectors with omitted trailing false values, pattern objects, logical-scalar predicate functions, or vartype selectors. Variables outside the selection pass through unchanged. Each selected variable uses the same clipping rules as an independent array.",
+                "Use one-row tables with matching variable names for mixed-type bounds. When DataVariables is omitted, a subset of variables in the bound tables selects the operated variables. Two bound tables must identify the same set in this case. A timetable is not a valid bound container at the R2026a pin.",
+                "ReplaceValues defaults to true. Specify false or 0 to retain the original variables and append clipped variables named with the _clipped suffix. Name collisions receive numeric suffixes. Row names, timetable row times, Format and other retained table metadata are preserved; appended variables receive empty unit and description metadata.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Run within allocation limits",
+            paragraphs: &[
+                "Numeric, temporal and categorical host execution admits broadcast metadata and exact final output storage before selection. Tabular replacement borrows variable names and bound dictionaries and uses exact field replacement, including mixed-type one-row table bounds. Name, index, logical and vartype selections use an admitted bitmap. Predicate selections use exact argument slots and the existing selected-callable admission path. The scan checks cancellation and resource authority at bounded work intervals. An empty selection preserves the original table record and metadata without allocating a replacement record.",
+                "ReplaceValues=false also supports finite managed host execution. Only operated columns occupy its admitted append batch while the table owner constructs exact appended names, variable storage and metadata. Original columns, row names and timetable row times remain unchanged. Literal pattern selectors compare complete variable names without regex compilation and support finite execution. General regex selectors still require unrestricted workspace in the shared regex compiler and matcher. Sparse and provider-resident input routes are not available in this implementation.",
+            ],
+        },
+    ],
+    examples: &[BuiltinExample {
+        id: "native-bounds",
+        title: "Clip matrix columns",
+        program: "X = [1 1; 3 3; 7 7]; C = clip(X,[2 4],6);",
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions {
+            source: "assert(isequal(C, [2 4;3 4;6 6])); assert(isequal(size(C),size(X)));",
+        },
+    }],
+    example_exemption: None,
+    faqs: &[],
+    links: &[BuiltinDocumentationLink {
+        label: "MathWorks R2026a clip reference",
+        target: BuiltinDocumentationLinkTarget::Source(
+            "https://jp.mathworks.com/help/matlab/ref/clip.html",
+        ),
+    }],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[BuiltinDocumentationLink {
+            label: "Runtime host selection",
+            target: BuiltinDocumentationLinkTarget::Source(
+                "https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/math/elementwise/clip/numeric.rs",
+            ),
+        }],
+        verification: &[
+            BuiltinEvidenceReference {
+                kind: BuiltinEvidenceKind::UnitTest,
+                label: "Native clipping and managed ownership",
+                location: "crates/runmat-runtime/src/builtins/math/elementwise/clip/tests.rs",
+            },
+            BuiltinEvidenceReference {
+                kind: BuiltinEvidenceKind::UnitTest,
+                label: "Tabular bound selection, callbacks and metadata",
+                location: "crates/runmat-runtime/src/builtins/table/object/clip.rs",
+            },
+        ],
+        notes: &["General finite regex selection remains unfinished at the shared regex owner. The Japanese official reference is labeled R2026a and documents one-row table bounds; current English R2026b per-element/timetable bounds are not imported. NaN-bound, temporal, categorical text-bound, mixed-class and append-name collision edge cases require reference qualification."],
+    },
+    ..crate::TIMES_CATALOG_ENTRY.documentation
+};

@@ -157,6 +157,10 @@ async fn run<'a, T: Scalar>(
     let mut operator =
         operator::Operator::<T>::prepare(a, &mut request, callable.as_ref(), first, &mut work)
             .await?;
+    // Reuse one already-admitted original residual vector for the row sums.
+    let pencil_norms = operator
+        .original_pencil_norms(&mut residual[..geometry.n], &mut work)
+        .await?;
     work.check()?;
     if let Some(input) = probe_input.as_ref() {
         for (index, destination) in q[..geometry.n].iter_mut().enumerate() {
@@ -252,7 +256,14 @@ async fn run<'a, T: Scalar>(
             .await?;
         operator
             .verify_matrix(
-                values, vectors, flags, temporary, residual, tolerance, &mut work,
+                values,
+                vectors,
+                flags,
+                temporary,
+                residual,
+                pencil_norms,
+                tolerance,
+                &mut work,
             )
             .await?;
         let mut count = 0usize;
