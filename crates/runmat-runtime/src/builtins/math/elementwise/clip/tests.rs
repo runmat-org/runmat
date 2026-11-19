@@ -822,10 +822,10 @@ fn temporal_clipping_preserves_format_shape_and_missing_components() {
 
 #[test]
 fn datetime_clip_refuses_zone_labels_without_an_instant_owner_on_any_operand() {
-    fn date(zone: Option<Value>) -> Value {
+    fn date(serial: f64, zone: Option<Value>) -> Value {
         let value = crate::builtins::datetime::datetime_object_from_serial_tensor(
             None,
-            Tensor::new(vec![3.], vec![1, 1]).unwrap(),
+            Tensor::new(vec![serial], vec![1, 1]).unwrap(),
             "yyyy-MM-dd",
         )
         .unwrap();
@@ -841,18 +841,30 @@ fn datetime_clip_refuses_zone_labels_without_an_instant_owner_on_any_operand() {
         Value::Object(object.finish())
     }
     for position in 0..3 {
-        let mut inputs = [date(None), date(None), date(None)];
-        inputs[position] = date(Some(Value::from("UTC")));
+        let mut inputs = [date(3., None), date(3., None), date(3., None)];
+        inputs[position] = date(3., Some(Value::from("UTC")));
         let error = block_on(evaluate(None, &inputs[0], &inputs[1], &inputs[2])).unwrap_err();
         assert!(error.to_string().contains("absolute-instant"));
         assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
     }
+    // Both 01:30 instants during the New York fall-back have the same civil
+    // serial and zone label. Equal labels cannot make a bare serial safe.
+    let fall_back = chrono::NaiveDate::from_ymd_opt(2024, 11, 3)
+        .unwrap()
+        .and_hms_opt(1, 30, 0)
+        .unwrap();
+    let serial = crate::builtins::datetime::datenum_from_naive(fall_back);
+    let ambiguous = date(serial, Some(Value::from("America/New_York")));
+    let error = block_on(evaluate(None, &ambiguous, &ambiguous, &ambiguous)).unwrap_err();
+    assert!(error.to_string().contains("absolute-instant"));
+    assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+
     for zone in [
         Value::from(""),
         Value::CharArray(runmat_value::CharArray::new_row("")),
         Value::StringArray(runmat_value::StringArray::new(vec!["".into()], vec![1, 1]).unwrap()),
     ] {
-        let input = date(Some(zone));
+        let input = date(3., Some(zone));
         let output = block_on(evaluate(
             None,
             &input,
