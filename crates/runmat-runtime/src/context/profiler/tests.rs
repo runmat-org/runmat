@@ -624,16 +624,16 @@ fn language_dispatch_projects_status_and_refuses_missing_report_metadata_after_s
         "an old owner cannot finish the new generation"
     );
     runtime.clear_profiler_collector().unwrap();
+    // This fixture tests preservation of an already-issued user diagnostic,
+    // not semantic_error's active-session namespace selection.
+    let body_failure = crate::build_runtime_error("original user body failure")
+        .with_identifier("Profiler:OriginalBodyFailure")
+        .build();
     let failure = fresh_frame
-        .complete::<()>(
-            &fresh_context,
-            Err(crate::runtime_error::semantic_error(
-                "Profiler:OriginalBodyFailure",
-                "original user body failure",
-            )),
-        )
+        .complete::<()>(&fresh_context, Err(body_failure))
         .unwrap_err();
     assert_eq!(failure.identifier(), Some("Profiler:OriginalBodyFailure"));
+    assert_eq!(failure.message(), "original user body failure");
     assert!(runtime.profiler_collector_status().is_none());
     apply(&[Value::String("on".into())], 0).unwrap();
     let (_, old_frame) = runtime.clone().enter_unidentified_profiler_frame().unwrap();
@@ -1569,7 +1569,16 @@ fn selected_live_controls_separate_stop_intervals_and_retire_old_frame_and_line_
         ),
         (1, 1, 0, 0)
     );
-    let (pending, pending_frame) = new.clone().enter_unidentified_profiler_frame().unwrap();
+    assert!(
+        matches!(
+            new.begin_profiler_invocation(new.profiler_parent),
+            Err(ProfilerCollectorError::InvalidParent)
+        ),
+        "a completed body cannot authorize a new child observation"
+    );
+    // The retained pre-On context has a retired generation, so the selected
+    // frame owner admits a fresh root rather than an inactive parent.
+    let (pending, pending_frame) = inner.clone().enter_unidentified_profiler_frame().unwrap();
     block_on(pending.control_profiler(ProfilerControlRequest::parse(&["off"]).unwrap(), budget))
         .unwrap();
     drop(pending_frame);
