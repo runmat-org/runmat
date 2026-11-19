@@ -1,14 +1,20 @@
 //! Runtime binding for canonical handle/listener validity query.
+use crate::context::RuntimeContext;
 use runmat_builtins::ISVALID_ERROR_INVALID_INPUT;
 use runmat_macros::runtime_builtin;
+use runmat_types::standard::HTML_VIEWER;
 use runmat_value::Value;
 
 #[runtime_builtin(
     name = "isvalid",
     binding_variant = "default",
+    context = true,
     builtin_path = "crate::builtins::introspection::isvalid"
 )]
-pub async fn isvalid_builtin(v: Value) -> crate::BuiltinResult<Value> {
+pub async fn isvalid_builtin(
+    runtime: Option<RuntimeContext>,
+    v: Value,
+) -> crate::BuiltinResult<Value> {
     if !matches!(v, Value::HandleObject(_) | Value::Listener(_)) {
         return Err(
             crate::build_runtime_error(ISVALID_ERROR_INVALID_INPUT.message)
@@ -22,7 +28,14 @@ pub async fn isvalid_builtin(v: Value) -> crate::BuiltinResult<Value> {
                 .into(),
         );
     }
-    crate::isvalid_builtin(v).await
+    match &v {
+        Value::HandleObject(handle) if handle.class_name == HTML_VIEWER => {
+            Ok(Value::Bool(runtime.as_ref().is_some_and(|runtime| {
+                runtime.web_viewer_receiver_is_live(handle)
+            })))
+        }
+        _ => crate::isvalid_builtin(v).await,
+    }
 }
 
 #[cfg(test)]
@@ -44,7 +57,7 @@ mod tests {
             IntValue::U32(3),
             IntValue::U64(u64::MAX),
         ] {
-            let error = block_on(isvalid_builtin(Value::Int(value)))
+            let error = block_on(isvalid_builtin(None, Value::Int(value)))
                 .expect_err("integer is not a handle input");
             assert_eq!(error.identifier(), ISVALID_ERROR_INVALID_INPUT.identifier);
         }
@@ -57,7 +70,7 @@ mod tests {
                 .expect("integer tensor");
             let handle = crate::builtins::common::gpu_helpers::upload_tensor(provider, &tensor)
                 .expect("upload integer");
-            let error = block_on(isvalid_builtin(Value::GpuTensor(handle)))
+            let error = block_on(isvalid_builtin(None, Value::GpuTensor(handle)))
                 .expect_err("resident integer is not a handle input");
             assert_eq!(error.identifier(), ISVALID_ERROR_INVALID_INPUT.identifier);
         });

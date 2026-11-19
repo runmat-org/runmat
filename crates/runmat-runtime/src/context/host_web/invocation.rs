@@ -19,6 +19,9 @@ pub struct WebCallOutputs {
 impl RuntimeContext {
     /// Use the installed owner for all documented destination forms. Missing
     /// capabilities report an error before trying a different destination.
+    /// Keep the language binding gated until the presenter can prepare a tab
+    /// without changing its visible state. Receiver and output admission must
+    /// finish before the presenter commits the change.
     pub async fn execute_web_call(
         &self,
         args: &[Value],

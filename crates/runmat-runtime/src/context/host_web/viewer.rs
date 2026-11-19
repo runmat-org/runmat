@@ -332,6 +332,16 @@ mod tests {
                 builtin_arguments(vec![value.clone()]),
             ))
         };
+        let isvalid = |runtime: &RuntimeContext, value: &Value| {
+            block_on(crate::call_builtin_async_in_context(
+                runtime,
+                "isvalid",
+                std::slice::from_ref(value),
+            ))
+            .unwrap()
+            .value()
+            .clone()
+        };
         let opened = open(&selected).unwrap();
         assert_eq!(opened.current_address, "about:blank");
         let language_viewer = || {
@@ -356,16 +366,38 @@ mod tests {
             ObjectPersistencePayloadKind::WebViewerReceiver
         );
         assert!(crate::execution::value_codec::encode_inline_value(receiver.value()).is_err());
-        assert!(
-            !crate::is_handle_valid(handle),
-            "an ambient context grants no authority"
-        );
+        assert_eq!(isvalid(&selected, receiver.value()), Value::Bool(true));
+        let foreign = context();
         {
             let _scope = selected.enter();
-            assert!(crate::is_handle_valid(handle));
+            assert!(
+                !crate::is_handle_valid(handle),
+                "ambient scope grants no authority"
+            );
+            assert_eq!(
+                block_on(crate::builtins::introspection::isvalid::isvalid_builtin(
+                    None,
+                    receiver.value().clone(),
+                ))
+                .unwrap(),
+                Value::Bool(false)
+            );
+            assert_eq!(isvalid(&foreign, receiver.value()), Value::Bool(false));
         }
-
-        let foreign = context();
+        {
+            let _scope = foreign.enter();
+            assert_eq!(isvalid(&selected, receiver.value()), Value::Bool(true));
+        }
+        let mut invalid = handle.clone();
+        invalid.valid = false;
+        let invalid = Value::HandleObject(invalid);
+        assert_eq!(isvalid(&selected, &invalid), Value::Bool(false));
+        assert_eq!(
+            close(&selected, &invalid).unwrap_err().identifier(),
+            Some("RunMat:close:InvalidHandle")
+        );
+        assert!(!crate::object::handle_validity::set(Some(&foreign), handle, false).unwrap());
+        assert_eq!(isvalid(&selected, receiver.value()), Value::Bool(true));
         assert_eq!(
             block_on(foreign.close_web_viewer(&opened.handle))
                 .unwrap_err()
@@ -376,6 +408,7 @@ mod tests {
             RuntimeServicePorts::default().with_host(Rc::new(Host(RefCell::new(issued)))),
         );
         for runtime in [&foreign, &replacement] {
+            assert_eq!(isvalid(runtime, receiver.value()), Value::Bool(false));
             assert_eq!(
                 close(runtime, receiver.value()).unwrap_err().identifier(),
                 Some("RunMat:close:InvalidHandle")
@@ -437,8 +470,7 @@ mod tests {
             panic!("a retired tab must not be published again");
         };
         assert_eq!(error.identifier(), Some("RunMat:web:ViewerRetired"));
-        let _scope = selected.enter();
-        assert!(!crate::is_handle_valid(handle));
+        assert_eq!(isvalid(&selected, receiver.value()), Value::Bool(false));
 
         let successor = Rc::new(Tab::default());
         let successor_tab = WebViewerTab::new(successor.clone());

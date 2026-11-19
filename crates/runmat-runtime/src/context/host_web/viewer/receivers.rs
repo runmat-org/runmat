@@ -110,7 +110,7 @@ impl RuntimeContext {
     /// Resolve by the session registry's exact GC epoch, not the public class
     /// header alone. The original presenter still has to own the tab.
     fn resolve_web_viewer_receiver(&self, receiver: &HandleRef) -> Option<WebViewerHandle> {
-        if receiver.class_name != HTML_VIEWER {
+        if !receiver.valid || receiver.class_name != HTML_VIEWER {
             return None;
         }
         let tab = self.state().web_viewers.resolve(receiver.target)?;
@@ -134,9 +134,6 @@ impl RuntimeContext {
         &self,
         receiver: &HandleRef,
     ) -> Result<(), RuntimeError> {
-        if !receiver.valid {
-            return Err(invalid_viewer_close_handle());
-        }
         let handle = self
             .resolve_web_viewer_receiver(receiver)
             .ok_or_else(invalid_viewer_close_handle)?;
@@ -147,9 +144,7 @@ impl RuntimeContext {
 fn check_target(receiver: &HandleRef) -> bool {
     gc_with_value(&receiver.target, |value| {
         matches!(value, Value::Object(object)
-            if object.is_class(HTML_VIEWER)
-                && object.is_web_viewer_receiver()
-                && crate::object_handle_flag_valid(object))
+            if object.is_class(HTML_VIEWER) && object.is_web_viewer_receiver())
     })
     .unwrap_or(false)
 }

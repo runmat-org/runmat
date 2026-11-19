@@ -2,6 +2,7 @@
 use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
 use crate::{RuntimeError, Value, HANDLE_VALID_FLAG_PROPERTY};
+use runmat_types::standard::HTML_VIEWER;
 use runmat_value::HandleRef;
 
 pub(crate) fn set(
@@ -9,6 +10,11 @@ pub(crate) fn set(
     handle: &HandleRef,
     valid: bool,
 ) -> Result<bool, RuntimeError> {
+    if handle.class_name == HTML_VIEWER {
+        // A Viewer retires only when its selected tab retires. Generic object
+        // invalidation would leave the real tab open without a working handle.
+        return Ok(false);
+    }
     let _receiver = RootedValue::in_optional_context(Value::HandleObject(handle.clone()), runtime)?;
     let snapshot = runmat_gc::gc_with_value(&handle.target, |value| match value {
         Value::Object(object) if object.class_name() == handle.class_name.as_identity() => {
