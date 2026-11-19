@@ -108,6 +108,16 @@ impl AppControlKind {
     pub fn is_button(self) -> bool {
         matches!(self, Self::PushButton | Self::StateButton { .. })
     }
+
+    /// The same typed relation governs live attachment and replay. None
+    /// denotes an app Figure; a leaf can never be a parent.
+    pub fn accepts_parent(self, parent: Option<Self>) -> bool {
+        match self {
+            Self::Panel | Self::Label | Self::PushButton | Self::StateButton { .. } => {
+                matches!(parent, None | Some(Self::Panel))
+            }
+        }
+    }
 }
 
 /// Validate the complete paint hierarchy in parent-before-child order. A
@@ -119,15 +129,22 @@ pub(super) fn valid_tree(frames: &[AppControlFrame]) -> bool {
     }
     let mut slots = [None; MAX_APP_CONTROLS_PER_FIGURE];
     for frame in frames {
-        if !frame.is_valid()
-            || slots[frame.slot as usize].is_some()
-            || frame
-                .parent_slot
-                .is_some_and(|parent| slots.get(parent as usize).copied().flatten() != Some(true))
-        {
+        if !frame.is_valid() || slots[frame.slot as usize].is_some() {
             return false;
         }
-        slots[frame.slot as usize] = Some(frame.kind.accepts_children());
+        let parent = match frame.parent_slot {
+            None => None,
+            Some(slot) => {
+                let Some(parent) = slots.get(slot as usize).copied().flatten() else {
+                    return false;
+                };
+                Some(parent)
+            }
+        };
+        if !frame.kind.accepts_parent(parent) {
+            return false;
+        }
+        slots[frame.slot as usize] = Some(frame.kind);
     }
     true
 }

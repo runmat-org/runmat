@@ -151,7 +151,7 @@ async fn create_with_action(
     let work = CoordinateWork::admit(Some(runtime), NAME)?;
     let parent = super::super::properties::select_graphics_property(parent, NAME)?
         .ok_or_else(|| failure(NAME, "requires an exact live app parent"))?;
-    let parent = SelectedAppFigure::capture_child_parent(parent, runtime, NAME)?;
+    let parent = SelectedAppFigure::capture_child_parent(parent, runtime, frame.kind, NAME)?;
     let figure = parent.selection().figure_handle();
     let source = parent.figure();
     let mut frames = source.app_control_frames().to_vec();

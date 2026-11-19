@@ -265,7 +265,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             Value::from("Implicit")
         );
 
-        let panel = |container: &Value, title| {
+        let panel = |container: &Value, title: &str| {
             futures::executor::block_on(create_panel(
                 &runtime,
                 FunctionArgumentView::from_slice(&[
@@ -284,6 +284,11 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         ))
         .unwrap();
         let selected_nested = selected(nested.value());
+        assert!(futures::executor::block_on(create_label(
+            &runtime,
+            FunctionArgumentView::from_slice(std::slice::from_ref(nested.value())),
+        ))
+        .is_err());
         let direct_parent = read(Some(&runtime), &selected_nested, Some("Parent"), "test").unwrap();
         assert!(selected(&direct_parent)
             .receiver()

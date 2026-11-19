@@ -4,6 +4,7 @@ use super::{
     registry, FigureError, FigureKind, FigureOwner, GraphicsPropertySelection, PlotRegistry,
 };
 use crate::{BuiltinResult, RuntimeError};
+use runmat_plot::plots::app_control::AppControlKind;
 use runmat_value::GraphicsReceiverKind;
 
 pub(crate) struct SelectedAppFigure {
@@ -26,14 +27,15 @@ impl SelectedAppFigure {
     pub(super) fn capture_child_parent(
         selection: GraphicsPropertySelection,
         runtime: &crate::context::RuntimeContext,
+        kind: AppControlKind,
         builtin: &'static str,
     ) -> BuiltinResult<Self> {
-        Self::capture_for(selection, Some(runtime.local_identity()), builtin)
+        Self::capture_for(selection, Some((runtime.local_identity(), kind)), builtin)
     }
 
     fn capture_for(
         selection: GraphicsPropertySelection,
-        runtime: Option<crate::context::RuntimeContextLocalId>,
+        child: Option<(crate::context::RuntimeContextLocalId, AppControlKind)>,
         builtin: &'static str,
     ) -> BuiltinResult<Self> {
         let guard = registry();
@@ -50,18 +52,21 @@ impl SelectedAppFigure {
             return Err(invalid());
         }
         let parent_slot = match selection.receiver().kind() {
-            GraphicsReceiverKind::Figure { .. } => None,
+            GraphicsReceiverKind::Figure { .. }
+                if child.is_none_or(|(_, kind)| kind.accepts_parent(None)) =>
+            {
+                None
+            }
             GraphicsReceiverKind::AppControl { slot, .. }
-                if runtime.is_some_and(|runtime| {
+                if child.is_some_and(|(runtime, kind)| {
                     state
                         .app_controls
                         .get(&slot)
                         .is_some_and(|entry| entry.owner == runtime)
-                }) && state
-                    .figure
-                    .app_control_frames()
-                    .iter()
-                    .any(|child| child.slot == slot && child.kind.accepts_children()) =>
+                        && state.figure.app_control_frames().iter().any(|parent| {
+                            parent.slot == slot && kind.accepts_parent(Some(parent.kind))
+                        })
+                }) =>
             {
                 Some(slot)
             }
