@@ -11,12 +11,11 @@ mod viewer;
 pub use document::SelectedWebDocument;
 #[cfg(not(target_arch = "wasm32"))]
 pub use invocation::ExternalWebFile;
-pub use invocation::WebCallOutputs;
 pub use navigation::{WebFileLocation, WebNavigation, WebViewerOptions};
 pub(super) use viewer::{viewer_unavailable, WebViewerReceivers};
 pub use viewer::{
-    RuntimeWebViewerTab, WebViewerContent, WebViewerHandle, WebViewerHostPresentation,
-    WebViewerOpened, WebViewerRequest, WebViewerTab,
+    PreparedWebViewerPresentation, RuntimePreparedWebViewer, RuntimeWebViewerTab,
+    WebViewerCommitOutcome, WebViewerContent, WebViewerRequest, WebViewerTab,
 };
 
 pub(crate) fn invalid_viewer_close_handle() -> RuntimeError {

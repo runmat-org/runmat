@@ -191,10 +191,10 @@ pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
 pub(crate) use host_web::invalid_viewer_close_handle;
 pub use host_web::{
-    ExternalWebLaunch, ExternalWebTarget, RuntimeExternalWebService, RuntimeWebViewerTab,
-    SelectedWebDocument, WebCallOutputs, WebFileLocation, WebNavigation, WebViewerContent,
-    WebViewerHandle, WebViewerHostPresentation, WebViewerOpened, WebViewerOptions,
-    WebViewerRequest, WebViewerTab,
+    ExternalWebLaunch, ExternalWebTarget, PreparedWebViewerPresentation,
+    RuntimeExternalWebService, RuntimePreparedWebViewer, RuntimeWebViewerTab,
+    SelectedWebDocument, WebFileLocation, WebNavigation, WebViewerCommitOutcome,
+    WebViewerContent, WebViewerOptions, WebViewerRequest, WebViewerTab,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use host_web::ExternalWebFile;

@@ -1,8 +1,7 @@
 //! Selected application presentation and retirement of HTML Viewer tabs.
 use super::{SelectedWebDocument, WebViewerOptions};
 use crate::context::{
-    host_allocation::require_unbounded_workspace, RuntimeContext, RuntimeContextState,
-    RuntimeHostService, RuntimeServiceFuture,
+    RuntimeContext, RuntimeContextState, RuntimeHostService, RuntimeServiceFuture,
 };
 use crate::RuntimeError;
 use std::{
@@ -10,6 +9,10 @@ use std::{
     rc::{Rc, Weak},
 };
 
+mod presentation;
+pub use presentation::{
+    PreparedWebViewerPresentation, RuntimePreparedWebViewer, WebViewerCommitOutcome,
+};
 mod receivers;
 pub(in crate::context) use receivers::WebViewerReceivers;
 
@@ -32,20 +35,8 @@ pub trait RuntimeWebViewerTab {
     fn close(&self) -> RuntimeServiceFuture<Result<(), RuntimeError>>;
 }
 
-pub struct WebViewerHostPresentation {
-    pub tab: WebViewerTab,
-    pub current_address: String,
-}
-
-pub struct WebViewerOpened {
-    pub handle: WebViewerHandle,
-    pub current_address: String,
-}
-
 /// Nonserializable tab authority bound to the original session and host.
-/// Clones share the pending close attempt and accepted terminal state.
-#[derive(Clone)]
-pub struct WebViewerHandle {
+struct WebViewerHandle {
     tab: WebViewerTab,
 }
 
@@ -58,6 +49,7 @@ pub struct WebViewerTab(Rc<ViewerTabInner>);
 struct ViewerTabInner {
     operation: Rc<dyn RuntimeWebViewerTab>,
     state: Cell<TabState>,
+    presenting: Cell<bool>,
     owner: RefCell<Option<TabOwner>>,
     receiver: Cell<Option<runmat_gc::GcHandle>>,
 }
@@ -112,6 +104,7 @@ impl WebViewerTab {
         Self(Rc::new(ViewerTabInner {
             operation,
             state: Cell::new(TabState::Open),
+            presenting: Cell::new(false),
             owner: RefCell::new(None),
             receiver: Cell::new(None),
         }))
@@ -141,72 +134,22 @@ impl Drop for ClosingTab<'_> {
 }
 
 impl RuntimeContext {
-    pub async fn show_web_viewer(
-        &self,
-        request: WebViewerRequest,
-    ) -> Result<WebViewerOpened, RuntimeError> {
-        let require_workspace = || {
-            require_unbounded_workspace(
-                Some(self),
-                "web",
-                "the viewer transport requires an unbounded workspace",
-            )
-        };
-        require_workspace()?;
-        let host = self
-            .service_ports()
-            .host()
-            .filter(|host| host.supports_web_viewer())
-            .ok_or_else(viewer_unavailable)?;
-        let WebViewerHostPresentation {
-            tab,
-            current_address,
-        } = self
-            .cpu_cooperation()
-            .await_cancellable(async { host.present_web_viewer(request).await })
-            .await
-            .map_err(|error| error.into_runtime_error_in_context(Some(self)))??;
-        require_workspace()?;
-        if tab.0.state.get() != TabState::Open
-            || !self
-                .service_ports()
-                .host()
-                .is_some_and(|current| Rc::ptr_eq(current, host))
-        {
-            return Err(viewer_error(
-                "The HTML Viewer returned a retired tab or host",
-                "RunMat:web:ViewerRetired",
-            ));
-        }
-        {
-            let mut owner = tab.0.owner.borrow_mut();
-            match owner.as_ref() {
-                Some(owner) if !owner.matches(self) => return Err(viewer_owner_mismatch()),
-                Some(_) => {}
-                None => {
-                    *owner = Some(TabOwner {
-                        session: Rc::downgrade(self.state()),
-                        presenter: Rc::downgrade(host),
-                    });
-                }
-            }
-        }
-        Ok(WebViewerOpened {
-            handle: WebViewerHandle { tab },
-            current_address,
-        })
-    }
-
-    pub async fn close_web_viewer(&self, handle: &WebViewerHandle) -> Result<(), RuntimeError> {
+    async fn close_web_viewer(&self, handle: &WebViewerHandle) -> Result<(), RuntimeError> {
         let tab = &handle.tab.0;
         if !tab.owned_by(self) {
             return Err(viewer_owner_mismatch());
         }
-        require_unbounded_workspace(
+        crate::context::host_allocation::require_unbounded_workspace(
             Some(self),
             "close",
             "HTML Viewer close requires an unbounded workspace",
         )?;
+        if tab.presenting.get() {
+            return Err(viewer_error(
+                "HTML Viewer tab already has a pending presentation",
+                "RunMat:web:ViewerPresentationPending",
+            ));
+        }
         match tab.state.get() {
             TabState::Open => tab.state.set(TabState::Closing),
             TabState::Closing => {
@@ -259,6 +202,9 @@ mod tests {
     use crate::builtins::{close::close_builtin, common::test_support::builtin_arguments};
     use crate::context::{HostInteraction, RuntimeServicePorts};
     use futures::{executor::block_on, task::noop_waker_ref};
+    use runmat_execution::{
+        cancellation::CancellationSource, CancellationReason, CancellationToken,
+    };
     use runmat_types::standard::HTML_VIEWER;
     use runmat_value::{HandleRef, ObjectInstance, ObjectPersistencePayloadKind, Value};
     use std::{future::Future, task::Context};
@@ -280,7 +226,86 @@ mod tests {
         }
     }
 
-    struct Host(RefCell<WebViewerTab>);
+    struct Host {
+        tab: RefCell<WebViewerTab>,
+        presenter: Rc<Presenter>,
+    }
+
+    #[derive(Default)]
+    struct Presenter {
+        revoked: Cell<bool>,
+        calls: Cell<usize>,
+        abandoned: Cell<usize>,
+        changes: Cell<usize>,
+        plan: RefCell<CommitPlan>,
+    }
+
+    #[derive(Default)]
+    enum CommitPlan {
+        #[default]
+        Commit,
+        Reject,
+        CancelAtAcknowledgement(CancellationSource),
+        CancelWhilePending(CancellationSource),
+    }
+
+    struct Proposal {
+        presenter: Rc<Presenter>,
+        submitted: bool,
+    }
+
+    impl Drop for Proposal {
+        fn drop(&mut self) {
+            if !self.submitted {
+                self.presenter
+                    .abandoned
+                    .set(self.presenter.abandoned.get() + 1);
+            }
+        }
+    }
+
+    impl RuntimePreparedWebViewer for Proposal {
+        fn commit(
+            mut self: Box<Self>,
+            cancellation: CancellationToken,
+        ) -> RuntimeServiceFuture<WebViewerCommitOutcome> {
+            Box::pin(async move {
+                assert!(!cancellation.is_cancelled());
+                self.submitted = true;
+                self.presenter.calls.set(self.presenter.calls.get() + 1);
+                let plan = self.presenter.plan.take();
+                if matches!(plan, CommitPlan::Reject) {
+                    return WebViewerCommitOutcome::Unchanged(viewer_error(
+                        "test presenter rejected the publication",
+                        "RunMat:test:UnchangedViewer",
+                    ));
+                }
+                self.presenter.changes.set(self.presenter.changes.get() + 1);
+                match plan {
+                    CommitPlan::Commit => {}
+                    CommitPlan::CancelAtAcknowledgement(source) => {
+                        source.cancel(CancellationReason::User);
+                        assert!(cancellation.is_cancelled());
+                    }
+                    CommitPlan::CancelWhilePending(source) => {
+                        source.cancel(CancellationReason::User);
+                        std::future::pending::<()>().await;
+                    }
+                    CommitPlan::Reject => unreachable!(),
+                }
+                WebViewerCommitOutcome::Committed
+            })
+        }
+    }
+
+    impl Host {
+        fn new(tab: WebViewerTab) -> Self {
+            Self {
+                tab: RefCell::new(tab),
+                presenter: Rc::new(Presenter::default()),
+            }
+        }
+    }
 
     impl RuntimeHostService for Host {
         fn console(&self, _: crate::console::ConsoleStream, _: crate::console::ConsoleText) {}
@@ -293,39 +318,148 @@ mod tests {
             panic!("viewer must not fall back to console interaction")
         }
         fn supports_web_viewer(&self) -> bool {
-            true
+            !self.presenter.revoked.get()
         }
-        fn present_web_viewer(
+        fn prepare_web_viewer(
             &self,
             request: WebViewerRequest,
-        ) -> RuntimeServiceFuture<Result<WebViewerHostPresentation, RuntimeError>> {
+        ) -> RuntimeServiceFuture<Result<PreparedWebViewerPresentation, RuntimeError>> {
             assert!(matches!(request.content, WebViewerContent::CurrentOrBlank));
-            let tab = self.0.borrow().clone();
+            let tab = self.tab.borrow().clone();
+            let presenter = self.presenter.clone();
             Box::pin(async move {
-                Ok(WebViewerHostPresentation {
+                Ok(PreparedWebViewerPresentation {
                     tab,
                     current_address: "about:blank".into(),
+                    publication: Box::new(Proposal {
+                        presenter,
+                        submitted: false,
+                    }),
                 })
             })
         }
     }
 
     #[test]
+    fn web_viewer_publication_preserves_precommit_state_and_explicit_acknowledgement() {
+        use crate::execution::RootedValueSequence;
+
+        let tab = Rc::new(Tab::default());
+        let issued = WebViewerTab::new(tab.clone());
+        let host = Rc::new(Host::new(issued.clone()));
+        let selected =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(RuntimeServicePorts::default().with_host(host.clone()));
+        let presenter = &host.presenter;
+        let request = || WebViewerRequest {
+            content: WebViewerContent::CurrentOrBlank,
+            options: WebViewerOptions::default(),
+        };
+
+        let rejected =
+            block_on(
+                selected.present_web_viewer_with_outputs(request(), true, |receiver, _| {
+                    let Some(Value::HandleObject(handle)) = receiver else {
+                        panic!("expected a rooted pending Viewer receiver");
+                    };
+                    assert!(!selected.web_viewer_receiver_is_live(&handle));
+                    Err(viewer_error(
+                        "test output admission failed",
+                        "RunMat:test:NoOutput",
+                    ))
+                }),
+            );
+        assert_eq!(
+            rejected.err().unwrap().identifier(),
+            Some("RunMat:test:NoOutput")
+        );
+        assert!(issued.0.receiver.get().is_none());
+        assert!(issued.0.owner.borrow().is_none());
+
+        let source = CancellationSource::new();
+        let cancelled = selected.clone().with_cancellation_token(source.token());
+        let rejected =
+            block_on(
+                cancelled.present_web_viewer_with_outputs(request(), true, |_, _| {
+                    source.cancel(CancellationReason::User);
+                    Ok(RootedValueSequence::empty())
+                }),
+            );
+        assert!(rejected.is_err());
+        assert_eq!(presenter.abandoned.get(), 2);
+        assert_eq!(presenter.calls.get(), 0);
+
+        let old = block_on(selected.execute_web_call(&[], 2, 16)).unwrap();
+        let Value::HandleObject(old_handle) = &old.as_slice()[1] else {
+            panic!("expected a Viewer handle");
+        };
+        let revoked =
+            block_on(
+                selected.present_web_viewer_with_outputs(request(), false, |_, _| {
+                    presenter.revoked.set(true);
+                    Ok(RootedValueSequence::empty())
+                }),
+            );
+        assert_eq!(
+            revoked.err().unwrap().identifier(),
+            Some("RunMat:web:ViewerRetired")
+        );
+        presenter.revoked.set(false);
+        assert!(selected.web_viewer_receiver_is_live(old_handle));
+        assert_eq!(presenter.calls.get(), 1);
+        assert_eq!(presenter.abandoned.get(), 3);
+
+        presenter.plan.replace(CommitPlan::Reject);
+        let rejected = block_on(selected.execute_web_call(&[], 2, 16));
+        assert_eq!(
+            rejected.err().unwrap().identifier(),
+            Some("RunMat:test:UnchangedViewer")
+        );
+        assert_eq!(presenter.changes.get(), 1);
+        assert!(selected.web_viewer_receiver_is_live(old_handle));
+
+        let source = CancellationSource::new();
+        let race = selected.clone().with_cancellation_token(source.token());
+        presenter
+            .plan
+            .replace(CommitPlan::CancelAtAcknowledgement(source));
+        let acknowledged = block_on(race.execute_web_call(&[], 2, 16)).unwrap();
+        assert_eq!(acknowledged.as_slice(), old.as_slice());
+
+        let source = CancellationSource::new();
+        let race = selected.clone().with_cancellation_token(source.token());
+        presenter
+            .plan
+            .replace(CommitPlan::CancelWhilePending(source));
+        let unknown = block_on(race.execute_web_call(&[], 2, 16));
+        assert_eq!(
+            unknown.err().unwrap().identifier(),
+            Some("RunMat:web:ViewerCommitUnknown")
+        );
+        assert_eq!(presenter.calls.get(), 4, "no publication is retried");
+        assert_eq!(presenter.changes.get(), 3);
+        assert_eq!(
+            tab.close_calls.get(),
+            0,
+            "never roll back by closing a reused tab"
+        );
+        assert!(selected.web_viewer_receiver_is_live(old_handle));
+    }
+
+    #[test]
     fn web_viewer_closes_only_the_selected_tab_and_retires_pending_close() {
         let tab = Rc::new(Tab::default());
         let issued = WebViewerTab::new(tab.clone());
-        let host = Rc::new(Host(RefCell::new(issued.clone())));
+        let host = Rc::new(Host::new(issued.clone()));
         let context = || {
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
                 .with_service_ports(RuntimeServicePorts::default().with_host(host.clone()))
         };
         let selected = context();
-        let open = |runtime: &RuntimeContext| {
-            block_on(runtime.show_web_viewer(WebViewerRequest {
-                content: WebViewerContent::CurrentOrBlank,
-                options: WebViewerOptions::default(),
-            }))
+        let opened = WebViewerHandle {
+            tab: issued.clone(),
         };
+        let open = |runtime: &RuntimeContext| block_on(runtime.execute_web_call(&[], 2, 16));
         let close = |runtime: &RuntimeContext, value: &Value| {
             block_on(close_builtin(
                 Some(runtime.clone()),
@@ -342,21 +476,15 @@ mod tests {
             .value()
             .clone()
         };
-        let opened = open(&selected).unwrap();
-        assert_eq!(opened.current_address, "about:blank");
-        let language_viewer = || {
-            block_on(selected.execute_web_call(&[], 2, 16))
-                .unwrap()
-                .viewer
-                .unwrap()
-        };
-        let receiver = language_viewer();
-        let alias = language_viewer();
-        let Value::HandleObject(handle) = receiver.value() else {
+        let receiver_outputs = open(&selected).unwrap();
+        let alias_outputs = open(&selected).unwrap();
+        let receiver = &receiver_outputs.as_slice()[1];
+        let alias = &alias_outputs.as_slice()[1];
+        let Value::HandleObject(handle) = receiver else {
             panic!("viewer must be a scalar MATLAB handle");
         };
         assert_eq!(handle.class_name, HTML_VIEWER);
-        assert_eq!(receiver.value(), alias.value());
+        assert_eq!(receiver, alias);
         assert_eq!(
             runmat_gc::gc_with_value(&handle.target, |value| match value {
                 Value::Object(object) => object.persistence_payload_kind(),
@@ -365,8 +493,8 @@ mod tests {
             .unwrap(),
             ObjectPersistencePayloadKind::WebViewerReceiver
         );
-        assert!(crate::execution::value_codec::encode_inline_value(receiver.value()).is_err());
-        assert_eq!(isvalid(&selected, receiver.value()), Value::Bool(true));
+        assert!(crate::execution::value_codec::encode_inline_value(receiver).is_err());
+        assert_eq!(isvalid(&selected, receiver), Value::Bool(true));
         let foreign = context();
         {
             let _scope = selected.enter();
@@ -377,16 +505,16 @@ mod tests {
             assert_eq!(
                 block_on(crate::builtins::introspection::isvalid::isvalid_builtin(
                     None,
-                    receiver.value().clone(),
+                    receiver.clone(),
                 ))
                 .unwrap(),
                 Value::Bool(false)
             );
-            assert_eq!(isvalid(&foreign, receiver.value()), Value::Bool(false));
+            assert_eq!(isvalid(&foreign, receiver), Value::Bool(false));
         }
         {
             let _scope = foreign.enter();
-            assert_eq!(isvalid(&selected, receiver.value()), Value::Bool(true));
+            assert_eq!(isvalid(&selected, receiver), Value::Bool(true));
         }
         let mut invalid = handle.clone();
         invalid.valid = false;
@@ -397,20 +525,20 @@ mod tests {
             Some("RunMat:close:InvalidHandle")
         );
         assert!(!crate::object::handle_validity::set(Some(&foreign), handle, false).unwrap());
-        assert_eq!(isvalid(&selected, receiver.value()), Value::Bool(true));
+        assert_eq!(isvalid(&selected, receiver), Value::Bool(true));
         assert_eq!(
-            block_on(foreign.close_web_viewer(&opened.handle))
+            block_on(foreign.close_web_viewer(&opened))
                 .unwrap_err()
                 .identifier(),
             Some("RunMat:web:ViewerOwnerMismatch")
         );
         let replacement = selected.clone().with_service_ports(
-            RuntimeServicePorts::default().with_host(Rc::new(Host(RefCell::new(issued)))),
+            RuntimeServicePorts::default().with_host(Rc::new(Host::new(issued))),
         );
         for runtime in [&foreign, &replacement] {
-            assert_eq!(isvalid(runtime, receiver.value()), Value::Bool(false));
+            assert_eq!(isvalid(runtime, receiver), Value::Bool(false));
             assert_eq!(
-                close(runtime, receiver.value()).unwrap_err().identifier(),
+                close(runtime, receiver).unwrap_err().identifier(),
                 Some("RunMat:close:InvalidHandle")
             );
             let Err(error) = open(runtime) else {
@@ -436,7 +564,7 @@ mod tests {
             let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
             let mixed = block_on(close_builtin(
                 Some(selected.clone()),
-                builtin_arguments(vec![receiver.value().clone(), Value::Num(1.0)]),
+                builtin_arguments(vec![receiver.clone(), Value::Num(1.0)]),
             ))
             .unwrap_err();
             assert_eq!(mixed.identifier(), Some("RunMat:close:InvalidArgument"));
@@ -446,21 +574,21 @@ mod tests {
         tab.defer_close.set(true);
         let mut pending = Box::pin(close_builtin(
             Some(selected.clone()),
-            builtin_arguments(vec![receiver.value().clone()]),
+            builtin_arguments(vec![receiver.clone()]),
         ));
         assert!(pending
             .as_mut()
             .poll(&mut Context::from_waker(noop_waker_ref()))
             .is_pending());
         assert_eq!(
-            close(&selected, alias.value()).unwrap_err().identifier(),
+            close(&selected, alias).unwrap_err().identifier(),
             Some("RunMat:web:ViewerClosePending")
         );
         drop(pending);
         tab.defer_close.set(false);
-        assert_eq!(close(&selected, alias.value()).unwrap(), 1.0);
+        assert_eq!(close(&selected, alias).unwrap(), 1.0);
         assert_eq!(
-            block_on(selected.close_web_viewer(&opened.handle))
+            block_on(selected.close_web_viewer(&opened))
                 .unwrap_err()
                 .identifier(),
             Some("RunMat:web:ViewerClosed")
@@ -470,20 +598,21 @@ mod tests {
             panic!("a retired tab must not be published again");
         };
         assert_eq!(error.identifier(), Some("RunMat:web:ViewerRetired"));
-        assert_eq!(isvalid(&selected, receiver.value()), Value::Bool(false));
+        assert_eq!(isvalid(&selected, receiver), Value::Bool(false));
 
         let successor = Rc::new(Tab::default());
         let successor_tab = WebViewerTab::new(successor.clone());
-        host.0.replace(successor_tab.clone());
-        let successor_receiver = language_viewer();
-        assert_ne!(successor_receiver.value(), receiver.value());
+        host.tab.replace(successor_tab.clone());
+        let successor_outputs = open(&selected).unwrap();
+        let successor_receiver = &successor_outputs.as_slice()[1];
+        assert_ne!(successor_receiver, receiver);
         assert_eq!(
-            close(&selected, receiver.value()).unwrap_err().identifier(),
+            close(&selected, receiver).unwrap_err().identifier(),
             Some("RunMat:close:InvalidHandle")
         );
         successor_tab.retire();
         assert_eq!(
-            close(&selected, successor_receiver.value())
+            close(&selected, successor_receiver)
                 .unwrap_err()
                 .identifier(),
             Some("RunMat:close:InvalidHandle")

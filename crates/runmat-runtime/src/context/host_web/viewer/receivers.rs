@@ -1,10 +1,7 @@
 //! Language receivers for admitted, non-durable HTML Viewer tabs.
 use super::super::invalid_viewer_close_handle;
-use super::{
-    viewer_error, viewer_owner_mismatch, TabState, ViewerTabInner, WebViewerHandle, WebViewerTab,
-};
-use crate::context::{host_allocation::require_unbounded_workspace, RuntimeContext};
-use crate::execution::RootedValue;
+use super::{viewer_error, TabState, ViewerTabInner, WebViewerHandle, WebViewerTab};
+use crate::context::RuntimeContext;
 use crate::RuntimeError;
 use runmat_gc::{gc_allocate_rooted, gc_with_value, ExplicitRoot, GcHandle};
 use runmat_types::standard::HTML_VIEWER;
@@ -38,32 +35,24 @@ impl WebViewerReceivers {
     }
 }
 
-impl RuntimeContext {
-    pub(in crate::context) fn publish_web_viewer_receiver(
-        &self,
-        handle: &WebViewerHandle,
-    ) -> Result<RootedValue, RuntimeError> {
-        let tab = &handle.tab.0;
-        let check = || {
-            require_unbounded_workspace(
-                Some(self),
-                "web",
-                "publishing an HTML Viewer receiver requires an unbounded workspace",
-            )?;
-            if !tab.owned_by(self) {
-                return Err(viewer_owner_mismatch());
-            }
-            if tab.state.get() != TabState::Open {
-                return Err(viewer_error(
-                    "The HTML Viewer tab is not open",
-                    "RunMat:web:ViewerRetired",
-                ));
-            }
-            Ok(())
-        };
-        check()?;
-        let target = if let Some(target) = tab.receiver.get() {
-            target
+/// A root reserved while the selected tab has an exclusive presentation in
+/// flight. The target cannot resolve through the registry before acknowledgement.
+pub(super) struct PreparedViewerReceiver<'a> {
+    registry: &'a WebViewerReceivers,
+    tab: &'a ViewerTabInner,
+    target: GcHandle,
+    provisional: bool,
+}
+
+impl<'a> PreparedViewerReceiver<'a> {
+    pub(super) fn new(
+        runtime: &'a RuntimeContext,
+        tab: &'a WebViewerTab,
+    ) -> Result<Self, RuntimeError> {
+        let tab = &tab.0;
+        let registry = &runtime.state().web_viewers;
+        let (target, provisional) = if let Some(target) = tab.receiver.get() {
+            (target, false)
         } else {
             let object = ObjectInstance::new(HTML_VIEWER).with_web_viewer_receiver();
             let root = gc_allocate_rooted(Value::Object(object)).map_err(|source| {
@@ -73,40 +62,58 @@ impl RuntimeContext {
                     .with_source(source)
                     .build()
             })?;
-            // Allocation may reenter. Prefer a receiver already published by a
-            // reentrant open of this tab, and never publish after retirement.
-            check()?;
-            if let Some(target) = tab.receiver.get() {
-                target
-            } else {
-                let target = root.handle();
-                self.state().web_viewers.0.borrow_mut().insert(
-                    target,
-                    ReceiverRecord {
-                        tab: Rc::downgrade(tab),
-                        _root: root,
-                    },
-                );
-                tab.receiver.set(Some(target));
-                target
-            }
+            let target = root.handle();
+            registry.0.borrow_mut().insert(
+                target,
+                ReceiverRecord {
+                    tab: Rc::downgrade(tab),
+                    _root: root,
+                },
+            );
+            (target, true)
         };
-        let receiver = HandleRef {
-            class_name: HTML_VIEWER.into(),
+        let prepared = Self {
+            registry,
+            tab,
             target,
-            valid: true,
+            provisional,
         };
-        let output = RootedValue::in_context(Value::HandleObject(receiver.clone()), self)?;
-        check()?;
-        if !check_target(&receiver) {
+        if !check_target(target) {
             return Err(viewer_error(
                 "The HTML Viewer receiver is no longer valid",
                 "RunMat:web:ViewerRetired",
             ));
         }
-        Ok(output)
+        Ok(prepared)
     }
 
+    pub(super) fn value(&self) -> Value {
+        Value::HandleObject(HandleRef {
+            class_name: HTML_VIEWER.into(),
+            target: self.target,
+            valid: true,
+        })
+    }
+
+    pub(super) fn acknowledge(mut self) {
+        // A presenter can acknowledge a completed change even if its user
+        // subsequently dismissed the tab before Runtime received the reply.
+        if self.provisional && self.tab.state.get() == TabState::Open {
+            self.tab.receiver.set(Some(self.target));
+            self.provisional = false;
+        }
+    }
+}
+
+impl Drop for PreparedViewerReceiver<'_> {
+    fn drop(&mut self) {
+        if self.provisional {
+            self.registry.retire_target(self.target);
+        }
+    }
+}
+
+impl RuntimeContext {
     /// Resolve by the session registry's exact GC epoch, not the public class
     /// header alone. The original presenter still has to own the tab.
     fn resolve_web_viewer_receiver(&self, receiver: &HandleRef) -> Option<WebViewerHandle> {
@@ -116,7 +123,7 @@ impl RuntimeContext {
         let tab = self.state().web_viewers.resolve(receiver.target)?;
         if !tab.owned_by(self)
             || tab.receiver.get() != Some(receiver.target)
-            || !check_target(receiver)
+            || !check_target(receiver.target)
         {
             return None;
         }
@@ -141,8 +148,8 @@ impl RuntimeContext {
     }
 }
 
-fn check_target(receiver: &HandleRef) -> bool {
-    gc_with_value(&receiver.target, |value| {
+fn check_target(target: GcHandle) -> bool {
+    gc_with_value(&target, |value| {
         matches!(value, Value::Object(object)
             if object.is_class(HTML_VIEWER) && object.is_web_viewer_receiver())
     })

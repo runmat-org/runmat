@@ -4,30 +4,20 @@ use super::{
     WebViewerContent, WebViewerRequest,
 };
 use crate::context::{host_allocation::require_unbounded_workspace, RuntimeContext};
-use crate::execution::RootedValue;
+use crate::execution::RootedValueSequence;
 use crate::RuntimeError;
-use runmat_value::{CharArray, Value};
-
-/// Typed outputs ready for the language adapter. An external call leaves the
-/// second output empty. The address is present only for a third Viewer output.
-pub struct WebCallOutputs {
-    pub status: Option<u8>,
-    pub viewer: Option<RootedValue>,
-    pub address: Option<Value>,
-}
+use runmat_value::{CharArray, Tensor, Value, ValueSequence};
 
 impl RuntimeContext {
     /// Use the installed owner for all documented destination forms. Missing
     /// capabilities report an error before trying a different destination.
-    /// Keep the language binding gated until the presenter can prepare a tab
-    /// without changing its visible state. Receiver and output admission must
-    /// finish before the presenter commits the change.
+    /// Viewer outputs are admitted before committing any visible tab change.
     pub async fn execute_web_call(
         &self,
         args: &[Value],
         outputs: usize,
         maximum_document_bytes: usize,
-    ) -> Result<WebCallOutputs, RuntimeError> {
+    ) -> Result<RootedValueSequence, RuntimeError> {
         if outputs > 3 {
             return Err(invalid("expected zero to three outputs"));
         }
@@ -47,12 +37,16 @@ impl RuntimeContext {
             .map(text_argument)
             .collect::<Result<Vec<_>, _>>()?;
         let request = WebNavigation::parse(address.as_deref(), options.iter().map(AsRef::as_ref))?;
-        let result = match request {
+        match request {
             WebNavigation::External(target) => {
-                external_outputs(self.launch_external_web(target).await?, outputs)
+                let status = self.launch_external_web(target).await?;
+                require_workspace()?;
+                external_outputs(self, status, outputs)
             }
             WebNavigation::ExternalFile(location) => {
-                external_outputs(self.launch_selected_web_file(&location).await?, outputs)
+                let status = self.launch_selected_web_file(&location).await?;
+                require_workspace()?;
+                external_outputs(self, status, outputs)
             }
             viewer => {
                 if !self
@@ -87,25 +81,25 @@ impl RuntimeContext {
                         unreachable!("external routes were handled separately")
                     }
                 };
-                let opened = self.show_web_viewer(request).await?;
-                require_workspace()?;
-                WebCallOutputs {
-                    status: (outputs > 0).then_some(0),
-                    viewer: (outputs > 1)
-                        .then(|| self.publish_web_viewer_receiver(&opened.handle))
-                        .transpose()?,
-                    address: (outputs > 2).then(|| {
+                self.present_web_viewer_with_outputs(request, outputs > 1, |receiver, address| {
+                    let address = || {
                         if string_address {
-                            Value::string(opened.current_address)
+                            Value::string(address)
                         } else {
-                            character(&opened.current_address)
+                            character(&address)
                         }
-                    }),
-                }
+                    };
+                    output_sequence(
+                        self,
+                        outputs,
+                        0,
+                        || receiver.expect("admitted Viewer receiver"),
+                        address,
+                    )
+                })
+                .await
             }
-        };
-        require_workspace()?;
-        Ok(result)
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -143,12 +137,37 @@ impl RuntimeContext {
     }
 }
 
-fn external_outputs(status: ExternalWebLaunch, outputs: usize) -> WebCallOutputs {
-    WebCallOutputs {
-        status: (outputs > 0).then_some(status.status_code()),
-        viewer: None,
-        address: (outputs > 2).then(|| character("")),
+fn external_outputs(
+    runtime: &RuntimeContext,
+    status: ExternalWebLaunch,
+    outputs: usize,
+) -> Result<RootedValueSequence, RuntimeError> {
+    output_sequence(
+        runtime,
+        outputs,
+        status.status_code(),
+        || Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).expect("canonical empty matrix")),
+        || character(""),
+    )
+}
+
+fn output_sequence(
+    runtime: &RuntimeContext,
+    outputs: usize,
+    status: u8,
+    receiver: impl FnOnce() -> Value,
+    address: impl FnOnce() -> Value,
+) -> Result<RootedValueSequence, RuntimeError> {
+    let status = Value::Num(f64::from(status));
+    let sequence = match outputs {
+        0 => return Ok(RootedValueSequence::empty()),
+        1 => ValueSequence::single(status),
+        2 => ValueSequence::comma_separated(vec![status, receiver()]),
+        3 => ValueSequence::comma_separated(vec![status, receiver(), address()]),
+        _ => unreachable!("web output count was validated"),
     }
+    .map_err(crate::sequence::sequence_error_to_runtime)?;
+    RootedValueSequence::in_context(sequence, runtime)
 }
 
 fn character(text: &str) -> Value {
@@ -260,16 +279,29 @@ fn file_error(source: std::io::Error) -> RuntimeError {
 mod tests {
     use super::*;
     use crate::context::{
-        ExternalWebTarget, HostInteraction, RuntimeHostService, RuntimeServiceFuture,
-        RuntimeServicePorts, RuntimeWebViewerTab, WebViewerHostPresentation, WebViewerTab,
+        ExternalWebTarget, HostInteraction, PreparedWebViewerPresentation, RuntimeHostService,
+        RuntimePreparedWebViewer, RuntimeServiceFuture, RuntimeServicePorts, RuntimeWebViewerTab,
+        WebViewerCommitOutcome, WebViewerTab,
     };
     use futures::executor::block_on;
+    use runmat_execution::CancellationToken;
     use std::{cell::Cell, rc::Rc};
 
     struct Tab;
     impl RuntimeWebViewerTab for Tab {
         fn close(&self) -> RuntimeServiceFuture<Result<(), RuntimeError>> {
             Box::pin(async { Ok(()) })
+        }
+    }
+
+    struct Commit;
+
+    impl RuntimePreparedWebViewer for Commit {
+        fn commit(
+            self: Box<Self>,
+            _: CancellationToken,
+        ) -> RuntimeServiceFuture<WebViewerCommitOutcome> {
+            Box::pin(async { WebViewerCommitOutcome::Committed })
         }
     }
 
@@ -299,10 +331,10 @@ mod tests {
         fn supports_web_viewer(&self) -> bool {
             true
         }
-        fn present_web_viewer(
+        fn prepare_web_viewer(
             &self,
             request: WebViewerRequest,
-        ) -> RuntimeServiceFuture<Result<WebViewerHostPresentation, RuntimeError>> {
+        ) -> RuntimeServiceFuture<Result<PreparedWebViewerPresentation, RuntimeError>> {
             self.projections.set(self.projections.get() + 1);
             let accepted = match request.content {
                 WebViewerContent::CurrentOrBlank => String::new(),
@@ -314,9 +346,10 @@ mod tests {
             };
             let tab = self.tab.clone();
             Box::pin(async move {
-                Ok(WebViewerHostPresentation {
+                Ok(PreparedWebViewerPresentation {
                     tab,
                     current_address: accepted,
+                    publication: Box::new(Commit),
                 })
             })
         }
@@ -335,14 +368,18 @@ mod tests {
         let external = [Value::string("https://example.test/")];
         for outputs in 0..=3 {
             let result = block_on(runtime.execute_web_call(&external, outputs, 16)).unwrap();
-            assert_eq!(result.status, (outputs > 0).then_some(2));
-            assert!(result.viewer.is_none());
+            let result = result.as_slice();
+            assert_eq!(result.len(), outputs);
+            if outputs > 0 {
+                assert_eq!(result[0], Value::Num(2.0));
+            }
+            if outputs > 1 {
+                assert!(matches!(&result[1], Value::Tensor(array) if array.shape() == [0, 0]));
+            }
             if outputs == 3 {
                 assert!(
-                    matches!(result.address, Some(Value::CharArray(chars)) if chars.rows == 0 && chars.cols == 0)
+                    matches!(&result[2], Value::CharArray(chars) if chars.rows == 0 && chars.cols == 0)
                 );
-            } else {
-                assert!(result.address.is_none());
             }
         }
         assert_eq!(host.launches.get(), 4);
@@ -350,23 +387,26 @@ mod tests {
         assert_eq!(host.launches.get(), 4);
         assert!(block_on(runtime.execute_web_call(&[Value::Num(42.0)], 3, 16)).is_err());
         let blank = block_on(runtime.execute_web_call(&[], 2, 16)).unwrap();
-        assert_eq!(blank.status, Some(0));
-        assert!(blank.viewer.is_some() && blank.address.is_none());
+        assert_eq!(blank.as_slice().len(), 2);
+        assert_eq!(blank.as_slice()[0], Value::Num(0.0));
+        assert!(matches!(&blank.as_slice()[1], Value::HandleObject(_)));
         let input = "text://<p>Hi</p>";
         for address in [Value::string(input), character(input)] {
             let string_address = matches!(address, Value::String(_));
             let args = [address, character("-new"), Value::string("-notoolbar")];
             assert!(block_on(runtime.execute_web_call(&args, 3, 1)).is_err());
             let result = block_on(runtime.execute_web_call(&args, 3, 16)).unwrap();
-            assert_eq!(result.status, Some(0));
-            assert!(result.viewer.is_some());
+            let result = result.as_slice();
+            assert_eq!(result.len(), 3);
+            assert_eq!(result[0], Value::Num(0.0));
+            assert!(matches!(&result[1], Value::HandleObject(_)));
             assert_eq!(
-                result.address,
-                Some(if string_address {
+                result[2],
+                if string_address {
                     Value::string(input)
                 } else {
                     character(input)
-                }),
+                },
             );
         }
         assert_eq!(host.projections.get(), 3);
