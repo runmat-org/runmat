@@ -17,6 +17,13 @@ impl SelectedAppFigure {
         selection: GraphicsPropertySelection,
         builtin: &'static str,
     ) -> BuiltinResult<Self> {
+        Self::try_capture(selection, builtin)?.ok_or_else(|| invalid_parent(builtin))
+    }
+
+    pub(crate) fn try_capture(
+        selection: GraphicsPropertySelection,
+        builtin: &'static str,
+    ) -> BuiltinResult<Option<Self>> {
         let guard = registry();
         let state = selection
             .validate(&guard)
@@ -24,18 +31,17 @@ impl SelectedAppFigure {
         if !matches!(
             selection.receiver().kind(),
             GraphicsReceiverKind::Figure { .. }
-        ) || state.figure.kind() != FigureKind::Ui
-        {
-            return Err(super::super::plotting_error(
-                builtin,
-                format!("{builtin}: Parent must be a live app figure"),
-            ));
+        ) {
+            return Err(invalid_parent(builtin));
         }
-        Ok(Self {
+        if state.figure.kind() != FigureKind::Ui {
+            return Ok(None);
+        }
+        Ok(Some(Self {
             selection,
             figure: state.figure.snapshot(),
             revision: state.revision,
-        })
+        }))
     }
 
     pub(crate) fn figure(&self) -> &FigureOwner {
@@ -68,6 +74,13 @@ impl SelectedAppFigure {
         }
         Ok(self.selection)
     }
+}
+
+fn invalid_parent(builtin: &'static str) -> RuntimeError {
+    super::super::plotting_error(
+        builtin,
+        format!("{builtin}: Parent must be a live app figure"),
+    )
 }
 
 fn parent_changed(builtin: &'static str) -> RuntimeError {

@@ -16,6 +16,7 @@ pub(crate) struct GraphicsPropertySelection {
 enum PropertyBinding {
     Figure,
     Axes,
+    UiTable,
     Child(Arc<PlotChildHandleState>),
 }
 
@@ -38,7 +39,9 @@ impl GraphicsPropertySelection {
         registry: &PlotRegistry,
     ) -> Result<Self, FigureError> {
         let figure = match receiver.kind() {
-            GraphicsReceiverKind::Figure { figure } | GraphicsReceiverKind::Axes { figure, .. } => {
+            GraphicsReceiverKind::Figure { figure }
+            | GraphicsReceiverKind::Axes { figure, .. }
+            | GraphicsReceiverKind::UiTable { figure, .. } => {
                 FigureHandle::from(figure)
             }
             GraphicsReceiverKind::PlotChild { id } => {
@@ -59,6 +62,7 @@ impl GraphicsPropertySelection {
         let binding = match receiver.kind() {
             GraphicsReceiverKind::Figure { .. } => PropertyBinding::Figure,
             GraphicsReceiverKind::Axes { .. } => PropertyBinding::Axes,
+            GraphicsReceiverKind::UiTable { .. } => PropertyBinding::UiTable,
             GraphicsReceiverKind::PlotChild { id } => PropertyBinding::Child(
                 registry
                     .plot_children
@@ -112,6 +116,7 @@ impl GraphicsPropertySelection {
                         PropertyBinding::Child(child) => {
                             matches!(child.as_ref(), PlotChildHandleState::Text(text) if text.axes_index == axes && text.annotation_index == annotation)
                         }
+                        PropertyBinding::UiTable => false,
                     }
             }
             PropertyLocation::Figure(figure) => figure == self.figure,
@@ -195,6 +200,11 @@ impl GraphicsPropertySelection {
                         .get(&index)
                         .is_some_and(|owned| owned.receiver.shares_lease(&self.receiver))
             }
+            (GraphicsReceiverKind::UiTable { id, .. }, PropertyBinding::UiTable) => state
+                .ui_table_receivers
+                .get(&id)
+                .is_some_and(|entry| entry.receiver.shares_lease(&self.receiver) && entry.data.is_live())
+                && state.figure.ui_tables().iter().any(|table| table.id() == id),
             (GraphicsReceiverKind::PlotChild { id }, PropertyBinding::Child(selected)) => registry
                 .plot_children
                 .entries

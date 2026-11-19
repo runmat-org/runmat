@@ -131,6 +131,7 @@ pub(crate) fn is_handle_target_valid(handle: &runmat_value::HandleRef) -> bool {
                     && plotting_hooks::graphics_receiver_valid(&receiver)
             }
             runmat_value::GraphicsReceiverKind::Axes { .. }
+            | runmat_value::GraphicsReceiverKind::UiTable { .. }
             | runmat_value::GraphicsReceiverKind::PlotChild { .. } => {
                 // Exact class lookup also authenticates the registry lease.
                 plotting_hooks::graphics_receiver_class(&receiver)

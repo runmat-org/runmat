@@ -688,6 +688,7 @@ impl Figure {
 
     pub fn insert_ui_table(&mut self, table: UiTablePresentation) -> Result<(), &'static str> {
         if self.kind != FigureKind::Ui
+            || self.geometry_source.is_some()
             || self.ui_tables.len() >= UiTablePresentation::MAX_COMPONENTS
             || !table.is_valid()
             || self.ui_tables.iter().any(|entry| entry.id() == table.id())

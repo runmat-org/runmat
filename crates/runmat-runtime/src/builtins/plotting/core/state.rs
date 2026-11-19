@@ -507,6 +507,7 @@ struct FigureState {
     figure_receiver: Option<GraphicsReceiverRef>,
     figure_app_data: AppData,
     axes_receivers: HashMap<usize, AxesReceiverEntry>,
+    ui_table_receivers: HashMap<u32, app_table::AppTableEntry>,
     active_axes: usize,
     tag: String,
     line_style_cycles: HashMap<usize, LineStyleCycle>,
@@ -570,6 +571,7 @@ impl FigureState {
             figure_receiver,
             figure_app_data: AppData::default(),
             axes_receivers: HashMap::new(),
+            ui_table_receivers: HashMap::new(),
             active_axes: 0,
             tag: String::new(),
             line_style_cycles: HashMap::new(),
@@ -1071,6 +1073,8 @@ pub(crate) use app_figure::SelectedAppFigure;
 #[path = "state/app_axes.rs"]
 mod app_axes;
 pub(crate) use app_axes::create_app_axes;
+#[path = "state/app_table.rs"]
+pub(crate) mod app_table;
 #[path = "state/property_snapshot.rs"]
 mod property_snapshot;
 pub(crate) use property_snapshot::{

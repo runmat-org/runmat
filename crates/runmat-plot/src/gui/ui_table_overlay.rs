@@ -5,7 +5,7 @@ use egui::{pos2, vec2, Align2, FontId, Painter, Rect, Stroke};
 
 pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure) {
     const ROW: f32 = 21.0;
-    if !available.is_positive() {
+    if available.width() <= 0.0 || available.height() <= 0.0 {
         return;
     }
     let visuals = ui.visuals();
@@ -44,9 +44,11 @@ pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure) {
             }
         }
         let separator_y = (full.bottom() - ROW).max(full.top());
-        painter.hline(
-            full.x_range(),
-            separator_y,
+        painter.line_segment(
+            [
+                pos2(full.left(), separator_y),
+                pos2(full.right(), separator_y),
+            ],
             Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color),
         );
         let available_rows = ((full.height() / ROW).floor().max(2.0) as usize) - 2;
@@ -56,7 +58,7 @@ pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure) {
             &painter,
             footer,
             &format!(
-                "{} of {} rows · {} of {} columns",
+                "Preview: up to {} of {} rows · {} of {} columns",
                 shown,
                 table.total_rows(),
                 columns.len(),

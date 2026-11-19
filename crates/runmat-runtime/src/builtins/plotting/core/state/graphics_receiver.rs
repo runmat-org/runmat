@@ -224,6 +224,17 @@ pub(super) fn graphics_receiver_class_in_registry(
                 runmat_plot::plots::figure::AxesPresentation::Plot => runmat_types::standard::AXES,
                 runmat_plot::plots::figure::AxesPresentation::Ui => runmat_types::standard::UI_AXES,
             }),
+        GraphicsReceiverKind::UiTable { figure, id } => registry
+            .figures
+            .get(&FigureHandle::from(figure))
+            .filter(|state| {
+                state
+                    .ui_table_receivers
+                    .get(&id)
+                    .is_some_and(|entry| entry.receiver.shares_lease(receiver) && entry.data.is_live())
+                    && state.figure.ui_tables().iter().any(|table| table.id() == id)
+            })
+            .map(|_| runmat_types::standard::UI_TABLE),
         GraphicsReceiverKind::PlotChild { id } => registry
             .plot_children
             .entries
