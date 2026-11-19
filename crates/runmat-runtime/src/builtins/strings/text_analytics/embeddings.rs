@@ -17,9 +17,9 @@ mod geometry;
 use geometry::embedding_matrix_dimensions;
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
+use std::{borrow::Cow, collections::HashMap};
 
 pub use runmat_builtins::{
     FASTTEXT_WORD_EMBEDDING_DESCRIPTOR, READ_WORD_EMBEDDING_DESCRIPTOR,
@@ -340,7 +340,7 @@ async fn word2vec_builtin(
                 } else {
                     word
                 };
-                if let Some(&row) = lookup.get(&key) {
+                if let Some(&row) = lookup.get(key.as_str()) {
                     let start = row * embedding.dimension;
                     rows.push(embedding.vectors[start..start + embedding.dimension].to_vec());
                 } else {
@@ -1981,7 +1981,7 @@ fn doc2sequence_value(
     for document in documents {
         let mut sequence = Vec::new();
         for token in document {
-            if let Some(&idx) = lookup.get(token) {
+            if let Some(&idx) = lookup.get(token.as_str()) {
                 sequence.push(SequenceToken::Known(idx));
             } else if options.unknown_word == UnknownWordMode::Nan {
                 sequence.push(SequenceToken::UnknownNan);
@@ -2030,7 +2030,7 @@ fn doc2sequence_indices_value(
     for document in documents {
         let mut sequence = Vec::new();
         for token in document {
-            if let Some(&idx) = lookup.get(token) {
+            if let Some(&idx) = lookup.get(token.as_str()) {
                 sequence.push(IndexSequenceToken::Known((idx + 1) as f64));
             } else if options.unknown_word == UnknownWordMode::Nan {
                 sequence.push(IndexSequenceToken::UnknownNan);
@@ -2243,13 +2243,13 @@ fn words_from_value(value: &Value, fn_name: &str) -> BuiltinResult<Vec<String>> 
 pub(in crate::builtins::strings::text_analytics) fn build_word_lookup(
     vocabulary: &[String],
     ignore_case: bool,
-) -> HashMap<String, usize> {
+) -> HashMap<Cow<'_, str>, usize> {
     let mut lookup = HashMap::new();
     for (idx, word) in vocabulary.iter().enumerate() {
         let key = if ignore_case {
-            word.to_lowercase()
+            Cow::Owned(word.to_lowercase())
         } else {
-            word.clone()
+            Cow::Borrowed(word.as_str())
         };
         lookup.entry(key).or_insert(idx);
     }
