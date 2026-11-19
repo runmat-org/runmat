@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 /// retained for process-lifetime recovery, but arbitrary imports, callbacks,
 /// and native extension global state remain shared with trusted code. Use
 /// OutOfProcess for independent environments and reclaimable host byte roots.
+/// A selected venv uses its own launcher and startup paths; conflicting
+/// ambient Python path overrides prevent in-process venv startup.
 pub enum PythonExecutionMode {
     InProcess,
     OutOfProcess,
@@ -85,8 +87,11 @@ pub struct PythonInstallation {
     pub version: PythonVersion,
     pub abi_tag: String,
     pub platform_tag: String,
+    /// Absolute launcher spelling. A venv's terminal symlink must survive.
     pub executable: PathBuf,
     pub library: PathBuf,
+    /// Canonical base installation prefix reported by CPython.
     pub home: PathBuf,
+    /// Canonical selected environment prefix reported by CPython.
     pub prefix: PathBuf,
 }

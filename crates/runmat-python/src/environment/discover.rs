@@ -17,7 +17,9 @@ import sysconfig
 major, minor, patch = sys.version_info[:3]
 prefix = os.path.realpath(sys.prefix)
 base_prefix = os.path.realpath(getattr(sys, "base_prefix", sys.prefix))
-executable = os.path.realpath(sys.executable)
+# CPython recognizes a venv relative to its launcher, which may be a symlink
+# to the base binary. Only the shared library and prefix use canonical paths.
+executable = os.path.abspath(sys.executable) if sys.executable else ""
 
 candidates = []
 library = sysconfig.get_config_var("LDLIBRARY") or sysconfig.get_config_var("INSTSONAME")
@@ -214,6 +216,10 @@ fn resolve_executables(names: Vec<OsString>, paths: Option<&std::ffi::OsStr>) ->
 fn inspect_candidate(executable: &Path) -> Result<PythonInstallation, PythonError> {
     let output = Command::new(executable)
         .args(["-I", "-c", DISCOVERY_CODE])
+        // CPython path startup can honor an inherited launcher override even
+        // under -I. The launched Python may supply its own platform value.
+        .env_remove("PYTHONEXECUTABLE")
+        .env_remove("__PYVENV_LAUNCHER__")
         .output()
         .map_err(|error| {
             PythonError::host(
@@ -241,6 +247,12 @@ fn inspect_candidate(executable: &Path) -> Result<PythonInstallation, PythonErro
         return Err(PythonError::host(
             "PythonDiscoveryError",
             format!("{} is not a CPython 3 interpreter", executable.display()),
+        ));
+    }
+    if !discovered.executable.is_absolute() || !discovered.executable.is_file() {
+        return Err(PythonError::host(
+            "PythonDiscoveryError",
+            "CPython did not report an absolute launcher path",
         ));
     }
     if discovered.library.as_os_str().is_empty() || !discovered.library.is_file() {

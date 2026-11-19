@@ -173,6 +173,8 @@ impl IsolatedPythonClient {
                 required_platform_tag: host_configuration.required_platform_tag.clone(),
             })
             .map_err(|error| wire_error("RunMat:Python:PythonDiscoveryError", error.to_string()))?;
+            // The owned host rediscovers this exact launcher in its sanitized
+            // environment. Resolving its terminal symlink would lose the venv.
             host_configuration.executable = Some(installation.executable);
             host_configuration.version = None;
         }

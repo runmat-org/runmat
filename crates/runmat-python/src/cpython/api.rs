@@ -1,13 +1,16 @@
-use std::ffi::{c_char, c_double, c_int, c_longlong, c_ulong, c_ulonglong, c_void, CString};
+use std::ffi::{c_char, c_double, c_int, c_longlong, c_ulong, c_ulonglong, c_void, CStr, CString};
 use std::mem::ManuallyDrop;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use libloading::Library;
 
-use super::process_owner::PROCESS_INTERPRETER;
+use super::process_owner::{
+    resolve_environment_path, ProcessPythonEnvironment, PROCESS_INTERPRETER,
+};
+use super::support::unicode;
 use crate::value::PythonBufferOwner;
-use crate::PythonError;
+use crate::{PythonError, PythonInstallation};
 
 pub(crate) type PyObject = c_void;
 pub(crate) type PySsize = isize;
@@ -63,6 +66,7 @@ pub(crate) struct CpythonApi {
     pub py_gil_state_ensure: unsafe extern "C" fn() -> PyGilState,
     pub py_gil_state_release: unsafe extern "C" fn(PyGilState),
     pub py_eval_save_thread: unsafe extern "C" fn() -> *mut c_void,
+    py_sys_get_object: unsafe extern "C" fn(*const c_char) -> *mut PyObject,
     pub py_import_import_module: unsafe extern "C" fn(*const c_char) -> *mut PyObject,
     pub py_import_get_module_dict: unsafe extern "C" fn() -> *mut PyObject,
     pub py_object_get_attr_string:
@@ -137,6 +141,7 @@ pub(crate) struct CpythonApi {
         *const c_char,
         Option<PyCapsuleDestructor>,
     ) -> *mut PyObject,
+    py_capsule_get_pointer: PyCapsuleGetPointer,
     pub py_cfunction_new_ex:
         unsafe extern "C" fn(*mut PyMethodDef, *mut PyObject, *mut PyObject) -> *mut PyObject,
     pub py_run_string_flags: unsafe extern "C" fn(
@@ -183,8 +188,6 @@ impl CpythonApi {
         // ABI. The loaded library remains resident for the lifetime of this
         // table and, after initialization, for the lifetime of the process.
         unsafe {
-            let capsule_get_pointer = symbol(&library, b"PyCapsule_GetPointer\0")?;
-            let _ = CAPSULE_GET_POINTER.set(capsule_get_pointer);
             Ok(Self {
                 py_initialize_ex: symbol(&library, b"Py_InitializeEx\0")?,
                 py_is_initialized: symbol(&library, b"Py_IsInitialized\0")?,
@@ -192,6 +195,7 @@ impl CpythonApi {
                 py_gil_state_ensure: symbol(&library, b"PyGILState_Ensure\0")?,
                 py_gil_state_release: symbol(&library, b"PyGILState_Release\0")?,
                 py_eval_save_thread: symbol(&library, b"PyEval_SaveThread\0")?,
+                py_sys_get_object: symbol(&library, b"PySys_GetObject\0")?,
                 py_import_import_module: symbol(&library, b"PyImport_ImportModule\0")?,
                 py_import_get_module_dict: symbol(&library, b"PyImport_GetModuleDict\0")?,
                 py_object_get_attr_string: symbol(&library, b"PyObject_GetAttrString\0")?,
@@ -255,6 +259,7 @@ impl CpythonApi {
                 py_bytes_from_string_and_size: symbol(&library, b"PyBytes_FromStringAndSize\0")?,
                 py_bytes_as_string_and_size: symbol(&library, b"PyBytes_AsStringAndSize\0")?,
                 py_capsule_new: symbol(&library, b"PyCapsule_New\0")?,
+                py_capsule_get_pointer: symbol(&library, b"PyCapsule_GetPointer\0")?,
                 py_cfunction_new_ex: symbol(&library, b"PyCFunction_NewEx\0")?,
                 py_run_string_flags: symbol(&library, b"PyRun_StringFlags\0")?,
                 py_err_occurred: symbol(&library, b"PyErr_Occurred\0")?,
@@ -303,49 +308,65 @@ impl CpythonApi {
 
     pub(crate) fn initialize(
         &mut self,
-        executable: &Path,
-        home: &Path,
-    ) -> Result<bool, PythonError> {
-        let requested_library = std::fs::canonicalize(&self.library_path).map_err(|error| {
-            PythonError::host(
+        installation: &PythonInstallation,
+    ) -> Result<(), PythonError> {
+        let requested = ProcessPythonEnvironment::capture(installation)?;
+        if requested.library != resolve_environment_path(&self.library_path)? {
+            return Err(PythonError::host(
                 "PythonConfigurationError",
-                format!(
-                    "could not resolve CPython library {}: {error}",
-                    self.library_path.display()
-                ),
-            )
-        })?;
+                "loaded CPython library differs from the selected environment",
+            ));
+        }
         let mut process_owner = PROCESS_INTERPRETER.lock().map_err(|_| {
             PythonError::host(
                 "PythonInitializationError",
                 "the process CPython identity lock was poisoned",
             )
         })?;
-        if let Some(active_library) = process_owner.library.as_ref() {
-            if active_library != &requested_library {
+        // An already-initialized library must stay resident even if admission
+        // fails. Never assign process ownership based on Py_IsInitialized alone.
+        let already_initialized = unsafe { (self.py_is_initialized)() != 0 };
+        self.initialized = already_initialized;
+        if let Some(active) = process_owner.environment.as_ref() {
+            if !active.same_installation(&requested) || !already_initialized {
                 return Err(PythonError::host(
                     "PythonConfigurationError",
                     format!(
-                        "this RunMat process already hosts CPython from {}; use OutOfProcess mode to select {}",
-                        active_library.display(),
-                        requested_library.display()
+                        "this RunMat process already owns CPython {} at {}; use OutOfProcess mode to select {} at {}",
+                        active.library.display(),
+                        active.prefix.display(),
+                        requested.library.display(),
+                        requested.prefix.display()
                     ),
                 ));
             }
+            let active = active.clone();
+            // Operations under the GIL can also retain process-owned wheel
+            // bytes. Drop this lock before taking the GIL on a running lane.
+            drop(process_owner);
+            return self.with_gil(|| unsafe { self.verify_environment(&active) });
+        }
+        if already_initialized {
+            return Err(PythonError::host(
+                "PythonConfigurationError",
+                "the initialized CPython environment has no verified RunMat owner; use OutOfProcess mode",
+            ));
+        }
+        if requested.is_venv() {
+            admit_venv_startup_environment()?;
         }
         // SAFETY: initialization occurs once on the interpreter lane before any
         // Python object exists. The decoded wide strings remain owned by this
         // process-resident table for the interpreter lifetime.
         unsafe {
-            if (self.py_is_initialized)() != 0 {
-                self.initialized = true;
-                process_owner.library = Some(requested_library);
-                return Ok(false);
+            self.program_name = self.decode_path(&requested.launcher)?;
+            if !requested.is_venv() {
+                self.python_home = self.decode_path(&installation.home)?;
             }
-            self.program_name = self.decode_path(executable)?;
-            self.python_home = self.decode_path(home)?;
             (self.py_set_program_name)(self.program_name);
-            (self.py_set_python_home)(self.python_home);
+            if !self.python_home.is_null() {
+                (self.py_set_python_home)(self.python_home);
+            }
             (self.py_initialize_ex)(0);
             if (self.py_is_initialized)() == 0 {
                 return Err(PythonError::host(
@@ -354,9 +375,87 @@ impl CpythonApi {
                 ));
             }
             self.initialized = true;
-            process_owner.library = Some(requested_library);
+            let verified = self.verify_environment(&requested);
+            // Initialization left this thread attached with the GIL. Relinquish
+            // it on both branches before another lane can try to use CPython.
+            let _ = (self.py_eval_save_thread)();
+            verified?;
+            // An unadmitted library may unload. Publish this global callback
+            // entry point only once the process owns its resident interpreter.
+            let _ = CAPSULE_GET_POINTER.set(self.py_capsule_get_pointer);
+            process_owner.environment = Some(requested);
         }
-        Ok(true)
+        Ok(())
+    }
+
+    /// Attach to a verified, initialized CPython process for one operation.
+    pub(super) fn with_gil<T>(&self, operation: impl FnOnce() -> T) -> T {
+        struct Gil<'a> {
+            api: &'a CpythonApi,
+            state: PyGilState,
+        }
+        impl Drop for Gil<'_> {
+            fn drop(&mut self) {
+                unsafe { (self.api.py_gil_state_release)(self.state) };
+            }
+        }
+        let _gil = Gil {
+            api: self,
+            state: unsafe { (self.py_gil_state_ensure)() },
+        };
+        operation()
+    }
+
+    /// The caller holds the GIL. Inspect the live sys dictionary without
+    /// importing packages, adding paths or creating workspace authority.
+    unsafe fn verify_environment(
+        &self,
+        expected: &ProcessPythonEnvironment,
+    ) -> Result<(), PythonError> {
+        let path = |name: &CStr| -> Result<PathBuf, PythonError> {
+            let value = unsafe { (self.py_sys_get_object)(name.as_ptr()) };
+            if value.is_null() {
+                return Err(PythonError::host(
+                    "PythonConfigurationError",
+                    format!(
+                        "initialized CPython did not report sys.{}",
+                        name.to_string_lossy()
+                    ),
+                ));
+            }
+            let observed = PathBuf::from(unsafe { unicode(self, value) }?);
+            if !observed.is_absolute() {
+                return Err(PythonError::host(
+                    "PythonConfigurationError",
+                    format!(
+                        "initialized CPython sys.{} is not absolute",
+                        name.to_string_lossy()
+                    ),
+                ));
+            }
+            Ok(observed)
+        };
+        let launcher = path(c"executable")?;
+        let prefix = resolve_environment_path(&path(c"prefix")?)?;
+        let base = resolve_environment_path(&path(c"base_prefix")?)?;
+        if launcher != expected.launcher
+            || prefix != expected.prefix
+            || base != expected.base_prefix
+        {
+            return Err(PythonError::host(
+                "PythonConfigurationError",
+                format!(
+                    "initialized CPython at {} (prefix {}, base {}) does not match the selected launcher {} (prefix {}, base {}); use OutOfProcess mode",
+                    launcher.display(),
+                    prefix.display(),
+                    base.display(),
+                    expected.launcher.display(),
+                    expected.prefix.display(),
+                    expected.base_prefix.display(),
+                ),
+            ));
+        }
+        Ok(())
     }
 
     unsafe fn decode_path(&self, path: &Path) -> Result<*mut c_void, PythonError> {
@@ -380,6 +479,30 @@ impl CpythonApi {
             Ok(decoded)
         }
     }
+}
+
+fn admit_venv_startup_environment() -> Result<(), PythonError> {
+    // Legacy Stable ABI initialization does not have private configuration
+    // storage or an isolated flag. Refuse conflicting process overrides; do
+    // not mutate the process environment or claim equivalence to python -I.
+    for name in [
+        "PYTHONHOME",
+        "PYTHONPATH",
+        "PYTHONPLATLIBDIR",
+        "PYTHONUSERBASE",
+        "PYTHONEXECUTABLE",
+        "__PYVENV_LAUNCHER__",
+    ] {
+        if std::env::var_os(name).is_some_and(|value| !value.is_empty()) {
+            return Err(PythonError::host(
+                "PythonConfigurationError",
+                format!(
+                    "the selected virtual environment conflicts with {name}; use OutOfProcess mode"
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 unsafe extern "C" fn release_owner_capsule(capsule: *mut PyObject) {
@@ -473,6 +596,10 @@ mod libc_flags {
     #[cfg(not(target_os = "macos"))]
     pub const RTLD_GLOBAL: i32 = 0x100;
 }
+
+#[cfg(all(test, unix))]
+#[path = "api/venv_tests.rs"]
+mod venv_tests;
 
 #[cfg(test)]
 mod tests {

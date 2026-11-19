@@ -100,11 +100,10 @@ impl Interpreter {
                 "CPython version could not be identified",
             ));
         };
-        let initialized_here = api.initialize(&installation.executable, &installation.home)?;
-        // SAFETY: this is the interpreter lane. It owns the initialization
-        // thread state and releases the GIL before entering its request loop.
-        unsafe {
-            let state = (api.py_gil_state_ensure)();
+        api.initialize(installation)?;
+        // SAFETY: the process owner verified the environment. This operation
+        // attaches the lane and releases the GIL even if bootstrap fails.
+        let (builtins, workspace) = api.with_gil(|| unsafe {
             let builtins_module = checked(
                 &api,
                 (api.py_import_import_module)(c"builtins".as_ptr()),
@@ -168,27 +167,24 @@ impl Interpreter {
             builtins.datetime = datetime;
             builtins.timedelta = timedelta;
             builtins.buffer_view = buffer_view;
-            (api.py_gil_state_release)(state);
-            if initialized_here {
-                let _thread_state = (api.py_eval_save_thread)();
-            }
-            let interpreter = Rc::new(Self {
-                api,
-                all_type_slots_inspectable: (major, minor) >= (3, 10),
-                builtins,
-                workspace,
-                objects: RefCell::new(BTreeMap::new()),
-                next_handle: Cell::new(1),
-                active_callbacks: RefCell::new(None),
-                self_reference: RefCell::new(Weak::new()),
-                owned_imports: RefCell::new(BTreeMap::new()),
-                module_path_list: RefCell::new(None),
-                inserted_module_paths: RefCell::new(Vec::new()),
-                managed_exposure_unverified: Cell::new(false),
-            });
-            *interpreter.self_reference.borrow_mut() = Rc::downgrade(&interpreter);
-            Ok(interpreter)
-        }
+            Ok::<_, PythonError>((builtins, workspace))
+        })?;
+        let interpreter = Rc::new(Self {
+            api,
+            all_type_slots_inspectable: (major, minor) >= (3, 10),
+            builtins,
+            workspace,
+            objects: RefCell::new(BTreeMap::new()),
+            next_handle: Cell::new(1),
+            active_callbacks: RefCell::new(None),
+            self_reference: RefCell::new(Weak::new()),
+            owned_imports: RefCell::new(BTreeMap::new()),
+            module_path_list: RefCell::new(None),
+            inserted_module_paths: RefCell::new(Vec::new()),
+            managed_exposure_unverified: Cell::new(false),
+        });
+        *interpreter.self_reference.borrow_mut() = Rc::downgrade(&interpreter);
+        Ok(interpreter)
     }
 
     pub(crate) fn metadata(

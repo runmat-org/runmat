@@ -1,21 +1,68 @@
 //! Process-wide CPython identity and private wheel lifetime authority.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use runmat_process_host::private_bytes::PrivateByteLease;
 
 use super::api::CpythonApi;
-use crate::PythonError;
+use crate::{PythonError, PythonInstallation};
+
+#[derive(Clone)]
+pub(super) struct ProcessPythonEnvironment {
+    pub(super) library: PathBuf,
+    pub(super) launcher: PathBuf,
+    pub(super) prefix: PathBuf,
+    pub(super) base_prefix: PathBuf,
+}
+
+impl ProcessPythonEnvironment {
+    pub(super) fn capture(installation: &PythonInstallation) -> Result<Self, PythonError> {
+        if !installation.executable.is_absolute() || !installation.executable.is_file() {
+            return Err(PythonError::host(
+                "PythonConfigurationError",
+                "the selected Python launcher must be an absolute file path",
+            ));
+        }
+        Ok(Self {
+            library: resolve_environment_path(&installation.library)?,
+            launcher: installation.executable.clone(),
+            prefix: resolve_environment_path(&installation.prefix)?,
+            base_prefix: resolve_environment_path(&installation.home)?,
+        })
+    }
+
+    pub(super) fn same_installation(&self, other: &Self) -> bool {
+        self.library == other.library
+            && self.prefix == other.prefix
+            && self.base_prefix == other.base_prefix
+    }
+
+    pub(super) fn is_venv(&self) -> bool {
+        self.prefix != self.base_prefix
+    }
+}
+
+pub(super) fn resolve_environment_path(path: &Path) -> Result<PathBuf, PythonError> {
+    std::fs::canonicalize(path).map_err(|error| {
+        PythonError::host(
+            "PythonConfigurationError",
+            format!(
+                "could not resolve Python environment path {}: {error}",
+                path.display()
+            ),
+        )
+    })
+}
 
 pub(super) struct ProcessInterpreterOwner {
-    pub(super) library: Option<PathBuf>,
+    pub(super) environment: Option<ProcessPythonEnvironment>,
     exposed_wheels: Vec<PrivateByteLease>,
 }
 
 pub(super) static PROCESS_INTERPRETER: Mutex<ProcessInterpreterOwner> =
     Mutex::new(ProcessInterpreterOwner {
-        library: None,
+        environment: None,
         exposed_wheels: Vec::new(),
     });
 
