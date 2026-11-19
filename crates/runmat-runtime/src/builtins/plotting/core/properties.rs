@@ -1,5 +1,9 @@
 #[path = "properties/text_input.rs"]
 mod text_input;
+// Keep the property schema private until a live UI component consumes it.
+#[cfg(test)]
+#[path = "properties/ui_style.rs"]
+mod ui_style;
 use runmat_plot::plots::figure::{AxesNextPlot, AxisLimitAxis};
 use runmat_plot::plots::{
     ColorMap, LegendStyle, NumericPlotData, PolarHistogramDisplayStyle, ShadingMode, TextStyle,

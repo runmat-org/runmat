@@ -921,26 +921,33 @@ pub(crate) fn parse_color_value(
 }
 
 pub(crate) fn color_from_name_or_token(name: &str) -> Option<Vec4> {
-    if let Some(color) = color_from_hex(name) {
-        return Some(color);
-    }
-    if name.chars().count() == 1 {
-        return name.chars().next().and_then(color_from_token);
-    }
-    match name.to_ascii_lowercase().as_str() {
-        "red" => Some(Vec4::new(1.0, 0.0, 0.0, 1.0)),
-        "green" => Some(Vec4::new(0.0, 1.0, 0.0, 1.0)),
-        "blue" => Some(Vec4::new(0.0, 0.0, 1.0, 1.0)),
-        "cyan" => Some(Vec4::new(0.0, 1.0, 1.0, 1.0)),
-        "magenta" => Some(Vec4::new(1.0, 0.0, 1.0, 1.0)),
-        "yellow" => Some(Vec4::new(1.0, 1.0, 0.0, 1.0)),
-        "black" => Some(Vec4::new(0.0, 0.0, 0.0, 1.0)),
-        "white" => Some(Vec4::new(1.0, 1.0, 1.0, 1.0)),
-        _ => None,
-    }
+    let [red, green, blue] =
+        rgb8_from_name_or_token(name)?.map(|channel| f32::from(channel) / 255.0);
+    Some(Vec4::new(red, green, blue, 1.0))
 }
 
-fn color_from_hex(name: &str) -> Option<Vec4> {
+/// Decode a named or hexadecimal color before choosing the rendering precision.
+pub(super) fn rgb8_from_name_or_token(name: &str) -> Option<[u8; 3]> {
+    if name.starts_with('#') {
+        return rgb8_from_hex(name);
+    }
+    [
+        ("red", "r", [255, 0, 0]),
+        ("green", "g", [0, 255, 0]),
+        ("blue", "b", [0, 0, 255]),
+        ("cyan", "c", [0, 255, 255]),
+        ("magenta", "m", [255, 0, 255]),
+        ("yellow", "y", [255, 255, 0]),
+        ("black", "k", [0, 0, 0]),
+        ("white", "w", [255, 255, 255]),
+    ]
+    .into_iter()
+    .find_map(|(long, short, rgb)| {
+        (name.eq_ignore_ascii_case(long) || name.eq_ignore_ascii_case(short)).then_some(rgb)
+    })
+}
+
+fn rgb8_from_hex(name: &str) -> Option<[u8; 3]> {
     let hex = name.strip_prefix('#')?;
     let expanded;
     let digits = match hex.len() {
@@ -952,24 +959,12 @@ fn color_from_hex(name: &str) -> Option<Vec4> {
         _ => return None,
     };
     let value = u32::from_str_radix(digits, 16).ok()?;
-    let r = ((value >> 16) & 0xff) as f32 / 255.0;
-    let g = ((value >> 8) & 0xff) as f32 / 255.0;
-    let b = (value & 0xff) as f32 / 255.0;
-    Some(Vec4::new(r, g, b, 1.0))
+    let [_, red, green, blue] = value.to_be_bytes();
+    Some([red, green, blue])
 }
 
 pub(crate) fn color_from_token(token: char) -> Option<Vec4> {
-    match token {
-        'r' | 'R' => Some(Vec4::new(1.0, 0.0, 0.0, 1.0)),
-        'g' | 'G' => Some(Vec4::new(0.0, 1.0, 0.0, 1.0)),
-        'b' | 'B' => Some(Vec4::new(0.0, 0.0, 1.0, 1.0)),
-        'c' | 'C' => Some(Vec4::new(0.0, 1.0, 1.0, 1.0)),
-        'm' | 'M' => Some(Vec4::new(1.0, 0.0, 1.0, 1.0)),
-        'y' | 'Y' => Some(Vec4::new(1.0, 1.0, 0.0, 1.0)),
-        'k' | 'K' => Some(Vec4::new(0.0, 0.0, 0.0, 1.0)),
-        'w' | 'W' => Some(Vec4::new(1.0, 1.0, 1.0, 1.0)),
-        _ => None,
-    }
+    color_from_name_or_token(token.encode_utf8(&mut [0; 4]))
 }
 
 fn is_style_token(opts: &LineStyleParseOptions, token: &str) -> bool {
