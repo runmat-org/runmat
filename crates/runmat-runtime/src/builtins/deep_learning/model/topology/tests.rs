@@ -138,6 +138,83 @@ fn connection_table(sources: &[&str], destinations: &[&str]) -> Value {
 }
 
 #[test]
+fn declared_predictor_order_is_independent_of_layers_and_connection_rows() {
+    use super::super::ports::named_predictors::NamedPredictors;
+    use crate::call::FunctionArgumentView;
+    use runmat_builtins::DeepLearningLayerKind as K;
+    use runmat_value::{CharArray, StringArray};
+
+    let input = |name| {
+        object_with_identity(
+            K::FeatureInput.class(),
+            [("Name", name), ("InputSize", Value::Num(2.))],
+        )
+        .unwrap()
+    };
+    let layers = [
+        input(Value::CharArray(CharArray::new_row("attention_mask"))),
+        input(Value::CharArray(CharArray::new_row("入力🧪"))),
+        input(Value::string("seg_ids")),
+        object_with_identity(
+            K::Addition.class(),
+            vec![
+                ("Name", Value::string("result")),
+                ("NumInputs", Value::Num(3.)),
+            ],
+        )
+        .unwrap(),
+    ];
+    let edges = connection_table(
+        &["seg_ids/out", "attention_mask", "入力🧪/out"],
+        &["result/in2", "result/in3", "result/in1"],
+    );
+    // Topology still owns destination port order, not the order an importer
+    // happened to supply external predictors or Connection-table rows.
+    let graph = Topology::inspect(&layers, Some(&edges), "test").unwrap();
+    let source = |layer| Some(DataPort { layer, port: 0 });
+    assert_eq!(
+        graph.data_sources.as_ref().unwrap()[3],
+        [source(1), source(2), source(0)]
+    );
+    let names = StringArray::new(
+        vec!["入力🧪".into(), "attention_mask".into(), "seg_ids".into()],
+        vec![1, 3],
+    )
+    .unwrap();
+    let bindings = NamedPredictors::admit(&layers, &names, None, "test").unwrap();
+    let source_values = [
+        Value::Num(4.),
+        Value::Bool(true),
+        Value::Int(runmat_value::IntValue::U8(2)),
+    ];
+    let inputs = bindings
+        .bind_named(&[
+            ("seg_ids", &source_values[2]),
+            ("入力🧪", &source_values[0]),
+            ("attention_mask", &source_values[1]),
+        ])
+        .unwrap();
+    let ordered = bindings
+        .bind_positional(FunctionArgumentView::from_slice(&source_values))
+        .unwrap();
+    for bound in [inputs, ordered] {
+        for ((input, layer_index), expected) in bound.ordered().zip([1, 0, 2]).zip(&source_values) {
+            assert_eq!(input.layer_index, layer_index);
+            assert!(
+                std::ptr::eq(input.value, expected),
+                "values remain borrowed under the caller's roots"
+            );
+        }
+    }
+    let error = Topology::for_dlnetwork(&layers, Some(&edges), "test")
+        .err()
+        .expect("second typed input remains outside the host inference profile");
+    assert!(error
+        .to_string()
+        .contains("layer is not supported by the host DAG inference profile"));
+}
+
+#[test]
 fn layer_graph_retains_fan_out_and_ordered_merge_ports_without_executing_a_chain() {
     use crate::builtins::common::test_support::builtin_arguments as args;
     use crate::builtins::deep_learning::graph::layer_graph_builtin;

@@ -7,6 +7,11 @@ use super::topology::Topology;
 use super::{deep_learning_error, layer_names, logical_scalar, scalar_text, DLNETWORK_CLASS};
 use crate::{call::FunctionArgumentView, BuiltinResult};
 
+// The host plan still admits one primary predictor. Keep this prerequisite
+// test-compiled until a caller can carry all bound roots through execution.
+#[cfg(test)]
+pub(super) mod named_predictors;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::builtins::deep_learning) enum Port {
     Data,
