@@ -79,14 +79,53 @@ fn discover_known_project_symbols(source_name: Option<&str>) -> HashSet<String> 
 
 impl RunMatSession {
     pub(super) fn configure_debugger_source_service(&self) {
-        use runmat_parser::debugger::{parse_debug_stop_request, DebugStopRequest};
+        use runmat_parser::debugger::{
+            parse_debug_stop_request, DebugStopLocation, DebugStopRequest,
+        };
+        use runmat_runtime::debug_context::DebuggerCommand;
         let compat = self.compat_mode;
         let awaits = self.top_level_await_enabled;
         let project = self.project_handoff.clone();
         self.runtime_context
-            .set_debugger_command_handler(Some(Rc::new(move |runtime, words| {
+            .set_debugger_command_handler(Some(Rc::new(move |runtime, command| {
                 let project = project.clone();
                 Box::pin(async move {
+                    let words = match command {
+                        DebuggerCommand::Words(words) => words,
+                        DebuggerCommand::Restore(saved) => {
+                            let mut compiled = HashMap::new();
+                            let mut sites = Vec::with_capacity(saved.len());
+                            for item in &saved {
+                                let unit = match compiled.entry(item.file.as_str()) {
+                                    std::collections::hash_map::Entry::Occupied(entry) => {
+                                        entry.into_mut()
+                                    }
+                                    std::collections::hash_map::Entry::Vacant(entry) => entry
+                                        .insert(
+                                            compile_debugger_unit(
+                                                &runtime,
+                                                &item.file,
+                                                compat,
+                                                awaits,
+                                                project.as_ref(),
+                                            )
+                                            .await?,
+                                        ),
+                                };
+                                let location = match item.anonymous {
+                                    Some(ordinal) => DebugStopLocation::Anonymous {
+                                        line: item.line,
+                                        ordinal,
+                                    },
+                                    None => DebugStopLocation::Line(item.line),
+                                };
+                                let (_, site) =
+                                    unit.prepare_debugger_breakpoint(&runtime, None, location)?;
+                                sites.push((site, item.expression.as_deref()));
+                            }
+                            return runtime.record_source_breakpoints(sites);
+                        }
+                    };
                     let words = words.iter().map(String::as_str).collect::<Vec<_>>();
                     let request = parse_debug_stop_request(&words, ParserOptions::new(compat))
                         .map_err(|error| {
@@ -104,17 +143,14 @@ impl RunMatSession {
                             .with_identifier("RunMat:dbstop:EventUnavailable")
                             .build());
                     };
-                    let unit = runtime
-                        .cpu_cooperation()
-                        .await_cancellable(runtime.scope(super::dynamic::compile_debugger_source(
-                            &runtime,
-                            target.path,
-                            compat,
-                            awaits,
-                            project.as_ref(),
-                        )))
-                        .await
-                        .map_err(|error| error.into_runtime_error())??;
+                    let unit = compile_debugger_unit(
+                        &runtime,
+                        target.path,
+                        compat,
+                        awaits,
+                        project.as_ref(),
+                    )
+                    .await?;
                     unit.register_debugger_breakpoint(
                         &runtime,
                         target.function_path,
@@ -695,6 +731,22 @@ impl RunMatSession {
             removed_names,
         ))
     }
+}
+
+async fn compile_debugger_unit(
+    runtime: &runmat_runtime::context::RuntimeContext,
+    file: &str,
+    compat: runmat_parser::CompatMode,
+    awaits: bool,
+    project: Option<&runmat_package::FrozenProjectHandoff>,
+) -> Result<crate::ExecutableUnit, RuntimeError> {
+    runtime
+        .cpu_cooperation()
+        .await_cancellable(runtime.scope(super::dynamic::compile_debugger_source(
+            runtime, file, compat, awaits, project,
+        )))
+        .await
+        .map_err(|error| error.into_runtime_error())?
 }
 
 pub(super) fn prepare_script_debugger<'a>(

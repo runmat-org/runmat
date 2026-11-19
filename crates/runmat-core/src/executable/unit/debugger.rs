@@ -37,6 +37,18 @@ impl ExecutableUnit {
         location: DebugStopLocation<'_>,
         condition: Option<&str>,
     ) -> Result<DebuggerStatementLocation, runmat_runtime::RuntimeError> {
+        let (statement, site) = self.prepare_debugger_breakpoint(runtime, marker, location)?;
+        runtime.record_source_breakpoint(site, condition)?;
+        Ok(statement)
+    }
+
+    pub(crate) fn prepare_debugger_breakpoint(
+        &self,
+        runtime: &RuntimeContext,
+        marker: Option<&str>,
+        location: DebugStopLocation<'_>,
+    ) -> Result<(DebuggerStatementLocation, SourceBreakpointSite), runmat_runtime::RuntimeError>
+    {
         let unavailable = |message: String| {
             runmat_runtime::build_runtime_error(message)
                 .with_identifier("RunMat:Debug:StatementStopUnavailable")
@@ -50,11 +62,11 @@ impl ExecutableUnit {
                     "the selected source has no executable statement at that location".into(),
                 )
             })?;
-        let site = statement.source_site().ok_or_else(|| {
-            unavailable("the selected statement has no issued file address".into())
-        })?;
-        runtime.record_source_breakpoint(site.clone(), condition)?;
-        Ok(statement)
+        let site = statement
+            .source_site()
+            .ok_or_else(|| unavailable("the selected statement has no issued file address".into()))?
+            .clone();
+        Ok((statement, site))
     }
 
     /// Resolve parsed debugger operands against this unit's immutable local

@@ -22,6 +22,8 @@ use crate::builtins::common::tensor;
 use crate::console::{record_console_line, ConsoleStream};
 use crate::{BuiltinResult, RuntimeError};
 
+mod saved;
+
 runmat_thread_local! {
     static LOCKED_FUNCTIONS: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
@@ -566,23 +568,18 @@ async fn dbstop_builtin(
         &DBSTOP_ERROR_TOO_MANY_OUTPUTS,
         "dbstop",
     )?;
-    let words = args
-        .view()
-        .iter()
-        .map(|word| {
-            text_value(word, "dbstop")?.ok_or_else(|| {
-                crate::build_runtime_error("dbstop expects command text")
-                    .with_identifier("RunMat:dbstop:InvalidInput")
-                    .build()
-            })
-        })
-        .collect::<BuiltinResult<Vec<_>>>()?;
     let runtime = runtime.ok_or_else(|| {
         crate::build_runtime_error("dbstop requires a runtime session")
             .with_identifier("RunMat:dbstop:SourceCompilationUnavailable")
             .build()
     })?;
-    runtime.register_debugger_command(words).await?;
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(&runtime),
+        "dbstop",
+        "breakpoint capture requires an unrestricted workspace",
+    )?;
+    let request = saved::parse_command(args.view())?;
+    runtime.register_debugger_command(request).await?;
     Ok(empty_value())
 }
 

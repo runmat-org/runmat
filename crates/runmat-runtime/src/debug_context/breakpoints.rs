@@ -124,30 +124,44 @@ impl RuntimeContext {
         site: SourceBreakpointSite,
         condition: Option<&str>,
     ) -> Result<(), RuntimeError> {
-        if site.session != self.local_identity() {
-            return Err(
-                build_runtime_error("breakpoint belongs to a different runtime session")
-                    .with_identifier("RunMat:Debug:ForeignBreakpoint")
-                    .build(),
-            );
-        }
-        if condition.is_some_and(|condition| condition.trim().is_empty()) {
-            return Err(
-                build_runtime_error("breakpoint condition must be a nonempty expression")
-                    .with_identifier("RunMat:Debug:InvalidCondition")
-                    .build(),
-            );
-        }
+        self.record_source_breakpoints([(site, condition)])
+    }
+
+    /// Validate a complete restore before changing the session registry.
+    pub fn record_source_breakpoints<'a>(
+        &self,
+        sites: impl IntoIterator<Item = (SourceBreakpointSite, Option<&'a str>)>,
+    ) -> Result<(), RuntimeError> {
         require_unbounded_workspace(
             Some(self),
             "debugger breakpoint storage",
             "retained breakpoint metadata requires an unrestricted workspace",
         )?;
+        let sites = sites
+            .into_iter()
+            .map(|(site, condition)| {
+                if site.session != self.local_identity() {
+                    return Err(build_runtime_error(
+                        "breakpoint belongs to a different runtime session",
+                    )
+                    .with_identifier("RunMat:Debug:ForeignBreakpoint")
+                    .build());
+                }
+                if condition.is_some_and(|condition| condition.trim().is_empty()) {
+                    return Err(build_runtime_error(
+                        "breakpoint condition must be a nonempty expression",
+                    )
+                    .with_identifier("RunMat:Debug:InvalidCondition")
+                    .build());
+                }
+                Ok((site, condition.map(Arc::from)))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         self.state()
             .debugger_breakpoints
             .borrow_mut()
             .sources
-            .insert(site, condition.map(Arc::from));
+            .extend(sites);
         Ok(())
     }
 

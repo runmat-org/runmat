@@ -842,6 +842,35 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
             )
             .unwrap()
             .unwrap();
+        assert!(session
+            .runtime_context()
+            .remove_source_breakpoint(script_stop.source_site().unwrap()));
+        let restore = format!(
+            "s.file = '{}'; s.line = 2; s.anonymous = 0; s.expression = {{'debugValue == 41'}};",
+            script_path.replace('\'', "''"),
+        );
+        let saved = block_on(session.run(&restore)).unwrap();
+        assert!(!saved.has_errors(), "{saved:?}");
+        drop(saved);
+        let invalid = block_on(
+            session.run("bad = [s s]; bad(2).file = 'missing_breakpoint_fixture.m'; dbstop(bad);"),
+        )
+        .unwrap();
+        assert!(
+            invalid
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "RunMat:dbstop:FileNotFound"),
+            "a missing file must reject the saved list: {invalid:?}"
+        );
+        assert!(
+            !session.runtime_context().has_source_breakpoints(),
+            "restore must not publish only the first file"
+        );
+        drop(invalid);
+        let restored = block_on(session.run("dbstop(s);")).unwrap();
+        assert!(!restored.has_errors(), "{restored:?}");
+        drop(restored);
         prompts.store(0, std::sync::atomic::Ordering::Relaxed);
         assert!(block_on(session.invoke_executable(
             &script_unit,

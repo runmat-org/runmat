@@ -7,6 +7,13 @@ const COMMAND: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "File, optional location, and optional condition for the breakpoint.",
 }];
+const SAVED: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "breakpoints",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Structure array containing saved file breakpoint records.",
+}];
 
 pub const DBSTOP_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DBSTOP.TOO_MANY_OUTPUTS",
@@ -16,11 +23,18 @@ pub const DBSTOP_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDe
 };
 
 pub const DBSTOP_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "dbstop in file [at location] [if expression]",
-        inputs: &COMMAND,
-        outputs: &[],
-    }],
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "dbstop in file [at location] [if expression]",
+            inputs: &COMMAND,
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "dbstop(breakpoints)",
+            inputs: &SAVED,
+            outputs: &[],
+        },
+    ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[DBSTOP_ERROR_TOO_MANY_OUTPUTS],
@@ -104,7 +118,8 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Current limits",
             paragraphs: &[
                 "Breakpoints apply to the saved revision used when you set them. Set the breakpoint again after editing the file.",
-                "Event breakpoints, anonymous-function stops, and restoring a saved breakpoint list are unavailable in this implementation.",
+                "`dbstop(b)` restores the file breakpoints in a saved structure. It resolves the recorded files and lines again before installing the breakpoints.",
+                "Event breakpoints and anonymous-function stops are unavailable in this implementation.",
             ],
         },
     ],
@@ -116,7 +131,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         compatibility: BuiltinExampleCompatibility::Matlab,
         harness: BuiltinExampleHarness::NativeFilesystem,
         fixture: BuiltinExampleFixture::Filesystem(BuiltinFilesystemFixture {
-            id: BuiltinFilesystemFixtureId { local_name: "dbstop-file" },
+            id: BuiltinExampleFixtureId { local_name: "dbstop-file" },
             root: BuiltinFilesystemRoot::IsolatedWorkspace,
             entries: &[BuiltinFilesystemEntry::File {
                 relative_path: "speed.m",

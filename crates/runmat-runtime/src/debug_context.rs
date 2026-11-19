@@ -9,12 +9,26 @@ use std::cell::RefCell;
 
 pub mod breakpoints;
 
+#[derive(Debug)]
+pub enum DebuggerCommand {
+    Words(Vec<String>),
+    Restore(Vec<SavedFileBreakpoint>),
+}
+
+#[derive(Debug)]
+pub struct SavedFileBreakpoint {
+    pub file: String,
+    pub line: std::num::NonZeroUsize,
+    pub anonymous: Option<std::num::NonZeroUsize>,
+    pub expression: Option<String>,
+}
+
 /// The session's source compiler handles debugger declarations without
-/// executing the searched file. Arguments are the evaluated command words.
+/// executing the searched file.
 pub type DebuggerCommandHandler =
     dyn Fn(
         crate::context::RuntimeContext,
-        Vec<String>,
+        DebuggerCommand,
     ) -> crate::context::RuntimeServiceFuture<Result<(), crate::RuntimeError>>;
 
 impl crate::context::RuntimeContext {
@@ -27,7 +41,7 @@ impl crate::context::RuntimeContext {
 
     pub async fn register_debugger_command(
         &self,
-        words: Vec<String>,
+        request: DebuggerCommand,
     ) -> Result<(), crate::RuntimeError> {
         crate::context::host_allocation::require_unbounded_workspace(
             Some(self),
@@ -45,7 +59,7 @@ impl crate::context::RuntimeContext {
                     .with_identifier("RunMat:dbstop:SourceCompilationUnavailable")
                     .build()
             })?;
-        handler(self.clone(), words).await
+        handler(self.clone(), request).await
     }
 }
 
