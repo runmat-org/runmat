@@ -144,20 +144,38 @@ impl RuntimeContext {
         &self,
         location: &WebFileLocation<'_>,
     ) -> Result<ExternalWebLaunch, RuntimeError> {
+        let launcher = self
+            .service_ports()
+            .external_web()
+            .filter(|_| self.execution_assignment().is_none())
+            .filter(|launcher| launcher.supports_external_web_file());
         let host = self
             .service_ports()
             .host()
-            .filter(|host| host.supports_external_web_file())
-            .ok_or_else(unavailable)?;
+            .filter(|host| launcher.is_none() && host.supports_external_web_file());
+        if launcher.is_none() && host.is_none() {
+            return Err(unavailable());
+        }
         let file = self
             .scope(async { ExternalWebFile::capture(location) })
             .await?;
         let file = std::rc::Rc::new(file);
-        let status = self
-            .cpu_cooperation()
+        let budget = self.cpu_cooperation();
+        let cancellation = budget.cancellation_token();
+        let status = budget
             .await_cancellable(async {
                 file.check_current()?;
-                host.launch_external_web_file(file.clone()).await
+                let mut pending = if let Some(launcher) = launcher {
+                    launcher.launch_external_web_file(file.clone(), cancellation)
+                } else {
+                    host.expect("selected file launcher or host")
+                        .launch_external_web_file(file.clone())
+                };
+                poll_fn(|cx| {
+                    file.check_current()?;
+                    pending.as_mut().poll(cx)
+                })
+                .await
             })
             .await
             .map_err(|error| error.into_runtime_error_in_context(Some(self)))??;
@@ -275,15 +293,27 @@ impl ExternalWebFile {
             ));
         }
         grant.check_current().map_err(file_error)?;
-        if !std::fs::metadata(grant.path())
-            .map_err(file_error)?
-            .is_file()
-        {
-            return Err(invalid("the selected location is not a file"));
-        }
-        grant.check_current().map_err(file_error)?;
         let mut url = url::Url::from_file_path(grant.path())
             .map_err(|_| invalid("the native file grant cannot be represented as a URL"))?;
+        if url.has_host() || url.path().starts_with("//") {
+            return Err(invalid("the native browser requires a local file URL"));
+        }
+        if !grant
+            .path()
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                ["html", "htm", "xhtml"]
+                    .iter()
+                    .any(|valid| extension.eq_ignore_ascii_case(valid))
+            })
+            || !std::fs::symlink_metadata(grant.path())
+                .map_err(file_error)?
+                .is_file()
+        {
+            return Err(invalid("the selected location must be a regular HTML file"));
+        }
+        grant.check_current().map_err(file_error)?;
         if let WebFileLocation::AbsoluteFileUrl(original) = location {
             url.set_query(original.query());
             url.set_fragment(original.fragment());
@@ -505,3 +535,6 @@ mod tests {
         assert_eq!(polls.get(), 1);
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod native_files_tests;

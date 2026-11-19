@@ -63,12 +63,13 @@ mod macos {
     use runmat_execution::CancellationToken;
     use runmat_runtime::{
         context::{
-            ExternalWebLaunch, ExternalWebTarget, RuntimeExternalWebService, RuntimeServiceFuture,
+            ExternalWebFile, ExternalWebLaunch, ExternalWebTarget, RuntimeExternalWebService,
+            RuntimeServiceFuture,
         },
         execution::ExecutionServiceError,
         RuntimeError,
     };
-    use std::{ffi::c_void, ptr};
+    use std::{ffi::c_void, ptr, rc::Rc};
 
     pub(super) struct Launcher;
 
@@ -80,10 +81,35 @@ mod macos {
         ) -> RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>> {
             // The invocation owns this effect. No shell, foreground browser
             // process or detached runtime task is created here.
-            Box::pin(async move { launch(&target, &cancellation) })
+            Box::pin(async move { launch(target.as_str(), None, &cancellation, || Ok(())) })
+        }
+
+        fn supports_external_web_file(&self) -> bool {
+            true
+        }
+
+        fn launch_external_web_file(
+            &self,
+            file: Rc<ExternalWebFile>,
+            cancellation: CancellationToken,
+        ) -> RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>> {
+            Box::pin(async move {
+                file.check_current()?;
+                // Look up the HTTPS handler, then give that exact application
+                // the authorized local item. Never dispatch a file association.
+                launch(
+                    file.url().as_str(),
+                    Some(DEFAULT_BROWSER_LOOKUP_URL),
+                    &cancellation,
+                    || file.check_current(),
+                )
+            })
         }
     }
 
+    // Launch Services just consults the registered HTTPS handler for this
+    // lookup. It never opens this URL or accesses the network.
+    const DEFAULT_BROWSER_LOOKUP_URL: &str = "https://example.invalid/";
     const APPLICATION_NOT_FOUND: i32 = -10814;
     const ROLES_ALL: u32 = u32::MAX;
     // kLSLaunchDefaults (LSOpen.h) already specifies an asynchronous open.
@@ -109,33 +135,31 @@ mod macos {
     }
 
     fn launch(
-        target: &ExternalWebTarget,
+        item: &str,
+        browser_lookup: Option<&str>,
         cancellation: &CancellationToken,
+        authorize: impl FnOnce() -> Result<(), RuntimeError>,
     ) -> Result<ExternalWebLaunch, RuntimeError> {
-        let bytes = target.as_str().as_bytes();
-        let Ok(length) = isize::try_from(bytes.len()) else {
+        check_cancellation(cancellation)?;
+        let Some(url) = url_ref(item) else {
             return Ok(ExternalWebLaunch::LaunchFailed);
         };
-        // SAFETY: bytes remain live for the call; CoreFoundation copies them.
-        // Every non-null Create/Copy result below receives one owning wrapper.
-        let raw_url = unsafe {
-            CFURLCreateWithBytes(
-                ptr::null(),
-                bytes.as_ptr(),
-                length,
-                kCFStringEncodingUTF8,
-                ptr::null(),
-            )
+        let lookup = match browser_lookup {
+            None => None,
+            Some(address) => match url_ref(address) {
+                Some(browser_url) => Some(browser_url),
+                None => return Ok(ExternalWebLaunch::LaunchFailed),
+            },
         };
-        if raw_url.is_null() {
-            return Ok(ExternalWebLaunch::LaunchFailed);
-        }
-        let url = unsafe { CFURL::wrap_under_create_rule(raw_url) };
         let mut raw_error: CFErrorRef = ptr::null_mut();
-        // Look up the exact URL scheme, including mailto. A missing handler is
-        // never replaced by Safari or a default HTTP handler.
+        // SAFETY: the lookup URL lives through the call. Requested external
+        // schemes (including mailto) use their own registered handler.
         let raw_app = unsafe {
-            LSCopyDefaultApplicationURLForURL(url.as_concrete_TypeRef(), ROLES_ALL, &mut raw_error)
+            LSCopyDefaultApplicationURLForURL(
+                lookup.as_ref().unwrap_or(&url).as_concrete_TypeRef(),
+                ROLES_ALL,
+                &mut raw_error,
+            )
         };
         let error =
             (!raw_error.is_null()).then(|| unsafe { CFError::wrap_under_create_rule(raw_error) });
@@ -151,7 +175,7 @@ mod macos {
             launch_flags: LAUNCH_DEFAULTS,
             async_ref_con: ptr::null_mut(),
         };
-        issue_launch(cancellation, || {
+        issue_launch(cancellation, authorize, || {
             // SAFETY: spec's retained app and array outlive this call. The
             // optional returned URL is not requested. Success means the OS
             // accepted the open, not that a page finished loading.
@@ -159,16 +183,42 @@ mod macos {
         })
     }
 
+    fn url_ref(address: &str) -> Option<CFURL> {
+        let bytes = address.as_bytes();
+        let length = isize::try_from(bytes.len()).ok()?;
+        // SAFETY: CoreFoundation copies the live bytes. A non-null result is
+        // one owned Create reference.
+        let raw_url = unsafe {
+            CFURLCreateWithBytes(
+                ptr::null(),
+                bytes.as_ptr(),
+                length,
+                kCFStringEncodingUTF8,
+                ptr::null(),
+            )
+        };
+        (!raw_url.is_null()).then(|| unsafe { CFURL::wrap_under_create_rule(raw_url) })
+    }
+
     fn issue_launch(
         cancellation: &CancellationToken,
+        authorize: impl FnOnce() -> Result<(), RuntimeError>,
         open: impl FnOnce() -> i32,
     ) -> Result<ExternalWebLaunch, RuntimeError> {
         // The synchronous lookup could overlap cancellation on another
         // thread. Use the invocation's original token at the OS effect itself.
-        if cancellation.is_cancelled() {
-            return Err(ExecutionServiceError::Cancelled.into_runtime_error());
-        }
+        check_cancellation(cancellation)?;
+        authorize()?;
+        check_cancellation(cancellation)?;
         Ok(launch_status(open()))
+    }
+
+    fn check_cancellation(cancellation: &CancellationToken) -> Result<(), RuntimeError> {
+        if cancellation.is_cancelled() {
+            Err(ExecutionServiceError::Cancelled.into_runtime_error())
+        } else {
+            Ok(())
+        }
     }
 
     fn lookup_failure(error: Option<&CFError>) -> ExternalWebLaunch {
@@ -236,15 +286,35 @@ mod macos {
             let source = runmat_execution::cancellation::CancellationSource::new();
             let original = source.token();
             assert_eq!(
-                issue_launch(&original, || 0).unwrap(),
+                issue_launch(&original, || Ok(()), || 0).unwrap(),
                 ExternalWebLaunch::Opened
             );
             // Model an invocation cancelled while the default-app lookup was
             // in progress. The boundary never calls the OS launch closure.
             source.cancel(runmat_execution::CancellationReason::User);
-            let error =
-                issue_launch(&original, || panic!("cancelled launch reached the OS")).unwrap_err();
+            let error = issue_launch(
+                &original,
+                || Ok(()),
+                || panic!("cancelled launch reached the OS"),
+            )
+            .unwrap_err();
             assert!(runmat_runtime::runtime_error::error_has_control_cancellation_origin(&error));
+
+            let current = runmat_execution::cancellation::CancellationSource::new().token();
+            let error = issue_launch(
+                &current,
+                || {
+                    Err(runmat_runtime::build_runtime_error("file grant revoked")
+                        .with_identifier("RunMat:web:ExternalFileUnavailable")
+                        .build())
+                },
+                || panic!("revoked file grant reached the OS"),
+            )
+            .unwrap_err();
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:web:ExternalFileUnavailable")
+            );
         }
     }
 }

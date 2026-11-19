@@ -229,7 +229,9 @@ pub(super) const ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 heading: "Open local content",
                 paragraphs: &[
                     "A host with an HTML Viewer presenter can show a local HTML file or a text:// address. With no inputs, `web` selects the most recent Viewer or opens a blank tab. `-new` requests a new tab; `-noaddressbox` hides the address box and `-notoolbar` hides both controls on newly created tabs. Use `close(viewer)` to close a returned tab on its owning session.",
-                    "A Viewer presenter can receive a primary document of up to 16 MiB. Related assets need separate host support. Opening a local file with `-browser` requires a file launcher and a stable native filesystem grant. The standard CLI launchers support external URLs only and report that the Viewer or file launcher is unavailable for these forms.",
+                    "A Viewer presenter can receive a primary document of up to 16 MiB. Related assets need separate host support. The CLI does not install an HTML Viewer.",
+                    "In an interactive macOS terminal, call `web('report.html','-browser')` to open a local report in your default web browser. The file must be a regular HTML, HTM, or XHTML file that the selected filesystem can expose as a stable native path. A sealed workspace or virtual filesystem cannot export a file this way. The standard Windows and Linux CLI launchers accept external URLs only.",
+                    "You can also pass an absolute local URL such as `file:///Users/you/report.html`. The operating system and browser decide whether the opened document retains a URL query or fragment.",
                 ],
             },
         ],

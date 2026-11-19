@@ -105,8 +105,8 @@ impl RunMatSession {
         self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
     }
 
-    /// Select an external URL launcher without replacing console, interaction,
-    /// graphics or the host's separate captured-file launch authority.
+    /// Select a browser launcher without replacing console, interaction or
+    /// graphics. Local file launch still requires a separate filesystem grant.
     pub fn install_external_web_service(
         &mut self,
         service: Rc<dyn runmat_runtime::context::RuntimeExternalWebService>,

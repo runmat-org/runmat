@@ -81,7 +81,8 @@ impl ExternalWebLaunch {
     }
 }
 
-/// An explicitly selected application launcher for external URLs only.
+/// An explicitly selected application launcher for external URLs and,
+/// when supported, local HTML documents authorized by the selected filesystem.
 /// Installing this port does not replace console, interaction or file services.
 pub trait RuntimeExternalWebService {
     fn launch_external_web(
@@ -89,6 +90,22 @@ pub trait RuntimeExternalWebService {
         target: ExternalWebTarget,
         cancellation: CancellationToken,
     ) -> super::RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>>;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn supports_external_web_file(&self) -> bool {
+        false
+    }
+
+    /// Submit one previously authorized file to the system web browser.
+    /// Before the OS handoff, recheck the original token and file grant.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn launch_external_web_file(
+        &self,
+        _file: std::rc::Rc<ExternalWebFile>,
+        _cancellation: CancellationToken,
+    ) -> super::RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>> {
+        Box::pin(async { Err(unavailable()) })
+    }
 }
 
 impl RuntimeContext {
