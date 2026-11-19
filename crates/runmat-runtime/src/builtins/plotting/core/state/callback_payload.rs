@@ -7,7 +7,13 @@ pub(crate) fn callback_payload_valid(
     kind: GraphicsCallbackKind,
     payload: &GraphicsCallbackRolePayload,
 ) -> bool {
-    callback_payload_valid_at_scene(registered, kind, payload, payload.figure_and_scene().1)
+    validate(
+        registered,
+        kind,
+        payload,
+        payload.figure_and_scene().1,
+        true,
+    )
 }
 
 pub(crate) fn callback_payload_valid_at_scene(
@@ -16,11 +22,25 @@ pub(crate) fn callback_payload_valid_at_scene(
     payload: &GraphicsCallbackRolePayload,
     admitted_scene: &GraphicsSceneLease,
 ) -> bool {
+    validate(registered, kind, payload, admitted_scene, false)
+}
+
+fn validate(
+    registered: &GraphicsReceiverRef,
+    kind: GraphicsCallbackKind,
+    payload: &GraphicsCallbackRolePayload,
+    admitted_scene: &GraphicsSceneLease,
+    activating: bool,
+) -> bool {
     if !payload.matches_role(kind) {
         return false;
     }
     let (figure, _) = payload.figure_and_scene();
-    if !figure.shares_lease(registered) {
+    let source = match payload {
+        GraphicsCallbackRolePayload::AppButton { control, .. } => control,
+        _ => figure,
+    };
+    if !source.shares_lease(registered) {
         return false;
     }
     let GraphicsReceiverKind::Figure { figure: number } = figure.kind() else {
@@ -53,6 +73,9 @@ pub(crate) fn callback_payload_valid_at_scene(
     };
     match payload {
         GraphicsCallbackRolePayload::Action { axes, .. } => axes_index(axes).is_some(),
+        GraphicsCallbackRolePayload::AppButton { control, .. } => {
+            super::app_control::button_matches(state, number, control, kind, activating)
+        }
         GraphicsCallbackRolePayload::Filter { axes, target, .. } => {
             let Some(index) = axes_index(axes) else {
                 return false;

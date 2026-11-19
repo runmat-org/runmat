@@ -1,7 +1,9 @@
 use super::*;
 use crate::context::{
-    GraphicsCallbackReceipt, GraphicsFlushDisposition, GraphicsFlushReceipt, GraphicsFlushRequest,
-    GraphicsPresentation, RuntimeGraphicsFlushOperation, RuntimeServicePorts,
+    GraphicsCallbackHostEvent, GraphicsCallbackHostFailure, GraphicsCallbackReceipt,
+    GraphicsCallbackResult, GraphicsCallbackRolePayload, GraphicsFlushDisposition,
+    GraphicsFlushReceipt, GraphicsFlushRequest, GraphicsPresentation, RuntimeGraphicsCallbackQueue,
+    RuntimeGraphicsFlushOperation, RuntimeServicePorts,
 };
 use std::{
     future::Future,
@@ -57,10 +59,14 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
     runmat_gc::gc_test_context(|| {
         reset_plot_state();
         let runtime =
-            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
-                .with_service_ports(
-                    RuntimeServicePorts::default().with_graphics_presentation(Rc::new(Host)),
-                );
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let limit = std::num::NonZeroUsize::new(8).unwrap();
+        let queue = RuntimeGraphicsCallbackQueue::new_for_selected(&runtime, limit, limit);
+        let runtime = runtime.with_service_ports(
+            RuntimeServicePorts::default()
+                .with_graphics_presentation(Rc::new(Host))
+                .with_graphics_callback_queue(queue.downgrade()),
+        );
         let _scope = runtime.enter();
         let parent = crate::builtins::plotting::uifigure::uifigure_builtin(
             Some(runtime.clone()),
@@ -86,6 +92,42 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &original, Some("Value"), "test").unwrap(),
             Value::Bool(true)
         );
+        let received = Rc::new(std::cell::Cell::new(0_u32));
+        let ingress = attach_button_response(&runtime, control.value(), {
+            let received = received.clone();
+            Rc::new(move |_, event, payload| {
+                assert_eq!(event.kind, GraphicsCallbackKind::AppButtonValueChanged);
+                assert!(matches!(
+                    payload,
+                    GraphicsCallbackRolePayload::AppButton { .. }
+                ));
+                received.set(received.get() + 1);
+                Box::pin(async { Ok(GraphicsCallbackResult::Completed) })
+            })
+        })
+        .unwrap();
+        let scene = {
+            let guard = registry();
+            original.validate(&guard).unwrap().scene_lease.clone()
+        };
+        let event = GraphicsCallbackHostEvent {
+            figure: original.figure_handle().as_u32(),
+            kind: GraphicsCallbackKind::AppButtonValueChanged,
+            position: None,
+        };
+        let payload = GraphicsCallbackRolePayload::AppButton {
+            figure: original.figure_receiver().clone(),
+            scene,
+            control: original.receiver().clone(),
+        };
+        let receipt = ingress.request_bound(event, payload.clone()).unwrap();
+        futures::executor::block_on(queue.process()).unwrap();
+        assert_eq!(
+            futures::executor::block_on(receipt),
+            Ok(GraphicsCallbackResult::Completed)
+        );
+        assert_eq!(received.get(), 1);
+        let retired_receipt = ingress.request_bound(event, payload).unwrap();
         let alias = control.value().clone();
         assert!(futures::executor::block_on(try_delete(Some(&runtime), &alias)).unwrap());
         assert!(!graphics_receiver_valid(original.receiver()));
@@ -93,6 +135,12 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         let successor = selected(successor.value());
         assert_eq!(successor.receiver().kind(), original.receiver().kind());
         assert!(!successor.receiver().shares_lease(original.receiver()));
+        futures::executor::block_on(queue.process()).unwrap();
+        assert_eq!(
+            futures::executor::block_on(retired_receipt),
+            Err(GraphicsCallbackHostFailure::Retired)
+        );
+        assert_eq!(received.get(), 1);
         assert!(futures::executor::block_on(try_delete(Some(&runtime), &alias)).is_err());
         assert!(graphics_receiver_valid(successor.receiver()));
     });

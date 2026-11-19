@@ -3,6 +3,9 @@
 use super::*;
 use crate::builtins::plotting::coordinate_admission::CoordinateWork;
 use crate::context::{
+    GraphicsCallbackIngress, GraphicsCallbackKind, GraphicsSelectedBoundCallbackResponder,
+};
+use crate::context::{
     RuntimeContext, RuntimeContextLocalId, RuntimeGraphicsPresentationService,
     RuntimeGraphicsScene, RuntimeGraphicsSceneProposal,
 };
@@ -23,6 +26,95 @@ pub(super) fn class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
         AppControlKind::PushButton => UI_PUSH_BUTTON,
         AppControlKind::StateButton { .. } => UI_STATE_BUTTON,
     }
+}
+
+fn button_role(kind: AppControlKind) -> Option<GraphicsCallbackKind> {
+    match kind {
+        AppControlKind::Label => None,
+        AppControlKind::PushButton => Some(GraphicsCallbackKind::AppButtonPushed),
+        AppControlKind::StateButton { .. } => Some(GraphicsCallbackKind::AppButtonValueChanged),
+    }
+}
+
+pub(super) fn button_matches(
+    state: &FigureState,
+    parent: u32,
+    control: &GraphicsReceiverRef,
+    role: GraphicsCallbackKind,
+    activating: bool,
+) -> bool {
+    let GraphicsReceiverKind::AppControl { figure, slot } = control.kind() else {
+        return false;
+    };
+    figure == parent
+        && state
+            .app_controls
+            .get(&slot)
+            .is_some_and(|entry| entry.receiver.shares_lease(control))
+        && state.figure.app_control_frames().iter().any(|frame| {
+            frame.slot == slot
+                && button_role(frame.kind) == Some(role)
+                && (!activating || (frame.visible && frame.enabled))
+        })
+}
+
+pub(crate) fn owns_button(
+    runtime: &RuntimeContext,
+    control: &GraphicsReceiverRef,
+    role: GraphicsCallbackKind,
+) -> bool {
+    let GraphicsReceiverKind::AppControl { figure, slot } = control.kind() else {
+        return false;
+    };
+    let guard = registry();
+    guard
+        .figures
+        .get(&FigureHandle::from(figure))
+        .is_some_and(|state| {
+            state
+                .app_controls
+                .get(&slot)
+                .is_some_and(|entry| entry.owner == runtime.local_identity())
+                && button_matches(state, figure, control, role, false)
+        })
+}
+
+/// Bind each button's responder through the selected session's existing queue.
+/// The ingress is inert without a live, exact scene and child payload. Trusted
+/// adapters own state updates and MATLAB callback argument construction.
+pub fn attach_button_response(
+    runtime: &RuntimeContext,
+    value: &Value,
+    responder: std::rc::Rc<GraphicsSelectedBoundCallbackResponder>,
+) -> BuiltinResult<GraphicsCallbackIngress> {
+    const NAME: &str = "app button";
+    let selection = super::super::properties::select_graphics_property(value, NAME)?
+        .ok_or_else(|| failure(NAME, "requires an exact live button"))?;
+    let role = {
+        let guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|error| map_figure_error(NAME, error))?;
+        let slot = owned_slot(runtime, &selection, state, NAME)?;
+        state
+            .figure
+            .app_control_frames()
+            .iter()
+            .find(|frame| frame.slot == slot)
+            .and_then(|frame| button_role(frame.kind))
+            .ok_or_else(|| failure(NAME, "labels do not accept button gestures"))?
+    };
+    let queue = runtime
+        .service_ports()
+        .graphics_callback_queue()
+        .and_then(|queue| queue.upgrade())
+        .ok_or_else(|| failure(NAME, "selected graphics callback queue is unavailable"))?;
+    queue.replace_selected_graphics_bound_property_response(
+        runtime.clone(),
+        selection.receiver().clone(),
+        role,
+        responder,
+    )
 }
 
 /// Trusted entry for a prepared frame. Language call forms are admitted by
@@ -209,6 +301,18 @@ pub(crate) async fn try_delete(
     retirement.arm();
     drop(retired);
     drop(retirement);
+    if let Some(queue) = runtime
+        .service_ports()
+        .graphics_callback_queue()
+        .and_then(|queue| queue.upgrade())
+    {
+        for role in [
+            GraphicsCallbackKind::AppButtonPushed,
+            GraphicsCallbackKind::AppButtonValueChanged,
+        ] {
+            queue.clear_graphics_property_response(selection.receiver(), role);
+        }
+    }
     let mut correction = RepaintOnDrop {
         runtime,
         parent: Some(scene.receiver.clone()),
