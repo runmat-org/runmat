@@ -20,6 +20,34 @@ fn root(tree: &MemoryTree, path: &Path) -> io::Result<PathBuf> {
     Ok(path)
 }
 
+fn local_root(tree: &MemoryTree, path: &Path) -> io::Result<PathBuf> {
+    let path = normalize_path(path)?;
+    match tree.entries.get(&path) {
+        None | Some(MemoryEntry::Directory) => Ok(path),
+        Some(MemoryEntry::File { .. }) => Err(invalid("workspace root must be a directory")),
+    }
+}
+
+impl crate::workspace_access::LocalWorkspaceAuthority for MemoryFsProvider {
+    fn capture_local(&self, request: WorkspaceCaptureRequest) -> io::Result<WorkspaceSnapshot> {
+        capture_tree(self, request, true)
+    }
+
+    fn publish_local(
+        &self,
+        request: WorkspacePublicationRequest,
+    ) -> io::Result<WorkspacePublicationOutcome> {
+        publish_tree(self, request, None, true)
+    }
+
+    fn lookup_local(
+        &self,
+        request: &WorkspacePublicationRequest,
+    ) -> io::Result<Option<WorkspacePublicationOutcome>> {
+        lookup_receipt(self, request, true)
+    }
+}
+
 fn excluded(root: &Path, paths: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
     let mut result = paths
         .iter()
@@ -68,11 +96,23 @@ pub(super) fn capture(
     provider: &MemoryFsProvider,
     request: WorkspaceCaptureRequest,
 ) -> io::Result<WorkspaceSnapshot> {
+    capture_tree(provider, request, false)
+}
+
+fn capture_tree(
+    provider: &MemoryFsProvider,
+    request: WorkspaceCaptureRequest,
+    local: bool,
+) -> io::Result<WorkspaceSnapshot> {
     let tree = provider
         .inner
         .lock()
         .expect("memory filesystem lock poisoned");
-    let root = root(&tree, &request.root)?;
+    let root = if local {
+        local_root(&tree, &request.root)?
+    } else {
+        root(&tree, &request.root)?
+    };
     let excluded = excluded(&root, &request.excluded_subtrees)?;
     let mut files = Vec::new();
     let mut size = 0u64;
@@ -149,12 +189,24 @@ pub(super) fn lookup(
     provider: &MemoryFsProvider,
     request: &WorkspacePublicationRequest,
 ) -> io::Result<Option<WorkspacePublicationOutcome>> {
+    lookup_receipt(provider, request, false)
+}
+
+fn lookup_receipt(
+    provider: &MemoryFsProvider,
+    request: &WorkspacePublicationRequest,
+    local: bool,
+) -> io::Result<Option<WorkspacePublicationOutcome>> {
     let digest = publication_digest(request)?;
     let tree = provider
         .inner
         .lock()
         .expect("memory filesystem lock poisoned");
-    let _root = root(&tree, &request.root)?;
+    if local {
+        normalize_path(&request.root)?;
+    } else {
+        root(&tree, &request.root)?;
+    }
     Ok(tree.publications.get(&request.id).map(|prior| {
         if prior.digest == digest {
             WorkspacePublicationOutcome::Published {
@@ -177,6 +229,15 @@ pub(super) fn publish_with_lease(
     provider: &MemoryFsProvider,
     request: WorkspacePublicationRequest,
     lease: Option<&crate::execution::ExecutionLease>,
+) -> io::Result<WorkspacePublicationOutcome> {
+    publish_tree(provider, request, lease, false)
+}
+
+fn publish_tree(
+    provider: &MemoryFsProvider,
+    request: WorkspacePublicationRequest,
+    lease: Option<&crate::execution::ExecutionLease>,
+    local: bool,
 ) -> io::Result<WorkspacePublicationOutcome> {
     if request.edits.is_empty() || request.edits.len() > MAX_WORKSPACE_PUBLICATION_EDITS {
         return Err(invalid(
@@ -210,7 +271,11 @@ pub(super) fn publish_with_lease(
             WorkspacePublicationOutcome::IdReused
         });
     }
-    let root = root(&tree, &request.root)?;
+    let root = if local {
+        local_root(&tree, &request.root)?
+    } else {
+        root(&tree, &request.root)?
+    };
     if let Some(lease) = lease {
         crate::execution::require_current(
             tree.executions
@@ -229,6 +294,9 @@ pub(super) fn publish_with_lease(
     // All paths, rights and parent transitions are validated on a private tree.
     // One replacement publishes files and the idempotent receipt together.
     let mut next = tree.clone();
+    if local {
+        ensure_dirs(&mut next, &root)?;
+    }
     for edit in request.edits {
         let paths = match &edit {
             WorkspaceEdit::Write { path, .. } | WorkspaceEdit::Remove { path } => vec![path],

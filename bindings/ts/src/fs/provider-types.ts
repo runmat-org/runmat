@@ -1,7 +1,10 @@
-import type { AtomicCreateResult } from "../generated/collaboration-contracts";
+import type { AtomicCreateResult, PinnedInputLookup, PinnedInputPage } from "../generated/collaboration-contracts";
 import type {
   WorkspaceCaptureRequest, WorkspaceSnapshot, WorkspacePublicationRequest,
-  WorkspacePublicationOutcome,
+  WorkspacePublicationOutcome, WorkspaceManifestRequest, WorkspaceManifestOutcome,
+  WorkspaceContentReadRequest, WorkspaceContentIdentity, StagedWorkspaceContent,
+  WorkspacePublicationStart, WorkspacePublicationAppend, WorkspacePublicationAppendAck,
+  WorkspacePublicationFinish,
 } from "../generated/fea-workspace-contracts.js";
 export type RunMatFsFileType = "file" | "dir" | "directory" | "symlink" | "other" | "unknown";
 
@@ -37,7 +40,38 @@ export interface RunMatOpenFileDialogSelection {
   filterIndex?: number;
 }
 
+export interface RunMatWorkspaceDownload {
+  /** Return one part up to maxBytes, or null once the verified stream is complete. */
+  next(maxBytes: number): RunMatMaybePromise<Uint8Array | null>;
+}
+
+export interface RunMatWorkspaceUpload {
+  /** Request exactly one bounded part at the next offset. */
+  demand(): RunMatMaybePromise<{ offset: number; length: number }>;
+  write(offset: number, part: Uint8Array): RunMatMaybePromise<void>;
+  finish(): RunMatMaybePromise<StagedWorkspaceContent>;
+}
+
+/** One optional, fully bound host capability. The operation's AbortSignal
+ * retires every byte callback and pending effect for that original selection. */
+export interface RunMatWorkspaceTransfer {
+  /** Absolute virtual trees that belong to the host rather than the workspace. */
+  readonly reservedWorkspaceRoots?: readonly string[];
+  manifest(request: WorkspaceManifestRequest, signal: AbortSignal): RunMatMaybePromise<WorkspaceManifestOutcome>;
+  openDownload(request: WorkspaceContentReadRequest, identity: WorkspaceContentIdentity,
+    signal: AbortSignal): RunMatMaybePromise<RunMatWorkspaceDownload>;
+  openUpload(identity: WorkspaceContentIdentity, signal: AbortSignal): RunMatMaybePromise<RunMatWorkspaceUpload>;
+  startPublication(request: WorkspacePublicationStart, signal: AbortSignal): RunMatMaybePromise<WorkspacePublicationAppendAck>;
+  appendPublication(request: WorkspacePublicationAppend, signal: AbortSignal): RunMatMaybePromise<WorkspacePublicationAppendAck>;
+  finishPublication(request: WorkspacePublicationFinish, signal: AbortSignal): RunMatMaybePromise<WorkspacePublicationOutcome>;
+  lookupPublication(request: WorkspacePublicationFinish, signal: AbortSignal): RunMatMaybePromise<WorkspacePublicationOutcome | null>;
+}
+
 export interface RunMatFilesystemProvider {
+  workspaceTransfer?: RunMatWorkspaceTransfer;
+  /** Both inventory methods and readVersion must bind to the same selected store. */
+  lookupPinnedInput?(snapshotId: string, path: string): RunMatMaybePromise<PinnedInputLookup>;
+  readPinnedInputDirectoryPage?(snapshotId: string, directory: string, after: string | null): RunMatMaybePromise<PinnedInputPage>;
   /** Captures one authoritative inventory, including accepted working documents. */
   captureWorkspace?(request: WorkspaceCaptureRequest): RunMatMaybePromise<WorkspaceSnapshot>;
   /** Receipt lookup is scoped to the exact original conditional publication. */

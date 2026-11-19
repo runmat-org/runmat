@@ -32,6 +32,7 @@ impl RemoteWorkspaceTransport for RemoteFsProvider {
         &self,
         route: &'static str,
         request: &I,
+        checkpoint: crate::workspace::streaming::WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<O> {
         let headers = Headers::new().map_err(web_error)?;
         header(&headers, "Accept", CONTENT_TYPE)?;
@@ -42,6 +43,7 @@ impl RemoteWorkspaceTransport for RemoteFsProvider {
         }
         let url = self.endpoint(route, &[])?;
         let body = wire::encode(request)?;
+        checkpoint()?;
         let response = self
             .workspace_fetch("POST", &url, headers, Some(&body), true)
             .await?;

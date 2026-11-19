@@ -17,6 +17,8 @@ pub const MAX_WORKSPACE_PAGE_ENTRIES: usize = 256;
 pub const MAX_WORKSPACE_SCOPE_EXCLUSIONS: usize = 1024;
 pub const MAX_WORKSPACE_TRANSFER_PATH_BYTES: usize = 1024;
 pub const MAX_WORKSPACE_TRANSFER_TOKEN_BYTES: usize = 4096;
+/// One Rust/JS host part. Independent of the storage multipart geometry.
+pub const MAX_WORKSPACE_HOST_PART_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -218,6 +220,16 @@ impl WorkspaceTransferScope {
                     .strip_prefix(excluded.as_str())
                     .is_some_and(|tail| tail.starts_with('/'))
         })
+    }
+
+    /// A file cannot replace a directory needed to reach an excluded tree.
+    pub fn permits_file_write(&self, path: &str) -> bool {
+        !self.excludes(path)
+            && !self.excluded_subtrees.iter().any(|excluded| {
+                excluded
+                    .strip_prefix(path)
+                    .is_some_and(|tail| tail.starts_with('/'))
+            })
     }
 }
 
@@ -475,8 +487,11 @@ impl StagedWorkspaceEdit {
 
     fn respects_exclusions(&self, selection: &WorkspaceTransferScope) -> bool {
         match self {
-            Self::Write { path, .. } | Self::Remove { path } => !selection.excludes(path),
-            Self::Rename { from, to } => !selection.excludes(from) && !selection.excludes(to),
+            Self::Write { path, .. } => selection.permits_file_write(path),
+            Self::Remove { path } => !selection.excludes(path),
+            Self::Rename { from, to } => {
+                !selection.excludes(from) && selection.permits_file_write(to)
+            }
         }
     }
 

@@ -4,8 +4,8 @@ use super::*;
 use crate::workspace::*;
 use crate::workspace_access::WorkspaceAccess;
 
-pub(crate) fn from_snapshot(snapshot: WorkspaceSnapshot) -> io::Result<MemoryFsProvider> {
-    let root = normalize_path(&snapshot.root)?;
+pub(crate) fn private_transaction(root: &Path) -> io::Result<MemoryFsProvider> {
+    let root = normalize_path(root)?;
     let mut provider = MemoryFsProvider::new();
     provider.workspace_root = Some(root.clone());
     let mut tree = provider
@@ -13,38 +13,52 @@ pub(crate) fn from_snapshot(snapshot: WorkspaceSnapshot) -> io::Result<MemoryFsP
         .lock()
         .map_err(|_| io::Error::other("snapshot lock poisoned"))?;
     ensure_dirs(&mut tree, &root)?;
+    drop(tree);
+    Ok(provider)
+}
+
+pub(crate) fn from_local_snapshot(snapshot: WorkspaceSnapshot) -> io::Result<MemoryFsProvider> {
+    let provider = private_transaction(&snapshot.root)?;
+    let mut tree = provider
+        .inner
+        .lock()
+        .map_err(|_| io::Error::other("snapshot lock poisoned"))?;
     for file in snapshot.files {
-        if file.path.as_os_str().is_empty()
-            || file
-                .path
-                .components()
-                .any(|p| !matches!(p, Component::Normal(_)))
-        {
-            return Err(io::Error::new(
-                ErrorKind::InvalidData,
-                "invalid captured workspace path",
-            ));
-        }
-        let path = root.join(file.path);
+        let path = snapshot.root.join(file.path);
+        ensure_parent_dirs(&mut tree, &path)?;
         if tree.entries.contains_key(&path) {
             return Err(io::Error::new(
                 ErrorKind::InvalidData,
-                "duplicate captured workspace path",
+                "workspace paths overlap",
             ));
         }
-        ensure_parent_dirs(&mut tree, &path)?;
         tree.entries.insert(
             path,
             MemoryEntry::File {
                 bytes: Arc::new(file.bytes),
-                readonly: file.readonly,
                 revision: file.version,
+                readonly: file.readonly,
                 identity: Arc::new(AtomicU64::new(0)),
             },
         );
     }
     drop(tree);
     Ok(provider)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn next_transaction_file(
+    provider: &MemoryFsProvider,
+    root: &Path,
+    after: &Path,
+) -> io::Result<Option<PathBuf>> {
+    use std::ops::Bound::{Excluded, Unbounded};
+    let tree = provider.inner.lock().map_err(|_| io::Error::other("staging snapshot lock poisoned"))?;
+    Ok(tree.entries
+        .range::<Path, _>((Excluded(after), Unbounded))
+        .take_while(|(path, _)| path.starts_with(root))
+        .find(|(_, entry)| matches!(entry, MemoryEntry::File { .. }))
+        .map(|(path, _)| path.clone()))
 }
 
 pub(super) fn open(

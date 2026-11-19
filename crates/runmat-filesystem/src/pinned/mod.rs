@@ -1,10 +1,15 @@
 //! Execution-scoped filesystem authority. The manifest fixes all input names
 //! and versions; subsequent shared edits cannot change a running computation.
 mod mounts;
+mod inventory;
 mod output;
 mod provider;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
+pub use inventory::{
+    InputSnapshotReference, PinnedInputInventory, PinnedInputLookup, PinnedInputPage,
+    MAX_PINNED_INPUT_PAGE_ENTRIES,
+};
 pub use provider::PinnedFsProvider;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -45,6 +50,21 @@ impl PinnedEntry {
 pub struct InputManifest {
     pub snapshot_id: String,
     pub entries: Vec<PinnedEntry>,
+}
+
+/// Host-owned local callers can pass an explicit inventory. A collaborative
+/// run passes only its immutable snapshot reference to the selected provider.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RunInputSelection {
+    Inline(InputManifest),
+    Snapshot(InputSnapshotReference),
+}
+
+impl From<InputManifest> for RunInputSelection {
+    fn from(manifest: InputManifest) -> Self {
+        Self::Inline(manifest)
+    }
 }
 
 impl InputManifest {

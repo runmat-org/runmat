@@ -1,6 +1,7 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createInMemoryFsProvider } from "../fs/memory.js";
-import type { WorkspaceCaptureRequest, WorkspacePublicationRequest } from "../generated/fea-workspace-contracts.js";
+import type { RunMatWorkspaceTransfer } from "../fs/provider-types.js";
+import type { WorkspaceCaptureRequest, WorkspacePublicationRequest, WorkspaceManifestOutcome } from "../generated/fea-workspace-contracts.js";
 import { BrowserPackageMountFilesystem } from "./mount.js";
 
 const capture: WorkspaceCaptureRequest = { root: "/", excluded_subtrees: [], max_files: 100, max_bytes: 10000 };
@@ -46,5 +47,62 @@ it("does not emulate atomic workspace operations when the host lacks them", asyn
   const workspace = createInMemoryFsProvider();
   workspace.captureWorkspace = undefined;
   const mounted = new BrowserPackageMountFilesystem(workspace);
+  expect(mounted.workspaceTransfer).toBeUndefined();
+  expect(mounted.lookupPinnedInput).toBeUndefined();
   await expect(mounted.captureWorkspace(capture)).rejects.toThrow(/capture is unavailable/);
+
+  const wrongMethod = () => { throw new Error("unexpected workspace operation"); };
+  const manifest = vi.fn(function (this: RunMatWorkspaceTransfer, ..._args: Parameters<RunMatWorkspaceTransfer["manifest"]>): WorkspaceManifestOutcome {
+    expect(this).toBe(transfer);
+    return { type: "missing_root", revision: [
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ] };
+  });
+  const transfer: RunMatWorkspaceTransfer = {
+    reservedWorkspaceRoots: ["/internal"],
+    manifest,
+    openDownload: wrongMethod, openUpload: wrongMethod,
+    startPublication: wrongMethod, appendPublication: wrongMethod,
+    finishPublication: wrongMethod, lookupPublication: wrongMethod,
+  };
+  workspace.workspaceTransfer = transfer;
+  const selected = new BrowserPackageMountFilesystem(workspace);
+  const adapted = selected.workspaceTransfer;
+  if (!adapted) throw new Error("missing workspace transfer");
+  expect(adapted.reservedWorkspaceRoots).toEqual(["/internal", "/__runmat/packages"]);
+  const signal = new AbortController().signal;
+  const request = { selection: { root: "/", excluded_subtrees: ["internal", "__runmat/packages"] }, cursor: null };
+  expect(() => adapted.manifest({ ...request, selection: { ...request.selection, excluded_subtrees: [] } }, signal))
+    .toThrow(/must exclude the package mount/);
+  expect(() => adapted.manifest({ ...request, selection: { root: "/__runmat/packages/a", excluded_subtrees: [] } }, signal))
+    .toThrow(/read-only/);
+  expect(manifest).not.toHaveBeenCalled();
+  const nextManifest = vi.fn(wrongMethod);
+  workspace.workspaceTransfer = { ...transfer, manifest: nextManifest };
+  await adapted.manifest(request, signal);
+  expect(manifest).toHaveBeenCalledWith(request, signal);
+  expect(nextManifest).not.toHaveBeenCalled();
+  expect(mounted.workspaceTransfer).toBeUndefined();
+});
+
+it("keeps pinned inventory and bytes on the original package filesystem", async () => {
+  const workspace = createInMemoryFsProvider();
+  const snapshotId = "snap_0123456789abcdef0123456789abcdef";
+  const entry = { path: "/main.m", content: { kind: "file" as const, versionId: "old", size: 3 } };
+  workspace.lookupPinnedInput = id => ({ snapshotId: id, entry });
+  workspace.readPinnedInputDirectoryPage = id => ({ snapshotId: id, next: null, entries: [entry] });
+  workspace.readVersion = (path, version, size, snapshot) => {
+    expect([path, version, size, snapshot]).toEqual([entry.path, "old", 3, snapshotId]);
+    return Uint8Array.of(1, 2, 3);
+  };
+  const mounted = new BrowserPackageMountFilesystem(workspace);
+  const changed = () => { throw new Error("replacement provider was used"); };
+  workspace.lookupPinnedInput = changed;
+  workspace.readPinnedInputDirectoryPage = changed;
+  workspace.readVersion = changed;
+  if (!mounted.lookupPinnedInput || !mounted.readPinnedInputDirectoryPage) throw new Error("missing pinned input authority");
+  expect(await mounted.lookupPinnedInput(snapshotId, entry.path)).toEqual({ snapshotId, entry });
+  expect(await mounted.readPinnedInputDirectoryPage(snapshotId, "/", null)).toEqual({ snapshotId, next: null, entries: [entry] });
+  expect(await mounted.readVersion(entry.path, "old", 3, snapshotId)).toEqual(Uint8Array.of(1, 2, 3));
 });

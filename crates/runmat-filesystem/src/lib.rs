@@ -55,8 +55,8 @@ pub use memory::MemoryFsProvider;
 pub use native::NativeFsProvider;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native_path::{
-    capture_native_file_url, capture_native_path, CapturedNativePath, NativePathAuthority, NativePathGrant,
-    NativeProcessRevocation,
+    capture_native_file_url, capture_native_path, CapturedNativePath, NativePathAuthority,
+    NativePathGrant, NativeProcessRevocation,
 };
 pub use native_path_intent::NativePathIntent;
 pub use provider_path::{
@@ -427,9 +427,40 @@ impl DirEntry {
 
 #[async_trait(?Send)]
 pub trait FsProvider: Send + Sync + 'static {
+    /// Inventory authority for committed run snapshots issued by this exact
+    /// provider. Ordinary filesystem reads never imply this capability.
+    fn pinned_input_inventory(&self) -> Option<&dyn pinned::PinnedInputInventory> {
+        None
+    }
+
     /// Access this provider's original project transfer authority. A wrapper
     /// must preserve its path and session restrictions before exposing it.
     fn workspace_transfer(&self) -> Option<&dyn workspace::streaming::WorkspaceTransfer> {
+        None
+    }
+
+    /// Open the exact workspace selection for a staged operation. Scoped
+    /// wrappers implement this hook without forwarding their raw transport.
+    fn open_workspace_transfer(
+        &self,
+        scope: workspace::streaming::WorkspaceTransferScope,
+        writable: bool,
+    ) -> io::Result<Option<workspace::streaming::WorkspaceTransferAccess<'_>>> {
+        self.workspace_transfer()
+            .map(|transfer| {
+                workspace::streaming::WorkspaceTransferAccess::new(
+                    transfer,
+                    scope.clone(),
+                    scope,
+                    writable,
+                )
+            })
+            .transpose()
+    }
+
+    /// Bounded coherent transactions owned by this process. A remote provider
+    /// must use scoped streaming, even if it supports older publication APIs.
+    fn local_workspace_authority(&self) -> Option<&dyn workspace_access::LocalWorkspaceAuthority> {
         None
     }
 

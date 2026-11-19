@@ -1,209 +1,475 @@
-//! A bounded asynchronous provider transaction for existing synchronous algorithms.
-//! The private view has no persistence authority. Only the original provider's
-//! conditional publication makes any files visible; it owns conflicts and receipts.
-use crate::{workspace::*, FsProvider, MemoryFsProvider};
+//! A staged view for synchronous algorithms that use coherent workspace data.
+//! Only the original scoped authority can publish the result.
+use crate::{
+    capture_resource_lease_for_effect,
+    workspace::{
+        streaming::*, WorkspacePublicationId, WorkspacePublicationOutcome, WorkspaceRevision,
+    },
+    CapturedFsResourceLease, FileHandle, FsPathNamespace, FsProvider,
+};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
-    io,
+    io::{self, ErrorKind, SeekFrom},
     path::{Path, PathBuf},
     sync::Arc,
 };
 
+mod local;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native;
+#[cfg(not(target_arch = "wasm32"))]
+use native::Staging;
+#[cfg(target_arch = "wasm32")]
+mod browser;
+#[cfg(target_arch = "wasm32")]
+use browser::Staging;
+
 pub struct WorkspaceTransaction {
     provider: Arc<dyn FsProvider>,
-    view: Arc<MemoryFsProvider>,
+    resource: Option<CapturedFsResourceLease>,
+    logical: WorkspaceTransferScope,
     root: PathBuf,
     revision: WorkspaceRevision,
-    before: BTreeMap<PathBuf, [u8; 32]>,
-    maximum: u64,
+    stage: TransactionStage,
     writable: bool,
+    maximum_resident_bytes: u64,
 }
+
+enum TransactionStage {
+    Local(local::Stage),
+    Streamed {
+        wire: WorkspaceTransferScope,
+        files: Staging,
+    },
+}
+
 impl WorkspaceTransaction {
     pub async fn capture(
         provider: Arc<dyn FsProvider>,
         root: PathBuf,
         writable: bool,
-        maximum: u64,
+        maximum_resident_bytes: u64,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<Self> {
-        // Snapshot views use a virtual rooted namespace on every operating
-        // system. Native providers already supply their own coherent scopes.
-        if provider.path_namespace() != crate::FsPathNamespace::VirtualRooted {
+        if provider.path_namespace() != FsPathNamespace::VirtualRooted {
             return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "snapshot transactions require a virtual-rooted provider",
+                ErrorKind::Unsupported,
+                "streamed workspace requires a virtual-rooted provider",
             ));
         }
-        let mut resolved_root = PathBuf::from("/");
+        if maximum_resident_bytes == 0 {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "workspace operation requires a resident budget",
+            ));
+        }
+        let mut parts = Vec::new();
         for part in root.components() {
             match part {
                 std::path::Component::RootDir | std::path::Component::CurDir => {}
-                std::path::Component::Normal(part) => resolved_root.push(part),
+                std::path::Component::Normal(name) => {
+                    parts.push(
+                        name.to_str()
+                            .ok_or_else(|| invalid("workspace root must be UTF-8"))?,
+                    );
+                }
                 _ => {
                     return Err(io::Error::new(
-                        io::ErrorKind::PermissionDenied,
-                        "invalid workspace transaction root",
+                        ErrorKind::PermissionDenied,
+                        "workspace root escapes its mount",
                     ))
                 }
             }
         }
-        let root = resolved_root;
-        let maximum = maximum.min(MAX_WORKSPACE_PUBLICATION_BYTES as u64);
-        if maximum == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "workspace transaction requires a byte budget",
-            ));
-        }
-        if writable {
-            provider.create_dir_all(&root).await?;
-        }
-        let request = WorkspaceCaptureRequest {
-            root: root.clone(),
-            excluded_subtrees: vec![],
-            max_files: MAX_WORKSPACE_PUBLICATION_EDITS as u32,
-            max_bytes: maximum,
+        let logical = WorkspaceTransferScope {
+            root: format!("/{}", parts.join("/")),
+            excluded_subtrees: Vec::new(),
         };
-        let snapshot = match provider.capture_workspace(request).await {
-            Ok(snapshot) => snapshot,
-            Err(error) if !writable && error.kind() == io::ErrorKind::NotFound => {
-                WorkspaceSnapshot {
-                    root: root.clone(),
-                    excluded_subtrees: vec![],
-                    revision: WorkspaceRevision([0; 32]),
-                    files: vec![],
+        validate_scope(&logical)?;
+        let root = PathBuf::from(&logical.root);
+        let resource = capture_resource_lease_for_effect(Arc::clone(&provider))?;
+        let mut check = || {
+            checkpoint()?;
+            check_resource(resource.as_ref())
+        };
+        check()?;
+        let Some(access) = open(&provider, &logical, writable)? else {
+            let authority = provider
+                .local_workspace_authority()
+                .ok_or_else(missing_streaming)?;
+            let (stage, revision) =
+                local::Stage::capture(authority, &root, maximum_resident_bytes, &mut check)?;
+            return Ok(Self {
+                provider,
+                resource,
+                logical,
+                root,
+                revision,
+                stage: TransactionStage::Local(stage),
+                writable,
+                maximum_resident_bytes,
+            });
+        };
+        let mut traversal =
+            WorkspaceManifestTraversal::new(access.wire.clone()).map_err(invalid)?;
+        let mut stage = Staging::new(&root, maximum_resident_bytes)?;
+        let revision = loop {
+            check()?;
+            let request = traversal
+                .request()
+                .ok_or_else(|| invalid("incomplete workspace traversal"))?;
+            let outcome = access.transfer.manifest(request, &mut check).await?;
+            check()?;
+            match outcome {
+                WorkspaceManifestOutcome::Page { page } => {
+                    traversal.accept(&page).map_err(invalid)?;
+                    for entry in page.entries {
+                        check()?;
+                        let mut target = stage.create_file(&entry)?;
+                        access
+                            .transfer
+                            .read_file(
+                                &WorkspaceContentReadRequest {
+                                    selection: access.wire.clone(),
+                                    revision: page.revision,
+                                    path: entry.path.clone(),
+                                    version: entry.version.clone(),
+                                },
+                                entry.content,
+                                target.as_mut(),
+                                &mut check,
+                            )
+                            .await?;
+                        drop(target);
+                        check()?;
+                        stage.accept_file(entry)?;
+                    }
+                    if let Some(revision) = traversal.completed_revision() {
+                        break revision;
+                    }
+                }
+                WorkspaceManifestOutcome::MissingRoot { revision }
+                    if request.cursor.is_none() && writable =>
+                {
+                    // Staging may create a local view of an absent root. The
+                    // project root remains absent until the atomic finalization.
+                    break revision;
+                }
+                WorkspaceManifestOutcome::MissingRoot { .. } if request.cursor.is_none() => {
+                    return Err(io::Error::new(
+                        ErrorKind::NotFound,
+                        "selected workspace root is absent",
+                    ));
+                }
+                WorkspaceManifestOutcome::Conflict { .. }
+                | WorkspaceManifestOutcome::MissingRoot { .. } => {
+                    return Err(io::Error::new(
+                        ErrorKind::Interrupted,
+                        "workspace revision changed during capture",
+                    ));
                 }
             }
-            Err(error) => return Err(error),
         };
-        if snapshot.root != root
-            || !snapshot.excluded_subtrees.is_empty()
-            || snapshot.files.len() > MAX_WORKSPACE_PUBLICATION_EDITS
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "provider returned an invalid transaction inventory",
-            ));
-        }
-        let mut total = 0u64;
-        let mut before = BTreeMap::new();
-        for file in &snapshot.files {
-            if file.path.as_os_str().is_empty()
-                || file.path.as_os_str().len() > 1024
-                || file
-                    .path
-                    .components()
-                    .any(|part| !matches!(part, std::path::Component::Normal(_)))
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "invalid captured workspace path",
-                ));
-            }
-            total = total
-                .checked_add(file.bytes.len() as u64)
-                .ok_or_else(|| io::Error::other("workspace inventory overflow"))?;
-            if total > maximum {
-                return Err(limited(total, maximum));
-            }
-            if before
-                .insert(file.path.clone(), Sha256::digest(&file.bytes).into())
-                .is_some()
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "duplicate captured file",
-                ));
-            }
-        }
-        let revision = snapshot.revision;
-        let root = snapshot.root.clone();
-        let view = Arc::new(crate::memory::scope::from_snapshot(snapshot)?);
+        let wire = access.wire.clone();
+        drop(access);
         Ok(Self {
             provider,
-            view,
+            resource,
+            logical,
             root,
             revision,
-            before,
-            maximum,
+            stage: TransactionStage::Streamed { wire, files: stage },
             writable,
+            maximum_resident_bytes,
         })
     }
+
     pub fn view(&self) -> Arc<dyn FsProvider> {
-        self.view.clone()
+        match &self.stage {
+            TransactionStage::Local(stage) => stage.view(),
+            TransactionStage::Streamed { files, .. } => files.view(),
+        }
     }
+
     pub fn root(&self) -> &Path {
         &self.root
     }
-    /// No operation result may be exposed until this outcome is admitted.
-    pub async fn commit(self) -> io::Result<Option<WorkspacePublicationOutcome>> {
+
+    pub async fn commit(
+        self,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<Option<WorkspacePublicationOutcome>> {
         if !self.writable {
             return Ok(None);
         }
-        let after = self
-            .view
-            .capture_workspace(WorkspaceCaptureRequest {
-                root: self.root.clone(),
-                excluded_subtrees: vec![],
-                max_files: MAX_WORKSPACE_PUBLICATION_EDITS as u32,
-                max_bytes: self.maximum,
-            })
-            .await?;
-        let mut remaining = self.before;
-        let mut edits = Vec::new();
-        let mut bytes = 0u64;
-        for file in after.files {
-            let hash: [u8; 32] = Sha256::digest(&file.bytes).into();
-            if remaining.remove(&file.path) == Some(hash) {
-                continue;
+        let mut check = || {
+            checkpoint()?;
+            check_resource(self.resource.as_ref())
+        };
+        check()?;
+        let (wire, stage) = match self.stage {
+            TransactionStage::Local(stage) => {
+                let authority = self
+                    .provider
+                    .local_workspace_authority()
+                    .ok_or_else(missing_streaming)?;
+                return stage.commit(
+                    authority,
+                    self.root,
+                    self.revision,
+                    self.resource.as_ref(),
+                    &mut check,
+                );
             }
-            bytes = bytes
-                .checked_add(file.bytes.len() as u64)
-                .ok_or_else(|| io::Error::other("workspace edit overflow"))?;
-            if bytes > self.maximum {
-                return Err(limited(bytes, self.maximum));
-            }
-            edits.push(WorkspaceEdit::Write {
-                path: file.path,
-                bytes: file.bytes,
-            });
-        }
-        for path in remaining.into_keys() {
-            edits.push(WorkspaceEdit::Remove { path });
-        }
-        if edits.is_empty() {
-            return Ok(None);
-        }
-        if edits.len() > MAX_WORKSPACE_PUBLICATION_EDITS {
+            TransactionStage::Streamed { wire, files } => (wire, files),
+        };
+        let access = open(&self.provider, &self.logical, true)?.ok_or_else(missing_streaming)?;
+        if access.wire != wire {
             return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "workspace edit inventory exceeds its budget",
+                ErrorKind::PermissionDenied,
+                "original workspace mount changed before publication",
             ));
         }
-        let request = WorkspacePublicationRequest {
+        let start = WorkspacePublicationStart {
             id: WorkspacePublicationId::new(),
-            root: self.root,
-            excluded_subtrees: vec![],
+            selection: wire,
             expected_revision: self.revision,
-            edits,
         };
-        // Recover an acknowledgement through the same authority. Never replay
-        // immutable writes or infer success from a subsequent directory read.
-        match self.provider.publish_workspace(request.clone()).await {
-            Ok(outcome) => Ok(Some(outcome)),
-            Err(error) => match self.provider.lookup_workspace_publication(&request).await {
-                Ok(Some(outcome)) => Ok(Some(outcome)),
-                _ => Err(error),
-            },
+        let mut publisher = Publisher::new(access.transfer, &start)?;
+        let mut hash_buffer = vec![0; self.maximum_resident_bytes.min(256 * 1024) as usize];
+        for path in stage.paths(false)? {
+            check()?;
+            let path = path?;
+            let mut source = stage.open_file(&path).await?;
+            let identity = hash_file(source.as_mut(), &mut hash_buffer, &mut check).await?;
+            if stage
+                .original(&path)?
+                .is_some_and(|before| before == identity)
+            {
+                continue;
+            }
+            if !start.selection.permits_file_write(&path) {
+                return Err(io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    "workspace edit targets or shadows an excluded subtree",
+                ));
+            }
+            source.seek(SeekFrom::Start(0))?;
+            let upload = publisher
+                .transfer
+                .stage_file(identity, source.as_mut(), &mut check)
+                .await?;
+            check()?;
+            upload.validate().map_err(invalid)?;
+            if upload.content != identity {
+                return Err(invalid(
+                    "staging receipt did not match the selected file content",
+                ));
+            }
+            publisher
+                .push(StagedWorkspaceEdit::Write { path, upload }, &mut check)
+                .await?;
+        }
+        for path in stage.paths(true)? {
+            check()?;
+            let path = path?;
+            if !stage.exists(&path)? {
+                publisher
+                    .push(StagedWorkspaceEdit::Remove { path }, &mut check)
+                    .await?;
+            }
+        }
+        publisher.flush(&mut check).await?;
+        if !publisher.started {
+            return Ok(None);
+        }
+        let request = publisher.transcript.finish();
+        check()?;
+        // Nothing after this call can safely assume an error means rejection.
+        // Reconcile the exact operation with the same provider's receipt;
+        // a cancelled computation does not invalidate that completed commit.
+        match access
+            .transfer
+            .finish_publication(&request, &mut check)
+            .await
+        {
+            Ok(outcome) => validate_receipt(request.id, outcome).map(Some),
+            Err(finish_error) => {
+                check_resource(self.resource.as_ref()).map_err(|_| {
+                    io::Error::other(
+                        "workspace commit response was lost after its resource lease was revoked",
+                    )
+                })?;
+                let mut check_receipt = || check_resource(self.resource.as_ref());
+                match access
+                    .transfer
+                    .lookup_publication(&request, &mut check_receipt)
+                    .await
+                {
+                    Ok(Some(outcome)) => validate_receipt(request.id, outcome).map(Some),
+                    _ => Err(finish_error),
+                }
+            }
         }
     }
 }
-fn limited(required_bytes: u64, maximum_bytes: u64) -> io::Error {
+
+fn open<'a>(
+    provider: &'a Arc<dyn FsProvider>,
+    scope: &WorkspaceTransferScope,
+    writable: bool,
+) -> io::Result<Option<WorkspaceTransferAccess<'a>>> {
+    let access = provider.open_workspace_transfer(scope.clone(), writable)?;
+    if access
+        .as_ref()
+        .is_some_and(|access| !access.matches(scope, writable))
+    {
+        return Err(io::Error::new(
+            ErrorKind::PermissionDenied,
+            "provider returned a different workspace selection",
+        ));
+    }
+    Ok(access)
+}
+
+fn missing_streaming() -> io::Error {
     io::Error::new(
-        io::ErrorKind::InvalidInput,
-        super::WorkspaceResourceLimit {
-            required_bytes,
-            maximum_bytes,
-        },
+        ErrorKind::Unsupported,
+        "this provider has no scoped workspace streaming authority",
     )
+}
+
+fn check_resource(resource: Option<&CapturedFsResourceLease>) -> io::Result<()> {
+    if resource.is_some_and(|lease| !lease.is_valid()) {
+        Err(io::Error::new(
+            ErrorKind::PermissionDenied,
+            "original workspace resource lease is no longer valid",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn validate_receipt(
+    id: WorkspacePublicationId,
+    outcome: WorkspacePublicationOutcome,
+) -> io::Result<WorkspacePublicationOutcome> {
+    match &outcome {
+        WorkspacePublicationOutcome::Published { receipt }
+        | WorkspacePublicationOutcome::CommittedPendingRecovery { receipt }
+        | WorkspacePublicationOutcome::DurabilityIndeterminate { receipt }
+            if receipt.id != id =>
+        {
+            Err(invalid("workspace receipt did not match the finalization"))
+        }
+        _ => Ok(outcome),
+    }
+}
+
+async fn hash_file(
+    file: &mut dyn FileHandle,
+    buffer: &mut [u8],
+    check: WorkspaceTransferCheckpoint<'_>,
+) -> io::Result<WorkspaceContentIdentity> {
+    let mut hash = Sha256::new();
+    let mut size = 0_u64;
+    loop {
+        check()?;
+        let n = file.read_async(buffer).await?;
+        check()?;
+        if n == 0 {
+            break;
+        }
+        if n > buffer.len() {
+            return Err(invalid("workspace staging handle exceeded its read buffer"));
+        }
+        size = size
+            .checked_add(n as u64)
+            .ok_or_else(|| invalid("workspace file length overflow"))?;
+        hash.update(&buffer[..n]);
+    }
+    let result = WorkspaceContentIdentity {
+        size,
+        sha256: WorkspaceContentDigest(hash.finalize().into()),
+    };
+    result.validate().map_err(invalid)?;
+    Ok(result)
+}
+
+struct Publisher<'a> {
+    transfer: &'a dyn WorkspaceTransfer,
+    start: &'a WorkspacePublicationStart,
+    transcript: WorkspacePublicationTranscript<'a>,
+    edits: Vec<StagedWorkspaceEdit>,
+    next: u64,
+    started: bool,
+}
+
+impl<'a> Publisher<'a> {
+    fn new(
+        transfer: &'a dyn WorkspaceTransfer,
+        start: &'a WorkspacePublicationStart,
+    ) -> io::Result<Self> {
+        Ok(Self {
+            transfer,
+            start,
+            transcript: WorkspacePublicationTranscript::new(start).map_err(invalid)?,
+            edits: Vec::new(),
+            next: 0,
+            started: false,
+        })
+    }
+
+    async fn push(
+        &mut self,
+        edit: StagedWorkspaceEdit,
+        check: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<()> {
+        self.edits.push(edit);
+        if self.edits.len() == MAX_WORKSPACE_PAGE_ENTRIES {
+            self.flush(check).await?;
+        }
+        Ok(())
+    }
+
+    async fn flush(&mut self, check: WorkspaceTransferCheckpoint<'_>) -> io::Result<()> {
+        if self.edits.is_empty() {
+            return Ok(());
+        }
+        check()?;
+        if !self.started {
+            if self
+                .transfer
+                .start_publication(self.start, check)
+                .await?
+                .next
+                != 0
+            {
+                return Err(invalid(
+                    "new workspace publication returned a nonzero offset",
+                ));
+            }
+            check()?;
+            self.started = true;
+        }
+        let page = WorkspacePublicationAppend {
+            id: self.start.id,
+            start: self.next,
+            edits: std::mem::take(&mut self.edits),
+        };
+        let acknowledgement = self.transcript.append(&page).map_err(invalid)?;
+        if self.transfer.append_publication(&page, check).await? != acknowledgement {
+            return Err(invalid(
+                "workspace append did not acknowledge the original page",
+            ));
+        }
+        check()?;
+        self.next = acknowledgement.next;
+        Ok(())
+    }
+}
+
+fn invalid(error: impl std::fmt::Display) -> io::Error {
+    io::Error::new(ErrorKind::InvalidData, error.to_string())
 }

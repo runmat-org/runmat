@@ -1539,7 +1539,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn download_url_parses() {
-        let json = r#"{\"downloadUrl\":\"https://example.com/obj\"}"#;
+        let json = r#"{"downloadUrl":"https://example.com/obj"}"#;
         let parsed: DownloadUrlResponse = serde_json::from_str(json).unwrap();
         assert_eq!(parsed.download_url, "https://example.com/obj");
     }

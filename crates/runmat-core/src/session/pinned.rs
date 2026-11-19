@@ -1,10 +1,10 @@
 use super::RunMatSession;
 use crate::abi::{ExecutionRequest, ExecutionResponse};
-use runmat_filesystem::pinned::{InputManifest, PinnedFsProvider};
+use runmat_filesystem::pinned::{InputManifest, PinnedFsProvider, RunInputSelection};
 use std::sync::Arc;
 
 pub(super) struct CapturedProject {
-    inputs: InputManifest,
+    inputs: RunInputSelection,
     lock: runmat_package::PackageLock,
     provider: Arc<PinnedFsProvider>,
     handoff: runmat_package::FrozenProjectHandoff,
@@ -35,6 +35,14 @@ impl RunMatSession {
     }
 
     pub fn has_captured_project(&self, inputs: &InputManifest) -> bool {
+        self.captured_project.as_ref().is_some_and(|project| {
+            matches!(&project.inputs, RunInputSelection::Inline(inline) if inline == inputs)
+        })
+    }
+
+    /// Compare the whole capture, including the distinction between a trusted
+    /// inline inventory and a snapshot reference issued by the provider.
+    pub fn has_selected_captured_project(&self, inputs: &RunInputSelection) -> bool {
         self.captured_project
             .as_ref()
             .is_some_and(|project| &project.inputs == inputs)
@@ -47,6 +55,14 @@ impl RunMatSession {
         &mut self,
         original: &runmat_filesystem::CapturedReadScope,
         inputs: InputManifest,
+    ) -> Result<runmat_filesystem::CapturedPinnedScope, crate::RunError> {
+        self.capture_selected_input_filesystem(original, inputs.into())
+    }
+
+    pub fn capture_selected_input_filesystem(
+        &mut self,
+        original: &runmat_filesystem::CapturedReadScope,
+        inputs: RunInputSelection,
     ) -> Result<runmat_filesystem::CapturedPinnedScope, crate::RunError> {
         let provider = self
             .pinned_provider(&inputs, original)
@@ -80,6 +96,15 @@ impl RunMatSession {
         request: ExecutionRequest,
         inputs: Option<InputManifest>,
     ) -> ExecutionResponse {
+        self.execute_request_with_selected_inputs(request, inputs.map(Into::into))
+            .await
+    }
+
+    pub async fn execute_request_with_selected_inputs(
+        &mut self,
+        request: ExecutionRequest,
+        inputs: Option<RunInputSelection>,
+    ) -> ExecutionResponse {
         let Some(inputs) = inputs else {
             self.pinned_inputs = None;
             self.captured_project = None;
@@ -94,8 +119,9 @@ impl RunMatSession {
         // Notebook cells execute captured source text while their file reads and
         // companion discovery share the same immutable project inventory.
         // Cells in one notebook run share output ownership as well as inputs.
-        // Reusing only a snapshot id is insufficient: compare the entire typed
-        // manifest so an altered inventory cannot inherit prior write authority.
+        // Compare the whole selection. An explicit inventory cannot reuse
+        // write authority owned by a different inventory or a reference
+        // issued by the provider, even if the snapshot IDs are equal.
         let prepared = self
             .captured_project
             .as_ref()
@@ -227,7 +253,7 @@ impl RunMatSession {
 
     fn pinned_provider(
         &self,
-        inputs: &InputManifest,
+        inputs: &RunInputSelection,
         original: &runmat_filesystem::CapturedReadScope,
     ) -> std::io::Result<Arc<PinnedFsProvider>> {
         if let Some(project) = self
@@ -242,7 +268,7 @@ impl RunMatSession {
                 return Ok(Arc::clone(provider));
             }
         }
-        original.pin_inputs(inputs.clone())
+        original.pin_selected_inputs(inputs.clone())
     }
 }
 
@@ -344,7 +370,7 @@ mod tests {
             });
         }
         let inputs = InputManifest {
-            snapshot_id: "package-capture".into(),
+            snapshot_id: "snap_0123456789abcdef0123456789abcdef".into(),
             entries,
         };
         struct Sources;
@@ -405,6 +431,14 @@ mod tests {
             "captured catalog must not leak into ordinary execution"
         );
         assert!(session.has_captured_project(&inputs));
+        assert!(session.has_selected_captured_project(&inputs.clone().into()));
+        assert!(
+            !session.has_selected_captured_project(&RunInputSelection::Snapshot(
+                runmat_filesystem::pinned::InputSnapshotReference {
+                    snapshot_id: inputs.snapshot_id.clone(),
+                }
+            ))
+        );
         session.clear_captured_project();
         assert!(!session.has_captured_project(&inputs));
     }
@@ -481,8 +515,9 @@ mod tests {
             first.read(Path::new("/owned/proof.txt")).await.unwrap(),
             b"owned scope"
         );
+        let snapshot_id = "snap_0123456789abcdef0123456789abcdef";
         let next = InputManifest {
-            snapshot_id: "second".into(),
+            snapshot_id: snapshot_id.into(),
             ..manifest
         };
         assert!(session
@@ -501,5 +536,16 @@ mod tests {
             base.read(Path::new("/result.txt")).await.unwrap(),
             b"cell one"
         );
+        // A reference with the same ID cannot reuse an inline inventory or
+        // execute against the live provider, which does not own snapshots.
+        let reference =
+            RunInputSelection::Snapshot(runmat_filesystem::pinned::InputSnapshotReference {
+                snapshot_id: snapshot_id.into(),
+            });
+        assert!(session
+            .execute_request_with_selected_inputs(request(&session), Some(reference))
+            .await
+            .result
+            .is_err());
     }
 }
