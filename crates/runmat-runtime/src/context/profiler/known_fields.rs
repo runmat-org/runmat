@@ -9,6 +9,15 @@ pub struct ProfilerKnownFieldAvailability {
     pub file_name: bool,
     pub total_time: bool,
 }
+/// Facts about the retained rows, without allocating language output or
+/// claiming the remaining MATLAB FunctionTable schema.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ProfilerKnownFunctionTableEvidence {
+    pub rows: usize,
+    pub missing_function_names: usize,
+    pub missing_file_names: usize,
+    pub missing_total_times: usize,
+}
 pub struct ProfilerKnownFunctionProjection {
     fields: RootedValue,
     pub availability: ProfilerKnownFieldAvailability,
@@ -35,6 +44,33 @@ impl ProfilerInfoProjection {
     }
 }
 impl ProfilerSnapshot {
+    /// Read the exact same availability policy used by field publication.
+    /// Snapshot ownership already retains the immutable name/source facts.
+    pub fn known_function_table_evidence(&self) -> ProfilerKnownFunctionTableEvidence {
+        let mut evidence = ProfilerKnownFunctionTableEvidence::default();
+        for row in self.functions() {
+            let known = self.known_function_field_availability(row);
+            evidence.rows += 1;
+            evidence.missing_function_names += usize::from(!known.function_name);
+            evidence.missing_file_names += usize::from(!known.file_name);
+            evidence.missing_total_times += usize::from(!known.total_time);
+        }
+        evidence
+    }
+
+    fn known_function_field_availability(
+        &self,
+        row: &ProfilerFunctionTotals,
+    ) -> ProfilerKnownFieldAvailability {
+        ProfilerKnownFieldAvailability {
+            function_name: function_name_parts(row).is_some(),
+            file_name: row
+                .source_facts()
+                .is_some_and(|source| source.fullpath_name().is_some()),
+            total_time: row.calls == row.completed && !self.has_indirect_recursion(),
+        }
+    }
+
     /// Supported retained FunctionName forms, R2026a NumCalls and completed
     /// inclusive TotalTime (nonrecursive-call sum for direct recursion), plus
     /// FileName only when a real fullpath is retained.
@@ -58,6 +94,7 @@ impl ProfilerSnapshot {
         let owner = HostControlAllocationOwner::capture(runtime)
             .map_err(|cause| language::allocation(runtime, cause))?;
         let cancellation = runtime.cancellation();
+        let availability = self.known_function_field_availability(row);
         let source = row.source_facts();
         let function_name = function_name_parts(row)
             .map(|parts| language::character_parts(runtime, &parts))
@@ -70,7 +107,8 @@ impl ProfilerSnapshot {
         let calls = Value::Num(row.calls as f64);
         // An abandoned or unsettled call has no observed exit. Do not publish
         // the completed prefix as though it were the total for all recorded calls.
-        let total_time = (row.calls == row.completed && !self.has_indirect_recursion())
+        let total_time = availability
+            .total_time
             .then(|| Value::Num(row.nonrecursive_elapsed.as_secs_f64()));
         let fields = [
             ("FunctionName", function_name.as_ref()),
@@ -95,11 +133,7 @@ impl ProfilerSnapshot {
         }
         Ok(ProfilerKnownFunctionProjection {
             fields,
-            availability: ProfilerKnownFieldAvailability {
-                function_name: function_name.is_some(),
-                file_name: file_name.is_some(),
-                total_time: total_time.is_some(),
-            },
+            availability,
             collection_fault: self.status.fault,
             complete_call_coverage: self.complete_call_coverage(),
         })

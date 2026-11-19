@@ -214,6 +214,14 @@ still incomplete. It does not publish zero timestamps, empty function metadata
 or a fabricated precision. The live collector remains stopped and retains its
 data after projection refusal. No builtin or generated registration is added.
 
+Report prerequisites count rows missing the supported FunctionName, FileName or
+TotalTime forms using the same availability policy as known-field projection.
+This immutable evidence read allocates no output backing and survives collector
+clear. Supported names no longer appear as unconditionally missing. Separate
+schema, call-route, line and clock gates remain explicit, so established row
+facts cannot make an incomplete report appear publishable. A control-stopped
+row retains its separate stop interval and lacks qualified TotalTime.
+
 The focused fixture covers argument arity before effects, numeric history size,
 status field order and character class, stopped info refusal and clear with
 option persistence. The managed ledger fixture checks status backing release.

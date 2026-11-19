@@ -22,7 +22,10 @@ mod known_table;
 pub use control::*;
 use identity::DefinitionIdentity;
 pub use identity::{ProfilerDefinitionSource, ProfilerDefinitionTarget};
-pub use known_fields::{ProfilerKnownFieldAvailability, ProfilerKnownFunctionProjection};
+pub use known_fields::{
+    ProfilerKnownFieldAvailability, ProfilerKnownFunctionProjection,
+    ProfilerKnownFunctionTableEvidence,
+};
 pub use known_table::ProfilerKnownFunctionTableProjection;
 pub use language::*;
 pub use lines::{ProfilerLineKind, ProfilerLineObservation};

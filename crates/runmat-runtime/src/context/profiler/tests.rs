@@ -771,6 +771,15 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
         Some("/fixture/file.m")
     );
     let singleton = snapshot.project_known_function_table(&runtime).unwrap();
+    assert_eq!(
+        snapshot.known_function_table_evidence(),
+        ProfilerKnownFunctionTableEvidence {
+            rows: 1,
+            missing_function_names: 1,
+            missing_file_names: 0,
+            missing_total_times: 0,
+        }
+    );
     assert!(matches!(singleton.table().value(), Value::Struct(_)));
     assert_eq!(singleton.table().value(), projected.fields().value());
     assert_eq!(singleton.row_availability(), &[projected.availability]);
@@ -792,6 +801,12 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
     assert_eq!(fields.fields["NumCalls"], Value::Num(2.));
     assert!(fields.fields.get("TotalTime").is_none());
     let unfinished = incomplete.project_known_function_table(&runtime).unwrap();
+    assert_eq!(
+        incomplete
+            .known_function_table_evidence()
+            .missing_total_times,
+        1
+    );
     assert!(!unfinished.common_availability.total_time);
     assert_eq!(unfinished.collection_fault, Some(ProfilerFault::Abandoned));
     let Value::Struct(unfinished_row) = unfinished.table().value() else {
@@ -920,6 +935,19 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
         .project_known_function_table(&self::runtime())
         .is_err());
     let table = names.project_known_function_table(&runtime).unwrap();
+    let evidence = names.known_function_table_evidence();
+    assert_eq!(evidence.rows, table.row_availability().len());
+    assert_eq!(evidence.missing_function_names, cases.len() - 2);
+    assert_eq!(evidence.missing_file_names, cases.len());
+    assert_eq!(evidence.missing_total_times, 0);
+    assert_eq!(
+        evidence.missing_function_names,
+        table
+            .row_availability()
+            .iter()
+            .filter(|row| !row.function_name)
+            .count()
+    );
     assert!(!table.common_availability.function_name);
     assert!(!table.common_availability.file_name);
     assert!(table.common_availability.total_time);
@@ -953,6 +981,10 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
     start(&runtime, 1, 0, ProfilerHistoryMode::None);
     runtime.pause_profiler_collector().unwrap();
     let empty = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
+    assert_eq!(
+        empty.known_function_table_evidence(),
+        ProfilerKnownFunctionTableEvidence::default()
+    );
     assert!(empty.project_known_function_table(&runtime).is_err());
 }
 

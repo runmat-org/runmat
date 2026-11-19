@@ -691,6 +691,12 @@ mod tests {
         assert_eq!(info.snapshot().functions().len(), 2);
         assert_eq!(info.snapshot().status.completed, 2);
         assert_eq!(info.snapshot().status.active, 0);
+        let prerequisites = info.prerequisites();
+        assert!(!prerequisites.function_names_unavailable);
+        assert_eq!(prerequisites.known_function_fields.rows, 2);
+        assert_eq!(prerequisites.known_function_fields.missing_total_times, 0);
+        assert!(prerequisites.function_table_schema_unqualified);
+        assert!(prerequisites.clock_precision_unavailable);
         assert!(!runtime.profiler_collector_status().unwrap().running);
         assert_eq!(runtime.profiler_configuration().unwrap().0.invocations, 4);
         control(&runtime, &["clear"], 0).await;
@@ -816,6 +822,13 @@ mod tests {
             .iter()
             .any(|line| line.control_stopped_instructions() == Some(1)));
         assert_eq!(stopped.status.fault, None);
+        let stop_prerequisites = snapshots[0].prerequisites();
+        assert_eq!(
+            stop_prerequisites.known_function_fields.missing_total_times,
+            2
+        );
+        assert_eq!(stop_prerequisites.control_stopped_invocations, 2);
+        assert!(stop_prerequisites.function_table_schema_unqualified);
         let resumed = snapshots[1].snapshot();
         assert_eq!(
             (

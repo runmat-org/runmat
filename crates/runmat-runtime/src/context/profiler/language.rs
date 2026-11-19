@@ -12,6 +12,9 @@ pub struct ProfilerReportPrerequisites {
     pub unidentified_scripts: usize,
     pub script_function_table_unavailable: usize,
     pub function_names_unavailable: bool,
+    pub known_function_fields: ProfilerKnownFunctionTableEvidence,
+    /// Known row fields do not establish the complete MATLAB field schema.
+    pub function_table_schema_unqualified: bool,
     pub matlab_line_counts_unqualified: bool,
     pub clock_precision_unavailable: bool,
     pub clock_speed_unavailable: bool,
@@ -38,6 +41,7 @@ impl ProfilerInfoProjection {
     }
     pub fn prerequisites(&self) -> ProfilerReportPrerequisites {
         let status = self.snapshot.status;
+        let known_function_fields = self.snapshot.known_function_table_evidence();
         ProfilerReportPrerequisites {
             incomplete_call_routes: !self.snapshot.complete_call_coverage(),
             unidentified_invocations: self
@@ -53,7 +57,9 @@ impl ProfilerInfoProjection {
                 .iter()
                 .filter(|entry| entry.script_definition().is_some() && entry.function.is_none())
                 .count(),
-            function_names_unavailable: true,
+            function_names_unavailable: known_function_fields.missing_function_names != 0,
+            known_function_fields,
+            function_table_schema_unqualified: true,
             matlab_line_counts_unqualified: !self.snapshot.matlab_line_counts_qualified(),
             clock_precision_unavailable: self.snapshot.clock_precision().is_none(),
             clock_speed_unavailable: self.snapshot.clock_speed_hz().is_none(),
@@ -74,12 +80,15 @@ impl ProfilerLanguageProjection {
         match self {
             Self::Changed => Ok(None),
             Self::Status(value) => Ok(Some(value)),
-            Self::Info(info) => Err(crate::build_runtime_error(info.prerequisites().to_string())
-                .with_builtin("profile")
-                .with_identifier("RunMat:Profiler:IncompleteReport")
-                .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
-                .with_source(info.prerequisites())
-                .build()),
+            Self::Info(info) => {
+                let prerequisites = info.prerequisites();
+                Err(crate::build_runtime_error(prerequisites.to_string())
+                    .with_builtin("profile")
+                    .with_identifier("RunMat:Profiler:IncompleteReport")
+                    .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+                    .with_source(prerequisites)
+                    .build())
+            }
         }
     }
 }

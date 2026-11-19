@@ -1453,6 +1453,21 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
     assert_eq!(script_snapshot.invocations()[0].function, Some(0));
     assert!(script_snapshot.functions()[0].source_facts().is_none());
     let snapshot_bytes = ledger.snapshot().live_reserved_bytes;
+    let evidence = script_snapshot.known_function_table_evidence();
+    assert_eq!(
+        (
+            evidence.rows,
+            evidence.missing_function_names,
+            evidence.missing_file_names,
+            evidence.missing_total_times
+        ),
+        (1, 1, 1, 0)
+    );
+    assert_eq!(
+        ledger.snapshot().live_reserved_bytes,
+        snapshot_bytes,
+        "immutable evidence reading allocates no projection backing"
+    );
     let known = script_snapshot
         .project_known_function_fields(&context, 0)
         .unwrap();
@@ -1477,6 +1492,7 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         ledger.snapshot().live_reserved_bytes > 0,
         "snapshot retains its exact script receipt"
     );
+    assert_eq!(script_snapshot.known_function_table_evidence(), evidence);
     drop(script_snapshot);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
