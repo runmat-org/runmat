@@ -23,6 +23,7 @@ const ORDINARY: DisplayAttributeFacts = DisplayAttributeFacts {
 fn selected_receiver(
     runtime: &RuntimeContext,
     known_visibility: bool,
+    is_handle: bool,
 ) -> (ObjectInstance, BoundFunctionBinding) {
     let class = ClassIdentity::new("example.DetailedObject").unwrap();
     let fields = [
@@ -114,7 +115,7 @@ fn selected_receiver(
     let declarations = Arc::new(
         SelectedReceiverDeclarations::new(
             class.clone(),
-            false,
+            is_handle,
             vec![class.clone()],
             HashMap::from([(
                 class.clone(),
@@ -137,7 +138,7 @@ fn selected_receiver(
                             standard_substruct: false,
                         },
                     ),
-                    parent: None,
+                    parent: is_handle.then(|| runmat_types::standard::HANDLE.owned()),
                     properties,
                     events: HashMap::new(),
                 },
@@ -165,9 +166,15 @@ fn selected_receiver(
 
 #[test]
 fn selected_object_property_section_uses_exact_getter_without_overloads() {
+    for is_handle in [false, true] {
+        selected_scalar_property_section(is_handle);
+    }
+}
+
+fn selected_scalar_property_section(is_handle: bool) {
     let runtime = exact_fixture_runtime();
     let _scope = runtime.enter();
-    let (object, getter) = selected_receiver(&runtime, true);
+    let (object, getter) = selected_receiver(&runtime, true, is_handle);
     let receipt = crate::class_registry::checked_receiver_projection(&object)
         .unwrap()
         .unwrap();
@@ -204,50 +211,96 @@ fn selected_object_property_section_uses_exact_getter_without_overloads() {
             );
             assert_eq!(arguments.view().len(), 1);
             assert_eq!(outputs, 1);
+            let handle = match &arguments.view()[0] {
+                Value::HandleObject(handle) if is_handle => Some(handle.clone()),
+                Value::Object(_) if !is_handle => None,
+                _ => panic!("getter did not receive its original representation"),
+            };
             let call = observed.get();
             observed.set(call + 1);
             crate::execution::admit_executable_sequence_with(&runtime, move || async move {
-                if call == 0 {
-                    rooted_single_value_sequence(Value::string("computed"))
-                } else {
-                    Err(crate::runtime_error::semantic_error(
+                match call {
+                    0 => rooted_single_value_sequence(Value::string("computed")),
+                    1 => Err(crate::runtime_error::semantic_error(
                         "DetailFixtureGetterFailed",
                         "fixture getter failed",
-                    ))
+                    )),
+                    2 => {
+                        let mut first_poll = true;
+                        std::future::poll_fn(|cx| {
+                            if std::mem::take(&mut first_poll) {
+                                cx.waker().wake_by_ref();
+                                std::task::Poll::Pending
+                            } else {
+                                std::task::Poll::Ready(())
+                            }
+                        })
+                        .await;
+                        let handle = handle.expect("only a handle can be deleted");
+                        assert!(crate::set_handle_valid(&handle, false));
+                        rooted_single_value_sequence(Value::string("retired during read"))
+                    }
+                    _ => panic!("a retired receiver must never invoke a getter"),
                 }
             })
         },
     ))
     .unwrap();
 
-    let value = Value::Object(object);
-    let work = selected_object_property_section(&runtime, value.clone()).unwrap();
+    let value = if is_handle {
+        let class_name = object.class_name().clone().into();
+        let target = runmat_gc::gc_allocate(Value::Object(object)).unwrap();
+        Value::HandleObject(runmat_value::HandleRef {
+            class_name,
+            target,
+            valid: true,
+        })
+    } else {
+        Value::Object(object)
+    };
+    let value = RootedValue::in_context(value, &runtime).unwrap();
+    let section = |runtime| selected_object_property_section(runtime, value.value().clone());
+    let work = section(&runtime).unwrap();
     let foreign = exact_fixture_runtime();
     let _foreign = foreign.enter();
     let lines = futures::executor::block_on(work).expect("read in the issuing scope");
     assert_eq!(lines, ["    zeta: \"computed\"", "    alpha: \"stored\""]);
     assert_eq!(calls.get(), 1);
 
-    let foreign_work = selected_object_property_section(&foreign, value.clone()).unwrap();
+    let foreign_work = section(&foreign).unwrap();
     let error = futures::executor::block_on(foreign_work).unwrap_err();
     assert_eq!(error.identifier(), Some("RunMat:SelectedObjectInvalid"));
     assert_eq!(calls.get(), 1);
 
-    let error =
-        futures::executor::block_on(selected_object_property_section(&runtime, value).unwrap())
-            .unwrap_err();
+    let error = futures::executor::block_on(section(&runtime).unwrap()).unwrap_err();
     assert!(
         error.to_string().contains("fixture getter failed"),
         "{error}"
     );
     assert_eq!(calls.get(), 2);
+    if is_handle {
+        let deleted_during_getter =
+            futures::executor::block_on(section(&runtime).unwrap()).unwrap_err();
+        assert_eq!(
+            deleted_during_getter.identifier(),
+            Some("RunMat:details:DisplayUnavailable")
+        );
+        assert!(deleted_during_getter.to_string().contains("no longer live"));
+        let deleted_before_getter =
+            futures::executor::block_on(section(&runtime).unwrap()).unwrap_err();
+        assert_eq!(
+            deleted_before_getter.identifier(),
+            deleted_during_getter.identifier()
+        );
+        assert_eq!(calls.get(), 3);
+    }
 }
 
 #[test]
 fn selected_object_property_section_refuses_unknown_or_managed_layout_before_getters() {
     let runtime = exact_fixture_runtime();
     let _scope = runtime.enter();
-    let (object, _) = selected_receiver(&runtime, false);
+    let (object, _) = selected_receiver(&runtime, false, false);
     let future = selected_object_property_section(&runtime, Value::Object(object)).unwrap();
     assert_eq!(
         futures::executor::block_on(future)
@@ -257,7 +310,7 @@ fn selected_object_property_section_refuses_unknown_or_managed_layout_before_get
     );
 
     let (managed, ledger) = crate::builtins::io::disp::tests::managed_display_context(16_384);
-    let (object, _) = selected_receiver(&managed, true);
+    let (object, _) = selected_receiver(&managed, true, false);
     let error = selected_object_property_section(&managed, Value::Object(object))
         .err()
         .expect("finite workspace must refuse at preparation");

@@ -141,21 +141,25 @@ console does not support them.
 
 ## Exercise the scalar property section
 
-The test-only `io/disp/render/objects` path prepares the property lines for an
-issued scalar value object with complete local property declarations. It pins
-the issuing session and roots the receiver before any getter runs. It reads
+The test-only `io/disp/render/objects` path prepares property lines for an
+issued scalar value object or live handle with complete local declarations.
+It pins the issuing session and roots the receiver before any getter runs. It reads
 public, nonhidden properties in declaration order through the default member
 reader. A property with public GetAccess and private SetAccess still contributes a value.
 Stored fields without a declaration never appear. The renderer formats each
 result with the same member-value layout `disp` uses inside a struct.
+The handle path checks native handle validity and the exact target class before
+reading any property. Its default getter receives the original handle. The
+renderer rechecks liveness and the exact declaration receipt after any getter.
+If a getter deletes the handle, the renderer discards the partial listing.
 
 The staged operation propagates getter errors and refuses finite workspaces
-before rooting or reading the receiver. Inherited declarations, handle and
-dynamic properties, object arrays, static and abstract properties, and complete
-methods, events, and superclass sections remain open. The receiver's Ordinary
-method facts retain their original access, role and display attributes, including
-unknown attributes. The property fixture emits no console output and does not
-register `details`.
+before rooting or reading the receiver. Inherited declarations, deleted handle
+display, dynamic properties, object arrays, static and abstract properties, and
+complete methods, events, and superclass sections remain open. The receiver's
+ordinary method facts retain their original access, role and display attributes,
+including unknown attributes. The property fixture emits no console output and
+does not register `details`.
 
 ## Keep constructor declarations separate from dispatch
 
@@ -183,8 +187,8 @@ property fixture checks that its layout can borrow a hidden constructor without
 exposing it to ordinary method dispatch. Ordering and visibility of implicit
 default constructors still need a pinned oracle before the methods link ships.
 
-No Runtime details dispatch, object rendering, console output or compiled details
-witness is claimed here. No builds or tests were run in this source-only lane.
+This work does not register `details`, render a complete object report, or
+publish console output. No builds or tests were run in this source-only lane.
 
 ## Preserve canonical compatibility and identity
 
