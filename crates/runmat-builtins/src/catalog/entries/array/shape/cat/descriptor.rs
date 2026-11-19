@@ -8,7 +8,7 @@ pub const CAT_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     description: "Concatenated output array.",
 }];
 
-pub const CAT_INPUTS_CORE: [BuiltinParamDescriptor; 4] = [
+pub const CAT_INPUTS_CORE: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
         name: "dim",
         ty: BuiltinParamType::NumericScalar,
@@ -22,13 +22,6 @@ pub const CAT_INPUTS_CORE: [BuiltinParamDescriptor; 4] = [
         arity: BuiltinParamArity::Required,
         default: None,
         description: "First input array.",
-    },
-    BuiltinParamDescriptor {
-        name: "A2",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Second input array.",
     },
     BuiltinParamDescriptor {
         name: "An",
@@ -86,7 +79,7 @@ pub const CAT_INPUTS_LIKE: [BuiltinParamDescriptor; 6] = [
 
 pub const CAT_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
     BuiltinSignatureDescriptor {
-        label: "B = cat(dim, A1, A2, An...)",
+        label: "B = cat(dim, A1, An...)",
         inputs: &CAT_INPUTS_CORE,
         outputs: &CAT_OUTPUT,
     },
@@ -100,8 +93,8 @@ pub const CAT_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
 pub const CAT_ERROR_TOO_FEW_INPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.CAT.TOO_FEW_INPUTS",
     identifier: Some("RunMat:cat:TooFewInputs"),
-    when: "Fewer than two input arrays are supplied after dim.",
-    message: "cat: at least two input arrays are required",
+    when: "No input arrays are supplied after dim.",
+    message: "cat: at least one input array is required",
 };
 
 pub const CAT_ERROR_INVALID_DIMENSION: BuiltinErrorDescriptor = BuiltinErrorDescriptor {

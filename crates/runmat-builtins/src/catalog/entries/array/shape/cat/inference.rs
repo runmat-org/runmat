@@ -6,10 +6,10 @@ const MAX_CAT_DIMENSION: usize = 1024;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.len() < 3 {
+    if request.arguments.len() < 2 {
         diagnostics.push(argument_error(
             "RM-CATALOG-CAT-ARITY",
-            "cat needs a dimension and at least two arrays",
+            "cat needs a dimension and at least one array",
             request.arguments.len(),
         ));
     }
@@ -56,6 +56,22 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         None
     };
     let operands = &request.arguments[1..like_index.unwrap_or(request.arguments.len())];
+    if let [operand] = operands {
+        if diagnostics.is_empty()
+            && matches!(
+                &operand.kind,
+                ValueKindFact::Numeric(_)
+                    | ValueKindFact::Logical
+                    | ValueKindFact::Character
+                    | ValueKindFact::String
+                    | ValueKindFact::Cell(_)
+                    | ValueKindFact::Symbolic
+                    | ValueKindFact::Struct(_)
+            )
+        {
+            output = operand.clone();
+        }
+    }
     if operands.len() >= 2 && diagnostics.is_empty() {
         if let Some(Some(dimension)) = dimension {
             if admits_exact_shape_projection(operands) && like_index.is_none() {
@@ -168,5 +184,12 @@ mod tests {
         let invalid = infer(&request(0.0), &CAT_CATALOG_ENTRY);
         assert!(!invalid.diagnostics.is_empty());
         assert_eq!(invalid.outputs[0].shape, ShapeFact::Unknown);
+
+        let mut single = request(4.0);
+        single.arguments.pop();
+        let identity = infer(&single, &CAT_CATALOG_ENTRY);
+        assert!(identity.diagnostics.is_empty());
+        assert_eq!(identity.outputs[0].shape, single.arguments[1].shape);
+        assert_eq!(identity.outputs[0].storage, single.arguments[1].storage);
     }
 }

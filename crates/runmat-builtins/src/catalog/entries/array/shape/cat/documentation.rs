@@ -4,11 +4,12 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("cat"), slug: Some("cat"), related: &[],
     summary: "Concatenate arrays along a chosen dimension in MATLAB and RunMat.",
-    description: "`cat(dim, A1, A2, ...)` concatenates arrays along dimension `dim`, producing a new array whose slices along that dimension come from the inputs. Non-concatenated dimensions must be size-compatible, and ordering follows MATLAB and RunMat column-major semantics.",
+    description: "`cat(dim, A1, ...)` concatenates one or more arrays along dimension `dim` in input order. All other dimensions must be size-compatible.",
     keywords: &["cat", "concatenate", "array", "dimension", "gpu"],
     sections: &[
         BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
             "`dim` is 1-based and must be a positive integer.",
+            "With one input array, `cat(dim, A)` returns the array unchanged. A comma-separated list such as `cat(dim, C{:})` can therefore contain just one array.",
             "Valid unlike-class combinations follow concatenation precedence: string dominates real numeric, character, and logical data; character dominates real numeric data but cannot combine with logical; an integer operand makes the leftmost nonempty integer class dominate real floating and logical operands; otherwise single dominates double, and logical is preserved only when every input is logical.",
             "Every ordered mixture of the eight real integer classes is accepted. When a nonempty input remains, empty operands are omitted before class selection; otherwise the leftmost integer class determines output class. Other numeric or logical values convert with ordinary rounding and saturation.",
             "Dimensions other than `dim` must match exactly; missing higher dimensions are treated as size `1` automatically.",

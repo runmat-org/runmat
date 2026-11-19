@@ -160,13 +160,10 @@ async fn cat_builtin(
     dim: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    if rest.len() < 2 {
+    if rest.is_empty() {
         return Err(cat_err(CAT_ERROR_TOO_FEW_INPUTS.message));
     }
     let (inputs, like) = extract_like(rest)?;
-    if inputs.len() < 2 {
-        return Err(cat_err(CAT_ERROR_TOO_FEW_INPUTS.message));
-    }
     if like.explicit {
         crate::compatibility::ensure_builtin_extension_enabled(&CAT_LIKE_EXTENSION, BUILTIN_NAME)?;
     }
@@ -210,6 +207,20 @@ async fn cat_builtin(
             return Err(cat_err("cat: 'like' does not support Layer arrays"));
         }
         return managed::layers(context.as_ref(), dim_zero, inputs.view());
+    }
+
+    // A comma-separated list can supply just one array. Its shape and
+    // storage stay intact; in particular no resident payload needs a provider
+    // operation. The explicit 'like' extension still requires two operands.
+    if inputs.len() == 1 {
+        let operand = &inputs[0];
+        if !matches!(
+            operand,
+            Value::Struct(_) | Value::StructArray(_) | Value::SparseTensor(_) | Value::GpuTensor(_)
+        ) {
+            determine_category(inputs.view(), &like)?;
+        }
+        return Ok(operand.clone());
     }
 
     if inputs
@@ -1488,6 +1499,23 @@ pub(crate) mod tests {
     };
     use runmat_value::{IntValue, IntegerStorage, StructArray, StructValue, Tensor};
 
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[test]
+    fn cat_single_array_keeps_storage_and_validates_dimension() {
+        let data = Value::Tensor(
+            Tensor::new_integer(IntegerStorage::U64(vec![u64::MAX, 2]), vec![2, 1]).unwrap(),
+        );
+        let empty = Value::Tensor(Tensor::from_f32(Vec::new(), vec![0, 3]).unwrap());
+        for array in [data, empty] {
+            assert_eq!(
+                cat_builtin(Value::Num(4.0), vec![array.clone()]).unwrap(),
+                array
+            );
+            assert!(cat_builtin(Value::Num(0.0), vec![array]).is_err());
+        }
+        assert!(cat_builtin(Value::Num(1.0), vec![]).is_err());
+    }
+
     fn test_structure(value: f64) -> StructValue {
         let mut structure = runmat_value::UnboundedStructValueBuilder::new();
         structure.insert("payload", Value::Num(value));
@@ -2112,6 +2140,11 @@ pub(crate) mod tests {
             };
             let ha = provider.upload(&view_a).expect("upload a");
             let hb = provider.upload(&view_b).expect("upload b");
+            assert_eq!(
+                cat_builtin(Value::Num(4.0), vec![Value::GpuTensor(ha.clone())]).unwrap(),
+                Value::GpuTensor(ha.clone()),
+                "one operand retains its original resident handle"
+            );
             let result = cat_builtin(
                 Value::Int(IntValue::I32(1)),
                 vec![Value::GpuTensor(ha), Value::GpuTensor(hb)],
