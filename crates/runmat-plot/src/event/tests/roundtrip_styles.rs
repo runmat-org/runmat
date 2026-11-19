@@ -398,6 +398,7 @@ fn legacy_surface_scene_rebuilds_canonical_f64_sources() {
     let snapshot = FigureSnapshot::capture(&Figure::new());
     let scene = FigureScene {
         schema_version: FigureScene::SCHEMA_VERSION,
+        ui_tables: Vec::new(),
         geometry_overlay: None,
         geometry_physical_context: None,
         geometry_lines: Vec::new(),

@@ -3,6 +3,31 @@
 use super::*;
 
 #[test]
+fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
+    use crate::plots::figure::{FigureKind, UiTablePresentation};
+
+    let mut figure = Figure::new_with_kind(FigureKind::Ui);
+    let before = figure.retained_snapshot_bytes().unwrap();
+    let preview = UiTablePresentation::new(
+        7,
+        [20.0, 20.0, 400.0, 180.0],
+        100_000,
+        1,
+        vec!["Amount".into()],
+        vec![vec!["<fixed text> 18446744073709551615".into()]],
+    )
+    .unwrap();
+    assert!(figure.insert_ui_table(preview.clone()).is_ok());
+    assert!(figure.insert_ui_table(preview.clone()).is_err());
+    assert!(figure.retained_snapshot_bytes().unwrap() > before);
+    let scene = FigureScene::capture(&figure);
+    assert_eq!(scene.schema_version, FigureScene::UI_TABLE_SCHEMA_VERSION);
+    let content = serde_json::to_vec(&scene).unwrap();
+    let reopened: FigureScene = serde_json::from_slice(&content).unwrap();
+    assert_eq!(reopened.into_figure().unwrap().ui_tables(), &[preview]);
+}
+
+#[test]
 fn figure_scene_roundtrip_reconstructs_supported_plots() {
     use crate::plots::figure::{AxesPresentation, FigureKind};
     let legacy_scene = serde_json::to_value(FigureScene::capture(&Figure::new())).unwrap();

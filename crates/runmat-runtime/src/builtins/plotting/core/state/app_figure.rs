@@ -1,6 +1,8 @@
 //! Select the live parent used to prepare a child of an app figure.
 
-use super::{registry, FigureKind, FigureOwner, GraphicsPropertySelection, PlotRegistry};
+use super::{
+    registry, FigureError, FigureKind, FigureOwner, GraphicsPropertySelection, PlotRegistry,
+};
 use crate::{BuiltinResult, RuntimeError};
 use runmat_value::GraphicsReceiverKind;
 
@@ -55,7 +57,10 @@ impl SelectedAppFigure {
         let state = self
             .selection
             .validate(registry)
-            .map_err(|source| super::map_figure_error(builtin, source))?;
+            .map_err(|source| match source {
+                FigureError::StalePlotSnapshot => parent_changed(builtin),
+                other => super::map_figure_error(builtin, other),
+            })?;
         if state.revision != self.revision
             || !FigureOwner::ptr_eq(&state.figure.snapshot(), &self.figure)
         {

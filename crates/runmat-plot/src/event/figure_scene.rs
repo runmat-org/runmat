@@ -35,6 +35,7 @@ impl FigureSnapshot {
             layout,
             metadata,
             plots,
+            ui_tables: figure.ui_tables().to_vec(),
         }
     }
 
@@ -54,6 +55,15 @@ impl FigureSnapshot {
 
 impl FigureScene {
     pub const SCHEMA_VERSION: u32 = 8;
+    pub const UI_TABLE_SCHEMA_VERSION: u32 = 9;
+
+    fn schema_for_tables(tables: &[crate::plots::figure::UiTablePresentation]) -> u32 {
+        if tables.is_empty() {
+            Self::SCHEMA_VERSION
+        } else {
+            Self::UI_TABLE_SCHEMA_VERSION
+        }
+    }
 
     pub fn capture(figure: &Figure) -> Self {
         if let Some(scene) = figure.geometry_source() {
@@ -70,7 +80,7 @@ impl FigureScene {
             .collect();
 
         Self {
-            schema_version: Self::SCHEMA_VERSION,
+            schema_version: Self::schema_for_tables(&snapshot.ui_tables),
             geometry_overlay: None,
             geometry_physical_context: None,
             geometry_lines: Vec::new(),
@@ -78,6 +88,7 @@ impl FigureScene {
             layout: snapshot.layout,
             metadata: snapshot.metadata,
             plots,
+            ui_tables: snapshot.ui_tables,
         }
     }
 
@@ -106,6 +117,11 @@ impl FigureScene {
             return Ok(scene);
         }
         let snapshot = FigureSnapshot::capture(figure);
+        if !snapshot.ui_tables.is_empty() {
+            let table_bytes = serde_json::to_vec(&snapshot.ui_tables)
+                .map_err(|error| SceneExportError::serialization(error.to_string()))?;
+            budget.reserve_bytes(table_bytes.len())?;
+        }
         let mut plots = Vec::new();
 
         for (idx, plot) in figure.plots().enumerate() {
@@ -116,7 +132,7 @@ impl FigureScene {
         }
 
         Ok(Self {
-            schema_version: Self::SCHEMA_VERSION,
+            schema_version: Self::schema_for_tables(&snapshot.ui_tables),
             geometry_overlay: None,
             geometry_physical_context: None,
             geometry_lines: Vec::new(),
@@ -124,6 +140,7 @@ impl FigureScene {
             layout: snapshot.layout,
             metadata: snapshot.metadata,
             plots,
+            ui_tables: snapshot.ui_tables,
         })
     }
 
@@ -172,6 +189,7 @@ impl FigureScene {
             },
             metadata: snapshot.metadata,
             plots,
+            ui_tables: Vec::new(),
         }
     }
 
@@ -268,6 +286,9 @@ impl FigureScene {
             }
             plot.apply_to_figure(&mut figure)?;
         }
+        for table in self.ui_tables {
+            figure.insert_ui_table(table)?;
+        }
 
         Ok(figure)
     }
@@ -278,6 +299,9 @@ impl FigureScene {
         revision: u64,
     ) -> Result<crate::GeometryScene, String> {
         self.validate_schema_version()?;
+        if !self.ui_tables.is_empty() {
+            return Err("an app table cannot be imported as a physical geometry scene".into());
+        }
         let scene_id = scene_id.into();
         let mut chunks = Vec::new();
         for (plot_index, plot) in self.plots.into_iter().enumerate() {
@@ -298,12 +322,16 @@ impl FigureScene {
     }
 
     pub(super) fn validate_schema_version(&self) -> Result<(), String> {
-        if self.schema_version == 0 || self.schema_version > FigureScene::SCHEMA_VERSION {
+        let current = Self::schema_for_tables(&self.ui_tables);
+        if self.schema_version == 0 || self.schema_version > current {
             return Err(format!(
                 "unsupported figure scene schema version {} (supported 1..={})",
                 self.schema_version,
-                FigureScene::SCHEMA_VERSION
+                current
             ));
+        }
+        if !self.ui_tables.is_empty() && self.schema_version != Self::UI_TABLE_SCHEMA_VERSION {
+            return Err("app tables require figure scene schema version 9".into());
         }
         if self.schema_version < 2
             && self

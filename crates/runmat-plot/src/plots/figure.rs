@@ -74,6 +74,7 @@ pub struct Figure {
     kind: FigureKind,
     /// All plots in this figure
     plots: Vec<PlotElement>,
+    ui_tables: Vec<UiTablePresentation>,
 
     /// Figure-level settings
     pub name: Option<String>,
@@ -502,6 +503,9 @@ pub enum PlotType {
 #[path = "figure/metadata_budget.rs"]
 mod metadata_budget;
 pub use metadata_budget::FigureMetadataOverlay;
+#[path = "figure/ui_table.rs"]
+mod ui_table;
+pub use ui_table::UiTablePresentation;
 
 impl Figure {
     /// Proposed text metadata uses the same retained-body accounting as a
@@ -535,6 +539,13 @@ impl Figure {
     /// tables are included because the snapshot pins their payloads in memory.
     pub fn retained_snapshot_bytes(&self) -> Option<usize> {
         let mut total = crate::plots::clone_budget::vec::<PlotElement>(self.plots.capacity())?;
+        crate::plots::clone_budget::add(
+            &mut total,
+            crate::plots::clone_budget::vec::<UiTablePresentation>(self.ui_tables.capacity())?,
+        )?;
+        for table in &self.ui_tables {
+            crate::plots::clone_budget::add(&mut total, table.retained_snapshot_bytes()?)?;
+        }
         crate::plots::clone_budget::add(&mut total, self.colormap.retained_snapshot_bytes()?)?;
         crate::plots::clone_budget::add(
             &mut total,
@@ -618,6 +629,7 @@ impl Figure {
         Self {
             kind,
             plots: Vec::new(),
+            ui_tables: Vec::new(),
             name: None,
             number_title: kind == FigureKind::Plot,
             visible: true,
@@ -668,6 +680,31 @@ impl Figure {
 
     pub fn kind(&self) -> FigureKind {
         self.kind
+    }
+
+    pub fn ui_tables(&self) -> &[UiTablePresentation] {
+        &self.ui_tables
+    }
+
+    pub fn insert_ui_table(&mut self, table: UiTablePresentation) -> Result<(), &'static str> {
+        if self.kind != FigureKind::Ui
+            || self.ui_tables.len() >= UiTablePresentation::MAX_COMPONENTS
+            || !table.is_valid()
+            || self.ui_tables.iter().any(|entry| entry.id() == table.id())
+        {
+            return Err("an app figure cannot admit this table projection");
+        }
+        self.ui_tables.push(table);
+        Ok(())
+    }
+
+    pub fn remove_ui_table(&mut self, id: u32) -> bool {
+        if let Some(index) = self.ui_tables.iter().position(|table| table.id() == id) {
+            self.ui_tables.remove(index);
+            true
+        } else {
+            false
+        }
     }
 
     fn ensure_axes_metadata_capacity(&mut self, min_len: usize) {
