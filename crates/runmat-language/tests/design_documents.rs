@@ -1,11 +1,11 @@
 //! The registry-driven document engine over a small serde model.
 
-use runmat_design_syntax::document::{
+use runmat_language::document::{
     parse_document, print_document, Collection, DocumentGrammar, DocumentModel, LinkGrammar,
     Tagged, UseItem,
 };
-use runmat_design_syntax::json::{Json, PlainData};
-use runmat_design_syntax::Dialect;
+use runmat_language::json::{Json, PlainData};
+use runmat_language::Dialect;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

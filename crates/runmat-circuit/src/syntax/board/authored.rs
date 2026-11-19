@@ -15,8 +15,8 @@
 use super::read::head;
 use super::*;
 use crate::syntax::board_edit::{edit_parsed, EditFailure, SourceChange};
-use runmat_design_syntax::ast::{Item, Statement};
-use runmat_design_syntax::edit::apply_edits;
+use runmat_language::ast::{Item, Statement};
+use runmat_language::edit::apply_edits;
 
 /// One step from a statement's value to a value inside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

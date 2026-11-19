@@ -300,7 +300,7 @@ pub fn import(files: &BTreeMap<String, String>, target_stem: &str) -> Result<Imp
         );
     }
     if let Some(b) = board {
-        let uses = [runmat_design_syntax::document::UseItem {
+        let uses = [runmat_language::document::UseItem {
             symbol: Some(("circuit".into(), name.clone())),
             from: String::new(),
             alias: None,

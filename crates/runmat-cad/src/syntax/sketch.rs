@@ -46,9 +46,9 @@ use crate::model::sketch::{
     SketchEntity, SketchGeometry, SketchProjection, SketchTarget, SolvedCache, SolvedKey, TextFont,
 };
 use crate::value::ValueExpr;
-use runmat_design_syntax::ast::{self, Argument, Expr, Headed, Statement};
-use runmat_design_syntax::document::BlockEntry;
-use runmat_design_syntax::json::{
+use runmat_language::ast::{self, Argument, Expr, Headed, Statement};
+use runmat_language::document::BlockEntry;
+use runmat_language::json::{
     format_f64, is_identifier, lower_expr, print_json, quote, Json, LowerError, ValueSyntax, INDENT,
 };
 use runmat_types::Span;

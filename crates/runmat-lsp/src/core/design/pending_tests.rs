@@ -1,7 +1,7 @@
 use super::super::{design_dependencies, DesignDocumentAnalysis, DesignFiles, DesignValues};
 use super::PENDING_CODE;
 use lsp_types::{DiagnosticSeverity, Url};
-use runmat_design_syntax::Dialect;
+use runmat_language::Dialect;
 
 const PART: &str = "runmat 0.7\nstd 1\n\npart battery {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 8 mm)\n    }\n    feature body = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
 const TOP: &str = "runmat 0.7\nstd 1\n\nassembly drone {\n    use part battery from \"./mechanical/body\" as battery\n}\n";

@@ -14,9 +14,9 @@ use crate::runtime::compile_part;
 use runmat_cad::model::{FeatureKind, PartDocument};
 use runmat_cad::syntax::edit::EditFailure;
 use runmat_cad::syntax::value::CadValues;
-use runmat_design_syntax::ast::Statement;
-use runmat_design_syntax::json::ValueSyntax;
-use runmat_design_syntax::{parse_source, Dialect};
+use runmat_language::ast::Statement;
+use runmat_language::json::ValueSyntax;
+use runmat_language::{parse_source, Dialect};
 use serde_json::{json, Value};
 use std::cell::OnceCell;
 

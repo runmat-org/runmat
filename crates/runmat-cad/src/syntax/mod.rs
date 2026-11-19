@@ -1,7 +1,7 @@
 //! The `.part`, `.assembly` and `.drawing` front ends on the shared design grammar.
 //!
 //! Each front end is a registry ([`PART`], [`ASSEMBLY`], [`DRAWING`]) for the shared
-//! document engine ([`runmat_design_syntax::document`]): which statement word fills which model
+//! document engine ([`runmat_language::document`]): which statement word fills which model
 //! collection. The engine parses a source into the model through serde and prints a model
 //! back; [`value::CadValues`] gives [`ValueExpr`](crate::value::ValueExpr) its text forms.
 //! Every entry and every value inside it is placed in a [`SpanMap`] under its [`Site`] key
@@ -52,12 +52,12 @@ use crate::ids::FilePath;
 use crate::model::PartDocument;
 use crate::modules::ModuleScope;
 use crate::scope::UseDecl;
-use runmat_design_syntax::document::{
+use runmat_language::document::{
     parse_document, print_document, Collection, DocumentGrammar, DocumentModel, DocumentSyntax,
     LinkGrammar, PrintError, Tagged, UseItem,
 };
-use runmat_design_syntax::json::Json;
-use runmat_design_syntax::{Dialect, FeaSyntaxDiagnostic};
+use runmat_language::json::Json;
+use runmat_language::{Dialect, FeaSyntaxDiagnostic};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use value::CadValues;
@@ -366,7 +366,7 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
     if diagnostics.is_empty() {
         for (at, message) in crate::modules::bind(&mut syntax.json, path, scope) {
             diagnostics.push(FeaSyntaxDiagnostic {
-                kind: runmat_design_syntax::FeaSyntaxDiagnosticKind::InvalidExpression,
+                kind: runmat_language::FeaSyntaxDiagnosticKind::InvalidExpression,
                 span: syntax.span_of_json_path(&at),
                 message,
             });

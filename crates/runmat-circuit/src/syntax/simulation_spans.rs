@@ -3,8 +3,8 @@
 
 use super::values::{val, Val, V};
 use super::words;
-use runmat_design_syntax::ast::{Headed, Item, Statement};
-use runmat_design_syntax::{parse_source, Dialect};
+use runmat_language::ast::{Headed, Item, Statement};
+use runmat_language::{parse_source, Dialect};
 use runmat_types::Span;
 
 /// One statement of a section: `probe`, `sheet`, or the keyword of `source <name> = …`,

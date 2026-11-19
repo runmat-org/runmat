@@ -102,13 +102,13 @@ pub(super) async fn reanalyze_open_documents(server: &RunMatLanguageServer) {
 /// The files a design source reads, open documents first, then the disk, until nothing new
 /// is named.
 fn gather(
-    dialect: runmat_design_syntax::Dialect,
+    dialect: runmat_language::Dialect,
     path: &str,
     text: &str,
     open: &DesignFiles,
 ) -> DesignFiles {
     let mut files = DesignFiles::new();
-    let mut queue: Vec<(runmat_design_syntax::Dialect, String, String)> =
+    let mut queue: Vec<(runmat_language::Dialect, String, String)> =
         vec![(dialect, path.to_string(), text.to_string())];
     let mut seen = std::collections::BTreeSet::from([path.to_string()]);
     while let Some((dialect, at, text)) = queue.pop() {
@@ -125,8 +125,8 @@ fn gather(
                     .cloned()
                     .or_else(|| std::fs::read_to_string(&dependency).ok());
                 let Some(content) = content else { continue };
-                if let Some(next) = runmat_design_syntax::Dialect::for_path(&dependency) {
-                    if next != runmat_design_syntax::Dialect::Fea {
+                if let Some(next) = runmat_language::Dialect::for_path(&dependency) {
+                    if next != runmat_language::Dialect::Fea {
                         queue.push((next, dependency.clone(), content.clone()));
                     }
                 }

@@ -4,9 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use runmat_design_syntax::ast::{UseDeclaration, UseSource};
-use runmat_design_syntax::tree::NodeKind;
-use runmat_design_syntax::SourceSyntax;
+use runmat_language::ast::{UseDeclaration, UseSource};
+use runmat_language::tree::NodeKind;
+use runmat_language::SourceSyntax;
 
 use super::super::position::offset_to_position;
 use super::symbols::SymbolTable;
@@ -156,10 +156,10 @@ pub fn design_references(
         files.iter().map(|(p, t)| (p.as_str(), t.as_str())),
     );
     for (path, text) in files {
-        let Some(dialect) = runmat_design_syntax::Dialect::for_path(path) else {
+        let Some(dialect) = runmat_language::Dialect::for_path(path) else {
             continue;
         };
-        let syntax = runmat_design_syntax::parse_source(dialect, text);
+        let syntax = runmat_language::parse_source(dialect, text);
         for node in syntax.syntax().descendants() {
             if node.kind() != NodeKind::UseDeclaration {
                 continue;

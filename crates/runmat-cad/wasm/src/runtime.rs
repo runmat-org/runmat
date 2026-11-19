@@ -56,7 +56,7 @@ fn utf16(text: &str, at: usize) -> usize {
 fn syntax_diagnostics(
     path: &str,
     text: &str,
-    diagnostics: &[runmat_design_syntax::FeaSyntaxDiagnostic],
+    diagnostics: &[runmat_language::FeaSyntaxDiagnostic],
 ) -> Vec<Diagnostic> {
     diagnostics
         .iter()

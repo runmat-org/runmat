@@ -31,8 +31,8 @@ use crate::refs::name::{
     TopoKind,
 };
 use crate::refs::Reference;
-use runmat_design_syntax::ast::{Argument, Expr};
-use runmat_design_syntax::json::{is_identifier, quote, Json, LowerError};
+use runmat_language::ast::{Argument, Expr};
+use runmat_language::json::{is_identifier, quote, Json, LowerError};
 
 /// Function names the reference forms take; a dynamic value calling one of these is written
 /// in the record form.
@@ -940,7 +940,7 @@ pub fn lower_datum(
 
 /// Serialising a model value to JSON, behind one object-safe call.
 mod erased {
-    use runmat_design_syntax::json::Json;
+    use runmat_language::json::Json;
 
     pub trait Encode {
         fn encode(&self) -> Result<Json, String>;

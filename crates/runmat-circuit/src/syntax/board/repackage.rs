@@ -13,7 +13,7 @@
 
 use super::reparse::{apply_window, changed_range, put_item, statement_window, take_item, Window};
 use super::*;
-use runmat_design_syntax::ast::Statement;
+use runmat_language::ast::Statement;
 use std::collections::BTreeSet;
 
 /// The packages a change re-read, and the footprints re-read against them.
@@ -46,7 +46,7 @@ fn wrapped_statements(name: &str, text: &str) -> Option<(Vec<Statement>, usize)>
     let wrapper = format!(
         "{} {} {{\n",
         words::LAYOUT,
-        runmat_design_syntax::json::quote(name)
+        runmat_language::json::quote(name)
     );
     let wrapped = format!("{wrapper}{text}\n}}\n");
     let syntax = parse_source(Dialect::CircuitLayout, &wrapped);
@@ -54,7 +54,7 @@ fn wrapped_statements(name: &str, text: &str) -> Option<(Vec<Statement>, usize)>
         return None;
     }
     let items = syntax.file().items();
-    let [runmat_design_syntax::ast::Item::Declaration(d)] = items.as_slice() else {
+    let [runmat_language::ast::Item::Declaration(d)] = items.as_slice() else {
         return None;
     };
     Some((d.block()?.statements(), wrapper.len()))

@@ -16,8 +16,8 @@
 //!   form's Name.
 
 use super::{flag, model, number, one, picks_of, text, value, EditFailure, Picks, Values};
-use runmat_design_syntax::ast::Statement;
-use runmat_design_syntax::{parse_source, Dialect};
+use runmat_language::ast::Statement;
+use runmat_language::{parse_source, Dialect};
 use serde_json::{json, Value};
 
 /// Samples along an equation curve.

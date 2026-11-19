@@ -26,7 +26,7 @@ use runmat_cad::evaluate::{AnalysisRequest, AnalysisResult};
 use runmat_cad::model::FeatureKind;
 use runmat_cad::refs::history::{EdgeCurve, SurfaceKind, Topology};
 use runmat_cad::syntax::edit::{edit_part, EditFailure, SourceChange};
-use runmat_design_syntax::edit::TextEdit;
+use runmat_language::edit::TextEdit;
 use runmat_types::Span;
 use serde_json::Value;
 use std::fmt::Write as _;

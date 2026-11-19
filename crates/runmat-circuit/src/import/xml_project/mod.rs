@@ -64,7 +64,7 @@ pub fn import(files: &BTreeMap<String, String>, target_stem: &str) -> Result<Imp
                 .entry(f.package.name.clone())
                 .or_insert_with(|| f.package.clone());
         }
-        let uses = [runmat_design_syntax::document::UseItem {
+        let uses = [runmat_language::document::UseItem {
             symbol: Some(("circuit".into(), name.clone())),
             from: String::new(),
             alias: None,

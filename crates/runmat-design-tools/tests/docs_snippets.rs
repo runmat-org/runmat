@@ -200,7 +200,7 @@ fn fragment_source(block: &Block) -> String {
 fn parse_fragment(block: &Block, folder: &str, workspace: &Files) -> Vec<String> {
     let source = fragment_source(block);
     let path = format!("{folder}/fragment.{}", block.language);
-    let messages = |d: &[runmat_design_syntax::FeaSyntaxDiagnostic]| -> Vec<String> {
+    let messages = |d: &[runmat_language::FeaSyntaxDiagnostic]| -> Vec<String> {
         d.iter()
             .map(|d| {
                 let line = source[..d.span.start.min(source.len())]

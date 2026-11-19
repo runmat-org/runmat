@@ -220,7 +220,7 @@ test("every committed grammar ships with an extension index the site selects by"
     const { root, options } = fixture();
     try {
         const source = resolve(import.meta.dirname, "../..");
-        cpSync(join(source, "crates/runmat-design-syntax/grammar"), join(root, "crates/runmat-design-syntax/grammar"), { recursive: true });
+        cpSync(join(source, "crates/runmat-language/grammar"), join(root, "crates/runmat-language/grammar"), { recursive: true });
         buildSourceDocs(options);
         const index = JSON.parse(readFileSync(join(options.output, "design/grammars.json")));
         assert.equal(index.schema_version, 1);

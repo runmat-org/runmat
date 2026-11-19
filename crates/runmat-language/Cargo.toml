@@ -1,5 +1,5 @@
 [package]
-name = "runmat-design-syntax"
+name = "runmat-language"
 version = "0.7.2"
 edition = "2021"
 authors = ["Dystr Team"]

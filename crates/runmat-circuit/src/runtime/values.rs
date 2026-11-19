@@ -17,7 +17,7 @@
 use super::{modules, Files};
 use crate::ir::{Design, Param, ParamValue, ValueCall};
 use crate::units::RegistryUnits;
-use runmat_design_syntax::m_calls::{call_key, effect_of, parameters_of, PendingCall, TableResult};
+use runmat_language::m_calls::{call_key, effect_of, parameters_of, PendingCall, TableResult};
 use runmat_rules::{parse_quantity, Quantity, SourceKey};
 use std::collections::BTreeMap;
 
@@ -283,7 +283,7 @@ pub fn note_files(index: &mut crate::index::CircuitIndex, files: &Files) {
 /// waits for, given the results in `values`.
 pub fn pending_values(path: &str, text: &str, files: &Files, values: &Values) -> Vec<PendingCall> {
     let (circuit, circuit_text) = if super::is_layout(path) {
-        let uses = super::head_uses(runmat_design_syntax::Dialect::CircuitLayout, text);
+        let uses = super::head_uses(runmat_language::Dialect::CircuitLayout, text);
         let Some(Ok(c)) = super::layout_circuit(path, &uses, files) else {
             return Vec::new();
         };

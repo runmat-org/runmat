@@ -24,14 +24,14 @@ use crate::modules::ModuleScope;
 use crate::refs::lock::{ItemPath, LockError, LockSection, UuidMinter};
 use crate::scope::UseDecl;
 use crate::value::ValueExpr;
-use runmat_design_syntax::document::{DocumentGrammar, DocumentSyntax, ParsedEntry, PrintError};
-use runmat_design_syntax::edit::{
+use runmat_language::document::{DocumentGrammar, DocumentSyntax, ParsedEntry, PrintError};
+use runmat_language::edit::{
     apply_edits, block_statements, indentation_at, insert_statement, own_lines, remove_statement,
     EditError, TextEdit,
 };
-use runmat_design_syntax::json::Json;
-use runmat_design_syntax::tree::SyntaxNode;
-use runmat_design_syntax::{parse_source, FeaSyntaxDiagnostic};
+use runmat_language::json::Json;
+use runmat_language::tree::SyntaxNode;
+use runmat_language::{parse_source, FeaSyntaxDiagnostic};
 use runmat_types::Span;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -118,15 +118,15 @@ fn statement_node(root: &SyntaxNode, span: Span) -> Option<SyntaxNode> {
         // An occurrence (`use part … as b { … }`) is a use declaration inside the
         // assembly's block: an entry like any statement.
         (node.kind().is_statement()
-            || node.kind() == runmat_design_syntax::tree::NodeKind::UseDeclaration)
+            || node.kind() == runmat_language::tree::NodeKind::UseDeclaration)
             && node.trimmed_span() == span
     })
 }
 
 fn declaration_block(root: &SyntaxNode, span: Span) -> Option<SyntaxNode> {
-    root.descendants().into_iter().find(|node| {
-        node.kind() == runmat_design_syntax::tree::NodeKind::Block && node.span() == span
-    })
+    root.descendants()
+        .into_iter()
+        .find(|node| node.kind() == runmat_language::tree::NodeKind::Block && node.span() == span)
 }
 
 /// Longest increasing subsequence of `values` (indices into it).

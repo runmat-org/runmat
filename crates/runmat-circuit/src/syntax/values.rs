@@ -7,10 +7,10 @@
 //! bit for bit. Angles are degrees.
 
 use crate::geom::{Coord, Point};
-use runmat_design_syntax::ast::{Expr, RecordEntry};
-use runmat_design_syntax::json::{format_f64, is_bare_key, is_bare_word, quote};
-use runmat_design_syntax::lexical::FeaKeyword;
-use runmat_design_syntax::{FeaSyntaxDiagnostic, FeaSyntaxDiagnosticKind};
+use runmat_language::ast::{Expr, RecordEntry};
+use runmat_language::json::{format_f64, is_bare_key, is_bare_word, quote};
+use runmat_language::lexical::FeaKeyword;
+use runmat_language::{FeaSyntaxDiagnostic, FeaSyntaxDiagnosticKind};
 use runmat_types::physical::{
     parse_unit_expression, unit_mismatch_message, DynamicDimension, FoundUnit,
 };

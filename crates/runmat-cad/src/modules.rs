@@ -28,9 +28,9 @@
 
 use crate::ids::FilePath;
 use crate::scope::{Binding, FolderIndex, ProjectScope, ScopeProblem, UseDecl};
-use runmat_design_syntax::ast::{Headed, Item, Statement, UseSource};
-use runmat_design_syntax::json::Json;
-use runmat_design_syntax::{parse_source, Dialect};
+use runmat_language::ast::{Headed, Item, Statement, UseSource};
+use runmat_language::json::Json;
+use runmat_language::{parse_source, Dialect};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod file_form;
@@ -779,10 +779,10 @@ pub fn dependencies(path: &str, text: &str) -> Vec<String> {
     froms.extend(header.uses.iter().map(|u| u.from.clone()));
     let mut same_folder = false;
     for node in syntax.syntax().descendants() {
-        use runmat_design_syntax::tree::NodeKind;
+        use runmat_language::tree::NodeKind;
         match node.kind() {
             NodeKind::UseDeclaration => {
-                if let Some(u) = runmat_design_syntax::ast::UseDeclaration::cast(node.clone()) {
+                if let Some(u) = runmat_language::ast::UseDeclaration::cast(node.clone()) {
                     if u.is_same_folder() {
                         same_folder = true;
                     }

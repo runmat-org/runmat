@@ -71,9 +71,9 @@ use crate::geom::poly::Polygon;
 use crate::layer_set::CopperIndex;
 use crate::layout::*;
 use crate::library::Package;
-use runmat_design_syntax::ast::Headed;
-use runmat_design_syntax::document::UseItem;
-use runmat_design_syntax::{parse_source, Dialect, FeaSyntaxDiagnostic};
+use runmat_language::ast::Headed;
+use runmat_language::document::UseItem;
+use runmat_language::{parse_source, Dialect, FeaSyntaxDiagnostic};
 use runmat_types::Span;
 use std::collections::{BTreeMap, HashMap};
 

@@ -288,7 +288,7 @@ pub(crate) fn read_window(
     let wrapper = format!(
         "{} {} {{\n",
         words::LAYOUT,
-        runmat_design_syntax::json::quote(&name)
+        runmat_language::json::quote(&name)
     );
     let wrapped = format!("{wrapper}{text}\n}}\n");
     let syntax = parse_source(Dialect::CircuitLayout, &wrapped);
@@ -296,7 +296,7 @@ pub(crate) fn read_window(
         return None;
     }
     let items = syntax.file().items();
-    let [runmat_design_syntax::ast::Item::Declaration(d)] = items.as_slice() else {
+    let [runmat_language::ast::Item::Declaration(d)] = items.as_slice() else {
         return None;
     };
     let block_statements = d.block()?.statements();

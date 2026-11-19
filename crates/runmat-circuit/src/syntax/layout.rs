@@ -42,11 +42,9 @@
 
 use crate::eco::{BoardSync, ComparatorOptions, Difference, SyncedComponent};
 use crate::layout::Board;
-use runmat_design_syntax::ast::{Expr, Headed, Item, Statement};
-use runmat_design_syntax::json::{
-    is_bare_word, lower_expr, print_json, quote, Json, PlainData, INDENT,
-};
-use runmat_design_syntax::{parse_source, Dialect, FeaSyntaxDiagnostic, FeaSyntaxDiagnosticKind};
+use runmat_language::ast::{Expr, Headed, Item, Statement};
+use runmat_language::json::{is_bare_word, lower_expr, print_json, quote, Json, PlainData, INDENT};
+use runmat_language::{parse_source, Dialect, FeaSyntaxDiagnostic, FeaSyntaxDiagnosticKind};
 use runmat_types::Span;
 use std::collections::{BTreeMap, BTreeSet};
 

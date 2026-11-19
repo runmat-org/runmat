@@ -12,10 +12,10 @@ use super::{file_change, Project};
 use crate::library::catalog::{prefix_for, PartRecord};
 use crate::syntax::board_edit::SourceChange;
 use crate::syntax::{parse_circuit, part_decl, words};
-use runmat_design_syntax::ast::{Headed, Item, Statement};
-use runmat_design_syntax::edit::{apply_edits, TextEdit};
-use runmat_design_syntax::json::{quote, INDENT};
-use runmat_design_syntax::{parse_source, Dialect};
+use runmat_language::ast::{Headed, Item, Statement};
+use runmat_language::edit::{apply_edits, TextEdit};
+use runmat_language::json::{quote, INDENT};
+use runmat_language::{parse_source, Dialect};
 use runmat_types::Span;
 
 struct SheetAt {

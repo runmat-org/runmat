@@ -243,7 +243,7 @@ fn site_span(site: &runmat_cad::diagnostics::Site, table: &SymbolTable) -> Optio
         .map(|s| s.name_span)
 }
 
-fn model_problems(diagnostics: &[runmat_design_syntax::FeaSyntaxDiagnostic]) -> Vec<Problem> {
+fn model_problems(diagnostics: &[runmat_language::FeaSyntaxDiagnostic]) -> Vec<Problem> {
     diagnostics
         .iter()
         .map(|d| Problem {
@@ -267,7 +267,7 @@ fn cad_front_end<T>(
     let syntax = parse_source(Dialect::for_path(path).unwrap_or(Dialect::Assembly), text);
     let source = syntax.source();
     for node in syntax.syntax().descendants() {
-        if node.kind() != runmat_design_syntax::tree::NodeKind::StringLiteral {
+        if node.kind() != runmat_language::tree::NodeKind::StringLiteral {
             continue;
         }
         let span = node.trimmed_span();

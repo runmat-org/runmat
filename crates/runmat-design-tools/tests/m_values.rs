@@ -104,10 +104,10 @@ fn circuit_files() -> Files {
 #[test]
 fn the_circuit_checks_run_a_components_m_value_natively() {
     use runmat_circuit::runtime::values::PENDING_VALUES;
-    use runmat_design_syntax::m_calls::TableResult;
     use runmat_design_tools::ci::check_circuit;
     use runmat_design_tools::circuit_values::circuit_options;
     use runmat_design_tools::inspect::m_values::with_m_values;
+    use runmat_language::m_calls::TableResult;
     let files = circuit_files();
     let pending = |c: &runmat_design_tools::ci::CircuitCheck| {
         c.findings

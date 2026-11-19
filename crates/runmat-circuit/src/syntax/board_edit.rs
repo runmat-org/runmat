@@ -33,9 +33,9 @@ use crate::layer_set::CopperIndex;
 use crate::layout::*;
 use crate::library::Pool;
 use crate::room_formats::{RoomFormatError, RoomFormatOptions, RoomFormatReport};
-use runmat_design_syntax::edit::{apply_edits, EditError, TextEdit};
-use runmat_design_syntax::json::INDENT;
-use runmat_design_syntax::FeaSyntaxDiagnostic;
+use runmat_language::edit::{apply_edits, EditError, TextEdit};
+use runmat_language::json::INDENT;
+use runmat_language::FeaSyntaxDiagnostic;
 use runmat_types::Span;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 

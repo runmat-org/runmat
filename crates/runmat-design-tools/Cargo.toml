@@ -15,7 +15,7 @@ runmat-circuit = { path = "../runmat-circuit", version = "=0.7.2" }
 runmat-circuit-sim = { path = "../runmat-circuit-sim", version = "=0.7.2" }
 runmat-circuit-spice = { path = "../runmat-circuit-spice", version = "=0.7.2", features = ["schema"] }
 runmat-design-commands = { path = "../runmat-design-commands", version = "=0.7.2" }
-runmat-design-syntax = { workspace = true }
+runmat-language = { workspace = true }
 runmat-rules = { path = "../runmat-rules", version = "=0.7.2" }
 serde = { workspace = true }
 serde_json = { workspace = true }

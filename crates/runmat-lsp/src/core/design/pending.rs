@@ -8,9 +8,9 @@
 //! "holds no designs", and the host supplies the files and re-checks once they arrive.
 
 use lsp_types::DiagnosticSeverity;
-use runmat_design_syntax::ast::{UseDeclaration, UseSource};
-use runmat_design_syntax::tree::NodeKind;
-use runmat_design_syntax::Dialect;
+use runmat_language::ast::{UseDeclaration, UseSource};
+use runmat_language::tree::NodeKind;
+use runmat_language::Dialect;
 use runmat_types::Span;
 
 use super::{DesignDocumentAnalysis, Problem};

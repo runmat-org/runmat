@@ -22,9 +22,9 @@ use crate::ids::{FilePath, InputName};
 use crate::modules::{folder_of, normalize, ModuleScope};
 use crate::syntax::edit::{diff_source_in, EditFailure, SourceChange};
 use crate::syntax::{parse_assembly_in, parse_drawing_in, ASSEMBLY, DRAWING};
-use runmat_design_syntax::edit::{apply_edits, TextEdit};
-use runmat_design_syntax::lexical::{tokenize_fea, FeaTokenKind};
-use runmat_design_syntax::{
+use runmat_language::edit::{apply_edits, TextEdit};
+use runmat_language::lexical::{tokenize_fea, FeaTokenKind};
+use runmat_language::{
     parse_fea, FeaDeclarationKind, FeaExpressionKind, FeaModuleItem, FeaStatementKind,
 };
 use serde_json::Value;

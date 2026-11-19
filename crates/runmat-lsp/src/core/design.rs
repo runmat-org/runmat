@@ -2,7 +2,7 @@
 //! `.circuit.layout`, served on the same path as `.fea`.
 //!
 //! - Highlighting: lexer tokens take the classes of the dialect's generated TextMate grammar
-//!   (`runmat_design_syntax::textmate_grammar`), the one grammar docs, the site and Desktop use;
+//!   (`runmat_language::textmate_grammar`), the one grammar docs, the site and Desktop use;
 //!   declared names carry the `declaration` modifier and uses of them read as variables.
 //! - Diagnostics: the real compilers. A part regenerates on the reference kernel and its
 //!   regeneration diagnostics land on the text they are about; assemblies and drawings report
@@ -21,7 +21,7 @@ use lsp_types::{
     HoverContents, Location, MarkupContent, MarkupKind, NumberOrString, Position, Range,
     SemanticToken, SemanticTokens, SymbolKind, TextEdit, Url, WorkspaceEdit,
 };
-use runmat_design_syntax::{parse_source, Dialect, FeaFormatOptions, SourceSyntax};
+use runmat_language::{parse_source, Dialect, FeaFormatOptions, SourceSyntax};
 use runmat_types::Span;
 use serde_json::Value;
 
@@ -235,7 +235,7 @@ impl DesignDocumentAnalysis {
     pub fn formatting_edits(&self) -> Vec<TextEdit> {
         let source = self.source();
         let formatted =
-            runmat_design_syntax::format_source(self.dialect, source, FeaFormatOptions::default());
+            runmat_language::format_source(self.dialect, source, FeaFormatOptions::default());
         if !formatted.diagnostics.is_empty() || formatted.source == source {
             return Vec::new();
         }

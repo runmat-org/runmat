@@ -4,7 +4,7 @@
 use super::*;
 use crate::board_rules::{RuleSpec, RuleValue};
 use crate::geom::Coord;
-use runmat_design_syntax::json::quote;
+use runmat_language::json::quote;
 
 pub(super) fn read_bend(v: &Val) -> Read<Bend> {
     let mut f = Fields::of(v, "bend")?;

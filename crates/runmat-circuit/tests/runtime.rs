@@ -13,7 +13,7 @@ use runmat_circuit::runtime::{
 };
 use runmat_circuit::syntax::board::{parse_board, print_board};
 use runmat_circuit::syntax::print_circuit;
-use runmat_design_syntax::document::UseItem;
+use runmat_language::document::UseItem;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::PathBuf;

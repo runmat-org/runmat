@@ -21,7 +21,7 @@ use crate::syntax::board_edit::SourceChange;
 use crate::syntax::parse_circuit;
 use crate::syntax::simulation_print::{analysis_line, as_written, probe_line, tolerance_line};
 use crate::syntax::simulation_spans::{simulation_layout, SectionAt};
-use runmat_design_syntax::edit::TextEdit;
+use runmat_language::edit::TextEdit;
 use runmat_types::Span;
 use serde_json::{Map, Value};
 

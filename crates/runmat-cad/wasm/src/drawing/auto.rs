@@ -19,7 +19,7 @@ use crate::edit::model;
 use crate::runtime::{compile_part, resolve_path, Files};
 use runmat_cad::syntax::edit::{EditFailure, SourceChange};
 use runmat_cad::syntax::parse_drawing_in;
-use runmat_design_syntax::edit::TextEdit;
+use runmat_language::edit::TextEdit;
 use runmat_types::Span;
 use serde_json::{Map, Value};
 

@@ -33,7 +33,7 @@ use runmat_cad::assembly::model::{
 use runmat_cad::model::PartDocument;
 use runmat_cad::syntax::edit::{EditFailure, SourceChange};
 use runmat_cad::syntax::{parse_assembly_in, print_assembly, print_part};
-use runmat_design_syntax::edit::TextEdit;
+use runmat_language::edit::TextEdit;
 use runmat_types::Span;
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;

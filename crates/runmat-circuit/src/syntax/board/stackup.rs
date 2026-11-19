@@ -1,7 +1,7 @@
 //! Stack-ups: built-in materials and the layer stack, read and printed.
 
 use super::*;
-use runmat_design_syntax::ast::{self, Headed};
+use runmat_language::ast::{self, Headed};
 
 /* --- stackups ------------------------------------------------------------------------------ */
 

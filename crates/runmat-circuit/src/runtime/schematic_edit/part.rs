@@ -21,8 +21,8 @@ use crate::item_ref::ItemRef;
 use crate::library::catalog::{prefix_for, PartRecord};
 use crate::syntax::board_edit::SourceChange;
 use crate::syntax::{parse_circuit, part_decl, words};
-use runmat_design_syntax::edit::{apply_edits, TextEdit};
-use runmat_design_syntax::json::{quote, INDENT};
+use runmat_language::edit::{apply_edits, TextEdit};
+use runmat_language::json::{quote, INDENT};
 use runmat_types::Span;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -128,8 +128,8 @@ fn sheet_text(project: &Project, name: &str) -> Result<SheetText, EditError> {
 }
 
 fn parse_last_part(text: &str) -> Option<usize> {
-    use runmat_design_syntax::ast::{Headed, Item, Statement};
-    use runmat_design_syntax::{parse_source, Dialect};
+    use runmat_language::ast::{Headed, Item, Statement};
+    use runmat_language::{parse_source, Dialect};
     let syntax = parse_source(Dialect::Circuit, text);
     for item in syntax.file().items() {
         let Item::Declaration(d) = item else { continue };

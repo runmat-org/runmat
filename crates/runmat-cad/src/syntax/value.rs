@@ -21,12 +21,12 @@ use crate::model::datum::{AxisRef, PlaneRef, PointRef};
 use crate::refs::reference::XrefContext;
 use crate::refs::Reference;
 use crate::value::{BinaryOp, DynamicCall, ValueExpr, ValueXref};
-use runmat_design_syntax::ast::{self, Argument, Expr};
-use runmat_design_syntax::document::EntryForms;
-use runmat_design_syntax::json::{
+use runmat_language::ast::{self, Argument, Expr};
+use runmat_language::document::EntryForms;
+use runmat_language::json::{
     format_f64, is_bare_key, is_bare_word, is_identifier, quote, Json, LowerError, ValueSyntax,
 };
-use runmat_design_syntax::lexical::FeaTokenKind;
+use runmat_language::lexical::FeaTokenKind;
 
 /// File kinds whose published values a value can read (`part.bracket.mass`).
 pub const PUBLISHING_KINDS: &[&str] = &["part", "assembly", "circuit", "drawing"];
@@ -141,7 +141,7 @@ impl ValueSyntax for DocumentValues<'_> {
     }
     fn print_keyed(&self, key: &str, value: &Json) -> Option<String> {
         if let Some(symbolic) = crate::modules::unbound(key, value, self.path) {
-            return Some(runmat_design_syntax::json::print_json(&symbolic, self, 1));
+            return Some(runmat_language::json::print_json(&symbolic, self, 1));
         }
         CadValues.print_keyed(key, value)
     }
@@ -420,7 +420,7 @@ fn print_at(expr: &ValueExpr, context: u8) -> Option<String> {
 fn unit_ok(unit: &str) -> bool {
     // The unit must read back as the same compact text.
     let source = format!("part p {{\n    x = 1 {unit}\n}}\n");
-    let syntax = runmat_design_syntax::parse_source(runmat_design_syntax::Dialect::Part, &source);
+    let syntax = runmat_language::parse_source(runmat_language::Dialect::Part, &source);
     if !syntax.diagnostics.is_empty() {
         return false;
     }
@@ -428,7 +428,7 @@ fn unit_ok(unit: &str) -> bool {
         .syntax()
         .descendants()
         .into_iter()
-        .find(|node| node.kind() == runmat_design_syntax::tree::NodeKind::Unit)
+        .find(|node| node.kind() == runmat_language::tree::NodeKind::Unit)
         .map(|node| ast::compact_text(&node));
     found.as_deref() == Some(unit)
 }

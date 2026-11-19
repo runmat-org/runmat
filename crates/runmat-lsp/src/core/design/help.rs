@@ -6,7 +6,7 @@ use lsp_types::{
     ParameterInformation, ParameterLabel, Position, SignatureHelp, SignatureInformation,
 };
 use runmat_cad::syntax::arguments::Quantity;
-use runmat_design_syntax::Dialect;
+use runmat_language::Dialect;
 use serde_json::Value;
 
 use super::calls::{self, Call};

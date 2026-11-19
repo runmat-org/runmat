@@ -1,4 +1,4 @@
-use runmat_design_syntax::{FeaCallArgument, FeaExpression, FeaExpressionKind};
+use runmat_language::{FeaCallArgument, FeaExpression, FeaExpressionKind};
 
 use crate::{
     CheckedCadMaterialSource, FeaDiagnostic, FeaDiagnosticLocation, FeaDiagnosticPhase,

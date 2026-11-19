@@ -4,8 +4,8 @@ use super::super::layout::{print_sync, SyncSection};
 use super::*;
 use crate::geom::poly::Polygon;
 use crate::library::Package;
-use runmat_design_syntax::document::UseItem;
-use runmat_design_syntax::json::INDENT;
+use runmat_language::document::UseItem;
+use runmat_language::json::INDENT;
 use runmat_rules::{SourceKey, SourceOrder};
 use std::collections::BTreeMap;
 
@@ -512,7 +512,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
             format!(
                 "{} {} = {}",
                 words::TEXT,
-                runmat_design_syntax::json::quote(&t.text),
+                runmat_language::json::quote(&t.text),
                 r.text()
             ),
             Some(t.id),

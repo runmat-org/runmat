@@ -4,9 +4,7 @@ use super::facts::problems;
 use super::{plural, Level, Link, Ran, Relation};
 use crate::check::{check, CheckInput};
 use crate::{dependency_files, DesignKind, Files};
-use runmat_design_syntax::{
-    FeaDeclarationKind, FeaExpressionKind, FeaModuleItem, FeaStatementKind,
-};
+use runmat_language::{FeaDeclarationKind, FeaExpressionKind, FeaModuleItem, FeaStatementKind};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static MODELS_CHECKED: AtomicBool = AtomicBool::new(true);
@@ -46,7 +44,7 @@ pub fn related_candidates(path: &str, project: &[String]) -> Vec<String> {
 /// The files a study's `geometry { file = "…" }` declarations name, resolved against the study's
 /// folder. This is the FEA module graph's own rule for a study's geometry sources.
 pub fn study_geometry_files(study_path: &str, text: &str) -> Vec<String> {
-    let module = runmat_design_syntax::parse_fea(text);
+    let module = runmat_language::parse_fea(text);
     let mut out = Vec::new();
     for item in &module.items {
         let FeaModuleItem::Declaration(decl) = item else {
@@ -72,7 +70,7 @@ pub fn study_geometry_files(study_path: &str, text: &str) -> Vec<String> {
 
 /// A study's syntax standing and the studies it declares.
 fn study_status(text: &str) -> (String, Level) {
-    let module = runmat_design_syntax::parse_fea(text);
+    let module = runmat_language::parse_fea(text);
     let studies: Vec<&str> = module
         .items
         .iter()

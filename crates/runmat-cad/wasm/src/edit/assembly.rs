@@ -115,7 +115,7 @@ use crate::runtime::{compile_assembly, Files};
 use runmat_cad::assembly::model::AssemblyDocument;
 use runmat_cad::syntax::edit::{diff_source_in, EditFailure, SourceChange};
 use runmat_cad::syntax::{parse_assembly_in, print_assembly, ASSEMBLY};
-use runmat_design_syntax::edit::TextEdit;
+use runmat_language::edit::TextEdit;
 use runmat_types::Span;
 use serde_json::Value;
 

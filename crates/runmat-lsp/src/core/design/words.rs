@@ -5,14 +5,14 @@
 //! Every sentence comes from a registry the compiler or the docs also read:
 //! - [`runmat_cad::syntax::arguments`] for operations, arguments and allowed values;
 //! - `runmat_cad::syntax::forms::words::SUMMARIES` and `refs::path_word_summary` for CAD words;
-//! - [`runmat_design_syntax::dialect::word_summary`] for words every dialect shares;
+//! - [`runmat_language::dialect::word_summary`] for words every dialect shares;
 //! - `runmat_circuit::syntax::summaries` for circuit and layout words;
 //! - `runmat_types::physical` for units and materials;
 //! - the circuit compile's part pool for parts and packages.
 
 use super::calls::{self, Callee};
 use runmat_cad::syntax::arguments::Argument;
-use runmat_design_syntax::Dialect;
+use runmat_language::Dialect;
 
 /// Markdown for the word at `start..end`, or `None` when no registry knows it.
 pub(super) fn hover(
@@ -47,7 +47,7 @@ pub(super) fn hover(
     } else if let Some(summary) = runmat_circuit::syntax::summaries::summary(word) {
         return Some(format!("**`{word}`**\n\n{summary}"));
     }
-    runmat_design_syntax::dialect::word_summary(word).map(|s| format!("**`{word}`**\n\n{s}"))
+    runmat_language::dialect::word_summary(word).map(|s| format!("**`{word}`**\n\n{s}"))
 }
 
 fn cad_hover(

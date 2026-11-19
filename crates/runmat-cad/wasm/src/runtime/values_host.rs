@@ -41,9 +41,9 @@ pub fn with_value_host<R>(host: ValueHost, f: impl FnOnce() -> R) -> R {
 /// by its key, for a compile that lists its calls instead of running them (a circuit's
 /// `pending_values`). `None` without a host.
 pub fn run_calls(
-    calls: &[runmat_design_syntax::m_calls::PendingCall],
-) -> Option<BTreeMap<String, runmat_design_syntax::m_calls::TableResult>> {
-    use runmat_design_syntax::m_calls::TableResult;
+    calls: &[runmat_language::m_calls::PendingCall],
+) -> Option<BTreeMap<String, runmat_language::m_calls::TableResult>> {
+    use runmat_language::m_calls::TableResult;
     let host = HOST.with(|h| h.borrow().clone())?;
     Some(
         calls

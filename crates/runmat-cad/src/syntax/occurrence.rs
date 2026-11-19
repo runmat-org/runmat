@@ -41,9 +41,9 @@
 //! | `when = <condition>` | the condition every override of the block takes |
 
 use crate::refs::reference::XrefContext;
-use runmat_design_syntax::ast::{self, Expr, Statement, UseSource};
-use runmat_design_syntax::document::BlockEntry;
-use runmat_design_syntax::json::{
+use runmat_language::ast::{self, Expr, Statement, UseSource};
+use runmat_language::document::BlockEntry;
+use runmat_language::json::{
     is_identifier, lower_field, print_field, quote, Json, LowerError, ValueSyntax, INDENT,
 };
 use runmat_types::Span;
@@ -599,7 +599,7 @@ fn lower_override(
     spans: &mut Vec<(String, Span)>,
     first: usize,
 ) -> Result<Vec<Json>, LowerError> {
-    use runmat_design_syntax::ast::Headed;
+    use runmat_language::ast::Headed;
     let span = block.span();
     let usage = "an override is `override <target> { <line> … }`";
     let target_text = block
@@ -768,7 +768,7 @@ pub fn lower(
         for statement in block.statements() {
             let at = statement.span();
             if let Statement::Block(inner) = &statement {
-                use runmat_design_syntax::ast::Headed;
+                use runmat_language::ast::Headed;
                 if inner.keyword() == "override" {
                     let read = lower_override(inner, hook, &mut spans, overrides.len())?;
                     override_blocks += 1;

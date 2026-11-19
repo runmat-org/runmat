@@ -12,8 +12,8 @@
 use super::board_edit::SourceChange;
 use super::{component_statement, connection_statement, parse_circuit, print_circuit};
 use crate::ir::Design;
-use runmat_design_syntax::edit::{apply_edits, TextEdit};
-use runmat_design_syntax::json::INDENT;
+use runmat_language::edit::{apply_edits, TextEdit};
+use runmat_language::json::INDENT;
 use runmat_types::Span;
 
 /// The minimal edits turning `source` (read as `old`) into a source for `new`.

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use runmat_design_syntax::{
+use runmat_language::{
     FeaBlock, FeaCallArgument, FeaExpression, FeaExpressionKind, FeaModuleItem, FeaReference,
     FeaStatementKind,
 };

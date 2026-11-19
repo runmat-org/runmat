@@ -5,7 +5,7 @@ use super::{large, LargeParams};
 use crate::runtime::Files;
 use crate::syntax::board::print_board;
 use crate::syntax::print_circuit;
-use runmat_design_syntax::document::UseItem;
+use runmat_language::document::UseItem;
 
 /// Where [`large_files`] puts the design.
 pub const LARGE_CIRCUIT: &str = "/p/big.circuit";

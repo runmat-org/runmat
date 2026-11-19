@@ -1,4 +1,4 @@
-use runmat_design_syntax::FeaReference;
+use runmat_language::FeaReference;
 
 use super::{CheckedExpression, CheckedExpressionKind};
 use crate::{FeaFieldType, FeaType};

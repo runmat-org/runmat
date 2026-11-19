@@ -5,7 +5,7 @@
 use runmat_circuit::runtime::values::{fill_values, PENDING_VALUES};
 use runmat_circuit::runtime::{self, CompileOptions, Files, Session};
 use runmat_circuit::syntax::{parse_circuit, print_circuit};
-use runmat_design_syntax::m_calls::TableResult;
+use runmat_language::m_calls::TableResult;
 use serde_json::Value;
 
 const CIRCUIT: &str = "/p/io.circuit";

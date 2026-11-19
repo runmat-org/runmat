@@ -20,6 +20,6 @@ pub use compiler::*;
 pub use diagnostic::*;
 pub use module_graph::*;
 pub use operations::*;
-pub use runmat_design_syntax::FeaModelDefinitionKind;
+pub use runmat_language::FeaModelDefinitionKind;
 pub use semantic::*;
 pub use source::*;

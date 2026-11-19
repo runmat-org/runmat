@@ -114,7 +114,7 @@ pub fn import_kicad(
         report.count("vias", b.vias.len());
         report.count("zones", b.zones.len());
         report.count("copper layers", b.stackup.copper_count() as usize);
-        let uses = [runmat_design_syntax::document::UseItem {
+        let uses = [runmat_language::document::UseItem {
             symbol: Some(("circuit".into(), circuit_name.clone())),
             // The circuit is written beside the layout, in the same folder.
             from: String::new(),

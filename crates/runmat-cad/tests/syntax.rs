@@ -15,7 +15,7 @@ use runmat_cad::syntax::edit::{self, ConfigurationScope, ValueEdit};
 use runmat_cad::syntax::projection::model_projection;
 use runmat_cad::syntax::{parse_part, print_assembly, print_drawing, print_part};
 use runmat_cad::value::{value_expr_examples, InputDecl, LetDecl, ValueExpr};
-use runmat_design_syntax::Dialect;
+use runmat_language::Dialect;
 use std::collections::BTreeMap;
 
 fn bracket() -> PartDocument {

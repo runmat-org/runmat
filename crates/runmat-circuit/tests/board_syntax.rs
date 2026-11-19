@@ -1004,8 +1004,7 @@ fn boards_at_scale() {
     let text = print_board(&b, &[]);
     let print = t.elapsed();
     let t = Instant::now();
-    let tree =
-        runmat_design_syntax::parse_source(runmat_design_syntax::Dialect::CircuitLayout, &text);
+    let tree = runmat_language::parse_source(runmat_language::Dialect::CircuitLayout, &text);
     let grammar = t.elapsed();
     let t = Instant::now();
     let statements = tree.file().items().len();

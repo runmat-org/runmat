@@ -17,9 +17,9 @@
 //! one-to-one rewrite, so the long form reads too.
 
 use super::{occurrence, sketch};
-use runmat_design_syntax::ast;
-use runmat_design_syntax::document::{BlockEntry, EntryForms};
-use runmat_design_syntax::json::{Json, LowerError, ValueSyntax};
+use runmat_language::ast;
+use runmat_language::document::{BlockEntry, EntryForms};
+use runmat_language::json::{Json, LowerError, ValueSyntax};
 use std::collections::BTreeSet;
 
 /// Fields that hold internally tagged values whose tag key is the field's name, anywhere in
@@ -398,7 +398,7 @@ impl EntryForms for CadForms {
         block: &ast::BlockStatement,
         hook: &dyn ValueSyntax,
     ) -> Option<Result<BlockEntry, LowerError>> {
-        use runmat_design_syntax::ast::Headed;
+        use runmat_language::ast::Headed;
         match block.keyword().as_str() {
             "sketch" => Some(sketch::lower(block, hook)),
             _ => None,
@@ -439,7 +439,7 @@ fn print_occurrence_pattern(
     fields: &[(String, Json)],
     hook: &dyn ValueSyntax,
 ) -> Option<String> {
-    use runmat_design_syntax::json::{is_bare_word, is_identifier, print_arguments};
+    use runmat_language::json::{is_bare_word, is_identifier, print_arguments};
     let (tag, layout) = tagged(get(fields, "layout")?, "layout")?;
     if !is_identifier(tag) || !is_bare_word(name) {
         return None;
@@ -468,7 +468,7 @@ fn print_occurrence_pattern(
 /// these tables).
 pub mod words {
     /// What each CAD statement word does, for hovers and the language docs. Words every design
-    /// dialect shares are in [`runmat_design_syntax::dialect::word_summary`].
+    /// dialect shares are in [`runmat_language::dialect::word_summary`].
     pub const SUMMARIES: &[(&str, &str)] = &[
         ("sketch", "A 2D sketch on a plane or planar face: entities, constraints and dimensions."),
         ("feature", "A modeling step: `feature <name> = <operation>(…)`; later steps read its faces as `feature.<name>.face.…`."),

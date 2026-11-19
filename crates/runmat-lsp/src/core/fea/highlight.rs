@@ -1,5 +1,5 @@
 //! `.fea` semantic token classes from the one generated grammar
-//! (`runmat_design_syntax::FEA_TEXTMATE_GRAMMAR`, built from the compiler's closed tables).
+//! (`runmat_language::FEA_TEXTMATE_GRAMMAR`, built from the compiler's closed tables).
 //!
 //! The docs, the site and this server color the same words the same way: the grammar's
 //! `vocabulary` lists each TextMate scope's words in match priority, and this module applies
@@ -64,12 +64,12 @@ pub(crate) struct Vocabulary {
 }
 
 fn vocabulary() -> &'static Vocabulary {
-    dialect_vocabulary(runmat_design_syntax::Dialect::Fea)
+    dialect_vocabulary(runmat_language::Dialect::Fea)
 }
 
-/// The vocabulary of a dialect's generated grammar (`runmat_design_syntax::textmate_grammar`).
-pub(crate) fn dialect_vocabulary(dialect: runmat_design_syntax::Dialect) -> &'static Vocabulary {
-    use runmat_design_syntax::Dialect;
+/// The vocabulary of a dialect's generated grammar (`runmat_language::textmate_grammar`).
+pub(crate) fn dialect_vocabulary(dialect: runmat_language::Dialect) -> &'static Vocabulary {
+    use runmat_language::Dialect;
     static VOCABULARIES: [OnceLock<Vocabulary>; 6] = [
         OnceLock::new(),
         OnceLock::new(),
@@ -88,8 +88,8 @@ pub(crate) fn dialect_vocabulary(dialect: runmat_design_syntax::Dialect) -> &'st
     };
     VOCABULARIES[slot].get_or_init(|| {
         let grammar: serde_json::Value =
-            serde_json::from_str(runmat_design_syntax::textmate_grammar(dialect))
-                .expect("runmat-design-syntax grammars are valid JSON");
+            serde_json::from_str(runmat_language::textmate_grammar(dialect))
+                .expect("runmat-language grammars are valid JSON");
         let vocabulary = &grammar["vocabulary"];
         let mut words = HashMap::new();
         let mut dotted: HashMap<String, Vec<Vec<String>>> = HashMap::new();
@@ -318,7 +318,7 @@ mod tests {
         assert!(vocabulary.units.contains("GPa") && vocabulary.units.contains("mm"));
         assert!(vocabulary.dotted.contains_key("structural"));
         let grammar: serde_json::Value =
-            serde_json::from_str(runmat_design_syntax::FEA_TEXTMATE_GRAMMAR).unwrap();
+            serde_json::from_str(runmat_language::FEA_TEXTMATE_GRAMMAR).unwrap();
         for entry in grammar["vocabulary"]["scopes"].as_array().unwrap() {
             let scope = entry["scope"].as_str().unwrap();
             assert!(scope_class(scope).is_some(), "no legend class for {scope}");

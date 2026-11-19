@@ -7,10 +7,10 @@
 //! layouts, a bare name (`class = power`, `members = [C1, R1]`), a dotted pin string
 //! (`"RS.1"`, `"net.+5V"`) or the net a track, arc, via or pour is named after.
 
-use runmat_design_syntax::ast::{Expr, Headed};
-use runmat_design_syntax::lexical::FeaTokenKind;
-use runmat_design_syntax::tree::{NodeKind, SyntaxNode};
-use runmat_design_syntax::{Dialect, SourceSyntax};
+use runmat_language::ast::{Expr, Headed};
+use runmat_language::lexical::FeaTokenKind;
+use runmat_language::tree::{NodeKind, SyntaxNode};
+use runmat_language::{Dialect, SourceSyntax};
 use runmat_types::Span;
 
 /// One declared name.
@@ -291,12 +291,12 @@ fn collect(
             NodeKind::Declaration | NodeKind::BlockStatement => {
                 let (keyword, name) = match child.kind() {
                     NodeKind::Declaration => {
-                        let d = runmat_design_syntax::ast::Declaration::cast(child.clone())
+                        let d = runmat_language::ast::Declaration::cast(child.clone())
                             .expect("a declaration node");
                         (d.keyword(), d.name())
                     }
                     _ => {
-                        let b = runmat_design_syntax::ast::BlockStatement::cast(child.clone())
+                        let b = runmat_language::ast::BlockStatement::cast(child.clone())
                             .expect("a block statement node");
                         (b.keyword(), b.name())
                     }
@@ -316,7 +316,7 @@ fn collect(
                 }
             }
             NodeKind::ValueStatement => {
-                let v = runmat_design_syntax::ast::ValueStatement::cast(child.clone())
+                let v = runmat_language::ast::ValueStatement::cast(child.clone())
                     .expect("a value statement node");
                 if let Some(name) = v.name() {
                     let keyword = v.keyword();
@@ -342,7 +342,7 @@ fn collect(
                 }
             }
             NodeKind::Assignment => {
-                let a = runmat_design_syntax::ast::Assignment::cast(child.clone())
+                let a = runmat_language::ast::Assignment::cast(child.clone())
                     .expect("an assignment node");
                 let target = a.target();
                 if let (Some(_), [name], Some(Expr::Call(call))) =
@@ -367,10 +367,10 @@ fn collect(
                 }
             }
             NodeKind::UseDeclaration => {
-                let u = runmat_design_syntax::ast::UseDeclaration::cast(child.clone())
-                    .expect("a use node");
+                let u =
+                    runmat_language::ast::UseDeclaration::cast(child.clone()).expect("a use node");
                 let path = match u.source() {
-                    Some(runmat_design_syntax::ast::UseSource::Path(p)) => Some(p),
+                    Some(runmat_language::ast::UseSource::Path(p)) => Some(p),
                     _ => None,
                 };
                 let named = u

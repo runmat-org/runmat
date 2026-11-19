@@ -582,7 +582,7 @@ pub fn edit(
             .into_iter()
             .map(|(p, t)| {
                 let change = SourceChange {
-                    edits: vec![runmat_design_syntax::edit::TextEdit::replace(
+                    edits: vec![runmat_language::edit::TextEdit::replace(
                         runmat_types::Span { start: 0, end: 0 },
                         t.clone(),
                     )],

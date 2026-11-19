@@ -1,6 +1,6 @@
 use super::{header::ProcedureHeader, lower::error, requirements};
 use crate::{CheckedFeaDeclaration, CheckedFeaStatement, CheckedFeaStatementKind, FeaDiagnostic};
-use runmat_design_syntax::FeaAssignmentRelation;
+use runmat_language::FeaAssignmentRelation;
 
 pub(super) fn temperature(
     declaration: &CheckedFeaDeclaration,

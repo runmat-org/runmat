@@ -14,8 +14,8 @@ use crate::simulation::{
     SimulationDef, SourceKind,
 };
 use crate::units::RegistryUnits;
-use runmat_design_syntax::ast::{self, Expr, Headed, Statement};
-use runmat_design_syntax::json::format_f64;
+use runmat_language::ast::{self, Expr, Headed, Statement};
+use runmat_language::json::format_f64;
 use runmat_rules::parse_quantity;
 use runmat_types::Span;
 use std::collections::BTreeMap;

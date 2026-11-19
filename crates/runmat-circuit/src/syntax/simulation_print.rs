@@ -10,7 +10,7 @@ use crate::simulation::{
     SourceKind,
 };
 use crate::units::RegistryUnits;
-use runmat_design_syntax::json::format_f64;
+use runmat_language::json::format_f64;
 use runmat_rules::parse_quantity;
 
 const PREFIXES: &[(&str, f64)] = &[
@@ -419,7 +419,7 @@ pub fn lines(sim: &SimulationDef) -> Vec<String> {
 pub fn print(sim: &SimulationDef) -> String {
     let mut out = format!("{} {} {{\n", super::simulation::WORD, name(&sim.name));
     for l in lines(sim) {
-        out.push_str(runmat_design_syntax::json::INDENT);
+        out.push_str(runmat_language::json::INDENT);
         out.push_str(&l);
         out.push('\n');
     }

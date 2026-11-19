@@ -18,7 +18,7 @@ use runmat_cad::ids::{FilePath, PublishName, RevisionId};
 use runmat_cad::model::{PartDocument, PublishEntry, PublishTarget};
 use runmat_cad::refs::XrefContext;
 use runmat_cad::syntax::edit::{edit_part, EditFailure, SourceChange};
-use runmat_design_syntax::edit::TextEdit;
+use runmat_language::edit::TextEdit;
 use runmat_types::Span;
 use serde_json::{json, Value};
 

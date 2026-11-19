@@ -185,7 +185,7 @@ pub fn import_records(
         );
     }
     if let Some(b) = board {
-        let uses = [runmat_design_syntax::document::UseItem {
+        let uses = [runmat_language::document::UseItem {
             symbol: Some(("circuit".into(), name.clone())),
             from: String::new(),
             alias: None,

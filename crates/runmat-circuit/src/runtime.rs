@@ -33,8 +33,8 @@ use crate::syntax::board_edit::{self, BoardEdit, EditFailure, SourceChange};
 use crate::syntax::circuit_edit::diff_circuit;
 use crate::syntax::{parse_circuit, resolve_uses};
 use crate::zone::fill_zones;
-use runmat_design_syntax::edit::TextEdit;
-use runmat_design_syntax::{parse_source, Dialect, FeaSyntaxDiagnostic};
+use runmat_language::edit::TextEdit;
+use runmat_language::{parse_source, Dialect, FeaSyntaxDiagnostic};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -117,7 +117,7 @@ impl Diagnostic {
             d.span.end,
             d.message.clone(),
         );
-        if d.kind == runmat_design_syntax::FeaSyntaxDiagnosticKind::UnitMismatch {
+        if d.kind == runmat_language::FeaSyntaxDiagnosticKind::UnitMismatch {
             out.code = Some("circuit.value.unit".into());
         }
         out
@@ -279,7 +279,7 @@ fn stem(circuit: &str) -> &str {
 
 /// The `use` lines at the head of a source, read without parsing the rest (a 10 MB layout's
 /// head is a few lines).
-fn head_uses(dialect: Dialect, text: &str) -> Vec<runmat_design_syntax::document::UseItem> {
+fn head_uses(dialect: Dialect, text: &str) -> Vec<runmat_language::document::UseItem> {
     let mut end = 0;
     for line in text.split_inclusive('\n') {
         let t = line.trim_start();
@@ -298,7 +298,7 @@ fn head_uses(dialect: Dialect, text: &str) -> Vec<runmat_design_syntax::document
         .items()
         .into_iter()
         .filter_map(|item| match item {
-            runmat_design_syntax::ast::Item::Use(u) => crate::syntax::board::use_item(&u).ok(),
+            runmat_language::ast::Item::Use(u) => crate::syntax::board::use_item(&u).ok(),
             _ => None,
         })
         .collect()
@@ -306,8 +306,8 @@ fn head_uses(dialect: Dialect, text: &str) -> Vec<runmat_design_syntax::document
 
 /// A layout's `use circuit <name>` line.
 fn layout_use(
-    uses: &[runmat_design_syntax::document::UseItem],
-) -> Option<&runmat_design_syntax::document::UseItem> {
+    uses: &[runmat_language::document::UseItem],
+) -> Option<&runmat_language::document::UseItem> {
     uses.iter()
         .find(|u| u.symbol.as_ref().is_some_and(|(kind, _)| kind == "circuit"))
 }
@@ -316,7 +316,7 @@ fn layout_use(
 /// folder scope among `files`. `None` without the line.
 fn layout_circuit(
     path: &str,
-    uses: &[runmat_design_syntax::document::UseItem],
+    uses: &[runmat_language::document::UseItem],
     files: &Files,
 ) -> Option<Result<String, String>> {
     let u = layout_use(uses)?;

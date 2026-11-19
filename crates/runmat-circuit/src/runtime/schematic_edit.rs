@@ -29,10 +29,10 @@ use crate::ir::{Connection, Endpoint, SheetDef};
 use crate::item_ref::ItemRef;
 use crate::syntax::board_edit::SourceChange;
 use crate::syntax::{connection_statement, endpoint, parse_circuit, words};
-use runmat_design_syntax::ast::{Headed, Item, Statement};
-use runmat_design_syntax::edit::{apply_edits, TextEdit};
-use runmat_design_syntax::json::INDENT;
-use runmat_design_syntax::{parse_source, Dialect};
+use runmat_language::ast::{Headed, Item, Statement};
+use runmat_language::edit::{apply_edits, TextEdit};
+use runmat_language::json::INDENT;
+use runmat_language::{parse_source, Dialect};
 use runmat_types::Span;
 use serde_json::Value;
 
