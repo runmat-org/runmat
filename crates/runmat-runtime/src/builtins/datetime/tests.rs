@@ -1044,6 +1044,8 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
                         mat_object::resolve_mat_object_class("datetime", Some(&writer))
                             .await
                             .unwrap();
+                    let read_authority =
+                        mat_object::MatDatetimeReadAuthority::capture(Some(&writer));
                     let Value::Object(object) = &instant else {
                         panic!("zoned datetime object")
                     };
@@ -1071,6 +1073,7 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
                             false,
                             payload,
                             Some(&writer),
+                            &read_authority,
                         )
                         .await
                         .unwrap_err();
@@ -1107,6 +1110,7 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
                             false,
                             Value::Struct(runmat_value::StructValue::from_fields_unbounded(fields)),
                             Some(&writer),
+                            &read_authority,
                         )
                         .await
                         .unwrap_err();
@@ -1134,6 +1138,7 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
                         true,
                         encoded.value().clone(),
                         Some(&writer),
+                        &read_authority,
                     )
                     .await
                     .unwrap_err();

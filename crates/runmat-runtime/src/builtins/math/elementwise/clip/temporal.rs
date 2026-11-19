@@ -14,6 +14,15 @@ use runmat_value::{
 use std::borrow::Cow;
 use std::cmp::Ordering;
 
+fn require_builtin_storage(object: &ObjectInstance) -> BuiltinResult<()> {
+    if object.selected_class().is_some() || object.has_native_payload() {
+        return Err(invalid(
+            "temporal values must have built-in datetime or duration storage",
+        ));
+    }
+    Ok(())
+}
+
 fn component<'a>(value: &'a Value, datetime: bool) -> BuiltinResult<&'a Value> {
     let Value::Object(object) = value else {
         return Err(invalid(
@@ -60,6 +69,13 @@ pub(super) async fn evaluate(
     lower: &Value,
     upper: &Value,
 ) -> BuiltinResult<RootedValue> {
+    // Function overload dispatch has already had its opportunity. The
+    // built-in fallback cannot inspect a selected or native class's planes.
+    for operand in [x, lower, upper] {
+        if let Value::Object(object) = operand {
+            require_builtin_storage(object)?;
+        }
+    }
     // All three objects remain live while selection cooperatively yields.
     let authority = ClipAllocation::capture(runtime)?;
     let x = authority.root(x.clone())?;

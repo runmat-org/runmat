@@ -199,10 +199,10 @@ pub(super) async fn prepare(
 
 pub(super) async fn restore(
     fields: &StructValue,
-    runtime: Option<&RuntimeContext>,
+    read_authority: &MatDatetimeReadAuthority,
 ) -> BuiltinResult<RootedValue> {
-    let authority = capture(runtime)?;
-    let mut work = SchemaWork::new(runtime, authority.as_ref())?;
+    let (runtime, authority) = read_authority.selected()?;
+    let mut work = SchemaWork::new(runtime, authority)?;
     if !fields
         .fields
         .iter()
@@ -213,7 +213,7 @@ pub(super) async fn restore(
         if let Some(format) = fields.fields.get(FORMAT) {
             work.validate_text(format).await?;
         }
-        return publish(runtime, authority.as_ref(), fields.fields.iter());
+        return publish(runtime, authority, fields.fields.iter());
     }
     let fields = ZonedMatFields::read(fields.fields.len(), |field| fields.fields.get(field))?;
     // Supported zone identifiers are ASCII and at most six code units.
@@ -236,7 +236,7 @@ pub(super) async fn restore(
     let zone = Value::String(zone.into());
     publish(
         runtime,
-        authority.as_ref(),
+        authority,
         [
             (SECONDS, fields.seconds),
             (NANOS, fields.nanos),
@@ -278,6 +278,58 @@ pub(super) fn capture(
         .map(CapturedHostAllocation::capture)
         .transpose()
         .map_err(|source| allocation_error(runtime, source))
+}
+
+/// Capture at the MAT input boundary. Defer any admission error until a
+/// resolved registered builtin actually needs the native datetime schema.
+pub(crate) struct MatDatetimeReadAuthority {
+    runtime: Option<RuntimeContext>,
+    captured: Result<Option<CapturedHostAllocation>, HostAllocationError>,
+}
+
+impl MatDatetimeReadAuthority {
+    pub(crate) fn capture(runtime: Option<&RuntimeContext>) -> Self {
+        let runtime = runtime.cloned().or_else(crate::context::legacy::active);
+        let captured = runtime
+            .as_ref()
+            .map(CapturedHostAllocation::capture)
+            .transpose();
+        Self { runtime, captured }
+    }
+
+    pub(crate) fn check(&self) -> BuiltinResult<()> {
+        self.selected().map(|_| ())
+    }
+
+    pub(crate) fn decode_primitives<T>(
+        &self,
+        decode: impl FnOnce() -> BuiltinResult<T>,
+    ) -> BuiltinResult<T> {
+        let (runtime, _) = self.selected()?;
+        let _active = runtime.map(RuntimeContext::enter);
+        let result = decode();
+        self.check()?;
+        result
+    }
+
+    fn selected(
+        &self,
+    ) -> BuiltinResult<(Option<&RuntimeContext>, Option<&CapturedHostAllocation>)> {
+        let runtime = self.runtime.as_ref();
+        let captured = self
+            .captured
+            .as_ref()
+            .map_err(|source| allocation_error(runtime, *source))?
+            .as_ref();
+        if let Some((runtime, captured)) = runtime.zip(captured) {
+            captured
+                .check(runtime)
+                .map_err(|source| allocation_error(Some(runtime), source))?;
+        } else if crate::context::legacy::active().is_some() {
+            return Err(allocation_error(None, HostAllocationError::StaleAuthority));
+        }
+        Ok((runtime, captured))
+    }
 }
 
 fn allocation_error(

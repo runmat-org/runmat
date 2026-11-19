@@ -755,6 +755,9 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
 
 #[test]
 fn temporal_clipping_preserves_format_shape_and_missing_components() {
+    use runmat_types::{ForeignAffinity, ForeignLifetime, ForeignOwnership, ForeignTypeIdentity};
+    use runmat_value::{ForeignRef, ForeignResourceKey, UnboundedObjectBuilder};
+
     for datetime in [false, true] {
         let make = |data: Vec<f64>, shape: Vec<usize>, format: &str| {
             let tensor = Tensor::new(data, shape).unwrap();
@@ -790,6 +793,35 @@ fn temporal_clipping_preserves_format_shape_and_missing_components() {
             unreachable!()
         };
         assert_eq!(output.property("Format"), original.property("Format"));
+        let mut lookalike = UnboundedObjectBuilder::new(original.class_name().display_name());
+        lookalike.insert(field.to_owned(), Value::Num(3.0));
+        let native = Value::Object(lookalike.finish().with_foreign_host_control(
+            ForeignRef::detached(
+                ForeignResourceKey {
+                    host_identity: "clip.native.fixture".into(),
+                    handle: 1,
+                    generation: 1,
+                },
+                ForeignTypeIdentity {
+                    family: "clip.fixture".into(),
+                    name: "TemporalLookalike".into(),
+                    version: 1,
+                },
+                ForeignOwnership::Shared,
+                ForeignAffinity::OriginProcess,
+                ForeignLifetime::Persistent,
+            ),
+        ));
+        for (input, lower, upper) in [
+            (&native, &lower, &upper),
+            (&x, &native, &upper),
+            (&x, &lower, &native),
+        ] {
+            let error = block_on(evaluate(None, input, lower, upper)).unwrap_err();
+            assert!(error
+                .message()
+                .contains("built-in datetime or duration storage"));
+        }
         for invalid in [
             Value::Num(0.0),
             stored_double_scalar(0.0),

@@ -425,12 +425,14 @@ fn public_datetime_posix_agrees_on_rank_zero_and_empty_geometry() {
 
 #[test]
 fn datetime_mat_text_and_instant_scans_yield_under_original_authority() {
-    use crate::builtins::introspection::object_serialization::prepare_mat_object_element;
+    use crate::builtins::introspection::object_serialization::{
+        resolve_mat_object_class, restore_mat_object_element, MatDatetimeReadAuthority,
+    };
     use crate::context::{host_effect::ManagedHostEffectLedger, RuntimeServicePorts};
     use runmat_types::standard::{
         DATETIME_INSTANT_NANOS_PROPERTY as NANOS, DATETIME_INSTANT_SECONDS_PROPERTY as SECONDS,
     };
-    use runmat_value::{CharArray, IntegerStorage, UnboundedObjectBuilder};
+    use runmat_value::{CharArray, IntegerStorage, StructValue};
 
     for long_text in [true, false] {
         let ledger = ManagedHostEffectLedger::new(1 << 20);
@@ -449,31 +451,44 @@ fn datetime_mat_text_and_instant_scans_yield_under_original_authority() {
         }))
         .with_service_ports(RuntimeServicePorts::default().with_parallel(parallel.clone()));
         let count = if long_text { 1 } else { 129 };
-        let mut datetime = UnboundedObjectBuilder::new("datetime");
-        datetime.insert(
-            SECONDS.into(),
-            Value::Tensor(
-                Tensor::new_integer(IntegerStorage::I64(vec![0; count]), vec![count, 1]).unwrap(),
+        let datetime_authority = MatDatetimeReadAuthority::capture(Some(&runtime));
+        let (class, product) =
+            futures::executor::block_on(resolve_mat_object_class("datetime", Some(&runtime)))
+                .unwrap();
+        let payload = Value::Struct(StructValue::from_fields_unbounded([
+            (
+                SECONDS.to_owned(),
+                Value::Tensor(
+                    Tensor::new_integer(IntegerStorage::I64(vec![0; count]), vec![count, 1])
+                        .unwrap(),
+                ),
             ),
-        );
-        datetime.insert(
-            NANOS.into(),
-            Value::Tensor(
-                Tensor::new_integer(IntegerStorage::U32(vec![0; count]), vec![count, 1]).unwrap(),
+            (
+                NANOS.to_owned(),
+                Value::Tensor(
+                    Tensor::new_integer(IntegerStorage::U32(vec![0; count]), vec![count, 1])
+                        .unwrap(),
+                ),
             ),
-        );
-        datetime.insert("TimeZone".into(), Value::from("UTC"));
-        datetime.insert(
-            "Format".into(),
-            if long_text {
-                Value::CharArray(CharArray::new_row(&"😀".repeat(129)))
-            } else {
-                Value::from("yyyy-MM-dd")
-            },
-        );
-        let mut task = Box::pin(prepare_mat_object_element(
-            Value::Object(datetime.finish()),
+            ("TimeZone".to_owned(), Value::from("UTC")),
+            (
+                "Format".to_owned(),
+                if long_text {
+                    Value::CharArray(CharArray::new_row(&"😀".repeat(129)))
+                } else {
+                    Value::from("yyyy-MM-dd")
+                },
+            ),
+        ]));
+        // Exercise the schema directly: a yield in the earlier generic MAT
+        // preflight must not satisfy this test.
+        let mut task = Box::pin(restore_mat_object_element(
+            &class,
+            &product,
+            false,
+            payload,
             Some(&runtime),
+            &datetime_authority,
         ));
         let waker = futures::task::noop_waker();
         let mut cx = Context::from_waker(&waker);
@@ -492,6 +507,64 @@ fn datetime_mat_text_and_instant_scans_yield_under_original_authority() {
         assert!(dropped.get());
         assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
     }
+}
+
+#[test]
+fn builtin_datetime_mat_rejects_allocation_policy_changed_before_class_resolution() {
+    use crate::builtins::io::mat::{
+        format::{MatArray, MatClass, MatData},
+        load::restore_typed_mat_array_for_test,
+    };
+    use crate::context::{host_effect::ManagedHostEffectLedger, RuntimeServicePorts};
+    use runmat_value::NumericStorage;
+
+    let parallel = Rc::new(ComponentParallel {
+        finite: Cell::new(false),
+        ledger: ManagedHostEffectLedger::new(1 << 20),
+    });
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(RuntimeServicePorts::default().with_parallel(parallel.clone()));
+    let record = MatArray {
+        class: MatClass::Object,
+        dims: vec![1, 1],
+        data: MatData::Object {
+            class_name: "datetime".into(),
+            field_names: vec![
+                "__runmat_saved_kind".into(),
+                "__runmat_saved_payload".into(),
+            ],
+            field_values: vec![
+                MatArray {
+                    class: MatClass::Logical,
+                    dims: vec![1, 1],
+                    data: MatData::Logical { data: vec![0] },
+                },
+                MatArray {
+                    class: MatClass::Struct,
+                    dims: vec![1, 1],
+                    data: MatData::Struct {
+                        field_names: vec![runmat_types::standard::DATETIME_SERIAL_PROPERTY.into()],
+                        field_values: vec![MatArray {
+                            class: MatClass::Double,
+                            dims: vec![1, 1],
+                            data: MatData::Numeric {
+                                real: NumericStorage::F64(vec![1.]),
+                                imag: None,
+                            },
+                        }],
+                    },
+                },
+            ],
+        },
+    };
+    let pending = restore_typed_mat_array_for_test(record, &runtime);
+    parallel.finite.set(true);
+    let error = futures::executor::block_on(pending).unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:parallel:InfrastructureFailure")
+    );
+    assert_eq!(parallel.ledger.snapshot().live_claimed_bytes, 0);
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

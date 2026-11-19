@@ -393,6 +393,12 @@ fn typed_mat_load_keeps_decoded_child_rooted_during_pending_selected_loadobj() {
                             for (name, value) in payload.clone().into_fields_unbounded() {
                                 object.insert(name, value);
                             }
+                            if class_name == "datetime" {
+                                object.insert(
+                                    runmat_types::standard::DATETIME_SERIAL_PROPERTY.into(),
+                                    Value::Num(3.),
+                                );
+                            }
                             crate::user_functions::test_support::rooted_single_value_sequence(
                                 Value::Object(object.finish()),
                             )
@@ -442,6 +448,35 @@ fn typed_mat_load_keeps_decoded_child_rooted_during_pending_selected_loadobj() {
                         .expect("selected datetime uses its selected class save route");
                         assert!(matches!(saved.value(), Value::Struct(payload)
                             if matches!(payload.fields.get("child"), Some(Value::HandleObject(handle)) if handle.target == target)));
+                        // The selected object has a convincing private serial,
+                        // but the direct built-in fallback cannot consume it.
+                        let mut built_in = runmat_value::UnboundedObjectBuilder::new("datetime");
+                        built_in.insert(
+                            runmat_types::standard::DATETIME_SERIAL_PROPERTY.into(),
+                            Value::Num(3.),
+                        );
+                        let built_in = Value::Object(built_in.finish());
+                        let selected = restored.value();
+                        let low = Value::Num(f64::NEG_INFINITY);
+                        let high = Value::Num(f64::INFINITY);
+                        for (x, lower, upper) in [
+                            (selected, &low, &high),
+                            (&built_in, selected, &high),
+                            (&built_in, &low, selected),
+                        ] {
+                            let error = futures::executor::block_on(
+                                crate::builtins::math::elementwise::clip::evaluate(
+                                    Some(&runtime),
+                                    x,
+                                    lower,
+                                    upper,
+                                ),
+                            )
+                            .unwrap_err();
+                            assert!(error
+                                .message()
+                                .contains("built-in datetime or duration storage"));
+                        }
                     }
                     drop(restored);
                 }

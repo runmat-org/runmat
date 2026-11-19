@@ -44,9 +44,17 @@ async fn selected_recipe_roundtrip(kind: &str) {
     )
     .await
     .expect("current canonical class product");
-    let restored = restore_mat_object_element(&class, &product, false, saved, Some(&runtime))
-        .await
-        .expect("selected MAT import reconstructs once");
+    let datetime_authority = MatDatetimeReadAuthority::capture(Some(&runtime));
+    let restored = restore_mat_object_element(
+        &class,
+        &product,
+        false,
+        saved,
+        Some(&runtime),
+        &datetime_authority,
+    )
+    .await
+    .expect("selected MAT import reconstructs once");
     let Value::Object(restored) = restored.value() else {
         panic!("MAT import must publish an object");
     };

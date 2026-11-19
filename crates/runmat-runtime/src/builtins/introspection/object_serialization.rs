@@ -8,6 +8,7 @@ use std::ops::ControlFlow;
 
 mod assembly;
 mod datetime;
+pub(crate) use datetime::MatDatetimeReadAuthority;
 #[cfg(test)]
 #[path = "object_serialization/factor_tests.rs"]
 mod factor_tests;
@@ -557,7 +558,7 @@ pub(crate) fn validate_mat_object_product_current(
     Ok(())
 }
 
-fn builtin_mat_datetime(
+pub(crate) fn builtin_mat_datetime(
     class: &runmat_types::ClassIdentity,
     product: &crate::context::CurrentClassProductResolution,
 ) -> bool {
@@ -584,6 +585,7 @@ pub(crate) async fn restore_mat_object_element(
     handle: bool,
     payload: Value,
     runtime: Option<&crate::context::RuntimeContext>,
+    datetime_authority: &MatDatetimeReadAuthority,
 ) -> crate::BuiltinResult<RootedValue> {
     if builtin_mat_datetime(class, product) {
         validate_mat_object_product_current(product, runtime)?;
@@ -593,7 +595,7 @@ pub(crate) async fn restore_mat_object_element(
                 "datetime requires its saved property structure",
             ));
         };
-        return datetime::restore(&fields, runtime).await;
+        return datetime::restore(&fields, datetime_authority).await;
     }
     let payload = RootedValue::in_optional_context(payload, runtime)?;
     validate_mat_object_product_current(product, runtime)?;
