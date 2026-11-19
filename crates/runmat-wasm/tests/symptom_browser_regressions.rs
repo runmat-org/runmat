@@ -15,6 +15,8 @@ mod selected_dialog_browser;
 mod session_input_browser;
 #[path = "support/debugger_browser.rs"]
 mod debugger_browser;
+#[path = "support/pinned_input_browser.rs"]
+mod pinned_input_browser;
 
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
