@@ -217,14 +217,18 @@ fn record_value(
             )
         }
         RecordedEvent::Exception => {
-            let value = exception::value(runtime, captured_exception, diagnostic)?;
+            let value = RootedValue::in_context(
+                exception::value(runtime, captured_exception, diagnostic)?,
+                runtime,
+            )?;
+            let additional = empty_diagnostic_results(runtime)?;
             super::object_from_fields_in_context(
                 runtime,
                 class.display_name(),
-                fields
-                    .iter()
-                    .map(|(k, v)| (*k, v))
-                    .chain(std::iter::once(("Exception", &value))),
+                fields.iter().map(|(k, v)| (*k, v)).chain([
+                    ("Exception", value.value()),
+                    ("AdditionalDiagnosticResults", additional.value()),
+                ]),
             )
         }
     }

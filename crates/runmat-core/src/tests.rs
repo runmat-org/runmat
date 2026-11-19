@@ -10880,6 +10880,8 @@ end
         assert(strcmp(fault.Event, 'ExceptionThrown'));
         assert(strcmp(fault.Exception.identifier, 'RunMat:Fixture:OriginalError'));
         assert(strcmp(fault.Exception.message, 'original test exception'));
+        assert(isa(fault.AdditionalDiagnosticResults, 'matlab.automation.diagnostics.DiagnosticResult'));
+        assert(isequal(size(fault.AdditionalDiagnosticResults), [1 0]));
         assert(~isempty(fault.Stack));
         assert(any([fault.Stack.line] > 0));
         "#,

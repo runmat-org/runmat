@@ -122,7 +122,7 @@ fn register_test_records() {
     register_plain_class(
         UNIT_TEST_EXCEPTION_RECORD.display_name(),
         Some(root),
-        &["Exception"],
+        &["Exception", "AdditionalDiagnosticResults"],
     );
     register_plain_class(
         UNIT_TEST_DIAGNOSTIC_RESULT.display_name(),
