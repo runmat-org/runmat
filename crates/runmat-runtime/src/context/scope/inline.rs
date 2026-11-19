@@ -272,12 +272,20 @@ where
         if !matches!(&result, Poll::Ready(Err(_))) {
             if let Err(source) = this.authority.check_current() {
                 *this.finished = true;
-                retire_child(this.future);
+                {
+                    let _cleanup = this.authority.enter();
+                    retire_child(this.future.as_mut());
+                }
+                {
+                    let _cleanup = this.authority.enter();
+                    drop(result);
+                }
                 return Poll::Ready(Err(source));
             }
         }
         if result.is_ready() {
             *this.finished = true;
+            let _cleanup = this.authority.enter();
             retire_child(this.future)
         }
         result

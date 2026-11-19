@@ -1336,6 +1336,88 @@ mod tests {
                 assert!(current_command_profiling().is_some());
             }
         }
+        // A child may retire its own temporary binding while being polled.
+        // Its returned value and still-owned future captures must retire under
+        // the original token even though the slot now contains its successor.
+        struct RebindingChild {
+            _child: TokenProbe,
+            output: Option<TokenProbe>,
+            original: runmat_execution::CancellationToken,
+            successor: runmat_execution::CancellationToken,
+            mode: &'static str,
+        }
+        impl Future for RebindingChild {
+            type Output = Result<TokenProbe, crate::RuntimeError>;
+            fn poll(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
+                let this = self.get_mut();
+                let active = active_runtime_context().unwrap();
+                assert!(active.cancellation().same_generation(&this.original));
+                active
+                    .scoped_cancellation_token(this.original.clone())
+                    .retire_to(this.successor.clone());
+                match this.mode {
+                    "ok" => Poll::Ready(Ok(this.output.take().unwrap())),
+                    "error" => Poll::Ready(Err(crate::runtime_error::semantic_error(
+                        "ScopeChildFailure",
+                        "child failed after rebinding",
+                    ))),
+                    _ => Poll::Pending,
+                }
+            }
+        }
+        for prepared in [false, true] {
+            for mode in ["ok", "error", "pending"] {
+                let child_dropped = Rc::new(std::cell::Cell::new(0));
+                let output_dropped = Rc::new(std::cell::Cell::new(0));
+                let make_probe = |dropped| TokenProbe {
+                    token: original_token.clone(),
+                    runtime: runtime.local_identity(),
+                    dropped,
+                };
+                let child = RebindingChild {
+                    _child: make_probe(child_dropped.clone()),
+                    output: Some(make_probe(output_dropped.clone())),
+                    original: original_token.clone(),
+                    successor: successor.token(),
+                    mode,
+                };
+                let mut future: Pin<
+                    Box<dyn Future<Output = Result<TokenProbe, crate::RuntimeError>>>,
+                > = if prepared {
+                    Box::pin(
+                        runtime
+                            .prepare_poll_scope()
+                            .unwrap()
+                            .construct_result_unboxed(move |_| child),
+                    )
+                } else {
+                    Box::pin(
+                        RuntimeScopeFactory::new(Some(runtime.clone()), move || child).construct(),
+                    )
+                };
+                let Poll::Ready(Err(error)) = future.as_mut().poll(&mut cx) else {
+                    panic!("in-poll rebind must not publish output or stay pending");
+                };
+                assert_eq!(
+                    error.identifier(),
+                    Some(if mode == "error" {
+                        "RunMat:ScopeChildFailure"
+                    } else {
+                        "RunMat:parallel:InfrastructureFailure"
+                    })
+                );
+                assert_eq!(child_dropped.get(), 1);
+                assert_eq!(output_dropped.get(), 1);
+                assert!(runtime.cancellation().same_generation(&original_token));
+                drop(future);
+                assert_eq!(child_dropped.get(), 1);
+                assert_eq!(output_dropped.get(), 1);
+                assert_eq!(
+                    active_runtime_context().unwrap().execution().scope_id(),
+                    foreign.execution().scope_id()
+                );
+            }
+        }
         // Rebound-before-construction is a terminal rejection, not a delayed
         // retry after the mutable slot happens to return to the old token.
         let invoked = Rc::new(std::cell::Cell::new(false));
