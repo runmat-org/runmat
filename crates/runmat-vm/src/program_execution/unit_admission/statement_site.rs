@@ -5,13 +5,19 @@
 
 use super::{RuntimeBoundEntrypoint, RuntimeBoundExecutableUnit};
 use crate::bytecode::{StatementPcProjection, StatementPcProjectionError, StatementPcRange};
+use crate::interpreter::statement_stop::StatementStop;
 use crate::{BytecodeSourceRef, FunctionBytecode};
+use crate::{InterpreterVars, WorkspaceInterpreterOutcome};
 use runmat_execution::{FunctionBindingOrigin, ProgramRevision};
 use runmat_hir::{FunctionId, Span};
 use runmat_runtime::{context::RuntimeContext, source_context::RuntimeSourceRef};
 use runmat_types::FunctionSourceRole;
 use runmat_value::BoundFunctionBinding;
 use std::{collections::BTreeMap, num::NonZeroUsize};
+
+pub use crate::interpreter::statement_stop::{
+    PausedScriptStatement, ScriptStatementReached, ScriptStatementReleaseError,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub enum SelectedStatementBody<'a> {
@@ -152,6 +158,93 @@ impl RuntimeBoundExecutableUnit {
             line,
         }))
     }
+
+    /// Prepare one actual stop in this unit's root script frame. The exact
+    /// interpreter route disables shortcuts that can skip its statement PC.
+    /// No breakpoint is installed in a normal run, another frame, or a worker.
+    /// Poll execution and the reached receiver concurrently. If the frame
+    /// completes without reaching the selected statement, the receiver closes.
+    pub fn prepare_script_statement_stop(
+        &self,
+        runtime: &RuntimeContext,
+        line: SelectedStatementLine,
+    ) -> Result<
+        Option<(PreparedScriptStatementStop<'_>, ScriptStatementReached)>,
+        runmat_runtime::RuntimeError,
+    > {
+        if !matches!(self.entrypoint, RuntimeBoundEntrypoint::Script(_))
+            || self.declares_interop()
+            || !self.static_imports().is_empty()
+            || !self.linked_native_imports().is_empty()
+            || runtime.selected_graph_program().is_some()
+            || !self.bytecode.parfor_regions.is_empty()
+            || !self.bytecode.spmd_regions.is_empty()
+        {
+            return Err(statement_stop_error(StatementSiteError::UnsupportedBody));
+        }
+        let Some(site) = self
+            .selected_statement_site(runtime, SelectedStatementBody::Entrypoint, line)
+            .map_err(statement_stop_error)?
+        else {
+            return Ok(None);
+        };
+        if runtime
+            .program_revision()
+            .is_some_and(|current| current != site.revision())
+        {
+            return Err(statement_stop_error(StatementSiteError::ForeignSource));
+        }
+        let runtime = self
+            .selected_source_owner()
+            .expect("site retains source admission")
+            .bind_runtime(runtime.clone())
+            .map_err(statement_stop_error)?
+            .with_invocation_arity(runmat_runtime::context::RuntimeInvocationArity::Script);
+        let (stop, reached) = StatementStop::prepare(&runtime, &site)?;
+        let runtime = runtime.with_program_revision(Some(site.revision().clone()));
+        Ok(Some((
+            PreparedScriptStatementStop {
+                unit: self,
+                runtime,
+                stop,
+            },
+            reached,
+        )))
+    }
+}
+
+/// One already-selected interpreter invocation with one one-shot stop.
+pub struct PreparedScriptStatementStop<'a> {
+    unit: &'a RuntimeBoundExecutableUnit,
+    runtime: RuntimeContext,
+    stop: Box<StatementStop>,
+}
+
+impl PreparedScriptStatementStop<'_> {
+    /// Keep the actual VM frame pending until the reached event's owner
+    /// releases it. If control is dropped, the pending statement stays unrun.
+    pub async fn execute(self, initial_vars: InterpreterVars) -> WorkspaceInterpreterOutcome {
+        crate::interpreter::runner::interpret_workspace_with_statement_stop(
+            self.unit.bytecode(),
+            initial_vars,
+            None,
+            self.runtime,
+            None,
+            None,
+            Some(self.stop),
+        )
+        .await
+    }
+}
+
+fn statement_stop_error(
+    source: impl runmat_runtime::runtime_error::RuntimeErrorSourceBound,
+) -> runmat_runtime::RuntimeError {
+    runmat_runtime::build_runtime_error(source.to_string())
+        .with_identifier("RunMat:Debug:StatementStopUnavailable")
+        .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
+        .with_source(source)
+        .build()
 }
 
 struct StatementStream<'a> {

@@ -991,6 +991,27 @@ pub async fn interpret_workspace(
     admission: Option<crate::runtime::workspace::PendingWorkspaceAdmission>,
     dynamic_admission: Option<DynamicEvalAdmissionPort>,
 ) -> WorkspaceInterpreterOutcome {
+    interpret_workspace_with_statement_stop(
+        bytecode,
+        initial_vars,
+        current_function_name,
+        runtime,
+        admission,
+        dynamic_admission,
+        None,
+    )
+    .await
+}
+
+pub(crate) async fn interpret_workspace_with_statement_stop(
+    bytecode: &Bytecode,
+    initial_vars: InterpreterVars,
+    current_function_name: Option<&str>,
+    runtime: runmat_runtime::context::RuntimeContext,
+    admission: Option<crate::runtime::workspace::PendingWorkspaceAdmission>,
+    dynamic_admission: Option<DynamicEvalAdmissionPort>,
+    statement_stop: Option<Box<super::statement_stop::StatementStop>>,
+) -> WorkspaceInterpreterOutcome {
     let arity = runtime
         .invocation_arity()
         .unwrap_or(RuntimeInvocationArity::Script);
@@ -1011,6 +1032,7 @@ pub async fn interpret_workspace(
             current_function_name,
             runtime.clone(),
             dynamic_admission,
+            statement_stop,
         )),
     ));
     runtime
@@ -1303,7 +1325,11 @@ async fn interpret_workspace_inner(
     current_function_name: Option<&str>,
     runtime: runmat_runtime::context::RuntimeContext,
     dynamic_admission: Option<DynamicEvalAdmissionPort>,
+    statement_stop: Option<Box<super::statement_stop::StatementStop>>,
 ) -> VmResult<InterpreterOutcome> {
+    if let Some(stop) = &statement_stop {
+        stop.check_authority(&runtime)?;
+    }
     bytecode
         .validate_selected_source_owners(&runtime)
         .map_err(RuntimeError::new)?;
@@ -1325,13 +1351,14 @@ async fn interpret_workspace_inner(
     let borrowed_inputs =
         crate::runtime::gc::ManagedRoots::from_traced(&initial_vars).map_err(RuntimeError::new)?;
     let initial_vars = initial_vars.prepare_extent(&runtime, bytecode.var_count)?;
-    let mut state = Box::new(InterpreterState::from_vars_in_context(
+    let mut state = Box::new(InterpreterState::from_vars_with_statement_stop(
         bytecode.clone(),
         initial_vars,
         initial_assigned_var_count,
         current_function_name,
         invocation_arity,
         runtime.clone(),
+        statement_stop,
     )?);
     state.context.dynamic_eval_admission = dynamic_admission;
     let (runtime, profiler_frame) = profiler::enter_workspace(runtime, &mut state.bytecode)?;
@@ -1481,6 +1508,7 @@ async fn run_interpreter_inner(state: InterpreterState) -> VmResult<InterpreterO
         mut persistent_aliases,
         mut missing_input_slots,
         initial_assigned_var_count,
+        statement_stop,
         #[cfg(feature = "native-accel")]
         fusion_plan,
         #[cfg(feature = "native-accel")]
@@ -1878,7 +1906,11 @@ async fn run_interpreter_inner(state: InterpreterState) -> VmResult<InterpreterO
     // fusion and idioms that execute outside ordinary bytecode dispatch. Keep
     // roots and frame state outside it until suspended work has been dropped.
     #[cfg(feature = "native-accel")]
-    let image_installation = bytecode.prepare_vm_image_plan_installation(&context.runtime);
+    let image_installation = if statement_stop.is_some() {
+        None
+    } else {
+        bytecode.prepare_vm_image_plan_installation(&context.runtime)
+    };
     let instruction_loop = instruction_loop::boxed(instruction_loop::InstructionLoopContext {
         bytecode: &bytecode,
         pc: &mut pc,
@@ -1902,6 +1934,7 @@ async fn run_interpreter_inner(state: InterpreterState) -> VmResult<InterpreterO
         sequence_register: &mut sequence_register,
         debug_stack,
         interpreter_timing: &mut interpreter_timing,
+        statement_stop,
         #[cfg(feature = "native-accel")]
         fusion_accel_graph: &fusion_accel_graph,
         #[cfg(feature = "native-accel")]

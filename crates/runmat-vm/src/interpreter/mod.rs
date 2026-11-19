@@ -17,5 +17,6 @@ pub use persistent::{PersistentAliases, PersistentBinding};
 pub mod runner;
 pub mod stack;
 pub mod state;
+pub(crate) mod statement_stop;
 pub mod timing;
 pub mod vars;

@@ -51,6 +51,7 @@ pub(super) struct InstructionLoopContext<'a> {
     pub(super) sequence_register: &'a mut interp_dispatch::SequenceState,
     pub(super) debug_stack: bool,
     pub(super) interpreter_timing: &'a mut InterpreterTiming,
+    pub(super) statement_stop: Option<Box<crate::interpreter::statement_stop::StatementStop>>,
     #[cfg(feature = "native-accel")]
     pub(super) fusion_accel_graph: &'a Option<runmat_accelerate::graph::AccelGraph>,
     #[cfg(feature = "native-accel")]
@@ -211,6 +212,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         sequence_register,
         debug_stack,
         interpreter_timing,
+        mut statement_stop,
         #[cfg(feature = "native-accel")]
         fusion_accel_graph,
         #[cfg(feature = "native-accel")]
@@ -229,6 +231,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         ))]
         fusion_publication_fault,
     } = loop_context;
+    let precise_dispatch = statement_stop.is_some();
     #[cfg(feature = "native-accel")]
     let private_temp_bridges = if fusion_plan.is_some() {
         crate::bytecode::fusion_private_temp::bridges(bytecode)
@@ -277,6 +280,19 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         }
         if completion_boundary.is_some_and(|boundary| boundary.pc() == *pc) {
             break;
+        }
+        if statement_stop
+            .as_ref()
+            .is_some_and(|stop| stop.owns_pc(*pc))
+        {
+            set_vm_pc(*pc);
+            interp_engine::check_cancelled(&context.runtime)?;
+            statement_stop
+                .take()
+                .expect("matched selected stop")
+                .stop(&context.runtime, bytecode)
+                .await?;
+            interp_engine::check_cancelled(&context.runtime)?;
         }
         if let Some(sites) = bytecode.coverage_sites.get(*pc) {
             runmat_runtime::coverage::hit_sites(sites);
@@ -972,6 +988,12 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         if let instruction @ Instr::StochasticEvolution { fallback_pc, .. } =
             &bytecode.instructions[*pc]
         {
+            if precise_dispatch {
+                // This opcode can execute a complete source loop. Use its
+                // original bytecode fallback so every reachable PC is visible.
+                *pc = *fallback_pc;
+                continue;
+            }
             let prepared = stochastic_source::prepare(
                 instruction,
                 stochastic_source::StochasticSourceFrame {

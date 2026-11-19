@@ -453,7 +453,7 @@ fn portable_script_entrypoint_rejects_registry_and_layout_identity_mismatches() 
         ExecutableSource::new(
             "core-script-entrypoint-mismatch-test@1",
             "script_entrypoint_mismatch.m",
-            "% script fixture Ω\n\nanswer = localPlusOne(41);\nif answer\nanswer = 42;\nend\nfunction output = localPlusOne(input)\noutput = input + 1;\nend\n",
+            "% script fixture Ω\n\nanswer = localPlusOne(41);\nif answer\ndisp('after-stop');\nend\nfunction output = localPlusOne(input)\noutput = input + 1;\nend\n",
         ),
         None,
     ))
@@ -503,6 +503,103 @@ fn portable_script_entrypoint_rejects_registry_and_layout_identity_mismatches() 
             .is_none(),
         "the selected script body must not fall into its local function"
     );
+    {
+        use futures::future::{select, Either};
+        use runmat_execution::{CancellationReason, CancellationSource};
+        use runmat_runtime::runtime_error::RuntimeFailureOrigin;
+
+        let site = bound
+            .selected_statement_site(bound.runtime(), target, at(5))
+            .unwrap()
+            .unwrap();
+        for release in ["resume", "quit", "abandon", "cancel", "replace"] {
+            let cancellation = CancellationSource::new();
+            let runtime = bound
+                .runtime()
+                .clone()
+                .with_cancellation_token(cancellation.token());
+            let take_console = || {
+                let _active = runtime.enter();
+                runmat_runtime::console::take_thread_buffer()
+            };
+            drop(take_console());
+            let (prepared, reached) = bound
+                .prepare_script_statement_stop(&runtime, at(5))
+                .unwrap()
+                .expect("admit an exact interpreter statement");
+            let execution = std::pin::pin!(
+                prepared.execute(runmat_vm::InterpreterVars::from_owned(Vec::new()))
+            );
+            let Either::Left((Ok(paused), execution)) = block_on(select(reached, execution)) else {
+                panic!("the interpreter must reach the real stop before completing");
+            };
+            assert_eq!(paused.line(), site.line());
+            assert_eq!(paused.origin(), site.origin());
+            assert_eq!(paused.instruction_pc(), site.range().start);
+            assert!(
+                take_console().is_empty(),
+                "the stopped statement has not executed"
+            );
+
+            let outcome = match release {
+                "resume" => {
+                    paused.resume().unwrap();
+                    block_on(execution)
+                }
+                "quit" => {
+                    paused.quit().unwrap();
+                    block_on(execution)
+                }
+                "abandon" => {
+                    drop(paused);
+                    block_on(execution)
+                }
+                "cancel" => {
+                    assert!(cancellation.cancel(CancellationReason::User));
+                    let outcome = block_on(execution);
+                    assert!(
+                        paused.resume().is_err(),
+                        "a retired stop cannot release another frame"
+                    );
+                    outcome
+                }
+                "replace" => {
+                    let replacement = CancellationSource::new();
+                    let _scope = runtime.scoped_cancellation_token(replacement.token());
+                    paused.resume().unwrap();
+                    let outcome = block_on(execution);
+                    assert!(!cancellation.token().is_cancelled());
+                    outcome
+                }
+                _ => unreachable!(),
+            };
+            let output = take_console();
+            if release == "resume" {
+                assert!(outcome.outcome.is_ok());
+                let emitted: Vec<_> = output
+                    .iter()
+                    .map(|entry| entry.text.as_str().trim())
+                    .collect();
+                assert_eq!(emitted, ["after-stop"]);
+            } else {
+                let error = outcome
+                    .outcome
+                    .expect_err("the original frame must retire without completing");
+                if release == "replace" {
+                    assert_eq!(error.identifier(), Some("RunMat:Debug:StaleStatementStop"));
+                } else {
+                    assert_eq!(
+                        error.failure_origin(),
+                        RuntimeFailureOrigin::ExecutionControlCancellation
+                    );
+                }
+                assert!(
+                    output.is_empty(),
+                    "{release} must not execute the pending statement"
+                );
+            }
+        }
+    }
     let registry_payload = envelope
         .component(runmat_execution::ExecutableComponentKind::FunctionRegistry)
         .expect("function registry payload");

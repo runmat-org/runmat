@@ -147,6 +147,7 @@ pub struct InterpreterState {
     pub persistent_aliases: crate::interpreter::persistent::PersistentAliases,
     pub missing_input_slots: HashSet<usize>,
     pub initial_assigned_var_count: usize,
+    pub(crate) statement_stop: Option<Box<super::statement_stop::StatementStop>>,
     #[cfg(feature = "native-accel")]
     pub fusion_plan: Option<FusionPlanRef>,
     #[cfg(feature = "native-accel")]
@@ -181,6 +182,7 @@ impl InterpreterState {
             initial_assigned_var_count,
             invocation_arity,
             runtime,
+            None,
         )
     }
 
@@ -191,6 +193,26 @@ impl InterpreterState {
         current_function_name: Option<&str>,
         invocation_arity: RuntimeInvocationArity,
         runtime: runmat_runtime::context::RuntimeContext,
+    ) -> Result<Self, runmat_runtime::RuntimeError> {
+        Self::from_vars_with_statement_stop(
+            bytecode,
+            vars,
+            initial_assigned_var_count,
+            current_function_name,
+            invocation_arity,
+            runtime,
+            None,
+        )
+    }
+
+    pub(crate) fn from_vars_with_statement_stop(
+        bytecode: Bytecode,
+        vars: InterpreterVars,
+        initial_assigned_var_count: usize,
+        current_function_name: Option<&str>,
+        invocation_arity: RuntimeInvocationArity,
+        runtime: runmat_runtime::context::RuntimeContext,
+        statement_stop: Option<Box<super::statement_stop::StatementStop>>,
     ) -> Result<Self, runmat_runtime::RuntimeError> {
         if vars.len() < bytecode.var_count {
             return Err(runmat_runtime::execution::ExecutionServiceError::Infrastructure(
@@ -205,6 +227,7 @@ impl InterpreterState {
             initial_assigned_var_count,
             invocation_arity,
             runtime,
+            statement_stop,
         );
         state.prepare_operand_stack()?;
         Ok(state)
@@ -238,6 +261,7 @@ impl InterpreterState {
             initial_assigned_var_count,
             invocation_arity,
             runtime,
+            None,
         );
         state.prepare_operand_stack()?;
         Ok(state)
@@ -249,6 +273,7 @@ impl InterpreterState {
         initial_assigned_var_count: usize,
         invocation_arity: RuntimeInvocationArity,
         runtime: runmat_runtime::context::RuntimeContext,
+        statement_stop: Option<Box<super::statement_stop::StatementStop>>,
     ) -> Self {
         if bytecode.async_metadata.mir_spawn_site_count > 0
             || bytecode.async_metadata.mir_await_site_count > 0
@@ -261,8 +286,11 @@ impl InterpreterState {
             );
         }
         #[cfg(feature = "native-accel")]
-        let (fusion_plan, fusion_accel_graph, fusion_installation) =
-            bytecode.prepare_vm_fusion_plan_with_installation(&runtime);
+        let (fusion_plan, fusion_accel_graph, fusion_installation) = if statement_stop.is_some() {
+            (None, None, None)
+        } else {
+            bytecode.prepare_vm_fusion_plan_with_installation(&runtime)
+        };
         let graph_program = runtime.selected_graph_program().cloned();
         Self {
             stack: crate::interpreter::stack::InterpreterStack::unbounded(),
@@ -290,6 +318,7 @@ impl InterpreterState {
             completion_boundary: None,
             completion_assigned_slots: None,
             initial_assigned_var_count,
+            statement_stop,
             #[cfg(feature = "native-accel")]
             fusion_plan,
             #[cfg(feature = "native-accel")]
