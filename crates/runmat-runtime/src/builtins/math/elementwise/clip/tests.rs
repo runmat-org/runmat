@@ -518,6 +518,7 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
         Value::LogicalArray(LogicalArray::new(vec![1], vec![1, 1]).unwrap()),
         Value::Object(vartype.finish()),
         literal_count,
+        crate::builtins::strings::core::compat::pattern_object_in_context(None, "Count").unwrap(),
     ];
     for selector in selectors {
         let options = [
@@ -682,28 +683,22 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
     drop(timetable);
     drop(times);
     drop(append);
-    for options in [
-        vec![
-            Value::from("DataVariables"),
-            crate::builtins::strings::core::compat::pattern_object_in_context(None, "Count")
-                .unwrap(),
-        ],
-        vec![
-            Value::from("DataVariables"),
-            Value::function_handle("numel".into()),
-        ],
-    ] {
-        let result = block_on(crate::builtins::table::clip_tabular(
-            Some(&runtime),
-            &x,
-            &Value::Num(2.0),
-            &Value::Num(4.0),
-            crate::call::FunctionArgumentView::from_slice(&options),
-        ));
-        assert!(result.is_err());
-        drop(result);
-        drop(options);
-    }
+    let nonlogical = [
+        Value::from("DataVariables"),
+        Value::function_handle("numel".into()),
+    ];
+    let error = block_on(crate::builtins::table::clip_tabular(
+        Some(&runtime),
+        &x,
+        &Value::Num(2.0),
+        &Value::Num(4.0),
+        crate::call::FunctionArgumentView::from_slice(&nonlogical),
+    ))
+    .err()
+    .expect("a numeric predicate result is not a logical scalar");
+    assert!(error
+        .message()
+        .contains("predicate must return one logical scalar"));
     drop(x);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
