@@ -306,13 +306,60 @@ impl crate::context::RuntimeParallelService for ComponentParallel {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn date_retains_only_its_managed_character_result() {
     use crate::context::host_effect::ManagedHostEffectLedger;
-    use crate::context::{DeterministicTimingService, RuntimeServicePorts};
+    use crate::context::{
+        DeterministicTimingService, RuntimeCalendarInstant, RuntimeServicePorts,
+        RuntimeTimingService,
+    };
     use runmat_execution::host::{NativeClockInputs, NATIVE_CLOCK_INPUTS_SCHEMA_VERSION};
+    use std::time::Duration;
+
+    struct Clock {
+        delegate: DeterministicTimingService,
+        parallel: Rc<ComponentParallel>,
+        change_policy: Cell<Option<bool>>,
+    }
+    impl RuntimeTimingService for Clock {
+        fn monotonic_elapsed(&self) -> Duration {
+            self.delegate.monotonic_elapsed()
+        }
+        fn wall_time_since_epoch(&self) -> Duration {
+            self.delegate.wall_time_since_epoch()
+        }
+        fn local_datetime_to_instant(
+            &self,
+            local: chrono::NaiveDateTime,
+        ) -> Option<RuntimeCalendarInstant> {
+            self.delegate.local_datetime_to_instant(local)
+        }
+        fn local_datetime_at_instant(
+            &self,
+            instant: RuntimeCalendarInstant,
+        ) -> Option<chrono::NaiveDateTime> {
+            let date = self.delegate.local_datetime_at_instant(instant);
+            if let Some(finite) = self.change_policy.take() {
+                self.parallel.finite.set(finite);
+            }
+            date
+        }
+        fn process_cpu_seconds(&self) -> Option<f64> {
+            self.delegate.process_cpu_seconds()
+        }
+        fn sleep(
+            &self,
+            duration: Duration,
+        ) -> RuntimeServiceFuture<Result<(), crate::RuntimeError>> {
+            self.delegate.sleep(duration)
+        }
+    }
 
     let source = CancellationSource::new();
     let ledger = ManagedHostEffectLedger::new(4096);
-    let clock = Rc::new(
-        DeterministicTimingService::new(
+    let parallel = Rc::new(ComponentParallel {
+        finite: Cell::new(true),
+        ledger: ledger.clone(),
+    });
+    let clock = Rc::new(Clock {
+        delegate: DeterministicTimingService::new(
             NativeClockInputs {
                 schema_version: NATIVE_CLOCK_INPUTS_SCHEMA_VERSION,
                 initial_monotonic_nanos: 0,
@@ -325,18 +372,17 @@ fn date_retains_only_its_managed_character_result() {
             source.token(),
         )
         .unwrap(),
-    );
+        parallel: parallel.clone(),
+        change_policy: Cell::new(None),
+    });
     let runtime = RuntimeContext::with_cancellation(
         Rc::new(crate::execution::RuntimeExecutionService::new()),
         source.token(),
     )
     .with_service_ports(
         RuntimeServicePorts::default()
-            .with_parallel(Rc::new(ComponentParallel {
-                finite: Cell::new(true),
-                ledger: ledger.clone(),
-            }))
-            .with_timing(clock),
+            .with_parallel(parallel.clone())
+            .with_timing(clock.clone()),
     );
 
     let result = date_builtin(Some(runtime.clone())).unwrap();
@@ -348,6 +394,20 @@ fn date_retains_only_its_managed_character_result() {
     assert_eq!(ledger.snapshot().live_claimed_bytes, retained);
     drop(alias);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+
+    for replacement in [false, true] {
+        assert_ne!(parallel.finite.get(), replacement);
+        clock.change_policy.set(Some(replacement));
+        let error = date_builtin(Some(runtime.clone())).unwrap_err();
+        assert!(matches!(
+            error
+                .source()
+                .and_then(|cause| cause.downcast_ref::<ExecutionServiceError>()),
+            Some(ExecutionServiceError::Infrastructure(_))
+        ));
+        assert_eq!(parallel.finite.get(), replacement);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    }
 
     source.cancel(CancellationReason::User);
     assert!(date_builtin(Some(runtime)).is_err());

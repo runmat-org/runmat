@@ -17,8 +17,7 @@ pub(super) fn date_builtin(
 ) -> BuiltinResult<Value> {
     use crate::builtins::common::character_output::{self, CharacterBuildErrors};
     use crate::context::host_allocation::{
-        host_allocation_runtime_error, HostAllocationError, HostAllocationPolicy,
-        HostAllocationReceipt,
+        host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError,
     };
     use std::io::Write;
 
@@ -44,8 +43,13 @@ pub(super) fn date_builtin(
     let runtime = runtime
         .as_ref()
         .ok_or_else(|| datetime_error("date: current calendar time requires a runtime context"))?;
-    HostAllocationReceipt::policy(Some(runtime)).map_err(|cause| allocation(runtime, cause))?;
-    let date = current_naive_local(Some(runtime))?.date();
+    let captured =
+        CapturedHostAllocation::capture(runtime).map_err(|cause| allocation(runtime, cause))?;
+    let sample = current_naive_local(Some(runtime));
+    captured
+        .check(runtime)
+        .map_err(|cause| allocation(runtime, cause))?;
+    let date = sample?.date();
 
     // The date's ASCII spelling fits on the stack, including signed extended years.
     let mut bytes = [0_u8; 32];
@@ -63,14 +67,12 @@ pub(super) fn date_builtin(
     let len = bytes.len() - unused;
     let text = std::str::from_utf8(&bytes[..len])
         .map_err(|cause| datetime_error(format!("date: {cause}")))?;
-    // Recheck after the host clock call before publishing the result.
-    if HostAllocationReceipt::policy(Some(runtime)).map_err(|cause| allocation(runtime, cause))?
-        == HostAllocationPolicy::Unbounded
-    {
+    if captured.control_owner().is_none() {
         return Ok(Value::CharArray(CharArray::new_row(text)));
     }
-    character_output::build(
+    character_output::build_captured(
         runtime,
+        &captured,
         2,
         len,
         0,
