@@ -17,6 +17,10 @@ use std::{
     time::Duration,
 };
 use zbus::{
+    address::{
+        transport::{Unix, UnixSocket},
+        Transport,
+    },
     names::{BusName, WellKnownName},
     zvariant::{OwnedObjectPath, OwnedValue, Value},
     AuthMechanism, Proxy,
@@ -162,7 +166,8 @@ async fn open_uri(
     if unsafe { libc::geteuid() } != uid || !owned_socket(bus, Some(uid)) {
         return Err(PortalFailure::Unavailable);
     }
-    let connection = zbus::connection::Builder::address(format!("unix:path={}", bus.display()))
+    let transport = Transport::Unix(Unix::new(UnixSocket::File(bus.to_path_buf())));
+    let connection = zbus::connection::Builder::address(zbus::Address::new(transport))
         .map_err(|_| PortalFailure::Unavailable)?
         .auth_mechanism(AuthMechanism::External)
         .method_timeout(Duration::from_secs(10))
