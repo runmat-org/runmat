@@ -44,17 +44,26 @@ impl<T: RemoteWorkspaceTransport> WorkspaceTransfer for T {
         let outcome = self
             .control("/collaboration/workspace/manifest", request)
             .await?;
-        if let WorkspaceManifestOutcome::Page { page } = &outcome {
-            if page.entries.len() > MAX_WORKSPACE_PAGE_ENTRIES
-                || request
-                    .cursor
-                    .as_ref()
-                    .is_some_and(|cursor| cursor.revision != page.revision)
+        match &outcome {
+            WorkspaceManifestOutcome::Page { page }
+                if page.entries.len() > MAX_WORKSPACE_PAGE_ENTRIES
+                    || request
+                        .cursor
+                        .as_ref()
+                        .is_some_and(|cursor| cursor.revision != page.revision) =>
             {
                 return Err(invalid_response(
                     "workspace manifest returned an invalid page",
                 ));
             }
+            WorkspaceManifestOutcome::MissingRoot { .. }
+                if request.cursor.is_some() || request.selection.root == "/" =>
+            {
+                return Err(invalid_response(
+                    "workspace manifest returned an invalid missing root",
+                ));
+            }
+            _ => {}
         }
         Ok(outcome)
     }

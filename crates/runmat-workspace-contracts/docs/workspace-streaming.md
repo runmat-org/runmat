@@ -16,6 +16,13 @@ provider returns a cursor only when another nonempty page exists. An empty
 workspace is one empty page without a cursor. A successful empty file still
 has a size and SHA-256.
 
+An authorized selection with an absent directory has a distinct
+`missing_root` outcome and revision. A read-only caller treats it as
+not found. A writer can stage changes against that revision; the server
+creates any necessary directories only during atomic publication. An
+existing empty directory has a different revision. A missing root cannot
+replace a page in a traversal, and the project root is never missing.
+
 ## Publish one atomic change
 
 1. Upload changed file contents through the project file transport. Finalize

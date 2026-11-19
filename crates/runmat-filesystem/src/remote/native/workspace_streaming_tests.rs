@@ -24,6 +24,7 @@ use std::{
 
 const FILE: &[u8] = b"abcdef";
 const REVISION: WorkspaceRevision = WorkspaceRevision([1; 32]);
+const ABSENT_REVISION: WorkspaceRevision = WorkspaceRevision([2; 32]);
 
 fn identity(bytes: &[u8]) -> WorkspaceContentIdentity {
     WorkspaceContentIdentity {
@@ -64,6 +65,11 @@ async fn control(
     match operation.as_str() {
         "manifest" => {
             let request: WorkspaceManifestRequest = wire::decode(&body).unwrap();
+            if request.selection.root == "/absent" {
+                return reply(WorkspaceManifestOutcome::MissingRoot {
+                    revision: ABSENT_REVISION,
+                });
+            }
             assert_eq!(request.selection.root, "/design");
             reply(WorkspaceManifestOutcome::Page {
                 page: WorkspaceManifestPage {
@@ -209,6 +215,34 @@ fn workspace_streaming_uses_pinned_content_and_invisible_staging() {
     .unwrap();
     let transfer = provider.workspace_transfer().unwrap();
     block_on(async {
+        let absent = WorkspaceTransferScope {
+            root: "/absent".into(),
+            excluded_subtrees: vec![],
+        };
+        let outcome = transfer
+            .manifest(&WorkspaceManifestRequest {
+                selection: absent.clone(),
+                cursor: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            outcome,
+            WorkspaceManifestOutcome::MissingRoot {
+                revision: ABSENT_REVISION,
+            }
+        );
+        let invalid = transfer
+            .manifest(&WorkspaceManifestRequest {
+                selection: absent,
+                cursor: Some(WorkspaceManifestCursor {
+                    revision: REVISION,
+                    token: "prior-pin".into(),
+                }),
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(invalid.kind(), ErrorKind::InvalidData);
         let selection = WorkspaceTransferScope {
             root: "/design".into(),
             excluded_subtrees: vec![],
@@ -293,6 +327,8 @@ fn workspace_streaming_uses_pinned_content_and_invisible_staging() {
     assert_eq!(
         *harness.observed.lock().unwrap(),
         [
+            "manifest",
+            "manifest",
             "manifest",
             "content/read",
             "signed GET",
