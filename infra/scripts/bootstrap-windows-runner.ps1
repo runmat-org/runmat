@@ -2,7 +2,8 @@ param(
     [string]$RustToolchain = '1.90.0-x86_64-pc-windows-msvc',
     [string]$VcpkgRoot = 'C:\vcpkg',
     [string]$BuildToolsPath = 'C:\BuildTools',
-    [string]$Triplet = 'x64-windows'
+    [string]$Triplet = 'x64-windows',
+    [switch]$ResumeAfterBuildTools
 )
 
 $ErrorActionPreference = 'Stop'
@@ -77,16 +78,28 @@ function Assert-CleanWindowsBootstrapState {
     param(
         [string]$RunnerUserProfile,
         [string]$VcpkgRoot,
-        [string]$BuildToolsPath
+        [string]$BuildToolsPath,
+        [switch]$ResumeAfterBuildTools
     )
 
     foreach ($path in @(
-        @{ Path = (Join-Path $RunnerUserProfile '.cargo'); Description = 'A per-user Rust cargo directory' },
-        @{ Path = (Join-Path $RunnerUserProfile '.rustup'); Description = 'A per-user Rust rustup directory' },
+        @{ Path = (Join-Path $RunnerUserProfile '.cargo'); Description = 'A per-user Rust cargo directory'; MayBeEmpty = $true },
+        @{ Path = (Join-Path $RunnerUserProfile '.rustup'); Description = 'A per-user Rust rustup directory'; MayBeEmpty = $true },
         @{ Path = 'C:\Rust'; Description = 'A machine-global Rust root from an older provisioning model' },
         @{ Path = $VcpkgRoot; Description = 'The global vcpkg root' },
         @{ Path = $BuildToolsPath; Description = 'The Visual Studio Build Tools install path' }
     )) {
+        if ($ResumeAfterBuildTools -and $path.Path -eq $BuildToolsPath) {
+            continue
+        }
+        if ($ResumeAfterBuildTools -and $path.MayBeEmpty) {
+            $directory = Get-Item -LiteralPath $path.Path -Force -ErrorAction SilentlyContinue
+            if ($directory.PSIsContainer -and
+                -not ($directory.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and
+                -not (Get-ChildItem -LiteralPath $path.Path -Force | Select-Object -First 1)) {
+                continue
+            }
+        }
         Assert-PathMissing -Path $path.Path -Description $path.Description
     }
 
@@ -109,32 +122,34 @@ $perlExe = Join-Path $perlBin 'perl.exe'
 $expectedRustup = Normalize-PathString (Join-Path $cargoBin 'rustup.exe')
 $expectedCargo = Normalize-PathString (Join-Path $cargoBin 'cargo.exe')
 
-Assert-CleanWindowsBootstrapState -RunnerUserProfile $runnerUserProfile -VcpkgRoot $VcpkgRoot -BuildToolsPath $BuildToolsPath
+Assert-CleanWindowsBootstrapState -RunnerUserProfile $runnerUserProfile -VcpkgRoot $VcpkgRoot `
+    -BuildToolsPath $BuildToolsPath -ResumeAfterBuildTools:$ResumeAfterBuildTools
 
 New-Item -ItemType Directory -Force $toolsRoot | Out-Null
 New-Item -ItemType Directory -Force $cargoHome | Out-Null
 New-Item -ItemType Directory -Force $rustupHome | Out-Null
 
-Write-Host 'Installing Visual Studio 2022 Build Tools with MSVC support'
-$vsInstaller = Join-Path $toolsRoot 'vs_BuildTools.exe'
-Invoke-WebRequest 'https://aka.ms/vs/17/release/vs_BuildTools.exe' -OutFile $vsInstaller
-$vsProcess = Start-Process -FilePath $vsInstaller -ArgumentList @(
-    '--quiet',
-    '--wait',
-    '--norestart',
-    '--nocache',
-    '--installPath', $BuildToolsPath,
-    '--add', 'Microsoft.VisualStudio.Workload.VCTools',
-    '--includeRecommended'
-) -Wait -NoNewWindow -PassThru
+if (-not $ResumeAfterBuildTools) {
+    Write-Host 'Installing Visual Studio 2022 Build Tools with MSVC support'
+    $vsInstaller = Join-Path $toolsRoot 'vs_BuildTools.exe'
+    Invoke-WebRequest 'https://aka.ms/vs/17/release/vs_BuildTools.exe' -OutFile $vsInstaller
+    $vsProcess = Start-Process -FilePath $vsInstaller -ArgumentList @(
+        '--quiet',
+        '--wait',
+        '--norestart',
+        '--nocache',
+        '--installPath', $BuildToolsPath,
+        '--add', 'Microsoft.VisualStudio.Workload.VCTools',
+        '--includeRecommended'
+    ) -Wait -NoNewWindow -PassThru
 
-# Exit code 3010 (ERROR_SUCCESS_REBOOT_REQUIRED) means installation succeeded but a reboot is
-# pending. This is common on fresh Windows VMs and is not a failure.
-if ($vsProcess.ExitCode -ne 0 -and $vsProcess.ExitCode -ne 3010) {
-    throw "Visual Studio Build Tools installer failed with exit code $($vsProcess.ExitCode). Check the Visual Studio installer logs under $env:TEMP and %ProgramData%\Microsoft\VisualStudio\Packages\_Instances."
-}
-if ($vsProcess.ExitCode -eq 3010) {
-    Write-Host 'Visual Studio Build Tools installed successfully (exit code 3010: a reboot is required before use).'
+    # Exit code 3010 means installation succeeded and a reboot is pending.
+    if ($vsProcess.ExitCode -ne 0 -and $vsProcess.ExitCode -ne 3010) {
+        throw "Visual Studio Build Tools installer failed with exit code $($vsProcess.ExitCode). Check the Visual Studio installer logs under $env:TEMP and %ProgramData%\Microsoft\VisualStudio\Packages\_Instances."
+    }
+    if ($vsProcess.ExitCode -eq 3010) {
+        Write-Host 'Visual Studio Build Tools installed successfully (exit code 3010: a reboot is required before use).'
+    }
 }
 
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -148,6 +163,9 @@ if (-not $vsInstall) {
     $allVsInstalls = & $vswhere -all -products * -format json
     throw "Visual Studio C++ Build Tools were not detected after installation. vswhere output: $allVsInstalls"
 }
+if ($ResumeAfterBuildTools -and (Normalize-PathString $vsInstall) -ne (Normalize-PathString $BuildToolsPath)) {
+    throw "Expected the installed Visual Studio Build Tools at $BuildToolsPath; detected $vsInstall."
+}
 Write-Host "Detected Visual Studio Build Tools at: $vsInstall"
 
 Write-Host 'Installing helper tools'
@@ -155,9 +173,13 @@ Set-ExecutionPolicy Bypass -Scope Process -Force
 if (-not (Get-Command choco -ErrorAction SilentlyContinue)) {
     Invoke-Expression ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
 }
-choco install -y git 7zip strawberryperl cmake --installargs 'ADD_CMAKE_TO_PATH=System'
+choco install -y git 7zip strawberryperl
 if ($LASTEXITCODE -ne 0) {
     throw "Chocolatey helper installation failed with exit code $LASTEXITCODE"
+}
+choco install -y cmake.install --installargs 'ADD_CMAKE_TO_PATH=System'
+if ($LASTEXITCODE -ne 0) {
+    throw "Chocolatey CMake installation failed with exit code $LASTEXITCODE"
 }
 
 Write-Host 'Installing Rust toolchain'
