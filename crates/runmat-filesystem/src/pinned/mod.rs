@@ -1,10 +1,15 @@
 //! Execution-scoped filesystem authority. The manifest fixes all input names
 //! and versions; subsequent shared edits cannot change a running computation.
 mod mounts;
+mod inventory;
 mod output;
 mod provider;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
+pub use inventory::{
+    InputSnapshotReference, PinnedInputInventory, PinnedInputLookup, PinnedInputPage,
+    MAX_PINNED_INPUT_PAGE_ENTRIES,
+};
 pub use provider::PinnedFsProvider;
 use serde::{Deserialize, Serialize};
 use std::{

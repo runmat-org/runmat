@@ -98,12 +98,13 @@ struct CapturedSources<'a> {
     mounted: RefCell<BTreeSet<PathBuf>>,
 }
 impl CapturedSources<'_> {
-    fn mount(&self, root: &Path) -> Result<(), String> {
+    async fn mount(&self, root: &Path) -> Result<(), String> {
         if self.mounted.borrow().contains(root) {
             return Ok(());
         }
         self.filesystem
             .mount_readonly_dependency(root, self.immutable_cache.clone())
+            .await
             .map_err(|e| e.to_string())?;
         self.mounted.borrow_mut().insert(root.to_path_buf());
         Ok(())
@@ -113,7 +114,7 @@ impl PackageSourceProvider for CapturedSources<'_> {
     fn acquire_git<'a>(&'a self, plan: &'a GitAcquisitionPlan) -> Acquisition<'a, GitPackageMount> {
         Box::pin(async move {
             let mount = self.sources.acquire_git(plan).await?;
-            self.mount(&mount.root)?;
+            self.mount(&mount.root).await?;
             Ok(mount)
         })
     }
@@ -123,7 +124,7 @@ impl PackageSourceProvider for CapturedSources<'_> {
     ) -> Acquisition<'a, ServerProjectPackageMount> {
         Box::pin(async move {
             let mount = self.sources.acquire_server_project(plan).await?;
-            self.mount(&mount.root)?;
+            self.mount(&mount.root).await?;
             Ok(mount)
         })
     }
@@ -133,7 +134,7 @@ impl PackageSourceProvider for CapturedSources<'_> {
     ) -> Acquisition<'a, RegistryPackageMount> {
         Box::pin(async move {
             let mount = self.sources.acquire_registry(plan).await?;
-            self.mount(&mount.root)?;
+            self.mount(&mount.root).await?;
             Ok(mount)
         })
     }

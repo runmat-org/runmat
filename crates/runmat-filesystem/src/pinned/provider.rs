@@ -1,4 +1,7 @@
-use super::{normalize, InputManifest, PinnedContent, PinnedEntry};
+use super::{
+    inventory::{authority, Inventory},
+    normalize, InputManifest, InputSnapshotReference, PinnedContent, PinnedEntry,
+};
 use crate::{
     AtomicCreateResult, DataManifestDescriptor, DataManifestRequest, DirEntry, FileHandle,
     FsFileType, FsMetadata, FsProvider, OpenFlags,
@@ -14,7 +17,7 @@ use std::{
 pub struct PinnedFsProvider {
     base: Arc<dyn FsProvider>,
     snapshot: String,
-    entries: BTreeMap<PathBuf, PinnedEntry>,
+    inventory: Inventory,
     outputs: super::output::OutputRegistry,
     mounts: super::mounts::ReadonlyMounts,
 }
@@ -25,24 +28,91 @@ impl PinnedFsProvider {
         Arc::ptr_eq(&self.base, provider)
     }
     pub fn new(base: Arc<dyn FsProvider>, manifest: InputManifest) -> io::Result<Self> {
-        Ok(Self {
+        let snapshot = manifest.snapshot_id.clone();
+        Ok(Self::with_inventory(
             base,
-            snapshot: manifest.snapshot_id.clone(),
-            entries: manifest.index()?,
+            snapshot,
+            Inventory::Inline(manifest.index()?),
+        ))
+    }
+
+    pub fn from_snapshot(
+        base: Arc<dyn FsProvider>,
+        reference: InputSnapshotReference,
+    ) -> io::Result<Self> {
+        let id = &reference.snapshot_id;
+        if !id.strip_prefix("snap_").is_some_and(|suffix| {
+            suffix.len() == 32
+                && suffix
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        }) || base.path_namespace() != crate::FsPathNamespace::VirtualRooted
+        {
+            return Err(super::invalid("invalid pinned run snapshot reference"));
+        }
+        authority(base.as_ref())?;
+        Ok(Self::with_inventory(
+            base,
+            reference.snapshot_id,
+            Inventory::Snapshot,
+        ))
+    }
+
+    fn with_inventory(base: Arc<dyn FsProvider>, snapshot: String, inventory: Inventory) -> Self {
+        Self {
+            base,
+            snapshot,
+            inventory,
             outputs: Arc::new(Mutex::new(BTreeMap::new())),
             mounts: Default::default(),
-        })
+        }
     }
     /// Register only an acquired, verified, immutable dependency tree. Hosts
     /// retain its cache lease for this provider's lifetime. Workspace paths are
     /// never read through this port and overlapping mounts are rejected.
-    pub fn mount_readonly_dependency(
+    pub async fn mount_readonly_dependency(
         &self,
         root: &Path,
         provider: Arc<dyn FsProvider>,
     ) -> io::Result<()> {
-        self.mounts
-            .insert(root, provider, &self.entries, &self.outputs)
+        let root = super::mounts::ReadonlyMounts::normalized_root(root, provider.as_ref())?;
+        #[cfg(windows)]
+        let project_path = !matches!(
+            root.components().next(),
+            Some(std::path::Component::Prefix(_))
+        );
+        #[cfg(not(windows))]
+        let project_path = true;
+        if project_path {
+            let overlapped = match &self.inventory {
+                Inventory::Inline(entries) => entries.iter().any(|(path, entry)| {
+                    path.starts_with(&root) || (!entry.is_directory() && root.starts_with(path))
+                }),
+                Inventory::Snapshot => {
+                    let mut overlapped = self.input(&root).await?.is_some();
+                    if !overlapped {
+                        for parent in root.ancestors().skip(1) {
+                            if parent.as_os_str().is_empty() {
+                                break;
+                            }
+                            if self
+                                .input(parent)
+                                .await?
+                                .is_some_and(|entry| !entry.is_directory())
+                            {
+                                overlapped = true;
+                                break;
+                            }
+                        }
+                    }
+                    overlapped
+                }
+            };
+            if overlapped {
+                return Err(denied("dependency mount overlaps execution inputs"));
+            }
+        }
+        self.mounts.insert(root, provider, &self.outputs)
     }
     fn owns(&self, path: &Path) -> bool {
         self.outputs
@@ -50,8 +120,13 @@ impl PinnedFsProvider {
             .expect("output ownership lock")
             .contains_key(path)
     }
-    fn mutable(&self, path: &Path) -> io::Result<()> {
-        if self.entries.contains_key(path) || self.mounts.intersects(path) {
+    async fn input(&self, path: &Path) -> io::Result<Option<PinnedEntry>> {
+        self.inventory
+            .input(self.base.as_ref(), &self.snapshot, path)
+            .await
+    }
+    async fn mutable(&self, path: &Path) -> io::Result<()> {
+        if self.input(path).await?.is_some() || self.mounts.intersects(path) {
             return Err(denied("execution inputs are immutable"));
         }
         Ok(())
@@ -93,11 +168,11 @@ impl FsProvider for PinnedFsProvider {
             let Some(PinnedEntry {
                 content: PinnedContent::File { version_id, .. },
                 ..
-            }) = self.entries.get(&path)
+            }) = self.input(&path).await?
             else {
                 return Err(missing());
             };
-            if requested != version_id {
+            if *requested != version_id {
                 return Err(denied("dataset version differs from the input snapshot"));
             }
         }
@@ -126,7 +201,7 @@ impl FsProvider for PinnedFsProvider {
         }
         let path = normalize(path)?;
         if flags.write || flags.append || flags.truncate || flags.create || flags.create_new {
-            self.mutable(&path)?;
+            self.mutable(&path).await?;
             if flags.create_new && self.owns(&path) {
                 return Err(io::ErrorKind::AlreadyExists.into());
             }
@@ -178,7 +253,7 @@ impl FsProvider for PinnedFsProvider {
         if let Some(provider) = self.mounts.provider(&path) {
             return provider.read(&path).await;
         }
-        if let Some(entry) = self.entries.get(&path) {
+        if let Some(entry) = self.input(&path).await? {
             let PinnedContent::File { version_id, size } = &entry.content else {
                 return Err(denied("input is a directory"));
             };
@@ -205,7 +280,7 @@ impl FsProvider for PinnedFsProvider {
     }
     async fn write(&self, path: &Path, data: &[u8]) -> io::Result<()> {
         let path = normalize(path)?;
-        self.mutable(&path)?;
+        self.mutable(&path).await?;
         let current = self
             .outputs
             .lock()
@@ -229,13 +304,13 @@ impl FsProvider for PinnedFsProvider {
 
     async fn atomic_create_new(&self, path: &Path, data: &[u8]) -> io::Result<AtomicCreateResult> {
         let path = normalize(path)?;
-        if self.entries.contains_key(&path)
+        if self.input(&path).await?.is_some()
             || self.owns(&path)
             || self.mounts.provider(&path).is_some()
         {
             return Ok(AtomicCreateResult::Existing(self.read(&path).await?));
         }
-        self.mutable(&path)?;
+        self.mutable(&path).await?;
         let version = self.base.publish_output(&path, data, None).await?;
         self.outputs.lock().expect("output ownership lock").insert(
             path,
@@ -272,7 +347,7 @@ impl FsProvider for PinnedFsProvider {
                 metadata.hash().map(str::to_owned),
             ));
         }
-        if let Some(entry) = self.entries.get(&path) {
+        if let Some(entry) = self.input(&path).await? {
             return Ok(FsMetadata::new(
                 if entry.is_directory() {
                     FsFileType::Directory
@@ -306,20 +381,10 @@ impl FsProvider for PinnedFsProvider {
         if !self.metadata(&path).await?.is_dir() {
             return Err(missing());
         }
-        let mut entries = Vec::new();
-        for (child, entry) in &self.entries {
-            if child != &path && child.parent() == Some(path.as_path()) {
-                entries.push(DirEntry::new(
-                    child.clone(),
-                    child.file_name().unwrap_or_default().into(),
-                    if entry.is_directory() {
-                        FsFileType::Directory
-                    } else {
-                        FsFileType::File
-                    },
-                ));
-            }
-        }
+        let mut entries = self
+            .inventory
+            .directory(self.base.as_ref(), &self.snapshot, &path)
+            .await?;
         let outputs: Vec<_> = self
             .outputs
             .lock()
@@ -351,13 +416,13 @@ impl FsProvider for PinnedFsProvider {
     async fn create_dir(&self, path: &Path) -> io::Result<()> {
         let path = normalize(path)?;
         if self
-            .entries
-            .get(&path)
+            .input(&path)
+            .await?
             .is_some_and(|entry| entry.is_directory())
         {
             return Ok(());
         }
-        self.mutable(&path)?;
+        self.mutable(&path).await?;
         self.base.create_dir(&path).await?;
         self.outputs
             .lock()
@@ -378,7 +443,7 @@ impl FsProvider for PinnedFsProvider {
     }
     async fn remove_file(&self, path: &Path) -> io::Result<()> {
         let path = normalize(path)?;
-        self.mutable(&path)?;
+        self.mutable(&path).await?;
         let output = self
             .outputs
             .lock()

@@ -3,7 +3,7 @@
 //! or local selection across suspension. Read attenuation reuses the existing
 //! provider wrapper; no new filesystem authority is issued.
 use crate::{
-    pinned::{InputManifest, PinnedFsProvider},
+    pinned::{InputManifest, InputSnapshotReference, PinnedFsProvider},
     FsProvider, SelectedFsProvider,
 };
 use std::{
@@ -139,6 +139,16 @@ impl CapturedReadScope {
             return Err(derivation_denied());
         }
         PinnedFsProvider::new(self.original.clone(), inputs).map(Arc::new)
+    }
+
+    pub fn pin_input_snapshot(
+        &self,
+        reference: InputSnapshotReference,
+    ) -> io::Result<Arc<PinnedFsProvider>> {
+        if !self.original_selection {
+            return Err(derivation_denied());
+        }
+        PinnedFsProvider::from_snapshot(self.original.clone(), reference).map(Arc::new)
     }
 
     /// Explicit original execution/publication view, never an unwrapped provider.
