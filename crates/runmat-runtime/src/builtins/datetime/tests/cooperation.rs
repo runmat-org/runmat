@@ -304,6 +304,271 @@ impl crate::context::RuntimeParallelService for ComponentParallel {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
+fn public_datetime_posix_refuses_an_allocation_mode_change_after_numeric_admission() {
+    use crate::context::{host_effect::ManagedHostEffectLedger, RuntimeServicePorts};
+    for initially_finite in [false, true] {
+        let ledger = ManagedHostEffectLedger::new(1 << 20);
+        let parallel = Rc::new(ComponentParallel {
+            finite: Cell::new(initially_finite),
+            ledger: ledger.clone(),
+        });
+        let turns = Rc::new(Cell::new(0));
+        let dropped = Rc::new(Cell::new(false));
+        let ready = Rc::new(Cell::new(false));
+        let token = CancellationSource::new();
+        let runtime = RuntimeContext::with_cancellation(
+            Rc::new(PendingDateService {
+                turns: turns.clone(),
+                dropped: dropped.clone(),
+                ready: Some(ready.clone()),
+                // Two input axes pass geometry preflight. The first element of the
+                // allocated planes consumes the remaining unit before suspension.
+                quantum: 3,
+            }),
+            token.token(),
+        )
+        .with_service_ports(RuntimeServicePorts::default().with_parallel(parallel.clone()));
+        let mut call = Box::pin(super::super::constructor_builtin::datetime_builtin_source(
+            Some(runtime),
+            vec![
+                Value::Tensor(Tensor::new(vec![-0.25, 1.0], vec![1, 2]).unwrap()),
+                Value::from("ConvertFrom"),
+                Value::from("posixtime"),
+                Value::from("TimeZone"),
+                Value::from("UTC"),
+            ],
+        ));
+        let waker = futures::task::noop_waker();
+        let mut context = Context::from_waker(&waker);
+        assert!(matches!(call.as_mut().poll(&mut context), Poll::Pending));
+        assert_eq!(turns.get(), 1);
+        assert_eq!(ledger.snapshot().live_claimed_bytes > 0, initially_finite);
+        parallel.finite.set(!initially_finite);
+        ready.set(true);
+        let error = match call.as_mut().poll(&mut context) {
+            Poll::Ready(Err(error)) => error,
+            _ => panic!("the original invocation must refuse changed allocation policy"),
+        };
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:parallel:InfrastructureFailure")
+        );
+        drop(call);
+        assert!(dropped.get());
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+}
+
+#[test]
+fn public_datetime_posix_agrees_on_rank_zero_and_empty_geometry() {
+    use crate::context::{host_effect::ManagedHostEffectLedger, RuntimeServicePorts};
+    use runmat_value::zoned_datetime::ZonedArray;
+    let ledger = ManagedHostEffectLedger::new(1 << 20);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(RuntimeServicePorts::default().with_parallel(Rc::new(
+            ComponentParallel {
+                finite: Cell::new(true),
+                ledger: ledger.clone(),
+            },
+        )));
+    for selected in [None, Some(runtime)] {
+        let use_chars = selected.is_some();
+        let text = |value: &str| {
+            if use_chars {
+                Value::CharArray(runmat_value::CharArray::new_row(value))
+            } else {
+                Value::from(value)
+            }
+        };
+        for (shape, data, expected) in [
+            (Vec::new(), vec![-0.25], vec![1, 1]),
+            (vec![2, 0, 3], Vec::new(), vec![2, 0, 3]),
+        ] {
+            let result = futures::executor::block_on(
+                super::super::constructor_builtin::datetime_builtin_source(
+                    selected.clone(),
+                    vec![
+                        Value::Tensor(Tensor::new(data, shape).unwrap()),
+                        text("ConvertFrom"),
+                        text("posixtime"),
+                        text("TimeZone"),
+                        text("UTC"),
+                        text("Format"),
+                        text("yyyy-MM-dd"),
+                    ],
+                ),
+            )
+            .unwrap();
+            let object = as_datetime(result);
+            let array = ZonedArray::from_object(&object).unwrap().unwrap();
+            assert_eq!(array.shape(), expected.as_slice());
+            assert_eq!(array.zone(), "UTC");
+            assert_eq!(object.property("Format"), Some(&Value::from("yyyy-MM-dd")));
+            if use_chars {
+                assert!(object.clone().into_unbounded_builder().is_err());
+                let workspace = [("t".to_owned(), Value::Object(object.clone()))];
+                assert!(!futures::executor::block_on(
+                    crate::builtins::io::mat::save::encode_workspace_to_mat_bytes(&workspace)
+                )
+                .unwrap()
+                .is_empty());
+            }
+            if expected == [1, 1] {
+                assert_eq!(array.at(0).unwrap().unwrap().parts(), (-1, 750_000_000));
+            } else {
+                assert!(array.is_empty());
+            }
+        }
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+}
+
+#[test]
+fn datetime_mat_text_and_instant_scans_yield_under_original_authority() {
+    use crate::builtins::introspection::object_serialization::{
+        resolve_mat_object_class, restore_mat_object_element, MatDatetimeReadAuthority,
+    };
+    use crate::context::{host_effect::ManagedHostEffectLedger, RuntimeServicePorts};
+    use runmat_types::standard::{
+        DATETIME_INSTANT_NANOS_PROPERTY as NANOS, DATETIME_INSTANT_SECONDS_PROPERTY as SECONDS,
+    };
+    use runmat_value::{CharArray, IntegerStorage, StructValue};
+
+    for long_text in [true, false] {
+        let ledger = ManagedHostEffectLedger::new(1 << 20);
+        let parallel = Rc::new(ComponentParallel {
+            finite: Cell::new(false),
+            ledger: ledger.clone(),
+        });
+        let turns = Rc::new(Cell::new(0));
+        let dropped = Rc::new(Cell::new(false));
+        let ready = Rc::new(Cell::new(false));
+        let runtime = RuntimeContext::new(Rc::new(PendingDateService {
+            turns: turns.clone(),
+            dropped: dropped.clone(),
+            ready: Some(ready.clone()),
+            quantum: 64,
+        }))
+        .with_service_ports(RuntimeServicePorts::default().with_parallel(parallel.clone()));
+        let count = if long_text { 1 } else { 129 };
+        let datetime_authority = MatDatetimeReadAuthority::capture(Some(&runtime));
+        let (class, product) =
+            futures::executor::block_on(resolve_mat_object_class("datetime", Some(&runtime)))
+                .unwrap();
+        let payload = Value::Struct(StructValue::from_fields_unbounded([
+            (
+                SECONDS.to_owned(),
+                Value::Tensor(
+                    Tensor::new_integer(IntegerStorage::I64(vec![0; count]), vec![count, 1])
+                        .unwrap(),
+                ),
+            ),
+            (
+                NANOS.to_owned(),
+                Value::Tensor(
+                    Tensor::new_integer(IntegerStorage::U32(vec![0; count]), vec![count, 1])
+                        .unwrap(),
+                ),
+            ),
+            ("TimeZone".to_owned(), Value::from("UTC")),
+            (
+                "Format".to_owned(),
+                if long_text {
+                    Value::CharArray(CharArray::new_row(&"😀".repeat(129)))
+                } else {
+                    Value::from("yyyy-MM-dd")
+                },
+            ),
+        ]));
+        // Exercise the schema directly: a yield in the earlier generic MAT
+        // preflight must not satisfy this test.
+        let mut task = Box::pin(restore_mat_object_element(
+            &class,
+            &product,
+            false,
+            payload,
+            Some(&runtime),
+            &datetime_authority,
+        ));
+        let waker = futures::task::noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(task.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(turns.get(), 1);
+        parallel.finite.set(true);
+        ready.set(true);
+        let Poll::Ready(Err(error)) = task.as_mut().poll(&mut cx) else {
+            panic!("the MAT validation must stop when its initial owner changes");
+        };
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:parallel:InfrastructureFailure")
+        );
+        drop(task);
+        assert!(dropped.get());
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    }
+}
+
+#[test]
+fn builtin_datetime_mat_rejects_allocation_policy_changed_before_class_resolution() {
+    use crate::builtins::io::mat::{
+        format::{MatArray, MatClass, MatData},
+        load::restore_typed_mat_array_for_test,
+    };
+    use crate::context::{host_effect::ManagedHostEffectLedger, RuntimeServicePorts};
+    use runmat_value::NumericStorage;
+
+    let parallel = Rc::new(ComponentParallel {
+        finite: Cell::new(false),
+        ledger: ManagedHostEffectLedger::new(1 << 20),
+    });
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(RuntimeServicePorts::default().with_parallel(parallel.clone()));
+    let record = MatArray {
+        class: MatClass::Object,
+        dims: vec![1, 1],
+        data: MatData::Object {
+            class_name: "datetime".into(),
+            field_names: vec![
+                "__runmat_saved_kind".into(),
+                "__runmat_saved_payload".into(),
+            ],
+            field_values: vec![
+                MatArray {
+                    class: MatClass::Logical,
+                    dims: vec![1, 1],
+                    data: MatData::Logical { data: vec![0] },
+                },
+                MatArray {
+                    class: MatClass::Struct,
+                    dims: vec![1, 1],
+                    data: MatData::Struct {
+                        field_names: vec![runmat_types::standard::DATETIME_SERIAL_PROPERTY.into()],
+                        field_values: vec![MatArray {
+                            class: MatClass::Double,
+                            dims: vec![1, 1],
+                            data: MatData::Numeric {
+                                real: NumericStorage::F64(vec![1.]),
+                                imag: None,
+                            },
+                        }],
+                    },
+                },
+            ],
+        },
+    };
+    let pending = restore_typed_mat_array_for_test(record, &runtime);
+    parallel.finite.set(true);
+    let error = futures::executor::block_on(pending).unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:parallel:InfrastructureFailure")
+    );
+    assert_eq!(parallel.ledger.snapshot().live_claimed_bytes, 0);
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
 fn date_retains_only_its_managed_character_result() {
     use crate::context::host_effect::ManagedHostEffectLedger;
     use crate::context::{

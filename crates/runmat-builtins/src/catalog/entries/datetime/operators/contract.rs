@@ -5,7 +5,7 @@ const INPUTS: [BuiltinParamDescriptor; 2] = [
 ];
 const OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "out", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None,
-    description: "Host double 0/1 comparison, datetime arithmetic result, or double day difference for datetime subtraction.",
+    description: "Logical comparison of zoned datetimes, double 0/1 comparison of unzoned datetimes, datetime arithmetic result, or double day difference.",
 }];
 pub const DATETIME_OPERATOR_ERROR_INVALID_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DATETIME.OPERATOR.INVALID_INPUT", identifier: Some("RunMat:datetime:InvalidInput"),

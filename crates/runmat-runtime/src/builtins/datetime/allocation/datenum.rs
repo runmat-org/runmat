@@ -2,7 +2,7 @@
 //! This route never constructs an intermediate datetime object or broadcast Vec.
 use super::super::conversion::CalendarWork;
 use super::super::{
-    capabilities::{DATETIME_CLASS, SERIAL_FIELD},
+    capabilities::DATETIME_CLASS,
     datetime_error, datetime_execution_error, datetime_gather_error, datetime_utf16_error,
     naive_from_components, serial_from_normalized_components,
     text_parsing::{encode_utf16_chunk, parse_datenum_text_borrowed, utf16_chunk_end},
@@ -70,7 +70,9 @@ impl<'a> Plan<'a> {
     async fn one(value: &'a Value, work: &mut CalendarWork<'_>) -> BuiltinResult<Self> {
         if let Value::Object(object) = value {
             if object.is_class(DATETIME_CLASS) {
-                let serial = match object.property(SERIAL_FIELD) {
+                let serial = match runmat_value::zoned_datetime::civil_serial(object)
+                    .map_err(datetime_error)?
+                {
                     Some(Value::Num(value)) => NumericView::Scalar(*value),
                     Some(Value::Tensor(tensor)) => NumericView::Tensor(tensor),
                     Some(other) => {

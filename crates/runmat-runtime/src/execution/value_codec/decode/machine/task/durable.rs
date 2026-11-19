@@ -194,6 +194,15 @@ impl<'a> PlainObjectTask<'a> {
                 ));
             }
         }
+        if runmat_value::zoned_datetime::ZonedArray::from_object(&object)
+            .map_err(|error| ValueCodecError::invalid(&self.path, error))?
+            .is_some()
+        {
+            return Err(ValueCodecError::unsupported(
+                &self.path,
+                "zoned datetime is not yet supported in durable workspace snapshots",
+            ));
+        }
         Ok((1, Some(Value::Object(object))))
     }
 

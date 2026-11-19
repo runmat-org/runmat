@@ -285,6 +285,17 @@ pub(super) fn standard_class_mask(
                 || object.is_class(standard::DURATION) =>
         {
             let calendar = object.is_class(standard::CALENDAR_DURATION);
+            if let Some(zoned) = runmat_value::zoned_datetime::ZonedArray::from_object(object)
+                .map_err(internal_error)?
+            {
+                return exact_mask(runtime, zoned.shape(), |index| {
+                    zoned
+                        .at(index)
+                        .map(|instant| instant.is_none())
+                        .map_err(internal_error)
+                })
+                .map(Some);
+            }
             let first_name = if calendar {
                 runmat_builtins::CALENDAR_MONTHS_PROPERTY
             } else if object.is_class(standard::DATETIME) {

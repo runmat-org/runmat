@@ -12,6 +12,19 @@ impl RuntimeCalendarInstant {
         DateTime::from_timestamp(seconds, nanosecond).map(Self)
     }
 
+    /// The fixed-offset datetime class can move an instant across zones, so
+    /// each admitted POSIX timestamp must be representable in every fixed zone.
+    pub(crate) fn from_posix_instant(
+        value: runmat_value::zoned_datetime::PosixInstant,
+    ) -> Option<Self> {
+        let (seconds, nanos) = value.parts();
+        let instant = Self::from_unix_timestamp(seconds, nanos)?;
+        let margin = runmat_value::zoned_datetime::MAX_FIXED_OFFSET_SECONDS;
+        instant.at_fixed_offset(-margin)?;
+        instant.at_fixed_offset(margin)?;
+        Some(instant)
+    }
+
     pub fn from_epoch_duration(epoch: Duration) -> Option<Self> {
         Self::from_unix_timestamp(i64::try_from(epoch.as_secs()).ok()?, epoch.subsec_nanos())
     }
@@ -60,5 +73,20 @@ mod tests {
         assert_eq!(leap.nanosecond(), 1_500_000_000);
         assert!(leap.to_epoch_duration().is_none());
         assert!(RuntimeCalendarInstant::from_unix_timestamp(0, 1_500_000_000).is_none());
+        use runmat_value::zoned_datetime::PosixInstant;
+        for bound in [NaiveDateTime::MIN, NaiveDateTime::MAX] {
+            let bound = bound.and_utc();
+            let instant =
+                PosixInstant::new(bound.timestamp(), bound.timestamp_subsec_nanos()).unwrap();
+            assert!(RuntimeCalendarInstant::from_unix_timestamp(
+                bound.timestamp(),
+                bound.timestamp_subsec_nanos()
+            )
+            .is_some());
+            assert!(RuntimeCalendarInstant::from_posix_instant(instant).is_none());
+        }
+        assert!(
+            RuntimeCalendarInstant::from_posix_instant(PosixInstant::new(0, 0).unwrap()).is_some()
+        );
     }
 }

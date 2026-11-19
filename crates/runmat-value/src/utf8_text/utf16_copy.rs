@@ -1,8 +1,8 @@
 //! Strict two-pass UTF-16 decoding directly into one exact UTF-8 owner.
 
 use crate::{
-    ExactArrayInitializationError, ExactArrayStorage, ExactHostAllocationPermit,
-    ExactHostNumericAllocationError, Utf16CodeUnit, Utf16DecodeError,
+    ExactArrayInitializationError, ExactArrayStorage, ExactArrayStorageBuilder,
+    ExactHostAllocationPermit, ExactHostNumericAllocationError, Utf16CodeUnit, Utf16DecodeError,
 };
 
 use super::Utf8Text;
@@ -11,6 +11,38 @@ use super::Utf8Text;
 pub enum Utf16TextCopyError<E> {
     Decode(Utf16DecodeError),
     Checkpoint(E),
+}
+
+/// Fill a quoted UTF-8 owner with Unicode scalars over multiple work turns.
+pub struct Utf8TextCharBuilder(ExactArrayStorageBuilder<u8>);
+
+impl Utf8TextCharBuilder {
+    pub fn try_new(
+        bytes: usize,
+        permit: &dyn ExactHostAllocationPermit,
+    ) -> Result<Self, ExactHostNumericAllocationError> {
+        ExactArrayStorage::<u8>::try_begin(bytes, permit).map(Self)
+    }
+
+    pub fn try_push(&mut self, character: char) -> Result<(), ExactHostNumericAllocationError> {
+        let remaining = self.0.expected_len() - self.0.initialized().len();
+        if character.len_utf8() > remaining {
+            return Err(ExactHostNumericAllocationError::LayoutOverflow);
+        }
+        for &byte in character.encode_utf8(&mut [0; 4]).as_bytes() {
+            self.0
+                .try_push(byte)
+                .expect("validated remaining UTF-8 capacity");
+        }
+        Ok(())
+    }
+
+    pub fn try_finish(self) -> Result<Utf8Text, ExactHostNumericAllocationError> {
+        self.0
+            .try_finish()
+            .map(Utf8Text)
+            .map_err(|_| ExactHostNumericAllocationError::LayoutOverflow)
+    }
 }
 
 impl Utf8Text {

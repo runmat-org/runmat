@@ -57,6 +57,19 @@ pub(super) async fn datetime_read_step(
             match field.as_str() {
                 FORMAT_FIELD => RootedValue::new(Value::string(format_for_object(&object)?))
                     .map_err(|error| error.into_runtime_error()),
+                runmat_types::standard::DATETIME_TIME_ZONE_PROPERTY => {
+                    let zoned = runmat_value::zoned_datetime::ZonedArray::from_object(&object)
+                        .map_err(datetime_error)?;
+                    let value = if zoned.is_some() {
+                        object
+                            .property(runmat_types::standard::DATETIME_TIME_ZONE_PROPERTY)
+                            .expect("validated zone storage")
+                            .clone()
+                    } else {
+                        Value::String(crate::call::argument_text::copy_str("", runtime)?.into())
+                    };
+                    RootedValue::in_optional_context(value, runtime)
+                }
                 _ => Err(datetime_error(format!(
                     "datetime.subsref: unsupported datetime property '{field}'"
                 ))),

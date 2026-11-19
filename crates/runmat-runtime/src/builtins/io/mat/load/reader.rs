@@ -1,4 +1,7 @@
 use super::*;
+use crate::builtins::introspection::object_serialization::{
+    self as object_serialization, MatDatetimeReadAuthority,
+};
 use crate::builtins::io::mat::format::{MatArray, MatClass, MatData};
 use futures::future::LocalBoxFuture;
 
@@ -65,6 +68,7 @@ pub(crate) async fn read_mat_file_on_with_resource_liveness(
     runtime: Option<&crate::context::RuntimeContext>,
     resource_liveness: Option<std::sync::Arc<dyn HostEffectResourceLivenessLease>>,
 ) -> BuiltinResult<RootedMatEntries> {
+    let datetime_authority = MatDatetimeReadAuthority::capture(runtime);
     let mut cooperation =
         decoder::MatCodecCooperation::new(runtime, Some(source), "load", &LOAD_ERROR_IO)
             .with_resource_liveness(resource_liveness);
@@ -78,14 +82,16 @@ pub(crate) async fn read_mat_file_on_with_resource_liveness(
     let mut reader = BufReader::new(file);
     let arrays = decoder::read_mat_arrays_cooperative(&mut reader, &mut cooperation).await?;
     check_source_current(source)?;
-    let entries = restore_mat_arrays(arrays, cooperation.runtime()).await?;
+    let entries = restore_mat_arrays(arrays, cooperation.runtime(), &datetime_authority).await?;
     restore_loaded_entries(entries, Some(source), Some(&mut cooperation)).await
 }
 
 pub fn decode_workspace_from_mat_bytes(bytes: &[u8]) -> BuiltinResult<RootedMatEntries> {
+    let datetime_authority = MatDatetimeReadAuthority::capture(None);
     let mut cursor = Cursor::new(bytes);
     let arrays = decoder::read_mat_arrays(&mut cursor)?;
-    let entries = futures::executor::block_on(restore_mat_arrays(arrays, None))?;
+    let entries =
+        futures::executor::block_on(restore_mat_arrays(arrays, None, &datetime_authority))?;
     futures::executor::block_on(restore_loaded_entries(entries, None, None))
 }
 
@@ -101,6 +107,7 @@ fn contains_mat_object(array: &MatArray) -> bool {
 fn restore_mat_array<'a>(
     array: MatArray,
     runtime: Option<&'a crate::context::RuntimeContext>,
+    datetime_authority: &'a MatDatetimeReadAuthority,
 ) -> LocalBoxFuture<'a, BuiltinResult<RootedValue>> {
     Box::pin(async move {
         if !contains_mat_object(&array) {
@@ -126,15 +133,27 @@ fn restore_mat_array<'a>(
                 {
                     return Err(load_error("load: unsupported object MAT field layout"));
                 }
+                // The name is a lookup request. Remember a failed checkpoint
+                // before invoking the resolver, but apply it only if the
+                // resolver selects the registered builtin, not a project class.
+                let before_resolution = class_name
+                    .eq_ignore_ascii_case("datetime")
+                    .then(|| datetime_authority.check());
                 let (class, product) =
-                    crate::builtins::introspection::object_serialization::resolve_mat_object_class(
-                        &class_name,
-                        runtime,
-                    )
-                    .await?;
+                    object_serialization::resolve_mat_object_class(&class_name, runtime).await?;
+                let builtin_datetime = object_serialization::builtin_mat_datetime(&class, &product);
+                if builtin_datetime {
+                    if let Some(check) = before_resolution {
+                        check?;
+                    }
+                    datetime_authority.check()?;
+                }
                 let payloads = field_values.split_off(count);
                 let mut restored = Vec::with_capacity(count);
                 for (kind, payload) in field_values.into_iter().zip(payloads) {
+                    if kind.class != MatClass::Logical {
+                        return Err(load_error("load: object element kind is not logical"));
+                    }
                     let MatData::Logical { data } = kind.data else {
                         return Err(load_error("load: object element kind is not logical"));
                     };
@@ -149,7 +168,25 @@ fn restore_mat_array<'a>(
                             ));
                         }
                     }
-                    let payload = restore_mat_array(payload, runtime).await?;
+                    if builtin_datetime {
+                        datetime_authority.check()?;
+                    }
+                    object_serialization::preflight_builtin_mat_object_payload(
+                        &class,
+                        &product,
+                        data[0] != 0,
+                        &payload,
+                    )?;
+                    let payload = if builtin_datetime {
+                        // The preflight already authenticated every field as
+                        // primitive, so no child class resolution is needed.
+                        datetime_authority.decode_primitives(|| {
+                            RootedValue::new(decoder::mat_array_to_value(payload)?)
+                                .map_err(|error| error.into_runtime_error())
+                        })?
+                    } else {
+                        restore_mat_array(payload, runtime, datetime_authority).await?
+                    };
                     crate::builtins::introspection::object_serialization::validate_mat_object_product_current(
                         &product, runtime,
                     )?;
@@ -161,9 +198,13 @@ fn restore_mat_array<'a>(
                                 data[0] != 0,
                                 value,
                                 runtime,
+                                datetime_authority,
                             )
                         })
                         .await?;
+                    if builtin_datetime {
+                        datetime_authority.check()?;
+                    }
                     crate::builtins::introspection::object_serialization::validate_mat_object_product_current(
                         &product, runtime,
                     )?;
@@ -195,6 +236,9 @@ fn restore_mat_array<'a>(
                     }
                     output.finish()?
                 };
+                if builtin_datetime {
+                    datetime_authority.check()?;
+                }
                 crate::builtins::introspection::object_serialization::validate_mat_object_product_current(
                     &product,runtime)?;
                 Ok(result)
@@ -202,7 +246,7 @@ fn restore_mat_array<'a>(
             MatData::Cell { elements } => {
                 let mut restored = Vec::with_capacity(elements.len());
                 for element in elements {
-                    restored.push(restore_mat_array(element, runtime).await?);
+                    restored.push(restore_mat_array(element, runtime, datetime_authority).await?);
                 }
                 let values = restored
                     .into_iter()
@@ -218,7 +262,7 @@ fn restore_mat_array<'a>(
             } => {
                 let mut restored = Vec::with_capacity(field_values.len());
                 for field in field_values {
-                    restored.push(restore_mat_array(field, runtime).await?);
+                    restored.push(restore_mat_array(field, runtime, datetime_authority).await?);
                 }
                 let values = restored
                     .into_iter()
@@ -239,7 +283,8 @@ pub(crate) fn restore_typed_mat_array_for_test<'a>(
     array: MatArray,
     runtime: &'a crate::context::RuntimeContext,
 ) -> LocalBoxFuture<'a, BuiltinResult<RootedValue>> {
-    restore_mat_array(array, Some(runtime))
+    let datetime_authority = MatDatetimeReadAuthority::capture(Some(runtime));
+    Box::pin(async move { restore_mat_array(array, Some(runtime), &datetime_authority).await })
 }
 
 #[cfg(test)]
@@ -247,8 +292,9 @@ pub(crate) fn restore_typed_mat_entry_for_test<'a>(
     array: MatArray,
     runtime: &'a crate::context::RuntimeContext,
 ) -> LocalBoxFuture<'a, BuiltinResult<RootedValue>> {
+    let datetime_authority = MatDatetimeReadAuthority::capture(Some(runtime));
     Box::pin(async move {
-        let decoded = restore_mat_array(array, Some(runtime)).await?;
+        let decoded = restore_mat_array(array, Some(runtime), &datetime_authority).await?;
         decoded
             .with_owned_async(|value| restore_value_from_mat_load_in_context(value, Some(runtime)))
             .await
@@ -258,10 +304,14 @@ pub(crate) fn restore_typed_mat_entry_for_test<'a>(
 async fn restore_mat_arrays(
     arrays: Vec<(String, MatArray)>,
     runtime: Option<&crate::context::RuntimeContext>,
+    datetime_authority: &MatDatetimeReadAuthority,
 ) -> BuiltinResult<Vec<(String, Value)>> {
     let mut restored = Vec::with_capacity(arrays.len());
     for (name, array) in arrays {
-        restored.push((name, restore_mat_array(array, runtime).await?));
+        restored.push((
+            name,
+            restore_mat_array(array, runtime, datetime_authority).await?,
+        ));
     }
     Ok(restored
         .into_iter()

@@ -755,6 +755,9 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
 
 #[test]
 fn temporal_clipping_preserves_format_shape_and_missing_components() {
+    use runmat_types::{ForeignAffinity, ForeignLifetime, ForeignOwnership, ForeignTypeIdentity};
+    use runmat_value::{ForeignRef, ForeignResourceKey, UnboundedObjectBuilder};
+
     for datetime in [false, true] {
         let make = |data: Vec<f64>, shape: Vec<usize>, format: &str| {
             let tensor = Tensor::new(data, shape).unwrap();
@@ -790,6 +793,35 @@ fn temporal_clipping_preserves_format_shape_and_missing_components() {
             unreachable!()
         };
         assert_eq!(output.property("Format"), original.property("Format"));
+        let mut lookalike = UnboundedObjectBuilder::new(original.class_name().display_name());
+        lookalike.insert(field.to_owned(), Value::Num(3.0));
+        let native = Value::Object(lookalike.finish().with_foreign_host_control(
+            ForeignRef::detached(
+                ForeignResourceKey {
+                    host_identity: "clip.native.fixture".into(),
+                    handle: 1,
+                    generation: 1,
+                },
+                ForeignTypeIdentity {
+                    family: "clip.fixture".into(),
+                    name: "TemporalLookalike".into(),
+                    version: 1,
+                },
+                ForeignOwnership::Shared,
+                ForeignAffinity::OriginProcess,
+                ForeignLifetime::Persistent,
+            ),
+        ));
+        for (input, lower, upper) in [
+            (&native, &lower, &upper),
+            (&x, &native, &upper),
+            (&x, &lower, &native),
+        ] {
+            let error = block_on(evaluate(None, input, lower, upper)).unwrap_err();
+            assert!(error
+                .message()
+                .contains("built-in datetime or duration storage"));
+        }
         for invalid in [
             Value::Num(0.0),
             stored_double_scalar(0.0),
@@ -880,6 +912,102 @@ fn datetime_clip_refuses_zone_labels_without_an_instant_owner_on_any_operand() {
         };
         assert_eq!(output.property("TimeZone"), original.property("TimeZone"));
     }
+}
+
+#[test]
+fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+    };
+    use runmat_value::zoned_datetime::ZonedArray;
+    use std::rc::Rc;
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let make = |values, shape, zone, format| {
+        block_on(crate::call_builtin_async_in_context(
+            &runtime,
+            "datetime",
+            &[
+                Value::Tensor(Tensor::new(values, shape).unwrap()),
+                Value::from("ConvertFrom"),
+                Value::from("posixtime"),
+                Value::from("TimeZone"),
+                Value::from(zone),
+                Value::from("Format"),
+                Value::from(format),
+            ],
+        ))
+        .unwrap()
+    };
+    let x = make(
+        vec![-1.25, f64::NAN, 1e-9, 11.],
+        vec![2, 2, 1],
+        "-08:00",
+        "yyyy-MM-dd HH:mm:ss.SSSSSSSSS Z",
+    );
+    let lower = make(vec![0., 2e-9], vec![1, 2], "+05:30", "dd-MMM-yyyy");
+    let upper = make(vec![5.], vec![1, 1], "UTC", "dd-MMM-yyyy");
+    let output = block_on(evaluate(
+        Some(&runtime),
+        x.value(),
+        lower.value(),
+        upper.value(),
+    ))
+    .unwrap();
+    let Value::Object(object) = output.value() else {
+        panic!("datetime result");
+    };
+    let Value::Object(input) = x.value() else {
+        panic!("datetime input");
+    };
+    let values = ZonedArray::from_object(object).unwrap().unwrap();
+    assert_eq!(values.shape(), &[2, 2, 1]);
+    assert_eq!(values.zone(), "-08:00");
+    assert_eq!(object.property("Format"), input.property("Format"));
+    assert_eq!(
+        crate::builtins::common::shape::value_dimensions_borrowed(output.value())
+            .unwrap()
+            .as_slice(),
+        &[2, 2, 1]
+    );
+    assert_eq!(
+        (0..4)
+            .map(|i| values.at(i).unwrap().map(|instant| instant.parts()))
+            .collect::<Vec<_>>(),
+        [Some((0, 0)), None, Some((0, 2)), Some((5, 0))]
+    );
+    let open = block_on(evaluate(
+        Some(&runtime),
+        x.value(),
+        &Value::Num(f64::NEG_INFINITY),
+        &Value::Num(f64::INFINITY),
+    ))
+    .unwrap();
+    let Value::Object(open_values) = open.value() else {
+        panic!("open result");
+    };
+    let open_values = ZonedArray::from_object(open_values).unwrap().unwrap();
+    assert_eq!(
+        open_values.at(0).unwrap().unwrap().parts(),
+        (-2, 750_000_000)
+    );
+    let error = block_on(evaluate(
+        Some(&runtime),
+        x.value(),
+        &Value::Num(f64::INFINITY),
+        upper.value(),
+    ))
+    .unwrap_err();
+    assert!(error.message().contains("open lower bound"));
+    drop(open);
+    drop(output);
+    drop(upper);
+    drop(lower);
+    drop(x);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 
 #[test]
@@ -1258,4 +1386,107 @@ fn managed_clip_capacity_and_turn_cancellation_release_partial_storage() {
             ));
         }
     }
+}
+
+#[test]
+fn zoned_clip_refuses_a_new_ledger_after_its_planes_are_admitted() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeContext,
+        RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
+    };
+    use crate::execution::{CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService};
+    use std::{
+        cell::Cell,
+        future::Future,
+        num::NonZeroU64,
+        rc::Rc,
+        task::{Context, Poll},
+    };
+    struct SelectedLedger {
+        original: ManagedHostEffectLedger,
+        other: ManagedHostEffectLedger,
+        switched: Cell<bool>,
+    }
+    impl SelectedLedger {
+        fn current(&self) -> &ManagedHostEffectLedger {
+            if self.switched.get() {
+                &self.other
+            } else {
+                &self.original
+            }
+        }
+    }
+    impl RuntimeParallelService for SelectedLedger {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let current = self.current().snapshot();
+            RuntimeParallelResources {
+                memory_available_bytes: Some(current.free_bytes()),
+                epoch: current.epoch,
+                ..Default::default()
+            }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(self.current().clone())
+        }
+    }
+    fn yield_once() -> crate::context::RuntimeServiceFuture<Result<(), ExecutionServiceError>> {
+        let mut yield_now = true;
+        Box::pin(std::future::poll_fn(move |cx| {
+            if std::mem::take(&mut yield_now) {
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            } else {
+                Poll::Ready(Ok(()))
+            }
+        }))
+    }
+
+    let ordinary = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let input = block_on(crate::call_builtin_async_in_context(
+        &ordinary,
+        "datetime",
+        &[
+            Value::Tensor(Tensor::new(vec![-1., 2., 8.], vec![3, 1]).unwrap()),
+            Value::from("ConvertFrom"),
+            Value::from("posixtime"),
+            Value::from("TimeZone"),
+            Value::from("UTC"),
+        ],
+    ))
+    .unwrap();
+    let provider = Rc::new(SelectedLedger {
+        original: ManagedHostEffectLedger::new(1 << 20),
+        other: ManagedHostEffectLedger::new(1 << 20),
+        switched: Cell::new(false),
+    });
+    // Two shape-axis checks plus the first bounds-validation unit suspend
+    // after the original ledger admits both retained output planes.
+    let execution = RuntimeExecutionService::new().with_cpu_task_turn(
+        CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(3).unwrap()),
+        yield_once,
+    );
+    let runtime = RuntimeContext::new(Rc::new(execution))
+        .with_service_ports(RuntimeServicePorts::default().with_parallel(provider.clone()));
+    let lower = Value::Num(f64::NEG_INFINITY);
+    let upper = Value::Num(f64::INFINITY);
+    let mut call = Box::pin(evaluate(Some(&runtime), input.value(), &lower, &upper));
+    let waker = futures::task::noop_waker();
+    let mut task = Context::from_waker(&waker);
+    assert!(matches!(call.as_mut().poll(&mut task), Poll::Pending));
+    assert!(provider.original.snapshot().live_claimed_bytes > 0);
+    provider.switched.set(true);
+    let error = match call.as_mut().poll(&mut task) {
+        Poll::Ready(Err(error)) => error,
+        _ => panic!("the original walk must not publish under the replacement ledger"),
+    };
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:parallel:InfrastructureFailure")
+    );
+    drop(call);
+    assert_eq!(provider.original.snapshot().live_reserved_bytes, 0);
+    assert_eq!(provider.other.snapshot().live_reserved_bytes, 0);
 }

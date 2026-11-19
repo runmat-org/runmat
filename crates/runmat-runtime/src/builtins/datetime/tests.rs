@@ -962,6 +962,246 @@ fn datetime_accepts_existing_datetime_input() {
     );
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    use crate::builtins::introspection::object_serialization as mat_object;
+    use crate::builtins::io::mat::matfile::{matfile_builtin, matfile_subsasgn};
+    use crate::context::RuntimeContext;
+    use crate::execution::RuntimeExecutionService;
+    use crate::object::indexing::standard_substruct_fixture_from_parts;
+    use futures::executor::block_on;
+    use runmat_value::zoned_datetime::ZonedArray;
+    use std::rc::Rc;
+
+    let _provider = runmat_filesystem::provider_override_lock();
+    let directory = tempfile::tempdir().unwrap();
+    let path = Value::string(
+        directory
+            .path()
+            .join("epoch.mat")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    let make_runtime = || RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    {
+        let writer = make_runtime();
+        block_on(writer.scope(async {
+            let handle = matfile_builtin(
+                Some(writer.clone()),
+                path.clone(),
+                builtin_arguments(vec![Value::from("Writable"), Value::Bool(true)]),
+            )
+            .await
+            .unwrap();
+            let mut stale = runmat_value::UnboundedObjectBuilder::new("datetime");
+            stale.insert(
+                runmat_types::standard::DATETIME_SERIAL_PROPERTY.to_string(),
+                Value::Num(0.),
+            );
+            stale.insert(
+                runmat_types::standard::DATETIME_TIME_ZONE_PROPERTY.to_string(),
+                Value::from("UTC"),
+            );
+            let stale = Value::Object(stale.finish());
+            let error = crate::execution::value_codec::encode_durable_value(&stale).unwrap_err();
+            assert!(error.to_string().contains("absolute-instant"));
+            let error =
+                crate::builtins::introspection::object_serialization::prepare_mat_object_element(
+                    stale,
+                    Some(&writer),
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(error.identifier(), Some("RunMat:MAT:InvalidZonedDatetime"));
+            for (name, seconds) in [
+                ("instant", Value::Num(-1e-9)),
+                (
+                    "series",
+                    Value::Tensor(Tensor::new(vec![-1e-9, f64::NAN], vec![2, 1]).unwrap()),
+                ),
+            ] {
+                let instant = super::constructor_builtin::datetime_builtin_source(
+                    Some(writer.clone()),
+                    vec![
+                        seconds,
+                        Value::from("ConvertFrom"),
+                        Value::from("posixtime"),
+                        Value::from("TimeZone"),
+                        Value::from("+05:30"),
+                        Value::from("Format"),
+                        Value::from("yyyy-MM-dd HH:mm:ss.SSSSSSSSS Z"),
+                    ],
+                )
+                .await
+                .unwrap();
+                let error =
+                    crate::execution::value_codec::encode_durable_value(&instant).unwrap_err();
+                assert!(error.to_string().contains("zoned datetime"));
+                if name == "instant" {
+                    let (class, product) =
+                        mat_object::resolve_mat_object_class("datetime", Some(&writer))
+                            .await
+                            .unwrap();
+                    let read_authority =
+                        mat_object::MatDatetimeReadAuthority::capture(Some(&writer));
+                    let Value::Object(object) = &instant else {
+                        panic!("zoned datetime object")
+                    };
+                    for (field, invalid) in [("Format", Value::Num(1.)), ("extra", Value::Num(2.))]
+                    {
+                        let mut malformed = object.clone().into_unbounded_builder().unwrap();
+                        malformed.insert(field.to_owned(), invalid);
+                        let malformed = malformed.finish();
+                        let payload =
+                            Value::Struct(runmat_value::StructValue::from_fields_unbounded(
+                                malformed
+                                    .properties()
+                                    .iter()
+                                    .map(|(name, value)| (name.to_owned(), value.clone())),
+                            ));
+                        let save_error = mat_object::prepare_mat_object_element(
+                            Value::Object(malformed),
+                            Some(&writer),
+                        )
+                        .await
+                        .unwrap_err();
+                        let load_error = mat_object::restore_mat_object_element(
+                            &class,
+                            &product,
+                            false,
+                            payload,
+                            Some(&writer),
+                            &read_authority,
+                        )
+                        .await
+                        .unwrap_err();
+                        assert_eq!(
+                            save_error.identifier(),
+                            Some("RunMat:MAT:InvalidZonedDatetime")
+                        );
+                        assert_eq!(save_error.message(), load_error.message());
+                    }
+                    for fields in [
+                        vec![("Format".to_owned(), Value::from("yyyy-MM-dd"))],
+                        vec![
+                            ("Format".to_owned(), Value::from("yyyy-MM-dd")),
+                            ("TimeZone".to_owned(), Value::from("UTC")),
+                        ],
+                        vec![
+                            ("__serial".to_owned(), Value::Num(0.)),
+                            ("TimeZone".to_owned(), Value::from("UTC")),
+                        ],
+                    ] {
+                        let mut forged = runmat_value::UnboundedObjectBuilder::new("datetime");
+                        for (name, value) in &fields {
+                            forged.insert(name.clone(), value.clone());
+                        }
+                        let saved = mat_object::prepare_mat_object_element(
+                            Value::Object(forged.finish()),
+                            Some(&writer),
+                        )
+                        .await
+                        .unwrap_err();
+                        let loaded = mat_object::restore_mat_object_element(
+                            &class,
+                            &product,
+                            false,
+                            Value::Struct(runmat_value::StructValue::from_fields_unbounded(fields)),
+                            Some(&writer),
+                            &read_authority,
+                        )
+                        .await
+                        .unwrap_err();
+                        for error in [saved, loaded] {
+                            assert_eq!(error.identifier(), Some("RunMat:MAT:InvalidZonedDatetime"));
+                        }
+                    }
+                    let target = runmat_gc::gc_allocate_rooted(instant.clone()).unwrap();
+                    let forged_handle = Value::HandleObject(runmat_value::HandleRef {
+                        class_name: object.class_name_owner().clone(),
+                        target: target.handle(),
+                        valid: true,
+                    });
+                    let save_error =
+                        mat_object::prepare_mat_object_element(forged_handle, Some(&writer))
+                            .await
+                            .unwrap_err();
+                    let encoded =
+                        mat_object::prepare_mat_object_element(instant.clone(), Some(&writer))
+                            .await
+                            .unwrap();
+                    let load_error = mat_object::restore_mat_object_element(
+                        &class,
+                        &product,
+                        true,
+                        encoded.value().clone(),
+                        Some(&writer),
+                        &read_authority,
+                    )
+                    .await
+                    .unwrap_err();
+                    assert_eq!(
+                        save_error.identifier(),
+                        Some("RunMat:MAT:InvalidZonedDatetime")
+                    );
+                    assert_eq!(save_error.message(), load_error.message());
+                }
+                let member = standard_substruct_fixture_from_parts(".", Value::from(name)).unwrap();
+                matfile_subsasgn(
+                    Some(writer.clone()),
+                    handle.value().clone(),
+                    member,
+                    instant,
+                )
+                .await
+                .unwrap();
+            }
+        }));
+    }
+    let reader = make_runtime();
+    reader.set_current_class_product_resolver(Some(Rc::new(|runtime, class| {
+        assert!(class.is(runmat_types::standard::DATETIME));
+        crate::context::admit_current_class_product_with(&runtime.clone(), move || async move {
+            Ok(
+                crate::context::CurrentClassProductResolution::RegisteredBuiltin(
+                    crate::class_registry::issue_builtin_class_in_context(&runtime, &class)
+                        .expect("registered datetime class"),
+                ),
+            )
+        })
+    })));
+    let restored = block_on(crate::call_builtin_async_in_context(
+        &reader,
+        "load",
+        &[path],
+    ))
+    .unwrap();
+    let Value::Struct(workspace) = restored.value() else {
+        panic!("MAT variables");
+    };
+    for (name, shape) in [("instant", [1, 1]), ("series", [2, 1])] {
+        let value = workspace.fields.get(name).unwrap();
+        let Value::Object(object) = value else {
+            panic!("zoned datetime");
+        };
+        let dates = ZonedArray::from_object(object).unwrap().unwrap();
+        assert_eq!(dates.shape(), &shape);
+        assert_eq!(dates.zone(), "+05:30");
+        assert_eq!(dates.at(0).unwrap().unwrap().parts(), (-1, 999_999_999));
+        let text = datetime_string_array(value).unwrap().unwrap();
+        assert_eq!(
+            text.data()[0].as_str(),
+            Some("1970-01-01 05:29:59.999999999 +0530")
+        );
+        if name == "series" {
+            assert!(dates.at(1).unwrap().is_none());
+            assert_eq!(text.data()[1].as_str(), Some("NaT"));
+        }
+    }
+}
+
 #[test]
 fn datetime_parses_text_with_input_format() {
     let input = Value::StringArray(

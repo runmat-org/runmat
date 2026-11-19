@@ -98,7 +98,7 @@ fn method_inventory_default_contracts_documentation_and_class_declaration_are_jo
 fn operation_specific_rhs_classes_and_actual_double_results_are_proven_without_name_dispatch() {
     let scalar = ShapeFact::Scalar;
     for operation in OPERATIONS {
-        let lhs = object(standard::DATETIME, scalar.clone());
+        let lhs = inference::datetime(scalar.clone());
         for (rhs_class, allowed, double) in [
             (
                 standard::DATETIME,
@@ -112,11 +112,12 @@ fn operation_specific_rhs_classes_and_actual_double_results_are_proven_without_n
                 false,
             ),
         ] {
-            let result = call(
-                operation,
-                vec![lhs.clone(), object(rhs_class, scalar.clone())],
-                1,
-            );
+            let rhs = if rhs_class == standard::DATETIME {
+                inference::datetime(scalar.clone())
+            } else {
+                object(rhs_class, scalar.clone())
+            };
+            let result = call(operation, vec![lhs.clone(), rhs], 1);
             assert_eq!(result.diagnostics.is_empty(), allowed);
             if allowed {
                 if double {
@@ -143,6 +144,117 @@ fn operation_specific_rhs_classes_and_actual_double_results_are_proven_without_n
         let result = call(operation, vec![lhs, unknown], 1);
         if operation == DatetimeBinaryOperation::Minus {
             assert_eq!(result.outputs[0].kind, ValueKindFact::Unknown);
+        }
+    }
+
+    fn zoned(shape: ShapeFact) -> ValueFact {
+        let mut value = object(standard::DATETIME, shape.clone());
+        let ValueKindFact::Object(object) = &mut value.kind else {
+            unreachable!()
+        };
+        object.properties_complete = true;
+        for name in ["Format", standard::DATETIME_TIME_ZONE_PROPERTY] {
+            object
+                .properties
+                .insert(name.into(), ValueFact::scalar(ValueKindFact::String));
+        }
+        for (field, class) in [
+            (
+                standard::DATETIME_INSTANT_SECONDS_PROPERTY,
+                NumericClass::Int64,
+            ),
+            (
+                standard::DATETIME_INSTANT_NANOS_PROPERTY,
+                NumericClass::UInt32,
+            ),
+        ] {
+            object.properties.insert(
+                field.into(),
+                ValueFact::proven(
+                    ValueKindFact::Numeric(NumericFact {
+                        class,
+                        domain: NumericDomain::Real,
+                    }),
+                    shape.clone(),
+                    StorageFact::Dense,
+                ),
+            );
+        }
+        value
+    }
+
+    let shape = ShapeFact::from(vec![Some(2), Some(0), Some(3)]);
+    let civil = inference::datetime(shape.clone());
+    let zoned_array = zoned(shape.clone());
+    let zoned_scalar = zoned(scalar.clone());
+    let incomplete = object(standard::DATETIME, shape.clone());
+    let unproven = |test: &dyn Fn(&mut ValueFact, &mut ObjectFact)| {
+        let mut value = zoned_scalar.clone();
+        let ValueKindFact::Object(mut object) =
+            std::mem::replace(&mut value.kind, ValueKindFact::Unknown)
+        else {
+            unreachable!()
+        };
+        test(&mut value, &mut object);
+        value.kind = ValueKindFact::Object(object);
+        value
+    };
+    let no_zone = unproven(&|_, object| {
+        object
+            .properties
+            .remove(standard::DATETIME_TIME_ZONE_PROPERTY);
+    });
+    let plane = standard::DATETIME_INSTANT_SECONDS_PROPERTY;
+    let wrong_shape = unproven(&|_, object| {
+        object.properties.get_mut(plane).unwrap().shape = shape.clone();
+    });
+    let unknown_shape = unproven(&|_, object| {
+        object.properties.get_mut(plane).unwrap().shape = ShapeFact::Unknown;
+    });
+    let unknown_storage = unproven(&|_, object| {
+        object.properties.get_mut(plane).unwrap().storage = StorageFact::Unknown;
+    });
+    let unknown_residency = unproven(&|_, object| {
+        object.properties.get_mut(plane).unwrap().residency = ResidencyFact::Unknown;
+    });
+    let unknown_properties = unproven(&|_, object| object.properties_complete = false);
+    let mut partial = zoned_scalar.clone();
+    let ValueKindFact::Object(partial_object) = &mut partial.kind else {
+        unreachable!()
+    };
+    partial_object
+        .properties
+        .remove(standard::DATETIME_INSTANT_NANOS_PROPERTY);
+    let civil_scalar = inference::datetime(scalar.clone());
+    let numeric_scalar = number(scalar);
+    let double = numeric_scalar.kind.clone();
+    let logical_scalar = ValueFact::scalar(ValueKindFact::Logical);
+    for operation in OPERATIONS
+        .into_iter()
+        .filter(|operation| operation.is_comparison())
+    {
+        for (lhs, rhs, expected) in [
+            (&incomplete, &partial, ValueKindFact::Unknown),
+            (&incomplete, &zoned_scalar, ValueKindFact::Unknown),
+            (&zoned_array, &partial, ValueKindFact::Unknown),
+            (&civil, &partial, ValueKindFact::Unknown),
+            (&civil, &zoned_scalar, ValueKindFact::Unknown),
+            (&zoned_array, &no_zone, ValueKindFact::Unknown),
+            (&zoned_array, &wrong_shape, ValueKindFact::Unknown),
+            (&zoned_array, &unknown_shape, ValueKindFact::Unknown),
+            (&zoned_array, &unknown_storage, ValueKindFact::Unknown),
+            (&zoned_array, &unknown_residency, ValueKindFact::Unknown),
+            (&zoned_array, &unknown_properties, ValueKindFact::Unknown),
+            (&zoned_array, &zoned_scalar, ValueKindFact::Logical),
+            (&civil, &civil_scalar, double.clone()),
+            (&civil, &numeric_scalar, double.clone()),
+            (&civil, &logical_scalar, double.clone()),
+        ] {
+            let result = call(operation, vec![lhs.clone(), rhs.clone()], 1);
+            assert!(result.diagnostics.is_empty());
+            assert_eq!(result.outputs[0].kind, expected);
+            assert_eq!(result.outputs[0].shape, shape);
+            assert_eq!(result.outputs[0].residency, ResidencyFact::Host);
         }
     }
 }

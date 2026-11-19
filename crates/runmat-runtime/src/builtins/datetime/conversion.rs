@@ -16,11 +16,19 @@ pub fn datetime_summary(value: &Value) -> BuiltinResult<Option<String>> {
     if !obj.is_class(DATETIME_CLASS) {
         return Ok(None);
     }
-    let serials = serial_tensor_for_object(obj)?;
-    if tensor::tensor_element_len(&serials) == 1 {
-        return datetime_display_text(value);
-    }
-    let shape = tensor::default_shape_for(serials.shape(), tensor::tensor_element_len(&serials));
+    let shape =
+        match runmat_value::zoned_datetime::ZonedArray::from_object(obj).map_err(datetime_error)? {
+            Some(zoned) if zoned.len() == 1 => return datetime_display_text(value),
+            Some(zoned) => zoned.shape().to_vec(),
+            None => {
+                let serials = serial_tensor_for_object(obj)?;
+                let len = tensor::tensor_element_len(&serials);
+                if len == 1 {
+                    return datetime_display_text(value);
+                }
+                tensor::default_shape_for(serials.shape(), len)
+            }
+        };
     Ok(Some(format!(
         "[{} datetime]",
         shape

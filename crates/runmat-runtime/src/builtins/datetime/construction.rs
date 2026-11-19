@@ -126,7 +126,7 @@ fn component_shape(tensor: &Tensor) -> Vec<usize> {
 pub(super) fn build_from_components<A>(
     runtime: Option<&crate::context::RuntimeContext>,
     args: A,
-    format: Option<String>,
+    format: Option<Value>,
 ) -> BuiltinResult<Value>
 where
     A: IntoIterator<Item = Value>,
@@ -176,11 +176,11 @@ where
     let default_format = if let Some(format) = format {
         format
     } else if input_count > 3 {
-        DEFAULT_DATETIME_FORMAT.to_string()
+        Value::from(DEFAULT_DATETIME_FORMAT)
     } else {
-        DEFAULT_DATE_FORMAT.to_string()
+        Value::from(DEFAULT_DATE_FORMAT)
     };
-    datetime_object_from_serials(runtime, serials, shape, default_format)
+    datetime_object_from_serials_with_format_value(runtime, serials, shape, default_format)
 }
 
 pub(super) fn serial_from_normalized_components(
@@ -272,7 +272,7 @@ pub(super) fn round_integral_component(value: f64, label: &str) -> BuiltinResult
 pub(super) fn build_from_date_vectors(
     runtime: Option<&crate::context::RuntimeContext>,
     value: Value,
-    format: Option<String>,
+    format: Option<Value>,
 ) -> BuiltinResult<Value> {
     let tensor = tensor_from_numeric(value, "date vector")?;
     validate_authoritative_integer_storage(&tensor, "date vector")?;
@@ -303,17 +303,16 @@ pub(super) fn build_from_date_vectors(
             at(5, 0.0),
         )?);
     }
-    datetime_object_from_serials(
+    datetime_object_from_serials_with_format_value(
         runtime,
         serials,
         vec![rows, 1],
         format.unwrap_or_else(|| {
-            if cols == 6 {
+            Value::from(if cols == 6 {
                 DEFAULT_DATETIME_FORMAT
             } else {
                 DEFAULT_DATE_FORMAT
-            }
-            .to_string()
+            })
         }),
     )
 }
@@ -321,12 +320,12 @@ pub(super) fn build_from_date_vectors(
 pub(super) fn numeric_value_to_datetime(
     runtime: Option<&crate::context::RuntimeContext>,
     value: Value,
-    format: Option<String>,
+    format: Option<Value>,
 ) -> BuiltinResult<Value> {
     let serials = serial_tensor_from_value(value, "datetime")?;
-    datetime_object_from_serial_tensor(
+    datetime_object_from_owned_parts(
         runtime,
         serials,
-        format.unwrap_or_else(|| DEFAULT_DATETIME_FORMAT.to_string()),
+        format.unwrap_or_else(|| Value::from(DEFAULT_DATETIME_FORMAT)),
     )
 }

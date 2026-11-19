@@ -86,10 +86,12 @@ fn month_number(value: &Value) -> BuiltinResult<u32> {
 
 fn timestamp(value: &Value, runtime: Option<&RuntimeContext>) -> BuiltinResult<f64> {
     match value {
-        Value::Object(object) if object.is_class(runmat_types::standard::DATETIME) => object
-            .property(runmat_builtins::DATETIME_SERIAL_PROPERTY)
-            .and_then(number)
-            .ok_or_else(|| error("expected a datetime scalar")),
+        Value::Object(object) if object.is_class(runmat_types::standard::DATETIME) => {
+            runmat_value::zoned_datetime::civil_serial(object)
+                .map_err(error)?
+                .and_then(number)
+                .ok_or_else(|| error("expected a datetime scalar"))
+        }
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
             let text = crate::call::argument_text::convert(value, runtime)?;
             parse_datenum_text_borrowed(text.as_str(), runtime)

@@ -108,6 +108,12 @@ pub(super) fn plain_object(
     runtime: Option<&dyn super::InlineSourceAuthority>,
     workspace: Option<&super::super::ValidationWorkspaceOwner>,
 ) -> Result<DurablePlainObject, ValueCodecError> {
+    if runmat_value::zoned_datetime::ZonedArray::from_object(value)
+        .map_err(|error| ValueCodecError::invalid(path, error))?
+        .is_some()
+    {
+        return Err(ValueCodecError::unsupported(path, "zoned datetime can be saved to MAT files; it is not yet supported in durable workspace snapshots"));
+    }
     crate::builtins::table::validate_persisted_tabular_geometry(value)
         .map_err(|error| ValueCodecError::runtime(path, error))?;
     let decomposition = match value.persistence_payload_kind() {

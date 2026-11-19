@@ -7,6 +7,8 @@ use runmat_value::{CellArray, StructValue, Value};
 use std::ops::ControlFlow;
 
 mod assembly;
+mod datetime;
+pub(crate) use datetime::MatDatetimeReadAuthority;
 #[cfg(test)]
 #[path = "object_serialization/factor_tests.rs"]
 mod factor_tests;
@@ -349,9 +351,24 @@ pub(crate) fn prepare_mat_preflighted_element<'a>(
 ) -> impl std::future::Future<Output = crate::BuiltinResult<(RootedValue, bool)>> + 'a {
     async move {
         preflight.check_current()?;
+        let selected_facts = crate::object::protocol::selected_graph_receiver_facts(&value)?;
+        if let Value::HandleObject(handle) = &value {
+            if selected_facts.is_none() && handle.class_name.is(runmat_types::standard::DATETIME) {
+                datetime::validate_envelope(false)?;
+            }
+        }
         if let Value::Object(object) = &value {
             if object.deferred_tall().is_some() {
                 return Err(mat_deferred::refuse());
+            }
+            if selected_facts.is_none() && object.is_class(runmat_types::standard::DATETIME) {
+                return datetime::prepare(
+                    object,
+                    preflight.runtime(),
+                    preflight.captured_host_allocation(),
+                )
+                .await
+                .map(|saved| (saved, false));
             }
             if object.is_class(runmat_types::standard::DECOMPOSITION) {
                 let selected = runtime.ok_or_else(|| {
@@ -367,7 +384,7 @@ pub(crate) fn prepare_mat_preflighted_element<'a>(
                 .await?;
             }
         }
-        if let Some(facts) = crate::object::protocol::selected_graph_receiver_facts(&value)? {
+        if let Some(facts) = selected_facts {
             let method = facts.method(&SAVEOBJ_METHOD.owned());
             if let Some(method) = method {
                 if method.is_abstract {
@@ -562,6 +579,10 @@ pub(crate) async fn resolve_mat_object_class(
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::builtins::math::optim::integer_constraint::ensure_registered();
     }
+    if class.is(runmat_types::standard::DATETIME) {
+        let _entry = runtime.map(crate::context::RuntimeContext::enter);
+        crate::class_registry::ensure_datetime_registered();
+    }
     if class.is(runmat_types::standard::TABLE) || class.is(runmat_types::standard::CATEGORICAL) {
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::builtins::table::ensure_table_class_registered();
@@ -611,13 +632,45 @@ pub(crate) fn validate_mat_object_product_current(
     Ok(())
 }
 
+pub(crate) fn builtin_mat_datetime(
+    class: &runmat_types::ClassIdentity,
+    product: &crate::context::CurrentClassProductResolution,
+) -> bool {
+    class.is(runmat_types::standard::DATETIME)
+        && matches!(product, crate::context::CurrentClassProductResolution::RegisteredBuiltin(issuance) if issuance.class() == class)
+}
+
+pub(crate) fn preflight_builtin_mat_object_payload(
+    class: &runmat_types::ClassIdentity,
+    product: &crate::context::CurrentClassProductResolution,
+    handle: bool,
+    array: &crate::builtins::io::mat::format::MatArray,
+) -> crate::BuiltinResult<()> {
+    if builtin_mat_datetime(class, product) {
+        datetime::validate_envelope(!handle)?;
+        datetime::validate_wire(array)?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn restore_mat_object_element(
     class: &runmat_types::ClassIdentity,
     product: &crate::context::CurrentClassProductResolution,
     handle: bool,
     payload: Value,
     runtime: Option<&crate::context::RuntimeContext>,
+    datetime_authority: &MatDatetimeReadAuthority,
 ) -> crate::BuiltinResult<RootedValue> {
+    if builtin_mat_datetime(class, product) {
+        validate_mat_object_product_current(product, runtime)?;
+        datetime::validate_envelope(!handle)?;
+        let Value::Struct(fields) = payload else {
+            return Err(datetime::error(
+                "datetime requires its saved property structure",
+            ));
+        };
+        return datetime::restore(&fields, datetime_authority).await;
+    }
     let payload = RootedValue::in_optional_context(payload, runtime)?;
     validate_mat_object_product_current(product, runtime)?;
     if let crate::context::CurrentClassProductResolution::Selected(facts) = product {

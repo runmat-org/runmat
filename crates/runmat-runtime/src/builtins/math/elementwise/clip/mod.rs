@@ -1,4 +1,5 @@
 //! Class-preserving clipping; host selection uses canonical exact comparisons.
+mod allocation;
 mod numeric;
 mod temporal;
 #[cfg(test)]
@@ -94,6 +95,7 @@ pub(crate) async fn evaluate(
             return temporal::evaluate(runtime, x, lower, upper).await;
         }
     }
-    let value = numeric::evaluate(runtime, x, lower, upper).await?;
-    crate::execution::RootedValue::in_optional_context(value, runtime)
+    let authority = allocation::ClipAllocation::capture(runtime)?;
+    let value = numeric::evaluate_captured(&authority, x, lower, upper).await?;
+    authority.root(value)
 }

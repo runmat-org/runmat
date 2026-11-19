@@ -304,8 +304,38 @@ pub fn datetime_string_array(value: &Value) -> BuiltinResult<Option<StringArray>
     if !obj.is_class(DATETIME_CLASS) {
         return Ok(None);
     }
-    let serials = serial_tensor_for_object(obj)?;
     let format = format_for_object(obj)?;
+    if let Some(values) =
+        runmat_value::zoned_datetime::ZonedArray::from_object(obj).map_err(datetime_error)?
+    {
+        use std::fmt::Write as _;
+        let offset = runmat_value::zoned_datetime::fixed_offset_seconds(values.zone())
+            .and_then(chrono::FixedOffset::east_opt)
+            .expect("validated fixed-offset zone");
+        let format = zoned_display_format(&format)?;
+        let mut strings = Vec::with_capacity(values.len());
+        for index in 0..values.len() {
+            let Some(instant) = values.at(index).map_err(datetime_error)? else {
+                strings.push("NaT".to_owned());
+                continue;
+            };
+            let (seconds, nanos) = instant.parts();
+            let date = chrono::DateTime::from_timestamp(seconds, nanos)
+                .filter(|date| date.naive_utc().checked_add_offset(offset).is_some())
+                .ok_or_else(|| {
+                    datetime_error("datetime: zoned date is outside the supported display range")
+                })?
+                .with_timezone(&offset);
+            let mut text = String::new();
+            write!(&mut text, "{}", date.format(&format))
+                .map_err(|_| datetime_error("datetime: unsupported zoned display format"))?;
+            strings.push(text);
+        }
+        return StringArray::new(strings, values.shape().to_vec())
+            .map(Some)
+            .map_err(datetime_error);
+    }
+    let serials = serial_tensor_for_object(obj)?;
     let values = tensor::tensor_values_f64_cow(&serials);
     let mut strings = Vec::with_capacity(values.len());
     for serial in values.iter().copied() {

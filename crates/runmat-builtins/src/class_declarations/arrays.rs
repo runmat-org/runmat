@@ -3,11 +3,12 @@
 use super::public_instance_method;
 use runmat_types::{
     standard, ClassArrayPayload, ClassArrayShape, ClassIdentity, ClassKind,
-    ExternalClassDeclaration, ExternalPropertyDeclaration, PropertyAttributes, StaticMethodName,
+    ExternalClassDeclaration, ExternalPropertyDeclaration, MemberAccess, PropertyAttributes,
+    StaticMethodName,
 };
 
 pub const DURATION_DAYS_PROPERTY: &str = "__days";
-pub const DATETIME_SERIAL_PROPERTY: &str = "__serial";
+pub use runmat_types::standard::DATETIME_SERIAL_PROPERTY;
 pub const CALENDAR_MONTHS_PROPERTY: &str = "__months";
 pub const CALENDAR_DAYS_PROPERTY: &str = "__days";
 pub const DLARRAY_DATA_PROPERTY: &str = "Data";
@@ -60,8 +61,15 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
     } else if identity.is(standard::DATETIME) {
         (
             standard::DATETIME,
-            real_property(DATETIME_SERIAL_PROPERTY),
-            vec!["Format"],
+            ClassArrayShape::Alternatives(vec![
+                real_property(DATETIME_SERIAL_PROPERTY),
+                ClassArrayShape::ConsistentProperties {
+                    primary: standard::DATETIME_INSTANT_SECONDS_PROPERTY.into(),
+                    others: vec![standard::DATETIME_INSTANT_NANOS_PROPERTY.into()],
+                    payload: ClassArrayPayload::RealNumeric,
+                },
+            ]),
+            vec!["Format", standard::DATETIME_TIME_ZONE_PROPERTY],
             elapsed_methods(),
         )
     } else if identity.is(standard::CALENDAR_DURATION) {
@@ -107,7 +115,14 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
             .into_iter()
             .map(|name| ExternalPropertyDeclaration {
                 name: name.into(),
-                attributes: PropertyAttributes::default(),
+                attributes: PropertyAttributes {
+                    set_access: if name == standard::DATETIME_TIME_ZONE_PROPERTY {
+                        MemberAccess::Private
+                    } else {
+                        MemberAccess::Public
+                    },
+                    ..Default::default()
+                },
             })
             .collect(),
         methods: methods

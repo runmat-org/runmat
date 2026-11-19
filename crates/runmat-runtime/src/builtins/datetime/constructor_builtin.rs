@@ -1,9 +1,72 @@
 use super::capabilities::{
     BUILTIN_NAME, DATETIME_CLASS, DATETIME_GPU_INPUT_EXTENSION,
     DATETIME_LEGACY_COMPONENT_ARITY_EXTENSION, DATETIME_LOGICAL_INPUT_EXTENSION,
-    DATETIME_RAW_DATENUM_EXTENSION, DEFAULT_DATETIME_FORMAT,
+    DATETIME_RAW_DATENUM_EXTENSION, DEFAULT_DATETIME_FORMAT, FORMAT_FIELD,
 };
 use super::*;
+
+#[path = "constructor_builtin/zoned.rs"]
+mod zoned;
+
+#[derive(Default)]
+struct DatetimeOptions<'a> {
+    format: Option<zoned::OptionText<'a>>,
+    convert_from: Option<zoned::OptionText<'a>>,
+    input_format: Option<zoned::OptionText<'a>>,
+    time_zone: Option<zoned::OptionText<'a>>,
+}
+
+fn option_preview(text: &str) -> &str {
+    let mut end = text.len().min(64);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+fn parse_trailing_options<'a>(
+    args: crate::call::FunctionArgumentView<'a>,
+    work: &zoned::PosixWork<'_>,
+) -> BuiltinResult<(usize, DatetimeOptions<'a>)> {
+    let mut positional_end = args.len();
+    let mut options = DatetimeOptions::default();
+    while positional_end >= 2 {
+        let Some(name) = work.option_text(args.get(positional_end - 2).expect("option name"))?
+        else {
+            break;
+        };
+        let name = name.trim();
+        let slot = if name.eq_ignore_ascii_case("format") {
+            &mut options.format
+        } else if name.eq_ignore_ascii_case("convertfrom") {
+            &mut options.convert_from
+        } else if name.eq_ignore_ascii_case("inputformat") {
+            &mut options.input_format
+        } else if name.eq_ignore_ascii_case("timezone") {
+            &mut options.time_zone
+        } else {
+            let name = option_preview(name);
+            return Err(datetime_argument_error(format!(
+                "datetime: unsupported option '{name}'"
+            )));
+        };
+        if slot.is_some() {
+            return Err(datetime_argument_error(format!(
+                "datetime: option '{name}' cannot be specified more than once"
+            )));
+        }
+        *slot = Some(
+            work.option_text(args.get(positional_end - 1).expect("option value"))?
+                .ok_or_else(|| {
+                    datetime_argument_error(format!(
+                        "datetime: {name} option must be a string scalar or character vector"
+                    ))
+                })?,
+        );
+        positional_end -= 2;
+    }
+    Ok((positional_end, options))
+}
 
 #[runmat_macros::runtime_builtin(
     name = "datetime",
@@ -16,8 +79,40 @@ pub(super) async fn datetime_builtin(
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
     ensure_datetime_class_registered();
-    let (positional_end, options) = parse_trailing_options(args.view())?;
-    let positional_inputs = args.view().range(..positional_end)?;
+    let mut posix = zoned::PosixWork::capture(runtime.as_ref())?;
+    let view = args.view();
+    let (positional_end, options) = parse_trailing_options(view, &posix)?;
+    let positional_inputs = view.range(..positional_end)?;
+    if options
+        .convert_from
+        .as_deref()
+        .is_some_and(|kind| kind.eq_ignore_ascii_case("posixtime"))
+        && options
+            .time_zone
+            .as_deref()
+            .is_some_and(|zone| !zone.is_empty())
+    {
+        if options.input_format.is_some() || positional_inputs.len() != 1 {
+            return Err(datetime_argument_error(
+                "datetime: zoned POSIX conversion expects one numeric input and no InputFormat",
+            ));
+        }
+        return zoned::from_posix(&mut posix, &positional_inputs[0], &options)
+            .await
+            .map_err(|mut error| {
+                error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+                error
+            });
+    }
+    if options
+        .time_zone
+        .as_deref()
+        .is_some_and(|zone| !zone.is_empty())
+    {
+        return Err(datetime_argument_error(
+            "datetime: unsupported option 'TimeZone' outside explicit POSIX-time construction",
+        ));
+    }
     let mut budget = runtime
         .as_ref()
         .map(crate::context::RuntimeContext::cpu_cooperation);
@@ -34,7 +129,8 @@ pub(super) async fn datetime_builtin(
     if let Some(convert_from) = options.convert_from.as_deref() {
         if !convert_from.eq_ignore_ascii_case("datenum") {
             return Err(datetime_argument_error(format!(
-                "datetime: unsupported ConvertFrom value '{convert_from}'"
+                "datetime: unsupported ConvertFrom value '{}'",
+                option_preview(convert_from)
             )));
         }
         if positional_inputs.len() != 1 {
@@ -94,6 +190,22 @@ pub(super) async fn datetime_builtin(
             .await
             .map_err(|source| datetime_execution_error(runtime.as_ref(), source))?;
     }
+    let has_convert_from = options.convert_from.is_some();
+    let format = options
+        .format
+        .as_ref()
+        .map(|text| {
+            posix
+                .retain_option(text)
+                .map(|text| Value::String(text.into()))
+        })
+        .transpose()?;
+    let input_format = options
+        .input_format
+        .as_ref()
+        .map(|text| posix.retain_option(text))
+        .transpose()?;
+    drop(options);
     let positional_inputs = args.into_range(..positional_end)?;
     let positional = positional_inputs
         .try_map_preserving_roots_async(positional_inputs.len(), runtime.as_ref(), async |index| {
@@ -106,35 +218,42 @@ pub(super) async fn datetime_builtin(
         })
         .await?;
 
-    if options.convert_from.is_some() {
-        return numeric_value_to_datetime(runtime.as_ref(), positional[0].clone(), options.format);
+    if has_convert_from {
+        return numeric_value_to_datetime(runtime.as_ref(), positional[0].clone(), format);
     }
 
     match positional.len() {
         0 => {
             let now = current_naive_local(runtime.as_ref())?;
-            datetime_object_from_serials(
+            datetime_object_from_serials_with_format_value(
                 runtime.as_ref(),
                 vec![datenum_from_naive(now)],
                 vec![1, 1],
-                options
-                    .format
-                    .unwrap_or_else(|| DEFAULT_DATETIME_FORMAT.to_string()),
+                format.unwrap_or_else(|| Value::from(DEFAULT_DATETIME_FORMAT)),
             )
         }
         1 => match &positional[0] {
             Value::Object(obj) if obj.is_class(DATETIME_CLASS) => {
                 let serials = serials_from_datetime_value(&positional[0])?;
-                let format = match options.format {
+                let format = match format {
                     Some(format) => format,
-                    None => datetime_format_from_value(&positional[0])?,
+                    None => match obj.property(FORMAT_FIELD) {
+                        Some(value) => match posix.option_text(value)? {
+                            Some(text) => Value::String(posix.retain_option(&text)?.into()),
+                            None if matches!(value, Value::String(_)) => {
+                                return Err(datetime_error("datetime: Format must not be missing"));
+                            }
+                            None => Value::from(DEFAULT_DATETIME_FORMAT),
+                        },
+                        None => Value::from(DEFAULT_DATETIME_FORMAT),
+                    },
                 };
-                datetime_object_from_serial_tensor(runtime.as_ref(), serials, format)
+                datetime_object_from_owned_parts(runtime.as_ref(), serials, format)
             }
             Value::Cell(_) => {
                 let (serials, shape, inferred_format) = parse_cell_text_input(
                     &positional[0],
-                    options.input_format.as_deref(),
+                    input_format.as_deref(),
                     budget.as_mut(),
                     runtime.as_ref(),
                 )
@@ -145,45 +264,41 @@ pub(super) async fn datetime_builtin(
                         .await
                         .map_err(|source| datetime_execution_error(runtime.as_ref(), source))?;
                 }
-                datetime_object_from_serials(
+                datetime_object_from_serials_with_format_value(
                     runtime.as_ref(),
                     serials,
                     shape,
-                    options.format.unwrap_or(inferred_format),
+                    format.unwrap_or_else(|| Value::string(inferred_format)),
                 )
             }
             Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
                 let (serials, shape, inferred_format) = parse_text_input_with_runtime(
                     &positional[0],
-                    options.input_format.as_deref(),
+                    input_format.as_deref(),
                     runtime.as_ref(),
                 )?;
-                datetime_object_from_serials(
+                datetime_object_from_serials_with_format_value(
                     runtime.as_ref(),
                     serials,
                     shape,
-                    options.format.unwrap_or(inferred_format),
+                    format.unwrap_or_else(|| Value::string(inferred_format)),
                 )
             }
             _ => {
                 let numeric = tensor_from_numeric(positional[0].clone(), "date vector")?;
                 if numeric.shape().len() == 2 && matches!(numeric.shape()[1], 3 | 6) {
-                    build_from_date_vectors(runtime.as_ref(), positional[0].clone(), options.format)
+                    build_from_date_vectors(runtime.as_ref(), positional[0].clone(), format)
                 } else {
                     crate::compatibility::ensure_builtin_extension_enabled(
                         &DATETIME_RAW_DATENUM_EXTENSION,
                         BUILTIN_NAME,
                     )?;
-                    numeric_value_to_datetime(
-                        runtime.as_ref(),
-                        positional[0].clone(),
-                        options.format,
-                    )
+                    numeric_value_to_datetime(runtime.as_ref(), positional[0].clone(), format)
                 }
             }
         },
-        3 | 6 | 7 => build_from_components(runtime.as_ref(), positional, options.format),
-        4 | 5 => build_from_components(runtime.as_ref(), positional, options.format),
+        3 | 6 | 7 => build_from_components(runtime.as_ref(), positional, format),
+        4 | 5 => build_from_components(runtime.as_ref(), positional, format),
         _ => unreachable!("constructor arity validated before resident access"),
     }
 }

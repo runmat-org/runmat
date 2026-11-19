@@ -1,8 +1,8 @@
 use crate::catalog::inference::{argument_error, finish_fixed};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
-    CallInference, CallRequest, DimensionFact, DynamicReason, ObjectFact, ResidencyFact, ShapeFact,
-    StorageFact, ValueFact, ValueKindFact,
+    CallInference, CallRequest, DimensionFact, DynamicReason, LiteralValue, ObjectFact,
+    ResidencyFact, ShapeFact, StorageFact, ValueFact, ValueKindFact,
 };
 use std::collections::BTreeMap;
 
@@ -150,6 +150,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut diagnostics = Vec::new();
     let mut positional_end = request.arguments.len();
     let mut explicit_conversion = false;
+    let mut serial_conversion = false;
+    let mut posix_conversion = false;
+    let mut timezone_seen = false;
+    let mut timezone_literal = None;
     let mut input_format = false;
     let mut format_seen = false;
     let mut unresolved_options = false;
@@ -163,7 +167,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
             break;
         };
-        if !matches!(option.trim(), "format" | "inputformat" | "convertfrom") {
+        if !matches!(
+            option.trim(),
+            "format" | "inputformat" | "convertfrom" | "timezone"
+        ) {
             diagnostics.push(argument_error(
                 "RM-DATETIME-OPTION-NAME",
                 format!("unsupported datetime option '{option}'"),
@@ -190,14 +197,32 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
             explicit_conversion = true;
             if let Some(value) = request.literals.literal_string_at(value_index) {
-                if value.trim() != "datenum" {
+                serial_conversion = value == "datenum";
+                posix_conversion = value == "posixtime";
+                if !matches!(value.as_str(), "datenum" | "posixtime") {
                     diagnostics.push(argument_error(
                         "RM-DATETIME-CONVERSION",
-                        "only ConvertFrom='datenum' is implemented",
+                        "ConvertFrom supports 'datenum' and POSIX time with an explicit fixed TimeZone",
                         value_index,
                     ));
                 }
             }
+        }
+        if option.trim() == "timezone" {
+            if timezone_seen {
+                diagnostics.push(argument_error(
+                    "RM-DATETIME-DUPLICATE-OPTION",
+                    "TimeZone cannot be specified more than once",
+                    positional_end - 2,
+                ));
+            }
+            timezone_seen = true;
+            timezone_literal = match request.literals.literal_args.get(value_index) {
+                Some(LiteralValue::String(zone) | LiteralValue::Character(zone)) => {
+                    Some(zone.as_str())
+                }
+                _ => None,
+            };
         }
         if option.trim() == "inputformat" {
             if input_format {
@@ -223,6 +248,21 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
 
     let positional = &request.arguments[..positional_end];
+    let fixed_zone = timezone_literal
+        .map(|zone| runmat_value::zoned_datetime::fixed_offset_seconds(zone).is_some());
+    if posix_conversion && (!timezone_seen || fixed_zone == Some(false)) {
+        diagnostics.push(argument_error(
+            "RM-DATETIME-CONVERSION-TIMEZONE",
+            "POSIX time requires an explicit UTC or fixed-offset TimeZone",
+            0,
+        ));
+    } else if !explicit_conversion && timezone_literal.is_some_and(|zone| !zone.is_empty()) {
+        diagnostics.push(argument_error(
+            "RM-DATETIME-CONVERSION-TIMEZONE",
+            "a nonempty TimeZone requires explicit POSIX-time construction",
+            0,
+        ));
+    }
     if input_format
         && (explicit_conversion
             || positional.len() != 1
@@ -246,26 +286,30 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         if positional.len() != 1 {
             diagnostics.push(argument_error(
                 "RM-DATETIME-CONVERSION-ARITY",
-                "ConvertFrom='datenum' requires one numeric input",
+                "ConvertFrom requires one numeric input",
                 0,
             ));
             ShapeFact::Unknown
         } else {
-            if !matches!(
-                &positional[0].kind,
-                ValueKindFact::Unknown | ValueKindFact::Logical
-            ) && !matches!(
-                &positional[0].kind,
-                ValueKindFact::Numeric(number)
-                    if number.domain == runmat_types::NumericDomain::Real
-            ) {
+            if !matches!(&positional[0].kind, ValueKindFact::Unknown)
+                && !(matches!(&positional[0].kind, ValueKindFact::Logical) && !posix_conversion)
+                && !matches!(
+                    &positional[0].kind,
+                    ValueKindFact::Numeric(number)
+                        if number.domain == runmat_types::NumericDomain::Real
+                )
+            {
                 diagnostics.push(argument_error(
                     "RM-DATETIME-CONVERSION-INPUT",
-                    "ConvertFrom='datenum' requires real numeric input",
+                    "ConvertFrom requires real numeric input",
                     0,
                 ));
             }
-            positional[0].shape.clone()
+            if posix_conversion && positional[0].shape.rank() == Some(0) {
+                ShapeFact::Scalar
+            } else {
+                positional[0].shape.clone()
+            }
         }
     } else {
         match positional.len() {
@@ -329,12 +373,66 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
     };
 
-    let output = if shape == ShapeFact::Unknown {
+    let mut output = if shape == ShapeFact::Unknown {
         let mut value = datetime(ShapeFact::Unknown);
         value.certainty = runmat_types::CertaintyFact::Dynamic(DynamicReason::RuntimeValue);
         value
     } else {
         datetime(shape)
     };
+    if !unresolved_options {
+        use runmat_types::{standard, NumericClass, NumericDomain, NumericFact};
+        let exact_zoned = posix_conversion
+            && fixed_zone == Some(true)
+            && diagnostics.is_empty()
+            && matches!(positional, [input]
+                if input.residency == ResidencyFact::Host
+                    && input.certainty == runmat_types::CertaintyFact::Proven
+                    && matches!(input.storage, StorageFact::Dense | StorageFact::Scalar)
+                    && matches!(input.numeric(), Some(number) if number.domain == NumericDomain::Real)
+                    && input.shape.element_count().is_some());
+        let backing: &[(&str, NumericClass)] = if exact_zoned {
+            &[
+                (
+                    standard::DATETIME_INSTANT_SECONDS_PROPERTY,
+                    NumericClass::Int64,
+                ),
+                (
+                    standard::DATETIME_INSTANT_NANOS_PROPERTY,
+                    NumericClass::UInt32,
+                ),
+            ]
+        } else if serial_conversion || !explicit_conversion {
+            // Every successful non-POSIX constructor publishes the civil
+            // serial field, including when an explicitly empty zone is used.
+            &[(standard::DATETIME_SERIAL_PROPERTY, NumericClass::Double)]
+        } else {
+            &[]
+        };
+        let shape = output.shape.clone();
+        if let ValueKindFact::Object(object) = &mut output.kind {
+            if exact_zoned {
+                object.properties_complete = true;
+                for name in ["Format", standard::DATETIME_TIME_ZONE_PROPERTY] {
+                    object
+                        .properties
+                        .insert(name.into(), ValueFact::scalar(ValueKindFact::String));
+                }
+            }
+            for &(field, class) in backing {
+                object.properties.insert(
+                    field.into(),
+                    ValueFact::proven(
+                        ValueKindFact::Numeric(NumericFact {
+                            class,
+                            domain: NumericDomain::Real,
+                        }),
+                        shape.clone(),
+                        StorageFact::Dense,
+                    ),
+                );
+            }
+        }
+    }
     finish_fixed(entry, request, output, diagnostics)
 }

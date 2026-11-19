@@ -19,7 +19,7 @@ use crate::{
 mod staged_copy;
 mod utf16_copy;
 pub use staged_copy::Utf8TextExactCopy;
-pub use utf16_copy::Utf16TextCopyError;
+pub use utf16_copy::{Utf16TextCopyError, Utf8TextCharBuilder};
 
 #[derive(Debug, Clone)]
 pub struct Utf8Text(ExactArrayStorage<u8>);

@@ -56,6 +56,10 @@ impl MatDeferredPreflight {
         self.runtime.as_ref()
     }
 
+    pub(super) fn captured_host_allocation(&self) -> Option<&CapturedHostAllocation> {
+        self.captured.as_ref()
+    }
+
     pub(crate) fn root_group(&self) -> BuiltinResult<RootedValueChildren<'_>> {
         self.check_current()?;
         let roots = match self.runtime() {

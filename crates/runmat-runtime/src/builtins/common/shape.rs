@@ -118,6 +118,11 @@ pub fn stored_dimensions_borrowed(value: &Value) -> ValueDimensions<'_> {
 pub fn value_dimensions_borrowed(value: &Value) -> Result<ValueDimensions<'_>, RuntimeError> {
     match value {
         Value::Object(object) => {
+            if let Some(zoned) = runmat_value::zoned_datetime::ZonedArray::from_object(object)
+                .map_err(|error| crate::build_runtime_error(error).build())?
+            {
+                return Ok(ValueDimensions::Stored(zoned.shape()));
+            }
             if let Some(shape) = object.optimization_model_shape() {
                 return Ok(ValueDimensions::Stored(shape));
             }

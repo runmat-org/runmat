@@ -91,6 +91,8 @@ pub enum ClassArrayShape {
         others: Vec<MemberName>,
         payload: ClassArrayPayload,
     },
+    /// Distinct storage forms of one class. Exactly one form may be present.
+    Alternatives(Vec<ClassArrayShape>),
 }
 
 /// Structural storage admission, not an operation's dtype/value policy.

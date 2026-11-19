@@ -87,6 +87,7 @@ pub use numeric_spacing::{spacing_f32, spacing_f64};
 pub use object::optimization_model;
 pub use object::optimization_variable;
 pub use object::warm_start;
+pub use object::zoned_datetime;
 pub use object::LinearRowRole;
 pub use object::{AnalyzerReportEvidence, AnalyzerSourceRevision};
 pub use object::{
@@ -124,5 +125,7 @@ pub use string_element::{StringElement, StringElementAdmissionError, StringEleme
 pub use symbolic::{SymbolicExpr, SymbolicFunction, SymbolicList};
 pub use trace::{ValueTraceProgress, ValueTraceVisit, ValueTraceWorkspace};
 pub use transient::{validate_no_transient_sequence, TransientValueError};
-pub use utf8_text::{Utf16TextCopyError, Utf8Text, Utf8TextAdmissionError, Utf8TextExactCopy};
+pub use utf8_text::{
+    Utf16TextCopyError, Utf8Text, Utf8TextAdmissionError, Utf8TextCharBuilder, Utf8TextExactCopy,
+};
 pub use value::Value;
