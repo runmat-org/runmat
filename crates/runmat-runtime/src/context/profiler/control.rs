@@ -147,6 +147,7 @@ impl ProfilerControlRequest {
 }
 /// An embedding limit is not an allocation grant. Every backing still needs the
 /// selected HostControlAllocationOwner's exact admission.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProfilerControlBudget {
     pub invocations: usize,
     pub lines: usize,
@@ -163,6 +164,49 @@ pub enum ProfilerControlResult {
 }
 
 impl RuntimeContext {
+    /// Select this session's immutable language-control ceiling before a
+    /// collector exists. These numbers grant no memory or clock authority.
+    pub fn install_profiler_control_budget(
+        &self,
+        budget: ProfilerControlBudget,
+    ) -> Result<(), ProfilerCollectorError> {
+        if budget.invocations == 0
+            || std::alloc::Layout::array::<Invocation>(budget.invocations).is_err()
+            || std::alloc::Layout::array::<HistoryEvent>(budget.maximum_history).is_err()
+            || std::alloc::Layout::array::<lines::LineRecord>(budget.lines).is_err()
+        {
+            return Err(ProfilerCollectorError::InvalidCapacities);
+        }
+        if self.cancellation().is_cancelled() {
+            return Err(ProfilerCollectorError::Cancelled);
+        }
+        if let Some(owner) = HostControlAllocationOwner::capture(self)? {
+            owner.checkpoint(self)?;
+        }
+        let mut state = self.state().profiler.borrow_mut();
+        if let Some(selected) = state.control_budget {
+            return if selected == budget {
+                Ok(())
+            } else {
+                Err(ProfilerCollectorError::TransitionConflict)
+            };
+        }
+        if state.snapshot_busy || state.collector.is_some() {
+            return Err(ProfilerCollectorError::TransitionConflict);
+        }
+        let revision = state
+            .revision
+            .checked_add(1)
+            .ok_or(ProfilerCollectorError::IdentityExhausted)?;
+        state.control_budget = Some(budget);
+        state.revision = revision;
+        Ok(())
+    }
+
+    pub fn profiler_control_budget(&self) -> Option<ProfilerControlBudget> {
+        self.state().profiler.borrow().control_budget
+    }
+
     pub fn profiler_control_status(&self) -> ProfilerControlStatus {
         ProfilerControlStatus {
             options: self.state().profiler.borrow().options,
@@ -176,6 +220,13 @@ impl RuntimeContext {
         request: ProfilerControlRequest,
         budget: ProfilerControlBudget,
     ) -> Result<ProfilerControlResult, ProfilerCollectorError> {
+        let budget =
+            self.profiler_control_budget()
+                .map_or(budget, |selected| ProfilerControlBudget {
+                    invocations: budget.invocations.min(selected.invocations),
+                    lines: budget.lines.min(selected.lines),
+                    maximum_history: budget.maximum_history.min(selected.maximum_history),
+                });
         let before = self.profiler_control_status();
         let options = request.options(before.options);
         if request.has_options() && before.collector.is_some_and(|status| status.running) {

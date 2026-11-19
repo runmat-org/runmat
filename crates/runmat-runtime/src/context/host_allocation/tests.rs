@@ -1192,6 +1192,18 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         history: 2,
         lines: 2,
     };
+    context
+        .install_profiler_control_budget(crate::context::ProfilerControlBudget {
+            invocations: capacities.invocations,
+            lines: capacities.lines,
+            maximum_history: 4,
+        })
+        .unwrap();
+    assert_eq!(
+        ledger.snapshot().live_reserved_bytes,
+        0,
+        "a ceiling does not allocate or grant collector backing"
+    );
     let staged = context
         .prepare_profiler_collector(capacities, ProfilerHistoryMode::Timestamp)
         .unwrap();

@@ -238,6 +238,24 @@ impl ProfilerControlStatus {
     }
 }
 impl RuntimeContext {
+    /// The language adapter consumes an explicitly installed session ceiling,
+    /// never caller-supplied capacity numbers or an ambient default policy.
+    pub async fn dispatch_selected_profile_arguments(
+        &self,
+        args: BuiltinArguments,
+        requested_outputs: usize,
+    ) -> Result<ProfilerLanguageProjection, crate::RuntimeError> {
+        let budget = self.profiler_control_budget().ok_or_else(|| {
+            crate::build_runtime_error("profile requires a selected session control budget")
+                .with_builtin("profile")
+                .with_identifier("RunMat:Profiler:ControlUnavailable")
+                .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+                .build()
+        })?;
+        self.dispatch_profile_arguments(args, requested_outputs, budget)
+            .await
+    }
+
     /// Selected language arguments stay rooted through dispatch. This entry is
     /// deliberately unregistered until compiled-language and report qualification.
     /// Controls require zero outputs, status/info one; implicit display is open.

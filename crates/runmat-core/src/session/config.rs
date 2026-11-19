@@ -2,6 +2,22 @@ use super::*;
 mod foreign;
 
 impl RunMatSession {
+    /// Opt this session into bounded profiler controls. Actual storage and
+    /// clock selection remain subject to each invocation's existing authority.
+    pub fn install_profiler_control_budget(
+        &mut self,
+        budget: runmat_runtime::context::ProfilerControlBudget,
+    ) -> Result<(), RuntimeError> {
+        self.runtime_context
+            .install_profiler_control_budget(budget)
+            .map_err(|error| {
+                runmat_runtime::build_runtime_error(error.to_string())
+                    .with_identifier("RunMat:Profiler:ControlUnavailable")
+                    .with_source(error)
+                    .build()
+            })
+    }
+
     pub(crate) fn runtime_context(&self) -> &runmat_runtime::context::RuntimeContext {
         &self.runtime_context
     }
@@ -609,6 +625,94 @@ mod tests {
         assert_eq!(resources.cpu_millicores_available, 250);
         assert_eq!(resources.memory_available_bytes, Some(4_096));
         assert_eq!(resources.epoch, 7);
+    }
+
+    #[tokio::test]
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn selected_profiler_budget_reaches_real_compiled_calls_and_retained_info() {
+        use runmat_runtime::context::{
+            ProfilerControlBudget, ProfilerLanguageProjection, RuntimeContext,
+        };
+        use runmat_value::Value;
+        async fn control(
+            runtime: &RuntimeContext,
+            words: &[&str],
+            outputs: usize,
+        ) -> ProfilerLanguageProjection {
+            let values = words
+                .iter()
+                .map(|word| Value::from(*word))
+                .collect::<Vec<_>>();
+            let args =
+                runmat_runtime::call::BuiltinArguments::from_borrowed(&values, Some(runtime))
+                    .unwrap();
+            runtime
+                .dispatch_selected_profile_arguments(args, outputs)
+                .await
+                .unwrap()
+        }
+        let mut session = RunMatSession::with_options(false, false).unwrap();
+        let selected = ProfilerControlBudget {
+            invocations: 4,
+            lines: 0,
+            maximum_history: 8,
+        };
+        assert_eq!(session.runtime_context().profiler_control_budget(), None);
+        session.install_profiler_control_budget(selected).unwrap();
+        let runtime = session.runtime_context().clone();
+        control(&runtime, &["on", "-historysize", "8"], 0).await;
+        let unit = session
+            .compile_executable_unit(
+                crate::ExecutableSource::new(
+                    "selected-profiler-budget",
+                    "entry.m",
+                    "function y=entry()\ny=child();\nend\nfunction y=child()\ny=3;\nend\n",
+                ),
+                None,
+            )
+            .await
+            .unwrap();
+        let output = session
+            .invoke_executable(
+                &unit,
+                crate::ProcedureInvocation {
+                    target: crate::ProcedureTarget::Function("entry".into()),
+                    arguments: crate::ProcedureArguments::Source(vec![]),
+                    requested_outputs: 1,
+                },
+                &crate::InvocationControl::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(output.as_slice(), &[Value::Num(3.)]);
+        let ProfilerLanguageProjection::Info(info) = control(&runtime, &["info"], 1).await else {
+            panic!("retained real observations")
+        };
+        assert_eq!(info.snapshot().functions().len(), 2);
+        assert_eq!(info.snapshot().status.completed, 2);
+        assert_eq!(info.snapshot().status.active, 0);
+        assert!(!runtime.profiler_collector_status().unwrap().running);
+        assert_eq!(runtime.profiler_configuration().unwrap().0.invocations, 4);
+        control(&runtime, &["clear"], 0).await;
+        assert_eq!(info.snapshot().functions().len(), 2);
+        assert_eq!(
+            session.runtime_context().profiler_control_budget(),
+            Some(selected)
+        );
+        assert_eq!(
+            RunMatSession::with_options(false, false)
+                .unwrap()
+                .runtime_context()
+                .profiler_control_budget(),
+            None
+        );
+        assert_eq!(
+            ProfilerLanguageProjection::Info(info)
+                .into_language_value()
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:Profiler:IncompleteReport")
+        );
     }
 
     #[test]

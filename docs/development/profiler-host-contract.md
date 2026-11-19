@@ -111,6 +111,18 @@ Options persist across off and clear. Resume retains recorded data. An explicit
 embedding budget bounds invocation, line and requested history capacities; it
 does not replace allocation authority or silently reduce requested history.
 
+Core hosts can explicitly install an immutable session control ceiling with
+`RunMatSession::install_profiler_control_budget`. The selected language ingress
+requires that policy; unselected sessions refuse with
+`RunMat:Profiler:ControlUnavailable`. There are no default capacity numbers.
+Control requests intersect the installed ceiling, while actual backing still
+requires the current invocation's exact allocation owner and performance clock.
+Installation allocates no collector backing and cannot replace a different
+policy or adopt an existing collector. Clear preserves the selected ceiling;
+independent sessions and worker forks start unselected. Trusted raw embedding
+prepare/pause operations keep their separate existing contract. This does not
+register the public command or grant a client permission to choose host limits.
+
 Stopped, healthy idle collectors accept a changed history size in the same
 history mode. The existing copy gate fences cooperative preparation; exact new
 event backing is admitted before copying retained entry/exit identities and

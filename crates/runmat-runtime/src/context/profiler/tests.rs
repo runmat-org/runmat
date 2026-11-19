@@ -406,17 +406,32 @@ fn language_dispatch_projects_status_and_refuses_missing_report_metadata_after_s
     use futures::executor::block_on;
     use runmat_value::Value;
     let runtime = runtime();
+    let status = [Value::String("status".into())];
+    let unselected = crate::call::BuiltinArguments::from_borrowed(&status, Some(&runtime)).unwrap();
+    match block_on(runtime.dispatch_selected_profile_arguments(unselected, 1)) {
+        Err(error) => assert_eq!(
+            error.identifier(),
+            Some("RunMat:Profiler:ControlUnavailable")
+        ),
+        Ok(_) => panic!("unselected session must not gain profiler controls"),
+    }
+    let selected = ProfilerControlBudget {
+        invocations: 4,
+        lines: 0,
+        maximum_history: 4,
+    };
+    runtime.install_profiler_control_budget(selected).unwrap();
+    runtime.install_profiler_control_budget(selected).unwrap();
+    assert!(runtime
+        .install_profiler_control_budget(ProfilerControlBudget {
+            maximum_history: 8,
+            ..selected
+        })
+        .is_err());
+    assert_eq!(self::runtime().profiler_control_budget(), None);
     let apply = |values: &[Value], outputs| {
         let args = crate::call::BuiltinArguments::from_borrowed(values, Some(&runtime)).unwrap();
-        block_on(runtime.dispatch_profile_arguments(
-            args,
-            outputs,
-            ProfilerControlBudget {
-                invocations: 4,
-                lines: 0,
-                maximum_history: 4,
-            },
-        ))
+        block_on(runtime.dispatch_selected_profile_arguments(args, outputs))
     };
     let initial = apply(&[Value::String("status".into())], 1)
         .unwrap()
@@ -479,6 +494,34 @@ fn language_dispatch_projects_status_and_refuses_missing_report_metadata_after_s
     apply(&[Value::String("clear".into())], 0).unwrap();
     assert!(runtime.profiler_collector_status().is_none());
     assert_eq!(runtime.profiler_control_status().options.history_size, 4);
+    assert_eq!(runtime.profiler_control_budget(), Some(selected));
+    let excessive = ProfilerControlBudget {
+        invocations: 100,
+        lines: 100,
+        maximum_history: 100,
+    };
+    assert!(matches!(
+        block_on(runtime.control_profiler(
+            ProfilerControlRequest::parse(&["on", "-historysize", "5"]).unwrap(),
+            excessive,
+        )),
+        Err(ProfilerCollectorError::InvalidCapacities)
+    ));
+    assert!(runtime.profiler_collector_status().is_none());
+    block_on(runtime.control_profiler(ProfilerControlRequest::parse(&["on"]).unwrap(), excessive))
+        .unwrap();
+    assert_eq!(
+        runtime.profiler_configuration(),
+        Some((
+            ProfilerCapacities {
+                invocations: 4,
+                lines: 0,
+                history: 4
+            },
+            ProfilerHistoryMode::Timestamp
+        ))
+    );
+    runtime.clear_profiler_collector().unwrap();
 }
 
 #[test]

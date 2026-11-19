@@ -191,6 +191,7 @@ pub(crate) struct ProfilerSessionState {
     collector: Option<Collector>,
     snapshot_busy: bool,
     options: ProfilerOptions,
+    control_budget: Option<ProfilerControlBudget>,
 }
 impl std::fmt::Debug for ProfilerSessionState {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
