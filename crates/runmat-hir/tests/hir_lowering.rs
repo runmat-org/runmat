@@ -1252,6 +1252,23 @@ fn class_attributes_lower_to_semantic_metadata() {
             .collect::<Vec<_>>(),
         ["Zed", "Alpha", "ReadOnly"]
     );
+    for (literal, hidden) in [("false", false), ("true", true)] {
+        let assembly = lower_semantic(&format!(
+            "classdef LiteralVisibility\n properties(Hidden={literal})\n Value\n end\n methods(Hidden={literal})\n function out = method(obj)\n out = obj;\n end\n end\n end"
+        ));
+        let declaration = &assembly.classes[0].declaration;
+        assert_eq!(declaration.properties[0].attributes.is_hidden, hidden);
+        assert_eq!(declaration.methods[0].attributes.is_hidden, hidden);
+        assert_eq!(
+            declaration
+                .display_declaration()
+                .declared_properties()
+                .next()
+                .unwrap()
+                .has_public_nonhidden_get(),
+            !hidden
+        );
+    }
 }
 
 #[test]

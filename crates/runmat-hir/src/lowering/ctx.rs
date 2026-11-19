@@ -4295,7 +4295,7 @@ fn property_attributes(
         } else if attr.name.eq_ignore_ascii_case("Transient") {
             result.is_transient = true;
         } else if attr.name.eq_ignore_ascii_case("Hidden") {
-            result.is_hidden = true;
+            result.is_hidden = attr.value.as_deref().map(str::trim) != Some("false");
         } else if attr.name.eq_ignore_ascii_case("Access") {
             let raw = attr.value.as_deref().ok_or_else(|| {
                 HirError::new(format!(
@@ -4359,7 +4359,7 @@ fn method_attributes(
             let access = parse_member_access_value(class_name, "methods", raw)?;
             result.access = access;
         } else if attr.name.eq_ignore_ascii_case("Hidden") {
-            result.is_hidden = true;
+            result.is_hidden = attr.value.as_deref().map(str::trim) != Some("false");
         } else if attr.name.eq_ignore_ascii_case("Abstract") {
             result.is_abstract = true;
             has_abstract = true;
