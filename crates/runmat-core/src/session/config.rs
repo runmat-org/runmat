@@ -730,7 +730,12 @@ mod tests {
         assert_eq!(prerequisites.known_function_fields.rows, 2);
         assert_eq!(prerequisites.known_function_fields.missing_total_times, 0);
         assert!(prerequisites.function_table_schema_unqualified);
-        assert!(prerequisites.clock_precision_unavailable);
+        assert_eq!(
+            prerequisites.clock_precision_unavailable,
+            info.snapshot().clock_domain.nominal_resolution().is_none()
+        );
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        assert!(info.snapshot().clock_precision().is_some_and(|step| !step.is_zero()));
         let known_report = info.project_known_report_fields(&runtime).await.unwrap();
         let Value::Struct(report) = known_report.fields().value() else {
             panic!("known report structure")

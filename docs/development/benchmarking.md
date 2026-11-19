@@ -217,6 +217,14 @@ Use `s = profile('status')` to inspect the native session. Hosts can install
 a profiler control budget to enable collection and its controls. The full
 `profile('info')` output, viewer and non-performance timers remain unavailable.
 
+Stopped profiler snapshots retain the nominal resolution of their selected
+monotonic clock. Linux and macOS query the same clocks used by [Rust 1.90's
+Unix Instant](https://github.com/rust-lang/rust/blob/1.90.0/library/std/src/sys/pal/unix/time.rs);
+Windows queries the frequency of the matching [performance
+counter](https://learn.microsoft.com/en-us/windows/win32/api/profileapi/nf-profileapi-queryperformancefrequency).
+This resolution is not a CPU-frequency estimate or a measurement of profiler
+overhead. The snapshot keeps it after a session changes timing providers.
+
 ## Direct-call Overhead
 
 The direct-call microbenchmark compares scalar `strcmp` and scalar/array `numel` calls with and without a placement session:

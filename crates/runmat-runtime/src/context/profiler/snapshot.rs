@@ -120,7 +120,7 @@ impl ProfilerSnapshot {
         false
     }
     pub fn clock_precision(&self) -> Option<Duration> {
-        None
+        self.clock_domain.nominal_resolution()
     }
     pub fn clock_speed_hz(&self) -> Option<f64> {
         None

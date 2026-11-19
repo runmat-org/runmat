@@ -146,7 +146,7 @@ fn nested_invocations_keep_parent_identity_and_history_saturation_keeps_timings(
     assert!(paired.history_truncated);
     assert_eq!(paired.row_availability().len(), frozen.functions().len());
     assert!(paired.prerequisites.function_table_schema_unqualified);
-    assert_eq!(frozen.clock_precision(), None);
+    assert_eq!(frozen.clock_precision(), frozen.clock_domain.nominal_resolution());
     assert!(matches!(
         runtime.begin_profiler_invocation(None),
         Err(ProfilerCollectorError::NotRunning)
@@ -572,7 +572,10 @@ fn language_dispatch_projects_status_and_refuses_missing_report_metadata_after_s
     assert_eq!(projection.snapshot().history().len(), 2);
     assert_eq!(projection.prerequisites().unidentified_scripts, 1);
     assert_eq!(projection.prerequisites().unidentified_invocations, 1);
-    assert!(projection.prerequisites().clock_precision_unavailable);
+    assert_eq!(
+        projection.prerequisites().clock_precision_unavailable,
+        projection.snapshot().clock_precision().is_none()
+    );
     assert_eq!(
         info.into_language_value().unwrap_err().identifier(),
         Some("RunMat:Profiler:IncompleteReport")
