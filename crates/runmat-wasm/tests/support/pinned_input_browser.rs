@@ -43,7 +43,8 @@ async fn saved_file_execution_reads_the_pinned_source_and_companion() {
             async readPinnedInputDirectoryPage(id, parent, after) {
                 verifyOwner(this, id);
                 if (parent !== '/' || after !== null) throw new Error('wrong directory or cursor');
-                return {snapshotId, next: null, entries: Array.from(pinned.keys(), entry)};
+                const paths = Array.from(pinned.keys()).sort();
+                return {snapshotId, next: null, entries: paths.map(entry)};
             },
             async readVersion(path, id, size, snapshot) {
                 verifyOwner(this, snapshot);
