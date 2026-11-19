@@ -448,7 +448,13 @@ fn result_value(
                 .unwrap_or_default();
             let updates = [
                 ("TestFile", projected_text(runtime, &file)?),
-                ("Duration", Value::Num(0.0)),
+                (
+                    "Duration",
+                    Value::Num(
+                        run.observed_duration(&result.test_id)
+                            .map_or(f64::NAN, |duration| duration.as_secs_f64()),
+                    ),
+                ),
                 ("Details", projected_text(runtime, details)?),
             ];
             let value = runmat_runtime::testing::replace_object_properties_in_context(

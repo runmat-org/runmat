@@ -10794,6 +10794,11 @@ end
         result.properties().get("Passed"),
         Some(&runmat_value::Value::Bool(true))
     );
+    #[cfg(not(target_arch = "wasm32"))]
+    assert!(matches!(
+        result.properties().get("Duration"),
+        Some(runmat_value::Value::Num(seconds)) if seconds.is_finite() && *seconds > 0.0
+    ));
 }
 
 #[test]

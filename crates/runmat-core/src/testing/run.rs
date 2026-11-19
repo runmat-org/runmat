@@ -1,9 +1,12 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
+use runmat_runtime::context::RuntimeObservationClockMode;
 use runmat_test::context::TestExecutionContext;
 use runmat_test::descriptor::TestSelector;
 use runmat_test::discovery::FrozenTestRunSnapshot;
 use runmat_test::event::{RedactionPolicy, SequencedEventSink, TestEvent, TestEventPayload};
+use runmat_test::identity::TestId;
 use runmat_test::lifecycle::{
     FixtureScopeKey, LifecycleCase, LifecycleEngine, LifecycleStep, NeverCancelled,
 };
@@ -21,6 +24,15 @@ pub struct CoreTestRun {
     pub results: Vec<TestResult>,
     pub events: Vec<TestEvent>,
     pub coverage: Vec<runmat_test::coverage::CoverageFragment>,
+    durations: BTreeMap<TestId, Duration>,
+}
+
+impl CoreTestRun {
+    /// Elapsed physical time for this case's executed lifecycle, when the
+    /// selected session supplied a comparable pair of clock observations.
+    pub fn observed_duration(&self, test: &TestId) -> Option<Duration> {
+        self.durations.get(test).copied()
+    }
 }
 
 impl RunMatSession {
@@ -45,6 +57,12 @@ impl RunMatSession {
         let control =
             InvocationControl::default().with_cancellation(self.interrupt_handle().token());
         let coverage = runmat_runtime::coverage::CoverageSession::start(self.runtime_context());
+        let clock = self
+            .runtime_context()
+            .service_ports()
+            .physical_observation_clock(RuntimeObservationClockMode::Performance)
+            .ok()
+            .flatten();
         let mut executor = CoreTestExecutor::new(self, catalog, parameters, control);
         let lifecycle = LifecycleEngine::new(RedactionPolicy::new(
             Vec::<String>::new(),
@@ -54,6 +72,7 @@ impl RunMatSession {
         let mut events = Vec::new();
         let mut sink = SequencedEventSink::new(plan.run_id.clone(), &mut events);
         let mut results = Vec::new();
+        let mut durations = BTreeMap::new();
         let mut abort_run = false;
         sink.emit(TestEventPayload::RunStarted);
         'suites: for suite in &plan.suites {
@@ -94,12 +113,19 @@ impl RunMatSession {
                             })
                             .collect(),
                     };
+                    let started = clock.as_ref().and_then(|clock| clock.observe());
                     let outcome = lifecycle
                         .execute(&case, &mut executor, &cancellation, &mut sink)
                         .await;
+                    let duration = clock.as_ref().zip(started).and_then(|(clock, start)| {
+                        clock.observe()?.checked_elapsed_since(&start).ok()
+                    });
                     abort_run |= outcome.attempt.abort_run;
                     if let Some(mut result) = merge_attempts(test.id.clone(), vec![outcome.attempt])
                     {
+                        if let Some(duration) = duration {
+                            durations.insert(result.test_id.clone(), duration);
+                        }
                         result.report_identity =
                             Some(runmat_test::result::TestReportIdentity::from_plan(
                                 &suite.display_name,
@@ -126,6 +152,7 @@ impl RunMatSession {
             results,
             events,
             coverage,
+            durations,
         })
     }
 }
@@ -238,6 +265,12 @@ mod tests {
         );
         assert!(failed.state.failed);
         assert!(!failed.attempts[0].diagnostics.is_empty());
+        #[cfg(not(target_arch = "wasm32"))]
+        for result in [passed, failed] {
+            assert!(run
+                .observed_duration(&result.test_id)
+                .is_some_and(|duration| !duration.is_zero()));
+        }
     }
 
     #[test]
