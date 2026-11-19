@@ -1,10 +1,12 @@
 //! One session's timing state and its separately injectable platform clock.
 
 mod platform;
+mod benchmark;
 mod deterministic;
 mod calendar_instant;
 mod observation;
 pub use calendar_instant::RuntimeCalendarInstant;
+pub use benchmark::measure_selected_workload_column;
 pub use deterministic::DeterministicTimingService;
 pub use observation::{
     RuntimeObservationClockDomain, RuntimeObservationClockMode, RuntimeObservationComparisonError,

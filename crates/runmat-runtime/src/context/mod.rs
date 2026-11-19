@@ -290,7 +290,7 @@ pub use tcp::{
 pub(crate) use timer::{TimerAdmissionError, TimerFailureReceipt, TimerPhase};
 pub(crate) use timing::{CapturedCalendar, StopwatchToken};
 pub use timing::{
-    DeterministicTimingService, RuntimeCalendarInstant, RuntimeObservationClockDomain,
+    measure_selected_workload_column, DeterministicTimingService, RuntimeCalendarInstant, RuntimeObservationClockDomain,
     RuntimeObservationClockMode, RuntimeObservationComparisonError,
     RuntimePhysicalClockObservation, RuntimePhysicalObservationClock, RuntimeTimingService,
 };

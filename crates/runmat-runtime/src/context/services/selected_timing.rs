@@ -139,6 +139,22 @@ mod tests {
                 .identifier(),
             Some("RunMat:Clock:ServiceUnavailable")
         );
+        let runtime = crate::context::RuntimeContext::new(Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ))
+        .with_service_ports(removed.clone());
+        let no_bench =
+            futures::executor::block_on(crate::context::measure_selected_workload_column(
+                &runtime,
+                std::num::NonZeroUsize::new(1).unwrap(),
+                async || -> crate::BuiltinResult<()> {
+                    panic!("missing physical clock must refuse before any workload")
+                },
+            ));
+        assert_eq!(
+            no_bench.unwrap_err().identifier(),
+            Some("RunMat:Clock:ServiceUnavailable")
+        );
         assert_eq!(
             removed
                 .with_timing(crate::context::timing::platform_service())

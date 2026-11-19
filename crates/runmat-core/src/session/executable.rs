@@ -7,6 +7,7 @@ use std::rc::Rc;
 mod ready_route;
 mod selected_product;
 mod selection;
+mod benchmark;
 
 type InvocationResult =
     std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError>;

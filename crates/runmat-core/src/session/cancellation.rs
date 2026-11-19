@@ -280,6 +280,13 @@ mod tests {
         let control = InvocationControl::default()
             .with_cancellation(CancellationToken::from_shared(external.clone()))
             .with_deadline_unix_ms(deadline);
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut pending = Box::pin(session.measure_compiled_workload(
+            &unit,
+            std::num::NonZeroUsize::new(2).unwrap(),
+            &control,
+        ));
+        #[cfg(target_arch = "wasm32")]
         let mut pending =
             Box::pin(session.invoke_executable(&unit, ProcedureInvocation::entrypoint(), &control));
         futures::future::poll_fn(|cx| {
@@ -327,5 +334,29 @@ mod tests {
                 .as_slice(),
             &[Value::Num(42.0)]
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let baseline = ledger.snapshot().live_reserved_bytes;
+            let measured = session
+                .measure_compiled_workload(
+                    &next,
+                    std::num::NonZeroUsize::new(2).unwrap(),
+                    &InvocationControl::default(),
+                )
+                .await
+                .unwrap();
+            let Value::Tensor(samples) = measured.value() else {
+                panic!("one exact double timing column");
+            };
+            assert_eq!(samples.shape(), &[2, 1]);
+            assert!(samples
+                .as_f64_slice()
+                .unwrap()
+                .iter()
+                .all(|time| time.is_finite() && *time >= 0.));
+            assert!(ledger.snapshot().live_reserved_bytes > baseline);
+            drop(measured);
+            assert_eq!(ledger.snapshot().live_reserved_bytes, baseline);
+        }
     }
 }

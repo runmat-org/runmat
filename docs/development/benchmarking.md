@@ -41,6 +41,25 @@ Qualification workloads must independently assert values/precision and include a
 
 Reports use exclusive creation, stream/flushing records instead of retaining an iteration-sized buffer, and keep partial output on errors. A terminal `failed_or_abandoned` row distinguishes normal failure/unwinding from completion; I/O failure or abrupt process death may leave no terminal row, which is never success. Output files are not overwritten and no telemetry consent is changed.
 
+## Compiled Workload Timing
+
+Core hosts can measure one immutable entrypoint with
+`RunMatSession::measure_compiled_workload`. The unit is compiled before timing.
+Each sample is elapsed seconds for one completed invocation, including its
+normal admission and cleanup. The caller must put any required device or
+renderer completion inside the workload. The selected physical performance
+clock and original cancellation scope govern all samples. The operation
+publishes an N-by-1 double column only after all N invocations succeed.
+
+The MATLAB language function `bench` remains unavailable. The [MathWorks
+reference](https://www.mathworks.com/help/matlab/ref/bench.html) specifies LU,
+FFT, van der Pol ODE, sparse solve, and graphics timings, plus reference-machine
+comparisons. Its version history identifies the five-task form beginning in
+R2025a. This entrypoint does not select MATLAB workload parameters, historical
+reference data, or the graphics presentation and render-completion boundary.
+`bench(0)` would require the verified reference data and comparison display
+without running any local task.
+
 ## Cross-Language Benchmark Suite
 
 The `benchmarks/` directory contains reproducible workload comparisons. Each case has a RunMat script and comparable implementations in Python, PyTorch, Julia, or Octave where applicable.
