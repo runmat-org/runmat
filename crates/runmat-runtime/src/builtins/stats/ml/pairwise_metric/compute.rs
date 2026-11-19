@@ -185,13 +185,19 @@ pub(in crate::builtins::stats::ml) fn row_distance(
     }
 }
 
-/// Accumulate a positive-order Lp distance without overflowing intermediate
-/// powers when the representable final distance is finite.
 fn scaled_lp_distance(x: &Tensor, xi: usize, y: &Tensor, yi: usize, p: f64) -> f64 {
+    scaled_lp_from_differences(observation_matrix_dimensions(x).1, p, |col| {
+        row_value(x, xi, col) - row_value(y, yi, col)
+    })
+}
+
+/// Read coordinate differences twice so the caller can use its native matrix
+/// layout without allocating a transposed tensor or a buffer of differences.
+/// Scale before taking powers to keep representable large distances finite.
+fn scaled_lp_from_differences(len: usize, p: f64, difference_at: impl Fn(usize) -> f64) -> f64 {
     let mut scale = 0.0_f64;
-    let columns = observation_matrix_dimensions(x).1;
-    for col in 0..columns {
-        let difference = (row_value(x, xi, col) - row_value(y, yi, col)).abs();
+    for index in 0..len {
+        let difference = difference_at(index).abs();
         if difference.is_nan() {
             return f64::NAN;
         }
@@ -201,8 +207,8 @@ fn scaled_lp_distance(x: &Tensor, xi: usize, y: &Tensor, yi: usize, p: f64) -> f
         return scale;
     }
     let mut normalized_sum = 0.0;
-    for col in 0..columns {
-        let difference = (row_value(x, xi, col) - row_value(y, yi, col)).abs();
+    for index in 0..len {
+        let difference = difference_at(index).abs();
         normalized_sum += (difference / scale).powf(p);
     }
     scale * normalized_sum.powf(1.0 / p)
@@ -308,5 +314,25 @@ mod tests {
             condensed_distances(MetricCaller::Pdist, &scalar, &DistanceMetric::Euclidean)
                 .expect("rank-zero input retains empty observation geometry");
         assert_eq!(condensed.shape(), &[1, 0]);
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn scaled_distance_reads_weight_rows_and_neuron_columns_without_transpose() {
+        let weights = Tensor::new(vec![0.0, 3.0e200, 0.0, 4.0e200], vec![2, 2]).unwrap();
+        let inputs = Tensor::new(vec![0.0, 0.0, 3.0e200, 4.0e200], vec![2, 2]).unwrap();
+        let distance = |row, column| {
+            scaled_lp_from_differences(2, 2.0, |feature| {
+                row_value(&weights, row, feature)
+                    - tensor::tensor_value_f64(&inputs, 2 * column + feature)
+            })
+        };
+        assert_eq!(distance(0, 0), 0.0);
+        assert_eq!(distance(1, 1), 0.0);
+        assert!((distance(0, 1) / 5.0e200 - 1.0).abs() < 1.0e-14);
+        assert_eq!(distance(0, 1), distance(1, 0));
+        assert!(
+            scaled_lp_from_differences(2, 2.0, |index| [f64::INFINITY, f64::NAN][index]).is_nan()
+        );
     }
 }
