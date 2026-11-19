@@ -18,6 +18,7 @@ struct Host {
     reject_presentation: Cell<bool>,
     admissions: Cell<u32>,
     presentations: Cell<u32>,
+    expected_tables: Cell<usize>,
 }
 
 impl RuntimeGraphicsPresentationService for Host {
@@ -41,8 +42,10 @@ impl RuntimeGraphicsPresentationService for Host {
     ) -> BuiltinResult<Pin<Box<dyn RuntimeGraphicsFlushOperation>>> {
         self.presentations.set(self.presentations.get() + 1);
         let tables = scene.figure().ui_tables();
-        assert_eq!(tables.len(), 1);
-        assert_eq!(tables[0].rows()[0][0], "18446744073709551615");
+        assert_eq!(tables.len(), self.expected_tables.get());
+        if let Some(table) = tables.first() {
+            assert_eq!(table.rows()[0][0], "18446744073709551615");
+        }
         if self.reject_presentation.get() {
             return Err(error("test selected host refused presentation"));
         }
@@ -84,6 +87,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
     runmat_gc::gc_test_context(|| {
         reset_plot_state();
         let host = Rc::new(Host::default());
+        host.expected_tables.set(1);
         let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
             .with_service_ports(
                 RuntimeServicePorts::default().with_graphics_presentation(host.clone()),
@@ -128,9 +132,48 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert_eq!(host.admissions.get(), 3);
         assert_eq!(host.presentations.get(), 2);
 
-        clear_figure(Some(owner)).unwrap();
+        let alias = table.value().clone();
+        let delete = |target: &Value| {
+            futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
+                &runtime,
+                "delete",
+                std::slice::from_ref(target),
+                0,
+            ))
+        };
+        host.reject_before_commit.set(true);
+        assert!(delete(&alias).is_err());
+        assert!(graphics_receiver_valid(selection.receiver()));
+        assert_eq!(host.presentations.get(), 2);
+        assert_eq!(clone_figure(owner).unwrap().ui_tables().len(), 1);
+        host.reject_before_commit.set(false);
+        host.expected_tables.set(0);
+        assert!(delete(&alias).is_ok());
+        assert_eq!(host.presentations.get(), 3);
+        assert!(clone_figure(owner).unwrap().ui_tables().is_empty());
         assert!(!graphics_receiver_valid(selection.receiver()));
         assert!(read_data(&selection, Some(&runtime), "get").is_err());
+        let Value::HandleObject(original) = table.value() else {
+            panic!("expected native table handle");
+        };
+        assert!(!crate::is_handle_valid(original));
+
+        host.expected_tables.set(1);
+        let replacement = create_table().unwrap();
+        let replacement = crate::builtins::plotting::properties::select_graphics_property(
+            replacement.value(),
+            "test",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(selection.receiver().kind(), replacement.receiver().kind());
+        assert!(!selection.receiver().shares_lease(replacement.receiver()));
+        assert!(delete(&alias).is_err());
+        assert!(graphics_receiver_valid(replacement.receiver()));
+        assert_eq!(host.presentations.get(), 4);
+        clear_figure(Some(owner)).unwrap();
+        assert!(!graphics_receiver_valid(replacement.receiver()));
+        assert!(read_data(&replacement, Some(&runtime), "get").is_err());
         close_figure(Some(owner)).unwrap();
     });
 }

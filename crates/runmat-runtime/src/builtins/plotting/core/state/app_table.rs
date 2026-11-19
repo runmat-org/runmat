@@ -6,7 +6,10 @@ use super::callbacks::{
 use super::*;
 use crate::builtins::plotting::coordinate_admission::terminal;
 pub(crate) use crate::builtins::plotting::coordinate_admission::CoordinateWork;
-use crate::context::{RuntimeContext, RuntimeGraphicsScene, RuntimeGraphicsSceneProposal};
+use crate::context::{
+    RuntimeContext, RuntimeGraphicsPresentationService, RuntimeGraphicsScene,
+    RuntimeGraphicsSceneProposal,
+};
 use crate::execution::RootedValue;
 use runmat_plot::plots::figure::UiTablePresentation;
 use runmat_value::Value;
@@ -161,20 +164,7 @@ pub(crate) async fn create(
         publication.child = Some(receiver.clone());
         (entry, selection.figure_receiver().clone())
     };
-    let scene = RuntimeGraphicsScene {
-        receiver: parent_receiver.clone(),
-        snapshot: entry.clone(),
-    };
-    let mut presentation = std::pin::pin!(crate::context::complete_selected_graphics(
-        runtime,
-        service.as_ref(),
-        scene
-    ));
-    std::future::poll_fn(|cx| {
-        let _scope = runtime.enter();
-        core::future::Future::poll(presentation.as_mut(), cx)
-    })
-    .await?;
+    present(runtime, service.as_ref(), &entry, &parent_receiver).await?;
     work.check()?;
     if !graphics_receiver_valid(&receiver) {
         return Err(error("app table retired during presentation"));
@@ -189,6 +179,186 @@ pub(crate) async fn create(
         scene: Some(&entry.scene_lease),
     });
     Ok(root)
+}
+
+const DELETE: &str = "delete";
+
+/// Refuse generic flag-only deletion of an actual table receiver. The exact
+/// lease, session-owned Data and original Figure must all still agree.
+pub(crate) async fn try_delete(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+) -> BuiltinResult<bool> {
+    let Value::HandleObject(handle) = value else {
+        return Ok(false);
+    };
+    if handle.class_name != runmat_types::standard::UI_TABLE {
+        return Ok(false);
+    }
+    let actual = runmat_gc::gc_with_value(&handle.target, |object| {
+        matches!(object, Value::Object(object) if object.graphics_receiver().is_some_and(|receiver|
+            matches!(receiver.kind(), GraphicsReceiverKind::UiTable { .. })))
+    })
+    .ok();
+    // A project class with the same display name retains regular dispatch.
+    if actual == Some(false) {
+        return Ok(false);
+    }
+    let retired = || deletion_error("app table handle is retired");
+    let selection = crate::builtins::plotting::properties::select_graphics_property(value, DELETE)?
+        .ok_or_else(retired)?;
+    let GraphicsReceiverKind::UiTable { id, .. } = selection.receiver().kind() else {
+        return Err(retired());
+    };
+    let runtime =
+        runtime.ok_or_else(|| deletion_error("app table deletion needs its selected runtime"))?;
+    let work = CoordinateWork::admit(Some(runtime), DELETE)?;
+    let service = runtime
+        .service_ports()
+        .require_graphics_presentation(DELETE)
+        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
+        .clone();
+    let owner = selection.figure_handle();
+    let (source, revision) = {
+        let guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|source| map_figure_error(DELETE, source))?;
+        if !state
+            .ui_table_receivers
+            .get(&id)
+            .is_some_and(|entry| entry.data.is_visible_to(Some(runtime)))
+        {
+            return Err(deletion_error("app table data belongs to another runtime"));
+        }
+        (state.figure.snapshot(), state.revision)
+    };
+    let budget = source
+        .retained_snapshot_bytes()
+        .ok_or_else(|| deletion_error("removal scene retention overflowed"))?;
+    let proposal = RuntimeGraphicsSceneProposal::from_property(&selection, &source, budget)?;
+    {
+        let _scope = runtime.enter();
+        service.admit_scene_update(&proposal)?;
+    }
+    work.check()?;
+    let mut candidate = source.as_ref().clone();
+    if !candidate.remove_ui_table(id)
+        || candidate
+            .retained_snapshot_bytes()
+            .is_none_or(|bytes| bytes > budget)
+    {
+        return Err(deletion_error(
+            "app table removal does not fit the admitted scene",
+        ));
+    }
+    let mut retirement = retire_revoked_values_on_exit(Some(runtime));
+    let (removed, entry) = {
+        let mut guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|source| map_figure_error(DELETE, source))?;
+        if state.revision != revision || !FigureOwner::ptr_eq(&source, &state.figure.snapshot()) {
+            return Err(deletion_error("app figure changed during table removal"));
+        }
+        let state = get_state_mut(&mut guard, owner);
+        state.figure = candidate.into();
+        let removed = state.ui_table_receivers.remove(&id);
+        state.revision = state.revision.wrapping_add(1);
+        (
+            removed,
+            FigureSnapshotEntry {
+                handle: owner,
+                revision: state.revision,
+                scene_lease: state.scene_lease.clone(),
+                figure: state.figure.snapshot(),
+            },
+        )
+    };
+    retirement.arm();
+    drop(removed);
+    drop(retirement);
+    drop(source);
+    let mut repaint = RemovalRepaint {
+        runtime,
+        entry,
+        parent: selection.figure_receiver().clone(),
+        acknowledged: false,
+    };
+    present(runtime, service.as_ref(), &repaint.entry, &repaint.parent).await?;
+    repaint.acknowledged = true;
+    Ok(true)
+}
+
+/// If the future is cancelled or a host cannot acknowledge the new frame,
+/// keep the removal and stage the current Figure for correction. Success is
+/// returned only after the selected renderer's real receipt.
+struct RemovalRepaint<'a> {
+    runtime: &'a RuntimeContext,
+    entry: FigureSnapshotEntry,
+    parent: GraphicsReceiverRef,
+    acknowledged: bool,
+}
+
+impl Drop for RemovalRepaint<'_> {
+    fn drop(&mut self) {
+        let _scope = self.runtime.enter();
+        if !self.acknowledged {
+            if let Ok(service) = self
+                .runtime
+                .service_ports()
+                .require_graphics_presentation(DELETE)
+            {
+                let _ = service.stage_scene(self.parent.clone());
+            }
+        }
+        let still_current = {
+            let guard = registry();
+            guard
+                .figures
+                .get(&self.entry.handle)
+                .is_some_and(|state| state.scene_lease.shares_lease(&self.entry.scene_lease))
+        };
+        if still_current {
+            notify_event(FigureEventView {
+                handle: self.entry.handle,
+                kind: FigureEventKind::Updated,
+                revision: Some(self.entry.revision),
+                figure: Some(self.entry.figure.as_ref()),
+                receiver: Some(&self.parent),
+                scene: Some(&self.entry.scene_lease),
+            });
+        }
+    }
+}
+
+async fn present(
+    runtime: &RuntimeContext,
+    service: &dyn RuntimeGraphicsPresentationService,
+    entry: &FigureSnapshotEntry,
+    parent: &GraphicsReceiverRef,
+) -> BuiltinResult<()> {
+    let scene = RuntimeGraphicsScene {
+        receiver: parent.clone(),
+        snapshot: entry.clone(),
+    };
+    let mut presentation = std::pin::pin!(crate::context::complete_selected_graphics(
+        runtime, service, scene
+    ));
+    std::future::poll_fn(|cx| {
+        let _scope = runtime.enter();
+        core::future::Future::poll(presentation.as_mut(), cx)
+    })
+    .await
+}
+
+fn deletion_error(detail: &'static str) -> RuntimeError {
+    terminal(
+        crate::build_runtime_error(format!("{DELETE}: {detail}"))
+            .with_builtin(DELETE)
+            .with_identifier("RunMat:graphics:AppTableDelete")
+            .build(),
+    )
 }
 
 pub(crate) fn read_data(

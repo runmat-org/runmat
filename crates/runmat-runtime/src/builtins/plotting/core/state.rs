@@ -4666,6 +4666,8 @@ pub fn import_figure(figure: Figure) -> FigureHandle {
 }
 
 pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, FigureError> {
+    let runtime = crate::context::legacy::active();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let mut reg = registry();
     let handle = target.unwrap_or(reg.current);
     let retired = {
@@ -4698,6 +4700,7 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
         .figure
         .clone();
     drop(reg);
+    retirement.arm();
     drop(retired);
     notify_with_figure(handle, &figure_clone, FigureEventKind::Cleared);
     Ok(handle)
