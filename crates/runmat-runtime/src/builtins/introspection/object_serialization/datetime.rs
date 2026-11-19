@@ -1,13 +1,15 @@
 //! Native MAT value payloads for civil and fixed-offset datetime.
 
 use crate::{
+    builtins::io::mat::format::{MatArray, MatClass, MatData},
     context::{
         host_allocation::{
             host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError,
+            HostAllocationPlan,
         },
         RuntimeContext,
     },
-    execution::RootedValue,
+    execution::{CpuCooperationBudget, RootedValue},
     BuiltinResult,
 };
 use runmat_types::standard::{
@@ -15,7 +17,10 @@ use runmat_types::standard::{
     DATETIME_INSTANT_SECONDS_PROPERTY as SECONDS, DATETIME_SERIAL_PROPERTY as SERIAL,
     DATETIME_TIME_ZONE_PROPERTY as ZONE,
 };
-use runmat_value::{zoned_datetime::ZonedArray, NumericDType, ObjectInstance, StructValue, Value};
+use runmat_value::{
+    zoned_datetime::ZonedArray, NumericDType, ObjectInstance, StructValue, Utf16CodeUnit, Utf8Text,
+    Utf8TextCharBuilder, Value,
+};
 
 const FORMAT: &str = "Format";
 
@@ -60,8 +65,6 @@ fn is_scalar_text(value: &Value) -> bool {
             array.rows == 1
                 && crate::builtins::common::shape::effective_rank(array.shape()) == 2
                 && array.validate_layout().is_ok()
-                && char::decode_utf16(array.data().iter().map(|unit| unit.raw()))
-                    .all(|ch| ch.is_ok())
         }
         _ => false,
     }
@@ -70,6 +73,63 @@ fn is_scalar_text(value: &Value) -> bool {
 pub(super) fn validate_envelope(value_class: bool) -> BuiltinResult<()> {
     if !value_class {
         return Err(error("datetime requires a MAT value-class envelope"));
+    }
+    Ok(())
+}
+
+/// A built-in date payload contains only primitive numeric planes and character
+/// rows. Establish this before the general MAT reader visits its children.
+pub(super) fn validate_wire(array: &MatArray) -> BuiltinResult<()> {
+    let MatData::Struct {
+        field_names,
+        field_values,
+    } = &array.data
+    else {
+        return Err(error("datetime requires its saved property structure"));
+    };
+    if array.class != MatClass::Struct
+        || array.dims != [1, 1]
+        || field_names.len() != field_values.len()
+        || !(1..=4).contains(&field_names.len())
+    {
+        return Err(error("invalid datetime MAT property structure"));
+    }
+    let get = |name: &str| {
+        field_names
+            .iter()
+            .zip(field_values)
+            .find_map(|(key, value)| (key == name).then_some(value))
+    };
+    let numeric = |field, class, dtype| {
+        get(field).is_some_and(|value| {
+            value.class == class
+                && matches!(&value.data, MatData::Numeric { real, imag: None }
+            if real.numeric_dtype() == dtype)
+        })
+    };
+    let character = |value: &MatArray| {
+        value.class == MatClass::Char && matches!(&value.data, MatData::Char { .. })
+    };
+    if get(SECONDS).is_some() || get(NANOS).is_some() {
+        if field_names.len() != 4
+            || !numeric(SECONDS, MatClass::Int64, NumericDType::I64)
+            || !numeric(NANOS, MatClass::UInt32, NumericDType::U32)
+            || !get(ZONE).is_some_and(character)
+            || !get(FORMAT).is_some_and(character)
+        {
+            return Err(error("invalid zoned datetime MAT fields"));
+        }
+    } else {
+        let format = get(FORMAT);
+        let zone = get(ZONE);
+        if !(numeric(SERIAL, MatClass::Double, NumericDType::F64)
+            || numeric(SERIAL, MatClass::Single, NumericDType::F32))
+            || format.is_some_and(|value| !character(value))
+            || zone.is_some_and(|value| !character(value))
+            || field_names.len() != 1 + usize::from(format.is_some()) + usize::from(zone.is_some())
+        {
+            return Err(error("invalid civil datetime MAT fields"));
+        }
     }
     Ok(())
 }
@@ -99,9 +159,10 @@ fn validate_civil<'a>(count: usize, get: impl Fn(&str) -> Option<&'a Value>) -> 
     Ok(())
 }
 
-pub(super) fn prepare(
+pub(super) async fn prepare(
     object: &ObjectInstance,
     runtime: Option<&RuntimeContext>,
+    authority: Option<&CapturedHostAllocation>,
 ) -> BuiltinResult<RootedValue> {
     if object.dynamic_property_count() != 0
         || object.has_native_payload()
@@ -109,14 +170,19 @@ pub(super) fn prepare(
     {
         return Err(error("datetime MAT values cannot carry extra object state"));
     }
-    let authority = capture(runtime)?;
+    let mut work = SchemaWork::new(runtime, authority)?;
     if let Some(source) = ZonedArray::from_object(object).map_err(error)? {
-        ZonedMatFields::read(object.property_count(), |field| object.property(field))?;
-        validate_instants(source, runtime, authority.as_ref())?;
+        let fields = ZonedMatFields::read(object.property_count(), |field| object.property(field))?;
+        work.validate_text(fields.format).await?;
+        work.validate_instants(source).await?;
     } else {
         validate_civil(object.property_count(), |field| object.property(field))?;
+        if let Some(format) = object.property(FORMAT) {
+            work.validate_text(format).await?;
+        }
     }
-    match runtime.zip(authority.as_ref()) {
+    work.check()?;
+    match runtime.zip(authority) {
         Some((runtime, authority)) => {
             crate::execution::structure::construct_struct_from_fields_in_captured_context(
                 runtime,
@@ -131,11 +197,12 @@ pub(super) fn prepare(
     }
 }
 
-pub(super) fn restore(
+pub(super) async fn restore(
     fields: &StructValue,
     runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<RootedValue> {
     let authority = capture(runtime)?;
+    let mut work = SchemaWork::new(runtime, authority.as_ref())?;
     if !fields
         .fields
         .iter()
@@ -143,20 +210,29 @@ pub(super) fn restore(
     {
         // A stripped payload without a serial field is not a civil datetime.
         validate_civil(fields.fields.len(), |field| fields.fields.get(field))?;
+        if let Some(format) = fields.fields.get(FORMAT) {
+            work.validate_text(format).await?;
+        }
         return publish(runtime, authority.as_ref(), fields.fields.iter());
     }
     let fields = ZonedMatFields::read(fields.fields.len(), |field| fields.fields.get(field))?;
-    let convert = |value| match runtime.zip(authority.as_ref()) {
-        Some((runtime, authority)) => {
-            crate::call::argument_text::convert_validated_text_captured(value, runtime, authority)
-        }
-        None => crate::call::argument_text::convert(value, None),
+    // Supported zone identifiers are ASCII and at most six code units.
+    let zone_len = if let Value::CharArray(array) = fields.zone {
+        array.data().len()
+    } else {
+        utf8_text(fields.zone)
+            .expect("validated text")
+            .as_str()
+            .len()
     };
-    let zone = convert(fields.zone)?;
+    if zone_len > 6 {
+        return Err(error("zoned datetime requires a fixed-offset TimeZone"));
+    }
+    let zone = work.copy_text(fields.zone).await?;
     let source =
         ZonedArray::from_fields(fields.seconds, fields.nanos, zone.as_str()).map_err(error)?;
-    validate_instants(source, runtime, authority.as_ref())?;
-    let format = Value::String(convert(fields.format)?.into());
+    work.validate_instants(source).await?;
+    let format = Value::String(work.copy_text(fields.format).await?.into());
     let zone = Value::String(zone.into());
     publish(
         runtime,
@@ -195,7 +271,9 @@ fn publish<'a>(
     }
 }
 
-fn capture(runtime: Option<&RuntimeContext>) -> BuiltinResult<Option<CapturedHostAllocation>> {
+pub(super) fn capture(
+    runtime: Option<&RuntimeContext>,
+) -> BuiltinResult<Option<CapturedHostAllocation>> {
     runtime
         .map(CapturedHostAllocation::capture)
         .transpose()
@@ -214,33 +292,172 @@ fn allocation_error(
     )
 }
 
-fn validate_instants(
-    source: ZonedArray<'_>,
-    runtime: Option<&RuntimeContext>,
-    authority: Option<&CapturedHostAllocation>,
-) -> BuiltinResult<()> {
-    let check = || {
-        if let Some((runtime, authority)) = runtime.zip(authority) {
+struct SchemaWork<'a> {
+    runtime: Option<&'a RuntimeContext>,
+    authority: Option<&'a CapturedHostAllocation>,
+    budget: Option<CpuCooperationBudget>,
+}
+
+fn utf8_text(value: &Value) -> Option<&Utf8Text> {
+    match value {
+        Value::String(text) => text.text_ref(),
+        Value::StringArray(array) => array.data().first().and_then(|text| text.text_ref()),
+        _ => None,
+    }
+}
+
+impl<'a> SchemaWork<'a> {
+    fn new(
+        runtime: Option<&'a RuntimeContext>,
+        authority: Option<&'a CapturedHostAllocation>,
+    ) -> BuiltinResult<Self> {
+        if runtime.is_some() != authority.is_some() {
+            return Err(allocation_error(
+                runtime,
+                HostAllocationError::StaleAuthority,
+            ));
+        }
+        let budget = runtime.zip(authority).map(|(runtime, authority)| {
+            CpuCooperationBudget::new(runtime.execution().clone(), authority.cancellation_token())
+        });
+        let work = Self {
+            runtime,
+            authority,
+            budget,
+        };
+        work.check()?;
+        Ok(work)
+    }
+
+    fn check(&self) -> BuiltinResult<()> {
+        if let Some((runtime, authority)) = self.runtime.zip(self.authority) {
             authority
                 .check(runtime)
                 .map_err(|source| allocation_error(Some(runtime), source))?;
         }
         Ok(())
-    };
-    check()?;
-    for index in 0..source.len() {
-        if index.is_multiple_of(1024) {
-            check()?;
+    }
+
+    fn limit(&self) -> usize {
+        self.budget
+            .as_ref()
+            .and_then(CpuCooperationBudget::remaining_until_turn)
+            .map_or(256, |remaining| remaining.get().min(256) as usize)
+    }
+
+    async fn completed(&mut self, count: usize) -> BuiltinResult<()> {
+        self.check()?;
+        if let Some(budget) = &mut self.budget {
+            budget
+                .checkpoint(count as u64)
+                .await
+                .map_err(|cause| cause.into_runtime_error_in_context(self.runtime))?;
         }
-        if let Some(value) = source.at(index).map_err(error)? {
-            if crate::context::RuntimeCalendarInstant::from_posix_instant(value).is_none() {
-                return Err(error(
-                    "zoned datetime MAT instant is outside the supported calendar range",
-                ));
+        self.check()
+    }
+
+    async fn each_character(
+        &mut self,
+        units: &[Utf16CodeUnit],
+        mut visit: impl FnMut(char) -> BuiltinResult<()>,
+    ) -> BuiltinResult<()> {
+        self.check()?;
+        let mut decoded = char::decode_utf16(units.iter().map(|unit| unit.raw()));
+        loop {
+            let mut count = 0;
+            for character in decoded.by_ref().take(self.limit()) {
+                visit(character.map_err(|_| error("invalid datetime MAT text encoding"))?)?;
+                count += 1;
             }
+            if count == 0 {
+                return self.check();
+            }
+            self.completed(count).await?;
         }
     }
-    check()
+
+    async fn validate_text(&mut self, value: &Value) -> BuiltinResult<()> {
+        match value {
+            Value::CharArray(array) => self.each_character(array.data(), |_| Ok(())).await,
+            _ => self.check(),
+        }
+    }
+
+    async fn copy_text(&mut self, value: &Value) -> BuiltinResult<Utf8Text> {
+        self.check()?;
+        let Value::CharArray(array) = value else {
+            let text = utf8_text(value).expect("validated text");
+            return match self.runtime.zip(self.authority) {
+                Some((runtime, authority)) => {
+                    crate::call::argument_text::retain_captured(text, runtime, authority)
+                }
+                None => Ok(text.clone()),
+            };
+        };
+        let runtime = self.runtime;
+        let failure = |cause| allocation_error(runtime, cause);
+        let mut bytes = 0usize;
+        self.each_character(array.data(), |character| {
+            bytes = bytes
+                .checked_add(character.len_utf8())
+                .ok_or_else(|| failure(HostAllocationError::Overflow))?;
+            Ok(())
+        })
+        .await?;
+        if let Some((runtime, authority)) = runtime.zip(self.authority) {
+            let physical = Utf8Text::requested_bytes_for_capacity(bytes)
+                .map_err(|cause| failure(cause.into()))?;
+            let retained = HostAllocationPlan::retained_exact_output_bytes(
+                u64::try_from(physical).map_err(|_| failure(HostAllocationError::Overflow))?,
+                usize::from(bytes != 0),
+            )
+            .map_err(failure)?;
+            let plan = HostAllocationPlan::new(0, retained).map_err(failure)?;
+            if let Some(receipt) = authority.admit(runtime, plan).map_err(failure)? {
+                let permit = receipt.output_permit(runtime).map_err(failure)?;
+                let mut output = Utf8TextCharBuilder::try_new(bytes, &permit)
+                    .map_err(|cause| failure(cause.into()))?;
+                self.each_character(array.data(), |character| {
+                    output
+                        .try_push(character)
+                        .map_err(|cause| failure(cause.into()))
+                })
+                .await?;
+                receipt.checkpoint(runtime).map_err(failure)?;
+                return output.try_finish().map_err(|cause| failure(cause.into()));
+            }
+        }
+        let mut output = String::new();
+        output
+            .try_reserve_exact(bytes)
+            .map_err(|cause| error(format!("could not allocate datetime MAT text: {cause}")))?;
+        self.each_character(array.data(), |character| {
+            output.push(character);
+            Ok(())
+        })
+        .await?;
+        Ok(Utf8Text::new(output))
+    }
+
+    async fn validate_instants(&mut self, source: ZonedArray<'_>) -> BuiltinResult<()> {
+        self.check()?;
+        let mut start = 0usize;
+        while start < source.len() {
+            let end = start.saturating_add(self.limit()).min(source.len());
+            for index in start..end {
+                if let Some(value) = source.at(index).map_err(error)? {
+                    if crate::context::RuntimeCalendarInstant::from_posix_instant(value).is_none() {
+                        return Err(error(
+                            "zoned datetime MAT instant is outside the supported calendar range",
+                        ));
+                    }
+                }
+            }
+            self.completed(end - start).await?;
+            start = end;
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn error(message: impl Into<String>) -> crate::RuntimeError {

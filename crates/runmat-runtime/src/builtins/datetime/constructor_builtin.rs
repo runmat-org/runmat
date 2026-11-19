@@ -1,7 +1,7 @@
 use super::capabilities::{
     BUILTIN_NAME, DATETIME_CLASS, DATETIME_GPU_INPUT_EXTENSION,
     DATETIME_LEGACY_COMPONENT_ARITY_EXTENSION, DATETIME_LOGICAL_INPUT_EXTENSION,
-    DATETIME_RAW_DATENUM_EXTENSION, DEFAULT_DATETIME_FORMAT,
+    DATETIME_RAW_DATENUM_EXTENSION, DEFAULT_DATETIME_FORMAT, FORMAT_FIELD,
 };
 use super::*;
 
@@ -14,6 +14,14 @@ struct DatetimeOptions<'a> {
     convert_from: Option<zoned::OptionText<'a>>,
     input_format: Option<zoned::OptionText<'a>>,
     time_zone: Option<zoned::OptionText<'a>>,
+}
+
+fn option_preview(text: &str) -> &str {
+    let mut end = text.len().min(64);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
 }
 
 fn parse_trailing_options<'a>(
@@ -37,6 +45,7 @@ fn parse_trailing_options<'a>(
         } else if name.eq_ignore_ascii_case("timezone") {
             &mut options.time_zone
         } else {
+            let name = option_preview(name);
             return Err(datetime_argument_error(format!(
                 "datetime: unsupported option '{name}'"
             )));
@@ -120,7 +129,8 @@ pub(super) async fn datetime_builtin(
     if let Some(convert_from) = options.convert_from.as_deref() {
         if !convert_from.eq_ignore_ascii_case("datenum") {
             return Err(datetime_argument_error(format!(
-                "datetime: unsupported ConvertFrom value '{convert_from}'"
+                "datetime: unsupported ConvertFrom value '{}'",
+                option_preview(convert_from)
             )));
         }
         if positional_inputs.len() != 1 {
@@ -181,8 +191,20 @@ pub(super) async fn datetime_builtin(
             .map_err(|source| datetime_execution_error(runtime.as_ref(), source))?;
     }
     let has_convert_from = options.convert_from.is_some();
-    let format = options.format.as_deref().map(str::to_owned);
-    let input_format = options.input_format.as_deref().map(str::to_owned);
+    let format = options
+        .format
+        .as_ref()
+        .map(|text| {
+            posix
+                .retain_option(text)
+                .map(|text| Value::String(text.into()))
+        })
+        .transpose()?;
+    let input_format = options
+        .input_format
+        .as_ref()
+        .map(|text| posix.retain_option(text))
+        .transpose()?;
     drop(options);
     let positional_inputs = args.into_range(..positional_end)?;
     let positional = positional_inputs
@@ -203,11 +225,11 @@ pub(super) async fn datetime_builtin(
     match positional.len() {
         0 => {
             let now = current_naive_local(runtime.as_ref())?;
-            datetime_object_from_serials(
+            datetime_object_from_serials_with_format_value(
                 runtime.as_ref(),
                 vec![datenum_from_naive(now)],
                 vec![1, 1],
-                format.unwrap_or_else(|| DEFAULT_DATETIME_FORMAT.to_string()),
+                format.unwrap_or_else(|| Value::from(DEFAULT_DATETIME_FORMAT)),
             )
         }
         1 => match &positional[0] {
@@ -215,9 +237,18 @@ pub(super) async fn datetime_builtin(
                 let serials = serials_from_datetime_value(&positional[0])?;
                 let format = match format {
                     Some(format) => format,
-                    None => datetime_format_from_value(&positional[0])?,
+                    None => match obj.property(FORMAT_FIELD) {
+                        Some(value) => match posix.option_text(value)? {
+                            Some(text) => Value::String(posix.retain_option(&text)?.into()),
+                            None if matches!(value, Value::String(_)) => {
+                                return Err(datetime_error("datetime: Format must not be missing"));
+                            }
+                            None => Value::from(DEFAULT_DATETIME_FORMAT),
+                        },
+                        None => Value::from(DEFAULT_DATETIME_FORMAT),
+                    },
                 };
-                datetime_object_from_serial_tensor(runtime.as_ref(), serials, format)
+                datetime_object_from_owned_parts(runtime.as_ref(), serials, format)
             }
             Value::Cell(_) => {
                 let (serials, shape, inferred_format) = parse_cell_text_input(
@@ -233,11 +264,11 @@ pub(super) async fn datetime_builtin(
                         .await
                         .map_err(|source| datetime_execution_error(runtime.as_ref(), source))?;
                 }
-                datetime_object_from_serials(
+                datetime_object_from_serials_with_format_value(
                     runtime.as_ref(),
                     serials,
                     shape,
-                    format.unwrap_or(inferred_format),
+                    format.unwrap_or_else(|| Value::string(inferred_format)),
                 )
             }
             Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
@@ -246,11 +277,11 @@ pub(super) async fn datetime_builtin(
                     input_format.as_deref(),
                     runtime.as_ref(),
                 )?;
-                datetime_object_from_serials(
+                datetime_object_from_serials_with_format_value(
                     runtime.as_ref(),
                     serials,
                     shape,
-                    format.unwrap_or(inferred_format),
+                    format.unwrap_or_else(|| Value::string(inferred_format)),
                 )
             }
             _ => {

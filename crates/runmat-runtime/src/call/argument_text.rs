@@ -56,34 +56,6 @@ pub fn convert(value: &Value, runtime: Option<&RuntimeContext>) -> Result<Utf8Te
     }
 }
 
-/// Materialize a scalar text field whose kind and layout the caller has
-/// validated, using the caller's existing allocation decision.
-pub(crate) fn convert_validated_text_captured(
-    value: &Value,
-    runtime: &RuntimeContext,
-    captured: &CapturedHostAllocation,
-) -> Result<Utf8Text, RuntimeError> {
-    match value {
-        Value::String(text) => {
-            let text = text
-                .as_str()
-                .ok_or_else(|| invalid("expected nonmissing scalar text"))?;
-            copy_parts_captured(&[text], runtime, captured)
-        }
-        Value::StringArray(array) => {
-            let [text] = array.data() else {
-                return Err(invalid("expected one scalar text field"));
-            };
-            let text = text
-                .as_str()
-                .ok_or_else(|| invalid("expected nonmissing scalar text"))?;
-            copy_parts_captured(&[text], runtime, captured)
-        }
-        Value::CharArray(array) => copy_chars_captured(array.data(), runtime, captured),
-        _ => Err(invalid("expected scalar text")),
-    }
-}
-
 /// Encode an already-validated domain character sequence directly in its
 /// final UTF-8 owner. Shape policy remains with the owning domain.
 pub(crate) fn copy_chars(
@@ -144,23 +116,42 @@ fn copy_chars_unbounded(characters: &[Utf16CodeUnit]) -> Result<Utf8Text, Runtim
         })
 }
 fn retain(text: &Utf8Text, runtime: Option<&RuntimeContext>) -> Result<Utf8Text, RuntimeError> {
+    let Some(runtime) = runtime else {
+        return Ok(text.clone());
+    };
+    let captured = CapturedHostAllocation::capture(runtime)
+        .map_err(|source| allocation(Some(runtime), source))?;
+    retain_captured(text, runtime, &captured)
+}
+
+/// Keep an already-validated original text owner under the caller's captured
+/// policy. Only an unclaimed allocation needs promotion.
+pub(crate) fn retain_captured(
+    text: &Utf8Text,
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+) -> Result<Utf8Text, RuntimeError> {
     let bytes = if text.has_retained_claim() {
         0
     } else {
         Utf8Text::requested_bytes_for_capacity(text.capacity())
-            .map_err(|e| allocation(runtime, e.into()))?
+            .map_err(|e| allocation(Some(runtime), e.into()))?
     };
-    let receipt = admit(runtime, bytes, usize::from(bytes != 0))?;
+    let receipt = captured
+        .admit(
+            runtime,
+            output_plan(Some(runtime), bytes, usize::from(bytes != 0))?,
+        )
+        .map_err(|source| allocation(Some(runtime), source))?;
     if let Some(receipt) = &receipt {
-        let context = runtime.expect("selected managed context");
         let permit = receipt
-            .output_permit(context)
-            .map_err(|e| allocation(runtime, e))?;
+            .output_permit(runtime)
+            .map_err(|e| allocation(Some(runtime), e))?;
         let text = text.clone().try_admit_exact(&permit);
         receipt
-            .checkpoint(context)
-            .map_err(|e| allocation(runtime, e))?;
-        text.map_err(|e| allocation(runtime, e.source().into()))
+            .checkpoint(runtime)
+            .map_err(|e| allocation(Some(runtime), e))?;
+        text.map_err(|e| allocation(Some(runtime), e.source().into()))
     } else {
         Ok(text.clone())
     }

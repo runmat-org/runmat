@@ -292,9 +292,23 @@ pub(super) fn datetime_object_from_serials(
     shape: Vec<usize>,
     format: impl Into<String>,
 ) -> BuiltinResult<Value> {
+    datetime_object_from_serials_with_format_value(
+        runtime,
+        serials,
+        shape,
+        Value::string(format.into()),
+    )
+}
+
+pub(super) fn datetime_object_from_serials_with_format_value(
+    runtime: Option<&crate::context::RuntimeContext>,
+    serials: Vec<f64>,
+    shape: Vec<usize>,
+    format: Value,
+) -> BuiltinResult<Value> {
     let tensor =
         Tensor::new(serials, shape).map_err(|err| datetime_error(format!("datetime: {err}")))?;
-    datetime_object_from_serial_tensor(runtime, tensor, format)
+    datetime_object_from_owned_parts(runtime, tensor, format)
 }
 
 pub(super) fn format_token_to_strftime(format: &str) -> String {

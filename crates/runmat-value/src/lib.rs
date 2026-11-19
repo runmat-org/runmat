@@ -124,5 +124,7 @@ pub use string_element::{StringElement, StringElementAdmissionError, StringEleme
 pub use symbolic::{SymbolicExpr, SymbolicFunction, SymbolicList};
 pub use trace::ValueTraceWorkspace;
 pub use transient::{validate_no_transient_sequence, TransientValueError};
-pub use utf8_text::{Utf16TextCopyError, Utf8Text, Utf8TextAdmissionError, Utf8TextExactCopy};
+pub use utf8_text::{
+    Utf16TextCopyError, Utf8Text, Utf8TextAdmissionError, Utf8TextCharBuilder, Utf8TextExactCopy,
+};
 pub use value::Value;

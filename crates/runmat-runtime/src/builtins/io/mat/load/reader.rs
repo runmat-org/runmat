@@ -135,6 +135,9 @@ fn restore_mat_array<'a>(
                 let payloads = field_values.split_off(count);
                 let mut restored = Vec::with_capacity(count);
                 for (kind, payload) in field_values.into_iter().zip(payloads) {
+                    if kind.class != MatClass::Logical {
+                        return Err(load_error("load: object element kind is not logical"));
+                    }
                     let MatData::Logical { data } = kind.data else {
                         return Err(load_error("load: object element kind is not logical"));
                     };
@@ -149,6 +152,9 @@ fn restore_mat_array<'a>(
                             ));
                         }
                     }
+                    crate::builtins::introspection::object_serialization::preflight_builtin_mat_object_payload(
+                        &class, &product, data[0] != 0, &payload,
+                    )?;
                     let payload = restore_mat_array(payload, runtime).await?;
                     crate::builtins::introspection::object_serialization::validate_mat_object_product_current(
                         &product, runtime,

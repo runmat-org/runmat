@@ -1156,8 +1156,16 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
         }));
     }
     let reader = make_runtime();
-    reader.set_current_class_product_resolver(Some(Rc::new(|_, _| {
-        panic!("built-in datetime MAT hydration must bypass the project class resolver")
+    reader.set_current_class_product_resolver(Some(Rc::new(|runtime, class| {
+        assert!(class.is(runmat_types::standard::DATETIME));
+        crate::context::admit_current_class_product_with(&runtime.clone(), move || async move {
+            Ok(
+                crate::context::CurrentClassProductResolution::RegisteredBuiltin(
+                    crate::class_registry::issue_builtin_class_in_context(&runtime, &class)
+                        .expect("registered datetime class"),
+                ),
+            )
+        })
     })));
     let restored = block_on(crate::call_builtin_async_in_context(
         &reader,

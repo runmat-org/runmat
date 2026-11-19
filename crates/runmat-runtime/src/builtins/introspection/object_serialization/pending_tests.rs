@@ -153,8 +153,11 @@ fn typed_mat_object_preparation_retains_pending_callback_receiver_and_retires_on
     });
 }
 
-fn selected_load_product(runtime: &crate::context::RuntimeContext) -> Rc<SelectedObjectClassFacts> {
-    let class = runmat_types::ClassIdentity::new("PendingMatLoad").expect("class identity");
+fn selected_load_product(
+    runtime: &crate::context::RuntimeContext,
+    class_name: &str,
+) -> Rc<SelectedObjectClassFacts> {
+    let class = runmat_types::ClassIdentity::new(class_name).expect("class identity");
     let method = LOADOBJ_METHOD.owned();
     let owner = runmat_types::ClassMethodOwner {
         declaring_class: class.clone(),
@@ -251,7 +254,7 @@ fn typed_object_record(
     }
 }
 
-fn pending_load_record() -> crate::builtins::io::mat::format::MatArray {
+fn pending_load_record(class_name: &str) -> crate::builtins::io::mat::format::MatArray {
     use crate::builtins::io::mat::format::{MatArray, MatClass, MatData};
     let child = typed_object_record(
         "PendingMatChild",
@@ -266,7 +269,7 @@ fn pending_load_record() -> crate::builtins::io::mat::format::MatArray {
         },
     );
     typed_object_record(
-        "PendingMatLoad",
+        class_name,
         false,
         MatArray {
             class: MatClass::Struct,
@@ -279,7 +282,9 @@ fn pending_load_record() -> crate::builtins::io::mat::format::MatArray {
     )
 }
 
-fn pending_load_record_with_later_depth() -> crate::builtins::io::mat::format::MatArray {
+fn pending_load_record_with_later_depth(
+    class_name: &str,
+) -> crate::builtins::io::mat::format::MatArray {
     use crate::builtins::io::mat::format::{MatArray, MatClass, MatData};
     let mut later = MatArray {
         class: MatClass::Double,
@@ -304,7 +309,7 @@ fn pending_load_record_with_later_depth() -> crate::builtins::io::mat::format::M
         dims: vec![1, 1],
         data: MatData::Struct {
             field_names: vec!["first".into(), "later".into()],
-            field_values: vec![pending_load_record(), later],
+            field_values: vec![pending_load_record(class_name), later],
         },
     }
 }
@@ -327,24 +332,31 @@ fn typed_mat_load_keeps_decoded_child_rooted_during_pending_selected_loadobj() {
                 methods: Default::default(),
             },
         );
-        let selected = selected_load_product(&runtime);
-        runtime.set_current_class_product_resolver(Some(Rc::new(move |runtime, class| {
-            let selected = Rc::clone(&selected);
-            crate::context::admit_current_class_product_with(&runtime.clone(), move || async move {
-                if class.display_name() == "PendingMatLoad" {
-                    return Ok(crate::context::CurrentClassProductResolution::Selected(
-                        selected,
-                    ));
-                }
-                crate::class_registry::issue_builtin_class_in_context(&runtime, &class)
-                    .map(crate::context::CurrentClassProductResolution::RegisteredBuiltin)
-                    .ok_or_else(|| {
-                        crate::build_runtime_error("test class product is absent").build()
-                    })
-            })
-        })));
-
-        for (complete, later_depth) in [(true, false), (false, false), (true, true)] {
+        for (class_name, complete, later_depth) in [
+            ("PendingMatLoad", true, false),
+            ("PendingMatLoad", false, false),
+            ("PendingMatLoad", true, true),
+            ("datetime", true, false),
+        ] {
+            let selected = selected_load_product(&runtime, class_name);
+            runtime.set_current_class_product_resolver(Some(Rc::new(move |runtime, class| {
+                let selected = Rc::clone(&selected);
+                crate::context::admit_current_class_product_with(
+                    &runtime.clone(),
+                    move || async move {
+                        if class.display_name() == class_name {
+                            return Ok(crate::context::CurrentClassProductResolution::Selected(
+                                selected,
+                            ));
+                        }
+                        crate::class_registry::issue_builtin_class_in_context(&runtime, &class)
+                            .map(crate::context::CurrentClassProductResolution::RegisteredBuiltin)
+                            .ok_or_else(|| {
+                                crate::build_runtime_error("test class product is absent").build()
+                            })
+                    },
+                )
+            })));
             let (release, gate) = oneshot::channel();
             let calls = Rc::new(Cell::new(0));
             let observed = Rc::clone(&calls);
@@ -377,8 +389,7 @@ fn typed_mat_load_keeps_decoded_child_rooted_during_pending_selected_loadobj() {
                             let Value::Struct(payload) = arguments.supplied()[0].clone() else {
                                 panic!("selected loadobj payload changed");
                             };
-                            let mut object =
-                                runmat_value::UnboundedObjectBuilder::new("PendingMatLoad");
+                            let mut object = runmat_value::UnboundedObjectBuilder::new(class_name);
                             for (name, value) in payload.clone().into_fields_unbounded() {
                                 object.insert(name, value);
                             }
@@ -392,12 +403,12 @@ fn typed_mat_load_keeps_decoded_child_rooted_during_pending_selected_loadobj() {
             .expect("bound call port");
             let mut future = if later_depth {
                 crate::builtins::io::mat::load::restore_typed_mat_entry_for_test(
-                    pending_load_record_with_later_depth(),
+                    pending_load_record_with_later_depth(class_name),
                     &runtime,
                 )
             } else {
                 crate::builtins::io::mat::load::restore_typed_mat_array_for_test(
-                    pending_load_record(),
+                    pending_load_record(class_name),
                     &runtime,
                 )
             };
@@ -423,6 +434,15 @@ fn typed_mat_load_keeps_decoded_child_rooted_during_pending_selected_loadobj() {
                         futures::executor::block_on(future).expect("typed object result");
                     assert!(matches!(restored.value(), Value::Object(object)
                         if matches!(object.property("child"), Some(Value::HandleObject(handle)) if handle.target == target)));
+                    if class_name == "datetime" {
+                        let saved = futures::executor::block_on(prepare_mat_object_element(
+                            restored.value().clone(),
+                            Some(&runtime),
+                        ))
+                        .expect("selected datetime uses its selected class save route");
+                        assert!(matches!(saved.value(), Value::Struct(payload)
+                            if matches!(payload.fields.get("child"), Some(Value::HandleObject(handle)) if handle.target == target)));
+                    }
                     drop(restored);
                 }
             } else {
@@ -437,4 +457,47 @@ fn typed_mat_load_keeps_decoded_child_rooted_during_pending_selected_loadobj() {
             assert!(runmat_gc::gc_clone_value(&target).is_err());
         }
     });
+}
+
+#[test]
+fn builtin_datetime_rejects_nested_wire_values_before_resolving_the_child_class() {
+    use crate::builtins::io::mat::format::{MatArray, MatClass, MatData};
+    let runtime = crate::context::RuntimeContext::new(Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ));
+    runtime.set_current_class_product_resolver(Some(Rc::new(|runtime, class| {
+        assert!(
+            class.is(runmat_types::standard::DATETIME),
+            "nested class must not resolve"
+        );
+        let builtin = crate::class_registry::issue_builtin_class_in_context(&runtime, &class)
+            .expect("registered datetime class");
+        crate::context::admit_current_class_product_with(&runtime, || async move {
+            Ok(crate::context::CurrentClassProductResolution::RegisteredBuiltin(builtin))
+        })
+    })));
+    let payload = MatArray {
+        class: MatClass::Struct,
+        dims: vec![1, 1],
+        data: MatData::Struct {
+            field_names: vec!["__serial".into(), "Format".into()],
+            field_values: vec![
+                MatArray {
+                    class: MatClass::Double,
+                    dims: vec![1, 1],
+                    data: MatData::Numeric {
+                        real: runmat_value::NumericStorage::F64(vec![1.0]),
+                        imag: None,
+                    },
+                },
+                pending_load_record("PendingMatLoad"),
+            ],
+        },
+    };
+    let malformed = typed_object_record("datetime", false, payload);
+    let error = futures::executor::block_on(
+        crate::builtins::io::mat::load::restore_typed_mat_array_for_test(malformed, &runtime),
+    )
+    .unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:MAT:InvalidZonedDatetime"));
 }

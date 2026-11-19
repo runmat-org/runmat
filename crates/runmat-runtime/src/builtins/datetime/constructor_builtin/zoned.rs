@@ -12,7 +12,7 @@ use runmat_value::{
 };
 
 pub(super) enum OptionText<'a> {
-    Borrowed(&'a str),
+    Borrowed(&'a Utf8Text),
     Decoded(Utf8Text),
 }
 
@@ -21,7 +21,7 @@ impl std::ops::Deref for OptionText<'_> {
 
     fn deref(&self) -> &str {
         match self {
-            Self::Borrowed(text) => text,
+            Self::Borrowed(text) => text.as_str(),
             Self::Decoded(text) => text.as_str(),
         }
     }
@@ -117,9 +117,9 @@ impl<'a> PosixWork<'a> {
     ) -> BuiltinResult<Option<OptionText<'b>>> {
         self.check()?;
         let text = match value {
-            Value::String(text) => text.as_str().map(OptionText::Borrowed),
+            Value::String(text) => text.text_ref().map(OptionText::Borrowed),
             Value::StringArray(array) if array.validate_layout().is_ok() => match array.data() {
-                [text] => text.as_str().map(OptionText::Borrowed),
+                [text] => text.text_ref().map(OptionText::Borrowed),
                 _ => None,
             },
             Value::CharArray(array)
@@ -144,12 +144,23 @@ impl<'a> PosixWork<'a> {
     }
 
     fn option_value(&self, text: Option<&OptionText<'_>>, default: &str) -> BuiltinResult<Value> {
-        self.check()?;
         match text {
-            Some(OptionText::Decoded(text)) => Ok(Value::String(text.clone().into())),
-            Some(OptionText::Borrowed(text)) => self.text(text),
+            Some(text) => Ok(Value::String(self.retain_option(text)?.into())),
             None => self.text(default),
         }
+    }
+
+    pub(super) fn retain_option(&self, text: &OptionText<'_>) -> BuiltinResult<Utf8Text> {
+        self.check()?;
+        let retained = match (text, self.context()) {
+            (OptionText::Borrowed(text), Some((runtime, authority))) => {
+                crate::call::argument_text::retain_captured(text, runtime, authority)?
+            }
+            (OptionText::Borrowed(text), None) => (*text).clone(),
+            (OptionText::Decoded(text), _) => text.clone(),
+        };
+        self.check()?;
+        Ok(retained)
     }
 }
 

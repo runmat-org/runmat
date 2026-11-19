@@ -315,14 +315,16 @@ pub(crate) fn prepare_mat_object_element(
         RootedValueLease::for_traced(&value).map_err(|error| error.into_runtime_error());
     async move {
         let _input_root = input_root?;
+        let selected_facts = crate::object::protocol::selected_graph_receiver_facts(&value)?;
         if let Value::HandleObject(handle) = &value {
-            if handle.class_name.is(runmat_types::standard::DATETIME) {
+            if selected_facts.is_none() && handle.class_name.is(runmat_types::standard::DATETIME) {
                 datetime::validate_envelope(false)?;
             }
         }
         if let Value::Object(object) = &value {
-            if object.is_class(runmat_types::standard::DATETIME) {
-                return datetime::prepare(object, runtime);
+            if selected_facts.is_none() && object.is_class(runmat_types::standard::DATETIME) {
+                let authority = datetime::capture(runtime)?;
+                return datetime::prepare(object, runtime, authority.as_ref()).await;
             }
             if object.is_class(runmat_types::standard::DECOMPOSITION) {
                 let selected = runtime.ok_or_else(|| {
@@ -338,7 +340,7 @@ pub(crate) fn prepare_mat_object_element(
                 .await?;
             }
         }
-        if let Some(facts) = crate::object::protocol::selected_graph_receiver_facts(&value)? {
+        if let Some(facts) = selected_facts {
             let method = facts.method(&SAVEOBJ_METHOD.owned());
             if let Some(method) = method {
                 if method.is_abstract {
@@ -505,15 +507,6 @@ pub(crate) async fn resolve_mat_object_class(
     if class.is(runmat_types::standard::DATETIME) {
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::class_registry::ensure_datetime_registered();
-        let issuance = match runtime {
-            Some(runtime) => crate::class_registry::issue_builtin_class_in_context(runtime, &class),
-            None => crate::class_registry::issue_builtin_class_ordinary(&class),
-        }
-        .ok_or_else(|| datetime::error("datetime requires its built-in MAT class"))?;
-        return Ok((
-            class,
-            crate::context::CurrentClassProductResolution::RegisteredBuiltin(issuance),
-        ));
     }
     if class.is(runmat_types::standard::TABLE) || class.is(runmat_types::standard::CATEGORICAL) {
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
@@ -564,6 +557,27 @@ pub(crate) fn validate_mat_object_product_current(
     Ok(())
 }
 
+fn builtin_mat_datetime(
+    class: &runmat_types::ClassIdentity,
+    product: &crate::context::CurrentClassProductResolution,
+) -> bool {
+    class.is(runmat_types::standard::DATETIME)
+        && matches!(product, crate::context::CurrentClassProductResolution::RegisteredBuiltin(issuance) if issuance.class() == class)
+}
+
+pub(crate) fn preflight_builtin_mat_object_payload(
+    class: &runmat_types::ClassIdentity,
+    product: &crate::context::CurrentClassProductResolution,
+    handle: bool,
+    array: &crate::builtins::io::mat::format::MatArray,
+) -> crate::BuiltinResult<()> {
+    if builtin_mat_datetime(class, product) {
+        datetime::validate_envelope(!handle)?;
+        datetime::validate_wire(array)?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn restore_mat_object_element(
     class: &runmat_types::ClassIdentity,
     product: &crate::context::CurrentClassProductResolution,
@@ -571,22 +585,15 @@ pub(crate) async fn restore_mat_object_element(
     payload: Value,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> crate::BuiltinResult<RootedValue> {
-    if class.is(runmat_types::standard::DATETIME) {
+    if builtin_mat_datetime(class, product) {
         validate_mat_object_product_current(product, runtime)?;
         datetime::validate_envelope(!handle)?;
-        let crate::context::CurrentClassProductResolution::RegisteredBuiltin(issuance) = product
-        else {
-            return Err(datetime::error("datetime requires its built-in MAT class"));
-        };
-        if issuance.class() != class {
-            return Err(datetime::error("datetime requires its built-in MAT class"));
-        }
         let Value::Struct(fields) = payload else {
             return Err(datetime::error(
                 "datetime requires its saved property structure",
             ));
         };
-        return datetime::restore(&fields, runtime);
+        return datetime::restore(&fields, runtime).await;
     }
     let payload = RootedValue::in_optional_context(payload, runtime)?;
     validate_mat_object_product_current(product, runtime)?;

@@ -423,6 +423,77 @@ fn public_datetime_posix_agrees_on_rank_zero_and_empty_geometry() {
     }
 }
 
+#[test]
+fn datetime_mat_text_and_instant_scans_yield_under_original_authority() {
+    use crate::builtins::introspection::object_serialization::prepare_mat_object_element;
+    use crate::context::{host_effect::ManagedHostEffectLedger, RuntimeServicePorts};
+    use runmat_types::standard::{
+        DATETIME_INSTANT_NANOS_PROPERTY as NANOS, DATETIME_INSTANT_SECONDS_PROPERTY as SECONDS,
+    };
+    use runmat_value::{CharArray, IntegerStorage, UnboundedObjectBuilder};
+
+    for long_text in [true, false] {
+        let ledger = ManagedHostEffectLedger::new(1 << 20);
+        let parallel = Rc::new(ComponentParallel {
+            finite: Cell::new(false),
+            ledger: ledger.clone(),
+        });
+        let turns = Rc::new(Cell::new(0));
+        let dropped = Rc::new(Cell::new(false));
+        let ready = Rc::new(Cell::new(false));
+        let runtime = RuntimeContext::new(Rc::new(PendingDateService {
+            turns: turns.clone(),
+            dropped: dropped.clone(),
+            ready: Some(ready.clone()),
+            quantum: 64,
+        }))
+        .with_service_ports(RuntimeServicePorts::default().with_parallel(parallel.clone()));
+        let count = if long_text { 1 } else { 129 };
+        let mut datetime = UnboundedObjectBuilder::new("datetime");
+        datetime.insert(
+            SECONDS.into(),
+            Value::Tensor(
+                Tensor::new_integer(IntegerStorage::I64(vec![0; count]), vec![count, 1]).unwrap(),
+            ),
+        );
+        datetime.insert(
+            NANOS.into(),
+            Value::Tensor(
+                Tensor::new_integer(IntegerStorage::U32(vec![0; count]), vec![count, 1]).unwrap(),
+            ),
+        );
+        datetime.insert("TimeZone".into(), Value::from("UTC"));
+        datetime.insert(
+            "Format".into(),
+            if long_text {
+                Value::CharArray(CharArray::new_row(&"😀".repeat(129)))
+            } else {
+                Value::from("yyyy-MM-dd")
+            },
+        );
+        let mut task = Box::pin(prepare_mat_object_element(
+            Value::Object(datetime.finish()),
+            Some(&runtime),
+        ));
+        let waker = futures::task::noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(task.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(turns.get(), 1);
+        parallel.finite.set(true);
+        ready.set(true);
+        let Poll::Ready(Err(error)) = task.as_mut().poll(&mut cx) else {
+            panic!("the MAT validation must stop when its initial owner changes");
+        };
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:parallel:InfrastructureFailure")
+        );
+        drop(task);
+        assert!(dropped.get());
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    }
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn date_retains_only_its_managed_character_result() {
