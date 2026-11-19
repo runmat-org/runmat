@@ -432,6 +432,13 @@ pub(crate) fn read(
             Tensor::new(frame.position.to_vec(), vec![1, 4])
                 .map_err(|_| failure(builtin, "control position cannot be materialized"))?,
         ),
+        "innerposition" if frame.kind == AppControlKind::Label => Value::Tensor(
+            Tensor::new(frame.position.to_vec(), vec![1, 4])
+                .map_err(|_| failure(builtin, "control position cannot be materialized"))?,
+        ),
+        "type" if frame.kind == AppControlKind::Label => {
+            Value::CharArray(runmat_value::CharArray::new_row("uilabel"))
+        }
         "fontsize"
             if !matches!(frame.kind, AppControlKind::Tab | AppControlKind::GridLayout)
                 && !frame.kind.has_tab_header() =>
@@ -444,7 +451,9 @@ pub(crate) fn read(
             color(frame.background_color, builtin)?
         }
         "visible" if frame.kind != AppControlKind::Tab => Value::Bool(frame.visible),
-        "enable" if frame.kind.is_button() => Value::Bool(frame.enabled),
+        "enable" if frame.kind.is_button() || frame.kind == AppControlKind::Label => {
+            Value::Bool(frame.enabled)
+        }
         "wordwrap" if !frame.kind.accepts_children() => Value::Bool(frame.wrap),
         "horizontalalignment" if !frame.kind.accepts_children() => {
             Value::from(match frame.alignment {

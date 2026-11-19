@@ -123,7 +123,7 @@ impl AppControlFrame {
             }
             AppControlKind::Tab => ([0.0, 0.0, 1.0, 1.0], "Tab", AppTextAlignment::Center),
             AppControlKind::GridLayout => ([0.0, 0.0, 1.0, 1.0], "", AppTextAlignment::Center),
-            AppControlKind::Label => ([100.0, 100.0, 31.0, 15.0], "Label", AppTextAlignment::Left),
+            AppControlKind::Label => ([100.0, 100.0, 31.0, 22.0], "Label", AppTextAlignment::Left),
             AppControlKind::PushButton => (
                 [100.0, 100.0, 100.0, 22.0],
                 "Button",

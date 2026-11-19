@@ -65,8 +65,22 @@ Frame disposition comes from its owning operation, including Published for a
 real hidden clear. Process requests invoke the existing callback queue and
 report Processed only after its drain completes; Defer requests leave it alone.
 Busy Immediate flush and unsupported rate modes refuse. Limit-rate/update timing
-and multi-surface selection are not implemented by this service. No canvas
-receipt establishes title/layout, browser compositor or callback completion.
+and multi-surface selection are not implemented by this service. The surface
+receipt does not establish browser compositor timing or callback completion.
+
+The shared app renderer reports measured child bounds in logical pixels. The
+selected surface makes a rectangle readable only after it presents the exact
+Figure scene at its current viewport. Resize, scale changes, and rebinding
+invalidate older rectangles. A grid-managed label reads the same measured
+rectangle from `Position`, `InnerPosition`, and `OuterPosition`. Labels
+outside a grid use their assigned rectangle. A missing measured rectangle
+produces an error.
+
+The internal label constructor accepts the exact parent positionally or as a
+`Parent` name-value argument. `Enable` accepts the shared on/off inputs and
+dims disabled labels in both native and browser rendering. Runtime readback
+currently represents the on/off state as logical. These forms use the existing
+selected Figure owner; they do not enable public label registration.
 
 `detachGraphicsSurface()` retires the exact service/queue. Publishing the detached
 service snapshot requires the unbounded host policy; retirement still happens

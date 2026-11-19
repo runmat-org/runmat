@@ -85,7 +85,7 @@ async fn construct(
     name: &'static str,
 ) -> BuiltinResult<RootedValue> {
     let work = CoordinateWork::admit(Some(runtime), name)?;
-    let parent = if matches!(
+    let mut parent = if matches!(
         args.first(),
         Some(Value::HandleObject(_) | Value::Object(_))
     ) {
@@ -127,10 +127,13 @@ async fn construct(
             args = remaining;
         }
     }
-    let callback = edit(&mut frame, args, name)?;
-    let position_supplied = args
-        .chunks_exact(2)
-        .any(|pair| text(&pair[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("position")));
+    let callback = edit(&mut frame, args, Some(&mut parent), name)?;
+    let position_supplied = args.chunks_exact(2).any(|pair| {
+        text(&pair[0], 32, name).is_ok_and(|key| {
+            key.eq_ignore_ascii_case("position")
+                || (kind == AppControlKind::Label && key.eq_ignore_ascii_case("innerposition"))
+        })
+    });
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
     let action = activation::prepare(runtime, kind, callback, name)?;
@@ -242,7 +245,7 @@ pub(crate) async fn set(
         selection,
         name,
         |frame| {
-            if edit(frame, args, name)?.is_some() {
+            if edit(frame, args, None, name)?.is_some() {
                 return Err(failure(name, "assign a callback property separately"));
             }
             Ok(())
@@ -255,6 +258,7 @@ pub(crate) async fn set(
 fn edit<'a>(
     frame: &mut AppControlFrame,
     args: FunctionArgumentView<'a>,
+    mut construction_parent: Option<&mut Option<&'a Value>>,
     name: &'static str,
 ) -> BuiltinResult<Option<&'a Value>> {
     if !args.len().is_multiple_of(2) {
@@ -280,10 +284,22 @@ fn edit<'a>(
             "title" if frame.kind.has_panel_title() => {
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?
             }
+            "parent" if frame.kind == AppControlKind::Label => {
+                let parent = construction_parent
+                    .as_deref_mut()
+                    .ok_or_else(|| failure(name, "label reparenting is not supported"))?;
+                if parent.is_some() {
+                    return Err(failure(name, "provide the parent once"));
+                }
+                *parent = Some(value);
+            }
             "position"
                 if frame.grid_cell.is_none()
                     && !matches!(frame.kind, AppControlKind::Tab | AppControlKind::GridLayout) =>
             {
+                frame.position = numeric_row(value, name)?
+            }
+            "innerposition" if frame.kind == AppControlKind::Label && frame.grid_cell.is_none() => {
                 frame.position = numeric_row(value, name)?
             }
             "fontsize"
@@ -331,7 +347,9 @@ fn edit<'a>(
             }
             "wordwrap" if !frame.kind.accepts_children() => frame.wrap = on_off(value, name)?,
             "visible" if frame.kind != AppControlKind::Tab => frame.visible = on_off(value, name)?,
-            "enable" if frame.kind.is_button() => frame.enabled = on_off(value, name)?,
+            "enable" if frame.kind.is_button() || frame.kind == AppControlKind::Label => {
+                frame.enabled = on_off(value, name)?
+            }
             "value" if matches!(frame.kind, AppControlKind::StateButton { .. }) => {
                 frame.kind = AppControlKind::StateButton {
                     value: on_off(value, name)?,

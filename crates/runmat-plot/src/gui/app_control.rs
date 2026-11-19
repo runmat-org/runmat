@@ -148,7 +148,8 @@ pub fn paint_tree(
                 AppControlGeometry {
                     position,
                     inner_position: content
-                        .map(|content| parent_relative(parent_viewport, content)),
+                        .map(|content| parent_relative(parent_viewport, content))
+                        .or_else(|| (frame.kind == AppControlKind::Label).then_some(position)),
                 },
             );
             if let Some(input) =
@@ -407,7 +408,10 @@ fn paint_clipped(
     } else {
         &visuals.widgets.inactive
     };
-    let painter = ui.painter().with_clip_rect(clip);
+    let mut painter = ui.painter().with_clip_rect(clip);
+    if label && !frame.enabled {
+        painter.multiply_opacity(0.5);
+    }
     if panel {
         painter.rect_filled(
             rect,
@@ -642,6 +646,14 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     assert_eq!(wide.get(1).unwrap().position, [0.0, 0.0, 100.0, 160.0]);
     assert!(wide.get(2).unwrap().position[2] > narrow.get(2).unwrap().position[2]);
     assert!(wide.get(3).unwrap().position[0] > narrow.get(3).unwrap().position[0]);
+    let mut label_frames = frames.clone();
+    label_frames[1].kind = AppControlKind::Label;
+    let label = click_with_geometry(&label_frames, true, pos2(50.0, 80.0), vec2(500.0, 160.0))
+        .1
+        .get(1)
+        .unwrap();
+    assert_eq!(label.inner_position, Some(label.position));
+    assert_eq!(label.position, [0.0, 0.0, 100.0, 160.0]);
 
     let mut fitted = frames;
     let spec = fitted[0].grid.as_mut().unwrap();

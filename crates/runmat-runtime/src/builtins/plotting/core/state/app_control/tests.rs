@@ -264,6 +264,75 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &label, Some("Text"), "test").unwrap(),
             Value::from("Implicit")
         );
+        let rect = |coordinates: [f64; 4]| {
+            Value::Tensor(Tensor::new(coordinates.to_vec(), vec![1, 4]).unwrap())
+        };
+        assert_eq!(
+            read(Some(&runtime), &label, Some("InnerPosition"), "test").unwrap(),
+            rect([100.0, 100.0, 31.0, 22.0])
+        );
+        let named_position = rect([10.0, 20.0, 140.0, 28.0]);
+        let named_label = futures::executor::block_on(create_label(
+            &runtime,
+            FunctionArgumentView::from_slice(&[
+                Value::from("Enable"),
+                Value::from("off"),
+                Value::from("Parent"),
+                parent.value().clone(),
+                Value::from("InnerPosition"),
+                named_position.clone(),
+            ]),
+        ))
+        .unwrap();
+        let selection = selected(named_label.value());
+        assert!(selection
+            .figure_receiver()
+            .shares_lease(current.figure_receiver()));
+        assert_eq!(
+            read(Some(&runtime), &selection, Some("Type"), "test").unwrap(),
+            Value::CharArray(runmat_value::CharArray::new_row("uilabel"))
+        );
+        for property in ["Position", "InnerPosition", "OuterPosition"] {
+            assert_eq!(
+                read(Some(&runtime), &selection, Some(property), "test").unwrap(),
+                named_position
+            );
+        }
+        assert_eq!(
+            read(Some(&runtime), &selection, Some("Enable"), "test").unwrap(),
+            Value::Bool(false)
+        );
+        let changed_position = rect([50.0, 75.0, 90.0, 24.0]);
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &selection,
+            FunctionArgumentView::from_slice(&[
+                Value::from("Enable"),
+                Value::Bool(true),
+                Value::from("InnerPosition"),
+                changed_position.clone(),
+            ]),
+            "test",
+        ))
+        .unwrap();
+        let selection = selected(named_label.value());
+        assert_eq!(
+            read(Some(&runtime), &selection, Some("Position"), "test").unwrap(),
+            changed_position
+        );
+        assert_eq!(
+            read(Some(&runtime), &selection, Some("Enable"), "test").unwrap(),
+            Value::Bool(true)
+        );
+        for readonly in ["Type", "OuterPosition"] {
+            assert!(futures::executor::block_on(set(
+                Some(&runtime),
+                &selection,
+                FunctionArgumentView::from_slice(&[Value::from(readonly), named_position.clone()]),
+                "test",
+            ))
+            .is_err());
+        }
 
         let panel = |container: &Value, title: &str| {
             futures::executor::block_on(create_panel(
@@ -450,6 +519,24 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         let left = next_label();
         let right = next_label();
         let below = next_label();
+        let fake_position = Value::Tensor(Tensor::new(vec![1.0; 4], vec![1, 4]).unwrap());
+        assert!(futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(left.value()),
+            FunctionArgumentView::from_slice(&[Value::from("InnerPosition"), fake_position]),
+            "test",
+        ))
+        .is_err());
+        assert!(
+            read(
+                Some(&runtime),
+                &selected(left.value()),
+                Some("InnerPosition"),
+                "test"
+            )
+            .is_err(),
+            "a unit-only fixture cannot provide measured geometry"
+        );
         let cell = |control: &RootedValue| grid_layout_cell(&runtime, control.value()).unwrap();
         assert_eq!((cell(&left).row, cell(&left).column), ([1, 1], [1, 1]));
         assert_eq!((cell(&right).row, cell(&right).column), ([1, 1], [2, 2]));
