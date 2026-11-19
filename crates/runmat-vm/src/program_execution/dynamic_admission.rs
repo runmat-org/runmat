@@ -163,7 +163,15 @@ pub struct AdmittedDynamicEval {
     pub runtime: RuntimeContext,
     pub execution_bytecode: Bytecode,
     pub result: Option<DynamicEvalResult>,
+    pub script_source: Option<AdmittedDynamicScriptSource>,
     pub publication: Box<dyn DynamicEvalPublication>,
+}
+
+/// Source and entrypoint captured from the admitted dynamic compiler product.
+pub struct AdmittedDynamicScriptSource {
+    pub owner: runmat_runtime::source_context::SelectedProgramSourceOwner,
+    pub revision: runmat_execution::ProgramRevision,
+    pub origin: runmat_execution::FunctionBindingOrigin,
 }
 
 pub struct AdmittedPendingClosure {

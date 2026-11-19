@@ -725,12 +725,27 @@ pub fn prepare_active_script_stop<'a>(
     bytecode: &'a Bytecode,
     origin: FunctionBindingOrigin,
 ) -> Result<Option<PreparedScriptStatementStop<'a>>, runmat_runtime::RuntimeError> {
+    prepare_active_script_stop_in_revision(
+        runtime,
+        owner,
+        bytecode,
+        runtime.program_revision(),
+        origin,
+    )
+}
+
+pub(crate) fn prepare_active_script_stop_in_revision<'a>(
+    runtime: &RuntimeContext,
+    owner: &SelectedProgramSourceOwner,
+    bytecode: &'a Bytecode,
+    revision: Option<&ProgramRevision>,
+    origin: FunctionBindingOrigin,
+) -> Result<Option<PreparedScriptStatementStop<'a>>, runmat_runtime::RuntimeError> {
     if !runtime.has_source_breakpoints_in(owner) {
         return Ok(None);
     }
-    let revision = runtime
-        .program_revision()
-        .ok_or_else(|| statement_stop_error(StatementSiteError::ForeignSource))?;
+    let revision =
+        revision.ok_or_else(|| statement_stop_error(StatementSiteError::ForeignSource))?;
     let stop = StatementStream::script(bytecode, origin).prepare_stop(
         runtime,
         owner,

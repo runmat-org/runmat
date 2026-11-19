@@ -160,6 +160,19 @@ impl RuntimeContext {
                 .is_empty()
     }
 
+    /// Preflight for an already resolved file. Execution still has to bind
+    /// its issued source and select the precise authored statement.
+    pub fn has_source_breakpoints_for_file(&self, path: &str, revision: Digest) -> bool {
+        self.observes_debugger_breakpoints()
+            && self
+                .state()
+                .debugger_breakpoints
+                .borrow()
+                .sources
+                .keys()
+                .any(|site| site.path.as_ref() == path && site.revision == revision)
+    }
+
     /// An unrelated file or an edited version cannot select the debug route.
     pub fn has_source_breakpoints_in(&self, owner: &SelectedProgramSourceOwner) -> bool {
         let state = self.state().debugger_breakpoints.borrow();

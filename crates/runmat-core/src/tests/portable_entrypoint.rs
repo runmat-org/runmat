@@ -845,6 +845,19 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         assert!(!outcome.has_errors(), "{outcome:?}");
         assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 1);
         assert_eq!(outcome.stdin_events.len(), 1);
+        drop(outcome);
+        prompts.store(0, std::sync::atomic::Ordering::Relaxed);
+        let through_run = command_request(
+            &mut session,
+            &format!(
+                "debugValue = 0; run('{}'); assert(debugValue == 42);",
+                script_path.replace('\'', "''")
+            ),
+        );
+        assert!(!through_run.has_errors(), "{through_run:?}");
+        assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(through_run.stdin_events.len(), 1);
+        drop(through_run);
         let script_unit = block_on(session.compile_source_for_statement_stop(script_path)).unwrap();
         let saved = command_request(&mut session,
             "s = dbstatus('-completenames'); assert(isstruct(s) && s.line == 2 && strcmp(s.expression{1},'debugValue == 41'));",

@@ -50,7 +50,6 @@ pub use graph_request::{
     SelectedGraphForeignPorts, SelectedScriptWorkerAdmission,
 };
 pub use region_sources::encode_portable_region_sources_v1;
-pub(crate) use unit_admission::prepare_active_function_stop;
 pub use unit_admission::{
     admit_executable_unit, locate_projected_debugger_statement, prepare_active_script_stop,
     selected_graph_callable_facts, selected_graph_callable_facts_for_owner, AdmittedExecutableUnit,
@@ -60,6 +59,9 @@ pub use unit_admission::{
     ScriptStatementReached, ScriptStatementReleaseError, SelectedGraphCallableFacts,
     SelectedStatementBody, SelectedStatementLine, SelectedStatementSite,
     SelectedUnitInteropReceipt, StatementSiteError, StatementStopDelivery, StatementStopSites,
+};
+pub(crate) use unit_admission::{
+    prepare_active_function_stop, prepare_active_script_stop_in_revision,
 };
 
 pub(crate) fn capture_region_sources(

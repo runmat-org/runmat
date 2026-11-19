@@ -10,10 +10,10 @@ use runmat_runtime::source_context::RuntimeSourceLease;
 use runmat_runtime::{build_runtime_error, RuntimeError};
 use runmat_types::{ProgramSourceId, SourceId};
 use runmat_vm::{
-    proves_no_graph_demand, AdmittedDynamicEval, AdmittedPendingClosure, Bytecode,
-    DynamicEvalAdmissionPort, DynamicEvalCompileProduct, DynamicEvalProductAdmission,
-    DynamicEvalPublication, FunctionRegistry, PendingClosureAdmissionRequest,
-    SelectedExecutableAttachmentError, SelectedExecutableProduct,
+    proves_no_graph_demand, AdmittedDynamicEval, AdmittedDynamicScriptSource,
+    AdmittedPendingClosure, Bytecode, DynamicEvalAdmissionPort, DynamicEvalCompileProduct,
+    DynamicEvalProductAdmission, DynamicEvalPublication, FunctionRegistry,
+    PendingClosureAdmissionRequest, SelectedExecutableAttachmentError, SelectedExecutableProduct,
 };
 
 use super::dynamic_identity::{selected_dynamic_source_identity, ProjectSourceIdentityIndex};
@@ -117,6 +117,7 @@ struct PreparedDynamicProduct {
     active: FunctionRegistry,
     canonical_v3: Arc<[u8]>,
     source_owner: runmat_runtime::source_context::SelectedProgramSourceOwner,
+    script_source: Option<AdmittedDynamicScriptSource>,
     #[cfg(not(target_arch = "wasm32"))]
     receipt: Option<Rc<runmat_vm::SelectedUnitInteropReceipt>>,
     preselected: std::collections::HashMap<
@@ -141,6 +142,7 @@ impl PreparedDynamicProduct {
             active,
             canonical_v3,
             source_owner,
+            script_source,
             #[cfg(not(target_arch = "wasm32"))]
             receipt,
             preselected,
@@ -180,6 +182,7 @@ impl PreparedDynamicProduct {
             runtime: selected_runtime,
             execution_bytecode,
             result,
+            script_source,
             publication: Box::new(DynamicSelectedPublication {
                 _publication: publication,
                 _selected_sources: selected_sources,
@@ -523,6 +526,24 @@ impl CoreDynamicEvalAdmission {
         let source_owner = unit
             .selected_source_owner(&selected_runtime)
             .map_err(invalid)?;
+        let identity = &envelope.manifest.identity;
+        let script_source = match identity
+            .validated_entrypoint()
+            .map_err(|error| invalid(error.to_string()))?
+        {
+            runmat_execution::ValidatedExecutableEntrypoint::Script(function) => {
+                Some(AdmittedDynamicScriptSource {
+                    owner: source_owner.clone(),
+                    revision: identity.program.clone(),
+                    origin: runmat_execution::FunctionBindingOrigin::from_revision(
+                        &identity.program,
+                        function,
+                    )
+                    .map_err(|error| invalid(error.to_string()))?,
+                })
+            }
+            _ => None,
+        };
         #[cfg(not(target_arch = "wasm32"))]
         let (foreign_basis, receipt) = if let Some(prepared) = fresh_parent.as_ref() {
             let (basis, receipt) = prepared
@@ -651,6 +672,7 @@ impl CoreDynamicEvalAdmission {
             active,
             canonical_v3,
             source_owner,
+            script_source,
             #[cfg(not(target_arch = "wasm32"))]
             receipt,
             preselected,

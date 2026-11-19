@@ -457,6 +457,10 @@ async fn execute_dynamic_workspace_builtin(
                     runtime, &args[0],
                 )
                 .await?;
+            let debug_file = runtime.has_source_breakpoints_for_file(
+                &selected.source().display_name,
+                *selected.revision(),
+            );
             let (source, source_lease) = selected.into_parts();
             eval_workspace_source(
                 WorkspaceEvalRequest {
@@ -471,7 +475,7 @@ async fn execute_dynamic_workspace_builtin(
                     dynamic_admission,
                     driver,
                     runtime: runtime.clone(),
-                    target_effect: WorkspaceEvalTargetEffect::CommitIncludingFailures,
+                    target_effect: WorkspaceEvalTargetEffect::RunFile { debug_file },
                     terminal_output: DynamicTerminalOutput::Preserve,
                     empty_value_when_no_result: false,
                 },
@@ -627,7 +631,7 @@ struct WorkspaceEvalRequest {
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum WorkspaceEvalTargetEffect {
     CommitOnSuccess,
-    CommitIncludingFailures,
+    RunFile { debug_file: bool },
     DebuggerCondition,
 }
 
@@ -1201,6 +1205,16 @@ async fn eval_workspace_source(
         empty_value_when_no_result,
     } = request;
     check_dynamic_workspace_source_policy(&runtime, builtin)?;
+    let debug_file = matches!(
+        target_effect,
+        WorkspaceEvalTargetEffect::RunFile { debug_file: true }
+    );
+    if debug_file && dynamic_admission.is_none() {
+        return Err(mex(
+            "Debug:StatementStopUnavailable",
+            "run requires its selected source compiler to honor the breakpoint",
+        ));
+    }
     if target_effect == WorkspaceEvalTargetEffect::DebuggerCondition
         && (target != WorkspaceTarget::Current
             || !has_workspace_target_in_context(&runtime, target))
@@ -1340,6 +1354,9 @@ async fn eval_workspace_source(
             DynamicEvalInput::Admitted(input) => input.slot_count(),
         };
         let requires_product = |canonical: &Bytecode, inherited: &FunctionRegistry| {
+            if debug_file {
+                return Ok(true);
+            }
             dynamic_admission.as_ref().map_or(Ok(false), |port| {
                 port.host().requires_selected_product(canonical, inherited)
             })
@@ -1380,11 +1397,12 @@ async fn eval_workspace_source(
             return Ok(None);
         };
         let mut dynamic_admission = dynamic_admission;
-        let (bytecode, result, runtime, publication) = match compiled {
+        let (bytecode, result, runtime, publication, script_source) = match compiled {
             DynamicEvalCompiled::Ordinary(bytecode, result) => (
                 *bytecode,
                 result,
                 runtime.without_selected_graph_program(),
+                None,
                 None,
             ),
             DynamicEvalCompiled::Selected(product) => {
@@ -1417,17 +1435,29 @@ async fn eval_workspace_source(
                 if !pending.is_empty() {
                     dynamic_admission = Some(port.clone().with_pending(std::rc::Rc::new(pending)));
                 }
+                let script_source = if debug_file {
+                    Some(admitted.script_source.ok_or_else(|| {
+                        mex(
+                            "Debug:StatementStopUnavailable",
+                            "selected run source has no admitted script entrypoint",
+                        )
+                    })?)
+                } else {
+                    None
+                };
                 (
                     admitted.execution_bytecode,
                     admitted.result,
                     admitted.runtime,
                     Some(admitted.publication),
+                    script_source,
                 )
             }
         };
         let execution = DynamicEvalRuntime {
             runtime,
             admission: dynamic_admission,
+            script_source,
         };
         let (outcome, updated_workspace, effects) = match frame {
             DynamicEvalInput::Frame(frame) => {
@@ -1528,7 +1558,7 @@ async fn eval_workspace_source(
                 Ok::<_, RuntimeError>(result)
             })?,
         Err(err) => {
-            if target_effect == WorkspaceEvalTargetEffect::CommitIncludingFailures {
+            if matches!(target_effect, WorkspaceEvalTargetEffect::RunFile { .. }) {
                 if let Some(snapshot) = updated_workspace {
                     let (_workspace_roots, snapshot, report) = snapshot.into_parts();
                     target
@@ -1689,6 +1719,7 @@ impl DynamicThreadEffects {
 struct DynamicEvalRuntime {
     runtime: runmat_runtime::context::RuntimeContext,
     admission: Option<crate::interpreter::dynamic_admission::DynamicEvalAdmissionPort>,
+    script_source: Option<crate::AdmittedDynamicScriptSource>,
 }
 
 async fn interpret_dynamic_workspace_eval(
@@ -1762,15 +1793,38 @@ async fn interpret_dynamic_workspace_eval_with_admission(
     ),
     RuntimeError,
 > {
-    let execution = crate::interpreter::runner::interpret_workspace(
-        &bytecode,
-        target_vars,
-        Some(&source_label),
-        selected.runtime,
-        Some(admission),
-        selected.admission,
-    )
-    .await;
+    let stop = match &selected.script_source {
+        Some(source) => crate::program_execution::prepare_active_script_stop_in_revision(
+            &selected.runtime,
+            &source.owner,
+            &bytecode,
+            Some(&source.revision),
+            source.origin,
+        )?,
+        None => None,
+    };
+    let execution = match stop {
+        Some(stop) => {
+            stop.execute_with_workspace(
+                target_vars,
+                Some(&source_label),
+                Some(admission),
+                selected.admission,
+            )
+            .await
+        }
+        None => {
+            crate::interpreter::runner::interpret_workspace(
+                &bytecode,
+                target_vars,
+                Some(&source_label),
+                selected.runtime,
+                Some(admission),
+                selected.admission,
+            )
+            .await
+        }
+    };
     let mut outcome = execution.outcome;
     let updated_workspace = match execution.workspace {
         Some(completion) => {

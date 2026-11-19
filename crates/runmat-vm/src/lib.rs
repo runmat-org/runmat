@@ -82,9 +82,9 @@ pub use call::builtins::{
 };
 pub use compiler::CompileError;
 pub use interpreter::dynamic_admission::{
-    proves_no_graph_demand, AdmittedDynamicEval, AdmittedPendingClosure, DynamicEvalAdmissionPort,
-    DynamicEvalProductAdmission, DynamicEvalPublication, PendingClosureAdmissionRequest,
-    SelectedScriptWorkspaceCapture,
+    proves_no_graph_demand, AdmittedDynamicEval, AdmittedDynamicScriptSource,
+    AdmittedPendingClosure, DynamicEvalAdmissionPort, DynamicEvalProductAdmission,
+    DynamicEvalPublication, PendingClosureAdmissionRequest, SelectedScriptWorkspaceCapture,
 };
 pub use interpreter::runner::{
     interpret, interpret_function, interpret_function_with_counts, interpret_workspace,
