@@ -72,7 +72,7 @@ async fn property_section(
     }
     let mut lines = Vec::new();
     for (_, name, _) in properties {
-        let field = crate::call::argument_text::copy_parts(&[name.as_str()], Some(runtime))?;
+        let field = crate::call::argument_text::copy_parts(&[name.display_name()], Some(runtime))?;
         let value = crate::object::resolve::read_default_member_sequence_text_with_optional_access(
             Some(runtime),
             receiver.value().clone(),
@@ -91,7 +91,7 @@ async fn property_section(
             "details",
             "allocation policy changed during property rendering",
         )?;
-        append_member_lines(&mut lines, name.as_str(), value.value());
+        append_member_lines(&mut lines, name.display_name(), value.value());
     }
     Ok(lines)
 }

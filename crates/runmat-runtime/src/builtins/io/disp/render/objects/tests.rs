@@ -106,7 +106,7 @@ fn selected_receiver(
     }
     let getter = bindings
         .iter()
-        .find(|(owner, _)| owner.method.as_str() == "get.zeta")
+        .find(|(owner, _)| owner.method.display_name() == "get.zeta")
         .unwrap()
         .1
         .clone()
@@ -185,14 +185,14 @@ fn selected_object_property_section_uses_exact_getter_without_overloads() {
     assert_eq!(layout.ordinary_methods().count(), 4);
     let subscript = layout
         .ordinary_methods()
-        .find(|method| method.owner.method.as_str() == "subsref")
+        .find(|method| method.owner.method.display_name() == "subsref")
         .unwrap();
     assert_eq!(subscript.display.unwrap().is_hidden, Some(true));
     assert_eq!(subscript.access, MemberAccess::Public);
     assert_eq!(subscript.owner.role, ClassMethodRole::Ordinary);
     assert!(layout
         .ordinary_methods()
-        .any(|method| method.owner.method.as_str() == "disp" && method.display.is_none()));
+        .any(|method| method.owner.method.display_name() == "disp" && method.display.is_none()));
 
     let calls = Rc::new(Cell::new(0));
     let observed = Rc::clone(&calls);
