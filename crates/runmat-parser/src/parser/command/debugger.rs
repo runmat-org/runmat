@@ -1,8 +1,10 @@
 //! Preserve debugger command operands for the normal command-call lowering.
 
 use super::{quote_command_string, Parser};
+use crate::debugger::parse_debug_stop_request;
 use crate::{Expr, SyntaxError};
 use runmat_lexer::Token;
+use std::borrow::Cow;
 
 impl Parser {
     pub(super) fn starts_debugger_stop_form(&self) -> bool {
@@ -25,12 +27,13 @@ impl Parser {
             args.push(self.parse_debugger_word());
             if condition {
                 args.push(self.parse_debugger_condition()?);
-                return Ok(args);
+                break;
             }
         }
-        if args.len() < 2 {
-            return Err(self.error("dbstop requires a file location or an event condition"));
-        }
+        let text: Vec<_> = args.iter().map(debugger_operand_text).collect();
+        let words: Vec<_> = text.iter().map(|text| text.as_ref()).collect();
+        parse_debug_stop_request(&words, self.options)
+            .map_err(|error| self.error(&format!("dbstop: {error}")))?;
         Ok(args)
     }
 
@@ -89,6 +92,20 @@ impl Parser {
             quote_command_string(&self.input[start..end]),
             self.span_from(start, end),
         ))
+    }
+}
+
+fn debugger_operand_text(operand: &Expr) -> Cow<'_, str> {
+    let Expr::String(literal, _) = operand else {
+        unreachable!("debugger operands are quoted command text")
+    };
+    let content = &literal[1..literal.len() - 1];
+    if literal.starts_with('"') && content.contains('"') {
+        Cow::Owned(content.replace("\"\"", "\""))
+    } else if literal.starts_with('\'') && content.contains('\'') {
+        Cow::Owned(content.replace("''", "'"))
+    } else {
+        Cow::Borrowed(content)
     }
 }
 

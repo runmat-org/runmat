@@ -1,4 +1,5 @@
 mod ast;
+pub mod debugger;
 mod error;
 pub mod fea;
 mod options;

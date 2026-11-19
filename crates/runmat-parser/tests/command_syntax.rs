@@ -20,6 +20,11 @@ fn basic_command_syntax_to_func_call() {
 
 #[test]
 fn debugger_command_keeps_file_markers_locations_and_condition_source() {
+    use runmat_parser::debugger::{
+        parse_debug_stop_request, DebugStopEvent, DebugStopFile, DebugStopLocation,
+        DebugStopRequest,
+    };
+
     let condition = "n >= 4 && any([1, 2; 3, 4] == n)";
     for (source, expected) in [
         (
@@ -57,6 +62,32 @@ fn debugger_command_keeps_file_markers_locations_and_condition_source() {
     ));
     assert!(parse("dbstop in model at 4 if").is_err());
     assert!(parse("dbstop in model if any([1, 2)").is_err());
+    assert!(parse("dbstop in model>helper at 4").is_err());
+    assert!(parse("dbstop at 0 in model").is_err());
+    assert!(parse("dbstop if naninf MATLAB:badsubscript").is_err());
+
+    let options = ParserOptions::default();
+    assert_eq!(
+        parse_debug_stop_request(&["in", "./model.m>outer>helper", "if", condition], options),
+        Ok(DebugStopRequest::File {
+            target: DebugStopFile {
+                path: "./model.m",
+                function_path: Some("outer>helper")
+            },
+            location: DebugStopLocation::First,
+            condition: Some(condition),
+        })
+    );
+    assert_eq!(
+        parse_debug_stop_request(&["if", "caught error", "MATLAB:badsubscript"], options),
+        Ok(DebugStopRequest::Event(DebugStopEvent::CaughtError(Some(
+            "MATLAB:badsubscript"
+        ))))
+    );
+    assert_eq!(
+        parse_debug_stop_request(&["if", "unsuppressed", "output"], options),
+        Ok(DebugStopRequest::Event(DebugStopEvent::UnsuppressedOutput))
+    );
 }
 
 #[test]
