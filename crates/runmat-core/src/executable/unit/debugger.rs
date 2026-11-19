@@ -140,6 +140,17 @@ impl ExecutableUnit {
         &self,
         origin: FunctionBindingOrigin,
     ) -> Result<Option<String>, String> {
+        // The synthetic script body lives in the unit's entry bytecode,
+        // outside its callable registry. It has no function path.
+        let (kind, entry) = self.entrypoint_identity(None)?;
+        if let (ExecutableEntrypointKind::Script, Some(entry)) = (kind, entry) {
+            let script =
+                FunctionBindingOrigin::from_revision(&self.revision().program_revision, entry)
+                    .map_err(|error| error.to_string())?;
+            if origin == script {
+                return Ok(None);
+            }
+        }
         let mut function = self.local_function_for_origin(origin)?;
         let mut names = Vec::new();
         while let Some(body) = function.and_then(|id| self.mir().functions.get(&id)) {
