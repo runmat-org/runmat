@@ -43,7 +43,7 @@ struct ProcedureCall {
 
 struct StatementStopRequest {
     body: StatementStopBody,
-    line: runmat_vm::SelectedStatementLine,
+    sites: runmat_vm::StatementStopSites,
     reached: futures::channel::oneshot::Sender<runmat_vm::PausedScriptStatement>,
 }
 
@@ -58,6 +58,32 @@ enum SelectedStatementStop<'a> {
 }
 
 impl RunMatSession {
+    /// Resolve and record one file-backed breakpoint in this session. The
+    /// result describes the selected executable line; no frame has paused yet.
+    pub async fn record_file_breakpoint(
+        &mut self,
+        target: runmat_parser::debugger::DebugStopFile<'_>,
+        location: runmat_parser::debugger::DebugStopLocation<'_>,
+        condition: Option<&str>,
+    ) -> std::result::Result<crate::DebuggerStatementLocation, RunError> {
+        let unit = self.compile_source_for_statement_stop(target.path).await?;
+        let error =
+            |message: String| runtime_error("RunMat:Debug:StatementStopUnavailable", message);
+        let statement = unit
+            .locate_debugger_statement(&self.runtime_context, target.function_path, location)
+            .map_err(error)?
+            .ok_or_else(|| {
+                error("the selected source has no executable statement at that location".into())
+            })?;
+        let site = statement
+            .source_site()
+            .ok_or_else(|| error("the selected statement has no issued file address".into()))?;
+        self.runtime_context
+            .record_source_breakpoint(site.clone(), condition)
+            .map_err(RunError::Runtime)?;
+        Ok(statement)
+    }
+
     /// Compile the file currently selected by the session's source path for a
     /// statement pause. The returned unit holds the exact bytes that were
     /// selected, even if the path later resolves to a different file.
@@ -791,7 +817,7 @@ impl RunMatSession {
             control,
             Some(StatementStopRequest {
                 body: StatementStopBody::Script,
-                line,
+                sites: line.into(),
                 reached,
             }),
         );
@@ -819,7 +845,37 @@ impl RunMatSession {
             control,
             Some(StatementStopRequest {
                 body: StatementStopBody::Function,
-                line,
+                sites: line.into(),
+                reached,
+            }),
+        );
+        (execution, observer)
+    }
+
+    /// Invoke one executable body with the session's registered source sites.
+    /// Drive the receiver alongside execution and release the original frame
+    /// when it reaches a site. If no site pauses, the receiver closes.
+    pub fn invoke_executable_with_registered_breakpoints<'a>(
+        &'a mut self,
+        unit: &'a crate::ExecutableUnit,
+        invocation: crate::ProcedureInvocation,
+        control: &'a crate::InvocationControl,
+    ) -> (
+        impl std::future::Future<Output = InvocationResult> + 'a,
+        runmat_vm::ScriptStatementReached,
+    ) {
+        let (reached, observer) = futures::channel::oneshot::channel();
+        let body = match &invocation.target {
+            crate::ProcedureTarget::Entrypoint => StatementStopBody::Script,
+            _ => StatementStopBody::Function,
+        };
+        let execution = self.invoke_rooted_executable(
+            unit,
+            invocation,
+            control,
+            Some(StatementStopRequest {
+                body,
+                sites: runmat_vm::StatementStopSites::Registered,
                 reached,
             }),
         );
@@ -983,6 +1039,10 @@ impl RunMatSession {
             host.check_execution()?;
         }
         let statement_stop = statement_stop
+            .filter(|request| {
+                !matches!(request.sites, runmat_vm::StatementStopSites::Registered)
+                    || runtime.has_source_breakpoints_in(selected.source_owner())
+            })
             .map(|request| {
                 ensure_invocation_allowed(control, &runtime)?;
                 runmat_runtime::context::host_allocation::require_unbounded_workspace(
@@ -1001,7 +1061,7 @@ impl RunMatSession {
                             &runtime,
                             selected.source_owner(),
                             &runtime_bytecode,
-                            request.line,
+                            request.sites,
                             request.reached,
                         )
                         .map(SelectedStatementStop::Script)
@@ -1010,7 +1070,7 @@ impl RunMatSession {
                         selection::FunctionStopSelection {
                             admitted: Box::new(admitted),
                             source_owner: selected.source_owner(),
-                            line: request.line,
+                            sites: request.sites,
                             reached: request.reached,
                         },
                     )),
@@ -1103,7 +1163,12 @@ impl RunMatSession {
                 invocation.target,
                 crate::ProcedureTarget::Entrypoint
             ));
-            debug_assert!(invocation.arguments.is_empty());
+            if !invocation.arguments.is_empty() || invocation.requested_outputs > 1 {
+                return Err(runtime_error(
+                    "RunMat:ExecutableArity",
+                    "script entrypoints take no invocation arguments and expose at most one output",
+                ));
+            }
             runmat_runtime::execution::admit_executable_sequence(
                 runtime,
                 self.invoke_entrypoint_interpreted(

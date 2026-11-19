@@ -527,7 +527,10 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
     let envelope = unit.portable_envelope().unwrap();
     let bound = runmat_vm::admit_executable_unit(&envelope.canonical_bytes().unwrap())
         .unwrap()
-        .bind_runtime_sources(session.runtime_context().clone())
+        .bind_runtime_sources_with_records(
+            session.runtime_context().clone(),
+            unit.source_map().runtime_records(),
+        )
         .unwrap();
     let runtime = bound.runtime();
     let take_console = || {
@@ -696,6 +699,56 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         &[runmat_value::Value::Num(42.)]
     );
     assert_eq!(take_console().len(), 2);
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let filename = temp.path().join("pausedFunction.m");
+        std::fs::write(&filename, source).unwrap();
+        let location = block_on(session.record_file_breakpoint(
+            runmat_parser::debugger::DebugStopFile {
+                path: filename.to_str().unwrap(),
+                function_path: None,
+            },
+            runmat_parser::debugger::DebugStopLocation::Line(
+                std::num::NonZeroUsize::new(4).unwrap(),
+            ),
+            Some("output == 41"),
+        ))
+        .unwrap();
+        assert_eq!(location.line, 5);
+        {
+            let (execution, reached) = session.invoke_executable_with_registered_breakpoints(
+                &unit,
+                invocation(),
+                &control,
+            );
+            let execution = std::pin::pin!(execution);
+            let Either::Left((Ok(paused), execution)) = block_on(select(reached, execution)) else {
+                panic!("Core must suspend the selected function at the recorded site");
+            };
+            assert_eq!(paused.line(), 5);
+            assert_eq!(paused.origin(), location.origin);
+            assert_eq!(take_console()[0].text.trim(), "before-function-stop");
+            paused.resume().unwrap();
+            assert_eq!(
+                block_on(execution).unwrap().as_slice(),
+                &[runmat_value::Value::Num(42.)]
+            );
+            assert_eq!(take_console()[0].text.trim(), "resumed-function");
+        }
+        assert!(session
+            .runtime_context()
+            .remove_source_breakpoint(location.source_site().unwrap()));
+        let (execution, reached) =
+            session.invoke_executable_with_registered_breakpoints(&unit, invocation(), &control);
+        let (outcome, paused) = block_on(join(execution, reached));
+        assert!(paused.is_err());
+        assert_eq!(
+            outcome.unwrap().as_slice(),
+            &[runmat_value::Value::Num(42.)]
+        );
+        assert_eq!(take_console().len(), 2);
+    }
 }
 
 #[test]

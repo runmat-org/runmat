@@ -58,6 +58,7 @@ pub use unit_admission::{
     RetainedExecutableSourceOwner, RuntimeBoundExecutableUnit, ScriptStatementReached,
     ScriptStatementReleaseError, SelectedGraphCallableFacts, SelectedStatementBody,
     SelectedStatementLine, SelectedStatementSite, SelectedUnitInteropReceipt, StatementSiteError,
+    StatementStopSites,
 };
 
 pub(crate) fn capture_region_sources(

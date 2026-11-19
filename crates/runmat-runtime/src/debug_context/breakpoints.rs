@@ -67,6 +67,26 @@ impl RuntimeContext {
             .is_empty()
     }
 
+    /// An unrelated file or an edited version cannot select the debug route.
+    pub fn has_source_breakpoints_in(&self, owner: &SelectedProgramSourceOwner) -> bool {
+        let state = self.state().debugger_breakpoints.borrow();
+        if state.sources.is_empty() || !owner.is_issued_in(self) {
+            return false;
+        }
+        owner.selected_sources().any(|(_, source, info)| {
+            let (Some(path), Some(identity)) =
+                (info.fullpath_name.as_ref(), info.portable_identity())
+            else {
+                return false;
+            };
+            state
+                .sources
+                .keys()
+                .any(|site| site.path == *path && site.revision == identity.content_revision)
+                && source.resolve_in(self).is_some()
+        })
+    }
+
     /// Create a site only from a live, admitted source with a physical file
     /// path and an exact content revision. Inline source and synthetic spans
     /// cannot address a file breakpoint.

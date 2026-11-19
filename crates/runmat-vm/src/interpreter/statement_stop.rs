@@ -155,20 +155,31 @@ impl StatementStop {
         owner: SelectedProgramSourceOwner,
         sites: BTreeMap<usize, StopCoordinates>,
     ) -> Result<(Box<Self>, ScriptStatementReached), RuntimeError> {
+        let (hit, reached) = oneshot::channel();
+        Ok((
+            Self::with_registered_observer(runtime, owner, sites, hit)?,
+            reached,
+        ))
+    }
+
+    pub(crate) fn with_registered_observer(
+        runtime: &RuntimeContext,
+        owner: SelectedProgramSourceOwner,
+        sites: BTreeMap<usize, StopCoordinates>,
+        hit: oneshot::Sender<PausedScriptStatement>,
+    ) -> Result<Box<Self>, RuntimeError> {
         let runtime_id = runtime.local_identity();
         let cancellation = runtime.cancellation();
         check_authority(runtime, runtime_id, &cancellation)?;
         if !owner.is_bound_in(runtime) {
             return Err(changed_authority());
         }
-        let (hit, reached) = oneshot::channel();
-        let stop = Box::new(Self {
+        Ok(Box::new(Self {
             hit,
             target: StopTarget::Registered { owner, sites },
             runtime: runtime_id,
             cancellation,
-        });
-        Ok((stop, reached))
+        }))
     }
 
     pub(crate) fn check_authority(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {

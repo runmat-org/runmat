@@ -19,7 +19,7 @@ type SelectedInvocation<'a> =
 pub(super) struct FunctionStopSelection<'a> {
     pub(super) admitted: Box<runmat_vm::AdmittedExecutableUnit>,
     pub(super) source_owner: &'a runmat_runtime::source_context::SelectedProgramSourceOwner,
-    pub(super) line: runmat_vm::SelectedStatementLine,
+    pub(super) sites: runmat_vm::StatementStopSites,
     pub(super) reached: futures::channel::oneshot::Sender<runmat_vm::PausedScriptStatement>,
 }
 
@@ -263,7 +263,7 @@ impl RunMatSession {
                 stop.source_owner,
                 &context.bytecode.function_registry,
                 target.function,
-                stop.line,
+                stop.sites,
                 stop.reached,
             )?;
             let ProcedureCall {
