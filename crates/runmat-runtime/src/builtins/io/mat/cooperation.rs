@@ -67,7 +67,7 @@ impl<'a> MatCodecCooperation<'a> {
                 )
                 .with_identifier("RunMat:Execution:CooperationOwner")
                 .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
-                .build())
+                .build());
             }
         }
         Ok(Self {
@@ -172,13 +172,10 @@ impl<'a> MatCodecCooperation<'a> {
         F: Future<Output = Result<T, E>>,
     {
         self.completed(0).await?;
-        let allocation = self.allocation_liveness;
         let mut future = std::pin::pin!(future);
         let guarded = std::future::poll_fn(|context| {
-            if let Some(allocation) = allocation {
-                if let Err(error) = allocation.check_current() {
-                    return Poll::Ready(Err(error));
-                }
+            if let Err(error) = self.check_source() {
+                return Poll::Ready(Err(error));
             }
             future.as_mut().poll(context).map(Ok)
         });

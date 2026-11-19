@@ -11,6 +11,7 @@ pub(in crate::builtins::io::mat) struct PendingWriteFs {
     inner: runmat_filesystem::MemoryFsProvider,
     writes: AtomicUsize,
     abandoned: AtomicUsize,
+    resumed: AtomicUsize,
     cwd: PathBuf,
 }
 
@@ -20,6 +21,7 @@ impl PendingWriteFs {
             inner: runmat_filesystem::MemoryFsProvider::with_current_dir(cwd),
             writes: AtomicUsize::new(0),
             abandoned: AtomicUsize::new(0),
+            resumed: AtomicUsize::new(0),
             cwd: PathBuf::from(cwd),
         }
     }
@@ -31,12 +33,18 @@ impl PendingWriteFs {
     pub(in crate::builtins::io::mat) fn abandoned(&self) -> usize {
         self.abandoned.load(Ordering::SeqCst)
     }
+
+    pub(in crate::builtins::io::mat) fn resumed(&self) -> usize {
+        self.resumed.load(Ordering::SeqCst)
+    }
 }
 
-struct PendingWrite<'a>(&'a AtomicUsize);
+struct PendingWrite<'a>(Option<&'a AtomicUsize>);
 impl Drop for PendingWrite<'_> {
     fn drop(&mut self) {
-        self.0.fetch_add(1, Ordering::SeqCst);
+        if let Some(abandoned) = self.0 {
+            abandoned.fetch_add(1, Ordering::SeqCst);
+        }
     }
 }
 
@@ -65,10 +73,23 @@ impl FsProvider for PendingWriteFs {
         self.inner.read(path).await
     }
 
-    async fn write(&self, _: &Path, _: &[u8]) -> io::Result<()> {
+    async fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         self.writes.fetch_add(1, Ordering::SeqCst);
-        let _pending = PendingWrite(&self.abandoned);
-        std::future::pending().await
+        let mut pending = PendingWrite(Some(&self.abandoned));
+        let mut first = true;
+        std::future::poll_fn(|context| {
+            if std::mem::take(&mut first) {
+                context.waker().wake_by_ref();
+                std::task::Poll::Pending
+            } else {
+                std::task::Poll::Ready(())
+            }
+        })
+        .await;
+        self.resumed.fetch_add(1, Ordering::SeqCst);
+        let result = self.inner.write(path, bytes).await;
+        pending.0 = None;
+        result
     }
 
     async fn remove_file(&self, _: &Path) -> io::Result<()> {

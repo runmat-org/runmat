@@ -248,7 +248,7 @@ fn revoked_mat_resource_authority_rejects_outer_save_before_write() {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
-fn selected_outer_save_pending_drop_and_late_cancel_release_without_feedback() {
+fn selected_outer_save_pending_drop_cancel_and_revocation_stop_publication() {
     let _state = crate::builtins::io::mat::tests::state_guard();
     use super::super::tests::receipt::{PendingWriteFs, Witness};
     use runmat_execution::{cancellation::CancellationSource, CancellationReason};
@@ -315,6 +315,38 @@ fn selected_outer_save_pending_drop_and_late_cancel_release_without_feedback() {
     assert_eq!(witness.probes(), 0);
     assert_eq!(filesystem.writes(), 2);
     assert_eq!(filesystem.abandoned(), 2);
+    assert!(witness.outcomes().is_empty());
+
+    let mut revoked = Box::pin(super::save_builtin(
+        Some(witness.runtime.clone()),
+        crate::builtins::common::test_support::builtin_arguments(vec![
+            Value::from(filename),
+            Value::from("answer"),
+        ]),
+    ));
+    assert!(matches!(
+        super::super::tests::receipt::poll_once(revoked.as_mut()),
+        std::task::Poll::Pending
+    ));
+    assert_eq!(
+        filesystem.writes(),
+        3,
+        "the provider entered the actual write"
+    );
+    witness.revoke();
+    let error = block_on(revoked).expect_err("do not poll a revoked write again");
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:Placement:StaleResourceAuthority")
+    );
+    assert_eq!(
+        filesystem.resumed(),
+        0,
+        "a second provider poll would publish"
+    );
+    assert_eq!(filesystem.abandoned(), 3);
+    assert!(block_on(filesystem.read(std::path::Path::new(filename))).is_err());
+    assert_eq!(witness.probes(), 0);
     assert!(witness.outcomes().is_empty());
 }
 
