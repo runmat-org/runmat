@@ -100,7 +100,17 @@ pub(super) async fn normal_value_to_tensor(
     role: &str,
     value: Value,
 ) -> BuiltinResult<Tensor> {
-    let gathered = gather_if_needed_async(&value)
+    let runtime = crate::context::legacy::active();
+    normal_value_to_tensor_in_context(name, role, value, runtime.as_ref()).await
+}
+
+pub(super) async fn normal_value_to_tensor_in_context(
+    name: &str,
+    role: &str,
+    value: Value,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<Tensor> {
+    let gathered = crate::dispatcher::gather_if_needed_in_context_async(&value, runtime)
         .await
         .map_err(|error| with_distribution_context(name, error))?;
     let tensor = tensor::value_into_tensor_for(name, gathered)

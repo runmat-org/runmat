@@ -1,7 +1,7 @@
 //! Borrow host input and fill exact retained outputs without scan scratch.
 use super::*;
 use crate::context::host_allocation::{
-    host_allocation_runtime_error, HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
+    host_allocation_runtime_error, HostAllocationError, HostAllocationPlan,
 };
 use crate::context::RuntimeContext;
 use runmat_value::{ExactHostTensorAllocation, OutputListInitializationError, OutputListStorage};
@@ -22,6 +22,7 @@ pub(super) fn allocation_error(
 
 pub(super) async fn evaluate(
     runtime: &RuntimeContext,
+    authority: &CapturedHostAllocation,
     input: &Value,
     count: usize,
 ) -> BuiltinResult<Value> {
@@ -55,9 +56,14 @@ pub(super) async fn evaluate(
         .checked_add(list_bytes)
         .ok_or_else(|| allocation(HostAllocationError::Overflow))?;
     let plan = HostAllocationPlan::new(0, retained).map_err(allocation)?;
-    let receipt = HostAllocationReceipt::admit(Some(runtime), plan)
+    let receipt = authority
+        .admit(runtime, plan)
         .map_err(allocation)?
         .ok_or_else(|| allocation(HostAllocationError::StaleAuthority))?;
+    let check = || {
+        authority.check(runtime).map_err(allocation)?;
+        receipt.checkpoint(runtime).map_err(allocation)
+    };
     let mut mean = if scalar {
         None
     } else {
@@ -78,15 +84,10 @@ pub(super) async fn evaluate(
     };
     let mut scalar_mean = f64::NAN;
     let mut scalar_variance = f64::NAN;
-    let quantum = match runtime.execution().cpu_cooperation_policy() {
-        crate::execution::CpuCooperationPolicy::NeverYield => 1024,
-        crate::execution::CpuCooperationPolicy::WorkQuantum(value) => {
-            value.get().min(1024) as usize
-        }
-    };
+    let quantum = scan_quantum(runtime);
     let mut cooperation = runtime.cpu_cooperation();
     for start in (0usize..len).step_by(quantum) {
-        receipt.checkpoint(runtime).map_err(allocation)?;
+        check()?;
         let end = start.saturating_add(quantum).min(len);
         for index in start..end {
             let nu = match input {
@@ -117,9 +118,9 @@ pub(super) async fn evaluate(
             .checkpoint((end - start) as u64)
             .await
             .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
-        receipt.checkpoint(runtime).map_err(allocation)?;
+        check()?;
     }
-    receipt.checkpoint(runtime).map_err(allocation)?;
+    check()?;
     let mean = finish(mean, scalar_mean).map_err(allocation)?;
     if count == 1 {
         return Ok(mean);
@@ -134,8 +135,17 @@ pub(super) async fn evaluate(
         OutputListInitializationError::Allocation(source) => allocation(source.into()),
         OutputListInitializationError::Element(never) => match never {},
     })?;
-    receipt.checkpoint(runtime).map_err(allocation)?;
+    check()?;
     Ok(Value::output_list(storage))
+}
+
+pub(super) fn scan_quantum(runtime: &RuntimeContext) -> usize {
+    match runtime.execution().cpu_cooperation_policy() {
+        crate::execution::CpuCooperationPolicy::NeverYield => 1024,
+        crate::execution::CpuCooperationPolicy::WorkQuantum(value) => {
+            value.get().min(1024) as usize
+        }
+    }
 }
 
 fn write(output: &mut ExactHostTensorAllocation, dtype: NumericDType, index: usize, value: f64) {

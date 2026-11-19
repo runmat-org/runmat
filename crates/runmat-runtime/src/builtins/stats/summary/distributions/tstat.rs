@@ -1,5 +1,6 @@
 //! Elementwise Student-t distribution moments.
 use super::*;
+use crate::context::host_allocation::CapturedHostAllocation;
 mod host;
 
 #[runtime_builtin(
@@ -40,33 +41,45 @@ async fn evaluate(
             "tstat: nu must be real single or double",
         ));
     }
-    if let Some(runtime) = runtime {
-        use crate::context::host_allocation::{HostAllocationPolicy, HostAllocationReceipt};
-        let policy = HostAllocationReceipt::policy(Some(runtime))
-            .map_err(|source| host::allocation_error(runtime, source))?;
-        if policy == HostAllocationPolicy::Managed && !matches!(&nu, Value::GpuTensor(_)) {
-            return host::evaluate(runtime, &nu, count.max(1)).await;
+    let authority = runtime
+        .map(|runtime| {
+            CapturedHostAllocation::capture(runtime)
+                .map(|authority| (runtime, authority))
+                .map_err(|source| host::allocation_error(runtime, source))
+        })
+        .transpose()?;
+    if let Some((runtime, authority)) = &authority {
+        if authority.control_owner().is_some() && !matches!(&nu, Value::GpuTensor(_)) {
+            return host::evaluate(runtime, authority, &nu, count.max(1)).await;
         }
     }
-    // GPU restoration has no complete finite workspace contract yet. Ordinary
-    // host execution below also rechecks its initially unrestricted policy.
+    // GPU restoration has no complete finite workspace contract yet.
     admit_workspace(runtime)?;
+    let check = || {
+        if let Some((runtime, authority)) = &authority {
+            authority
+                .check(runtime)
+                .map_err(|source| host::allocation_error(runtime, source))?;
+        }
+        Ok::<(), RuntimeError>(())
+    };
     let mut cooperation = super::super::inferential::Cooperation::new(runtime);
     cooperation.completed(0).await?;
-    admit_workspace(runtime)?;
+    check()?;
     numeric_inputs("tstat", &[&nu], NumericShapePolicy::Broadcast)?;
     let rest = crate::call::FunctionArgumentView::from_slice(&[]);
     let mean_plan = NormalOutputPlan::inspect("tstat", &nu, rest)?;
     let variance_plan = (count == 2)
         .then(|| NormalOutputPlan::inspect("tstat", &nu, rest))
         .transpose()?;
-    let nu = normal_value_to_tensor("tstat", "nu", nu).await?;
-    admit_workspace(runtime)?;
+    let nu = admission::normal_value_to_tensor_in_context("tstat", "nu", nu, runtime).await?;
+    check()?;
     let shape = nu.shape().to_vec();
     let mut means = Vec::with_capacity(nu.len());
     let mut variances = Vec::with_capacity(if count == 2 { nu.len() } else { 0 });
-    for start in (0..nu.len()).step_by(1024) {
-        let end = (start + 1024).min(nu.len());
+    let quantum = runtime.map_or(1024, host::scan_quantum);
+    for start in (0..nu.len()).step_by(quantum) {
+        let end = start.saturating_add(quantum).min(nu.len());
         for index in start..end {
             let value = match nu
                 .numeric_value_at(index)
@@ -83,16 +96,20 @@ async fn evaluate(
             }
         }
         cooperation.completed(end - start).await?;
-        admit_workspace(runtime)?;
+        check()?;
     }
     cooperation.completed(0).await?;
-    admit_workspace(runtime)?;
+    check()?;
     if let Some(variance_plan) = variance_plan {
         let mean = mean_plan.finish("tstat", shape.clone(), means)?;
+        check()?;
         let variance = variance_plan.finish("tstat", shape, variances)?;
+        check()?;
         Ok(Value::output_list(vec![mean, variance]))
     } else {
-        mean_plan.finish("tstat", shape, means)
+        let mean = mean_plan.finish("tstat", shape, means)?;
+        check()?;
+        Ok(mean)
     }
 }
 
@@ -312,6 +329,85 @@ mod tests {
     }
 
     #[test]
+    fn moment_scan_refuses_a_changed_host_policy_and_releases_partial_results() {
+        use crate::context::{
+            host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeParallelResources,
+            RuntimeParallelService, RuntimeServicePorts,
+        };
+        use crate::execution::{
+            CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService,
+        };
+        use std::{
+            cell::Cell,
+            future::Future,
+            num::NonZeroU64,
+            rc::Rc,
+            task::{Context, Poll},
+        };
+
+        struct Switchable {
+            ledger: ManagedHostEffectLedger,
+            finite: Cell<bool>,
+        }
+        impl RuntimeParallelService for Switchable {
+            fn supports(&self, _: crate::context::ParallelCapability) -> bool {
+                false
+            }
+            fn placement_resources(&self) -> RuntimeParallelResources {
+                let snapshot = self.ledger.snapshot();
+                RuntimeParallelResources {
+                    memory_available_bytes: self.finite.get().then(|| snapshot.free_bytes()),
+                    epoch: snapshot.epoch,
+                    ..Default::default()
+                }
+            }
+            fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+                Some(self.ledger.clone())
+            }
+        }
+        fn later_turn() -> crate::context::RuntimeServiceFuture<Result<(), ExecutionServiceError>> {
+            let mut yielded = false;
+            Box::pin(std::future::poll_fn(move |cx| {
+                if std::mem::replace(&mut yielded, true) {
+                    Poll::Ready(Ok(()))
+                } else {
+                    cx.waker().wake_by_ref();
+                    Poll::Pending
+                }
+            }))
+        }
+
+        for finite in [true, false] {
+            let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+            let parallel = Rc::new(Switchable {
+                ledger: ledger.clone(),
+                finite: Cell::new(finite),
+            });
+            let execution = RuntimeExecutionService::new().with_cpu_task_turn(
+                CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
+                later_turn,
+            );
+            let runtime = RuntimeContext::new(Rc::new(execution))
+                .with_service_ports(RuntimeServicePorts::default().with_parallel(parallel.clone()));
+            let baseline = ledger.snapshot().free_bytes();
+            let input = Value::Tensor(Tensor::new(vec![3.0; 4], vec![2, 2]).unwrap());
+            let mut call = std::pin::pin!(evaluate(Some(&runtime), input));
+            let waker = futures::task::noop_waker();
+            let mut cx = Context::from_waker(&waker);
+            assert!(call.as_mut().poll(&mut cx).is_pending());
+            if finite {
+                assert!(ledger.snapshot().free_bytes() < baseline);
+            }
+            parallel.finite.set(!finite);
+            let Poll::Ready(Err(error)) = call.as_mut().poll(&mut cx) else {
+                panic!("the original policy no longer permits publishing the moments");
+            };
+            assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+            assert_eq!(ledger.snapshot().free_bytes(), baseline);
+        }
+    }
+
+    #[test]
     fn moments_cover_undefined_fractional_and_normal_limit() {
         for nu in [f64::NEG_INFINITY, -1.0, 0.0, 0.5, 1.0, f64::NAN] {
             let (mean, variance) = moments(nu);
@@ -381,14 +477,31 @@ mod tests {
     #[test]
     fn resident_single_moments_return_through_the_input_owner() {
         use crate::builtins::common::test_support;
+        use crate::context::{
+            host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+        };
+        use crate::execution::RuntimeExecutionService;
+        use std::rc::Rc;
+
         test_support::with_test_provider(|provider| {
             let input = Tensor::from_f32(vec![3.0, 4.0], vec![1, 2]).unwrap();
             let source = gpu_helpers::upload_tensor(provider, &input).unwrap();
-            let _count = crate::output_count::push_output_count(Some(2)).unwrap();
-            let Value::OutputList(values) =
-                block_on(tstat_builtin(Value::GpuTensor(source.clone()))).unwrap()
-            else {
-                panic!("two outputs")
+            let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+            let _count = {
+                let _selected = runtime.enter();
+                crate::output_count::push_output_count(Some(2)).unwrap()
+            };
+            let foreign = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default()
+                        .with_parallel(Rc::new(Finite(ManagedHostEffectLedger::new(1)))),
+                );
+            let result = {
+                let _foreign = foreign.enter();
+                block_on(evaluate(Some(&runtime), Value::GpuTensor(source.clone())))
+            };
+            let Value::OutputList(values) = result.unwrap() else {
+                panic!("two outputs from the selected runtime")
             };
             for value in values.as_slice() {
                 let Value::GpuTensor(handle) = value else {

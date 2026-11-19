@@ -8,14 +8,15 @@ const INPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     default: None,
     description: "Real single or double degrees of freedom.",
 }];
+const MEAN: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "m",
+    ty: BuiltinParamType::NumericArray,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Mean, with the size and floating class of nu.",
+};
 const OUTPUTS: &[BuiltinParamDescriptor] = &[
-    BuiltinParamDescriptor {
-        name: "m",
-        ty: BuiltinParamType::NumericArray,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Mean, with the size and floating class of nu.",
-    },
+    MEAN,
     BuiltinParamDescriptor {
         name: "v",
         ty: BuiltinParamType::NumericArray,
@@ -25,11 +26,18 @@ const OUTPUTS: &[BuiltinParamDescriptor] = &[
     },
 ];
 pub const TSTAT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "[m,v] = tstat(nu)",
-        inputs: INPUTS,
-        outputs: OUTPUTS,
-    }],
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "[m,v] = tstat(nu)",
+            inputs: INPUTS,
+            outputs: OUTPUTS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "m = tstat(nu)",
+            inputs: INPUTS,
+            outputs: &[MEAN],
+        },
+    ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[BuiltinErrorDescriptor {
@@ -133,6 +141,12 @@ mod tests {
             assert_eq!(output.kind, input.kind);
             assert_eq!(output.shape, input.shape);
         }
+        request.outputs = OutputSelection::new(RequestedOutputCount::Exactly(1));
+        let mean = infer(&request, &TSTAT_CATALOG_ENTRY);
+        assert!(mean.diagnostics.is_empty());
+        assert_eq!(mean.outputs.len(), 1);
+        assert_eq!(mean.outputs[0].kind, input.kind);
+        assert_eq!(mean.outputs[0].shape, input.shape);
         request.outputs = OutputSelection::new(RequestedOutputCount::Exactly(3));
         assert!(!infer(&request, &TSTAT_CATALOG_ENTRY).diagnostics.is_empty());
         request.arguments[0].kind = ValueKindFact::Logical;
