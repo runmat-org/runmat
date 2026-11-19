@@ -17,7 +17,7 @@ pub(super) fn issue_axes(
 }
 
 pub(crate) fn create_app_axes(
-    parent: Option<GraphicsPropertySelection>,
+    parent: Option<SelectedAppFigure>,
     edits: AppAxesEdits,
     check: impl FnOnce() -> BuiltinResult<()>,
 ) -> BuiltinResult<RootedValue> {
@@ -30,25 +30,9 @@ pub(crate) fn create_app_axes(
         figure.set_active_axes_index(index);
         return publish_app_figure(figure, String::new(), Some(index), BUILTIN, check);
     };
-    let handle = parent.figure_handle();
-    let (index, extent) = {
-        let guard = registry();
-        let state = parent
-            .validate(&guard)
-            .map_err(|error| map_figure_error(BUILTIN, error))?;
-        if !matches!(
-            parent.receiver().kind(),
-            GraphicsReceiverKind::Figure { .. }
-        ) || state.figure.kind() != FigureKind::Ui
-        {
-            return Err(super::super::plotting_error(
-                BUILTIN,
-                "uiaxes: Parent must be a live app figure",
-            ));
-        }
-        (state.figure.next_ui_axes_slot(), state.figure.position)
-    };
-    let layout = edits.resolve_layout(extent)?;
+    let handle = parent.selection().figure_handle();
+    let index = parent.figure().next_ui_axes_slot();
+    let layout = edits.resolve_layout(parent.figure().position)?;
 
     let receiver = issue_axes(handle, index, BUILTIN)?;
     let value = graphics_receiver::materialize_receiver_object(
@@ -58,14 +42,12 @@ pub(crate) fn create_app_axes(
     .map_err(|error| plotting_error_with_source(BUILTIN, error.to_string(), error))?;
     let rooted = RootedValue::new(value).map_err(|error| error.into_runtime_error())?;
 
-    let (figure, scene, revision) = {
+    let (figure, scene, revision, parent_receiver) = {
         let mut guard = registry();
         check()?;
         // Revalidate the original scene after rooting the output. A closed,
         // replaced or changed parent cannot receive this prepared child.
-        parent
-            .validate(&guard)
-            .map_err(|error| map_figure_error(BUILTIN, error))?;
+        let parent = parent.into_current(&guard, BUILTIN)?;
         let state = get_state_mut(&mut guard, handle);
         let allocated = state.figure.add_ui_axes();
         debug_assert_eq!(allocated, index);
@@ -81,6 +63,7 @@ pub(crate) fn create_app_axes(
             state.figure.clone(),
             state.scene_lease.clone(),
             state.revision,
+            parent.figure_receiver().clone(),
         );
         guard.current = handle;
         publication
@@ -90,7 +73,7 @@ pub(crate) fn create_app_axes(
         kind: FigureEventKind::Updated,
         revision: Some(revision),
         figure: Some(&figure),
-        receiver: Some(parent.figure_receiver()),
+        receiver: Some(&parent_receiver),
         scene: Some(&scene),
     });
     Ok(rooted)
