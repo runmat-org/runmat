@@ -37,6 +37,3 @@ and composite profiler wiring have their separate owning fixtures.
 cargo test -p runmat-runtime --lib captured_output_builders_keep_selected_owner_across_a_b_a
 cargo test -p runmat-runtime --lib trace_scratch_growth_claims_exact_live_bytes_and_revokes_new_growth
 ```
-
-This source lane runs no builds or tests. Integration must qualify ordinary and
-captured constructor routes before adopting a composite consumer.
