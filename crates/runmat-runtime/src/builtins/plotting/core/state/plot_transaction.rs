@@ -123,18 +123,10 @@ impl PreparedPlotTarget {
         )
     }
 
-    /// Validate caller-owned preparation against the same live scene that will
-    /// be changed. Validation and plot collection reservation finish before
-    /// NextPlot clearing, selection, labels or revision change. The apply step
-    /// has no recoverable failure path.
-    ///
-    /// Prepare language outputs and data before calling this method. Validation
-    /// runs under the registry lock and must not call back into graphics or GC.
-    /// Apply must append no more than `additional_plots` plot elements.
-    /// Axes clearing, notifications and presentation retain their existing
-    /// allocation and post-commit failure contracts; this is not a rollback
-    /// boundary for those operations or admission for finite execution.
-    pub(crate) fn render_prepared<P, V, F>(
+    // Fixtures supply prepared values and an infallible apply step to the same
+    // guarded transaction used by production plotting.
+    #[cfg(test)]
+    fn render_prepared<P, V, F>(
         &self,
         runtime: Option<&crate::context::RuntimeContext>,
         builtin: &'static str,
