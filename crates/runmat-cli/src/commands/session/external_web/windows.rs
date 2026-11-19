@@ -18,10 +18,7 @@ use windows_sys::Win32::{
         },
     },
     UI::{
-        Shell::{
-            ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SE_ERR_NOASSOC,
-            SHELLEXECUTEINFOW,
-        },
+        Shell::{ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SE_ERR_NOASSOC, SHELLEXECUTEINFOW},
         WindowsAndMessaging::{SW_SHOWNORMAL, WSF_VISIBLE},
     },
 };
@@ -103,14 +100,14 @@ fn launch(
     const OPEN: &[u16] = &[b'o' as u16, b'p' as u16, b'e' as u16, b'n' as u16, 0];
     let mut execute = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC,
+        fMask: SEE_MASK_FLAG_NO_UI,
         lpVerb: OPEN.as_ptr(),
         lpFile: url.as_ptr(),
         nShow: SW_SHOWNORMAL,
         ..Default::default()
     };
     // A URL is passed as the Shell item, with no command line parameters.
-    // The explicit open verb and NO_UI avoid requesting the app picker.
+    // Request open, not the Open With picker; suppress Shell error dialogs.
     // No separate association lookup can become stale before submission.
     // SAFETY: clear the current thread's error for the legacy-error fallback.
     unsafe { SetLastError(ERROR_SUCCESS) };
