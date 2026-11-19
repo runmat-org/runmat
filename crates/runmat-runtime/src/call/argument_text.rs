@@ -3,8 +3,8 @@
 //! then admits only the actual final UTF-8 allocation.
 use crate::context::{
     host_allocation::{
-        host_allocation_runtime_error, HostAllocationError, HostAllocationPlan,
-        HostAllocationPolicy, HostAllocationReceipt,
+        host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError,
+        HostAllocationPlan, HostAllocationReceipt,
     },
     RuntimeContext,
 };
@@ -61,40 +61,58 @@ pub(crate) fn copy_chars(
     characters: &[Utf16CodeUnit],
     runtime: Option<&RuntimeContext>,
 ) -> Result<Utf8Text, RuntimeError> {
-    let owner =
-        HostAllocationReceipt::capture_owner(runtime).map_err(|e| allocation(runtime, e))?;
-    let check = |_| {
-        if let Some(owner) = &owner {
-            owner.check(runtime.expect("selected managed context"))?;
-        }
-        Ok::<_, HostAllocationError>(())
+    let Some(runtime) = runtime else {
+        return copy_chars_unbounded(characters);
     };
-    let (length, bytes) = Utf8Text::requested_bytes_for_utf16_with(characters, check)
-        .map_err(|e| utf16_copy_error(runtime, e))?;
-    let receipt = admit(runtime, bytes, usize::from(length != 0))?;
-    if let Some(receipt) = &receipt {
-        let context = runtime.expect("selected managed context");
+    let captured =
+        CapturedHostAllocation::capture(runtime).map_err(|e| allocation(Some(runtime), e))?;
+    copy_chars_captured(characters, runtime, &captured)
+}
+
+pub(crate) fn copy_chars_captured(
+    characters: &[Utf16CodeUnit],
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+) -> Result<Utf8Text, RuntimeError> {
+    let (length, bytes) =
+        Utf8Text::requested_bytes_for_utf16_with(characters, |_| captured.check(runtime))
+            .map_err(|e| utf16_copy_error(Some(runtime), e))?;
+    let receipt = captured
+        .admit(
+            runtime,
+            output_plan(Some(runtime), bytes, usize::from(length != 0))?,
+        )
+        .map_err(|e| allocation(Some(runtime), e))?;
+    let text = if let Some(receipt) = &receipt {
         let permit = receipt
-            .output_permit(context)
-            .map_err(|e| allocation(runtime, e))?;
+            .output_permit(runtime)
+            .map_err(|e| allocation(Some(runtime), e))?;
         let text = Utf8Text::try_copy_utf16_exact_with(characters, &permit, |_| {
-            receipt.checkpoint(context)
+            receipt.checkpoint(runtime)
         });
         receipt
-            .checkpoint(context)
-            .map_err(|e| allocation(runtime, e))?;
-        text.map_err(|e| utf16_copy_error(runtime, e))
+            .checkpoint(runtime)
+            .map_err(|e| allocation(Some(runtime), e))?;
+        text.map_err(|e| utf16_copy_error(Some(runtime), e))?
     } else {
-        runmat_value::decode_utf16_code_units(characters)
-            .map(Utf8Text::new)
-            .map_err(|source| {
-                crate::runtime_error::semantic_error_with_source(
-                    "ArgumentConversion",
-                    "argument text contains malformed UTF-16",
-                    source,
-                )
-            })
-    }
+        copy_chars_unbounded(characters)?
+    };
+    captured
+        .check(runtime)
+        .map_err(|e| allocation(Some(runtime), e))?;
+    Ok(text)
+}
+
+fn copy_chars_unbounded(characters: &[Utf16CodeUnit]) -> Result<Utf8Text, RuntimeError> {
+    runmat_value::decode_utf16_code_units(characters)
+        .map(Utf8Text::new)
+        .map_err(|source| {
+            crate::runtime_error::semantic_error_with_source(
+                "ArgumentConversion",
+                "argument text contains malformed UTF-16",
+                source,
+            )
+        })
 }
 fn retain(text: &Utf8Text, runtime: Option<&RuntimeContext>) -> Result<Utf8Text, RuntimeError> {
     let bytes = if text.has_retained_claim() {
@@ -165,75 +183,62 @@ pub fn copy_parts(
     parts: &[&str],
     runtime: Option<&RuntimeContext>,
 ) -> Result<Utf8Text, RuntimeError> {
-    let cancellation = runtime.map(RuntimeContext::cancellation);
-    let check_cancellation = || {
-        if let (Some(runtime), Some(selected)) = (runtime, &cancellation) {
-            if selected.is_cancelled() {
-                return Err(allocation(Some(runtime), HostAllocationError::Cancelled));
-            }
-            if !selected.same_generation(&runtime.cancellation()) {
-                return Err(allocation(
-                    Some(runtime),
-                    HostAllocationError::StaleAuthority,
-                ));
-            }
-        }
-        Ok(())
+    let Some(runtime) = runtime else {
+        checked_parts_length(parts, None, || Ok(()))?;
+        return Ok(Utf8Text::new(parts.iter().copied().collect()));
     };
-    let owner =
-        HostAllocationReceipt::capture_owner(runtime).map_err(|e| allocation(runtime, e))?;
-    let mut length = 0usize;
-    for part in parts {
-        check_cancellation()?;
-        if let Some(owner) = &owner {
-            owner
-                .check(runtime.expect("managed text owner"))
-                .map_err(|e| allocation(runtime, e))?;
-        }
-        length = length
-            .checked_add(part.len())
-            .ok_or_else(|| allocation(runtime, HostAllocationError::Overflow))?;
-    }
+    let captured =
+        CapturedHostAllocation::capture(runtime).map_err(|e| allocation(Some(runtime), e))?;
+    copy_parts_captured(parts, runtime, &captured)
+}
+
+pub(crate) fn copy_parts_captured(
+    parts: &[&str],
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+) -> Result<Utf8Text, RuntimeError> {
+    let check = || {
+        captured
+            .check(runtime)
+            .map_err(|e| allocation(Some(runtime), e))
+    };
+    let length = checked_parts_length(parts, Some(runtime), check)?;
     let bytes = Utf8Text::requested_bytes_for_capacity(length)
-        .map_err(|e| allocation(runtime, e.into()))?;
-    check_cancellation()?;
-    // Reserve against the owner selected before scanning, never a replacement
-    // service installed during the length pass.
-    let receipt = owner
-        .map(|owner| {
-            HostAllocationReceipt::admit_captured(
-                owner,
-                output_plan(runtime, bytes, usize::from(length != 0))?,
-            )
-            .map_err(|e| allocation(runtime, e))
-        })
-        .transpose()?;
-    if let Some(receipt) = &receipt {
-        let context = runtime.expect("managed text owner");
+        .map_err(|e| allocation(Some(runtime), e.into()))?;
+    let receipt = captured
+        .admit(
+            runtime,
+            output_plan(Some(runtime), bytes, usize::from(length != 0))?,
+        )
+        .map_err(|e| allocation(Some(runtime), e))?;
+    let text = if let Some(receipt) = &receipt {
         let permit = receipt
-            .output_permit(context)
-            .map_err(|e| allocation(runtime, e))?;
+            .output_permit(runtime)
+            .map_err(|e| allocation(Some(runtime), e))?;
         let result =
-            Utf8Text::try_copy_parts_exact_with(parts, &permit, |_| receipt.checkpoint(context));
+            Utf8Text::try_copy_parts_exact_with(parts, &permit, |_| receipt.checkpoint(runtime));
         receipt
-            .checkpoint(context)
-            .map_err(|e| allocation(runtime, e))?;
-        result.map_err(|e| copy_error(runtime, e))
+            .checkpoint(runtime)
+            .map_err(|e| allocation(Some(runtime), e))?;
+        result.map_err(|e| copy_error(Some(runtime), e))?
     } else {
-        let check_unbounded = || {
-            check_cancellation()?;
-            match HostAllocationReceipt::policy(runtime).map_err(|e| allocation(runtime, e))? {
-                HostAllocationPolicy::Unbounded => Ok(()),
-                HostAllocationPolicy::Managed => {
-                    Err(allocation(runtime, HostAllocationError::StaleAuthority))
-                }
-            }
-        };
-        check_unbounded()?;
-        let result = Utf8Text::new(parts.iter().copied().collect());
-        check_unbounded()?;
-        Ok(result)
-    }
+        Utf8Text::new(parts.iter().copied().collect())
+    };
+    check()?;
+    Ok(text)
+}
+
+fn checked_parts_length(
+    parts: &[&str],
+    runtime: Option<&RuntimeContext>,
+    check: impl Fn() -> Result<(), RuntimeError>,
+) -> Result<usize, RuntimeError> {
+    parts.iter().try_fold(0usize, |length, part| {
+        check()?;
+        length
+            .checked_add(part.len())
+            .ok_or_else(|| allocation(runtime, HostAllocationError::Overflow))
+    })
 }
 
 // Rust Display's fixed scalar formats fit this control buffer, including a
@@ -389,9 +394,8 @@ mod tests {
                 original: ManagedHostEffectLedger::new(16_384),
                 replacement: ManagedHostEffectLedger::new(16_384),
                 reads: Cell::new(0),
-                // For the managed case, replace after the final length-pass
-                // checkpoint reads its resources, before admission. Both
-                // ledgers stay current with the same epoch throughout.
+                // Replace during acquisition/preflight, before anything is
+                // admitted. Both ledgers stay current at the same epoch.
                 switch_after,
                 initially_unbounded,
             });

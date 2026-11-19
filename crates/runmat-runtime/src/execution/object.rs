@@ -6,8 +6,8 @@ pub(crate) use initialization::ObjectNativeInitialization;
 
 use crate::context::{
     host_allocation::{
-        host_allocation_runtime_error, HostAllocationError, HostAllocationPlan,
-        HostAllocationReceipt,
+        host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError,
+        HostAllocationPlan, HostAllocationReceipt,
     },
     RuntimeContext,
 };
@@ -59,8 +59,10 @@ where
                 )
             }
         })?;
-        return construct_object_with_metadata_in_context(
-            runtime, class_name, properties, None, native,
+        let captured = CapturedHostAllocation::capture(runtime)
+            .map_err(|source| allocation(runtime, source))?;
+        return construct_object_with_metadata_in_captured_context(
+            runtime, &captured, class_name, properties, None, native,
         );
     }
     let policy = HostAllocationReceipt::policy(None).map_err(|source| {
@@ -114,11 +116,18 @@ pub(crate) fn construct_registered_object_in_context<'a, I>(
 where
     I: Iterator<Item = (&'a str, &'a Value)> + Clone,
 {
-    construct_object_with_metadata_in_context(runtime, class_name, properties, selected, None)
+    let captured =
+        CapturedHostAllocation::capture(runtime).map_err(|source| allocation(runtime, source))?;
+    construct_object_with_metadata_in_captured_context(
+        runtime, &captured, class_name, properties, selected, None,
+    )
 }
 
-fn construct_object_with_metadata_in_context<'a, I>(
+/// Publish fields whose source values remain rooted by the caller under its
+/// original output authority. Owned text and inline scalar fields have no GC roots.
+pub(crate) fn construct_object_with_metadata_in_captured_context<'a, I>(
     runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
     class_name: &str,
     properties: I,
     selected: Option<Rc<SelectedObjectClassFacts>>,
@@ -127,6 +136,9 @@ fn construct_object_with_metadata_in_context<'a, I>(
 where
     I: Iterator<Item = (&'a str, &'a Value)> + Clone,
 {
+    captured
+        .check(runtime)
+        .map_err(|source| allocation(runtime, source))?;
     let property_count = properties.clone().count();
     let quote = ExactObjectBuilder::quote(class_name, property_count)
         .map_err(|source| allocation(runtime, HostAllocationError::Numeric(source)))?;
@@ -158,11 +170,12 @@ where
         claims,
     )
     .map_err(|source| allocation(runtime, source))?;
-    let receipt = HostAllocationReceipt::admit(
-        Some(runtime),
-        HostAllocationPlan::new(0, retained).map_err(|source| allocation(runtime, source))?,
-    )
-    .map_err(|source| allocation(runtime, source))?;
+    let receipt = captured
+        .admit(
+            runtime,
+            HostAllocationPlan::new(0, retained).map_err(|source| allocation(runtime, source))?,
+        )
+        .map_err(|source| allocation(runtime, source))?;
     let object = if let Some(receipt) = &receipt {
         let permit = receipt
             .output_permit(runtime)
@@ -258,7 +271,7 @@ where
             .checkpoint(runtime)
             .map_err(|source| allocation(runtime, source))?;
     }
-    RootedValue::in_context(Value::Object(object), runtime)
+    RootedValue::in_captured_context(Value::Object(object), runtime, captured)
 }
 
 pub fn construct_object_in_context<'a, I>(
