@@ -59,6 +59,7 @@ pub(super) fn lower(
                     })
                     .map(|candidate| candidate.literal.clone());
                 NativeClassProperty {
+                    is_abstract: property.display_declaration().declared_abstract(),
                     name: property.name.clone(),
                     attributes: property.attributes.clone(),
                     has_default: property.has_default,

@@ -33,10 +33,23 @@ pub struct NativeClassDeclaration {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NativeClassProperty {
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_display_bool",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub is_abstract: Option<bool>,
     pub name: MemberName,
     pub attributes: PropertyAttributes,
     pub has_default: bool,
     pub default_literal: Option<NativeClassDefaultLiteral>,
+}
+
+fn deserialize_present_display_bool<'de, D>(deserializer: D) -> Result<Option<bool>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    bool::deserialize(deserializer).map(Some)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

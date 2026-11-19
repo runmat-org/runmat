@@ -62,6 +62,7 @@ fn ensure_selected(
                     display: Some(runmat_types::PropertyDisplayFacts {
                         declaration_index,
                         is_hidden: Some(property.attributes.is_hidden),
+                        is_abstract: None,
                     }),
                     name,
                     is_static: property.attributes.is_static,

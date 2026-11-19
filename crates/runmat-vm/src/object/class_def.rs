@@ -3,6 +3,7 @@ use runmat_value::Value;
 
 pub struct RuntimeClassPropertyRegistration {
     pub is_hidden: Option<bool>,
+    pub is_abstract: Option<bool>,
     pub name: runmat_types::MemberName,
     pub is_static: bool,
     pub is_constant: bool,
@@ -59,6 +60,7 @@ pub(crate) fn checked_class_registration(
                 display: Some(runmat_types::PropertyDisplayFacts {
                     declaration_index,
                     is_hidden: property.is_hidden,
+                    is_abstract: property.is_abstract,
                 }),
                 name: property.name,
                 is_static: property.is_static,

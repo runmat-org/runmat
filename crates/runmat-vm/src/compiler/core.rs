@@ -272,7 +272,8 @@ fn hir_class_registrations_for_source(
                         });
                     BytecodeClassProperty {
                         name: name.clone(),
-                        is_hidden: Some(attributes.is_hidden),
+                        is_hidden: property.declared_hidden(),
+                        is_abstract: property.declared_abstract(),
                         is_static: attributes.is_static,
                         is_constant: attributes.is_constant,
                         is_dependent: attributes.is_dependent,
@@ -5148,6 +5149,42 @@ mod tests {
             )
         };
         let public_registration = register(public_instruction.clone());
+        for (attribute, expected) in [
+            ("Abstract", true),
+            ("Abstract=false", false),
+            ("~Abstract", false),
+        ] {
+            let (_, instruction) = project(&format!("classdef (Abstract) AbstractVisibilitySource\n properties({attribute})\n Value\n end\n end"));
+            let registration = register(instruction);
+            let display = registration
+                .class
+                .properties
+                .get("Value")
+                .unwrap()
+                .display
+                .unwrap();
+            assert_eq!(display.is_abstract, Some(expected));
+            assert_eq!(display.is_hidden, Some(false));
+            let selected = runmat_runtime::class_registry::prepare_selected_class_projection(vec![
+                registration,
+            ])
+            .unwrap();
+            assert_eq!(
+                selected
+                    .receiver_declarations(&"AbstractVisibilitySource".into())
+                    .unwrap()
+                    .class_declarations()
+                    .get("AbstractVisibilitySource")
+                    .unwrap()
+                    .properties
+                    .get("Value")
+                    .unwrap()
+                    .display
+                    .unwrap()
+                    .is_abstract,
+                Some(expected)
+            );
+        }
         let identity = public_registration.class.name.clone();
         for (name, declaration_index) in [("Zebra", 0), ("Alpha", 1)] {
             assert_eq!(
@@ -5159,7 +5196,8 @@ mod tests {
                     .display,
                 Some(runmat_types::PropertyDisplayFacts {
                     declaration_index,
-                    is_hidden: Some(false)
+                    is_hidden: Some(false),
+                    is_abstract: Some(false),
                 })
             );
         }
@@ -5198,7 +5236,8 @@ mod tests {
                 .display,
             Some(runmat_types::PropertyDisplayFacts {
                 declaration_index: 0,
-                is_hidden: Some(false)
+                is_hidden: Some(false),
+                is_abstract: Some(false),
             })
         );
         // Legacy same-revision bytes know vector order but not Hidden. Their

@@ -22,6 +22,7 @@ fn optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown
                     properties: vec![crate::bytecode::instr::BytecodeClassProperty {
                         name: "Value".into(),
                         is_hidden: hidden,
+                        is_abstract: None,
                         is_static: false,
                         is_constant: false,
                         is_dependent: false,
@@ -43,6 +44,38 @@ fn optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown
         _ => panic!("class instruction"),
     };
     let public = script(Some(false));
+    // Abstract is independently optional. Earlier same-revision receipts
+    // cannot acquire a concrete-property default from the current reader.
+    for expected in [None, Some(false), Some(true)] {
+        let mut code = script(None);
+        let Instr::RegisterClass { properties, .. } = &mut code.instructions[0] else {
+            unreachable!()
+        };
+        properties[0].is_abstract = expected;
+        let bytes = encode_interpreter_script_v2(&code).unwrap();
+        let decoded = decode_interpreter_script_v2(&bytes).unwrap();
+        let Instr::RegisterClass { properties, .. } = &decoded.instructions[0] else {
+            unreachable!()
+        };
+        assert_eq!(properties[0].is_abstract, expected);
+        assert_eq!(encode_interpreter_script_v2(&decoded).unwrap(), bytes);
+        let registry = FunctionRegistry::new(HashMap::from([(
+            FunctionId(0),
+            FunctionBytecode {
+                instructions: code.instructions,
+                ..Default::default()
+            },
+        )]));
+        let bytes = encode_interpreter_program_v2(&registry).unwrap();
+        let decoded = decode_interpreter_program_v2(&bytes).unwrap();
+        let Instr::RegisterClass { properties, .. } =
+            &decoded.functions[&FunctionId(0)].instructions[0]
+        else {
+            unreachable!()
+        };
+        assert_eq!(properties[0].is_abstract, expected);
+        assert_eq!(encode_interpreter_program_v2(&decoded).unwrap(), bytes);
+    }
     let hidden = script(Some(true));
     let public_bytes = encode_interpreter_script_v2(&public).unwrap();
     let hidden_bytes = encode_interpreter_script_v2(&hidden).unwrap();
@@ -130,6 +163,17 @@ fn optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown
             ..
         })
     ));
+    let mut explicit_abstract_null = earlier_value.clone();
+    explicit_abstract_null["instructions"][0]["RegisterClass"]["properties"][0]["is_abstract"] =
+        serde_json::Value::Null;
+    let noncanonical = super::envelope::encode_payload(
+        InterpreterPayloadForm::ScriptV2,
+        SCRIPT_V2_PREAMBLE,
+        &[("bytecode", BYTECODE_SCHEMA_VERSION)],
+        &explicit_abstract_null,
+    )
+    .unwrap();
+    assert!(decode_interpreter_script_v2(&noncanonical).is_err());
     let mut explicit_null = earlier_value;
     explicit_null["instructions"][0]["RegisterClass"]["properties"][0]["is_hidden"] =
         serde_json::Value::Null;

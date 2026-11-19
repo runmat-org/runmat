@@ -97,6 +97,7 @@ fn visit<'a>(
                     display: Some(runmat_types::PropertyDisplayFacts {
                         declaration_index,
                         is_hidden: Some(attributes.is_hidden),
+                        is_abstract: property.is_abstract,
                     }),
                     name: property.name.clone(),
                     is_static: attributes.is_static,
@@ -222,6 +223,7 @@ mod tests {
             is_sealed: false,
             is_abstract: false,
             properties: vec![runmat_native_codegen::NativeClassProperty {
+                is_abstract: None,
                 name: runmat_types::MemberName::from("value"),
                 attributes: runmat_types::PropertyAttributes::default(),
                 has_default: true,

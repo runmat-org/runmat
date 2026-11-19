@@ -94,6 +94,16 @@ fn external_superclass_uses_shared_immutable_hierarchy_metadata() {
         .unwrap()
         .declared_attributes()
         .is_none());
+    assert_eq!(display.declared_hidden(), None);
+    assert_eq!(display.declared_abstract(), Some(false));
+    assert_eq!(
+        display
+            .declared_properties()
+            .next()
+            .unwrap()
+            .declared_abstract(),
+        None
+    );
     let program = runmat_parser::parse("classdef SampleTest < runmat.testing.MetadataBase\nend")
         .expect("parse source");
     let declarations = [declaration];

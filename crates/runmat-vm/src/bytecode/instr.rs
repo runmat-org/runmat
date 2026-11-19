@@ -236,6 +236,12 @@ pub struct BytecodeClassProperty {
         skip_serializing_if = "Option::is_none"
     )]
     pub is_hidden: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_class_visibility",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub is_abstract: Option<bool>,
     pub is_static: bool,
     pub is_constant: bool,
     pub is_dependent: bool,

@@ -831,6 +831,7 @@ pub(crate) fn checked_class_registration(
         });
         crate::object::class_def::RuntimeClassPropertyRegistration {
             is_hidden: property.is_hidden,
+            is_abstract: property.is_abstract,
             name: property.name,
             is_static: property.is_static,
             is_constant: property.is_constant,

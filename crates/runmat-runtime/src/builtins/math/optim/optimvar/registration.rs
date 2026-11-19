@@ -18,6 +18,7 @@ pub(super) fn ensure() {
                         display: Some(runmat_types::PropertyDisplayFacts {
                             declaration_index,
                             is_hidden: Some(property.attributes.is_hidden),
+                            is_abstract: None,
                         }),
                         name,
                         is_static: false,

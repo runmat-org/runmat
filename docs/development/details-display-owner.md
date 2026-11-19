@@ -43,7 +43,8 @@ The current executable path still loses facts after the new view:
 2. `BytecodeClassProperty` retains property order and optional Hidden evidence.
    Earlier same-revision payloads without that field retain unknown visibility.
 3. RuntimeProperty and SelectedReceiverPropertyDeclaration retain optional
-   inline PropertyDisplayFacts: declaration-local position and optional Hidden.
+   inline PropertyDisplayFacts: declaration-local position, optional Hidden
+   and optional property Abstract.
    Their HashMaps remain lookup owners; iteration order supplies no evidence.
 4. SelectedReceiverDeclarations carries these facts inside the existing
    constructor-sealed projection. A later same-named registration cannot
@@ -67,12 +68,21 @@ nonhidden status. No visibility is reconstructed from storage fields or a
 current registry class. Checked class publication and receiver-declaration
 construction reject duplicate or out-of-range known positions.
 
+Property Abstract is independently optional in bytecode revision 27 and Native
+IR revision 23. Omitted fields remain unknown and serialize omitted; explicit
+null is rejected. The borrowed local declaration view retains bare, true, false
+and negated literal evidence without evaluating attribute expressions. External
+property declarations lack these original Abstract facts and retain unknown.
+The existing VM/AOT property conversions carry the bit through the same records.
+This does not alter Abstract or Sealed execution-control flags.
+
 These Copy facts add no map, Arc, names, Values, execution lease or backedge.
 They live in existing property records and follow those records' ownership.
 This does not certify finite class-registration/container allocation, nor
 grant a renderer allocation budget. Unknown visibility keeps detailed object
-display unavailable. Method/class Hidden, inherited abstract-property evidence
-and superclass visibility still require source-owner work.
+display unavailable. Method/class Hidden still need portable/receiver retention.
+Inherited abstract-property ordering and superclass visibility still need
+qualification before rendering.
 
 ## Reuse the display and console owners
 

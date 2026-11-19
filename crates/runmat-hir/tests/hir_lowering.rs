@@ -1259,11 +1259,24 @@ fn class_attributes_lower_to_semantic_metadata() {
         ("Hidden", true),
     ] {
         let assembly = lower_semantic(&format!(
-            "classdef LiteralVisibility\n properties({attribute})\n Value\n end\n methods({attribute})\n function out = method(obj)\n out = obj;\n end\n end\n end"
+            "classdef ({attribute}) LiteralVisibility\n properties({attribute})\n Value\n end\n methods({attribute})\n function out = method(obj)\n out = obj;\n end\n end\n end"
         ));
         let declaration = &assembly.classes[0].declaration;
         assert_eq!(declaration.properties[0].attributes.is_hidden, hidden);
         assert_eq!(declaration.methods[0].attributes.is_hidden, hidden);
+        assert_eq!(
+            declaration.display_declaration().declared_hidden(),
+            Some(hidden)
+        );
+        assert_eq!(
+            declaration
+                .display_declaration()
+                .declared_properties()
+                .next()
+                .unwrap()
+                .declared_abstract(),
+            Some(false)
+        );
         assert_eq!(
             declaration
                 .display_declaration()

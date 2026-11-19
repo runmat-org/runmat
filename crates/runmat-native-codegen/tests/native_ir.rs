@@ -1020,6 +1020,7 @@ fn native_class_declarations_reject_forged_parent_default_and_constructor_owner(
     forged.class_declarations[0]
         .properties
         .push(runmat_native_codegen::NativeClassProperty {
+            is_abstract: None,
             name: runmat_types::MemberName::from("count"),
             attributes: runmat_types::PropertyAttributes::default(),
             has_default: false,
@@ -1029,6 +1030,35 @@ fn native_class_declarations_reject_forged_parent_default_and_constructor_owner(
         forged.verify().unwrap_err().code,
         "native.ir.super_constructor"
     );
+    let mut property_evidence = forged.clone();
+    property_evidence.class_declarations[0].is_abstract = true;
+    property_evidence.class_declarations[0].properties[0].default_literal = None;
+    for expected in [None, Some(false), Some(true)] {
+        property_evidence.class_declarations[0].properties[0].is_abstract = expected;
+        let bytes = property_evidence.canonical_bytes().unwrap();
+        let decoded = runmat_native_codegen::NativeAssembly::from_canonical_bytes(&bytes).unwrap();
+        assert_eq!(
+            decoded.class_declarations[0].properties[0].is_abstract,
+            expected
+        );
+        assert_eq!(decoded.canonical_bytes().unwrap(), bytes);
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            value["class_declarations"][0]["properties"][0]
+                .get("is_abstract")
+                .is_none(),
+            expected.is_none()
+        );
+        if expected.is_none() {
+            let mut explicit_null = value;
+            explicit_null["class_declarations"][0]["properties"][0]["is_abstract"] =
+                serde_json::Value::Null;
+            assert!(runmat_native_codegen::NativeAssembly::from_canonical_bytes(
+                &serde_json::to_vec(&explicit_null).unwrap()
+            )
+            .is_err());
+        }
+    }
     forged.class_declarations[0].properties.clear();
     forged.class_declarations[0].constructor =
         Some(runmat_native_codegen::NativeConstructorMethod {

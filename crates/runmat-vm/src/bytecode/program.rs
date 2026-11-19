@@ -2781,6 +2781,7 @@ mod function_registry_tests {
                 properties: vec![crate::bytecode::instr::BytecodeClassProperty {
                     name: "data".into(),
                     is_hidden: None,
+                    is_abstract: None,
                     is_static: false,
                     is_constant: false,
                     is_dependent: false,
