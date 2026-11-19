@@ -22,6 +22,7 @@ pub(super) trait RemoteWorkspaceTransport: Send + Sync {
         &self,
         route: &'static str,
         request: &I,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<O>;
 
     async fn download(&self, url: &Url, sink: &mut DownloadSink<'_>) -> io::Result<()>;
@@ -39,10 +40,11 @@ impl<T: RemoteWorkspaceTransport> WorkspaceTransfer for T {
     async fn manifest(
         &self,
         request: &WorkspaceManifestRequest,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<WorkspaceManifestOutcome> {
         request.validate().map_err(invalid_input)?;
         let outcome = self
-            .control("/collaboration/workspace/manifest", request)
+            .control("/collaboration/workspace/manifest", request, checkpoint)
             .await?;
         match &outcome {
             WorkspaceManifestOutcome::Page { page }
@@ -79,7 +81,7 @@ impl<T: RemoteWorkspaceTransport> WorkspaceTransfer for T {
         expected.validate().map_err(invalid_input)?;
         checkpoint()?;
         let grant: WorkspaceContentReadGrant = self
-            .control("/collaboration/workspace/content/read", request)
+            .control("/collaboration/workspace/content/read", request, checkpoint)
             .await?;
         checkpoint()?;
         let mut sink = DownloadSink {
@@ -113,7 +115,11 @@ impl<T: RemoteWorkspaceTransport> WorkspaceTransfer for T {
                 .clamp(1, MAX_WORKSPACE_CONTENT_CHUNK_BYTES) as u32,
         };
         let session: WorkspaceContentUploadSession = self
-            .control("/collaboration/workspace/content/start", &request)
+            .control(
+                "/collaboration/workspace/content/start",
+                &request,
+                checkpoint,
+            )
             .await?;
         // Do not pass an invalid session ID back even to the abort operation.
         session.validate(request).map_err(invalid_response)?;
@@ -125,6 +131,7 @@ impl<T: RemoteWorkspaceTransport> WorkspaceTransfer for T {
                     &WorkspaceContentUploadAbort {
                         session_id: session.session_id,
                     },
+                    &mut || Ok(()),
                 )
                 .await;
         }
@@ -134,19 +141,29 @@ impl<T: RemoteWorkspaceTransport> WorkspaceTransfer for T {
     async fn start_publication(
         &self,
         request: &WorkspacePublicationStart,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<WorkspacePublicationAppendAck> {
         request.selection.validate().map_err(invalid_input)?;
-        self.control("/collaboration/workspace/publication/start", request)
-            .await
+        self.control(
+            "/collaboration/workspace/publication/start",
+            request,
+            checkpoint,
+        )
+        .await
     }
 
     async fn append_publication(
         &self,
         request: &WorkspacePublicationAppend,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<WorkspacePublicationAppendAck> {
         let expected = request.validate().map_err(invalid_input)?;
         let ack = self
-            .control("/collaboration/workspace/publication/append", request)
+            .control(
+                "/collaboration/workspace/publication/append",
+                request,
+                checkpoint,
+            )
             .await?;
         if ack != expected {
             return Err(invalid_response(
@@ -159,9 +176,14 @@ impl<T: RemoteWorkspaceTransport> WorkspaceTransfer for T {
     async fn finish_publication(
         &self,
         request: &WorkspacePublicationFinish,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<WorkspacePublicationOutcome> {
         let outcome = self
-            .control("/collaboration/workspace/publication/finish", request)
+            .control(
+                "/collaboration/workspace/publication/finish",
+                request,
+                checkpoint,
+            )
             .await?;
         check_receipt(request.id, &outcome)?;
         Ok(outcome)
@@ -170,9 +192,14 @@ impl<T: RemoteWorkspaceTransport> WorkspaceTransfer for T {
     async fn lookup_publication(
         &self,
         request: &WorkspacePublicationFinish,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<Option<WorkspacePublicationOutcome>> {
         let outcome: Option<WorkspacePublicationOutcome> = self
-            .control("/collaboration/workspace/publication/lookup", request)
+            .control(
+                "/collaboration/workspace/publication/lookup",
+                request,
+                checkpoint,
+            )
             .await?;
         if let Some(outcome) = &outcome {
             check_receipt(request.id, outcome)?;
@@ -217,7 +244,11 @@ async fn stage_file(
             },
         };
         let target: WorkspaceContentUploadTarget = transport
-            .control("/collaboration/workspace/content/chunk", &request)
+            .control(
+                "/collaboration/workspace/content/chunk",
+                &request,
+                checkpoint,
+            )
             .await?;
         checkpoint()?;
         if target.index != index || !allowed_headers(&target.headers) {
@@ -244,6 +275,7 @@ async fn stage_file(
                 session_id: session.session_id.clone(),
                 chunk_count: index,
             },
+            checkpoint,
         )
         .await?;
     checkpoint()?;

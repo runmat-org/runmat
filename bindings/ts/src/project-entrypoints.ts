@@ -1,5 +1,5 @@
 import type { ExecuteResult } from "./index.js";
-import type { InputManifest } from "./generated/collaboration-contracts.js";
+import type { RunInputSelection } from "./generated/collaboration-contracts.js";
 import type { FeaRunResult } from "./generated/fea-analysis-contracts.js";
 import type { PreparedClusterProgram } from "./settings.js";
 
@@ -7,12 +7,12 @@ import type { PreparedClusterProgram } from "./settings.js";
 export interface NamedProjectEntrypoint {
   projectPath: string;
   name: string;
-  inputManifest?: InputManifest;
+  inputManifest?: RunInputSelection;
 }
 
 export interface ProjectEntrypointContext {
   userSettingsJson?: string;
-  inputManifest?: InputManifest;
+  inputManifest?: RunInputSelection;
 }
 
 export interface ProjectEntrypointFailure {
@@ -45,7 +45,7 @@ export interface RunProjectEntrypointOptions extends ProjectEntrypointContext {
   /** Typed function output arity; default 1. Scripts require 0. */
   requestedOutputs?: number;
   /** Existing immutable-input owner for scripts and checked FEA studies. */
-  inputManifest?: InputManifest;
+  inputManifest?: RunInputSelection;
 }
 
 export type ProjectEntrypointRunResult =
@@ -61,7 +61,7 @@ export interface ProjectEntrypointSessionExports {
 }
 
 export interface ProjectEntrypointModuleExports {
-  prepareNamedClusterProgram?: (projectPath: string, name: string, inputs?: InputManifest) => Promise<PreparedClusterProgram>;
+  prepareNamedClusterProgram?: (projectPath: string, name: string, inputs?: RunInputSelection) => Promise<PreparedClusterProgram>;
 }
 
 export function listNativeProjectEntrypoints(native: ProjectEntrypointSessionExports, projectPath: string, context?: ProjectEntrypointContext): Promise<ProjectEntrypointDescription[]> {

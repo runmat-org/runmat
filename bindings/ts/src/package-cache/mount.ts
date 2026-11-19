@@ -1,11 +1,15 @@
 import type { RunMatPackageCacheProvider } from "./provider-types.js";
 import { normalizePath } from "../fs/path.js";
-import type { WorkspaceCaptureRequest, WorkspacePublicationRequest } from "../generated/fea-workspace-contracts.js";
+import type { WorkspaceCaptureRequest, WorkspacePublicationRequest, WorkspaceTransferScope } from "../generated/fea-workspace-contracts.js";
+import { excludes, streamedWorkspaceSchemas } from "../fs/workspace-streamed-contracts.js";
 import type {
   RunMatFilesystemDirEntry,
   RunMatFilesystemMetadata,
-  RunMatFilesystemProvider
+  RunMatFilesystemProvider,
+  RunMatWorkspaceTransfer
 } from "../fs/provider-types.js";
+
+const PACKAGE_MOUNT_ROOT = "/__runmat/packages";
 
 export interface BrowserTreeEntry {
   path: string;
@@ -156,7 +160,44 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
     { mount: ImmutableBrowserPackageMount; dispose?: () => void }
   >();
 
-  constructor(private readonly workspace: RunMatFilesystemProvider) {}
+  /** Packages are resolved separately from captured project files. Reserve the
+   * whole namespace, and retain the original provider generation. */
+  readonly workspaceTransfer?: RunMatWorkspaceTransfer;
+  readonly lookupPinnedInput?: NonNullable<RunMatFilesystemProvider["lookupPinnedInput"]>;
+  readonly readPinnedInputDirectoryPage?: NonNullable<RunMatFilesystemProvider["readPinnedInputDirectoryPage"]>;
+  private readonly readWorkspaceVersion: RunMatFilesystemProvider["readVersion"];
+
+  constructor(private readonly workspace: RunMatFilesystemProvider) {
+    this.readWorkspaceVersion = workspace.readVersion?.bind(workspace);
+    if (this.readWorkspaceVersion && workspace.lookupPinnedInput && workspace.readPinnedInputDirectoryPage) {
+      this.lookupPinnedInput = workspace.lookupPinnedInput.bind(workspace);
+      this.readPinnedInputDirectoryPage = workspace.readPinnedInputDirectoryPage.bind(workspace);
+    }
+    const transfer = workspace.workspaceTransfer;
+    if (!transfer) return;
+    this.workspaceTransfer = {
+      reservedWorkspaceRoots: [...new Set([...(transfer.reservedWorkspaceRoots ?? []), PACKAGE_MOUNT_ROOT])],
+      manifest(request, signal) {
+        requirePackageFreeScope(request.selection);
+        return transfer.manifest(request, signal);
+      },
+      openDownload(request, identity, signal) {
+        requirePackageFreeScope(request.selection);
+        const { selection, path } = streamedWorkspaceSchemas.read.parse(request);
+        if (excludes(selection, path)) throw new Error("Workspace read targets an excluded subtree");
+        return transfer.openDownload(request, identity, signal);
+      },
+      openUpload: transfer.openUpload.bind(transfer),
+      startPublication(request, signal) {
+        requirePackageFreeScope(request.selection);
+        return transfer.startPublication(request, signal);
+      },
+      // The original authority binds these calls to the approved start by ID.
+      appendPublication: transfer.appendPublication.bind(transfer),
+      finishPublication: transfer.finishPublication.bind(transfer),
+      lookupPublication: transfer.lookupPublication.bind(transfer)
+    };
+  }
 
   async captureWorkspace(request: WorkspaceCaptureRequest) {
     this.assertMutable(request.root);
@@ -194,7 +235,7 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
   register(snapshot: PackageSnapshotMountInput, cache: RunMatPackageCacheProvider): string {
     const digest = snapshot.source.tree_digest;
     const key = digest.replace(":", "_");
-    const root = `/__runmat/packages/${key}`;
+    const root = `${PACKAGE_MOUNT_ROOT}/${key}`;
     this.mounts.set(root, {
       mount: new ImmutableBrowserPackageMount(snapshot.tree, cache)
     });
@@ -205,7 +246,7 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
     const cache = new VolatilePackageObjectStore(snapshot.blobs ?? []);
     const digest = snapshot.source.tree_digest;
     const key = digest.replace(":", "_");
-    const root = `/__runmat/packages/${key}`;
+    const root = `${PACKAGE_MOUNT_ROOT}/${key}`;
     this.mounts.set(root, {
       mount: new ImmutableBrowserPackageMount(snapshot.tree, cache),
       dispose: () => cache.clear()
@@ -233,8 +274,8 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
 
   async readVersion(path: string, versionId: string, size: number, snapshotId: string): Promise<Uint8Array | ArrayBuffer> {
     this.assertMutable(path);
-    if (!this.workspace.readVersion) throw new Error("Immutable workspace reads are unavailable");
-    return this.workspace.readVersion(path, versionId, size, snapshotId);
+    if (!this.readWorkspaceVersion) throw new Error("Immutable workspace reads are unavailable");
+    return this.readWorkspaceVersion(path, versionId, size, snapshotId);
   }
 
   async readFile(path: string): Promise<Uint8Array | ArrayBuffer> {
@@ -397,6 +438,17 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
     if (this.mounts.has(normalized) || this.resolve(normalized)) {
       throw new Error(`Package mount '${normalized}' is read-only`);
     }
+  }
+}
+
+function requirePackageFreeScope(selection: WorkspaceTransferScope): void {
+  const { root } = streamedWorkspaceSchemas.scope.parse(selection);
+  if (root === PACKAGE_MOUNT_ROOT || root.startsWith(`${PACKAGE_MOUNT_ROOT}/`)) {
+    throw new Error(`Package mount '${root}' is read-only`);
+  }
+  const prefix = root === "/" ? root : `${root}/`;
+  if (PACKAGE_MOUNT_ROOT.startsWith(prefix) && !excludes(selection, PACKAGE_MOUNT_ROOT.slice(prefix.length))) {
+    throw new Error("Workspace selection must exclude the package mount");
   }
 }
 

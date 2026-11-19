@@ -20,6 +20,13 @@ impl RuntimeContext {
     pub fn stop_selected_profiler_at_control_boundary(
         &self,
     ) -> Result<ProfilerLiveStopReceipt, ProfilerCollectorError> {
+        self.stop_selected_profiler_with_capture(None)
+    }
+
+    pub(super) fn stop_selected_profiler_with_capture(
+        &self,
+        captured: Option<&CapturedHostAllocation>,
+    ) -> Result<ProfilerLiveStopReceipt, ProfilerCollectorError> {
         if self.profiler_control_budget().is_none() {
             return Err(ProfilerCollectorError::TransitionConflict);
         }
@@ -43,7 +50,10 @@ impl RuntimeContext {
                 collector.allocation.clone(),
             )
         };
-        let owner = HostControlAllocationOwner::capture(self)?;
+        let owner = match captured {
+            Some(captured) => captured.control_owner(),
+            None => HostControlAllocationOwner::capture(self)?,
+        };
         if owner.is_some() != original_owner.is_some() {
             return Err(HostAllocationError::StaleAuthority.into());
         }
@@ -57,9 +67,15 @@ impl RuntimeContext {
                 .try_push(None)
                 .map_err(|_| ProfilerCollectorError::CapacityExhausted)?;
         }
-        let observation = self.profiler_observation(generation)?;
+        let observation = match captured {
+            Some(_) => self.sample_profiler_observation(generation),
+            None => self.profiler_observation(generation),
+        }?;
         if let Some(owner) = &owner {
             owner.checkpoint(self)?;
+        }
+        if let Some(captured) = captured {
+            captured.check(self)?;
         }
         let mut state = self.state().profiler.borrow_mut();
         if state.generation != generation || state.revision != revision || state.snapshot_busy {

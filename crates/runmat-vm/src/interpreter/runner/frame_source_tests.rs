@@ -252,7 +252,7 @@ fn inactive_semantic_profiler_needs_no_clock_and_retains_no_definition_lease() {
 #[cfg(not(target_arch = "wasm32"))]
 fn semantic_profiler_lines_use_compiler_statements_and_retained_definition_keys() {
     use runmat_runtime::context::{ProfilerCapacities, ProfilerHistoryMode, ProfilerLineKind};
-    let text = "out=profile_lines(2);\nfunction y=profile_lines(x)\n tmp=x;\n if tmp > 3\n  tmp=x+0;\n elseif tmp == 2\n  tmp=x;\n end\n y=tmp;\nend\n";
+    let text = "out=profile_lines(2);\nfunction y=profile_lines(x)\n tmp=x+1; tmp=tmp-1;\n if tmp > 3\n  tmp=x+0;\n elseif tmp == 2\n  tmp=x;\n end\n y=tmp;\nend\n";
     let ast = runmat_parser::parse(text).unwrap();
     let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty()).unwrap();
     let mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
@@ -271,6 +271,24 @@ fn semantic_profiler_lines_use_compiler_statements_and_retained_definition_keys(
         .expect("compiled condition");
     let test_span = body.instr_spans[test_pc];
     assert_eq!(text.get(test_span.start..test_span.end), Some("tmp > 3"));
+    let statement_ranges = body.statement_pc_ranges().unwrap();
+    assert!(statement_ranges
+        .iter()
+        .all(|range| !(range.start..range.end).contains(&test_pc)));
+    assert_eq!(
+        statement_ranges
+            .iter()
+            .filter(|range| range.start < range.end)
+            .filter(|range| {
+                let span = body.instr_spans[range.start];
+                text.get(span.start..span.end).is_some_and(|source| {
+                    source.starts_with("tmp=x+1") || source.starts_with("tmp=tmp-1")
+                })
+            })
+            .count(),
+        2,
+        "the adjacent source statements have distinct compiler entries"
+    );
     assert!(body
         .instructions
         .iter()
@@ -382,6 +400,17 @@ fn semantic_profiler_lines_use_compiler_statements_and_retained_definition_keys(
         );
         assert_eq!((completed, failed), (started, 0));
         assert!(old.completed_elapsed().is_some());
+        if line == 3 {
+            let old_evidence = old.statement_evidence().unwrap();
+            let new_evidence = new.statement_evidence().unwrap();
+            assert_eq!((old_evidence.entries, new_evidence.entries), (4, 2));
+            assert_eq!(old_evidence.instructions_started, started);
+            assert_eq!(old_evidence.instructions_completed, completed);
+            assert_eq!(
+                Some(old_evidence.completed_elapsed),
+                old.completed_elapsed()
+            );
+        }
         assert!(
             old.same_source_as(new),
             "equal source does not collapse distinct definition identity"
@@ -392,6 +421,14 @@ fn semantic_profiler_lines_use_compiler_statements_and_retained_definition_keys(
         .find(|row| row.kind() == ProfilerLineKind::SourceLine(6) && row.matches_definition(&owner))
         .expect("elseif condition mapped to its own line");
     assert_eq!(old_elseif.visits(), 2);
+    assert!(
+        old_elseif
+            .statement_evidence()
+            .unwrap()
+            .instructions_started
+            < old_elseif.instructions().unwrap().0,
+        "source-mapped branch work is present but not all owned by MIR statements"
+    );
     assert!(!rows.iter().any(|row| {
         row.kind() == ProfilerLineKind::SourceLine(6) && row.matches_definition(&new_owner)
     }));
@@ -540,6 +577,7 @@ fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_chil
     assert_eq!(failed, 0);
     assert_eq!(source_line.source_facts().unwrap().text(), text);
     assert_eq!(source_line.completed_elapsed().is_some(), true);
+    assert_eq!(source_line.statement_evidence().unwrap().entries, 1);
     assert!(snapshot
         .invocations()
         .iter()

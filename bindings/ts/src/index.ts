@@ -55,12 +55,15 @@ export {
   remoteDriverMemoryBytes,
   REMOTE_DRIVER_COMPLETION_CONTROL_BYTES,
 } from "./execution/remote-driver-resources.js";
-import type { InputManifest } from "./generated/collaboration-contracts.js";
+import type { RunInputSelection } from "./generated/collaboration-contracts.js";
 import type { AuthoredOutputDisplay, PublishedStudyAssessment } from "./fea-contracts.js";
-export type { InputManifest, AtomicCreateResult } from "./generated/collaboration-contracts.js";
+export type {
+  InputManifest, InputSnapshotReference, RunInputSelection, PinnedEntry, PinnedInputLookup, PinnedInputPage, AtomicCreateResult,
+} from "./generated/collaboration-contracts.js";
 export { MAX_WORKSPACE_PUBLICATION_EDITS, MAX_WORKSPACE_PUBLICATION_BYTES } from "./generated/fea-workspace-contracts.js";
 export {
   MAX_WORKSPACE_CONTROL_BYTES,
+  MAX_WORKSPACE_HOST_PART_BYTES,
   MAX_WORKSPACE_PAGE_ENTRIES,
   MAX_WORKSPACE_SCOPE_EXCLUSIONS,
   MAX_WORKSPACE_TRANSFER_PATH_BYTES,
@@ -314,6 +317,7 @@ export {
   createDefaultFsProvider,
   createRemoteFsProvider,
   createRemoteWorkspaceTransport,
+  createWorkspaceTransferBindings,
   WorkspacePublicationTranscript,
   WorkspaceUploadCompletionError,
   MemoryVolume
@@ -334,6 +338,9 @@ export type {
   RunMatFilesystemDirEntry,
   RunMatFilesystemMetadata,
   RunMatFilesystemProvider,
+  RunMatWorkspaceTransfer,
+  RunMatWorkspaceDownload,
+  RunMatWorkspaceUpload,
   RunMatOpenFileDialogFilter,
   RunMatOpenFileDialogRequest,
   RunMatOpenFileDialogSelection
@@ -960,7 +967,7 @@ export interface ExecuteRequestPathSource {
 export type ExecuteRequestSource = ExecuteRequestTextSource | ExecuteRequestPathSource;
 
 export interface ExecuteRequest {
-  inputManifest?: InputManifest;
+  inputManifest?: RunInputSelection;
   source: ExecuteRequestSource;
   compatibility?: LanguageCompatMode;
   hostPolicy?: {
@@ -1371,12 +1378,12 @@ export interface RunMatSessionHandle {
     geometrySceneHandle?: number | null,
   ): Promise<void> | void;
   feaCapabilities(): Promise<FeaCapabilities>;
-  planFeaSource(path: string, inputManifest?: InputManifest): Promise<FeaExecutionChoices>;
-  runFeaSource(path: string, planId: string, inputManifest?: InputManifest): Promise<FeaRunResult>;
+  planFeaSource(path: string, inputManifest?: RunInputSelection): Promise<FeaExecutionChoices>;
+  runFeaSource(path: string, planId: string, inputManifest?: RunInputSelection): Promise<FeaRunResult>;
   setFeaRunAdmission(admission: FeaRunAdmission | FeaRunAdmissionHook | null): void;
   retryPendingFeaSettlement(runId: string): Promise<void>;
   renewFeaRunLease(runId: string, lease: FeaRunLease): void;
-  checkFeaSource(path: string, inputManifest?: InputManifest): Promise<FeaSourceCheckResult>;
+  checkFeaSource(path: string, inputManifest?: RunInputSelection): Promise<FeaSourceCheckResult>;
   checkFeaWorkspace(request: FeaWorkspaceCheckRequest): Promise<FeaWorkspaceCheckResult>;
   browseFeaSource(request: FeaBrowseRequest): Promise<FeaBrowseOutcome>;
   inspectFeaChanges(id: FeaChangeSetId): Promise<FeaChangeSetCheck>;
@@ -1494,8 +1501,8 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
     geometrySceneHandle?: number | null,
   ) => void | Promise<void>;
   feaCapabilities?: () => FeaCapabilities | Promise<FeaCapabilities>;
-  planFeaSource?: (path: string, inputManifest?: InputManifest) => FeaExecutionChoices | Promise<FeaExecutionChoices>;
-  runFeaSource?: (path: string, planId: string, inputManifest?: InputManifest) => FeaRunResult | Promise<FeaRunResult>;
+  planFeaSource?: (path: string, inputManifest?: RunInputSelection) => FeaExecutionChoices | Promise<FeaExecutionChoices>;
+  runFeaSource?: (path: string, planId: string, inputManifest?: RunInputSelection) => FeaRunResult | Promise<FeaRunResult>;
   setFeaRunAdmission?: (admission: FeaRunAdmissionHook | null) => void;
   renewFeaRunLease?: (runId: string, lease: FeaRunLease) => void;
   delegateFeaWorker?: (context: LocalFeaWorkerContext) => FeaRunLeaseState;
@@ -1512,7 +1519,7 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
   checkFeaWorkingSource?: (request: FeaWorkingCheckRequest) => FeaSourceCheckResult | Promise<FeaSourceCheckResult>;
   browseFeaSource?: (request: FeaBrowseRequest) => FeaBrowseOutcome | Promise<FeaBrowseOutcome>;
   checkFeaWorkspace?: (request: FeaWorkspaceCheckRequest) => FeaWorkspaceCheckResult | Promise<FeaWorkspaceCheckResult>;
-  checkFeaSource?: (path: string, inputManifest?: InputManifest) => FeaSourceCheckResult | Promise<FeaSourceCheckResult>;
+  checkFeaSource?: (path: string, inputManifest?: RunInputSelection) => FeaSourceCheckResult | Promise<FeaSourceCheckResult>;
   feaField?: (
     runId: string,
     fieldId: string,
@@ -2911,13 +2918,13 @@ class WebRunMatSession implements RunMatSessionHandle {
     return this.native.feaCapabilities();
   }
 
-  async planFeaSource(path: string, inputManifest?: InputManifest): Promise<FeaExecutionChoices> {
+  async planFeaSource(path: string, inputManifest?: RunInputSelection): Promise<FeaExecutionChoices> {
     this.ensureActive();
     if (!this.native.planFeaSource) throw new Error("Reload the current runtime to prepare simulation execution.");
     return admitFeaExecutionChoices(await this.native.planFeaSource(path, inputManifest));
   }
 
-  async runFeaSource(path: string, planId: string, inputManifest?: InputManifest): Promise<FeaRunResult> {
+  async runFeaSource(path: string, planId: string, inputManifest?: RunInputSelection): Promise<FeaRunResult> {
     this.ensureActive();
     if (!this.native.runFeaSource) throw new Error("Reload the current runtime to run this simulation.");
     return this.native.runFeaSource(path, planId, inputManifest);
@@ -2955,7 +2962,7 @@ class WebRunMatSession implements RunMatSessionHandle {
     this.native.renewFeaRunLease(runId, lease);
   }
 
-  async checkFeaSource(path: string, inputManifest?: InputManifest): Promise<FeaSourceCheckResult> {
+  async checkFeaSource(path: string, inputManifest?: RunInputSelection): Promise<FeaSourceCheckResult> {
     this.ensureActive();
     if (typeof this.native.checkFeaSource !== "function") {
       throw new Error("The loaded runmat-wasm module does not expose checkFeaSource yet.");

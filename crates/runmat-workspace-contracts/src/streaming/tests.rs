@@ -93,6 +93,26 @@ fn content_hash_verifies_empty_or_incremental_bytes_and_rejects_substitution() {
 #[test]
 fn staged_publication_identity_is_exact_and_independent_of_page_boundaries() {
     let start = start();
+    let mut nested = start.clone();
+    nested.selection.excluded_subtrees = vec!["scratch/cache".into()];
+    let mut nested_transcript = WorkspacePublicationTranscript::new(&nested).unwrap();
+    let mut rename = WorkspacePublicationAppend {
+        id: nested.id,
+        start: 0,
+        edits: vec![StagedWorkspaceEdit::Rename {
+            from: "in.m".into(),
+            to: "scratch".into(),
+        }],
+    };
+    assert_eq!(
+        nested_transcript.append(&rename),
+        Err(WorkspaceTransferError::Path)
+    );
+    rename.edits = vec![StagedWorkspaceEdit::Rename {
+        from: "in.m".into(),
+        to: "scratch2".into(),
+    }];
+    assert_eq!(nested_transcript.append(&rename).unwrap().next, 1);
     let first = WorkspacePublicationAppend {
         id: start.id,
         start: 0,

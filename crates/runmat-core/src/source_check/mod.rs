@@ -60,7 +60,7 @@ pub struct SourceCheckRequest {
     pub search_paths: Vec<PathBuf>,
     /// Existing immutable/versioned filesystem contract, not a second snapshot.
     #[serde(default)]
-    pub input_manifest: Option<runmat_filesystem::pinned::InputManifest>,
+    pub input_manifest: Option<runmat_filesystem::pinned::RunInputSelection>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]

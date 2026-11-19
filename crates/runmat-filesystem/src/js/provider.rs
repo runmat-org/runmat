@@ -1,5 +1,9 @@
 use super::bindings::JsFsFuncs;
 use super::handle::{JsFileHandle, JsFileState};
+use crate::pinned::{PinnedInputInventory, PinnedInputLookup, PinnedInputPage};
+use crate::workspace::streaming::{
+    WorkspaceTransfer, WorkspaceTransferAccess, WorkspaceTransferScope,
+};
 use crate::{
     DirEntry, FileHandle, FsMetadata, FsProvider, OpenFileDialogRequest, OpenFileDialogSelection,
     OpenFlags, ReadManyEntry, SaveFileDialogRequest, SaveFileDialogSelection,
@@ -12,7 +16,7 @@ use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
 pub struct JsFsProvider {
-    funcs: JsFsFuncs,
+    pub(super) funcs: JsFsFuncs,
 }
 
 // SAFETY: this module rejects shared-memory/atomics builds. A provider and its
@@ -22,7 +26,56 @@ unsafe impl Send for JsFsProvider {}
 unsafe impl Sync for JsFsProvider {}
 
 #[async_trait(?Send)]
+impl PinnedInputInventory for JsFsProvider {
+    async fn lookup(&self, snapshot: &str, path: &str) -> io::Result<PinnedInputLookup> {
+        self.funcs.lookup_pinned_input(snapshot, path).await
+    }
+
+    async fn children(
+        &self,
+        snapshot: &str,
+        directory: &str,
+        after: Option<&str>,
+    ) -> io::Result<PinnedInputPage> {
+        self.funcs
+            .pinned_input_directory_page(snapshot, directory, after)
+            .await
+    }
+}
+
+#[async_trait(?Send)]
 impl FsProvider for JsFsProvider {
+    fn workspace_transfer(&self) -> Option<&dyn WorkspaceTransfer> {
+        self.funcs
+            .workspace_transfer
+            .as_ref()
+            .filter(|binding| binding.reserved_roots.is_empty())
+            .map(|_| self as &dyn WorkspaceTransfer)
+    }
+
+    fn open_workspace_transfer(
+        &self,
+        scope: WorkspaceTransferScope,
+        writable: bool,
+    ) -> io::Result<Option<WorkspaceTransferAccess<'_>>> {
+        self.funcs
+            .workspace_transfer
+            .as_ref()
+            .map(|binding| {
+                WorkspaceTransferAccess::excluding_reserved_roots(
+                    self,
+                    scope,
+                    &binding.reserved_roots,
+                    writable,
+                )
+            })
+            .transpose()
+    }
+
+    fn pinned_input_inventory(&self) -> Option<&dyn PinnedInputInventory> {
+        self.funcs.supports_pinned_inputs().then_some(self)
+    }
+
     fn supports_workspace_transactions(&self) -> bool {
         self.funcs.supports_workspace_transactions()
     }

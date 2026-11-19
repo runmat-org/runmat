@@ -89,6 +89,14 @@ async fn owned_outputs_can_be_removed_and_recreated_but_cannot_steal_new_paths()
 }
 #[async_trait(?Send)]
 impl FsProvider for Versions {
+    fn path_namespace(&self) -> crate::FsPathNamespace {
+        self.live.path_namespace()
+    }
+
+    fn pinned_input_inventory(&self) -> Option<&dyn PinnedInputInventory> {
+        Some(self)
+    }
+
     fn open(&self, path: &Path, flags: &OpenFlags) -> io::Result<Box<dyn FileHandle>> {
         self.live.open(path, flags)
     }
@@ -188,6 +196,138 @@ impl FsProvider for Versions {
     async fn set_readonly(&self, path: &Path, readonly: bool) -> io::Result<()> {
         self.live.set_readonly(path, readonly).await
     }
+}
+
+const PAGED_SNAPSHOT: &str = "snap_0123456789abcdef0123456789abcdef";
+const BROKEN_SNAPSHOT: &str = "snap_fedcba9876543210fedcba9876543210";
+const BULK_FILES: usize = 10_001;
+
+#[async_trait(?Send)]
+impl PinnedInputInventory for Versions {
+    async fn lookup(&self, snapshot: &str, path: &str) -> io::Result<PinnedInputLookup> {
+        let entry = match path {
+            "/" | "/bulk" => Some(PinnedEntry {
+                path: path.into(),
+                content: PinnedContent::Directory {},
+            }),
+            "/source.m" => manifest("v1").entries.pop(),
+            _ => None,
+        };
+        Ok(PinnedInputLookup {
+            snapshot_id: snapshot.into(),
+            entry,
+        })
+    }
+
+    async fn children(
+        &self,
+        snapshot: &str,
+        directory: &str,
+        after: Option<&str>,
+    ) -> io::Result<PinnedInputPage> {
+        assert_eq!(directory, "/bulk");
+        let start = after
+            .map(|after| {
+                after
+                    .strip_prefix("/bulk/f")
+                    .unwrap()
+                    .parse::<usize>()
+                    .unwrap()
+                    + 1
+            })
+            .unwrap_or_default();
+        let end = (start + MAX_PINNED_INPUT_PAGE_ENTRIES).min(BULK_FILES);
+        let mut entries: Vec<_> = (start..end)
+            .map(|index| PinnedEntry {
+                path: format!("/bulk/f{index:05}"),
+                content: PinnedContent::File {
+                    version_id: "pinned".into(),
+                    size: 0,
+                },
+            })
+            .collect();
+        if snapshot == BROKEN_SNAPSHOT {
+            entries[0].path = "/unrelated/file".into();
+        }
+        let next = (end < BULK_FILES).then(|| entries.last().unwrap().path.clone());
+        Ok(PinnedInputPage {
+            snapshot_id: snapshot.into(),
+            entries,
+            next,
+        })
+    }
+}
+
+#[tokio::test]
+async fn pinned_snapshot_lists_more_than_inline_limit_without_live_fallback() {
+    let base = Arc::new(Versions {
+        live: MemoryFsProvider::new(),
+        outputs: Mutex::default(),
+    });
+    base.write(Path::new("/source.m"), b"new live bytes")
+        .await
+        .unwrap();
+    base.write(Path::new("/later.m"), b"live only")
+        .await
+        .unwrap();
+    let selected = PinnedFsProvider::from_snapshot(
+        base.clone(),
+        InputSnapshotReference {
+            snapshot_id: PAGED_SNAPSHOT.into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        selected.read(Path::new("/source.m")).await.unwrap(),
+        b"original"
+    );
+    assert_eq!(
+        selected
+            .metadata(Path::new("/later.m"))
+            .await
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::NotFound
+    );
+    assert!(selected
+        .write(Path::new("/source.m"), b"overwrite")
+        .await
+        .is_err());
+    assert_eq!(
+        selected.read_dir(Path::new("/bulk")).await.unwrap().len(),
+        BULK_FILES
+    );
+    let cache = Arc::new(MemoryFsProvider::new());
+    assert!(selected
+        .mount_readonly_dependency(Path::new("/bulk"), cache.clone())
+        .await
+        .is_err());
+    assert!(selected
+        .mount_readonly_dependency(Path::new("/source.m/package"), cache)
+        .await
+        .is_err());
+    let broken = PinnedFsProvider::from_snapshot(
+        base,
+        InputSnapshotReference {
+            snapshot_id: BROKEN_SNAPSHOT.into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        broken
+            .read_dir(Path::new("/bulk"))
+            .await
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert!(PinnedFsProvider::from_snapshot(
+        Arc::new(MemoryFsProvider::new()),
+        InputSnapshotReference {
+            snapshot_id: PAGED_SNAPSHOT.into(),
+        }
+    )
+    .is_err());
 }
 
 fn descriptor() -> crate::DataManifestDescriptor {
@@ -377,6 +517,7 @@ async fn dependency_mounts_are_readonly_and_cannot_shadow_workspace_authority() 
         .unwrap();
     pinned
         .mount_readonly_dependency(Path::new("/packages/lib"), cache.clone())
+        .await
         .unwrap();
     assert_eq!(
         pinned
@@ -416,21 +557,26 @@ async fn dependency_mounts_are_readonly_and_cannot_shadow_workspace_authority() 
         .is_err());
     assert!(pinned
         .mount_readonly_dependency(Path::new("/packages"), Arc::new(MemoryFsProvider::new()))
+        .await
         .is_err());
     pinned
         .mount_readonly_dependency(Path::new("/packages/lib/nested"), cache.clone())
+        .await
         .unwrap();
     assert!(pinned
         .mount_readonly_dependency(Path::new("/"), cache.clone())
+        .await
         .is_err());
     for entry in manifest("v1").entries {
         assert!(pinned
             .mount_readonly_dependency(Path::new(&entry.path), cache.clone())
+            .await
             .is_err());
     }
     pinned.write(Path::new("/owned"), b"output").await.unwrap();
     assert!(pinned
         .mount_readonly_dependency(Path::new("/owned"), cache)
+        .await
         .is_err());
     assert_eq!(base.read(Path::new("/owned")).await.unwrap(), b"output");
     #[cfg(windows)]

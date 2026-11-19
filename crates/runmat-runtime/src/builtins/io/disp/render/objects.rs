@@ -1,11 +1,15 @@
-//! Test-gated default property section for an exact issued scalar receiver.
+//! Test-gated default property section for exact issued object receivers.
 
 use super::{append_member_lines, Value};
-use crate::context::host_allocation::require_unbounded_workspace;
+use crate::class_registry::{display_metadata_unavailable, SelectedReceiverView};
+use crate::context::host_allocation::CapturedHostAllocation;
 use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
 use crate::RuntimeError;
 use runmat_types::MemberAccess;
+use runmat_value::{DynamicPropertyDef, ObjectInstance, Utf8Text};
+use std::collections::HashSet;
+use std::future::Future;
 
 /// Capture the original context before any getter can suspend. The input stays
 /// rooted through every getter and through scoped future cancellation/drop.
@@ -13,89 +17,357 @@ use runmat_types::MemberAccess;
 fn selected_object_property_section(
     runtime: &RuntimeContext,
     value: Value,
-) -> Result<impl std::future::Future<Output = Result<Vec<String>, RuntimeError>>, RuntimeError> {
-    require_unbounded_workspace(
-        Some(runtime),
-        "details",
-        "object property rendering requires an unbounded workspace",
-    )?;
-    let scope = runtime.prepare_poll_scope()?;
-    let receiver = RootedValue::in_context(value, runtime)?;
-    Ok(scope.construct_result_unboxed(move |runtime| async move {
-        property_section(&runtime, receiver).await
-    }))
-}
-
-async fn property_section(
-    runtime: &RuntimeContext,
-    receiver: RootedValue,
-) -> Result<Vec<String>, RuntimeError> {
-    require_unbounded_workspace(
-        Some(runtime),
-        "details",
-        "object property rendering requires an unbounded workspace",
-    )?;
-    let Value::Object(object) = receiver.value() else {
-        return Err(unavailable(
-            "this property-section owner requires a scalar value object",
-        ));
-    };
-    let selected = crate::class_registry::checked_receiver_projection(object)?
-        .ok_or_else(|| unavailable("object has no issuing declaration receipt"))?;
-    if selected.declarations().is_handle_class()
-        || object.dynamic_property_definitions().next().is_some()
-    {
-        return Err(unavailable(
-            "handle and dynamic-property presentation remains unavailable",
-        ));
-    }
-    let layout = selected.display_layout()?;
-    let mut properties = Vec::new();
-    for (name, property) in layout.properties() {
-        let facts = property.display.expect("checked display attributes");
-        if property.get_access == MemberAccess::Public && facts.is_hidden == Some(false) {
-            properties.push((facts.declaration_index, name, property));
+) -> Result<
+    Option<impl std::future::Future<Output = Result<Vec<String>, RuntimeError>>>,
+    RuntimeError,
+> {
+    match &value {
+        Value::Object(_) | Value::HandleObject(_) | Value::ObjectArray(_) => {}
+        // A value nested in an ordinary container does not select the
+        // object-property branch. Leave its display to the caller.
+        Value::Cell(_) | Value::Struct(_) | Value::StructArray(_) => return Ok(None),
+        _ => {
+            return Err(unavailable(
+                "other array representations require their display owner",
+            ))
         }
     }
-    properties.sort_unstable_by_key(|(index, _, _)| *index);
-    if layout.attributes().is_abstract != Some(false)
-        || properties.iter().any(|(_, _, property)| {
-            property.is_static
-                || property
-                    .display
-                    .is_some_and(|display| display.is_abstract != Some(false))
-        })
-    {
-        return Err(unavailable(
-            "abstract or static property presentation remains unavailable",
-        ));
+    let allocation = report::capture_workspace(runtime)?;
+    let scope = runtime.prepare_poll_scope()?;
+    let receiver = RootedValue::in_captured_context(value, runtime, &allocation)?;
+    Ok(Some(scope.construct_result_unboxed(
+        move |runtime| async move {
+            select_subject(&runtime, receiver.value(), &allocation)
+                .await?
+                .property_lines(&runtime, &allocation)
+                .await
+        },
+    )))
+}
+
+struct Subject<'a> {
+    selected: SelectedReceiverView,
+    scalar: Option<&'a Value>,
+    deleted: bool,
+    dynamic: Vec<DynamicPropertyDef>,
+}
+
+async fn select_subject<'a>(
+    runtime: &RuntimeContext,
+    value: &'a Value,
+    allocation: &CapturedHostAllocation,
+) -> Result<Subject<'a>, RuntimeError> {
+    report::check_allocation(runtime, allocation)?;
+    let (selected, scalar, deleted) = match value {
+        Value::ObjectArray(array) if array.len() != 1 => (
+            checked_array_declaration(runtime, array, allocation).await?,
+            None,
+            false,
+        ),
+        Value::ObjectArray(array) => {
+            let element = &array.data()[0];
+            let (selected, deleted) = checked_scalar(element)?;
+            if selected.declarations().class() != array.class_name() {
+                return Err(unavailable("scalar array has a different nominal class"));
+            }
+            (selected, Some(element), deleted)
+        }
+        value => {
+            let (selected, deleted) = checked_scalar(value)?;
+            (selected, Some(value), deleted)
+        }
+    };
+    let dynamic = match scalar {
+        Some(scalar) if !deleted => with_scalar_instance(scalar, |object| {
+            if matches!(scalar, Value::Object(_)) && object.dynamic_property_count() != 0 {
+                return Err(unavailable("dynamic properties require a scalar handle"));
+            }
+            object
+                .dynamic_property_definitions()
+                .map(|(key, property)| {
+                    if key != property.name.as_str()
+                        || selected
+                            .receiver_property(selected.declarations().class(), &key.into())
+                            .is_some()
+                    {
+                        return Err(unavailable(
+                            "dynamic property conflicts with the selected declaration",
+                        ));
+                    }
+                    if dynamic_is_visible(property) && property.dependent {
+                        return Err(unavailable(
+                            "dynamic dependent properties require their getter owner",
+                        ));
+                    }
+                    Ok(property.clone())
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })?,
+        _ => Vec::new(),
+    };
+    Ok(Subject {
+        selected,
+        scalar,
+        deleted,
+        dynamic,
+    })
+}
+
+impl Subject<'_> {
+    fn check(&self) -> Result<(), RuntimeError> {
+        if let Some(scalar) = self.scalar {
+            let (current, deleted) = checked_scalar(scalar)?;
+            if deleted != self.deleted {
+                return Err(unavailable(if deleted {
+                    "selected handle is no longer live"
+                } else {
+                    "selected handle validity changed during report preparation"
+                }));
+            }
+            if !std::sync::Arc::ptr_eq(self.selected.declarations(), current.declarations()) {
+                return Err(unavailable(
+                    "receiver declaration changed during property rendering",
+                ));
+            }
+            if !deleted {
+                with_scalar_instance(scalar, |object| {
+                    if !object.dynamic_property_definitions().eq(self
+                        .dynamic
+                        .iter()
+                        .map(|definition| (definition.name.as_str(), definition)))
+                    {
+                        return Err(unavailable(
+                            "receiver dynamic properties changed during property rendering",
+                        ));
+                    }
+                    Ok(())
+                })?;
+            }
+        }
+        Ok(())
     }
-    let mut lines = Vec::new();
-    for (_, name, _) in properties {
-        let field = crate::call::argument_text::copy_parts(&[name.display_name()], Some(runtime))?;
-        let value = crate::object::resolve::read_default_member_sequence_text_with_optional_access(
+
+    async fn property_lines(
+        &self,
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+    ) -> Result<Vec<String>, RuntimeError> {
+        if self.deleted {
+            return Ok(Vec::new());
+        }
+        let layout = self.selected.display_layout()?;
+        let mut properties = Vec::new();
+        let mut seen = HashSet::new();
+        if layout.attributes().is_abstract != Some(false) {
+            return Err(unavailable(
+                "abstract receiver presentation remains unavailable",
+            ));
+        }
+        for (depth, name, property) in layout.properties() {
+            // Mark a nearest declaration seen even if it is not public or
+            // visible. Default member lookup never falls back to a hidden or
+            // inaccessible member's public ancestor.
+            if !seen.insert(name) || property.get_access != MemberAccess::Public {
+                continue;
+            }
+            let unknown =
+                || display_metadata_unavailable("receiver property display attributes are unknown");
+            let facts = property.display.ok_or_else(unknown)?;
+            if facts.is_hidden.ok_or_else(unknown)? {
+                continue;
+            }
+            let is_abstract = facts.is_abstract.ok_or_else(unknown)?;
+            if is_abstract && depth != 0 {
+                continue;
+            }
+            if is_abstract || (property.is_static && !property.is_constant) {
+                return Err(unavailable(
+                    "local abstract or nonconstant static property presentation remains unavailable",
+                ));
+            }
+            if property.is_static && self.scalar.is_some() {
+                return Err(unavailable(
+                    "scalar static constant presentation requires its issuing value owner",
+                ));
+            }
+            properties.push((depth, facts.declaration_index, name));
+        }
+        properties.sort_unstable_by_key(|(depth, index, _)| (*depth, *index));
+        let Some(scalar) = self.scalar else {
+            return Ok(properties
+                .into_iter()
+                .map(|(_, _, name)| format!("    {}", name.display_name()))
+                .collect());
+        };
+        let mut lines = Vec::new();
+        for (_, _, name) in properties {
+            let field = crate::call::argument_text::copy_parts_captured(
+                &[name.display_name()],
+                runtime,
+                allocation,
+            )?;
+            let value = self.read_field(runtime, allocation, scalar, field).await?;
+            append_member_lines(&mut lines, name.display_name(), value.value());
+        }
+        for property in self
+            .dynamic
+            .iter()
+            .filter(|property| dynamic_is_visible(property))
+        {
+            let value = self
+                .read_field(runtime, allocation, scalar, property.name.clone())
+                .await?;
+            append_member_lines(&mut lines, property.name.as_str(), value.value());
+        }
+        Ok(lines)
+    }
+
+    async fn read_field(
+        &self,
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+        scalar: &Value,
+        name: Utf8Text,
+    ) -> Result<RootedValue, RuntimeError> {
+        let child = crate::object::resolve::read_default_member_sequence_text_with_optional_access(
             Some(runtime),
-            receiver.value().clone(),
-            field,
+            scalar.clone(),
+            name,
             false,
             None,
             None,
-        )
-        .await?
-        .try_into_single()?;
-        // A getter may suspend, replace a same-named registry class, or revoke
-        // authority. Recheck the actual receiver, never the current class name.
-        crate::class_registry::checked_receiver_projection(object)?;
-        require_unbounded_workspace(
-            Some(runtime),
-            "details",
-            "allocation policy changed during property rendering",
-        )?;
-        append_member_lines(&mut lines, name.display_name(), value.value());
+        );
+        let mut child = std::pin::pin!(child);
+        let check = || {
+            report::check_allocation(runtime, allocation)?;
+            self.check()
+        };
+        let value = std::future::poll_fn(|cx| {
+            check()?;
+            child.as_mut().poll(cx)
+        })
+        .await?;
+        // A getter may edit access, replace a same-named registry class,
+        // delete its handle, or change the invocation. Retire the work before
+        // formatting or reading another member if its original facts changed.
+        check()?;
+        value.try_into_single()
     }
-    Ok(lines)
 }
 
+async fn checked_array_declaration(
+    runtime: &RuntimeContext,
+    array: &runmat_value::ObjectArray,
+    allocation: &CapturedHostAllocation,
+) -> Result<SelectedReceiverView, RuntimeError> {
+    const CHUNK: usize = 128;
+    let mut selected: Option<SelectedReceiverView> = None;
+    let mut accept = |current: SelectedReceiverView| {
+        if current.declarations().class() != array.class_name()
+            || selected.as_ref().is_some_and(|earlier| {
+                !std::sync::Arc::ptr_eq(earlier.declarations(), current.declarations())
+            })
+        {
+            return Err(unavailable(
+                "object array mixes distinct class declarations",
+            ));
+        }
+        if selected.is_none() {
+            selected = Some(current);
+        }
+        Ok(())
+    };
+    let mut cooperation = runtime.cpu_cooperation();
+    if array.is_empty() {
+        if array.has_unselected_provenance() {
+            return Err(unavailable(
+                "empty array includes unselected declaration provenance",
+            ));
+        }
+        for chunk in array.selected_provenance().chunks(CHUNK) {
+            for facts in chunk {
+                accept(crate::class_registry::checked_receiver_facts(facts)?)?;
+            }
+            array_checkpoint(runtime, allocation, &mut cooperation, chunk.len()).await?;
+        }
+    } else {
+        for chunk in array.data().chunks(CHUNK) {
+            for element in chunk {
+                // A nonscalar listing describes the class, not any element's
+                // dynamic properties or property values.
+                let (current, deleted) = checked_scalar(element)?;
+                if deleted {
+                    return Err(unavailable(
+                        "arrays containing deleted handles require their display owner",
+                    ));
+                }
+                accept(current)?;
+            }
+            array_checkpoint(runtime, allocation, &mut cooperation, chunk.len()).await?;
+        }
+    }
+    selected.ok_or_else(|| unavailable("object array has no issuing declaration receipt"))
+}
+
+async fn array_checkpoint(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    cooperation: &mut crate::execution::CpuCooperationBudget,
+    checked: usize,
+) -> Result<(), RuntimeError> {
+    let turn = cooperation.checkpoint(checked as u64).await;
+    report::check_allocation(runtime, allocation)?;
+    turn.map_err(|source| source.into_runtime_error_in_context(Some(runtime)))
+}
+
+fn checked_scalar(receiver: &Value) -> Result<(SelectedReceiverView, bool), RuntimeError> {
+    let is_handle = matches!(receiver, Value::HandleObject(_));
+    let selected = with_scalar_instance(receiver, |object| {
+        let selected = crate::class_registry::checked_receiver_projection(object)?
+            .ok_or_else(|| unavailable("object has no issuing declaration receipt"))?;
+        if selected.declarations().is_handle_class() != is_handle {
+            return Err(unavailable(
+                "receiver representation differs from its class kind",
+            ));
+        }
+        Ok(selected)
+    })?;
+    // Liveness alone cannot distinguish deletion from an invalid receiver.
+    // Confirm the exact issued class before asking the ordinary handle owner.
+    let deleted =
+        matches!(receiver, Value::HandleObject(handle) if !crate::is_handle_valid(handle));
+    Ok((selected, deleted))
+}
+
+fn dynamic_is_visible(definition: &DynamicPropertyDef) -> bool {
+    definition.get_access == MemberAccess::Public && !definition.hidden
+}
+
+fn with_scalar_instance<T>(
+    receiver: &Value,
+    inspect: impl FnOnce(&ObjectInstance) -> Result<T, RuntimeError>,
+) -> Result<T, RuntimeError> {
+    match receiver {
+        Value::Object(object) => inspect(object),
+        Value::HandleObject(handle) if handle.class_name != runmat_types::standard::HTML_VIEWER => {
+            runmat_gc::gc_with_value(&handle.target, |target| match target {
+                Value::Object(object) if object.class_name() == handle.class_name.as_identity() => {
+                    inspect(object)
+                }
+                _ => Err(unavailable(
+                    "handle target is not its selected class object",
+                )),
+            })
+            .map_err(|_| unavailable("selected handle target is unavailable"))?
+        }
+        Value::HandleObject(_) => Err(unavailable("handle uses its own host presentation")),
+        _ => Err(unavailable(
+            "this property-section owner requires a scalar object",
+        )),
+    }
+}
+
+mod report;
 mod tests;
 
 fn unavailable(detail: &'static str) -> RuntimeError {

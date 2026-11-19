@@ -6,7 +6,7 @@ use crate::{
     ResolvedProject, ServerProjectAcquisitionPlan, ServerProjectPackageMount,
 };
 use runmat_filesystem::{
-    pinned::{InputManifest, PinnedFsProvider},
+    pinned::{PinnedFsProvider, RunInputSelection},
     FsProvider,
 };
 use std::{
@@ -34,14 +34,14 @@ pub enum CapturedProjectError {
 }
 
 pub struct CapturedResolvedProject {
-    inputs: InputManifest,
+    inputs: RunInputSelection,
     pub project: ResolvedProject,
     pub filesystem: Arc<PinnedFsProvider>,
 }
 
 impl CapturedResolvedProject {
     /// The inventory that produced this graph and filesystem authority.
-    pub fn inputs(&self) -> &InputManifest {
+    pub fn inputs(&self) -> &RunInputSelection {
         &self.inputs
     }
 }
@@ -51,13 +51,14 @@ impl CapturedResolvedProject {
 /// allowlist. No generated lock is written back over captured project inputs.
 pub async fn resolve_captured_project_async(
     manifest_path: &Path,
-    inputs: InputManifest,
+    inputs: impl Into<RunInputSelection>,
     options: ProjectResolveOptions,
     sources: &dyn PackageSourceProvider,
     workspace: Arc<dyn FsProvider>,
     immutable_cache: Arc<dyn FsProvider>,
 ) -> Result<CapturedResolvedProject, CapturedProjectError> {
-    let filesystem = Arc::new(PinnedFsProvider::new(workspace, inputs.clone())?);
+    let inputs = inputs.into();
+    let filesystem = Arc::new(PinnedFsProvider::from_selection(workspace, inputs.clone())?);
     let lock_path = manifest_path
         .parent()
         .unwrap_or_else(|| Path::new("/"))
@@ -98,12 +99,13 @@ struct CapturedSources<'a> {
     mounted: RefCell<BTreeSet<PathBuf>>,
 }
 impl CapturedSources<'_> {
-    fn mount(&self, root: &Path) -> Result<(), String> {
+    async fn mount(&self, root: &Path) -> Result<(), String> {
         if self.mounted.borrow().contains(root) {
             return Ok(());
         }
         self.filesystem
             .mount_readonly_dependency(root, self.immutable_cache.clone())
+            .await
             .map_err(|e| e.to_string())?;
         self.mounted.borrow_mut().insert(root.to_path_buf());
         Ok(())
@@ -113,7 +115,7 @@ impl PackageSourceProvider for CapturedSources<'_> {
     fn acquire_git<'a>(&'a self, plan: &'a GitAcquisitionPlan) -> Acquisition<'a, GitPackageMount> {
         Box::pin(async move {
             let mount = self.sources.acquire_git(plan).await?;
-            self.mount(&mount.root)?;
+            self.mount(&mount.root).await?;
             Ok(mount)
         })
     }
@@ -123,7 +125,7 @@ impl PackageSourceProvider for CapturedSources<'_> {
     ) -> Acquisition<'a, ServerProjectPackageMount> {
         Box::pin(async move {
             let mount = self.sources.acquire_server_project(plan).await?;
-            self.mount(&mount.root)?;
+            self.mount(&mount.root).await?;
             Ok(mount)
         })
     }
@@ -133,7 +135,7 @@ impl PackageSourceProvider for CapturedSources<'_> {
     ) -> Acquisition<'a, RegistryPackageMount> {
         Box::pin(async move {
             let mount = self.sources.acquire_registry(plan).await?;
-            self.mount(&mount.root)?;
+            self.mount(&mount.root).await?;
             Ok(mount)
         })
     }

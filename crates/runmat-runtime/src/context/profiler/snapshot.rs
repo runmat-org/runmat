@@ -1,5 +1,12 @@
 //! Immutable observations with independently admitted storage; no MATLAB schema.
 use super::*;
+use crate::context::host_allocation::CapturedHostAllocation;
+
+#[derive(Default)]
+struct EdgeChain {
+    first: Option<usize>,
+    last: Option<usize>,
+}
 
 pub struct ProfilerFunctionTotals {
     identity: SemanticIdentity,
@@ -21,6 +28,12 @@ pub struct ProfilerFunctionTotals {
     pub nonrecursive_elapsed: Duration,
     /// Sum of observed direct child intervals; this is not exclusive-time subtraction.
     pub child_elapsed: Duration,
+    /// Observed calls into this row from parents without a FunctionTable row.
+    pub unidentified_direct_parent_calls: usize,
+    /// Observed calls from this row to children without a FunctionTable row.
+    pub unidentified_direct_child_calls: usize,
+    incoming: EdgeChain,
+    outgoing: EdgeChain,
 }
 impl ProfilerFunctionTotals {
     pub fn definition_metadata(&self) -> Option<&runmat_value::FunctionObservationMetadata> {
@@ -56,6 +69,8 @@ pub struct ProfilerCallEdge {
     pub elapsed: Duration,
     pub control_stopped_calls: usize,
     pub control_stopped_elapsed: Duration,
+    next_incoming: Option<usize>,
+    next_outgoing: Option<usize>,
 }
 pub struct ProfilerSnapshotHistoryObservation {
     pub invocation_ordinal: usize,
@@ -102,6 +117,48 @@ impl ProfilerSnapshot {
     pub fn edges(&self) -> &[ProfilerCallEdge] {
         &self.edges
     }
+    pub(super) fn incoming_edges(&self, index: usize) -> impl Iterator<Item = &ProfilerCallEdge> {
+        std::iter::successors(self.functions[index].incoming.first, move |&edge| {
+            self.edges[edge].next_incoming
+        })
+        .map(move |edge| &self.edges[edge])
+    }
+    pub(super) fn outgoing_edges(&self, index: usize) -> impl Iterator<Item = &ProfilerCallEdge> {
+        std::iter::successors(self.functions[index].outgoing.first, move |&edge| {
+            self.edges[edge].next_outgoing
+        })
+        .map(move |edge| &self.edges[edge])
+    }
+    fn add_edge(&mut self, parent: usize, child: usize) -> Result<usize, ProfilerCollectorError> {
+        let index = self.edges.len();
+        push(
+            &mut self.edges,
+            ProfilerCallEdge {
+                parent,
+                child,
+                calls: 0,
+                completed: 0,
+                elapsed: Duration::ZERO,
+                control_stopped_calls: 0,
+                control_stopped_elapsed: Duration::ZERO,
+                next_incoming: None,
+                next_outgoing: None,
+            },
+        )?;
+        // Keep first-observation order within each row without allocating
+        // another index beside the admitted function and edge backing.
+        if let Some(previous) = self.functions[parent].outgoing.last.replace(index) {
+            self.edges[previous].next_outgoing = Some(index);
+        } else {
+            self.functions[parent].outgoing.first = Some(index);
+        }
+        if let Some(previous) = self.functions[child].incoming.last.replace(index) {
+            self.edges[previous].next_incoming = Some(index);
+        } else {
+            self.functions[child].incoming.first = Some(index);
+        }
+        Ok(index)
+    }
     pub fn history(&self) -> &[ProfilerSnapshotHistoryObservation] {
         &self.history
     }
@@ -120,7 +177,7 @@ impl ProfilerSnapshot {
         false
     }
     pub fn clock_precision(&self) -> Option<Duration> {
-        None
+        self.clock_domain.nominal_resolution()
     }
     pub fn clock_speed_hz(&self) -> Option<f64> {
         None
@@ -181,6 +238,28 @@ pub(super) async fn checkpoint(
     }
     Ok(())
 }
+
+fn check_capture(
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+) -> Result<(), ProfilerCollectorError> {
+    captured.check(runtime).map_err(|cause| match cause {
+        HostAllocationError::Cancelled => ProfilerCollectorError::Cancelled,
+        other => ProfilerCollectorError::Allocation(other),
+    })
+}
+
+async fn checkpoint_snapshot(
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+    cooperation: &mut crate::execution::CpuCooperationBudget,
+) -> Result<(), ProfilerCollectorError> {
+    let turn = cooperation.checkpoint(1).await;
+    check_capture(runtime, captured)?;
+    turn.map_err(|error| {
+        ProfilerCollectorError::Cooperation(error.into_runtime_error_in_context(Some(runtime)))
+    })
+}
 fn push<T>(vec: &mut HostControlVec<T>, value: T) -> Result<(), ProfilerCollectorError> {
     vec.try_push(value)
         .map_err(|_| ProfilerCollectorError::CapacityExhausted)
@@ -198,6 +277,15 @@ impl RuntimeContext {
     pub async fn snapshot_stopped_profiler(
         &self,
     ) -> Result<ProfilerSnapshot, ProfilerCollectorError> {
+        let captured = CapturedHostAllocation::capture(self)?;
+        self.snapshot_stopped_profiler_captured(&captured).await
+    }
+
+    pub(super) async fn snapshot_stopped_profiler_captured(
+        &self,
+        captured: &CapturedHostAllocation,
+    ) -> Result<ProfilerSnapshot, ProfilerCollectorError> {
+        check_capture(self, captured)?;
         let status = self
             .profiler_collector_status()
             .ok_or(ProfilerCollectorError::NotRunning)?;
@@ -229,9 +317,9 @@ impl RuntimeContext {
                 domain,
             )
         };
-        let owner = HostControlAllocationOwner::capture(self)?;
+        let owner = captured.control_owner();
         let mut cooperation = self.cpu_cooperation();
-        checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+        checkpoint_snapshot(self, captured, &mut cooperation).await?;
         let mut invocations: HostControlVec<FrozenInvocation> =
             HostControlVec::with_capacity(status.invocations, owner.as_ref())?;
         let mut mapping: HostControlVec<Option<usize>> =
@@ -249,7 +337,7 @@ impl RuntimeContext {
             clock_domain: domain,
         };
         for index in 0..status.invocations {
-            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            checkpoint_snapshot(self, captured, &mut cooperation).await?;
             let state = self.state().profiler.borrow();
             gate.check(&state)?;
             let entry = &state.collector.as_ref().unwrap().invocations[index];
@@ -278,7 +366,7 @@ impl RuntimeContext {
         // Copy history without inventing exits or timestamps for missing events.
         let mut history = HostControlVec::with_capacity(status.history, owner.as_ref())?;
         for index in 0..status.history {
-            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            checkpoint_snapshot(self, captured, &mut cooperation).await?;
             let state = self.state().profiler.borrow();
             gate.check(&state)?;
             let entry = &state.collector.as_ref().unwrap().history[index];
@@ -292,7 +380,7 @@ impl RuntimeContext {
             )?;
         }
         for index in 0..status.line_records {
-            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            checkpoint_snapshot(self, captured, &mut cooperation).await?;
             let state = self.state().profiler.borrow();
             gate.check(&state)?;
             push(
@@ -305,7 +393,7 @@ impl RuntimeContext {
         }
         drop(gate);
         for (ordinal, invocation) in invocations.iter().enumerate() {
-            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            checkpoint_snapshot(self, captured, &mut cooperation).await?;
             if invocation.id.ordinal != ordinal {
                 return Err(ProfilerCollectorError::InvalidParent);
             }
@@ -316,20 +404,21 @@ impl RuntimeContext {
             }
             // A measured direct child still contributes time when its semantic
             // identity is unavailable; only its function edge remains absent.
-            if let (Some(parent), Some(elapsed)) = (
-                invocation.parent.and_then(|parent| mapping[parent.ordinal]),
-                invocation.elapsed,
-            ) {
+            let parent_row = invocation.parent.and_then(|parent| mapping[parent.ordinal]);
+            if let (Some(parent), Some(elapsed)) = (parent_row, invocation.elapsed) {
                 snapshot.functions[parent].child_elapsed =
                     add(snapshot.functions[parent].child_elapsed, elapsed)?;
             }
             let Some(identity) = &invocation.semantic else {
+                if let Some(parent) = parent_row {
+                    snapshot.functions[parent].unidentified_direct_child_calls += 1;
+                }
                 push(&mut mapping, None)?;
                 continue;
             };
             let mut selected = None;
             for (index, function) in snapshot.functions.iter().enumerate() {
-                checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+                checkpoint_snapshot(self, captured, &mut cooperation).await?;
                 if lines::same_identity(identity, &function.identity) {
                     selected = Some(index);
                     break;
@@ -354,6 +443,10 @@ impl RuntimeContext {
                             inclusive_elapsed: Duration::ZERO,
                             nonrecursive_elapsed: Duration::ZERO,
                             child_elapsed: Duration::ZERO,
+                            unidentified_direct_parent_calls: 0,
+                            unidentified_direct_child_calls: 0,
+                            incoming: EdgeChain::default(),
+                            outgoing: EdgeChain::default(),
                         },
                     )?;
                     index
@@ -364,7 +457,7 @@ impl RuntimeContext {
             let mut repeated_ancestor = None;
             let mut intervening_definition = false;
             while let Some(parent) = ancestor {
-                checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+                checkpoint_snapshot(self, captured, &mut cooperation).await?;
                 if mapping[parent.ordinal] == Some(index) {
                     repeated_ancestor = Some(parent);
                     snapshot.indirect_recursion |= intervening_definition;
@@ -383,7 +476,7 @@ impl RuntimeContext {
                     if entry == repeated {
                         break;
                     }
-                    checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+                    checkpoint_snapshot(self, captured, &mut cooperation).await?;
                     if let Some(row) = mapping[entry.ordinal] {
                         snapshot.functions[row].observed_recursion = true;
                     }
@@ -392,6 +485,9 @@ impl RuntimeContext {
             }
             let function = &mut snapshot.functions[index];
             function.calls += 1;
+            if invocation.parent.is_some() && parent_row.is_none() {
+                function.unidentified_direct_parent_calls += 1;
+            }
             function.failed += usize::from(invocation.failed);
             function.recursive_calls += usize::from(recursive);
             if let Some(elapsed) = invocation.control_elapsed {
@@ -405,33 +501,18 @@ impl RuntimeContext {
                     function.nonrecursive_elapsed = add(function.nonrecursive_elapsed, elapsed)?;
                 }
             }
-            if let Some(parent) = invocation.parent.and_then(|parent| mapping[parent.ordinal]) {
-                let mut edge_index = None;
-                for (i, edge) in snapshot.edges.iter().enumerate() {
-                    checkpoint(self, owner.as_ref(), &mut cooperation).await?;
-                    if edge.parent == parent && edge.child == index {
-                        edge_index = Some(i);
+            if let Some(parent) = parent_row {
+                let mut edge_index = snapshot.functions[parent].outgoing.first;
+                while let Some(i) = edge_index {
+                    checkpoint_snapshot(self, captured, &mut cooperation).await?;
+                    if snapshot.edges[i].child == index {
                         break;
                     }
+                    edge_index = snapshot.edges[i].next_outgoing;
                 }
                 let edge_index = match edge_index {
                     Some(i) => i,
-                    None => {
-                        let i = snapshot.edges.len();
-                        push(
-                            &mut snapshot.edges,
-                            ProfilerCallEdge {
-                                parent,
-                                child: index,
-                                calls: 0,
-                                completed: 0,
-                                elapsed: Duration::ZERO,
-                                control_stopped_calls: 0,
-                                control_stopped_elapsed: Duration::ZERO,
-                            },
-                        )?;
-                        i
-                    }
+                    None => snapshot.add_edge(parent, index)?,
                 };
                 let edge = &mut snapshot.edges[edge_index];
                 edge.calls += 1;
@@ -446,7 +527,7 @@ impl RuntimeContext {
             }
         }
         for (ordinal, invocation) in invocations.iter().enumerate() {
-            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            checkpoint_snapshot(self, captured, &mut cooperation).await?;
             push(
                 &mut snapshot.invocations,
                 ProfilerInvocationObservation {
@@ -463,7 +544,7 @@ impl RuntimeContext {
             )?;
         }
         for event in history.iter() {
-            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            checkpoint_snapshot(self, captured, &mut cooperation).await?;
             if invocations
                 .get(event.invocation.ordinal)
                 .is_none_or(|entry| entry.id != event.invocation)
@@ -480,7 +561,7 @@ impl RuntimeContext {
                 },
             )?;
         }
-        checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+        checkpoint_snapshot(self, captured, &mut cooperation).await?;
         Ok(snapshot)
     }
 }

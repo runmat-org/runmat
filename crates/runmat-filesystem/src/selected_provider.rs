@@ -112,8 +112,77 @@ fn denied() -> io::Error {
     )
 }
 
+impl crate::workspace_access::LocalWorkspaceAuthority for SelectedFsProvider {
+    fn capture_local(
+        &self,
+        request: workspace::WorkspaceCaptureRequest,
+    ) -> io::Result<workspace::WorkspaceSnapshot> {
+        self.require_read()?;
+        self.require_workspace_paths(&request.root, &request.excluded_subtrees)?;
+        self.inner
+            .local_workspace_authority()
+            .ok_or_else(denied)?
+            .capture_local(request)
+    }
+
+    fn publish_local(
+        &self,
+        request: workspace::WorkspacePublicationRequest,
+    ) -> io::Result<workspace::WorkspacePublicationOutcome> {
+        self.require_read()?;
+        self.require_write()?;
+        self.require_publication_paths(&request)?;
+        self.inner
+            .local_workspace_authority()
+            .ok_or_else(denied)?
+            .publish_local(request)
+    }
+
+    fn lookup_local(
+        &self,
+        request: &workspace::WorkspacePublicationRequest,
+    ) -> io::Result<Option<workspace::WorkspacePublicationOutcome>> {
+        self.require_read()?;
+        self.require_publication_paths(request)?;
+        self.inner
+            .local_workspace_authority()
+            .ok_or_else(denied)?
+            .lookup_local(request)
+    }
+}
+
 #[async_trait(?Send)]
 impl FsProvider for SelectedFsProvider {
+    fn local_workspace_authority(
+        &self,
+    ) -> Option<&dyn crate::workspace_access::LocalWorkspaceAuthority> {
+        self.inner.local_workspace_authority()?;
+        Some(self)
+    }
+
+    fn open_workspace_transfer(
+        &self,
+        scope: workspace::streaming::WorkspaceTransferScope,
+        writable: bool,
+    ) -> io::Result<Option<workspace::streaming::WorkspaceTransferAccess<'_>>> {
+        self.require_read()?;
+        if writable {
+            self.require_write()?;
+        }
+        workspace::streaming::validate_scope(&scope)?;
+        self.require_absolute(Path::new(&scope.root))?;
+        let opened = self
+            .inner
+            .open_workspace_transfer(scope.clone(), writable)?;
+        if opened
+            .as_ref()
+            .is_some_and(|bound| !bound.matches(&scope, writable))
+        {
+            return Err(denied());
+        }
+        Ok(opened)
+    }
+
     fn supports_workspace_transactions(&self) -> bool {
         self.read && self.write && self.inner.supports_workspace_transactions()
     }
@@ -376,6 +445,9 @@ impl FsProvider for SelectedFsProvider {
         self.require_write()?;
         self.require_absolute(path)?;
         self.inner.atomic_replace(path, bytes).await
+    }
+    fn supports_atomic_replace(&self) -> bool {
+        self.write && self.inner.supports_atomic_replace()
     }
     async fn read_many(&self, paths: &[PathBuf]) -> io::Result<Vec<ReadManyEntry>> {
         self.require_read()?;

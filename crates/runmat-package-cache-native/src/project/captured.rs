@@ -1,7 +1,7 @@
 //! Captured runs reuse the native acquisition and durable cache lifecycle.
 use super::{NativeProjectError, NativeProjectResolveRequest, NativeResolvedProject};
 use crate::{NativeCacheConfig, NativePackageSourceProvider, SqliteCacheBackend};
-use runmat_filesystem::{pinned::InputManifest, FsProvider, NativeFsProvider};
+use runmat_filesystem::{pinned::RunInputSelection, FsProvider, NativeFsProvider};
 use runmat_package::CapturedResolvedProject;
 use std::sync::Arc;
 
@@ -13,7 +13,7 @@ pub struct NativeCapturedProject {
 
 pub async fn resolve_native_captured_project(
     request: NativeProjectResolveRequest,
-    inputs: InputManifest,
+    inputs: impl Into<RunInputSelection>,
     workspace: Arc<dyn FsProvider>,
     backend: Arc<SqliteCacheBackend>,
     cache_config: NativeCacheConfig,

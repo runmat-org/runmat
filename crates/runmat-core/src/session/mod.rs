@@ -180,7 +180,7 @@ pub struct RunMatSession {
     checked_fea_sources: fea_queries::CheckedSourceCache,
     captured_project: Option<pinned::CapturedProject>,
     pinned_inputs: Option<(
-        runmat_filesystem::pinned::InputManifest,
+        runmat_filesystem::pinned::RunInputSelection,
         std::sync::Arc<runmat_filesystem::pinned::PinnedFsProvider>,
     )>,
     /// Immutable foreign bytes whose rebased paths are published by the project handoff.

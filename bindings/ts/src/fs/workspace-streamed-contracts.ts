@@ -38,6 +38,7 @@ const edit = z.discriminatedUnion("type", [
   z.object({ type: z.literal("rename"), from: relative, to: relative }).strict(),
 ]);
 export const streamedWorkspaceSchemas = {
+  scope,
   content: workspaceContentSchema,
   staged,
   maxChunk,
@@ -65,6 +66,10 @@ export const streamedWorkspaceSchemas = {
 
 export function excludes(selection: { excluded_subtrees: readonly string[] }, path: string): boolean {
   return selection.excluded_subtrees.some(excluded => path === excluded || path.startsWith(`${excluded}/`));
+}
+
+function permitsFileWrite(selection: { excluded_subtrees: readonly string[] }, path: string): boolean {
+  return !excludes(selection, path) && !selection.excluded_subtrees.some(excluded => excluded.startsWith(`${path}/`));
 }
 
 export function equalBytes(left: ArrayLike<number>, right: ArrayLike<number>): boolean {
@@ -125,8 +130,11 @@ export class WorkspacePublicationTranscript {
       throw new Error("Workspace publication page is out of order");
     }
     for (const edit of page.edits) {
-      const paths = edit.type === "rename" ? [edit.from, edit.to] : [edit.path];
-      if (paths.some(path => excludes(this.header.selection, path))) throw new Error("Workspace edit targets an excluded path");
+      const scope = this.header.selection;
+      const allowed = edit.type === "rename" ? !excludes(scope, edit.from) && permitsFileWrite(scope, edit.to)
+        : edit.type === "write" ? permitsFileWrite(scope, edit.path)
+        : !excludes(scope, edit.path);
+      if (!allowed) throw new Error("Workspace edit targets or shadows an excluded path");
     }
     for (const edit of page.edits) {
       switch (edit.type) {

@@ -19,12 +19,16 @@ export {
   type RemoteWorkspaceTransport, type WorkspaceDownloadSink, type WorkspaceUploadSource, type WorkspaceUploadOptions,
 } from "./workspace-streamed.js";
 export { WorkspacePublicationTranscript } from "./workspace-streamed-contracts.js";
+export { createWorkspaceTransferBindings } from "./workspace-wasm.js";
 
 export type {
   RunMatFsFileType,
   RunMatFilesystemDirEntry,
   RunMatFilesystemMetadata,
   RunMatFilesystemProvider,
+  RunMatWorkspaceTransfer,
+  RunMatWorkspaceDownload,
+  RunMatWorkspaceUpload,
   RunMatOpenFileDialogFilter,
   RunMatOpenFileDialogRequest,
   RunMatOpenFileDialogSelection

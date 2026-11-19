@@ -654,13 +654,47 @@ mod tests {
         let mut session = RunMatSession::with_options(false, false).unwrap();
         let selected = ProfilerControlBudget {
             invocations: 4,
-            lines: 16,
+            lines: 128,
             maximum_history: 8,
         };
         assert_eq!(session.runtime_context().profiler_control_budget(), None);
+        let initial_status = runmat_runtime::call_builtin_async_with_outputs_in_context(
+            session.runtime_context(),
+            "profile",
+            &[Value::from("status")],
+            1,
+        )
+        .await
+        .unwrap();
+        let Value::Struct(status) = initial_status.value() else {
+            panic!("native default profiler status");
+        };
+        let Value::CharArray(state) = &status.fields["ProfilerStatus"] else {
+            panic!("profiler status uses a character row");
+        };
+        assert_eq!(state.try_row_string().unwrap().as_deref(), Some("off"));
         session.install_profiler_control_budget(selected).unwrap();
         let runtime = session.runtime_context().clone();
-        control(&runtime, &["on", "-historysize", "8"], 0).await;
+        let start = session
+            .compile_executable_unit(
+                crate::ExecutableSource::new(
+                    "selected-profiler-budget",
+                    "start_profile.m",
+                    "profile on -historysize 8\n",
+                ),
+                None,
+            )
+            .await
+            .unwrap();
+        session
+            .invoke_executable(
+                &start,
+                crate::ProcedureInvocation::entrypoint(),
+                &crate::InvocationControl::default(),
+            )
+            .await
+            .unwrap();
+        assert!(runtime.profiler_collector_status().unwrap().running);
         let unit = session
             .compile_executable_unit(
                 crate::ExecutableSource::new(
@@ -696,7 +730,12 @@ mod tests {
         assert_eq!(prerequisites.known_function_fields.rows, 2);
         assert_eq!(prerequisites.known_function_fields.missing_total_times, 0);
         assert!(prerequisites.function_table_schema_unqualified);
-        assert!(prerequisites.clock_precision_unavailable);
+        assert_eq!(
+            prerequisites.clock_precision_unavailable,
+            info.snapshot().clock_domain.nominal_resolution().is_none()
+        );
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        assert!(info.snapshot().clock_precision().is_some_and(|step| !step.is_zero()));
         let known_report = info.project_known_report_fields(&runtime).await.unwrap();
         let Value::Struct(report) = known_report.fields().value() else {
             panic!("known report structure")
@@ -816,13 +855,23 @@ mod tests {
             session.runtime_context().profiler_control_budget(),
             Some(selected)
         );
-        assert_eq!(
-            RunMatSession::with_options(false, false)
-                .unwrap()
-                .runtime_context()
-                .profiler_control_budget(),
-            None
-        );
+        let ordinary = RunMatSession::with_options(false, false).unwrap();
+        assert_eq!(ordinary.runtime_context().profiler_control_budget(), None);
+        let native_runtime = ordinary.runtime_context();
+        let start = [Value::from("on"), Value::from("-historysize"), Value::Num(8.)];
+        let outputs = runmat_runtime::call_builtin_sequence_async_with_outputs_in_context(
+            native_runtime,
+            "profile",
+            &start,
+            0,
+        )
+        .await
+        .unwrap();
+        assert!(outputs.as_slice().is_empty());
+        assert!(native_runtime.profiler_collector_status().unwrap().running);
+        assert_eq!(native_runtime.profiler_configuration().unwrap().0.history, 8);
+        assert_eq!(native_runtime.profiler_control_budget().unwrap().maximum_history, 5_000_000);
+        control(native_runtime, &["clear"], 0).await;
         assert_eq!(
             ProfilerLanguageProjection::Info(info)
                 .into_language_value()
@@ -830,6 +879,47 @@ mod tests {
                 .identifier(),
             Some("RunMat:Profiler:IncompleteReport")
         );
+
+        let saturated = session
+            .compile_executable_unit(
+                crate::ExecutableSource::new(
+                    "selected-profiler-budget",
+                    "capacity_case.m",
+                    "function y=capacity_case(fail)\ny=0;\nfor i=1:8\ny=step(y);\nend\nif fail\nerror('RunMat:ProfilerFixture:TargetFailure','target failed');\nend\nend\nfunction y=step(y)\ny=y+1;\nend\n",
+                ),
+                None,
+            )
+            .await
+            .unwrap();
+        for fail in [false, true] {
+            control(&runtime, &["on"], 0).await;
+            let result = session
+                .invoke_executable(
+                    &saturated,
+                    crate::ProcedureInvocation {
+                        target: crate::ProcedureTarget::Function("capacity_case".into()),
+                        arguments: crate::ProcedureArguments::Source(vec![Value::Bool(fail)]),
+                        requested_outputs: 1,
+                    },
+                    &crate::InvocationControl::default(),
+                )
+                .await;
+            if fail {
+                let Err(crate::RunError::Runtime(error)) = result else {
+                    panic!("the real target error must survive collector saturation");
+                };
+                assert_eq!(error.identifier(), Some("RunMat:ProfilerFixture:TargetFailure"));
+            } else {
+                assert_eq!(result.unwrap().as_slice(), &[Value::Num(8.)]);
+            }
+            let stopped = runtime.snapshot_stopped_profiler().await.unwrap();
+            assert_eq!(stopped.status.truncated_by, Some(runmat_runtime::context::ProfilerTruncatedBy::Invocations));
+            assert_eq!(stopped.status.invocations, 4);
+            assert_eq!(stopped.status.completed, 3, "unfinished parent remains incomplete");
+            assert_eq!(stopped.status.active, 0);
+            assert!(stopped.status.fault.is_none());
+            control(&runtime, &["clear"], 0).await;
+        }
 
         // A real selected input host drives Rust controls during actual VM
         // calls. This is not a registered MATLAB profile command or viewer.
