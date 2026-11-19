@@ -41,9 +41,20 @@ struct ProcedureCall {
     lexical_environment: Option<runmat_value::LexicalEnvironment>,
 }
 
-struct ScriptStatementStopRequest {
+struct StatementStopRequest {
+    body: StatementStopBody,
     line: runmat_vm::SelectedStatementLine,
     reached: futures::channel::oneshot::Sender<runmat_vm::PausedScriptStatement>,
+}
+
+enum StatementStopBody {
+    Script,
+    Function,
+}
+
+enum SelectedStatementStop<'a> {
+    Script(runmat_vm::PreparedScriptStatementStop<'a>),
+    Function(selection::FunctionStopSelection<'a>),
 }
 
 impl RunMatSession {
@@ -736,7 +747,39 @@ impl RunMatSession {
             unit,
             crate::ProcedureInvocation::entrypoint(),
             control,
-            Some(ScriptStatementStopRequest { line, reached }),
+            Some(StatementStopRequest {
+                body: StatementStopBody::Script,
+                line,
+                reached,
+            }),
+        );
+        (execution, observer)
+    }
+
+    /// Invoke a selected function with a one-shot pause in that exact body.
+    /// Pass a named, semantic, or retained callable target. Poll execution and
+    /// the observer together. If the statement is not reached, the observer
+    /// closes and the output follows the normal invocation contract.
+    pub fn invoke_function_with_statement_stop<'a>(
+        &'a mut self,
+        unit: &'a crate::ExecutableUnit,
+        invocation: crate::ProcedureInvocation,
+        line: runmat_vm::SelectedStatementLine,
+        control: &'a crate::InvocationControl,
+    ) -> (
+        impl std::future::Future<Output = InvocationResult> + 'a,
+        runmat_vm::ScriptStatementReached,
+    ) {
+        let (reached, observer) = futures::channel::oneshot::channel();
+        let execution = self.invoke_rooted_executable(
+            unit,
+            invocation,
+            control,
+            Some(StatementStopRequest {
+                body: StatementStopBody::Function,
+                line,
+                reached,
+            }),
         );
         (execution, observer)
     }
@@ -756,7 +799,7 @@ impl RunMatSession {
         unit: &'a crate::ExecutableUnit,
         invocation: crate::ProcedureInvocation,
         control: &'a crate::InvocationControl,
-        statement_stop: Option<ScriptStatementStopRequest>,
+        statement_stop: Option<StatementStopRequest>,
     ) -> impl std::future::Future<Output = InvocationResult> + 'a {
         // Reentrant execution (including runtests) must not embed another
         // complete executable state in every caller's async frame. Pin that
@@ -811,7 +854,7 @@ impl RunMatSession {
         unit: &crate::ExecutableUnit,
         invocation: crate::executable::AdmittedProcedureInvocation,
         control: &crate::InvocationControl,
-        statement_stop: Option<ScriptStatementStopRequest>,
+        statement_stop: Option<StatementStopRequest>,
     ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError> {
         let profiling_root = self.admit_command_profiling();
         let receipt = self
@@ -836,7 +879,7 @@ impl RunMatSession {
         unit: &crate::ExecutableUnit,
         invocation: crate::executable::AdmittedProcedureInvocation,
         control: &crate::InvocationControl,
-        statement_stop: Option<ScriptStatementStopRequest>,
+        statement_stop: Option<StatementStopRequest>,
     ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError> {
         let _input = self.install_lifecycle_input();
         let mut result = self
@@ -868,7 +911,7 @@ impl RunMatSession {
         unit: &crate::ExecutableUnit,
         invocation: crate::executable::AdmittedProcedureInvocation,
         control: &crate::InvocationControl,
-        statement_stop: Option<ScriptStatementStopRequest>,
+        statement_stop: Option<StatementStopRequest>,
     ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError> {
         ensure_invocation_allowed(control, &self.runtime_context)?;
         self.ensure_user_path_hydrated().await?;
@@ -910,15 +953,26 @@ impl RunMatSession {
                 let code = selected.canonical_v3().map_err(error)?;
                 let admitted = runmat_vm::admit_executable_unit(&code)
                     .map_err(|cause| error(cause.to_string()))?;
-                admitted
-                    .prepare_projected_script_statement_stop(
-                        &runtime,
-                        selected.source_owner(),
-                        &runtime_bytecode,
-                        request.line,
-                        request.reached,
-                    )
-                    .map_err(RunError::Runtime)
+                match request.body {
+                    StatementStopBody::Script => admitted
+                        .prepare_projected_script_statement_stop(
+                            &runtime,
+                            selected.source_owner(),
+                            &runtime_bytecode,
+                            request.line,
+                            request.reached,
+                        )
+                        .map(SelectedStatementStop::Script)
+                        .map_err(RunError::Runtime),
+                    StatementStopBody::Function => Ok(SelectedStatementStop::Function(
+                        selection::FunctionStopSelection {
+                            admitted: Box::new(admitted),
+                            source_owner: selected.source_owner(),
+                            line: request.line,
+                            reached: request.reached,
+                        },
+                    )),
+                }
             })
             .transpose()?;
         let result = runtime
@@ -945,7 +999,7 @@ impl RunMatSession {
         control: &crate::InvocationControl,
         runtime: &runmat_runtime::context::RuntimeContext,
         runtime_bytecode: &runmat_vm::Bytecode,
-        statement_stop: Option<runmat_vm::PreparedScriptStatementStop<'_>>,
+        statement_stop: Option<SelectedStatementStop<'_>>,
     ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError> {
         let (_input_guard, _input_events) = self.install_execution_input();
         let _program_guard = self.program_service.enter(unit);
@@ -990,7 +1044,12 @@ impl RunMatSession {
         // Construct only the selected backend outside this poll frame. Each
         // leaf transfers its future into the existing admitted owner; guards
         // above remain active until that selected continuation completes.
-        let selected = if let Some(stop) = statement_stop {
+        let (script_stop, function_stop) = match statement_stop {
+            Some(SelectedStatementStop::Script(stop)) => (Some(stop), None),
+            Some(SelectedStatementStop::Function(stop)) => (None, Some(stop)),
+            None => (None, None),
+        };
+        let selected = if let Some(stop) = script_stop {
             #[cfg(not(target_arch = "wasm32"))]
             if control.backend() == crate::ExecutableBackendPolicy::ForcedGenericNative {
                 return Err(runtime_error(
@@ -1019,6 +1078,7 @@ impl RunMatSession {
                 invocation,
                 runtime,
                 runtime_bytecode,
+                function_stop,
                 #[cfg(not(target_arch = "wasm32"))]
                 control.backend(),
             )?

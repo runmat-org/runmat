@@ -90,6 +90,8 @@ pub enum StatementSiteError {
     UnsupportedBoundary(usize),
     #[error("the interpreter stream differs from the admitted root script")]
     DifferentScriptCode,
+    #[error("the selected function code differs from the admitted definition")]
+    DifferentFunctionCode,
 }
 
 impl RuntimeBoundExecutableUnit {
@@ -254,7 +256,7 @@ impl RuntimeBoundExecutableUnit {
                 function,
                 registry: self.registry(),
                 runtime,
-                stop,
+                stop: Some(stop),
             },
             reached,
         )))
@@ -262,6 +264,62 @@ impl RuntimeBoundExecutableUnit {
 }
 
 impl AdmittedExecutableUnit {
+    /// Attach a stop to a function in the host's exact projected registry.
+    /// Match its origin and normalized body fingerprint against this admitted
+    /// product; a name, a local ID or a source line alone cannot select it.
+    pub fn prepare_projected_function_statement_stop<'a>(
+        &self,
+        runtime: &RuntimeContext,
+        source_owner: &SelectedProgramSourceOwner,
+        registry: &'a crate::FunctionRegistry,
+        function: FunctionId,
+        line: SelectedStatementLine,
+        reached: futures::channel::oneshot::Sender<PausedScriptStatement>,
+    ) -> Result<PreparedFunctionStatementStop<'a>, runmat_runtime::RuntimeError> {
+        check_unbounded(runtime)?;
+        let revision = &self.envelope.manifest.identity.program;
+        if runtime.program_revision() != Some(revision)
+            || !source_owner.is_bound_in(runtime)
+            || source_owner.portable_map() != &self.source_map
+        {
+            return Err(statement_stop_error(StatementSiteError::ForeignSource));
+        }
+        let body = registry
+            .get_current(function)
+            .ok_or_else(|| statement_stop_error(StatementSiteError::ForeignFunction))?;
+        if self.envelope.manifest.interop != runmat_types::InteropManifest::empty()
+            || !self.static_imports.is_empty()
+            || !self.linked_native_imports.is_empty()
+            || !body.parfor_regions.is_empty()
+            || !body.spmd_regions.is_empty()
+        {
+            return Err(statement_stop_error(StatementSiteError::UnsupportedBody));
+        }
+        let (origin, fingerprint) = registry
+            .selected_runtime_body_fingerprint(function)
+            .map_err(statement_stop_error)?;
+        let admitted = self
+            .retained_callable_origin_fingerprints()
+            .map_err(statement_stop_error)?;
+        if admitted.get(&origin) != Some(&fingerprint) {
+            return Err(statement_stop_error(
+                StatementSiteError::DifferentFunctionCode,
+            ));
+        }
+        let site = StatementStream::function(body, source_owner)
+            .and_then(|stream| stream.site(runtime, source_owner, revision, line))
+            .map_err(statement_stop_error)?;
+        let stop = site
+            .map(|site| StatementStop::with_observer(runtime, &site, reached))
+            .transpose()?;
+        Ok(PreparedFunctionStatementStop {
+            function,
+            registry,
+            runtime: runtime.clone(),
+            stop,
+        })
+    }
+
     /// Attach one observer to the original host's already-projected script.
     /// The caller supplies the immutable admitted unit and the exact bound
     /// source table for that same invocation. A line beyond the last
@@ -367,7 +425,7 @@ pub struct PreparedFunctionStatementStop<'a> {
     function: FunctionId,
     registry: &'a crate::FunctionRegistry,
     runtime: RuntimeContext,
-    stop: Box<StatementStop>,
+    stop: Option<Box<StatementStop>>,
 }
 
 impl PreparedFunctionStatementStop<'_> {
@@ -376,6 +434,18 @@ impl PreparedFunctionStatementStop<'_> {
         arguments: runmat_runtime::call::RootedFunctionArguments,
         requested_outputs: usize,
         lexical_environment: Option<runmat_value::LexicalEnvironment>,
+    ) -> Result<runmat_runtime::execution::RootedValueSequence, runmat_runtime::RuntimeError> {
+        self.invoke_with_source(arguments, requested_outputs, lexical_environment, None)
+            .await
+    }
+
+    /// Preserve the calling session's dynamic-source authority after resume.
+    pub async fn invoke_with_source(
+        self,
+        arguments: runmat_runtime::call::RootedFunctionArguments,
+        requested_outputs: usize,
+        lexical_environment: Option<runmat_value::LexicalEnvironment>,
+        dynamic_admission: Option<DynamicEvalAdmissionPort>,
     ) -> Result<runmat_runtime::execution::RootedValueSequence, runmat_runtime::RuntimeError> {
         use crate::interpreter::runner::{
             invoke_rooted_semantic_function, FunctionExecutionOptions,
@@ -388,9 +458,9 @@ impl PreparedFunctionStatementStop<'_> {
             self.runtime,
             FunctionExecutionOptions {
                 lexical_environment,
-                statement_stop: Some(self.stop),
+                statement_stop: self.stop,
             },
-            None,
+            dynamic_admission,
         )
         .await
     }

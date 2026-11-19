@@ -16,6 +16,13 @@ use super::{runtime_error, ProcedureCall, RunError, RunMatSession};
 type SelectedInvocation<'a> =
     Result<RuntimeContinuationFuture<'a, RootedValueSequence>, RuntimeError>;
 
+pub(super) struct FunctionStopSelection<'a> {
+    pub(super) admitted: Box<runmat_vm::AdmittedExecutableUnit>,
+    pub(super) source_owner: &'a runmat_runtime::source_context::SelectedProgramSourceOwner,
+    pub(super) line: runmat_vm::SelectedStatementLine,
+    pub(super) reached: futures::channel::oneshot::Sender<runmat_vm::PausedScriptStatement>,
+}
+
 #[derive(Clone, Copy)]
 struct SelectionContext<'a> {
     unit: &'a crate::ExecutableUnit,
@@ -37,6 +44,7 @@ impl RunMatSession {
         invocation: crate::executable::AdmittedProcedureInvocation,
         runtime: &'a RuntimeContext,
         bytecode: &'a runmat_vm::Bytecode,
+        function_stop: Option<FunctionStopSelection<'a>>,
         #[cfg(not(target_arch = "wasm32"))] backend: crate::ExecutableBackendPolicy,
     ) -> Result<RuntimeContinuationFuture<'a, RootedValueSequence>, RunError> {
         let context = SelectionContext {
@@ -46,6 +54,12 @@ impl RunMatSession {
         };
         let selected = match invocation.target {
             crate::ProcedureTarget::Entrypoint => {
+                if function_stop.is_some() {
+                    return Err(runtime_error(
+                        "RunMat:Debug:StatementStopUnavailable",
+                        "a function pause requires a selected procedure target",
+                    ));
+                }
                 if invocation.requested_outputs > 1 {
                     return Err(runtime_error(
                         "RunMat:ExecutableArity",
@@ -117,6 +131,7 @@ impl RunMatSession {
                             lexical_environment: None,
                         },
                     },
+                    function_stop,
                     #[cfg(not(target_arch = "wasm32"))]
                     backend,
                 )
@@ -140,6 +155,7 @@ impl RunMatSession {
                             lexical_environment: None,
                         },
                     },
+                    function_stop,
                     #[cfg(not(target_arch = "wasm32"))]
                     backend,
                 )
@@ -186,6 +202,7 @@ impl RunMatSession {
                             lexical_environment,
                         },
                     },
+                    function_stop,
                     #[cfg(not(target_arch = "wasm32"))]
                     backend,
                 )
@@ -229,8 +246,41 @@ impl RunMatSession {
         &'a mut self,
         context: SelectionContext<'a>,
         target: ResolvedProcedure,
+        function_stop: Option<FunctionStopSelection<'a>>,
         #[cfg(not(target_arch = "wasm32"))] backend: crate::ExecutableBackendPolicy,
     ) -> SelectedInvocation<'a> {
+        if let Some(stop) = function_stop {
+            #[cfg(not(target_arch = "wasm32"))]
+            if backend == crate::ExecutableBackendPolicy::ForcedGenericNative {
+                return Err(runmat_runtime::build_runtime_error(
+                    "a selected function pause requires the interpreter",
+                )
+                .with_identifier("RunMat:Debug:StatementStopUnavailable")
+                .build());
+            }
+            let prepared = stop.admitted.prepare_projected_function_statement_stop(
+                context.runtime,
+                stop.source_owner,
+                &context.bytecode.function_registry,
+                target.function,
+                stop.line,
+                stop.reached,
+            )?;
+            let ProcedureCall {
+                arguments,
+                requested_outputs,
+                lexical_environment,
+            } = target.call;
+            return admit_executable_sequence(
+                context.runtime,
+                prepared.invoke_with_source(
+                    arguments.into_function_arguments(),
+                    requested_outputs,
+                    lexical_environment,
+                    Some(self.source_evaluator.dynamic_admission_port()),
+                ),
+            );
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             // The native cache's public entry lookup is name-based. Never

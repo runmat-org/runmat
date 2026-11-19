@@ -448,7 +448,7 @@ fn replace_component(
 
 #[test]
 fn portable_function_statement_stop_preserves_arguments_and_return_value() {
-    use futures::future::{select, Either};
+    use futures::future::{join, select, Either};
 
     let mut session = RunMatSession::with_options(false, false).unwrap();
     let unit = block_on(session.compile_executable_unit(
@@ -503,6 +503,51 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
     let output = take_console();
     assert_eq!(output.len(), 1);
     assert_eq!(output[0].text.trim(), "resumed-function");
+
+    // The native Core path uses the session's projected registry. It must
+    // choose the same function and keep that invocation's original outputs.
+    let invocation = || {
+        let mut call = crate::ProcedureInvocation::function(
+            "pausedFunction",
+            vec![runmat_value::Value::Num(40.)],
+        );
+        call.requested_outputs = 1;
+        call
+    };
+    let control = crate::InvocationControl::default();
+    let at = |line| {
+        runmat_vm::SelectedStatementLine::AtOrAfter(std::num::NonZeroUsize::new(line).unwrap())
+    };
+    {
+        let (execution, reached) =
+            session.invoke_function_with_statement_stop(&unit, invocation(), at(4), &control);
+        let execution = std::pin::pin!(execution);
+        let Either::Left((Ok(paused), execution)) = block_on(select(reached, execution)) else {
+            panic!("Core must pause the selected function before returning");
+        };
+        assert_eq!(paused.line(), 5);
+        let output = take_console();
+        assert_eq!(output.len(), 1);
+        assert_eq!(output[0].text.trim(), "before-function-stop");
+        paused.resume().unwrap();
+        assert_eq!(
+            block_on(execution).unwrap().as_slice(),
+            &[runmat_value::Value::Num(42.)]
+        );
+        let output = take_console();
+        assert_eq!(output.len(), 1);
+        assert_eq!(output[0].text.trim(), "resumed-function");
+    }
+
+    let (execution, reached) =
+        session.invoke_function_with_statement_stop(&unit, invocation(), at(999), &control);
+    let (outcome, paused) = block_on(join(execution, reached));
+    assert!(paused.is_err());
+    assert_eq!(
+        outcome.unwrap().as_slice(),
+        &[runmat_value::Value::Num(42.)]
+    );
+    assert_eq!(take_console().len(), 2);
 }
 
 #[test]
