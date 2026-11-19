@@ -325,7 +325,10 @@ pub(crate) async fn array_datastore_builtin(
     construct_descriptor_object(runtime.as_ref(), ARRAY_DATASTORE_CLASS, &fields)
 }
 
-fn array_datastore_positive_double_integer(value: &Value, property: &str) -> BuiltinResult<usize> {
+pub(super) fn array_datastore_positive_double_integer(
+    value: &Value,
+    property: &str,
+) -> BuiltinResult<usize> {
     let value = match value {
         Value::Num(value) => *value,
         Value::Tensor(tensor)

@@ -1,5 +1,6 @@
-//! Session-owned in-memory tall sources and their explicit evaluation boundary.
+//! Session-owned host tall sources and their explicit evaluation boundary.
 
+use runmat_builtins::ARRAY_DATASTORE_CLASS;
 use runmat_macros::runtime_builtin;
 use runmat_types::{standard, StaticClassIdentity};
 use runmat_value::{DeferredTallPlan, ObjectInstance, Value};
@@ -23,14 +24,24 @@ pub(crate) fn tall_builtin(runtime: Option<RuntimeContext>, source: Value) -> Bu
         "tall",
     )?;
     let (runtime, captured) = require_unbounded_session(runtime.as_ref(), "tall")?;
-    let class = source_class(&source).ok_or_else(|| {
+    let datastore =
+        matches!(&source, Value::Object(object) if object.is_class(ARRAY_DATASTORE_CLASS));
+    let data = if datastore {
+        let Value::Object(descriptor) = &source else {
+            unreachable!("checked ArrayDatastore receiver");
+        };
+        datastore_data(runtime, descriptor)?
+    } else {
+        &source
+    };
+    let class = source_class(data).ok_or_else(|| {
         error(
             "tall",
             "RunMat:tall:UnsupportedSource",
-            "expected an in-memory host numeric or logical array, table, or timetable; datastore sources are not supported",
+            "expected a host array, table, timetable, or row-wise tabular arrayDatastore with OutputType='same'",
         )
     })?;
-    if let Value::Object(object) = &source {
+    if let Value::Object(object) = data {
         super::super::object::validate_tabular_geometry(object)?;
     }
     // The builtin argument already owns the source roots. Validate the
@@ -45,7 +56,11 @@ pub(crate) fn tall_builtin(runtime: Option<RuntimeContext>, source: Value) -> Bu
     captured
         .check(runtime)
         .map_err(|source| allocation_error(runtime, "tall", source))?;
-    let plan = DeferredTallPlan::in_memory(runtime.session_lease(), source, class);
+    let plan = if datastore {
+        DeferredTallPlan::whole_row_array_datastore(runtime.session_lease(), source, class)
+    } else {
+        DeferredTallPlan::in_memory(runtime.session_lease(), source, class)
+    };
     let object = ObjectInstance::new(standard::TALL.display_name()).with_deferred_tall(plan);
     let rooted = crate::execution::RootedValue::in_captured_context(
         Value::Object(object),
@@ -53,6 +68,52 @@ pub(crate) fn tall_builtin(runtime: Option<RuntimeContext>, source: Value) -> Bu
         &captured,
     )?;
     Ok(rooted.into_value_and_lease().0)
+}
+
+fn datastore_data<'a>(
+    runtime: &RuntimeContext,
+    descriptor: &'a ObjectInstance,
+) -> BuiltinResult<&'a Value> {
+    let unsupported = || {
+        error(
+            "tall",
+            "RunMat:tall:UnsupportedSource",
+            "arrayDatastore must be a built-in row-wise table or timetable descriptor with OutputType='same'",
+        )
+    };
+    let issuance = crate::class_registry::issue_builtin_class_in_context(
+        runtime,
+        &ARRAY_DATASTORE_CLASS.owned(),
+    )
+    .ok_or_else(unsupported)?;
+    if descriptor.selected_class().is_some()
+        || descriptor.has_native_payload()
+        || descriptor.dynamic_property_count() != 0
+        || descriptor.property_count() != 4
+        || !matches!(descriptor.property("OutputType"), Some(Value::String(text)) if text.as_str() == Some("same"))
+    {
+        return Err(unsupported());
+    }
+    let read_size = descriptor.property("ReadSize").ok_or_else(unsupported)?;
+    let dimension = descriptor
+        .property("IterationDimension")
+        .ok_or_else(unsupported)?;
+    super::constructors::array_datastore_positive_double_integer(read_size, "ReadSize")
+        .map_err(|_| unsupported())?;
+    if super::constructors::array_datastore_positive_double_integer(dimension, "IterationDimension")
+        .map_err(|_| unsupported())?
+        != 1
+        || !issuance.is_current_in_context(runtime)
+    {
+        return Err(unsupported());
+    }
+    let data = descriptor.property("Data").ok_or_else(unsupported)?;
+    if !matches!(data, Value::Object(table)
+        if table.selected_class().is_none() && super::is_tabular_object(table))
+    {
+        return Err(unsupported());
+    }
+    Ok(data)
 }
 
 fn source_class(source: &Value) -> Option<StaticClassIdentity> {
@@ -413,6 +474,22 @@ mod tests {
         let file_datastore = Value::Object(ObjectInstance::new("fileDatastore"));
         assert_eq!(
             tall_builtin(Some(owner.clone()), file_datastore)
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:tall:UnsupportedSource")
+        );
+        let numeric_datastore = futures::executor::block_on(crate::call_builtin_async_in_context(
+            &owner,
+            "arrayDatastore",
+            &[
+                source.clone(),
+                Value::from("OutputType"),
+                Value::from("same"),
+            ],
+        ))
+        .unwrap();
+        assert_eq!(
+            tall_builtin(Some(owner.clone()), numeric_datastore)
                 .unwrap_err()
                 .identifier(),
             Some("RunMat:tall:UnsupportedSource")

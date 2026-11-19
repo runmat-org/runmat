@@ -22,7 +22,7 @@ pub const TALL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             ty: BuiltinParamType::Any,
             arity: BuiltinParamArity::Required,
             default: None,
-            description: "In-memory host numeric or logical array, table, or timetable.",
+            description: "Host numeric or logical array, table, timetable, or row-wise arrayDatastore over tabular data with OutputType='same'.",
         }],
         outputs: &[BuiltinParamDescriptor {
             name: "T",
@@ -46,13 +46,17 @@ pub const TALL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         authority: BuiltinDocumentationAuthority::Catalog,
         title: Some("tall"),
         slug: Some("tall"),
-        summary: "Retain an in-memory array for explicit evaluation.",
-        description: "`T = tall(A)` retains an in-memory value in the current session. Use `gather(T)` to recover its original class, shape and values.",
+        summary: "Retain a host array or row-wise arrayDatastore until you gather it.",
+        description: "`T = tall(A)` retains a host value in the current session. Use `gather(T)` to recover its class, shape, and values.",
         keywords: &["tall", "deferred", "gather", "table"],
-        related: &["gather", "table", "timetable"],
+        related: &["gather", "arrayDatastore", "table", "timetable"],
         sections: &[BuiltinDocumentationSection {
             heading: "Supported inputs and operations",
-            paragraphs: &["This implementation accepts dense host numeric and logical arrays, tables, and timetables. It retains the source without copying its array data. Gather the value before saving it, querying its size, or applying a table predicate. Datastore sources and finite-managed execution are unsupported."],
+            paragraphs: &[
+                "Pass a dense host numeric or logical array, a table, or a timetable. The tall value shares the source data until you gather it.",
+                "For a table or timetable `A`, create `ds = arrayDatastore(A,'OutputType','same')` and call `T = tall(ds)`. Use iteration dimension 1. Gather returns the complete source in row order.",
+                "Gather the value before saving it, querying its size, or applying a table predicate. Other datastore inputs and finite-managed execution are unsupported.",
+            ],
         }],
         examples: &[BuiltinExample {
             id: "gather-in-memory-source",
@@ -76,7 +80,7 @@ pub const TALL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         media: &[],
         evidence: BuiltinDocumentationEvidence {
             implementation: &[BuiltinDocumentationLink {
-                label: "In-memory tall implementation",
+                label: "Tall source ownership and gather",
                 target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/table/builtins/tall.rs"),
             }],
             verification: &[BuiltinEvidenceReference {

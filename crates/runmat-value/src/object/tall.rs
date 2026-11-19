@@ -1,4 +1,4 @@
-//! A typed, session-fenced deferred operation over an immutable memory source.
+//! Typed, session-fenced deferred operations over retained host sources.
 
 use std::sync::Weak;
 
@@ -12,10 +12,35 @@ enum Operation {
     IsTabular,
 }
 
+#[derive(Clone, Debug)]
+enum Source {
+    InMemory(Value),
+    WholeRowArrayDatastore(Value),
+}
+
+impl Source {
+    fn retained_value(&self) -> &Value {
+        match self {
+            Self::InMemory(value) | Self::WholeRowArrayDatastore(value) => value,
+        }
+    }
+
+    fn gathered_value(&self) -> Option<&Value> {
+        match self {
+            Self::InMemory(value) => Some(value),
+            // Concatenating all same-class partitions along dimension one
+            // yields the original source, regardless of ReadSize. This
+            // immutable descriptor has no cursor or callbacks to replay.
+            Self::WholeRowArrayDatastore(Value::Object(datastore)) => datastore.property("Data"),
+            Self::WholeRowArrayDatastore(_) => None,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct DeferredTallPlan {
     session: Weak<()>,
-    source: Value,
+    source: Source,
     source_class: StaticClassIdentity,
     operation: Operation,
 }
@@ -24,7 +49,23 @@ impl DeferredTallPlan {
     pub fn in_memory(session: Weak<()>, source: Value, source_class: StaticClassIdentity) -> Self {
         Self {
             session,
-            source,
+            source: Source::InMemory(source),
+            source_class,
+            operation: Operation::Identity,
+        }
+    }
+
+    /// The caller must first authenticate the built-in row-wise descriptor and
+    /// its same-class source. The stored descriptor is its captured value
+    /// generation, independent of subsequent property replacement.
+    pub fn whole_row_array_datastore(
+        session: Weak<()>,
+        source: Value,
+        source_class: StaticClassIdentity,
+    ) -> Self {
+        Self {
+            session,
+            source: Source::WholeRowArrayDatastore(source),
             source_class,
             operation: Operation::Identity,
         }
@@ -53,7 +94,7 @@ impl DeferredTallPlan {
             return None;
         }
         Some(match self.operation {
-            Operation::Identity => self.source.clone(),
+            Operation::Identity => self.source.gathered_value()?.clone(),
             Operation::IsTabular => Value::Bool(
                 self.source_class == standard::TABLE || self.source_class == standard::TIMETABLE,
             ),
@@ -61,7 +102,7 @@ impl DeferredTallPlan {
     }
 
     pub(super) fn source(&self) -> &Value {
-        &self.source
+        self.source.retained_value()
     }
 }
 

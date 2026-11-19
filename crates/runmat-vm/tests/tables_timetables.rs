@@ -181,17 +181,26 @@ TT = timetable(seconds([1; 2]), A, 'VariableNames', {'Amount'});
 X = tall(A);
 TX = tall(T);
 TTX = tall(TT);
+DS = arrayDatastore(T, 'ReadSize', 1, 'OutputType', 'same');
+TDS = arrayDatastore(TT, 'ReadSize', 2, 'OutputType', 'same');
+DX = tall(DS);
+DTX = tall(TDS);
 assert(strcmp(class(X), 'tall'));
+assert(strcmp(class(DX), 'tall'));
 A(1) = uint64(0);
 [values, tab, times] = gather(X, TX, TTX);
 assert(isa(values, 'uint64') && isequal(size(values), [2, 1]));
 assert(isequal(values, uint64(9007199254740992) + uint64([1; 2])));
 assert(istable(tab) && isequal(tab.Amount, values));
 assert(istimetable(times) && isequal(times.Amount, values));
+fromTable = gather(DX);
+fromTimetable = gather(DTX);
+assert(istable(fromTable) && isequal(fromTable.Amount, values));
+assert(istimetable(fromTimetable) && isequal(fromTimetable.Amount, values));
 assert(istabular(gather(tall(table()))));
 "#,
     )
-    .expect("compiled in-memory tall and gather calls");
+    .expect("compiled in-memory and in-memory datastore tall sources");
 }
 
 #[test]
