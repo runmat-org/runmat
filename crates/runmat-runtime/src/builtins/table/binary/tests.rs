@@ -106,6 +106,17 @@ fn unary_tabular_finite_execution_retains_exact_replacement_and_releases_it() {
     let input = table(&["A", "B"], &[&[1.0, -2.0], &[3.0, -4.0]]);
     let source = input.clone();
     let before = ledger.snapshot().free_bytes();
+    let Value::Object(source_object) = &source else {
+        panic!("source table")
+    };
+    let quote = source_object.unclaimed_metadata_quote().unwrap();
+    let source_metadata =
+        crate::context::host_allocation::HostAllocationPlan::retained_exact_output_bytes(
+            u64::try_from(quote.requested_bytes).unwrap(),
+            quote.retained_claims,
+        )
+        .unwrap();
+    assert!(source_metadata > 0);
     let result = block_on(evaluate_in_context(
         Some(&runtime),
         UnaryArithmeticOperation::Minus,
@@ -121,9 +132,11 @@ fn unary_tabular_finite_execution_retains_exact_replacement_and_releases_it() {
     };
     assert_eq!(a.materialize_f64(), vec![-1.0, 2.0]);
     drop(columns);
-    assert!(ledger.snapshot().free_bytes() < before);
+    assert!(ledger.snapshot().free_bytes() < before - source_metadata);
     drop(result);
-    assert_eq!(ledger.snapshot().free_bytes(), before);
+    // The retained source still owns class/property-name backing promoted by
+    // the replacement; only the new numerical/record output has retired.
+    assert_eq!(ledger.snapshot().free_bytes(), before - source_metadata);
     let Value::Object(object) = source else {
         panic!("source")
     };
@@ -132,6 +145,9 @@ fn unary_tabular_finite_execution_retains_exact_replacement_and_releases_it() {
         panic!("source A")
     };
     assert_eq!(a.materialize_f64(), vec![1.0, -2.0]);
+    drop(columns);
+    drop(object);
+    assert_eq!(ledger.snapshot().free_bytes(), before);
 }
 
 fn table(names: &[&str], columns: &[&[f64]]) -> Value {

@@ -176,6 +176,17 @@ mod tests {
                             .with_parallel(Rc::new(Finite(ledger.clone()))),
                     );
             let before = ledger.snapshot().free_bytes();
+            let Value::Object(source_object) = &original else {
+                panic!("source temporal object")
+            };
+            let quote = source_object.unclaimed_metadata_quote().unwrap();
+            let source_metadata =
+                crate::context::host_allocation::HostAllocationPlan::retained_exact_output_bytes(
+                    u64::try_from(quote.requested_bytes).unwrap(),
+                    quote.retained_claims,
+                )
+                .unwrap();
+            assert!(source_metadata > 0);
             let result = block_on(evaluate(
                 Some(&runtime),
                 UnaryArithmeticOperation::Minus,
@@ -199,9 +210,11 @@ mod tests {
             if !calendar {
                 assert_eq!(object.property("Format"), Some(&Value::from("hh:mm")));
             }
-            assert!(ledger.snapshot().free_bytes() < before);
+            assert!(ledger.snapshot().free_bytes() < before - source_metadata);
             drop(result);
-            assert_eq!(ledger.snapshot().free_bytes(), before);
+            // The source alias retains its admitted immutable class/key
+            // backing until the original object itself is dropped.
+            assert_eq!(ledger.snapshot().free_bytes(), before - source_metadata);
             let Value::Object(source) = original else {
                 panic!("source")
             };
@@ -209,6 +222,8 @@ mod tests {
                 panic!("source days")
             };
             assert_eq!(days.materialize_f64(), vec![1.0, -2.0]);
+            drop(source);
+            assert_eq!(ledger.snapshot().free_bytes(), before);
         }
     }
 

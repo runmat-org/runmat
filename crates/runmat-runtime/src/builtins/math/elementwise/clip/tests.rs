@@ -2,6 +2,18 @@ use super::*;
 use futures::executor::block_on;
 use runmat_value::{IntValue, IntegerStorage, NumericDType, Tensor};
 
+fn unclaimed_object_metadata_bytes(value: &Value) -> u64 {
+    let Value::Object(object) = value else {
+        panic!("object metadata fixture")
+    };
+    let quote = object.unclaimed_metadata_quote().unwrap();
+    crate::context::host_allocation::HostAllocationPlan::retained_exact_output_bytes(
+        u64::try_from(quote.requested_bytes).unwrap(),
+        quote.retained_claims,
+    )
+    .unwrap()
+}
+
 fn ordinal_fixture(source: Value, ordinal: bool) -> Value {
     let args = [
         source,
@@ -90,6 +102,9 @@ fn categorical_text_bound_arrays_use_bounded_managed_code_storage() {
             RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
         );
     let before = ledger.snapshot().live_reserved_bytes;
+    let source_alias = x.clone();
+    let source_metadata = unclaimed_object_metadata_bytes(&x);
+    assert!(source_metadata > 0);
     let result = block_on(evaluate(Some(&runtime), &x, &lower, &Value::from("medium"))).unwrap();
     let Value::Object(object) = result.value() else {
         panic!("categorical")
@@ -98,8 +113,21 @@ fn categorical_text_bound_arrays_use_bounded_managed_code_storage() {
         panic!("codes")
     };
     assert_eq!(codes.materialize_f64(), [1.0, 1.0, 2.0, 2.0]);
-    assert!(ledger.snapshot().live_reserved_bytes > before);
+    assert!(ledger.snapshot().live_reserved_bytes > before + source_metadata);
     drop(result);
+    // Replacement admits the original immutable class/key owners in place;
+    // these aliases still own that physical metadata after the output retires.
+    assert_eq!(
+        ledger.snapshot().live_reserved_bytes,
+        before + source_metadata
+    );
+    drop(x);
+    assert_eq!(
+        ledger.snapshot().live_reserved_bytes,
+        before + source_metadata
+    );
+    drop(source_alias);
+    drop(lower);
     assert_eq!(ledger.snapshot().live_reserved_bytes, before);
 }
 
@@ -663,6 +691,9 @@ fn temporal_clip_uses_exact_managed_object_replacement_and_releases_claims() {
     )
     .unwrap();
     let before = ledger.snapshot().live_reserved_bytes;
+    let source_alias = x.clone();
+    let source_metadata = unclaimed_object_metadata_bytes(&x);
+    assert!(source_metadata > 0);
     let result = block_on(evaluate(
         Some(&runtime),
         &x,
@@ -670,8 +701,19 @@ fn temporal_clip_uses_exact_managed_object_replacement_and_releases_claims() {
         &Value::Num(f64::INFINITY),
     ))
     .unwrap();
-    assert!(ledger.snapshot().live_reserved_bytes > before);
+    assert!(ledger.snapshot().live_reserved_bytes > before + source_metadata);
     drop(result);
+    assert_eq!(
+        ledger.snapshot().live_reserved_bytes,
+        before + source_metadata
+    );
+    drop(x);
+    assert_eq!(
+        ledger.snapshot().live_reserved_bytes,
+        before + source_metadata
+    );
+    drop(source_alias);
+    drop(lower);
     assert_eq!(ledger.snapshot().live_reserved_bytes, before);
 }
 
