@@ -14,6 +14,7 @@ pub mod errorbar;
 pub mod legend_swatch;
 mod export_error;
 pub mod app_control;
+pub mod app_geometry;
 pub mod app_grid;
 pub mod figure;
 pub mod line;

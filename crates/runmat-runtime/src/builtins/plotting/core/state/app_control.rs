@@ -341,7 +341,7 @@ pub(crate) fn read(
 ) -> BuiltinResult<Value> {
     let runtime = runtime.ok_or_else(|| failure(builtin, "requires the original runtime"))?;
     let work = CoordinateWork::admit(Some(runtime), builtin)?;
-    let (frame, action, parent) = {
+    let (frame, action, parent, measured_geometry) = {
         let guard = registry();
         let state = selection
             .validate(&guard)
@@ -364,6 +364,12 @@ pub(crate) fn read(
                     .ok_or_else(|| failure(builtin, "app container retired"))
             },
         )?;
+        let measured_geometry = frame.kind == AppControlKind::GridLayout
+            || frame.grid_cell.is_some()
+            || (frame.kind == AppControlKind::Tab
+                && state.figure.app_control_frames().iter().any(|group| {
+                    Some(group.slot) == frame.parent_slot && group.grid_cell.is_some()
+                }));
         (
             frame,
             state.app_controls[&slot]
@@ -371,18 +377,47 @@ pub(crate) fn read(
                 .as_ref()
                 .and_then(|action| action.token.clone()),
             parent,
+            measured_geometry,
         )
     };
     let name = name.ok_or_else(|| failure(builtin, "select one control property"))?;
-    if (frame.grid_cell.is_some() || frame.kind == AppControlKind::GridLayout)
+    if measured_geometry
         && ["position", "innerposition", "outerposition"]
             .iter()
             .any(|property| name.eq_ignore_ascii_case(property))
     {
-        return Err(failure(
-            builtin,
-            "grid-managed geometry needs a measured selected viewport",
-        ));
+        work.check()?;
+        let geometry = runtime
+            .service_ports()
+            .require_graphics_presentation(builtin)
+            .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
+            .presented_app_geometry(
+                runtime,
+                selection.figure_receiver(),
+                selection.scene_lease(),
+                frame.slot,
+            )?;
+        work.check()?;
+        selection
+            .ensure_current()
+            .map_err(|error| map_figure_error(builtin, error))?;
+        let rect = geometry
+            .and_then(|geometry| {
+                if name.eq_ignore_ascii_case("innerposition") {
+                    geometry.inner_position
+                } else {
+                    Some(geometry.position)
+                }
+            })
+            .ok_or_else(|| {
+                failure(
+                    builtin,
+                    "grid-managed geometry needs a measured selected viewport",
+                )
+            })?;
+        return Tensor::new(rect.to_vec(), vec![1, 4])
+            .map(Value::Tensor)
+            .map_err(|_| failure(builtin, "control position cannot be materialized"));
     }
     let value = match name.to_ascii_lowercase().as_str() {
         "layout" if frame.kind != AppControlKind::Tab => {

@@ -143,6 +143,11 @@ pub struct WebRenderer {
     last_pointer_position: glam::Vec2,
     background_policy: BackgroundPolicy,
     has_active_figure: bool,
+    app_geometry: crate::plots::app_geometry::AppGeometrySurface,
+    app_geometry_scene: Option<(
+        runmat_value::GraphicsReceiverRef,
+        runmat_value::GraphicsSceneLease,
+    )>,
     #[cfg(feature = "egui-overlay")]
     pending_overlay_events: Vec<PlotEvent>,
     #[cfg(feature = "egui-overlay")]
@@ -381,6 +386,8 @@ impl WebRenderer {
             last_pointer_position: glam::Vec2::ZERO,
             background_policy: BackgroundPolicy::ThemeDriven,
             has_active_figure: false,
+            app_geometry: Default::default(),
+            app_geometry_scene: None,
             #[cfg(feature = "egui-overlay")]
             pending_overlay_events: Vec::new(),
             #[cfg(feature = "egui-overlay")]
@@ -628,8 +635,10 @@ impl WebRenderer {
     /// requested size.
     pub fn resize_surface(&mut self, width: u32, height: u32) -> Result<(), WebRendererError> {
         if width == 0 || height == 0 {
+            self.app_geometry.invalidate();
             return Err(WebRendererError::CanvasZeroArea);
         }
+        self.app_geometry.invalidate();
         if self.surface_config.width == width && self.surface_config.height == height {
             return Ok(());
         }
@@ -647,11 +656,56 @@ impl WebRenderer {
     }
 
     /// Update egui scaling (devicePixelRatio) used by the overlay.
-    pub fn set_pixels_per_point(&mut self, pixels_per_point: f32) {
-        if pixels_per_point.is_finite() && pixels_per_point > 0.0 {
+    pub fn set_pixels_per_point(&mut self, pixels_per_point: f32) -> bool {
+        if pixels_per_point.is_finite()
+            && pixels_per_point > 0.0
+            && pixels_per_point != self.pixels_per_point
+        {
+            self.app_geometry.invalidate();
             self.pixels_per_point = pixels_per_point;
             self.plot_renderer.wgpu_renderer.pixels_per_point = pixels_per_point;
+            return true;
         }
+        false
+    }
+
+    /// Drop ownership when the host changes its exact surface attachment.
+    pub fn clear_selected_app_geometry(&mut self) {
+        self.app_geometry_scene = None;
+        self.app_geometry.invalidate();
+    }
+
+    pub fn presented_app_geometry(
+        &self,
+        receiver: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        slot: u32,
+    ) -> Option<crate::plots::app_geometry::AppControlGeometry> {
+        if desired_canvas_size(&self.canvas, self.options.width, self.options.height).ok()
+            != Some((self.surface_config.width, self.surface_config.height))
+        {
+            // Size changed outside the renderer. Invalidating here also
+            // prevents an observed A→B→A resize from reusing A's receipt.
+            self.app_geometry.invalidate();
+            return None;
+        }
+        self.app_geometry.read(receiver, scene, slot)
+    }
+
+    pub fn matches_surface_size(&self, width: u32, height: u32) -> bool {
+        (width, height) == (self.surface_config.width, self.surface_config.height)
+    }
+
+    pub fn owns_selected_app_geometry(
+        &self,
+        admitted: impl FnOnce(
+            &runmat_value::GraphicsReceiverRef,
+            &runmat_value::GraphicsSceneLease,
+        ) -> bool,
+    ) -> bool {
+        self.app_geometry_scene
+            .as_ref()
+            .is_some_and(|(receiver, scene)| admitted(receiver, scene))
     }
 
     pub fn set_theme_config(&mut self, theme: PlotThemeConfig) {
@@ -680,6 +734,7 @@ impl WebRenderer {
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
         figure: Figure,
     ) {
+        self.clear_selected_app_geometry();
         let bg = figure.background_color;
         self.background_policy = if is_default_figure_bg(bg) {
             BackgroundPolicy::ThemeDriven
@@ -703,6 +758,8 @@ impl WebRenderer {
     pub fn render_selected_scene_with_receipt(
         &mut self,
         figure: Option<&Figure>,
+        receiver: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
         started: impl FnOnce(),
     ) -> Result<WebRenderReceipt, WebRendererError> {
         use crate::plots::figure::PlotElement;
@@ -724,7 +781,11 @@ impl WebRenderer {
         let render = |emission: &runmat_accelerate_api::WgpuEmission<'_>| {
             started();
             if let Some(figure) = figure {
+                let has_app_controls = !figure.app_control_frames().is_empty();
                 self.prepare_figure(emission, figure);
+                if has_app_controls {
+                    self.app_geometry_scene = Some((receiver.clone(), scene.clone()));
+                }
             } else {
                 self.prepare_clear(emission);
             }
@@ -750,6 +811,7 @@ impl WebRenderer {
         scene: impl Into<std::sync::Arc<crate::GeometryScene>>,
         presentation: Option<GeometryScenePresentation>,
     ) -> Result<(), WebRendererError> {
+        self.clear_selected_app_geometry();
         self.background_policy = BackgroundPolicy::ThemeDriven;
         self.has_active_figure = true;
         if let Some(presentation) = presentation {
@@ -828,6 +890,7 @@ impl WebRenderer {
     }
 
     fn prepare_clear(&mut self, emission: &runmat_accelerate_api::WgpuEmission<'_>) {
+        self.clear_selected_app_geometry();
         self.background_policy = BackgroundPolicy::ThemeDriven;
         self.has_active_figure = false;
         self.last_axes_viewports_px = vec![(
@@ -913,6 +976,10 @@ impl WebRenderer {
         &mut self,
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
     ) -> Result<WebRenderReceipt, WebRendererError> {
+        let app_attempt = self
+            .app_geometry_scene
+            .as_ref()
+            .and_then(|(receiver, scene)| self.app_geometry.begin(receiver, scene));
         self.sync_canvas_extent(emission)?;
         self.plot_renderer
             .wgpu_renderer
@@ -979,6 +1046,10 @@ impl WebRenderer {
         }
 
         let preparation: Vec<wgpu::CommandBuffer>;
+        #[cfg(feature = "egui-overlay")]
+        let mut app_geometry = crate::plots::app_geometry::AppFrameGeometry::default();
+        #[cfg(not(feature = "egui-overlay"))]
+        let app_geometry = crate::plots::app_geometry::AppFrameGeometry::default();
         if !use_overlay {
             // Existing fast path: full-surface render (clears).
             self.plot_renderer.fit_pending_figure_cameras_for_surface(
@@ -1124,6 +1195,7 @@ impl WebRenderer {
                         overlay_metrics,
                     );
                     plot_area_points = frame_info.plot_area;
+                    app_geometry = frame_info.app_geometry;
                 });
 
                 let cad_actions = overlay.plot_overlay.take_cad_actions();
@@ -1360,6 +1432,9 @@ impl WebRenderer {
                 .chain(std::iter::once(encoder.finish())),
         );
         frame.present();
+        if let Some(attempt) = app_attempt {
+            self.app_geometry.presented(attempt, app_geometry);
+        }
         Ok(WebRenderReceipt::Presented)
     }
 

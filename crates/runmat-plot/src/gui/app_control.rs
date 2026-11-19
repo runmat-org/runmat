@@ -4,6 +4,7 @@ use crate::plots::app_control::{
     direct_tabs, AppControlFrame, AppControlKind, AppTextAlignment, TabLocation,
     MAX_APP_CONTROLS_PER_FIGURE,
 };
+use crate::plots::app_geometry::{AppControlGeometry, AppFrameGeometry};
 use crate::plots::app_grid::{GridCell, GridMeasure};
 use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect, Sense};
 
@@ -24,13 +25,14 @@ pub fn paint_tree(
     frames: &[AppControlFrame],
     interactive: bool,
     mut activation: impl FnMut(AppControlActivation),
-) {
+) -> AppFrameGeometry {
     struct Layout<'a, F> {
         frames: &'a [AppControlFrame],
         layer: Id,
         interactive: bool,
         activation: &'a mut F,
         intrinsic: IntrinsicMeasurements<'a>,
+        geometry: AppFrameGeometry,
     }
 
     impl<F: FnMut(AppControlActivation)> Layout<'_, F> {
@@ -52,7 +54,7 @@ pub fn paint_tree(
                 } else {
                     rect_in(viewport, frame)
                 };
-                self.paint_child(ui, frame, bounds, clip, depth);
+                self.paint_child(ui, frame, viewport, bounds, clip, depth);
             }
         }
 
@@ -60,6 +62,7 @@ pub fn paint_tree(
             &mut self,
             ui: &mut egui::Ui,
             frame: &AppControlFrame,
+            parent_viewport: Rect,
             bounds: Rect,
             clip: Rect,
             depth: usize,
@@ -70,11 +73,12 @@ pub fn paint_tree(
             {
                 return;
             }
+            let clipped = clip.intersect(bounds).intersect(ui.clip_rect());
+            if clipped.width() <= 0.0 || clipped.height() <= 0.0 {
+                return;
+            }
+            let position = parent_relative(parent_viewport, bounds);
             if let Some(grid) = &frame.grid {
-                let grid_clip = clip.intersect(bounds).intersect(ui.clip_rect());
-                if grid_clip.width() <= 0.0 || grid_clip.height() <= 0.0 {
-                    return;
-                }
                 let frames = self.frames;
                 let children = grid_children(frames, frame.slot);
                 let Some(layout) = grid.resolve(
@@ -88,9 +92,22 @@ pub fn paint_tree(
                 ) else {
                     return;
                 };
+                let [left, bottom, right, top] = grid.padding;
+                self.geometry.record(
+                    frame.slot,
+                    AppControlGeometry {
+                        position,
+                        inner_position: Some([
+                            position[0] + left,
+                            position[1] + bottom,
+                            (position[2] - left - right).max(0.0),
+                            (position[3] - bottom - top).max(0.0),
+                        ]),
+                    },
+                );
                 if let Some(color) = frame.background_color {
                     ui.painter()
-                        .with_clip_rect(grid_clip)
+                        .with_clip_rect(clipped)
                         .rect_filled(bounds, 0.0, rgb(color));
                 }
                 for (cell, child) in children {
@@ -98,8 +115,9 @@ pub fn paint_tree(
                         self.paint_child(
                             ui,
                             child,
+                            bounds,
                             relative_rect(bounds, rect),
-                            grid_clip,
+                            clipped,
                             depth + 1,
                         );
                     }
@@ -111,17 +129,35 @@ pub fn paint_tree(
                 selected_slot,
             } = frame.kind
             {
-                self.paint_tab_group(ui, frame, bounds, clip, location, selected_slot, depth);
+                self.paint_tab_group(
+                    ui,
+                    frame,
+                    parent_viewport,
+                    bounds,
+                    clipped,
+                    location,
+                    selected_slot,
+                    depth,
+                );
                 return;
             }
+            let content =
+                (frame.kind == AppControlKind::Panel).then(|| panel_content(bounds, frame));
+            self.geometry.record(
+                frame.slot,
+                AppControlGeometry {
+                    position,
+                    inner_position: content
+                        .map(|content| parent_relative(parent_viewport, content)),
+                },
+            );
             if let Some(input) =
                 paint_clipped(ui, bounds, clip, self.layer, frame, self.interactive)
             {
                 (self.activation)(input);
             }
-            if frame.kind == AppControlKind::Panel {
-                let content = panel_content(bounds, frame);
-                let visible = clip.intersect(content);
+            if let Some(content) = content {
+                let visible = clipped.intersect(content);
                 if visible.width() > 0.0 && visible.height() > 0.0 {
                     self.paint(ui, Some(frame.slot), content, visible, depth + 1);
                 }
@@ -132,6 +168,7 @@ pub fn paint_tree(
             &mut self,
             ui: &mut egui::Ui,
             group: &AppControlFrame,
+            group_parent: Rect,
             viewport: Rect,
             clip: Rect,
             location: TabLocation,
@@ -146,6 +183,13 @@ pub fn paint_tree(
             ]);
             let header = relative_rect(viewport, regions.header);
             let body = relative_rect(viewport, regions.body);
+            self.geometry.record(
+                group.slot,
+                AppControlGeometry {
+                    position: parent_relative(group_parent, viewport),
+                    inner_position: Some(parent_relative(group_parent, body)),
+                },
+            );
             let frames = self.frames;
             let tabs = || direct_tabs(frames, group.slot).filter(|tab| tab.visible);
             let count = tabs().count();
@@ -197,6 +241,14 @@ pub fn paint_tree(
             if let Some(tab) = tabs().find(|tab| Some(tab.slot) == selected_slot) {
                 let body_clip = clip.intersect(body).intersect(ui.clip_rect());
                 if body_clip.width() > 0.0 && body_clip.height() > 0.0 {
+                    let position = parent_relative(body, body);
+                    self.geometry.record(
+                        tab.slot,
+                        AppControlGeometry {
+                            position,
+                            inner_position: Some(position),
+                        },
+                    );
                     let color = tab
                         .background_color
                         .or(group.background_color)
@@ -220,8 +272,19 @@ pub fn paint_tree(
             widths: [None; MAX_APP_CONTROLS_PER_FIGURE],
             heights: [None; MAX_APP_CONTROLS_PER_FIGURE],
         },
+        geometry: AppFrameGeometry::default(),
     };
     paint.paint(ui, None, viewport, viewport, 0);
+    paint.geometry
+}
+
+fn parent_relative(parent: Rect, rect: Rect) -> [f64; 4] {
+    [
+        f64::from(rect.left()) - f64::from(parent.left()),
+        f64::from(parent.bottom()) - f64::from(rect.bottom()),
+        f64::from(rect.width()),
+        f64::from(rect.height()),
+    ]
 }
 
 fn grid_children(
@@ -564,6 +627,21 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     assert_eq!(hit(500.0, 110.0), Some(AppControlActivation { slot: 2 }));
     assert_eq!(hit(300.0, 250.0), Some(AppControlActivation { slot: 3 }));
     assert_eq!(hit(500.0, 250.0), Some(AppControlActivation { slot: 2 }));
+    let sample = |width| click_with_geometry(&frames, true, pos2(50.0, 80.0), vec2(width, 160.0)).1;
+    let narrow = sample(300.0);
+    let wide = sample(500.0);
+    assert_eq!(
+        narrow.get(0).unwrap().inner_position,
+        Some([0.0, 0.0, 300.0, 160.0])
+    );
+    assert_eq!(
+        wide.get(0).unwrap().inner_position,
+        Some([0.0, 0.0, 500.0, 160.0])
+    );
+    assert_eq!(narrow.get(1), wide.get(1));
+    assert_eq!(wide.get(1).unwrap().position, [0.0, 0.0, 100.0, 160.0]);
+    assert!(wide.get(2).unwrap().position[2] > narrow.get(2).unwrap().position[2]);
+    assert!(wide.get(3).unwrap().position[0] > narrow.get(3).unwrap().position[0]);
 
     let mut fitted = frames;
     let spec = fitted[0].grid.as_mut().unwrap();
@@ -670,11 +748,22 @@ fn click_in_viewport(
     location: egui::Pos2,
     dimensions: egui::Vec2,
 ) -> Option<AppControlActivation> {
+    click_with_geometry(frames, interactive, location, dimensions).0
+}
+
+#[cfg(test)]
+fn click_with_geometry(
+    frames: &[AppControlFrame],
+    interactive: bool,
+    location: egui::Pos2,
+    dimensions: egui::Vec2,
+) -> (Option<AppControlActivation>, AppFrameGeometry) {
     use egui::{Event, Modifiers, PointerButton, RawInput};
     let screen = Rect::from_min_size(pos2(0.0, 0.0), dimensions);
     let context = egui::Context::default();
     let frame = |events| {
         let mut activation = None;
+        let mut geometry = AppFrameGeometry::default();
         let _ = context.run(
             RawInput {
                 screen_rect: Some(screen),
@@ -683,7 +772,7 @@ fn click_in_viewport(
             },
             |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    paint_tree(
+                    geometry = paint_tree(
                         ui,
                         screen,
                         Id::new("fixture"),
@@ -696,7 +785,7 @@ fn click_in_viewport(
                 });
             },
         );
-        activation
+        (activation, geometry)
     };
     let event = |pressed| Event::PointerButton {
         pos: location,
@@ -704,7 +793,9 @@ fn click_in_viewport(
         pressed,
         modifiers: Modifiers::NONE,
     };
-    assert!(frame(Vec::new()).is_none());
-    assert!(frame(vec![Event::PointerMoved(location), event(true)]).is_none());
+    assert!(frame(Vec::new()).0.is_none());
+    assert!(frame(vec![Event::PointerMoved(location), event(true)])
+        .0
+        .is_none());
     frame(vec![event(false)])
 }

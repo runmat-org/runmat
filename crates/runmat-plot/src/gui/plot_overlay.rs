@@ -125,6 +125,9 @@ pub struct FrameInfo {
 
     /// Performance metrics to display
     pub metrics: OverlayMetrics,
+
+    /// Observation from the exact layout pass; the host must acknowledge its presentation.
+    pub app_geometry: crate::plots::app_geometry::AppFrameGeometry,
 }
 
 #[derive(Debug, Default)]
@@ -1178,6 +1181,7 @@ impl PlotOverlay {
     ) -> FrameInfo {
         let mut consumed_input = false;
         let mut plot_area = None;
+        let mut app_geometry = crate::plots::app_geometry::AppFrameGeometry::default();
 
         // Render main plot area
         let central_response = egui::CentralPanel::default()
@@ -1198,8 +1202,13 @@ impl PlotOverlay {
                 if let Some(figure) = &plot_renderer.last_figure {
                     let layer = ui.id().with("app-controls");
                     // A replayed frame has no callback ingress binding.
-                    crate::overlay::app_control::paint_tree(
-                        ui, viewport, layer, figure.app_control_frames(), false, |_| {},
+                    app_geometry = crate::overlay::app_control::paint_tree(
+                        ui,
+                        viewport,
+                        layer,
+                        figure.app_control_frames(),
+                        false,
+                        |_| {},
                     );
                 }
             });
@@ -1221,6 +1230,7 @@ impl PlotOverlay {
             plot_area,
             consumed_input,
             metrics,
+            app_geometry,
         }
     }
 

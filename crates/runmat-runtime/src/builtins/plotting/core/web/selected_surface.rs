@@ -64,6 +64,17 @@ impl WebSurfacePresentationPort {
         super::wasm::admit_selected_surface(self, runtime, proposal)
     }
 
+    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    pub fn presented_app_geometry(
+        &self,
+        runtime: &RuntimeContext,
+        figure: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        slot: u32,
+    ) -> Result<Option<runmat_plot::plots::app_geometry::AppControlGeometry>, RuntimeError> {
+        super::wasm::presented_app_geometry(self, runtime, figure, scene, slot)
+    }
+
     pub fn retire(&self) {
         self.retired.set(true);
     }

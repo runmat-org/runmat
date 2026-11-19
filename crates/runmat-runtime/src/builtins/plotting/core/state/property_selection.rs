@@ -96,6 +96,10 @@ impl GraphicsPropertySelection {
         &self.figure_receiver
     }
 
+    pub(super) fn scene_lease(&self) -> &GraphicsSceneLease {
+        &self.scene
+    }
+
     pub(crate) fn figure_handle(&self) -> FigureHandle {
         self.figure
     }
