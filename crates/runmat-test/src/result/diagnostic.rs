@@ -27,3 +27,50 @@ pub struct DiagnosticDetail {
     pub label: String,
     pub value: String,
 }
+
+const FRAMEWORK_DIAGNOSTIC_DETAIL: &str = "FrameworkDiagnostic";
+const LOG_EPOCH_MILLIS_DETAIL: &str = "ObservedEpochMillis";
+
+impl Diagnostic {
+    /// Preserve the original failure message for existing consumers while
+    /// retaining the underlying framework explanation for language records.
+    pub fn set_qualification_messages(&mut self, framework: String, user: Option<String>) {
+        match user {
+            Some(message) => {
+                self.message = message;
+                self.details.push(DiagnosticDetail {
+                    label: FRAMEWORK_DIAGNOSTIC_DETAIL.into(),
+                    value: framework,
+                });
+            }
+            None => self.message = framework,
+        }
+    }
+
+    /// The pair contains the framework explanation and optional user text.
+    /// Workers that omit the distinction still supply one framework report.
+    pub fn qualification_messages(&self) -> (&str, Option<&str>) {
+        self.details
+            .iter()
+            .find(|detail| detail.label == FRAMEWORK_DIAGNOSTIC_DETAIL)
+            .map_or((self.message.as_str(), None), |detail| {
+                (detail.value.as_str(), Some(self.message.as_str()))
+            })
+    }
+
+    pub fn set_log_epoch_millis(&mut self, epoch_millis: u64) {
+        self.details.push(DiagnosticDetail {
+            label: LOG_EPOCH_MILLIS_DETAIL.into(),
+            value: epoch_millis.to_string(),
+        });
+    }
+
+    pub fn log_epoch_millis(&self) -> Option<u64> {
+        self.details
+            .iter()
+            .find(|detail| detail.label == LOG_EPOCH_MILLIS_DETAIL)?
+            .value
+            .parse()
+            .ok()
+    }
+}

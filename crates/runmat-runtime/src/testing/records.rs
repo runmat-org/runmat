@@ -137,7 +137,16 @@ fn record_value(
         &UNIT_TEST_SCOPE.owned(),
         scope,
     )?;
-    let report = char_value(runtime, &diagnostic.message)?;
+    let report = match kind {
+        RecordedEvent::Qualification(_) => {
+            let (framework, user) = diagnostic.qualification_messages();
+            match user {
+                Some(user) => char_parts(runtime, &[framework, "\n", user])?,
+                None => char_value(runtime, framework)?,
+            }
+        }
+        _ => char_value(runtime, &diagnostic.message)?,
+    };
     let fields = [
         ("Event", char_value(runtime, event)?),
         ("EventScope", scope.value().clone()),
@@ -146,10 +155,17 @@ fn record_value(
     ];
     match kind {
         RecordedEvent::Qualification(_) => {
-            let diagnosed = diagnostic_result(runtime, report)?;
+            let (framework, user) = diagnostic.qualification_messages();
+            let diagnosed = diagnostic_result(runtime, char_value(runtime, framework)?)?;
             let empty = empty_diagnostic_results(runtime)?;
+            let user_result = user
+                .map(|user| diagnostic_result(runtime, char_value(runtime, user)?))
+                .transpose()?;
             let results = [
-                ("TestDiagnosticResults", empty.value()),
+                (
+                    "TestDiagnosticResults",
+                    user_result.as_ref().unwrap_or(&empty).value(),
+                ),
                 ("FrameworkDiagnosticResults", diagnosed.value()),
                 ("AdditionalDiagnosticResults", empty.value()),
             ];
@@ -161,6 +177,10 @@ fn record_value(
         }
         RecordedEvent::Logged(level) => {
             let detail = diagnostic_result(runtime, report)?;
+            let timestamp = crate::builtins::datetime::datetime_from_observed_epoch_millis(
+                runtime,
+                diagnostic.log_epoch_millis(),
+            )?;
             let level = crate::object::resolve::enumeration_value_in(
                 Some(runtime),
                 &UNIT_TEST_VERBOSITY.owned(),
@@ -172,6 +192,7 @@ fn record_value(
                 fields.iter().map(|(k, v)| (*k, v)).chain([
                     ("LoggedDiagnosticResult", detail.value()),
                     ("Verbosity", level.value()),
+                    ("Timestamp", timestamp.value()),
                 ]),
             )
         }
@@ -205,13 +226,26 @@ fn empty_diagnostic_results(runtime: &RuntimeContext) -> BuiltinResult<RootedVal
 }
 
 fn char_value(runtime: &RuntimeContext, text: &str) -> BuiltinResult<Value> {
+    char_parts(runtime, &[text])
+}
+
+fn char_parts(runtime: &RuntimeContext, parts: &[&str]) -> BuiltinResult<Value> {
     use crate::builtins::common::character_output::{self, CharacterBuildErrors};
     if HostAllocationReceipt::policy(Some(runtime)).map_err(|source| allocation(runtime, source))?
         == HostAllocationPolicy::Unbounded
     {
-        return Ok(Value::CharArray(runmat_value::CharArray::new_row(text)));
+        let array = match parts {
+            [part] => runmat_value::CharArray::new_row(part),
+            _ => runmat_value::CharArray::new_row(&parts.concat()),
+        };
+        return Ok(Value::CharArray(array));
     }
-    let count = text.encode_utf16().count();
+    let units = || parts.iter().flat_map(|part| part.encode_utf16());
+    let count = parts.iter().try_fold(0usize, |count, part| {
+        count
+            .checked_add(part.encode_utf16().count())
+            .ok_or_else(|| allocation(runtime, HostAllocationError::Overflow))
+    })?;
     character_output::build(
         runtime,
         2,
@@ -219,7 +253,7 @@ fn char_value(runtime: &RuntimeContext, text: &str) -> BuiltinResult<Value> {
         0,
         |axis| Ok(if axis == 0 { 1 } else { count }),
         |slots, _, receipt| {
-            for (index, (slot, unit)) in slots.iter_mut().zip(text.encode_utf16()).enumerate() {
+            for (index, (slot, unit)) in slots.iter_mut().zip(units()).enumerate() {
                 if index.is_multiple_of(character_output::CHECKPOINT_CHUNK) {
                     receipt
                         .checkpoint(runtime)

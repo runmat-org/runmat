@@ -70,7 +70,7 @@ spectrum = gather(fft(signal));
 t = gather(t);
 y = gather(y);
 
-function dy = vdp_bench(~, y)
+function dy = vdp_bench(time, y)
     dy = [y(2); (1-y(1)^2)*y(2)-y(1)];
 end
 "#,

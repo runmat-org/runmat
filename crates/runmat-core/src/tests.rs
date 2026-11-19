@@ -10855,9 +10855,13 @@ end
         assert(isa(records(1), 'matlab.unittest.plugins.diagnosticrecord.LoggedDiagnosticRecord'));
         assert(strcmp(records(1).Event, 'DiagnosticLogged'));
         assert(strcmp(records(1).LoggedDiagnosticResult.DiagnosticText, 'record-this'));
+        assert(isdatetime(records(1).Timestamp));
+        loggedYear = year(records(1).Timestamp);
         assert(isa(records(2), 'matlab.unittest.plugins.diagnosticrecord.QualificationDiagnosticRecord'));
         assert(strcmp(records(2).Event, 'VerificationFailed'));
         assert(isa(records(2).EventScope, 'matlab.unittest.Scope'));
+        assert(strcmp(records(2).TestDiagnosticResults.DiagnosticText, 'alpha-failed'));
+        assert(contains(records(2).FrameworkDiagnosticResults.DiagnosticText, 'verifyEqual'));
         assert(isa(testrunner('minimal'), 'matlab.unittest.TestRunner'));
         "#,
     )
@@ -10868,6 +10872,17 @@ end
         recorded.diagnostics
     );
     assert!(recorded.streams.iter().next().is_none());
+    #[cfg(not(target_arch = "wasm32"))]
+    assert!(
+        outcome_named_upsert_value(&recorded, "loggedYear").is_some_and(|year| match year {
+            runmat_value::Value::Num(year) => *year > 2000.0,
+            runmat_value::Value::Tensor(year) => year
+                .materialize_f64()
+                .first()
+                .is_some_and(|year| *year > 2000.0),
+            _ => false,
+        })
+    );
 }
 
 #[test]

@@ -183,19 +183,21 @@ fn finish_qualification(
     if passed {
         return empty_value();
     }
-    let message = diagnostic_message(diagnostic_args.view(), builtin)?.unwrap_or(default_message);
+    let user_message = diagnostic_message(diagnostic_args.view(), builtin)?;
     let phase = crate::testing::active_test_context()
         .map(|context| context.phase)
         .unwrap_or(ExecutionPhase::TestBody);
     let identifier = qualification_identifier(qualification);
-    let diagnostic = Diagnostic {
+    let mut diagnostic = Diagnostic {
         identifier: identifier.into(),
-        message: message.clone(),
+        message: String::new(),
         severity: DiagnosticSeverity::Error,
         phase,
         source: None,
         details,
     };
+    diagnostic.set_qualification_messages(default_message, user_message);
+    let message = diagnostic.message.clone();
     let recorded = crate::testing::record_test_command(TestCommand::Qualify {
         qualification,
         diagnostic,

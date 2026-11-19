@@ -223,7 +223,11 @@ pub const TEST_CASE_LOG_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefiniti
     docs: documentation::LOG,
     descriptor: &TEST_CASE_LOG_DESCRIPTOR,
     infer: inference::log,
-    effects: &[EffectKind::EnvironmentWrite, EffectKind::MayThrow],
+    effects: &[
+        EffectKind::EnvironmentWrite,
+        EffectKind::Clock,
+        EffectKind::MayThrow,
+    ],
     purity: BuiltinPurity::Impure,
 });
 

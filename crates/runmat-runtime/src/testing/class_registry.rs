@@ -117,7 +117,7 @@ fn register_test_records() {
     register_plain_class(
         UNIT_TEST_LOGGED_RECORD.display_name(),
         Some(root),
-        &["LoggedDiagnosticResult", "Verbosity"],
+        &["LoggedDiagnosticResult", "Verbosity", "Timestamp"],
     );
     register_plain_class(UNIT_TEST_EXCEPTION_RECORD.display_name(), Some(root), &[]);
     register_plain_class(

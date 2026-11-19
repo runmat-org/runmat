@@ -77,9 +77,13 @@ fn string_diagnostic(
 #[runmat_macros::runtime_builtin(
     name = "matlab.unittest.TestCase.log",
     binding_variant = "default",
+    context = true,
     builtin_path = "crate::builtins::testing::qualifications::diagnostics"
 )]
-fn log(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+fn log(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
     let (receiver, level, diagnostic) = match args.len() {
         2 => (&args[0], 2, &args[1]),
         3 => (&args[0], log_verbosity(&args[1])?, &args[2]),
@@ -94,20 +98,34 @@ fn log(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
     let phase = crate::testing::active_test_context()
         .map(|context| context.phase)
         .unwrap_or(ExecutionPhase::TestBody);
-    crate::testing::record_test_command(TestCommand::RecordDiagnostic {
-        diagnostic: Diagnostic {
-            identifier: "RunMat:Test:Log".into(),
-            message,
-            severity: DiagnosticSeverity::Information,
-            phase,
-            source: None,
-            details: vec![DiagnosticDetail {
-                label: "Verbosity".into(),
-                value: level.to_string(),
-            }],
-        },
-    })
-    .map_err(testing_diagnostic_error)?;
+    let mut diagnostic = Diagnostic {
+        identifier: "RunMat:Test:Log".into(),
+        message,
+        severity: DiagnosticSeverity::Information,
+        phase,
+        source: None,
+        details: vec![DiagnosticDetail {
+            label: "Verbosity".into(),
+            value: level.to_string(),
+        }],
+    };
+    let epoch_millis = runtime.as_ref().and_then(|runtime| {
+        runtime
+            .service_ports()
+            .physical_observation_clock(crate::context::RuntimeObservationClockMode::Performance)
+            .ok()
+            .flatten()?
+            .observe()?
+            .epoch_since_unix()
+            .as_millis()
+            .try_into()
+            .ok()
+    });
+    if let Some(epoch_millis) = epoch_millis {
+        diagnostic.set_log_epoch_millis(epoch_millis);
+    }
+    crate::testing::record_test_command(TestCommand::RecordDiagnostic { diagnostic })
+        .map_err(testing_diagnostic_error)?;
     empty_value()
 }
 
@@ -215,6 +233,7 @@ mod tests {
 
     fn log(args: Vec<Value>) -> BuiltinResult<Value> {
         super::log(
+            None,
             crate::execution::RootedValues::new(args)
                 .map_err(|error| error.into_runtime_error())?
                 .into(),
@@ -303,6 +322,7 @@ mod tests {
         };
         assert_eq!(default.message, "default");
         assert_eq!(default.details[0].value, "2");
+        assert_eq!(default.log_epoch_millis(), None);
         assert_eq!(explicit.message, "explicit");
         assert_eq!(explicit.details[0].value, "4");
         assert_eq!(explicit.severity, DiagnosticSeverity::Information);
