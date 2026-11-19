@@ -489,7 +489,8 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(
-            tall_builtin(Some(owner.clone()), numeric_datastore)
+            numeric_datastore
+                .with_owned(|value| tall_builtin(Some(owner.clone()), value))
                 .unwrap_err()
                 .identifier(),
             Some("RunMat:tall:UnsupportedSource")
