@@ -157,9 +157,22 @@ fn native_surface_batch_cancellation_and_stale_axes_do_not_publish_pending_recei
         let cancelled = target
             .prepare_surfaces(Some(&runtime), "slice", vec![surface(2.)], vec![1, 1])
             .unwrap();
-        let receivers = cancelled.pending_receivers();
-        let handles = cancelled.pending_handles();
+        let original_work = crate::builtins::plotting::coordinate_admission::CoordinateWork::admit(
+            Some(&runtime),
+            "slice",
+        )
+        .unwrap();
+        let independently_staged = target
+            .prepare_surfaces(None, "slice", vec![surface(3.)], vec![1, 1])
+            .unwrap();
+        let mut receivers = cancelled.pending_receivers();
+        receivers.extend(independently_staged.pending_receivers());
+        let mut handles = cancelled.pending_handles();
+        handles.extend(independently_staged.pending_handles());
         source.cancel(CancellationReason::User);
+        assert!(independently_staged
+            .render_checked(PlotRenderOptions::default(), || original_work.check())
+            .is_err());
         assert!(cancelled.render(PlotRenderOptions::default()).is_err());
         assert_eq!(current_figure_revision(handle), before);
         assert_eq!(clone_figure(handle).unwrap().len(), 1);

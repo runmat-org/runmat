@@ -1,0 +1,199 @@
+use super::*;
+use crate::builtins::plotting::state;
+use futures::executor::block_on;
+use runmat_plot::plots::{Figure, PlotElement};
+
+fn tensor(values: Vec<f64>, shape: Vec<usize>) -> Value {
+    Value::Tensor(Tensor::new(values, shape).unwrap())
+}
+fn empty() -> Value {
+    tensor(Vec::new(), vec![0, 0])
+}
+fn volume() -> Value {
+    let mut values = Vec::new();
+    for z in 1..=2 {
+        for x in 1..=3 {
+            for y in 1..=2 {
+                values.push((x + 10 * y + 100 * z) as f64);
+            }
+        }
+    }
+    tensor(values, vec![2, 3, 2])
+}
+fn invoke(values: Vec<Value>) -> BuiltinResult<RootedValue> {
+    block_on(slice_builtin(
+        None,
+        crate::builtins::common::test_support::builtin_arguments(values),
+    ))
+}
+fn hidden() -> state::FigureHandle {
+    let mut figure = Figure::new();
+    figure.set_visible(false);
+    state::import_figure(figure)
+}
+
+#[test]
+fn scalar_planes_interpolate_all_three_meshgrid_axes_and_return_native_surface() {
+    runmat_gc::gc_test_context(|| {
+        let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+        state::reset_plot_state();
+        for (axis, expected, shape) in [
+            (0, vec![111.25, 121.25, 211.25, 221.25], vec![2, 2]),
+            (
+                1,
+                vec![113.5, 114.5, 115.5, 213.5, 214.5, 215.5],
+                vec![3, 2],
+            ),
+            (2, vec![136., 146., 137., 147., 138., 148.], vec![2, 3]),
+        ] {
+            let handle = hidden();
+            let mut args = vec![volume(), empty(), empty(), empty()];
+            args[axis + 1] = Value::Num(1.25);
+            let output = invoke(args).unwrap();
+            let Value::HandleObject(object) = output.value() else {
+                panic!("native Surface");
+            };
+            let receiver = runmat_gc::gc_with_value(&object.target, |value| match value {
+                Value::Object(value) => value.graphics_receiver().cloned(),
+                _ => None,
+            })
+            .unwrap()
+            .unwrap();
+            assert_eq!(
+                state::graphics_receiver_class(&receiver),
+                Some(runmat_types::standard::GRAPHICS_SURFACE)
+            );
+            let figure = state::clone_figure(handle).unwrap();
+            let Some(PlotElement::Surface(surface)) = figure.plots().next() else {
+                panic!("surface plot");
+            };
+            assert_eq!(surface.color_source().unwrap().materialize_f64(), expected);
+            assert_eq!(surface.color_source().unwrap().shape(), shape);
+        }
+        let handle = hidden();
+        invoke(vec![
+            volume(),
+            Value::Num(1.25),
+            empty(),
+            empty(),
+            Value::from("nearest"),
+        ])
+        .unwrap();
+        let figure = state::clone_figure(handle).unwrap();
+        let Some(PlotElement::Surface(surface)) = figure.plots().next() else {
+            panic!("surface plot");
+        };
+        assert_eq!(
+            surface.color_source().unwrap().materialize_f64(),
+            vec![111., 121., 211., 221.]
+        );
+    });
+}
+
+#[test]
+fn general_surface_uses_explicit_axes_and_preserves_single_color_data() {
+    runmat_gc::gc_test_context(|| {
+        let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+        state::reset_plot_state();
+        let mut figure = Figure::new();
+        figure.set_visible(false);
+        figure.set_subplot_grid(1, 2);
+        figure.set_active_axes_index(1);
+        let handle = state::import_figure(figure);
+        let axes = state::axes_graphics_receiver(handle, 0).unwrap().unwrap();
+        let axes =
+            RootedValue::new(state::graphics_receiver_object(axes).unwrap().unwrap()).unwrap();
+        let x = tensor(vec![10., 20., 10., 20.], vec![2, 2]);
+        let y = tensor(vec![2., 2., 4., 4.], vec![2, 2]);
+        let z = tensor(vec![100., 100., 200., 200.], vec![2, 2]);
+        // V(y,x,z)=x+10*y+z, in [ny,nx,nz] storage.
+        let values = vec![130., 150., 140., 160., 230., 250., 240., 260.];
+        let output = invoke(vec![
+            axes.value().clone(),
+            tensor(vec![10., 20.], vec![1, 2]),
+            tensor(vec![2., 4.], vec![2, 1]),
+            tensor(vec![100., 200.], vec![1, 2]),
+            Value::Tensor(Tensor::from_f32(values, vec![2, 2, 2]).unwrap()),
+            x.clone(),
+            y.clone(),
+            z.clone(),
+        ])
+        .unwrap();
+        assert!(matches!(output.value(), Value::HandleObject(_)));
+        let figure = state::clone_figure(handle).unwrap();
+        assert_eq!(figure.plot_axes_indices(), &[0]);
+        let Some(PlotElement::Surface(surface)) = figure.plots().next() else {
+            panic!("surface plot");
+        };
+        let color = surface.color_source().unwrap();
+        assert!(matches!(
+            color.storage(),
+            runmat_value::NumericStorage::F32(_)
+        ));
+        assert_eq!(color.materialize_f64(), vec![130., 140., 250., 260.]);
+        let (actual_x, actual_y, actual_z) = surface.source_data();
+        for (actual, expected) in [(actual_x, x), (actual_y, y), (actual_z, z)] {
+            let Value::Tensor(expected) = expected else {
+                unreachable!();
+            };
+            assert_eq!(
+                actual.unwrap().materialize_f64(),
+                expected.materialize_f64()
+            );
+        }
+        invoke(vec![
+            tensor(vec![10., 10., 20., 20., 10., 10., 20., 20.], vec![2, 2, 2]),
+            tensor(vec![2., 4., 2., 4., 2., 4., 2., 4.], vec![2, 2, 2]),
+            tensor(
+                vec![100., 100., 100., 100., 200., 200., 200., 200.],
+                vec![2, 2, 2],
+            ),
+            tensor(
+                vec![130., 150., 140., 160., 230., 250., 240., 260.],
+                vec![2, 2, 2],
+            ),
+            Value::Num(15.),
+            empty(),
+            empty(),
+        ])
+        .unwrap();
+        let figure = state::clone_figure(handle).unwrap();
+        let Some(PlotElement::Surface(surface)) = figure.plots().last() else {
+            panic!("surface plot");
+        };
+        assert_eq!(
+            surface.color_source().unwrap().materialize_f64(),
+            vec![135., 155., 235., 255.]
+        );
+    });
+}
+
+#[test]
+fn unsupported_slice_geometry_refuses_before_creating_or_clearing_a_scene() {
+    let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+    state::reset_plot_state();
+    for args in [
+        vec![volume(), tensor(vec![1., 2.], vec![1, 2]), empty(), empty()],
+        vec![volume(), empty(), empty(), empty()],
+        vec![volume(), Value::Num(0.), empty(), empty()],
+        vec![
+            volume(),
+            Value::Num(1.5),
+            empty(),
+            empty(),
+            Value::from("cubic"),
+        ],
+    ] {
+        let error = invoke(args).err().unwrap();
+        assert!(matches!(
+            error.gpu_gather_retry,
+            crate::GpuGatherRetry::Never
+        ));
+        assert!(state::figure_handles().is_empty());
+    }
+    let handle = hidden();
+    let before = state::current_figure_revision(handle);
+    assert!(invoke(vec![volume(), Value::Num(f64::NAN), empty(), empty()]).is_err());
+    assert_eq!(state::current_figure_revision(handle), before);
+    assert_eq!(state::clone_figure(handle).unwrap().len(), 0);
+}

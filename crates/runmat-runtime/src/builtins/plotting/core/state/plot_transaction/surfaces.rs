@@ -162,6 +162,17 @@ impl PreparedSurfaceBatch<'_> {
     /// authority before one notification/presentation. Presentation failures
     /// retain the committed scene, following the existing transaction contract.
     pub(crate) fn render(self, options: PlotRenderOptions<'_>) -> BuiltinResult<RootedValue> {
+        self.render_checked(options, || Ok(()))
+    }
+
+    /// Async producers retain their own original work authority through
+    /// staging. Recheck it under the commit guard before any scene mutation.
+    /// This check must not reenter graphics or allocate GC objects.
+    pub(crate) fn render_checked(
+        self,
+        options: PlotRenderOptions<'_>,
+        check: impl FnOnce() -> BuiltinResult<()>,
+    ) -> BuiltinResult<RootedValue> {
         let target = self.target;
         let runtime = self.runtime;
         let builtin = self.builtin;
@@ -175,6 +186,7 @@ impl PreparedSurfaceBatch<'_> {
             self.surfaces.len(),
             self,
             |_, children, _, batch| {
+                check()?;
                 batch.work.check()?;
                 children
                     .entries
