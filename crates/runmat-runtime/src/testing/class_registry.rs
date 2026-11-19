@@ -34,7 +34,7 @@ pub fn ensure_testing_classes() {
             ],
         );
         register_class_with_methods(
-            "matlab.unittest.TestRunner",
+            runmat_types::standard::UNIT_TEST_RUNNER.display_name(),
             Some("handle"),
             &["Plugins"],
             &["addPlugin", "run"],

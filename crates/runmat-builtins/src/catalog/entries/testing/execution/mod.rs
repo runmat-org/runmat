@@ -18,7 +18,7 @@ const HANDLES: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     default: None,
     description: "Cell array of named local function handles, normally from localfunctions.",
 }];
-const OPTIONS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor { name: "nameValue", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "Optional OutputDetail and LoggingLevel pairs. Use a numeric level from 0 to 4 or its name." }];
+const OPTIONS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor { name: "nameValue", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "Optional OutputDetail and LoggingLevel pairs. Use a numeric level from 0 to 4, its name, or a Verbosity member." }];
 const RUNNER_AND_PLUGIN: &[BuiltinParamDescriptor] = &[
     BuiltinParamDescriptor {
         name: "runner",
@@ -110,6 +110,16 @@ pub const WITH_TEXT_OUTPUT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             message: "expected OutputDetail or LoggingLevel",
         },
     ],
+};
+pub const WITH_NO_PLUGINS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "runner = matlab.unittest.TestRunner.withNoPlugins()",
+        inputs: &[],
+        outputs: RUNNER_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[],
 };
 pub const ADD_PLUGIN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor { signatures: &[BuiltinSignatureDescriptor { label: "runner = runner.addPlugin(plugin)", inputs: RUNNER_AND_PLUGIN, outputs: RUNNER_OUTPUT }], output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::MethodOnly, errors: &[BuiltinErrorDescriptor { code: "RM.TESTING.RUNNER_PLUGIN", identifier: Some("RunMat:Testing:InvalidRunner"), when: "The receiver is not a TestRunner handle, the plugin is incompatible, or plugin storage cannot be updated.", message: "addPlugin requires a TestRunner handle and TestRunnerPlugin" }] };
 pub const TEST_RUNNER_RUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
@@ -224,6 +234,16 @@ pub const WITH_TEXT_OUTPUT_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefin
     effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
     capabilities: &[],
 });
+pub const WITH_NO_PLUGINS_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
+    name: "matlab.unittest.TestRunner.withNoPlugins",
+    docs: documentation::WITH_NO_PLUGINS,
+    descriptor: &WITH_NO_PLUGINS_DESCRIPTOR,
+    infer: inference::with_no_plugins,
+    async_behavior: BuiltinAsyncBehavior::MaySuspend,
+    purity: BuiltinPurity::Pure,
+    effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
+    capabilities: &[],
+});
 pub const ADD_PLUGIN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
     name: "matlab.unittest.TestRunner.addPlugin",
     docs: documentation::ADD_PLUGIN,
@@ -257,6 +277,7 @@ pub const TEST_RUNNER_RUN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefini
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &FUNCTIONTESTS_CATALOG_ENTRY,
     &WITH_TEXT_OUTPUT_CATALOG_ENTRY,
+    &WITH_NO_PLUGINS_CATALOG_ENTRY,
     &ADD_PLUGIN_CATALOG_ENTRY,
     &TEST_RUNNER_RUN_CATALOG_ENTRY,
 ];

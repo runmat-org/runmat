@@ -33,6 +33,20 @@ const RUNNER_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
     },
 }];
 
+const MINIMAL_RUNNER_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
+    id: "create-minimal-runner",
+    title: "Create a runner that starts with no plugins",
+    program: "runner = matlab.unittest.TestRunner.withNoPlugins;",
+    display_output: None,
+    compatibility: BuiltinExampleCompatibility::Matlab,
+    harness: BuiltinExampleHarness::Portable,
+    fixture: BuiltinExampleFixture::None,
+    requirements: BuiltinExampleRequirements::NONE,
+    verification: BuiltinExampleVerification::Assertions {
+        source: "assert(isa(runner, 'matlab.unittest.TestRunner'));",
+    },
+}];
+
 const PLUGIN_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
     id: "attach-plugin", title: "Attach a plugin to the same runner handle",
     program: "runner = matlab.unittest.TestRunner.withTextOutput();\nplugin = matlab.unittest.plugins.TestRunnerPlugin();\nrunner = runner.addPlugin(plugin);",
@@ -61,7 +75,7 @@ const EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidence {
         BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Function handle filtering and fixture attachment", location: "crates/runmat-runtime/src/builtins/testing/functiontests.rs tests" },
         BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Function-test execution and structured results", location: "crates/runmat-core/src/testing/run.rs tests" },
     ],
-    notes: &["No editable legacy JSON sidecars exist for these identities. The examples' test file has one deliberate qualification failure; its TestResult must report Failed rather than being swallowed as a green test. Runner options, plugin callbacks and MATLAB text reporter parity remain incomplete."],
+    notes: &["The sample suite includes a deliberate failure. Its TestResult should report Failed. The runner uses RunMat's text format. Custom plugin hooks are not yet executed."],
 };
 
 pub(super) const FUNCTIONTESTS: BuiltinDocumentation = BuiltinDocumentation {
@@ -89,6 +103,16 @@ pub(super) const ADD_PLUGIN: BuiltinDocumentation = BuiltinDocumentation {
     keywords: &["test", "runner", "plugin"], related: &["matlab.unittest.plugins.TestRunnerPlugin", "matlab.unittest.plugins.CodeCoveragePlugin.forFolder", "matlab.unittest.TestRunner.run"],
     sections: &[BuiltinDocumentationSection { heading: "Plugin execution", paragraphs: &["The plugin must be a TestRunnerPlugin object or subclass. The Core executor recognizes CodeCoveragePlugin folder selection during a run. Arbitrary plugin lifecycle callbacks and report generation are not dispatched yet; storing a custom plugin is not a promise that its hooks execute."] }],
     examples: PLUGIN_EXAMPLES, example_exemption: None, faqs: &[], links: &[BuiltinDocumentationLink { label: "MATLAB addPlugin", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.testrunner.addplugin.html") }], media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub(super) const WITH_NO_PLUGINS: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog, title: Some("matlab.unittest.TestRunner.withNoPlugins"), slug: Some("matlab.unittest.TestRunner.withNoPlugins"),
+    summary: "Create a silent TestRunner without plugins.",
+    description: "Create a runner with `matlab.unittest.TestRunner.withNoPlugins`, then call `runner.run(suite)` to collect TestResult values without the runner printing progress or recording test diagnostics in `Details`.",
+    keywords: &["test", "runner", "silent"], related: &["matlab.unittest.TestRunner.run", "matlab.unittest.TestRunner.withTextOutput", "matlab.unittest.TestRunner.addPlugin"],
+    sections: &[], examples: MINIMAL_RUNNER_EXAMPLES, example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MATLAB withNoPlugins", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.unittest.testrunner.withnoplugins.html") }],
+    media: &[], evidence: EVIDENCE, introduced: None, status: None,
 };
 
 pub(super) const RUN: BuiltinDocumentation = BuiltinDocumentation {

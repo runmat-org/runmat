@@ -11,6 +11,14 @@ use crate::{CompatMode, RunMatSession};
 struct MatlabRunOptions {
     coverage: Option<MatlabCoverageSelection>,
     text_output: Option<RunnerTextOutput>,
+    details: MatlabResultDetails,
+}
+
+#[derive(Clone, Copy, Default)]
+enum MatlabResultDetails {
+    #[default]
+    LegacyText,
+    Empty,
 }
 
 pub(crate) fn services(
@@ -69,6 +77,7 @@ pub(crate) fn services(
                 MatlabRunOptions {
                     coverage,
                     text_output,
+                    details: MatlabResultDetails::Empty,
                 },
             )
         },
@@ -232,12 +241,7 @@ async fn run_arguments(
     let coverage = options
         .coverage
         .or_else(|| requested_coverage.then(MatlabCoverageSelection::default));
-    let value = result_value(
-        &runtime,
-        &run,
-        coverage.as_ref(),
-        options.text_output.is_some(),
-    )?;
+    let value = result_value(&runtime, &run, coverage.as_ref(), options.details)?;
     if let Some((settings, destination)) = reporter {
         super::runner_text::report_summary(&destination, &run, settings)?;
     }
@@ -451,7 +455,7 @@ fn result_value(
     runtime: &runmat_runtime::context::RuntimeContext,
     run: &super::CoreTestRun,
     coverage_selection: Option<&MatlabCoverageSelection>,
-    text_runner: bool,
+    details: MatlabResultDetails,
 ) -> runmat_runtime::BuiltinResult<Value> {
     let coverage = if let Some(selection) = coverage_selection {
         let aggregate = runmat_test::coverage::merge_coverage(run.coverage.clone())
@@ -482,17 +486,17 @@ fn result_value(
                 result,
             )?;
             let file = display_source_path(&descriptor.procedure.source);
-            // Text output does not install a diagnostic recording plugin.
-            let details = if text_runner {
-                Value::Struct(runmat_value::StructValue::new())
-            } else {
-                let message = result
-                    .attempts
-                    .last()
-                    .and_then(|attempt| attempt.diagnostics.first())
-                    .map(|diagnostic| diagnostic.message.as_str())
-                    .unwrap_or_default();
-                projected_text(runtime, message)?
+            let details = match details {
+                MatlabResultDetails::Empty => Value::Struct(runmat_value::StructValue::new()),
+                MatlabResultDetails::LegacyText => {
+                    let message = result
+                        .attempts
+                        .last()
+                        .and_then(|attempt| attempt.diagnostics.first())
+                        .map(|diagnostic| diagnostic.message.as_str())
+                        .unwrap_or_default();
+                    projected_text(runtime, message)?
+                }
             };
             let updates = [
                 ("TestFile", projected_text(runtime, &file)?),

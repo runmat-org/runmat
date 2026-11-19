@@ -4,7 +4,7 @@ use crate::testing::{RunnerTextOutput, TestVerbosity};
 use crate::{build_runtime_error, BuiltinResult};
 
 const TEST_RUNNER_CLASS: runmat_types::StaticClassIdentity =
-    runmat_types::StaticClassIdentity::new("matlab.unittest.TestRunner");
+    runmat_types::standard::UNIT_TEST_RUNNER;
 const TEXT_OUTPUT_PROPERTY: &str = "__runmat_runner_text_output";
 
 #[runmat_macros::runtime_builtin(
@@ -17,15 +17,38 @@ async fn with_text_output(
     runtime: Option<crate::context::RuntimeContext>,
     options: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    crate::testing::ensure_testing_classes();
     let text_output = parse_text_options(runtime.as_ref(), &options)?;
+    new_runner(runtime.as_ref(), Some(text_output)).await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.TestRunner.withNoPlugins",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::testrunner"
+)]
+async fn with_no_plugins(
+    runtime: Option<crate::context::RuntimeContext>,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    new_runner(runtime.as_ref(), None).await
+}
+
+async fn new_runner(
+    runtime: Option<&crate::context::RuntimeContext>,
+    text_output: Option<RunnerTextOutput>,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    crate::testing::ensure_testing_classes();
     let create = crate::new_handle_object_builtin(TEST_RUNNER_CLASS.into());
-    let runner = match &runtime {
+    let runner = match runtime {
         Some(runtime) => runtime.scope(create).await?,
         None => create.await?,
     };
-    let runner = crate::execution::RootedValue::in_optional_context(runner, runtime.as_ref())?;
-    let plugins = crate::execution::structure::cell::from_values(runtime.as_ref(), &[1, 0], &[])?;
+    let runner = crate::execution::RootedValue::in_optional_context(runner, runtime)?;
+    let plugins = crate::execution::structure::cell::from_values(runtime, &[1, 0], &[])?;
+    set_runner_property(runtime, runner.value(), "Plugins", &plugins)?;
+    let Some(text_output) = text_output else {
+        return Ok(runner);
+    };
     let settings = [
         (
             "Progress",
@@ -38,16 +61,10 @@ async fn with_text_output(
         ("Logging", Value::Num(f64::from(text_output.logging as u8))),
     ];
     let settings = crate::execution::construct_struct_from_fields_in_optional_context(
-        runtime.as_ref(),
+        runtime,
         settings.iter().map(|(key, value)| (*key, value)),
     )?;
-    set_runner_property(runtime.as_ref(), runner.value(), "Plugins", &plugins)?;
-    set_runner_property(
-        runtime.as_ref(),
-        runner.value(),
-        TEXT_OUTPUT_PROPERTY,
-        &settings,
-    )?;
+    set_runner_property(runtime, runner.value(), TEXT_OUTPUT_PROPERTY, &settings)?;
     Ok(runner)
 }
 
@@ -90,7 +107,11 @@ fn parse_text_options(
             Value::Object(object) => TestVerbosity::from_enum(object),
             _ => TestVerbosity::from_numeric_scalar(value),
         }
-        .ok_or_else(|| runner_error("verbosity must be an integer from 0 to 4 or its name"))?;
+        .ok_or_else(|| {
+            runner_error(
+                "verbosity must be an integer from 0 to 4, its name, or a Verbosity member",
+            )
+        })?;
         if detail {
             settings.progress = level;
             settings.diagnostics = level;

@@ -31,6 +31,36 @@ pub fn standard_class_array_shape(
 /// Mutable runtime registrations and static property values are intentionally
 /// not visible through this interface.
 pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaration> {
+    if identity.is(standard::UNIT_TEST_RUNNER) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: Some(standard::HANDLE.owned().qualified_name()),
+            kind: ClassKind::Handle,
+            is_sealed: true,
+            is_abstract: false,
+            properties: vec![ExternalPropertyDeclaration {
+                name: "Plugins".into(),
+                attributes: PropertyAttributes {
+                    set_access: MemberAccess::Private,
+                    ..Default::default()
+                },
+            }],
+            methods: ["withNoPlugins", "withTextOutput"]
+                .into_iter()
+                .map(|name| ExternalMethodDeclaration {
+                    name: name.into(),
+                    attributes: MethodAttributes::default(),
+                    is_static: true,
+                    callable: CallableIdentity::Builtin(BuiltinId(format!(
+                        "{}.{name}",
+                        standard::UNIT_TEST_RUNNER.display_name()
+                    ))),
+                    implicit_class_argument: None,
+                })
+                .collect(),
+            array_shape: None,
+        });
+    }
     if identity.is(standard::UNIT_TEST_VERBOSITY) {
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),

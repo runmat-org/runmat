@@ -56,6 +56,10 @@ fn suite_and_results_retain_classes_but_not_a_fabricated_test_count() {
     )));
     assert_eq!(result.properties["Passed"].kind, ValueKindFact::Logical);
     assert_eq!(result.properties["Failed"].kind, ValueKindFact::Logical);
+    assert!(matches!(
+        result.properties["Details"].kind,
+        ValueKindFact::Struct(_)
+    ));
 }
 
 #[test]
@@ -67,6 +71,9 @@ fn constructor_and_plugin_mutation_preserve_handle_semantics() {
     };
     assert_eq!(object.handle_semantics, Some(true));
     assert_eq!(runner.outputs[0].shape, ShapeFact::Scalar);
+    let minimal = inference::with_no_plugins(&call(vec![], 1), &WITH_NO_PLUGINS_CATALOG_ENTRY);
+    assert!(minimal.diagnostics.is_empty());
+    assert_eq!(minimal.outputs[0], runner.outputs[0]);
     let plugin = ValueFact::proven(
         ValueKindFact::Object(ObjectFact {
             class: None,

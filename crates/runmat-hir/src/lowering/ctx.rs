@@ -3709,6 +3709,7 @@ impl LoweringCtx {
             .iter()
             .filter(|qualified| {
                 self.class_id_for_name(qualified).is_some()
+                    || self.external_class_declaration(qualified).is_some()
                     || self.known_project_symbols.contains(*qualified)
             })
             .cloned()
@@ -3734,6 +3735,7 @@ impl LoweringCtx {
             .iter()
             .filter(|qualified| {
                 self.class_id_for_name(qualified).is_some()
+                    || self.external_class_declaration(qualified).is_some()
                     || self.known_project_symbols.contains(*qualified)
             })
             .cloned()

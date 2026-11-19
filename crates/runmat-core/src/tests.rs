@@ -10821,6 +10821,25 @@ end
     .expect("exec succeeds");
     assert!(quiet.diagnostics.is_empty(), "{:?}", quiet.diagnostics);
     assert!(quiet.streams.iter().next().is_none());
+    let minimal = execute_text_request(
+        &mut session,
+        "import matlab.unittest.TestRunner; runner = TestRunner.withNoPlugins; assert(isempty(runner.Plugins)); results = runner.run(suite);",
+    )
+    .expect("exec succeeds");
+    assert!(minimal.diagnostics.is_empty(), "{:?}", minimal.diagnostics);
+    assert!(minimal.streams.iter().next().is_none());
+    let Some(runmat_value::Value::Object(result)) = outcome_named_upsert_value(&minimal, "results")
+    else {
+        panic!("minimal runner should return the selected test result");
+    };
+    assert_eq!(
+        result.properties().get("Passed"),
+        Some(&runmat_value::Value::Bool(true))
+    );
+    assert!(matches!(
+        result.properties().get("Details"),
+        Some(runmat_value::Value::Struct(details)) if details.fields.is_empty()
+    ));
 }
 
 #[test]

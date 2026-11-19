@@ -4,11 +4,10 @@ use crate::catalog::inference::{argument_error, finish_fixed};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     AliasFact, CallInference, CallRequest, DynamicReason, MutationFact, ObjectFact, ShapeFact,
-    StorageFact, ValueFact, ValueKindFact,
+    StorageFact, StructFact, ValueFact, ValueKindFact,
 };
 
-const RUNNER_CLASS: runmat_types::StaticClassIdentity =
-    runmat_types::StaticClassIdentity::new("matlab.unittest.TestRunner");
+const RUNNER_CLASS: runmat_types::StaticClassIdentity = runmat_types::standard::UNIT_TEST_RUNNER;
 const SUITE_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.TestSuite");
 const RESULT_CLASS: runmat_types::StaticClassIdentity =
@@ -78,7 +77,13 @@ fn results() -> ValueFact {
                 "Incomplete".into(),
                 ValueFact::scalar(ValueKindFact::Logical),
             ),
-            ("Details".into(), ValueFact::scalar(ValueKindFact::String)),
+            (
+                "Details".into(),
+                ValueFact::scalar(ValueKindFact::Struct(StructFact::scalar(
+                    BTreeMap::new(),
+                    false,
+                ))),
+            ),
         ]),
         false,
     )
@@ -152,6 +157,15 @@ pub(super) fn with_text_output(
             .collect()
     };
     finish_fixed(entry, request, runner(), diagnostics)
+}
+
+pub(super) fn with_no_plugins(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    finish_fixed(
+        entry,
+        request,
+        runner(),
+        invalid_arity(request, 0, "withNoPlugins"),
+    )
 }
 
 pub(super) fn add_plugin(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
