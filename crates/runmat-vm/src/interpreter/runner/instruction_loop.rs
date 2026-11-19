@@ -489,8 +489,9 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                     &[],
                 );
                 if !has_barrier {
-                    let _consumed_fusion = crate::runtime::gc::ManagedRoots::new(&*stack)
-                        .map_err(RuntimeError::new)?;
+                    let _consumed_fusion =
+                        crate::runtime::gc::ManagedRoots::from_values(stack.iter())
+                            .map_err(RuntimeError::new)?;
                     let right =
                         if plan.group.kind.is_reduction() || plan.group.kind.is_elementwise() {
                             fusion_installation.as_ref().and_then(|installation| {

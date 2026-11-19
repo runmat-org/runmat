@@ -7,7 +7,10 @@ fn host_values_need_no_managed_root() {
     let values = [Value::Tensor(
         runmat_value::Tensor::new(vec![0.0; 1024], vec![32, 32]).unwrap(),
     )];
-    assert!(ManagedRoots::new(&values).unwrap().0.is_none());
+    assert!(ManagedRoots::from_values(values.iter())
+        .unwrap()
+        .0
+        .is_none());
 }
 
 #[test]
@@ -28,7 +31,7 @@ fn suspended_managed_arguments_survive_gc_until_drop_cancel_or_error() {
             });
             let (sender, receiver) = futures::channel::oneshot::channel::<Result<(), ()>>();
             let body = Box::pin(async move {
-                let _roots = ManagedRoots::new(std::slice::from_ref(&argument)).unwrap();
+                let _roots = ManagedRoots::from_values(std::iter::once(&argument)).unwrap();
                 drop(argument);
                 receiver.await.unwrap()
             });

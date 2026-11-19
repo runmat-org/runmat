@@ -10,10 +10,6 @@ mod tests;
 pub(crate) struct ManagedRoots(Option<RootId>);
 
 impl ManagedRoots {
-    pub(crate) fn new(values: &[Value]) -> Result<Self, String> {
-        Self::from_values(values.iter())
-    }
-
     pub(crate) fn from_values<'a>(
         values: impl IntoIterator<Item = &'a Value>,
     ) -> Result<Self, String> {
