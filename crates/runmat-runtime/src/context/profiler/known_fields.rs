@@ -8,6 +8,7 @@ pub struct ProfilerKnownFieldAvailability {
     pub function_name: bool,
     pub file_name: bool,
     pub total_time: bool,
+    pub recursion: bool,
 }
 /// Facts about the retained rows, without allocating language output or
 /// claiming the remaining MATLAB FunctionTable schema.
@@ -17,6 +18,7 @@ pub struct ProfilerKnownFunctionTableEvidence {
     pub missing_function_names: usize,
     pub missing_file_names: usize,
     pub missing_total_times: usize,
+    pub missing_recursion_rows: usize,
 }
 pub struct ProfilerKnownFunctionProjection {
     fields: RootedValue,
@@ -54,6 +56,7 @@ impl ProfilerSnapshot {
             evidence.missing_function_names += usize::from(!known.function_name);
             evidence.missing_file_names += usize::from(!known.file_name);
             evidence.missing_total_times += usize::from(!known.total_time);
+            evidence.missing_recursion_rows += usize::from(!known.recursion);
         }
         evidence
     }
@@ -68,6 +71,9 @@ impl ProfilerSnapshot {
                 .source_facts()
                 .is_some_and(|source| source.fullpath_name().is_some()),
             total_time: row.calls == row.completed && !self.has_indirect_recursion(),
+            // A retained cycle is affirmative evidence. An incomplete
+            // collector cannot prove that an unobserved cycle is absent.
+            recursion: row.observed_recursion,
         }
     }
 
@@ -131,11 +137,13 @@ impl ProfilerSnapshot {
         let total_time = availability
             .total_time
             .then(|| Value::Num(row.nonrecursive_elapsed.as_secs_f64()));
+        let is_recursive = availability.recursion.then_some(Value::Bool(true));
         let fields = [
             ("FunctionName", function_name.as_ref()),
             ("FileName", file_name.as_ref()),
             ("NumCalls", Some(&calls)),
             ("TotalTime", total_time.as_ref()),
+            ("IsRecursive", is_recursive.as_ref()),
         ];
         let fields = crate::execution::structure::construct_struct_from_fields_in_captured_context(
             runtime,

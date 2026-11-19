@@ -79,6 +79,7 @@ impl ProfilerSnapshot {
             function_name: true,
             file_name: true,
             total_time: true,
+            recursion: true,
         };
         for index in 0..count {
             check()?;
@@ -86,6 +87,7 @@ impl ProfilerSnapshot {
             common.function_name &= row.availability.function_name;
             common.file_name &= row.availability.file_name;
             common.total_time &= row.availability.total_time;
+            common.recursion &= row.availability.recursion;
             row_availability.try_push(row.availability).map_err(|_| {
                 language::invalid("FunctionTable availability backing exceeded its admission")
             })?;
@@ -98,6 +100,7 @@ impl ProfilerSnapshot {
             ("FileName", common.file_name),
             ("NumCalls", true),
             ("TotalTime", common.total_time),
+            ("IsRecursive", common.recursion),
         ];
         // The existing output constructor admits final keys, map, shape and
         // slots. Original scalar roots remain alive until publication; final

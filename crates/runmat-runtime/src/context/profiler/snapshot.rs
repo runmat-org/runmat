@@ -12,6 +12,9 @@ pub struct ProfilerFunctionTotals {
     pub control_stopped_elapsed: Duration,
     pub failed: usize,
     pub recursive_calls: usize,
+    /// At least one exact invocation chain returned to this definition with
+    /// this function as a member of the cycle.
+    pub observed_recursion: bool,
     /// Sum of completed inclusive invocation intervals, including recursion.
     pub inclusive_elapsed: Duration,
     /// Completed intervals whose definition is absent from their ancestor chain.
@@ -347,6 +350,7 @@ impl RuntimeContext {
                             control_stopped_elapsed: Duration::ZERO,
                             failed: 0,
                             recursive_calls: 0,
+                            observed_recursion: false,
                             inclusive_elapsed: Duration::ZERO,
                             nonrecursive_elapsed: Duration::ZERO,
                             child_elapsed: Duration::ZERO,
@@ -357,17 +361,34 @@ impl RuntimeContext {
             };
             push(&mut mapping, Some(index))?;
             let mut ancestor = invocation.parent;
-            let mut recursive = false;
+            let mut repeated_ancestor = None;
             let mut intervening_definition = false;
             while let Some(parent) = ancestor {
                 checkpoint(self, owner.as_ref(), &mut cooperation).await?;
                 if mapping[parent.ordinal] == Some(index) {
-                    recursive = true;
+                    repeated_ancestor = Some(parent);
                     snapshot.indirect_recursion |= intervening_definition;
                     break;
                 }
                 intervening_definition = true;
                 ancestor = invocations[parent.ordinal].parent;
+            }
+            let recursive = repeated_ancestor.is_some();
+            if let Some(repeated) = repeated_ancestor {
+                // A -> B -> A proves that both A and B took part. A caller
+                // above the repeated ancestor is not part of this cycle.
+                snapshot.functions[index].observed_recursion = true;
+                let mut member = invocation.parent;
+                while let Some(entry) = member {
+                    if entry == repeated {
+                        break;
+                    }
+                    checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+                    if let Some(row) = mapping[entry.ordinal] {
+                        snapshot.functions[row].observed_recursion = true;
+                    }
+                    member = invocations[entry.ordinal].parent;
+                }
             }
             let function = &mut snapshot.functions[index];
             function.calls += 1;

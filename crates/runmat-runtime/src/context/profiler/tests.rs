@@ -703,6 +703,7 @@ fn frozen_recursive_totals_preserve_observed_intervals_without_double_counting_n
         panic!("known fields");
     };
     assert_eq!(fields.fields["NumCalls"], Value::Num(2.));
+    assert_eq!(fields.fields["IsRecursive"], Value::Bool(true));
     assert_eq!(
         fields.fields["TotalTime"],
         Value::Num(outer_elapsed.as_secs_f64())
@@ -729,9 +730,17 @@ fn frozen_recursive_totals_preserve_observed_intervals_without_double_counting_n
         "a later metadata fill does not rewrite a frozen snapshot"
     );
     runtime.clear_profiler_collector().unwrap();
-    start(&runtime, 3, 0, ProfilerHistoryMode::None);
+    start(&runtime, 4, 0, ProfilerHistoryMode::None);
     let other = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
-    let (a_context, a) = runtime
+    let caller = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+    let (caller_context, caller_frame) = runtime
+        .clone()
+        .enter_semantic_profiler_frame(
+            runmat_value::FunctionDefinitionOwner::issue(&caller, 3),
+            None,
+        )
+        .unwrap();
+    let (a_context, a) = caller_context
         .clone()
         .enter_semantic_profiler_frame(
             runmat_value::FunctionDefinitionOwner::issue(&definition, 1),
@@ -755,19 +764,36 @@ fn frozen_recursive_totals_preserve_observed_intervals_without_double_counting_n
     recursive.complete(&recursive_context, Ok(())).unwrap();
     b.complete(&b_context, Ok(())).unwrap();
     a.complete(&a_context, Ok(())).unwrap();
+    caller_frame.complete(&caller_context, Ok(())).unwrap();
     runtime.pause_profiler_collector().unwrap();
     let indirect = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
     assert!(indirect.has_indirect_recursion());
-    let known = indirect.project_known_function_fields(&runtime, 0).unwrap();
+    let known = indirect.project_known_function_fields(&runtime, 1).unwrap();
     assert!(!known.availability.total_time);
     let Value::Struct(fields) = known.fields().value() else {
         panic!("known fields");
     };
     assert_eq!(fields.fields["NumCalls"], Value::Num(2.));
+    assert_eq!(fields.fields["IsRecursive"], Value::Bool(true));
     assert!(
         fields.fields.get("TotalTime").is_none(),
         "indirect recursion formatting remains unqualified"
     );
+    let other = indirect.project_known_function_fields(&runtime, 2).unwrap();
+    let Value::Struct(fields) = other.fields().value() else {
+        panic!("known fields");
+    };
+    assert_eq!(fields.fields["NumCalls"], Value::Num(1.));
+    assert_eq!(fields.fields["IsRecursive"], Value::Bool(true));
+    let caller = indirect.project_known_function_fields(&runtime, 0).unwrap();
+    let Value::Struct(fields) = caller.fields().value() else {
+        panic!("known fields");
+    };
+    assert!(!fields.fields.contains_key("IsRecursive"));
+    let table = indirect.project_known_function_table(&runtime).unwrap();
+    assert!(!table.common_availability.recursion);
+    assert!(!table.row_availability()[0].recursion);
+    assert!(table.row_availability()[1].recursion && table.row_availability()[2].recursion);
 }
 
 #[test]
@@ -953,6 +979,7 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
             missing_function_names: 1,
             missing_file_names: 0,
             missing_total_times: 0,
+            missing_recursion_rows: 1,
         }
     );
     assert!(matches!(singleton.table().value(), Value::Struct(_)));

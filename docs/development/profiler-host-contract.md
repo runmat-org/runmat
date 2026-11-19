@@ -412,6 +412,13 @@ from an available retained fullpath. Missing paths/times are omitted, rather tha
 represented by empty strings or zero. The available fields preserve their
 relative reference order and all finite map/key/character backing is admitted.
 
+An observed call cycle makes `IsRecursive` available on each retained
+function in that cycle. In `caller -> A -> B -> A`, the snapshot records
+recursion for `A` and `B`; `caller` is outside that cycle. The collector
+cannot yet observe every call route, so a row without an observed cycle
+omits the field. The partial table includes the column only when every row
+can supply it.
+
 The partial row also projects FunctionName for a plain ASCII Primary declaration
 whose retained qualified binding agrees with its selected display label. A Local
 declaration requires its retained local label and a SourcePrimary descriptor
