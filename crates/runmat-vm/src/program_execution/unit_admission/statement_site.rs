@@ -121,7 +121,7 @@ impl RuntimeBoundExecutableUnit {
                 _ => return Err(StatementSiteError::UnsupportedBody),
             },
             SelectedStatementBody::Function(binding) => {
-                if !binding.authority.admits_local(&runtime.session_lease()) {
+                if !binding.authority.admits_local(&owner.session_lease()) {
                     return Err(StatementSiteError::ForeignFunction);
                 }
                 let lease = binding
