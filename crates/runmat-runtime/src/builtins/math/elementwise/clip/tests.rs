@@ -180,11 +180,15 @@ fn default_tabular_clipping_reuses_exact_field_owners_under_finite_admission() {
         vec![date(vec![2.0]), Value::Int(IntValue::U64(2))],
     )
     .unwrap();
+    // This scalar's retained unit axes would exceed the managed budget if
+    // copied into all three broadcast plans instead of using inline Inf.
+    let infinity = Tensor::new(vec![f64::INFINITY], vec![1; 32 * 1024]).unwrap();
+    assert_eq!(infinity.shape().len(), 32 * 1024);
     let upper = crate::builtins::table::table_from_columns(
         vec!["Count".into(), "Date".into()],
         vec![
             Value::Int(IntValue::U64(u64::MAX - 1)),
-            stored_double_scalar(f64::INFINITY),
+            Value::Tensor(infinity),
         ],
     )
     .unwrap();
@@ -223,6 +227,7 @@ fn default_tabular_clipping_reuses_exact_field_owners_under_finite_admission() {
     else {
         panic!("serial")
     };
+    assert_eq!(date.shape(), &[2, 1]);
     assert_eq!(date.materialize_f64(), [2.0, 9.0]);
     let Value::Object(original) = &x else {
         unreachable!()

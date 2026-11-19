@@ -4,6 +4,7 @@ use crate::context::host_allocation::{host_allocation_runtime_error, HostAllocat
 use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
 use runmat_types::standard;
+use std::borrow::Cow;
 
 fn component<'a>(value: &'a Value, datetime: bool) -> BuiltinResult<&'a Value> {
     let Value::Object(object) = value else {
@@ -63,11 +64,12 @@ fn empty_zone(value: &Value) -> bool {
     }
 }
 
-fn bound(value: &Value, datetime: bool) -> BuiltinResult<&Value> {
-    if double_infinity(value).is_some() {
-        Ok(value)
+fn bound(value: &Value, datetime: bool) -> BuiltinResult<Cow<'_, Value>> {
+    if let Some(infinity) = double_infinity(value) {
+        // Scalar sentinels need no broadcast metadata for retained unit axes.
+        Ok(Cow::Owned(Value::Num(infinity)))
     } else {
-        component(value, datetime)
+        component(value, datetime).map(Cow::Borrowed)
     }
 }
 
@@ -85,13 +87,10 @@ pub(super) async fn evaluate(
         unreachable!("temporal dispatcher")
     };
     let datetime = object.is_class(standard::DATETIME);
-    let result = numeric::evaluate(
-        runtime,
-        component(x.value(), datetime)?,
-        bound(lower.value(), datetime)?,
-        bound(upper.value(), datetime)?,
-    )
-    .await?;
+    let payload = component(x.value(), datetime)?;
+    let lower = bound(lower.value(), datetime)?;
+    let upper = bound(upper.value(), datetime)?;
+    let result = numeric::evaluate(runtime, payload, lower.as_ref(), upper.as_ref()).await?;
     let result = RootedValue::in_optional_context(result, runtime)?;
     let mut destination = object.clone();
     let field = if datetime {

@@ -150,7 +150,7 @@ async fn bound(
                 "clip: categorical infinity bounds can only remove their clipping side",
             ));
         }
-        return RootedValue::in_optional_context(value.clone(), runtime);
+        return RootedValue::in_optional_context(Value::Num(infinity), runtime);
     }
     let (shape, len, scalar) = match value {
         Value::String(_) | Value::CharArray(_) => (&[1, 1][..], 1, true),
