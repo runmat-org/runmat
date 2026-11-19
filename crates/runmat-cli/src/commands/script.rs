@@ -355,10 +355,13 @@ async fn execute_script_request(
     let local_tasks = engine.local_task_driver();
     let callbacks = engine.graphics_callback_queue().cloned();
     let response = boxed_command(|| {
-        local_tasks.drive_until(drive_with_graphics_callbacks(
-            callbacks,
-            engine.execute_request(request),
-        ))
+        let execute = async {
+            match startup_mode {
+                RuntimeStartupMode::Batch => engine.execute_batch_request(request).await,
+                RuntimeStartupMode::Standard => engine.execute_request(request).await,
+            }
+        };
+        local_tasks.drive_until(drive_with_graphics_callbacks(callbacks, execute))
     })
     .await;
     signal_task.abort();

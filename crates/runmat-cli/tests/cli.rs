@@ -17,9 +17,15 @@ fn get_binary_path() -> PathBuf {
 
 // Helper function to run runmat with arguments
 fn run_runmat(args: &[&str]) -> std::process::Output {
+    run_runmat_with(args, |_| {})
+}
+
+fn run_runmat_with(args: &[&str], configure: impl FnOnce(&mut Command)) -> std::process::Output {
     let temp_dir = TempDir::new().expect("failed to create temp dir for config");
     let config_path = write_test_config(temp_dir.path());
-    Command::new(get_binary_path())
+    let mut command = Command::new(get_binary_path());
+    configure(&mut command);
+    command
         .args(args)
         .env("RUNMAT_CONFIG", &config_path)
         .env(
@@ -176,6 +182,64 @@ fn batch_startup_runs_one_statement_without_interactive_input() {
         assert!(output.status.success(), "{output:?}");
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "BATCH_MODE");
     }
+
+    let directory = TempDir::new().unwrap();
+    let search_dir = directory.path().join("search");
+    fs::create_dir(&search_dir).unwrap();
+    fs::write(search_dir.join("startup_script.m"), source).unwrap();
+    let private = search_dir.join("private");
+    fs::create_dir(&private).unwrap();
+    fs::write(
+        private.join("startup_private_helper.m"),
+        "function n = startup_private_helper(); n = 17; end\n",
+    )
+    .unwrap();
+    let function_file = search_dir.join("startup_function.m");
+    fs::write(
+        &function_file,
+        format!(
+            "function startup_function\nassert(startup_private_helper() == 17);\n{source}\nend\n"
+        ),
+    )
+    .unwrap();
+    let batch = |statement: &str| {
+        run_runmat_with(&["--no-jit", "-batch", statement], |command| {
+            command
+                .current_dir(directory.path())
+                .env("RUNMAT_PATH", &search_dir);
+        })
+    };
+    for entry in ["startup_script", "startup_function"] {
+        let output = batch(entry);
+        assert!(output.status.success(), "{entry}: {output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "BATCH_MODE");
+    }
+    let compiled = batch("pcode(fullfile('search','startup_function.m'),'-inplace');");
+    assert!(compiled.status.success(), "{compiled:?}");
+    assert!(search_dir.join("startup_function.p").is_file());
+    fs::write(
+        &function_file,
+        "function startup_function; error('unselected plain source'); end\n",
+    )
+    .unwrap();
+    let output = batch("startup_function");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "BATCH_MODE");
+
+    fs::write(
+        search_dir.join("startup_failure.m"),
+        "function startup_failure; disp('BEFORE_FAILURE'); error('named startup failed'); end\n",
+    )
+    .unwrap();
+    let output = batch("startup_failure");
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "BEFORE_FAILURE"
+    );
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("named startup failed"), "{error}");
+    assert!(error.contains("startup_failure.m"), "{error}");
 
     let standard = "assert(~batchStartupOptionUsed()); disp('STANDARD_MODE');";
     for output in [

@@ -37,7 +37,7 @@ pub(super) fn run(active: Active<'_>) -> std::result::Result<SessionExecution, R
         mut result_value,
         completed_vm_root,
         suppressed_value,
-        mut error,
+        error,
         mut workspace_updates,
         mut workspace_snapshot_force_full,
         vm_workspace_completion,
@@ -301,23 +301,7 @@ pub(super) fn run(active: Active<'_>) -> std::result::Result<SessionExecution, R
         .map(|guard| guard.clone())
         .unwrap_or_default();
 
-    let warnings = runmat_runtime::warning_store::take_all();
-    let diary_error = runmat_runtime::console::take_diary_error();
-    if error.is_none() {
-        if let Some(diary_error) = diary_error {
-            error = Some(
-                build_runtime_error(format!("diary: failed to write diary file ({diary_error})"))
-                    .with_identifier("RunMat:diary:IO")
-                    .with_source(diary_error)
-                    .build(),
-            );
-        }
-    }
-
-    if let Some(runtime_error) = &mut error {
-        session.normalize_error_namespace(runtime_error);
-        session.populate_callstack(runtime_error, &execution_runtime);
-    }
+    let diagnostics = session.command_diagnostics(&execution_runtime, error);
 
     let suppress_public_value =
         is_expression_stmt && matches!(final_stmt_emit, FinalStmtEmitDisposition::Suppressed);
@@ -326,42 +310,6 @@ pub(super) fn run(active: Active<'_>) -> std::result::Result<SessionExecution, R
     } else {
         result_value
     };
-
-    let mut diagnostics = Vec::new();
-    if let Some(error) = &error {
-        diagnostics.push(crate::abi::RuntimeDiagnostic {
-            code: error
-                .identifier()
-                .unwrap_or("RunMat:RuntimeError")
-                .to_string(),
-            severity: crate::abi::DiagnosticSeverity::Error,
-            message: error.message().to_string(),
-            span: runtime_error_span(error),
-            callstack: if !error.context.call_stack.is_empty() {
-                error.context.call_stack.clone()
-            } else {
-                error
-                    .context
-                    .call_frames
-                    .iter()
-                    .map(|frame| frame.function.clone())
-                    .collect()
-            },
-            callstack_elided: error.context.call_frames_elided,
-        });
-    }
-    diagnostics.extend(
-        warnings
-            .iter()
-            .map(|warning| crate::abi::RuntimeDiagnostic {
-                code: warning.identifier.clone(),
-                severity: crate::abi::DiagnosticSeverity::Warning,
-                message: warning.message.clone(),
-                span: None,
-                callstack: Vec::new(),
-                callstack_elided: 0,
-            }),
-    );
 
     let display_events = public_value
         .as_ref()

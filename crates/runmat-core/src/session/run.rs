@@ -1,6 +1,8 @@
 use super::*;
 use std::rc::Rc;
 
+#[path = "run/batch_input.rs"]
+mod batch_input;
 #[path = "run/command.rs"]
 mod command;
 #[path = "run/contextual.rs"]
@@ -13,6 +15,12 @@ mod request_scope;
 mod selected_class_product;
 #[path = "run/selected_source_owner.rs"]
 mod selected_source_owner;
+
+#[derive(Clone, Copy)]
+enum SourceSelection {
+    Literal,
+    BatchStatement,
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 fn entrypoint_target_function(
@@ -242,6 +250,25 @@ impl RunMatSession {
         &mut self,
         request: crate::abi::ExecutionRequest,
     ) -> crate::abi::ExecutionResponse {
+        self.execute_request_selected(request, SourceSelection::Literal)
+            .await
+    }
+
+    /// Execute a startup statement. A bare filename stem can select a script
+    /// or a zero-argument function through this session's ordered search path.
+    pub async fn execute_batch_request(
+        &mut self,
+        request: crate::abi::ExecutionRequest,
+    ) -> crate::abi::ExecutionResponse {
+        self.execute_request_selected(request, SourceSelection::BatchStatement)
+            .await
+    }
+
+    async fn execute_request_selected(
+        &mut self,
+        request: crate::abi::ExecutionRequest,
+        selection: SourceSelection,
+    ) -> crate::abi::ExecutionResponse {
         let _admission = self.admit_execution(None);
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -254,6 +281,7 @@ impl RunMatSession {
                 .participate_foreground(async {
                     self.execute_request_with_cleanup(
                         request.take().expect("execution request polled only once"),
+                        selection,
                     )
                     .await
                 })
@@ -273,12 +301,13 @@ impl RunMatSession {
             };
         }
         #[cfg(target_arch = "wasm32")]
-        self.execute_request_with_cleanup(request).await
+        self.execute_request_with_cleanup(request, selection).await
     }
 
     async fn execute_request_with_cleanup(
         &mut self,
         request: crate::abi::ExecutionRequest,
+        selection: SourceSelection,
     ) -> crate::abi::ExecutionResponse {
         let command_start = Instant::now();
         let profiling_root = self.admit_command_profiling();
@@ -289,7 +318,7 @@ impl RunMatSession {
             .expect("admitted command");
         let mut response = runmat_execution::profiling::observe_command_future(
             receipt,
-            self.execute_request_and_cleanup(request),
+            self.execute_request_and_cleanup(request, selection),
         )
         .await;
         // The owned future and its final selected poll/drop scope have retired
@@ -327,9 +356,10 @@ impl RunMatSession {
     async fn execute_request_and_cleanup(
         &mut self,
         request: crate::abi::ExecutionRequest,
+        selection: SourceSelection,
     ) -> crate::abi::ExecutionResponse {
         let _input = self.install_lifecycle_input();
-        let mut response = self.execute_request_inner(request).await;
+        let mut response = self.execute_request_inner(request, selection).await;
         if let Err(error) = self.lifecycle_host.service_safepoint(&self.runtime_context) {
             if response
                 .result
@@ -361,17 +391,41 @@ impl RunMatSession {
 
     async fn execute_request_inner(
         &mut self,
-        request: crate::abi::ExecutionRequest,
+        mut request: crate::abi::ExecutionRequest,
+        selection: SourceSelection,
     ) -> crate::abi::ExecutionResponse {
         let requested_outputs = request.requested_outputs;
-        let source_input = request.source.clone();
         if let Err(error) = self.ensure_user_path_hydrated().await {
             return crate::abi::ExecutionResponse {
                 dependency_lock: None,
-                source_context: unresolved_source_context(&source_input),
+                source_context: unresolved_source_context(&request.source),
                 result: Err(error),
             };
         }
+        let mut named_function = None;
+        if matches!(selection, SourceSelection::BatchStatement) {
+            match batch_input::resolve(
+                &self.runtime_context,
+                &request.source,
+                request.compatibility,
+            )
+            .await
+            {
+                Ok(Some(source)) => {
+                    request.source = source.input;
+                    named_function = source.function;
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    return crate::abi::ExecutionResponse {
+                        dependency_lock: None,
+                        source_context: unresolved_source_context(&request.source),
+                        result: Err(RunError::Runtime(error)),
+                    };
+                }
+            }
+        }
+        let source_input = request.source.clone();
         let source_resolution = match source_input_text(request.source).await {
             Ok(resolved) => resolved,
             Err(err) => {
@@ -437,7 +491,10 @@ impl RunMatSession {
         session.active_source_identity = source_identity.clone();
         session.active_primary_source = primary_source;
 
-        let result = session.run(&source_text).await;
+        let result = match named_function {
+            Some(function) => session.run_batch_function(&source_text, function).await,
+            None => session.run(&source_text).await,
+        };
         drop(scope);
 
         crate::abi::ExecutionResponse {
@@ -700,6 +757,68 @@ fn runtime_error_span(error: &runmat_runtime::RuntimeError) -> Option<runmat_hir
             end: start + span.len().max(1),
         }
     })
+}
+
+impl RunMatSession {
+    fn command_diagnostics(
+        &self,
+        runtime: &runmat_runtime::context::RuntimeContext,
+        mut error: Option<RuntimeError>,
+    ) -> Vec<crate::abi::RuntimeDiagnostic> {
+        let warnings = runmat_runtime::warning_store::take_all();
+        let diary_error = runmat_runtime::console::take_diary_error();
+        if error.is_none() {
+            if let Some(diary_error) = diary_error {
+                error = Some(
+                    build_runtime_error(format!(
+                        "diary: failed to write diary file ({diary_error})"
+                    ))
+                    .with_identifier("RunMat:diary:IO")
+                    .with_source(diary_error)
+                    .build(),
+                );
+            }
+        }
+
+        let mut diagnostics = Vec::new();
+        if let Some(mut error) = error {
+            self.normalize_error_namespace(&mut error);
+            self.populate_callstack(&mut error, runtime);
+            diagnostics.push(crate::abi::RuntimeDiagnostic {
+                code: error
+                    .identifier()
+                    .unwrap_or("RunMat:RuntimeError")
+                    .to_owned(),
+                severity: crate::abi::DiagnosticSeverity::Error,
+                message: error.message().to_owned(),
+                span: runtime_error_span(&error),
+                callstack: if !error.context.call_stack.is_empty() {
+                    error.context.call_stack.clone()
+                } else {
+                    error
+                        .context
+                        .call_frames
+                        .iter()
+                        .map(|frame| frame.function.clone())
+                        .collect()
+                },
+                callstack_elided: error.context.call_frames_elided,
+            });
+        }
+        diagnostics.extend(
+            warnings
+                .iter()
+                .map(|warning| crate::abi::RuntimeDiagnostic {
+                    code: warning.identifier.clone(),
+                    severity: crate::abi::DiagnosticSeverity::Warning,
+                    message: warning.message.clone(),
+                    span: None,
+                    callstack: Vec::new(),
+                    callstack_elided: 0,
+                }),
+        );
+        diagnostics
+    }
 }
 
 fn execution_workspace_mapping(bytecode: &runmat_vm::Bytecode) -> HashMap<String, usize> {

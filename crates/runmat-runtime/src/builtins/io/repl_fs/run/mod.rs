@@ -184,11 +184,20 @@ pub async fn resolve_run_source(value: &Value) -> BuiltinResult<RunScriptSource>
     if script.is_empty() {
         return Err(run_error(&RUN_ERROR_EMPTY_SCRIPT));
     }
+    try_resolve_run_source(&script)
+        .await?
+        .ok_or_else(|| run_error_with_detail(&RUN_ERROR_FILE_NOT_FOUND, format!("'{script}'")))
+}
 
-    let path = find_run_script(&script)
+/// Capture a source through run's normal ordered path and P-code resolution.
+/// Only a missing file returns None; provider and read failures remain errors.
+pub async fn try_resolve_run_source(script: &str) -> BuiltinResult<Option<RunScriptSource>> {
+    let Some(path) = find_run_script(script)
         .await
         .map_err(|error| error.into_builtin_error(RUN_BUILTIN_NAME, &RUN_ERROR_PATH_RESOLVE))?
-        .ok_or_else(|| run_error_with_detail(&RUN_ERROR_FILE_NOT_FOUND, format!("'{script}'")))?;
+    else {
+        return Ok(None);
+    };
 
     let text = match crate::builtins::io::repl_fs::pcode::read_source_text_async(&path).await {
         Ok(text) => text,
@@ -212,11 +221,11 @@ pub async fn resolve_run_source(value: &Value) -> BuiltinResult<RunScriptSource>
     let display_path = runmat_filesystem::canonicalize_async(&path)
         .await
         .unwrap_or_else(|_| path.clone());
-    Ok(RunScriptSource {
+    Ok(Some(RunScriptSource {
         path: display_path.clone(),
         display_name: path_to_string(&display_path),
         text,
-    })
+    }))
 }
 
 #[runtime_builtin(

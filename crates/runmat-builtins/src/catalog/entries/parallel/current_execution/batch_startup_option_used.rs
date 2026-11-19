@@ -58,7 +58,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[BuiltinDocumentationSection {
         heading: "Supply defaults during automation",
         paragraphs: &[
-            "Use this function to choose a default instead of asking for input. Run `runmat -batch \"myscript\"` to execute a script on the search path, or pass a quoted statement. RunMat prints its ordinary execution output and exits with a nonzero status if the statement fails.",
+            "Use this function to choose a default instead of asking for input. Run `runmat -batch \"myscript\"` to execute a script or call a zero-argument function in the current folder or on the search path. Omit the file extension. You can also pass a quoted statement. RunMat prints the program output and exits with a nonzero status if execution fails.",
             "Startup mode stays the same through nested calls and execution within the same process. Redirecting a stream, passing a filename, or scheduling a job does not set the flag. Batch startup rejects terminal input and input dialogs.",
         ],
     }],
