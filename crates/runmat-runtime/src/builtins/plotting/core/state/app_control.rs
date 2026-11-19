@@ -13,10 +13,19 @@ use crate::execution::RootedValue;
 use runmat_plot::plots::app_control::{AppControlFrame, AppControlKind, AppTextAlignment};
 use runmat_value::Value;
 
+#[path = "app_control/language.rs"]
+mod language;
+pub(crate) use language::set;
+pub use language::{create_button, create_label};
+#[path = "app_control/activation.rs"]
+mod activation;
+pub use activation::request_activation;
+
 pub(super) struct Entry {
     pub(super) receiver: GraphicsReceiverRef,
     pub(super) owner: RuntimeContextLocalId,
     pub(super) app_data: AppData,
+    action: Option<activation::RegisteredAction>,
 }
 
 pub(super) fn class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
@@ -122,7 +131,16 @@ pub fn attach_button_response(
 pub async fn create(
     runtime: &RuntimeContext,
     parent: &Value,
+    frame: AppControlFrame,
+) -> BuiltinResult<RootedValue> {
+    create_with_action(runtime, parent, frame, None).await
+}
+
+async fn create_with_action(
+    runtime: &RuntimeContext,
+    parent: &Value,
     mut frame: AppControlFrame,
+    action: Option<activation::PreparedAction>,
 ) -> BuiltinResult<RootedValue> {
     const NAME: &str = "app control";
     let work = CoordinateWork::admit(Some(runtime), NAME)?;
@@ -157,9 +175,18 @@ pub async fn create(
         RootedValue::new(object).map_err(|source| source.into_runtime_error())?
     };
     work.check()?;
+    let defer_paint = runtime.graphics_callback_mutation().is_some();
+    if defer_paint {
+        stage_for_callback(runtime, &work, service.as_ref(), parent.selection(), NAME)?;
+    }
     let scene = {
         let mut guard = registry();
         let selected = parent.into_current(&guard, NAME)?;
+        let state = selected
+            .validate(&guard)
+            .map_err(|error| map_figure_error(NAME, error))?;
+        let mutation = admitted_mutation(runtime, &selected, state, NAME)?;
+        let predecessor = state.scene_lease.clone();
         let state = get_state_mut(&mut guard, figure);
         state.app_controls.insert(
             slot,
@@ -167,16 +194,30 @@ pub async fn create(
                 receiver: receiver.clone(),
                 owner: runtime.local_identity(),
                 app_data: AppData::default(),
+                action: None,
             },
         );
-        publish(state, candidate, figure, selected.figure_receiver())
+        publish_with_successor(
+            state,
+            candidate,
+            figure,
+            selected.figure_receiver(),
+            mutation,
+            &predecessor,
+        )
     };
     let mut cleanup = UnreturnedControl {
         runtime,
-        receiver: Some(receiver),
+        receiver: Some(receiver.clone()),
         parent: scene.receiver.clone(),
     };
-    present(runtime, service.as_ref(), &scene).await?;
+    if let Some(action) = action {
+        activation::install(runtime, receiver, action, NAME)?;
+        work.check()?;
+    }
+    if !defer_paint {
+        present(runtime, service.as_ref(), &scene).await?;
+    }
     work.check()?;
     if !cleanup
         .receiver
@@ -198,28 +239,40 @@ pub(crate) fn read(
 ) -> BuiltinResult<Value> {
     let runtime = runtime.ok_or_else(|| failure(builtin, "requires the original runtime"))?;
     let work = CoordinateWork::admit(Some(runtime), builtin)?;
-    let frame = {
+    let (frame, action) = {
         let guard = registry();
         let state = selection
             .validate(&guard)
             .map_err(|error| map_figure_error(builtin, error))?;
         let slot = owned_slot(runtime, selection, state, builtin)?;
-        state
+        let frame = state
             .figure
             .app_control_frames()
             .iter()
             .find(|frame| frame.slot == slot)
             .ok_or_else(|| failure(builtin, "control retired"))?
-            .clone()
+            .clone();
+        (
+            frame,
+            state.app_controls[&slot]
+                .action
+                .as_ref()
+                .and_then(|action| action.token.clone()),
+        )
     };
     let name = name.ok_or_else(|| failure(builtin, "select one control property"))?;
     let value = match name.to_ascii_lowercase().as_str() {
         "text" => Value::string(frame.text),
+        "parent" => {
+            graphics_receiver::graphics_receiver_object(selection.figure_receiver().clone())
+                .map_err(|source| plotting_error_with_source(builtin, source.to_string(), source))?
+                .ok_or_else(|| failure(builtin, "app figure retired"))?
+        }
         "position" | "outerposition" => Value::Tensor(
             Tensor::new(frame.position.to_vec(), vec![1, 4])
                 .map_err(|_| failure(builtin, "control position cannot be materialized"))?,
         ),
-        "fontsize" => Value::Num(f64::from(frame.points)),
+        "fontsize" => Value::Num(frame.points),
         "fontcolor" => color(frame.font_color, builtin)?,
         "backgroundcolor" => color(frame.background_color, builtin)?,
         "visible" => Value::Bool(frame.visible),
@@ -234,6 +287,12 @@ pub(crate) fn read(
             AppControlKind::StateButton { value } => Value::Bool(value),
             _ => return Err(failure(builtin, "this control has no Value property")),
         },
+        "buttonpushedfcn" if frame.kind == AppControlKind::PushButton => {
+            activation::read_action(runtime, action)?
+        }
+        "valuechangedfcn" if matches!(frame.kind, AppControlKind::StateButton { .. }) => {
+            activation::read_action(runtime, action)?
+        }
         _ => return Err(failure(builtin, "unsupported control property")),
     };
     work.check()?;
@@ -241,6 +300,72 @@ pub(crate) fn read(
         .ensure_current()
         .map_err(|error| map_figure_error(builtin, error))?;
     Ok(value)
+}
+
+type UpdatedFrame = (
+    std::rc::Rc<dyn RuntimeGraphicsPresentationService>,
+    RuntimeGraphicsScene,
+);
+
+fn update_frame<T>(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    selection: &GraphicsPropertySelection,
+    name: &'static str,
+    prepare: impl FnOnce(&mut AppControlFrame) -> BuiltinResult<T>,
+    defer_paint: bool,
+) -> BuiltinResult<(T, Option<UpdatedFrame>)> {
+    let (source, slot) = {
+        let guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|error| map_figure_error(name, error))?;
+        (
+            state.figure.snapshot(),
+            owned_slot(runtime, selection, state, name)?,
+        )
+    };
+    let mut frames = source.app_control_frames().to_vec();
+    let frame = frames
+        .iter_mut()
+        .find(|frame| frame.slot == slot)
+        .ok_or_else(|| failure(name, "control retired"))?;
+    let original = frame.clone();
+    let result = prepare(frame)?;
+    if !frame.is_valid() {
+        return Err(failure(
+            name,
+            "control properties are outside the admitted bounds",
+        ));
+    }
+    if *frame == original {
+        work.check()?;
+        selection
+            .ensure_current()
+            .map_err(|error| map_figure_error(name, error))?;
+        return Ok((result, None));
+    }
+    let (service, candidate) = admit(runtime, work, selection, &source, frames, name)?;
+    if defer_paint {
+        stage_for_callback(runtime, work, service.as_ref(), selection, name)?;
+    }
+    let scene = {
+        let mut guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|error| map_figure_error(name, error))?;
+        owned_slot(runtime, selection, state, name)?;
+        if !FigureOwner::ptr_eq(&state.figure.snapshot(), &source) {
+            return Err(failure(name, "app figure changed during control update"));
+        }
+        let figure = selection.figure_handle();
+        let parent = selection.figure_receiver();
+        let predecessor = state.scene_lease.clone();
+        let mutation = admitted_mutation(runtime, selection, state, name)?;
+        let state = get_state_mut(&mut guard, figure);
+        publish_with_successor(state, candidate, figure, parent, mutation, &predecessor)
+    };
+    Ok((result, Some((service, scene))))
 }
 
 pub(crate) async fn try_delete(
@@ -280,6 +405,10 @@ pub(crate) async fn try_delete(
         .cloned()
         .collect();
     let (service, candidate) = admit(runtime, &work, &selection, &source, frames, NAME)?;
+    let defer_paint = runtime.graphics_callback_mutation().is_some();
+    if defer_paint {
+        stage_for_callback(runtime, &work, service.as_ref(), &selection, NAME)?;
+    }
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     let (retired, scene) = {
         let mut guard = registry();
@@ -291,11 +420,20 @@ pub(crate) async fn try_delete(
         }
         owned_slot(runtime, &selection, state, NAME)?;
         let figure = selection.figure_handle();
+        let mutation = admitted_mutation(runtime, &selection, state, NAME)?;
+        let predecessor = state.scene_lease.clone();
         let state = get_state_mut(&mut guard, figure);
         let removed = state.app_controls.remove(&slot);
         (
             removed,
-            publish(state, candidate, figure, selection.figure_receiver()),
+            publish_with_successor(
+                state,
+                candidate,
+                figure,
+                selection.figure_receiver(),
+                mutation,
+                &predecessor,
+            ),
         )
     };
     retirement.arm();
@@ -317,7 +455,10 @@ pub(crate) async fn try_delete(
         runtime,
         parent: Some(scene.receiver.clone()),
     };
-    present(runtime, service.as_ref(), &scene).await?;
+    if !defer_paint {
+        present(runtime, service.as_ref(), &scene).await?;
+    }
+    work.check()?;
     let _ = correction.parent.take();
     notify_current(&scene);
     Ok(true)
@@ -380,14 +521,62 @@ fn admit(
     Ok((service, candidate))
 }
 
-fn publish(
+fn stage_for_callback(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    service: &dyn RuntimeGraphicsPresentationService,
+    selection: &GraphicsPropertySelection,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    // The callback is already inside the selected host flush. Request the
+    // next paint without recursively entering that flush.
+    let _entered = runtime.enter();
+    if service.stage_scene(selection.figure_receiver().clone())?
+        != crate::context::GraphicsSceneStaging::DeferredToFlush
+    {
+        return Err(failure(
+            name,
+            "selected host cannot stage a successor control scene",
+        ));
+    }
+    work.check()
+}
+
+fn admitted_mutation(
+    runtime: &RuntimeContext,
+    selection: &GraphicsPropertySelection,
+    state: &FigureState,
+    name: &'static str,
+) -> BuiltinResult<Option<crate::context::GraphicsCallbackMutationScope>> {
+    let mutation = runtime
+        .graphics_callback_mutation()
+        .filter(|scope| scope.figure() == selection.figure_handle().as_u32());
+    if mutation
+        .as_ref()
+        .is_some_and(|scope| !scope.admits(selection.figure_receiver(), &state.scene_lease))
+    {
+        return Err(failure(
+            name,
+            "callback scene retired before control update",
+        ));
+    }
+    Ok(mutation)
+}
+
+fn publish_with_successor(
     state: &mut FigureState,
     candidate: Figure,
     figure: FigureHandle,
     parent: &GraphicsReceiverRef,
+    mutation: Option<crate::context::GraphicsCallbackMutationScope>,
+    predecessor: &GraphicsSceneLease,
 ) -> RuntimeGraphicsScene {
     state.figure = candidate.into();
     state.revision = state.revision.wrapping_add(1);
+    if let Some(mutation) = mutation {
+        let recorded = mutation.record_successor(parent, predecessor, &state.scene_lease);
+        debug_assert!(recorded);
+    }
     RuntimeGraphicsScene {
         receiver: parent.clone(),
         snapshot: FigureSnapshotEntry {
@@ -506,7 +695,24 @@ impl Drop for UnreturnedControl<'_> {
             state.revision = state.revision.wrapping_add(1);
             state.app_controls.remove(&slot)
         };
+        if let Some(role) = entry
+            .as_ref()
+            .and_then(|entry| entry.action.as_ref())
+            .map(|action| action.role)
+        {
+            if let Some(queue) = self
+                .runtime
+                .service_ports()
+                .graphics_callback_queue()
+                .and_then(|queue| queue.upgrade())
+            {
+                queue.clear_graphics_property_response(&receiver, role);
+            }
+        }
+        let mut retirement = callbacks::retire_revoked_values_on_exit(Some(self.runtime));
+        retirement.arm();
         drop(entry);
+        drop(retirement);
         drop(RepaintOnDrop {
             runtime: self.runtime,
             parent: Some(self.parent.clone()),
@@ -522,9 +728,9 @@ fn failure(name: &'static str, detail: &'static str) -> RuntimeError {
         .build()
 }
 
-fn color(value: Option<[f32; 3]>, name: &'static str) -> BuiltinResult<Value> {
+fn color(value: Option<[f64; 3]>, name: &'static str) -> BuiltinResult<Value> {
     let (values, shape) = match value {
-        Some(color) => (color.map(f64::from).to_vec(), vec![1, 3]),
+        Some(color) => (color.to_vec(), vec![1, 3]),
         None => (Vec::new(), vec![0, 0]),
     };
     Tensor::new(values, shape)

@@ -88,7 +88,10 @@ async fn set_selected_properties_with_runtime(
             args,
             builtin,
         ),
-        GraphicsReceiverKind::AppControl { .. } => Err(property_unavailable(builtin)),
+        GraphicsReceiverKind::AppControl { .. } => {
+            super::super::state::app_control::set(runtime, &selection, args, builtin).await?;
+            Ok(PropertySetOutcome::Complete)
+        }
         GraphicsReceiverKind::PlotChild { id } => {
             async_readback::set_selected_child_properties(
                 &authority, &selection, id, args, builtin,

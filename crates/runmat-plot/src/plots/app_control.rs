@@ -31,9 +31,9 @@ pub struct AppControlFrame {
     pub kind: AppControlKind,
     pub position: [f64; 4],
     pub text: String,
-    pub points: f32,
-    pub font_color: Option<[f32; 3]>,
-    pub background_color: Option<[f32; 3]>,
+    pub points: f64,
+    pub font_color: Option<[f64; 3]>,
+    pub background_color: Option<[f64; 3]>,
     pub alignment: AppTextAlignment,
     pub wrap: bool,
     pub visible: bool,
@@ -44,9 +44,14 @@ impl AppControlFrame {
     pub fn defaults(slot: u32, kind: AppControlKind) -> Self {
         let (position, text, alignment) = match kind {
             AppControlKind::Label => ([100.0, 100.0, 31.0, 15.0], "Label", AppTextAlignment::Left),
-            AppControlKind::PushButton | AppControlKind::StateButton { .. } => (
+            AppControlKind::PushButton => (
                 [100.0, 100.0, 100.0, 22.0],
                 "Button",
+                AppTextAlignment::Center,
+            ),
+            AppControlKind::StateButton { .. } => (
+                [100.0, 100.0, 100.0, 22.0],
+                "State Button",
                 AppTextAlignment::Center,
             ),
         };

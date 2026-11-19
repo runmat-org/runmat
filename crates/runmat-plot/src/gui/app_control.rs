@@ -84,7 +84,7 @@ pub fn paint(
         AppTextAlignment::Center => (rect.center().x, Align2::CENTER_CENTER),
         AppTextAlignment::Right => (rect.right() - padding, Align2::RIGHT_CENTER),
     };
-    let font = FontId::proportional(frame.points);
+    let font = FontId::proportional(frame.points as f32);
     let text_position = pos2(x, rect.center().y);
     if frame.wrap {
         let galley = painter.layout(
@@ -105,8 +105,8 @@ pub fn paint(
         .then_some(AppControlActivation { slot: frame.slot })
 }
 
-fn rgb([r, g, b]: [f32; 3]) -> Color32 {
-    let byte = |channel: f32| (channel * 255.0).round() as u8;
+fn rgb([r, g, b]: [f64; 3]) -> Color32 {
+    let byte = |channel: f64| (channel * 255.0).round() as u8;
     Color32::from_rgb(byte(r), byte(g), byte(b))
 }
 

@@ -1,9 +1,12 @@
 use super::*;
+use crate::call::FunctionArgumentView;
 use crate::context::{
     GraphicsCallbackHostEvent, GraphicsCallbackHostFailure, GraphicsCallbackReceipt,
     GraphicsCallbackResult, GraphicsCallbackRolePayload, GraphicsFlushDisposition,
-    GraphicsFlushReceipt, GraphicsFlushRequest, GraphicsPresentation, RuntimeGraphicsCallbackQueue,
-    RuntimeGraphicsFlushOperation, RuntimeServicePorts,
+    GraphicsFlushReceipt, GraphicsFlushRequest, GraphicsPresentation, GraphicsSceneStaging,
+    RuntimeGraphicsCallbackQueue, RuntimeGraphicsFlushOperation, RuntimeServiceFuture,
+    RuntimeServicePorts, RuntimeSourceEvaluationService, SessionSourceEvaluation,
+    SourceEvaluationProvenance,
 };
 use std::{
     future::Future,
@@ -26,6 +29,53 @@ impl RuntimeGraphicsPresentationService for Host {
         _: RuntimeGraphicsScene,
     ) -> BuiltinResult<Pin<Box<dyn RuntimeGraphicsFlushOperation>>> {
         Ok(Box::pin(Paint(false)))
+    }
+    fn stage_scene(&self, _: GraphicsReceiverRef) -> BuiltinResult<GraphicsSceneStaging> {
+        Ok(GraphicsSceneStaging::DeferredToFlush)
+    }
+}
+
+#[derive(Debug)]
+struct CallbackSource;
+
+impl SourceEvaluationProvenance for CallbackSource {
+    fn source_id(&self) -> runmat_types::SourceId {
+        runmat_types::SourceId(78)
+    }
+}
+
+#[derive(Clone)]
+struct EvaluateCallback(Rc<std::cell::Cell<usize>>);
+
+impl RuntimeSourceEvaluationService for EvaluateCallback {
+    fn bind_background_authority(&self) -> BuiltinResult<Rc<dyn RuntimeSourceEvaluationService>> {
+        Ok(Rc::new(self.clone()))
+    }
+
+    fn capture_session_source(
+        &self,
+        runtime: &RuntimeContext,
+        source: Arc<str>,
+        label: Arc<str>,
+        outputs: usize,
+    ) -> BuiltinResult<SessionSourceEvaluation> {
+        Ok(SessionSourceEvaluation::capture(
+            runtime,
+            source,
+            Rc::new(CallbackSource),
+            label,
+            outputs,
+        ))
+    }
+
+    fn evaluate_session_source(
+        &self,
+        _: RuntimeContext,
+        request: SessionSourceEvaluation,
+    ) -> RuntimeServiceFuture<BuiltinResult<crate::execution::RootedValueSequence>> {
+        assert_eq!(request.source(), "42");
+        self.0.set(self.0.get() + 1);
+        Box::pin(async { Ok(crate::execution::RootedValueSequence::empty()) })
     }
 }
 
@@ -62,10 +112,12 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
         let limit = std::num::NonZeroUsize::new(8).unwrap();
         let queue = RuntimeGraphicsCallbackQueue::new_for_selected(&runtime, limit, limit);
+        let executions = Rc::new(std::cell::Cell::new(0));
         let runtime = runtime.with_service_ports(
             RuntimeServicePorts::default()
                 .with_graphics_presentation(Rc::new(Host))
-                .with_graphics_callback_queue(queue.downgrade()),
+                .with_graphics_callback_queue(queue.downgrade())
+                .with_source_evaluation(Rc::new(EvaluateCallback(executions.clone()))),
         );
         let _scope = runtime.enter();
         let parent = crate::builtins::plotting::uifigure::uifigure_builtin(
@@ -143,5 +195,74 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(received.get(), 1);
         assert!(futures::executor::block_on(try_delete(Some(&runtime), &alias)).is_err());
         assert!(graphics_receiver_valid(successor.receiver()));
+
+        let control = futures::executor::block_on(create_button(
+            &runtime,
+            FunctionArgumentView::from_slice(&[
+                parent.value().clone(),
+                Value::from("state"),
+                Value::from("Text"),
+                Value::from("Ready"),
+                Value::from("ValueChangedFcn"),
+                Value::from("42"),
+            ]),
+        ))
+        .unwrap();
+        let before_set = selected(control.value());
+        assert_eq!(
+            read(Some(&runtime), &before_set, Some("Text"), "test").unwrap(),
+            Value::from("Ready")
+        );
+        futures::executor::block_on(
+            crate::builtins::plotting::properties::set_receiver_properties_with_runtime(
+                Some(&runtime),
+                control.value(),
+                FunctionArgumentView::from_slice(&[Value::from("Value"), Value::Bool(true)]),
+                "set",
+            ),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            executions.get(),
+            0,
+            "programmatic assignment does not fire the callback"
+        );
+        assert!(before_set.ensure_current().is_err());
+        let current = selected(control.value());
+        let GraphicsReceiverKind::AppControl { slot, .. } = current.receiver().kind() else {
+            panic!("expected a live app control");
+        };
+        let scene = {
+            let guard = registry();
+            current.validate(&guard).unwrap().scene_lease.clone()
+        };
+        let ticket = request_activation(current.figure_receiver(), &scene, slot)
+            .unwrap()
+            .unwrap();
+        futures::executor::block_on(queue.process()).unwrap();
+        assert_eq!(
+            futures::executor::block_on(ticket),
+            Ok(GraphicsCallbackResult::Completed)
+        );
+        assert_eq!(executions.get(), 1);
+        let current = selected(control.value());
+        assert_eq!(
+            read(Some(&runtime), &current, Some("Value"), "test").unwrap(),
+            Value::Bool(false)
+        );
+        assert!(request_activation(current.figure_receiver(), &scene, slot).is_err());
+
+        let label = futures::executor::block_on(create_label(
+            &runtime,
+            FunctionArgumentView::from_slice(&[Value::from("Text"), Value::from("Implicit")]),
+        ))
+        .unwrap();
+        let label = selected(label.value());
+        assert_ne!(label.figure_handle(), current.figure_handle());
+        assert_eq!(
+            read(Some(&runtime), &label, Some("Text"), "test").unwrap(),
+            Value::from("Implicit")
+        );
     });
 }

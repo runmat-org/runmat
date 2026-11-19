@@ -1,0 +1,349 @@
+//! Turn exact selected button input into the state change and callback.
+
+use super::*;
+use crate::context::{
+    GraphicsCallbackHostEvent, GraphicsCallbackHostTicket, GraphicsCallbackResult,
+    GraphicsCallbackRolePayload, RuntimeGraphicsCallbackQueue, SessionSourceEvaluation,
+};
+use std::rc::Rc;
+
+pub(super) struct RegisteredAction {
+    pub(super) role: GraphicsCallbackKind,
+    pub(super) token: Option<callbacks::PlotCallableToken>,
+    ingress: GraphicsCallbackIngress,
+}
+
+pub(super) struct PreparedAction {
+    queue: RuntimeGraphicsCallbackQueue,
+    selected: RuntimeContext,
+    role: GraphicsCallbackKind,
+    token: Option<callbacks::PlotCallableToken>,
+    source: Option<SessionSourceEvaluation>,
+}
+
+pub(super) fn prepare(
+    runtime: &RuntimeContext,
+    kind: AppControlKind,
+    value: Option<&Value>,
+    name: &'static str,
+) -> BuiltinResult<Option<PreparedAction>> {
+    let Some(role) = button_role(kind) else {
+        return Ok(None);
+    };
+    let token = value
+        .filter(|value| !is_empty(value))
+        .map(|value| {
+            match value {
+                Value::Cell(cell)
+                    if cell.data().len() <= 64
+                        && cell.data().first().is_some_and(Value::is_function_handle) => {}
+                value if value.is_function_handle() => {}
+                Value::String(_) | Value::CharArray(_) => {
+                    super::language::text(value, 4096, name)?;
+                }
+                _ => {
+                    return Err(failure(
+                        name,
+                        "expected a function handle, callback cell or command text",
+                    ))
+                }
+            }
+            callbacks::retain_behavior_in_context(Some(runtime), value.clone(), name)
+        })
+        .transpose()?;
+    if role == GraphicsCallbackKind::AppButtonPushed && token.is_none() {
+        return Ok(None);
+    }
+    let queue = runtime
+        .service_ports()
+        .graphics_callback_queue()
+        .and_then(|queue| queue.upgrade())
+        .ok_or_else(|| failure(name, "selected graphics callback queue is unavailable"))?;
+    let (selected, source) = match token.as_ref() {
+        Some(token) => {
+            let selected = token
+                .prepare_behavior(runtime)?
+                .ok_or_else(|| failure(name, "callback has no selected execution owner"))?;
+            let source = token
+                .source_text(&selected)
+                .map(|text| {
+                    SessionSourceEvaluation::prepare(
+                        &selected,
+                        Arc::from(text),
+                        Arc::from("<app control callback>"),
+                        0,
+                    )
+                })
+                .transpose()?;
+            (selected, source)
+        }
+        None => (runtime.clone(), None),
+    };
+    Ok(Some(PreparedAction {
+        queue,
+        selected,
+        role,
+        token,
+        source,
+    }))
+}
+
+fn is_empty(value: &Value) -> bool {
+    match value {
+        Value::CharArray(value) => value.data().is_empty(),
+        Value::String(runmat_value::StringElement::Text(value)) => {
+            value.as_str().len() <= 4096 && value.as_str().trim().is_empty()
+        }
+        Value::Tensor(value) => value.is_empty(),
+        Value::Cell(value) => value.data().is_empty(),
+        _ => false,
+    }
+}
+
+pub(super) fn read_action(
+    runtime: &RuntimeContext,
+    token: Option<callbacks::PlotCallableToken>,
+) -> BuiltinResult<Value> {
+    token
+        .map(|token| token.resolve_in_context(runtime))
+        .unwrap_or_else(|| Ok(Value::CharArray(runmat_value::CharArray::new_row(""))))
+}
+
+pub(super) fn install(
+    runtime: &RuntimeContext,
+    receiver: GraphicsReceiverRef,
+    action: PreparedAction,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let selection = GraphicsPropertySelection::capture(receiver.clone())
+        .map_err(|error| map_figure_error(name, error))?;
+    let role = action.role;
+    let callback_token = action.token.clone();
+    let source = action.source;
+    let responder: Rc<GraphicsSelectedBoundCallbackResponder> =
+        Rc::new(move |runtime, event, payload| {
+            let token = callback_token.clone();
+            let source = source.clone();
+            Box::pin(async move { invoke(&runtime, event, payload, token, source).await })
+        });
+    let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
+    let old = action.queue.replace_selected_property_transaction(
+        action.selected,
+        receiver,
+        role,
+        responder,
+        |ingress| {
+            replace_action(
+                runtime,
+                &selection,
+                Some(RegisteredAction {
+                    role,
+                    token: action.token,
+                    ingress,
+                }),
+                name,
+            )
+        },
+    )?;
+    retirement.arm();
+    drop(old);
+    Ok(())
+}
+
+pub(super) fn clear_push(
+    runtime: &RuntimeContext,
+    selection: &GraphicsPropertySelection,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
+    let old = replace_action(runtime, selection, None, name)?;
+    if let Some(queue) = runtime
+        .service_ports()
+        .graphics_callback_queue()
+        .and_then(|queue| queue.upgrade())
+    {
+        queue.clear_graphics_property_response(
+            selection.receiver(),
+            GraphicsCallbackKind::AppButtonPushed,
+        );
+    }
+    retirement.arm();
+    drop(old);
+    Ok(())
+}
+
+fn replace_action(
+    runtime: &RuntimeContext,
+    selection: &GraphicsPropertySelection,
+    action: Option<RegisteredAction>,
+    name: &'static str,
+) -> BuiltinResult<Option<RegisteredAction>> {
+    let mut guard = registry();
+    let state = selection
+        .validate(&guard)
+        .map_err(|error| map_figure_error(name, error))?;
+    let slot = owned_slot(runtime, selection, state, name)?;
+    // The action is not part of the paint snapshot and does not rotate its
+    // lease. A queued event for the old action still has the old queue claim.
+    let state = guard
+        .figures
+        .get_mut(&selection.figure_handle())
+        .expect("validated figure");
+    Ok(std::mem::replace(
+        &mut state
+            .app_controls
+            .get_mut(&slot)
+            .expect("validated control")
+            .action,
+        action,
+    ))
+}
+
+/// Submit input from an exact presented surface. A slot alone cannot select
+/// the runtime, live control, or its action. The caller owns ticket polling and
+/// should retain it until the selected queue services the event.
+pub fn request_activation(
+    figure: &GraphicsReceiverRef,
+    scene: &GraphicsSceneLease,
+    slot: u32,
+) -> BuiltinResult<Option<GraphicsCallbackHostTicket>> {
+    const NAME: &str = "app button";
+    let GraphicsReceiverKind::Figure { figure: id } = figure.kind() else {
+        return Err(failure(NAME, "input requires the presented Figure"));
+    };
+    let (ingress, role, control) = {
+        let guard = registry();
+        let state = guard
+            .figures
+            .get(&FigureHandle::from(id))
+            .filter(|state| {
+                state.scene_lease.shares_lease(scene)
+                    && state
+                        .figure_receiver
+                        .as_ref()
+                        .is_some_and(|owner| owner.shares_lease(figure))
+            })
+            .ok_or_else(|| failure(NAME, "button input selected a retired scene"))?;
+        let Some(entry) = state.app_controls.get(&slot) else {
+            return Ok(None);
+        };
+        let Some(action) = &entry.action else {
+            return Ok(None);
+        };
+        if !button_matches(state, id, &entry.receiver, action.role, true) {
+            return Ok(None);
+        }
+        (action.ingress.clone(), action.role, entry.receiver.clone())
+    };
+    ingress
+        .request_bound(
+            GraphicsCallbackHostEvent {
+                figure: id,
+                kind: role,
+                position: None,
+            },
+            GraphicsCallbackRolePayload::AppButton {
+                figure: figure.clone(),
+                scene: scene.clone(),
+                control,
+            },
+        )
+        .map(Some)
+        .map_err(|_| failure(NAME, "the selected queue could not accept button input"))
+}
+
+async fn invoke(
+    runtime: &RuntimeContext,
+    event: GraphicsCallbackHostEvent,
+    payload: GraphicsCallbackRolePayload,
+    token: Option<callbacks::PlotCallableToken>,
+    source: Option<SessionSourceEvaluation>,
+) -> BuiltinResult<GraphicsCallbackResult> {
+    const NAME: &str = "app button";
+    let GraphicsCallbackRolePayload::AppButton { control, .. } = &payload else {
+        return Err(failure(NAME, "expected exact selected button input"));
+    };
+    if !callback_payload_valid(control, event.kind, &payload) {
+        return Err(failure(NAME, "button input selected a retired scene"));
+    }
+    let work = CoordinateWork::admit(Some(runtime), NAME)?;
+    let selection = GraphicsPropertySelection::capture(control.clone())
+        .map_err(|error| map_figure_error(NAME, error))?;
+    let changes = if event.kind == GraphicsCallbackKind::AppButtonValueChanged {
+        let (values, update) = update_frame(
+            runtime,
+            &work,
+            &selection,
+            NAME,
+            |frame| {
+                let AppControlKind::StateButton { value } = frame.kind else {
+                    return Err(failure(NAME, "ValueChanged requires a state button"));
+                };
+                let next = !value;
+                frame.kind = AppControlKind::StateButton { value: next };
+                Ok((value, next))
+            },
+            true,
+        )?;
+        if let Some((_, scene)) = update {
+            notify_current(&scene);
+        }
+        Some(values)
+    } else {
+        None
+    };
+    work.check()?;
+    let Some(token) = token else {
+        return Ok(GraphicsCallbackResult::Completed);
+    };
+    if let Some(source) = source {
+        source.evaluate(runtime.clone()).await?;
+        work.check()?;
+        return Ok(GraphicsCallbackResult::Completed);
+    }
+    let source_object = graphics_receiver::graphics_receiver_object(control.clone())
+        .map_err(|source| plotting_error_with_source(NAME, source.to_string(), source))?
+        .ok_or_else(|| failure(NAME, "button retired before callback"))?;
+    let rooted_source =
+        RootedValue::new(source_object).map_err(|source| source.into_runtime_error())?;
+    let event_data = event_data(rooted_source.value(), changes);
+    let rooted_event =
+        RootedValue::new(event_data).map_err(|source| source.into_runtime_error())?;
+    let value = token.resolve_in_context(runtime)?;
+    let mut args = vec![rooted_source.value().clone(), rooted_event.value().clone()];
+    let function = match value {
+        Value::Cell(cell) => {
+            args.extend(cell.data().iter().skip(1).cloned());
+            cell.data()
+                .first()
+                .expect("callback cell was validated")
+                .clone()
+        }
+        function => function,
+    };
+    work.check()?;
+    crate::call_feval_async_with_outputs_in_context(runtime, function, &args, 0).await?;
+    work.check()?;
+    Ok(GraphicsCallbackResult::Completed)
+}
+
+fn event_data(source: &Value, values: Option<(bool, bool)>) -> Value {
+    let (class, event) = match values {
+        Some(_) => ("matlab.ui.eventdata.ValueChangedData", "ValueChanged"),
+        None => ("matlab.ui.eventdata.ButtonPushedData", "ButtonPushed"),
+    };
+    let mut data = runmat_value::UnboundedObjectBuilder::with_property_capacity(
+        class,
+        if values.is_some() { 4 } else { 2 },
+    );
+    data.insert("Source".into(), source.clone());
+    data.insert(
+        "EventName".into(),
+        Value::CharArray(runmat_value::CharArray::new_row(event)),
+    );
+    if let Some((previous, value)) = values {
+        data.insert("PreviousValue".into(), Value::Bool(previous));
+        data.insert("Value".into(), Value::Bool(value));
+    }
+    Value::Object(data.finish())
+}

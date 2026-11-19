@@ -1,0 +1,335 @@
+//! MATLAB control arguments and properties, backed by the selected Figure.
+
+use super::*;
+use crate::call::FunctionArgumentView;
+use runmat_plot::plots::app_control::MAX_APP_CONTROL_TEXT_BYTES;
+
+pub async fn create_label(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    runtime
+        .scope(construct(runtime, args, AppControlKind::Label, "uilabel"))
+        .await
+}
+
+pub async fn create_button(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    runtime
+        .scope(construct(
+            runtime,
+            args,
+            AppControlKind::PushButton,
+            "uibutton",
+        ))
+        .await
+}
+
+async fn construct(
+    runtime: &RuntimeContext,
+    mut args: FunctionArgumentView<'_>,
+    mut kind: AppControlKind,
+    name: &'static str,
+) -> BuiltinResult<RootedValue> {
+    let work = CoordinateWork::admit(Some(runtime), name)?;
+    let parent = if matches!(
+        args.first(),
+        Some(Value::HandleObject(_) | Value::Object(_))
+    ) {
+        let (parent, properties) = args.split_first().expect("checked parent");
+        args = properties;
+        Some(parent)
+    } else {
+        None
+    };
+    if kind == AppControlKind::PushButton && !args.len().is_multiple_of(2) {
+        let (style, properties) = args.split_first().expect("odd arguments");
+        kind = match text(style, 8, name)?.to_ascii_lowercase().as_str() {
+            "push" => AppControlKind::PushButton,
+            "state" => AppControlKind::StateButton { value: false },
+            _ => return Err(failure(name, "button style must be 'push' or 'state'")),
+        };
+        args = properties;
+    }
+    let mut frame = AppControlFrame::defaults(0, kind);
+    let callback = edit(&mut frame, args, name)?;
+    let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
+    retirement.arm();
+    let action = activation::prepare(runtime, kind, callback, name)?;
+    work.check()?;
+    if let Some(parent) = parent {
+        return create_with_action(runtime, parent, frame, action).await;
+    }
+
+    // Use the real uifigure owner. A host attached to a different Figure
+    // can refuse this new surface; no ambient or numeric alias is substituted.
+    let parent_and_selection = {
+        let _entered = runtime.enter();
+        let (initial, tag) = super::super::super::properties::prepare_app_figure(
+            FunctionArgumentView::from_slice(&[]),
+            name,
+        )?;
+        let parent = create_app_figure(initial, tag, || work.check())?;
+        let selection =
+            super::super::super::properties::select_graphics_property(parent.value(), name)?
+                .ok_or_else(|| failure(name, "new app figure has no live receiver"))?;
+        (parent, selection)
+    };
+    let (parent, selection) = parent_and_selection;
+    let mut cleanup = ProvisionalFigure {
+        runtime,
+        parent: Some(selection.figure_receiver().clone()),
+        name,
+    };
+    work.check()?;
+    let control = create_with_action(runtime, parent.value(), frame, action).await?;
+    let _ = cleanup.parent.take();
+    Ok(control)
+}
+
+struct ProvisionalFigure<'a> {
+    runtime: &'a RuntimeContext,
+    parent: Option<GraphicsReceiverRef>,
+    name: &'static str,
+}
+
+impl Drop for ProvisionalFigure<'_> {
+    fn drop(&mut self) {
+        if let Some(parent) = self.parent.take() {
+            let _entered = self.runtime.enter();
+            let _ = close_figure_receiver(self.name, &parent);
+        }
+    }
+}
+
+pub(crate) async fn set(
+    runtime: Option<&RuntimeContext>,
+    selection: &GraphicsPropertySelection,
+    args: FunctionArgumentView<'_>,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let runtime = runtime.ok_or_else(|| failure(name, "requires the original runtime"))?;
+    let work = CoordinateWork::admit(Some(runtime), name)?;
+    if args.len() == 2 && text(&args[0], 32, name).is_ok_and(|key| is_callback(&key)) {
+        let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
+        retirement.arm();
+        let kind = {
+            let guard = registry();
+            let state = selection
+                .validate(&guard)
+                .map_err(|error| map_figure_error(name, error))?;
+            let slot = owned_slot(runtime, selection, state, name)?;
+            state
+                .figure
+                .app_control_frames()
+                .iter()
+                .find(|frame| frame.slot == slot)
+                .ok_or_else(|| failure(name, "control retired"))?
+                .kind
+        };
+        let key = text(&args[0], 32, name)?;
+        if !callback_matches(&key, kind) {
+            return Err(failure(
+                name,
+                "callback property belongs to another control kind",
+            ));
+        }
+        let action = activation::prepare(runtime, kind, Some(&args[1]), name)?;
+        work.check()?;
+        selection
+            .ensure_current()
+            .map_err(|error| map_figure_error(name, error))?;
+        return match action {
+            Some(action) => {
+                activation::install(runtime, selection.receiver().clone(), action, name)
+            }
+            None => activation::clear_push(runtime, selection, name),
+        };
+    }
+    let defer = runtime.graphics_callback_mutation().is_some();
+    let ((), updated) = update_frame(
+        runtime,
+        &work,
+        selection,
+        name,
+        |frame| {
+            if edit(frame, args, name)?.is_some() {
+                return Err(failure(name, "assign a callback property separately"));
+            }
+            Ok(())
+        },
+        defer,
+    )?;
+    if let Some((service, scene)) = updated {
+        let mut correction = RepaintOnDrop {
+            runtime,
+            parent: Some(scene.receiver.clone()),
+        };
+        if !defer {
+            present(runtime, service.as_ref(), &scene).await?;
+            work.check()?;
+        }
+        let _ = correction.parent.take();
+        notify_current(&scene);
+    }
+    Ok(())
+}
+
+fn edit<'a>(
+    frame: &mut AppControlFrame,
+    args: FunctionArgumentView<'a>,
+    name: &'static str,
+) -> BuiltinResult<Option<&'a Value>> {
+    if !args.len().is_multiple_of(2) {
+        return Err(failure(name, "control properties require name-value pairs"));
+    }
+    if args.len() > 64 {
+        return Err(failure(name, "too many control properties"));
+    }
+    let mut callback = None;
+    for pair in args.chunks_exact(2) {
+        let key = text(pair.get(0).expect("property pair"), 32, name)?;
+        let value = pair.get(1).expect("property pair");
+        match key.to_ascii_lowercase().as_str() {
+            "text" => frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?,
+            "position" => frame.position = numeric_row(value, name)?,
+            "fontsize" => frame.points = number(value, name)?,
+            "fontcolor" => frame.font_color = Some(parse_color(value, name)?),
+            "backgroundcolor" => {
+                frame.background_color = if text(value, 64, name)
+                    .is_ok_and(|s| s.eq_ignore_ascii_case("none"))
+                    && frame.kind == AppControlKind::Label
+                {
+                    None
+                } else {
+                    Some(parse_color(value, name)?)
+                };
+            }
+            "horizontalalignment" => {
+                frame.alignment = match text(value, 8, name)?.to_ascii_lowercase().as_str() {
+                    "left" => AppTextAlignment::Left,
+                    "center" => AppTextAlignment::Center,
+                    "right" => AppTextAlignment::Right,
+                    _ => {
+                        return Err(failure(
+                            name,
+                            "alignment must be 'left', 'center' or 'right'",
+                        ))
+                    }
+                };
+            }
+            "wordwrap" => frame.wrap = on_off(value, name)?,
+            "visible" => frame.visible = on_off(value, name)?,
+            "enable" if frame.kind != AppControlKind::Label => frame.enabled = on_off(value, name)?,
+            "value" if matches!(frame.kind, AppControlKind::StateButton { .. }) => {
+                frame.kind = AppControlKind::StateButton {
+                    value: on_off(value, name)?,
+                };
+            }
+            key if callback_matches(key, frame.kind) => callback = Some(value),
+            _ => return Err(failure(name, "unsupported control property")),
+        }
+    }
+    if !frame.is_valid() {
+        return Err(failure(
+            name,
+            "control properties are outside the admitted bounds",
+        ));
+    }
+    Ok(callback)
+}
+
+fn is_callback(key: &str) -> bool {
+    key.eq_ignore_ascii_case("ButtonPushedFcn") || key.eq_ignore_ascii_case("ValueChangedFcn")
+}
+
+fn callback_matches(key: &str, kind: AppControlKind) -> bool {
+    (key.eq_ignore_ascii_case("ButtonPushedFcn") && kind == AppControlKind::PushButton)
+        || (key.eq_ignore_ascii_case("ValueChangedFcn")
+            && matches!(kind, AppControlKind::StateButton { .. }))
+}
+
+pub(super) fn text(value: &Value, max: usize, name: &'static str) -> BuiltinResult<String> {
+    match value {
+        Value::CharArray(chars)
+            if matches!(chars.shape(), [1, _] | [0, 0]) && chars.data().len() <= max => {}
+        Value::String(runmat_value::StringElement::Text(text)) if text.as_str().len() <= max => {}
+        _ => return Err(failure(name, "expected bounded scalar text")),
+    }
+    super::super::super::style::value_as_string(value)
+        .ok()
+        .flatten()
+        .filter(|value| value.len() <= max)
+        .ok_or_else(|| failure(name, "expected bounded scalar text"))
+}
+
+fn number(value: &Value, name: &'static str) -> BuiltinResult<f64> {
+    match value {
+        Value::Num(value) => Some(*value),
+        Value::Int(value) => Some(value.to_f64()),
+        Value::Tensor(value) if value.len() == 1 => value
+            .numeric_value_at(0)
+            .map(runmat_value::NumericScalar::materialize_f64),
+        _ => None,
+    }
+    .filter(|value| value.is_finite())
+    .ok_or_else(|| failure(name, "expected a finite numeric scalar"))
+}
+
+fn numeric_row<const N: usize>(value: &Value, name: &'static str) -> BuiltinResult<[f64; N]> {
+    let Value::Tensor(tensor) = value else {
+        return Err(failure(name, "expected a real numeric row vector"));
+    };
+    if tensor.shape() != [1, N] {
+        return Err(failure(name, "unexpected property vector shape"));
+    }
+    let mut result = [0.0; N];
+    for (index, output) in result.iter_mut().enumerate() {
+        *output = tensor
+            .numeric_value_at(index)
+            .map(runmat_value::NumericScalar::materialize_f64)
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| failure(name, "property vector must be finite"))?;
+    }
+    Ok(result)
+}
+
+fn parse_color(value: &Value, name: &'static str) -> BuiltinResult<[f64; 3]> {
+    if matches!(value, Value::CharArray(_) | Value::String(_)) {
+        let text = text(value, 32, name)?;
+        return super::super::super::style::color_from_name_or_token(&text)
+            .map(|color| [color.x, color.y, color.z].map(f64::from))
+            .ok_or_else(|| failure(name, "unsupported control color"));
+    }
+    let color: [f64; 3] = numeric_row(value, name)?;
+    if color.iter().all(|value| (0.0..=1.0).contains(value)) {
+        Ok(color)
+    } else {
+        Err(failure(name, "RGB components must be in [0, 1]"))
+    }
+}
+
+fn on_off(value: &Value, name: &'static str) -> BuiltinResult<bool> {
+    match value {
+        Value::Bool(value) => return Ok(*value),
+        Value::LogicalArray(value) if value.data.len() == 1 => return Ok(value.data[0] != 0),
+        Value::CharArray(_) | Value::String(_) => {
+            match text(value, 3, name)?.to_ascii_lowercase().as_str() {
+                "on" => return Ok(true),
+                "off" => return Ok(false),
+                _ => {}
+            }
+        }
+        _ => match number(value, name)? {
+            0.0 => return Ok(false),
+            1.0 => return Ok(true),
+            _ => {}
+        },
+    }
+    Err(failure(
+        name,
+        "expected 'on', 'off', a logical, or numeric zero or one",
+    ))
+}
