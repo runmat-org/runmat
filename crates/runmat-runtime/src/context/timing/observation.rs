@@ -1,6 +1,9 @@
 //! Physical observations are separate from injectable language time.
 use std::{fmt, rc::Rc, time::Duration};
 
+#[cfg(not(target_arch = "wasm32"))]
+mod resolution;
+
 /// Timer modes have distinct meanings; unsupported modes never alias another.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RuntimeObservationClockMode {
@@ -13,12 +16,21 @@ pub enum RuntimeObservationClockMode {
 struct Domain {
     #[cfg(not(target_arch = "wasm32"))]
     origin: runmat_time::Instant,
+    nominal_resolution: Option<Duration>,
 }
 
 /// Opaque, process-local identity retained by both the clock and its samples.
 /// No numeric ID or serialized value can construct or select a clock domain.
 #[derive(Clone)]
 pub struct RuntimeObservationClockDomain(Rc<Domain>);
+
+impl RuntimeObservationClockDomain {
+    /// Kernel-reported resolution of this exact monotonic timer. This is
+    /// neither measurement overhead nor a processor-frequency estimate.
+    pub fn nominal_resolution(&self) -> Option<Duration> {
+        self.0.nominal_resolution
+    }
+}
 
 impl PartialEq for RuntimeObservationClockDomain {
     fn eq(&self, other: &Self) -> bool {
@@ -108,7 +120,10 @@ pub(super) fn platform(origin: runmat_time::Instant) -> Option<RuntimePhysicalOb
     #[cfg(not(target_arch = "wasm32"))]
     {
         Some(RuntimePhysicalObservationClock {
-            domain: RuntimeObservationClockDomain(Rc::new(Domain { origin })),
+            domain: RuntimeObservationClockDomain(Rc::new(Domain {
+                origin,
+                nominal_resolution: resolution::platform(),
+            })),
         })
     }
     #[cfg(target_arch = "wasm32")]
@@ -125,9 +140,18 @@ mod tests {
     #[test]
     fn physical_samples_keep_domains_and_do_not_subtract_epoch_adjustments() {
         let clock = platform(runmat_time::Instant::now()).unwrap();
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        assert!(clock
+            .domain()
+            .nominal_resolution()
+            .is_some_and(|step| !step.is_zero()));
         let first = clock.observe().unwrap();
         let second = clock.clone().observe().unwrap();
         assert_eq!(first.domain(), second.domain());
+        assert_eq!(
+            first.domain().nominal_resolution(),
+            clock.domain().nominal_resolution()
+        );
         assert!(second.checked_elapsed_since(&first).is_ok());
         let other = platform(runmat_time::Instant::now())
             .unwrap()

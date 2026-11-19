@@ -53,7 +53,7 @@ pub use profiler::{
     ProfilerFunctionTotals, ProfilerHistoryMode, ProfilerHistoryObservation, ProfilerInfoProjection,
     ProfilerInvocationObservation, ProfilerLanguageProjection, ProfilerLineKind,
     ProfilerLineObservation, ProfilerOptions, ProfilerReportPrerequisites, ProfilerSnapshot,
-    ProfilerSnapshotHistoryObservation, RuntimeProfilerFrame,
+    ProfilerSnapshotHistoryObservation, ProfilerTruncatedBy, RuntimeProfilerFrame,
     ProfilerScriptDefinition, ProfilerScriptSource, ProfilerScriptSourceEvidence,
     ProfilerDefinitionSource, ProfilerDefinitionTarget,
     ProfilerFunctionMetadataRecipe, ProfilerNameOwnerRecipe,

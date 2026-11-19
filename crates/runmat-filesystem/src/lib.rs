@@ -731,6 +731,13 @@ pub trait FsProvider: Send + Sync + 'static {
         ))
     }
 
+    /// Capability metadata for workspace operations that need to check before
+    /// creating directories or staging related files. Publication still
+    /// checks the current authority and validates the destination.
+    fn supports_atomic_replace(&self) -> bool {
+        false
+    }
+
     async fn read_many(&self, paths: &[PathBuf]) -> io::Result<Vec<ReadManyEntry>> {
         let mut entries = Vec::with_capacity(paths.len());
         for path in paths {

@@ -194,6 +194,43 @@ with `otell search 'runtime.prepare_product|runtime.compile|runtime.prepare_work
 Compare the same script, precision, project/session state, renderer attachment and
 logging level; a fresh in-memory session is a control, not an equivalent app benchmark.
 
+## Exporting supplied profiler results
+
+Runtime hosts can call `RuntimeContext::export_profiler_html` with a rooted
+profiler result and a directory on the selected filesystem. The result must
+contain `FunctionTable` with `FunctionName`, `NumCalls`, and `TotalTime`.
+The exporter includes `ExecutedLines` when the supplied report contains
+those measurements. It never opens files named in the report.
+
+The exporter writes one page per function and publishes `index.html` after
+the pages it links to have been written. It requires an unrestricted
+workspace and a filesystem with atomic replacement. It accepts up to 4,096
+function rows and 16 MiB of HTML. Earlier function pages can remain in the
+directory after a replacement or an interrupted export.
+
+In the native language runtime, `profsave(profinfo)` writes to the
+`profile_results` directory. Supply a second argument to select a different
+directory. The zero-argument form needs the complete current profiler report
+and remains unavailable. See the [R2026a `profsave` reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/profsave.html).
+
+Use `s = profile('status')` to inspect the native session. Standard native
+sessions select a budget on first use, with ceilings of 65,536 invocations,
+65,536 line records and 5,000,000 history events. Hosts can select an explicit
+budget before first use; managed and child sessions require a host-selected
+budget. The full
+`profile('info')` output, viewer and non-performance timers remain unavailable.
+If the selected collector fills its invocation or line budget, it stops
+recording and retains the data it has. The profiled program keeps running.
+Start a new collection with `profile on` after a stop caused by capacity.
+
+Stopped profiler snapshots retain the nominal resolution of their selected
+monotonic clock. Linux and macOS query the same clocks used by [Rust 1.90's
+Unix Instant](https://github.com/rust-lang/rust/blob/1.90.0/library/std/src/sys/pal/unix/time.rs);
+Windows queries the frequency of the matching [performance
+counter](https://learn.microsoft.com/en-us/windows/win32/api/profileapi/nf-profileapi-queryperformancefrequency).
+This resolution is not a CPU-frequency estimate or a measurement of profiler
+overhead. The snapshot keeps it after a session changes timing providers.
+
 ## Direct-call Overhead
 
 The direct-call microbenchmark compares scalar `strcmp` and scalar/array `numel` calls with and without a placement session:

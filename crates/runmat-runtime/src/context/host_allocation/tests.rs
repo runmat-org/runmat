@@ -1543,12 +1543,15 @@ fn profiler_report_keeps_original_cancellation_when_host_rebinds_during_capture(
 
 #[test]
 fn profiler_language_ingress_refuses_a_replacement_generation_after_yield() {
-    use crate::context::{ProfilerControlBudget, ProfilerHistoryMode};
+    use crate::context::{ProfilerCapacities, ProfilerControlBudget, ProfilerHistoryMode};
     use crate::execution::{CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService};
     use std::{error::Error, future::Future, num::NonZeroU64, task::Poll};
 
     for finite in [false, true] {
-        for (word, outputs) in [("status", 1), ("-nohistory", 0)] {
+        for (word, outputs) in [("status", 1), ("-nohistory", 0), ("info", 1)] {
+            if word == "info" && cfg!(target_arch = "wasm32") {
+                continue;
+            }
             let ledger = finite.then(|| ManagedHostEffectLedger::new(65_536));
             let ports = ledger
                 .as_ref()
@@ -1582,6 +1585,19 @@ fn profiler_language_ingress_refuses_a_replacement_generation_after_yield() {
                     maximum_history: 4,
                 })
                 .unwrap();
+            if word == "info" {
+                let prepared = runtime
+                    .prepare_profiler_collector(
+                        ProfilerCapacities {
+                            invocations: 4,
+                            history: 4,
+                            lines: 0,
+                        },
+                        ProfilerHistoryMode::Timestamp,
+                    )
+                    .unwrap();
+                runtime.commit_profiler_collector(prepared).unwrap();
+            }
             let args = crate::call::BuiltinArguments::from_borrowed(
                 &[Value::CharArray(runmat_value::CharArray::new_row(word))],
                 Some(&runtime),
@@ -1590,7 +1606,14 @@ fn profiler_language_ingress_refuses_a_replacement_generation_after_yield() {
             let mut call = Box::pin(runtime.dispatch_selected_profile_arguments(args, outputs));
             let mut cx = std::task::Context::from_waker(futures::task::noop_waker_ref());
             assert!(call.as_mut().poll(&mut cx).is_pending());
-            let _scope = runtime.scoped_cancellation_token(successor.token());
+            if word == "info" {
+                assert!(call.as_mut().poll(&mut cx).is_pending());
+                assert!(
+                    !runtime.profiler_collector_status().unwrap().running,
+                    "info reached its stopped snapshot, past argument decoding"
+                );
+            }
+            let scope = runtime.scoped_cancellation_token(successor.token());
             let Poll::Ready(Err(error)) = call.as_mut().poll(&mut cx) else {
                 panic!("a pending profiler command must keep its original generation");
             };
@@ -1607,6 +1630,10 @@ fn profiler_language_ingress_refuses_a_replacement_generation_after_yield() {
                 ProfilerHistoryMode::Timestamp
             );
             drop(call);
+            drop(scope);
+            if word == "info" {
+                runtime.clear_profiler_collector().unwrap();
+            }
             if let Some(ledger) = ledger {
                 assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
                 assert_eq!(ledger.snapshot().live_claimed_bytes, 0);

@@ -446,6 +446,9 @@ impl FsProvider for SelectedFsProvider {
         self.require_absolute(path)?;
         self.inner.atomic_replace(path, bytes).await
     }
+    fn supports_atomic_replace(&self) -> bool {
+        self.write && self.inner.supports_atomic_replace()
+    }
     async fn read_many(&self, paths: &[PathBuf]) -> io::Result<Vec<ReadManyEntry>> {
         self.require_read()?;
         for path in paths {

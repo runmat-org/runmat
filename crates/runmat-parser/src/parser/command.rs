@@ -177,6 +177,14 @@ const COMMAND_VERBS: &[CommandVerb] = &[
         arg_kind: OPTIONAL_PATH_WORDS,
     },
     CommandVerb {
+        name: "profile",
+        arg_kind: CommandArgKind::StringifyWords,
+    },
+    CommandVerb {
+        name: "profsave",
+        arg_kind: CommandArgKind::Any,
+    },
+    CommandVerb {
         name: "addpath",
         arg_kind: REQUIRED_PATH_WORDS,
     },
@@ -559,6 +567,7 @@ impl Parser {
     fn can_parse_dash_option_arg(&self, verb: &str) -> bool {
         verb.eq_ignore_ascii_case("clearvars")
             || verb.eq_ignore_ascii_case("print")
+            || verb.eq_ignore_ascii_case("profile")
             || verb.eq_ignore_ascii_case("dbstack")
             || verb.eq_ignore_ascii_case("dbstatus")
             || self.can_parse_path_word_arg(verb)

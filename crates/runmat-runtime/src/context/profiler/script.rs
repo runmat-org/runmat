@@ -132,9 +132,9 @@ impl RuntimeContext {
                 ProfilerCollectorError::InvalidSemanticSource,
             ));
         }
-        let guard = self
-            .begin_profiler_invocation(self.profiler_parent_for_new_frame())
-            .map_err(collection_error)?;
+        let Some(guard) = self.admit_profiler_frame()? else {
+            return Ok(self.unobserved_profiler_frame());
+        };
         {
             let mut state = self.state().profiler.borrow_mut();
             let entry = &mut state.collector.as_mut().unwrap().invocations[guard.id.ordinal];

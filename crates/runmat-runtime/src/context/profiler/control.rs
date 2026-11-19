@@ -1,5 +1,6 @@
 //! Parsed Rust control requests. Language ABI/publication remains separate.
 use super::*;
+use crate::context::host_allocation::CapturedHostAllocation;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProfilerOptions {
@@ -153,6 +154,12 @@ pub struct ProfilerControlBudget {
     pub lines: usize,
     pub maximum_history: usize,
 }
+
+const STANDARD_NATIVE_BUDGET: ProfilerControlBudget = ProfilerControlBudget {
+    invocations: 65_536,
+    lines: 65_536,
+    maximum_history: 5_000_000,
+};
 pub struct ProfilerControlStatus {
     pub options: ProfilerOptions,
     pub collector: Option<ProfilerCollectorStatus>,
@@ -164,6 +171,30 @@ pub enum ProfilerControlResult {
 }
 
 impl RuntimeContext {
+    /// Ordinary native root sessions may choose the bounded default on first
+    /// use. An explicit embedding budget selected before that still wins.
+    /// This capability allocates no collector or history backing.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn enable_native_profiler_control_defaults(&self) {
+        if self.startup_mode() == super::super::RuntimeStartupMode::Standard {
+            self.state().profiler.borrow_mut().native_control_defaults = true;
+        }
+    }
+
+    pub(super) fn use_native_profiler_control_defaults(
+        &self,
+        captured: &CapturedHostAllocation,
+    ) -> Result<Option<ProfilerControlBudget>, ProfilerCollectorError> {
+        if !self.state().profiler.borrow().native_control_defaults
+            || captured.control_owner().is_some()
+        {
+            return Ok(None);
+        }
+        captured.check(self)?;
+        self.publish_profiler_control_budget(STANDARD_NATIVE_BUDGET)?;
+        Ok(Some(STANDARD_NATIVE_BUDGET))
+    }
+
     /// Select this session's immutable language-control ceiling before a
     /// collector exists. These numbers grant no memory or clock authority.
     pub fn install_profiler_control_budget(
@@ -183,6 +214,13 @@ impl RuntimeContext {
         if let Some(owner) = HostControlAllocationOwner::capture(self)? {
             owner.checkpoint(self)?;
         }
+        self.publish_profiler_control_budget(budget)
+    }
+
+    fn publish_profiler_control_budget(
+        &self,
+        budget: ProfilerControlBudget,
+    ) -> Result<(), ProfilerCollectorError> {
         let mut state = self.state().profiler.borrow_mut();
         if let Some(selected) = state.control_budget {
             return if selected == budget {
@@ -220,6 +258,16 @@ impl RuntimeContext {
         &self,
         request: ProfilerControlRequest,
         budget: ProfilerControlBudget,
+    ) -> Result<ProfilerControlResult, ProfilerCollectorError> {
+        self.control_profiler_with_capture(request, budget, None)
+            .await
+    }
+
+    pub(super) async fn control_profiler_with_capture(
+        &self,
+        request: ProfilerControlRequest,
+        budget: ProfilerControlBudget,
+        captured: Option<&CapturedHostAllocation>,
     ) -> Result<ProfilerControlResult, ProfilerCollectorError> {
         let budget =
             self.profiler_control_budget()
@@ -262,10 +310,11 @@ impl RuntimeContext {
                         self.set_profiler_running(false)?;
                     }
                 }
-                return self
-                    .snapshot_stopped_profiler()
-                    .await
-                    .map(ProfilerControlResult::Info);
+                let snapshot = match captured {
+                    Some(captured) => self.snapshot_stopped_profiler_captured(captured).await,
+                    None => self.snapshot_stopped_profiler().await,
+                }?;
+                return Ok(ProfilerControlResult::Info(snapshot));
             }
             Some(ProfilerAction::Resume) if before.collector.is_some() => {
                 if options != before.options {
@@ -284,19 +333,21 @@ impl RuntimeContext {
                 if history > budget.maximum_history {
                     return Err(ProfilerCollectorError::InvalidCapacities);
                 }
-                let mut prepared = self.prepare_profiler_collector(
+                let mut prepared = self.prepare_profiler_collector_with_capture(
                     ProfilerCapacities {
                         invocations: budget.invocations,
                         history,
                         lines: budget.lines,
                     },
                     options.history,
+                    captured,
                 )?;
                 prepared.options = Some(options);
                 self.commit_profiler_collector_owned(
                     prepared,
                     request.action == Some(ProfilerAction::On)
                         && self.profiler_control_budget().is_some(),
+                    captured,
                 )?;
             }
             None if before.collector.is_some() => {
@@ -355,6 +406,9 @@ impl RuntimeContext {
             }
             if collector.fault.is_some() {
                 return Err(ProfilerCollectorError::Invalidated);
+            }
+            if resume && collector.truncated_by.is_some() {
+                return Err(ProfilerCollectorError::CapacityExhausted);
             }
             if options.history != collector.history_mode
                 && (!collector.invocations.is_empty()

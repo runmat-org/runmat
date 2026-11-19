@@ -1,5 +1,6 @@
 //! Immutable observations with independently admitted storage; no MATLAB schema.
 use super::*;
+use crate::context::host_allocation::CapturedHostAllocation;
 
 pub struct ProfilerFunctionTotals {
     identity: SemanticIdentity,
@@ -120,7 +121,7 @@ impl ProfilerSnapshot {
         false
     }
     pub fn clock_precision(&self) -> Option<Duration> {
-        None
+        self.clock_domain.nominal_resolution()
     }
     pub fn clock_speed_hz(&self) -> Option<f64> {
         None
@@ -181,6 +182,28 @@ pub(super) async fn checkpoint(
     }
     Ok(())
 }
+
+fn check_capture(
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+) -> Result<(), ProfilerCollectorError> {
+    captured.check(runtime).map_err(|cause| match cause {
+        HostAllocationError::Cancelled => ProfilerCollectorError::Cancelled,
+        other => ProfilerCollectorError::Allocation(other),
+    })
+}
+
+async fn checkpoint_snapshot(
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+    cooperation: &mut crate::execution::CpuCooperationBudget,
+) -> Result<(), ProfilerCollectorError> {
+    let turn = cooperation.checkpoint(1).await;
+    check_capture(runtime, captured)?;
+    turn.map_err(|error| {
+        ProfilerCollectorError::Cooperation(error.into_runtime_error_in_context(Some(runtime)))
+    })
+}
 fn push<T>(vec: &mut HostControlVec<T>, value: T) -> Result<(), ProfilerCollectorError> {
     vec.try_push(value)
         .map_err(|_| ProfilerCollectorError::CapacityExhausted)
@@ -198,6 +221,15 @@ impl RuntimeContext {
     pub async fn snapshot_stopped_profiler(
         &self,
     ) -> Result<ProfilerSnapshot, ProfilerCollectorError> {
+        let captured = CapturedHostAllocation::capture(self)?;
+        self.snapshot_stopped_profiler_captured(&captured).await
+    }
+
+    pub(super) async fn snapshot_stopped_profiler_captured(
+        &self,
+        captured: &CapturedHostAllocation,
+    ) -> Result<ProfilerSnapshot, ProfilerCollectorError> {
+        check_capture(self, captured)?;
         let status = self
             .profiler_collector_status()
             .ok_or(ProfilerCollectorError::NotRunning)?;
@@ -229,9 +261,9 @@ impl RuntimeContext {
                 domain,
             )
         };
-        let owner = HostControlAllocationOwner::capture(self)?;
+        let owner = captured.control_owner();
         let mut cooperation = self.cpu_cooperation();
-        checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+        checkpoint_snapshot(self, captured, &mut cooperation).await?;
         let mut invocations: HostControlVec<FrozenInvocation> =
             HostControlVec::with_capacity(status.invocations, owner.as_ref())?;
         let mut mapping: HostControlVec<Option<usize>> =
@@ -249,7 +281,7 @@ impl RuntimeContext {
             clock_domain: domain,
         };
         for index in 0..status.invocations {
-            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            checkpoint_snapshot(self, captured, &mut cooperation).await?;
             let state = self.state().profiler.borrow();
             gate.check(&state)?;
             let entry = &state.collector.as_ref().unwrap().invocations[index];
@@ -278,7 +310,7 @@ impl RuntimeContext {
         // Copy history without inventing exits or timestamps for missing events.
         let mut history = HostControlVec::with_capacity(status.history, owner.as_ref())?;
         for index in 0..status.history {
-            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            checkpoint_snapshot(self, captured, &mut cooperation).await?;
             let state = self.state().profiler.borrow();
             gate.check(&state)?;
             let entry = &state.collector.as_ref().unwrap().history[index];
@@ -292,7 +324,7 @@ impl RuntimeContext {
             )?;
         }
         for index in 0..status.line_records {
-            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            checkpoint_snapshot(self, captured, &mut cooperation).await?;
             let state = self.state().profiler.borrow();
             gate.check(&state)?;
             push(
@@ -305,7 +337,7 @@ impl RuntimeContext {
         }
         drop(gate);
         for (ordinal, invocation) in invocations.iter().enumerate() {
-            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            checkpoint_snapshot(self, captured, &mut cooperation).await?;
             if invocation.id.ordinal != ordinal {
                 return Err(ProfilerCollectorError::InvalidParent);
             }
@@ -329,7 +361,7 @@ impl RuntimeContext {
             };
             let mut selected = None;
             for (index, function) in snapshot.functions.iter().enumerate() {
-                checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+                checkpoint_snapshot(self, captured, &mut cooperation).await?;
                 if lines::same_identity(identity, &function.identity) {
                     selected = Some(index);
                     break;
@@ -364,7 +396,7 @@ impl RuntimeContext {
             let mut repeated_ancestor = None;
             let mut intervening_definition = false;
             while let Some(parent) = ancestor {
-                checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+                checkpoint_snapshot(self, captured, &mut cooperation).await?;
                 if mapping[parent.ordinal] == Some(index) {
                     repeated_ancestor = Some(parent);
                     snapshot.indirect_recursion |= intervening_definition;
@@ -383,7 +415,7 @@ impl RuntimeContext {
                     if entry == repeated {
                         break;
                     }
-                    checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+                    checkpoint_snapshot(self, captured, &mut cooperation).await?;
                     if let Some(row) = mapping[entry.ordinal] {
                         snapshot.functions[row].observed_recursion = true;
                     }
@@ -408,7 +440,7 @@ impl RuntimeContext {
             if let Some(parent) = invocation.parent.and_then(|parent| mapping[parent.ordinal]) {
                 let mut edge_index = None;
                 for (i, edge) in snapshot.edges.iter().enumerate() {
-                    checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+                    checkpoint_snapshot(self, captured, &mut cooperation).await?;
                     if edge.parent == parent && edge.child == index {
                         edge_index = Some(i);
                         break;
@@ -446,7 +478,7 @@ impl RuntimeContext {
             }
         }
         for (ordinal, invocation) in invocations.iter().enumerate() {
-            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            checkpoint_snapshot(self, captured, &mut cooperation).await?;
             push(
                 &mut snapshot.invocations,
                 ProfilerInvocationObservation {
@@ -463,7 +495,7 @@ impl RuntimeContext {
             )?;
         }
         for event in history.iter() {
-            checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+            checkpoint_snapshot(self, captured, &mut cooperation).await?;
             if invocations
                 .get(event.invocation.ordinal)
                 .is_none_or(|entry| entry.id != event.invocation)
@@ -480,7 +512,7 @@ impl RuntimeContext {
                 },
             )?;
         }
-        checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+        checkpoint_snapshot(self, captured, &mut cooperation).await?;
         Ok(snapshot)
     }
 }
