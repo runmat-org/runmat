@@ -289,8 +289,8 @@ mod tests {
 
     struct Tab;
     impl RuntimeWebViewerTab for Tab {
-        fn close(&self) -> RuntimeServiceFuture<Result<(), RuntimeError>> {
-            Box::pin(async { Ok(()) })
+        fn close(&self, _: CancellationToken) -> RuntimeServiceFuture<WebViewerCommitOutcome> {
+            Box::pin(async { WebViewerCommitOutcome::Committed })
         }
     }
 

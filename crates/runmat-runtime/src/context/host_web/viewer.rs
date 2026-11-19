@@ -4,6 +4,7 @@ use crate::context::{
     RuntimeContext, RuntimeContextState, RuntimeHostService, RuntimeServiceFuture,
 };
 use crate::RuntimeError;
+use runmat_execution::CancellationToken;
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
@@ -32,7 +33,12 @@ pub struct WebViewerRequest {
 /// slots and manual dismissal. A retry on a retired tab must acknowledge its
 /// retirement without closing a different tab.
 pub trait RuntimeWebViewerTab {
-    fn close(&self) -> RuntimeServiceFuture<Result<(), RuntimeError>>;
+    /// Close this exact tab generation. Check cancellation before the host
+    /// effect and report the acknowledged outcome of the selected close.
+    fn close(
+        &self,
+        cancellation: CancellationToken,
+    ) -> RuntimeServiceFuture<WebViewerCommitOutcome>;
 }
 
 /// Nonserializable tab authority bound to the original session and host.
@@ -120,15 +126,25 @@ impl WebViewerTab {
 enum TabState {
     Open,
     Closing,
+    CloseUnconfirmed,
     Closed,
 }
 
-struct ClosingTab<'a>(&'a Cell<TabState>);
+struct ClosingTab<'a> {
+    state: &'a Cell<TabState>,
+    submitted: bool,
+}
 
 impl Drop for ClosingTab<'_> {
     fn drop(&mut self) {
-        if self.0.get() == TabState::Closing {
-            self.0.set(TabState::Open);
+        if self.state.get() == TabState::Closing {
+            // A cancelled or abandoned future cannot make an outstanding
+            // close safe to retry. The presenter can still retire the tab.
+            self.state.set(if self.submitted {
+                TabState::CloseUnconfirmed
+            } else {
+                TabState::Open
+            });
         }
     }
 }
@@ -158,6 +174,7 @@ impl RuntimeContext {
                     "RunMat:web:ViewerClosePending",
                 ))
             }
+            TabState::CloseUnconfirmed => return Err(close_unconfirmed(None)),
             TabState::Closed => {
                 return Err(viewer_error(
                     "HTML Viewer tab is closed",
@@ -165,14 +182,42 @@ impl RuntimeContext {
                 ))
             }
         }
-        let _attempt = ClosingTab(&tab.state);
-        self.cpu_cooperation()
-            .await_cancellable(async { tab.operation.close().await })
-            .await
-            .map_err(|error| error.into_runtime_error_in_context(Some(self)))??;
-        tab.retire();
-        Ok(())
+        let mut attempt = ClosingTab {
+            state: &tab.state,
+            submitted: false,
+        };
+        let budget = self.cpu_cooperation();
+        use presentation::ViewerEffectObservation;
+        match presentation::observe_viewer_effect(self, &budget, |cancellation| {
+            attempt.submitted = true;
+            tab.operation.close(cancellation)
+        })
+        .await
+        {
+            ViewerEffectObservation::Committed => {
+                tab.retire();
+                Ok(())
+            }
+            ViewerEffectObservation::NotSubmitted(error)
+            | ViewerEffectObservation::Unchanged(error) => {
+                attempt.submitted = false;
+                Err(error)
+            }
+            ViewerEffectObservation::Unknown(error) => Err(close_unconfirmed(Some(error))),
+        }
     }
+}
+
+fn close_unconfirmed(source: Option<RuntimeError>) -> RuntimeError {
+    let mut error =
+        crate::build_runtime_error("Could not confirm whether the HTML Viewer tab closed")
+            .with_builtin("close")
+            .with_identifier("RunMat:web:ViewerCloseUnknown")
+            .with_gpu_gather_retry(crate::GpuGatherRetry::Never);
+    if let Some(source) = source {
+        error = error.with_source(source);
+    }
+    error.build()
 }
 
 fn viewer_owner_mismatch() -> RuntimeError {
@@ -212,16 +257,36 @@ mod tests {
     #[derive(Default)]
     struct Tab {
         defer_close: Cell<bool>,
+        reject_close: Cell<bool>,
+        cancel_at_close_ack: RefCell<Option<CancellationSource>>,
         close_calls: Cell<usize>,
     }
 
     impl RuntimeWebViewerTab for Tab {
-        fn close(&self) -> RuntimeServiceFuture<Result<(), RuntimeError>> {
+        fn close(
+            &self,
+            cancellation: CancellationToken,
+        ) -> RuntimeServiceFuture<WebViewerCommitOutcome> {
             self.close_calls.set(self.close_calls.get() + 1);
             if self.defer_close.get() {
                 Box::pin(std::future::pending())
+            } else if self.reject_close.replace(false) {
+                Box::pin(async {
+                    WebViewerCommitOutcome::Unchanged(viewer_error(
+                        "test presenter rejected the close",
+                        "RunMat:test:UnchangedViewer",
+                    ))
+                })
             } else {
-                Box::pin(async { Ok(()) })
+                let source = self.cancel_at_close_ack.borrow_mut().take();
+                Box::pin(async move {
+                    assert!(!cancellation.is_cancelled());
+                    if let Some(source) = source {
+                        source.cancel(CancellationReason::User);
+                        assert!(cancellation.is_cancelled());
+                    }
+                    WebViewerCommitOutcome::Committed
+                })
             }
         }
     }
@@ -571,6 +636,13 @@ mod tests {
         }
         assert_eq!(tab.close_calls.get(), 0);
 
+        tab.reject_close.set(true);
+        assert_eq!(
+            close(&selected, alias).unwrap_err().identifier(),
+            Some("RunMat:test:UnchangedViewer")
+        );
+        assert_eq!(isvalid(&selected, receiver), Value::Bool(true));
+
         tab.defer_close.set(true);
         let mut pending = Box::pin(close_builtin(
             Some(selected.clone()),
@@ -585,8 +657,13 @@ mod tests {
             Some("RunMat:web:ViewerClosePending")
         );
         drop(pending);
-        tab.defer_close.set(false);
-        assert_eq!(close(&selected, alias).unwrap(), 1.0);
+        assert_eq!(
+            close(&selected, alias).unwrap_err().identifier(),
+            Some("RunMat:web:ViewerCloseUnknown"),
+            "an unacknowledged submission cannot be retried"
+        );
+        assert_eq!(isvalid(&selected, receiver), Value::Bool(false));
+        opened.tab.retire();
         assert_eq!(
             block_on(selected.close_web_viewer(&opened))
                 .unwrap_err()
@@ -610,13 +687,17 @@ mod tests {
             close(&selected, receiver).unwrap_err().identifier(),
             Some("RunMat:close:InvalidHandle")
         );
-        successor_tab.retire();
+        let source = CancellationSource::new();
+        let race = selected.clone().with_cancellation_token(source.token());
+        successor.cancel_at_close_ack.replace(Some(source));
+        assert_eq!(close(&race, successor_receiver).unwrap(), 1.0);
+        assert_eq!(isvalid(&selected, successor_receiver), Value::Bool(false));
         assert_eq!(
             close(&selected, successor_receiver)
                 .unwrap_err()
                 .identifier(),
             Some("RunMat:close:InvalidHandle")
         );
-        assert_eq!(successor.close_calls.get(), 0);
+        assert_eq!(successor.close_calls.get(), 1);
     }
 }

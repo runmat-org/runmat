@@ -35,7 +35,7 @@ pub trait RuntimePreparedWebViewer {
 }
 
 pub enum WebViewerCommitOutcome {
-    /// No visible state changed; report the original rejection.
+    /// The requested tab change did not occur; report the original rejection.
     Unchanged(RuntimeError),
     /// The exact proposed tab change was acknowledged.
     Committed,
@@ -172,16 +172,48 @@ async fn commit(
     reservation: &PresentationReservation<'_>,
     publication: Box<dyn RuntimePreparedWebViewer>,
 ) -> Result<(), RuntimeError> {
-    let mut submitted = false;
     let mut new_owner = false;
+    let outcome = observe_viewer_effect(runtime, budget, |cancellation| {
+        new_owner = reservation.claim(runtime);
+        publication.commit(cancellation)
+    })
+    .await;
+    match outcome {
+        ViewerEffectObservation::Committed => Ok(()),
+        ViewerEffectObservation::NotSubmitted(error) => Err(error),
+        ViewerEffectObservation::Unchanged(error) => {
+            if new_owner {
+                reservation.tab.0.owner.borrow_mut().take();
+            }
+            Err(error)
+        }
+        ViewerEffectObservation::Unknown(error) => Err(unknown(error)),
+    }
+}
+
+pub(super) enum ViewerEffectObservation {
+    NotSubmitted(RuntimeError),
+    Unchanged(RuntimeError),
+    Committed,
+    Unknown(RuntimeError),
+}
+
+/// Preserve the exact acknowledgement when cancellation arrives in the same
+/// poll. Once submitted, a missing acknowledgement proves neither success nor
+/// failure. Callers decide how the exact tab remains addressable in that case.
+pub(super) async fn observe_viewer_effect(
+    runtime: &RuntimeContext,
+    budget: &CpuCooperationBudget,
+    submit: impl FnOnce(CancellationToken) -> RuntimeServiceFuture<WebViewerCommitOutcome>,
+) -> ViewerEffectObservation {
+    let mut submitted = false;
     let mut outcome = None;
     // As with staged file publication, polling can change the host before
     // the cancellation-biased await returns. Retain the acknowledgement.
     let result = budget
         .await_cancellable(async {
             submitted = true;
-            new_owner = reservation.claim(runtime);
-            let mut pending = publication.commit(budget.cancellation_token());
+            let mut pending = submit(budget.cancellation_token());
             poll_fn(|cx| match pending.as_mut().poll(cx) {
                 Poll::Ready(acknowledgement) => {
                     outcome = Some(acknowledgement);
@@ -193,17 +225,20 @@ async fn commit(
         })
         .await;
     match (outcome, result) {
-        (Some(WebViewerCommitOutcome::Committed), _) => Ok(()),
+        (Some(WebViewerCommitOutcome::Committed), _) => ViewerEffectObservation::Committed,
         (Some(WebViewerCommitOutcome::Unchanged(error)), _) => {
-            if new_owner {
-                reservation.tab.0.owner.borrow_mut().take();
-            }
-            Err(error)
+            ViewerEffectObservation::Unchanged(error)
         }
-        (Some(WebViewerCommitOutcome::Unknown(error)), _) => Err(unknown(error)),
+        (Some(WebViewerCommitOutcome::Unknown(error)), _) => {
+            ViewerEffectObservation::Unknown(error)
+        }
         (None, Err(error)) => {
             let error = error.into_runtime_error_in_context(Some(runtime));
-            Err(if submitted { unknown(error) } else { error })
+            if submitted {
+                ViewerEffectObservation::Unknown(error)
+            } else {
+                ViewerEffectObservation::NotSubmitted(error)
+            }
         }
         (None, Ok(())) => unreachable!("viewer commit completed without an outcome"),
     }

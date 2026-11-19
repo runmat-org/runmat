@@ -134,7 +134,9 @@ impl RuntimeContext {
 
     pub(crate) fn web_viewer_receiver_is_live(&self, receiver: &HandleRef) -> bool {
         self.resolve_web_viewer_receiver(receiver)
-            .is_some_and(|handle| handle.tab.0.state.get() != TabState::Closed)
+            .is_some_and(|handle| {
+                matches!(handle.tab.0.state.get(), TabState::Open | TabState::Closing)
+            })
     }
 
     pub(crate) async fn close_web_viewer_receiver(
