@@ -36,6 +36,15 @@ fn text_analytics_surface_executes_from_scripts() {
         sent = tokenizedDocument("good bad");
         compound = vaderSentimentScores(sent);
         score = compound(1);
+        sentimentDocs = tokenizedDocument(["delicious"; "awful"]);
+        ratio = ratioSentimentScores(sentimentDocs);
+        [r, positive, negative] = ratioSentimentScores(sentimentDocs);
+        assert(isequal(ratio, [1; -1]) && isequal(r, ratio));
+        assert(isequal(positive, [2.7; 0]) && isequal(negative, [0; -2]));
+        lexicon = table(["pass"; "fail"], [2; -1], 'VariableNames', {'Token', 'SentimentScore'});
+        customDocs = tokenizedDocument(["pass fail"; "pass"; "fail"]);
+        [r, positive] = ratioSentimentScores(customDocs, SentimentLexicon=lexicon, Threshold=2);
+        assert(isequal(r, [0; 1; -1]) && isequal(positive, [2; 2; 0]));
         "#,
     )
     .expect("text analytics script");

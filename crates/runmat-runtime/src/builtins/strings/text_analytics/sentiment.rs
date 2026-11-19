@@ -1026,6 +1026,61 @@ mod tests {
     }
 
     #[test]
+    fn ratio_sentiment_refuses_to_publish_after_invocation_replacement() {
+        use crate::context::{RuntimeContext, RuntimeServiceFuture};
+        use crate::execution::{
+            CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService,
+        };
+        use runmat_execution::cancellation::CancellationSource;
+        use std::{
+            future::Future,
+            num::NonZeroU64,
+            rc::Rc,
+            task::{Context, Poll},
+        };
+
+        fn later_turn() -> RuntimeServiceFuture<Result<(), ExecutionServiceError>> {
+            let mut yielded = false;
+            Box::pin(std::future::poll_fn(move |cx| {
+                if std::mem::replace(&mut yielded, true) {
+                    Poll::Ready(Ok(()))
+                } else {
+                    cx.waker().wake_by_ref();
+                    Poll::Pending
+                }
+            }))
+        }
+
+        let original = CancellationSource::new();
+        let replacement = CancellationSource::new();
+        let execution = RuntimeExecutionService::new().with_cpu_task_turn(
+            CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
+            later_turn,
+        );
+        let runtime = RuntimeContext::with_cancellation(Rc::new(execution), original.token());
+        let args = crate::builtins::common::test_support::builtin_arguments(vec![documents(vec![
+            vec!["delicious", "awful"],
+        ])]);
+        let mut call = std::pin::pin!(ratio::ratio_sentiment_scores_builtin(
+            Some(runtime.clone()),
+            args
+        ));
+        let waker = futures::task::noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(call.as_mut().poll(&mut cx).is_pending());
+        runtime.replace_cancellation_token(replacement.token());
+        let Poll::Ready(Err(error)) = call.as_mut().poll(&mut cx) else {
+            panic!("an old scoring invocation cannot publish into its replacement");
+        };
+        assert!(!original.token().is_cancelled());
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:parallel:InfrastructureFailure")
+        );
+        assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+    }
+
+    #[test]
     fn vader_accepts_custom_sentiment_lexicon_table() {
         let table = table_value(
             vec!["Token".to_string(), "SentimentScore".to_string()],

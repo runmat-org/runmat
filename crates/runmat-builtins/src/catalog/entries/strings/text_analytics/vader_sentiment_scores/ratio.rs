@@ -51,6 +51,11 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             outputs: &[COMPOUND],
         },
         BuiltinSignatureDescriptor {
+            label: "[scores, positive, negative] = ratioSentimentScores(documents)",
+            inputs: &[DOCUMENTS],
+            outputs: &[COMPOUND, POSITIVE, NEGATIVE],
+        },
+        BuiltinSignatureDescriptor {
             label: "[scores, positive, negative] = ratioSentimentScores(documents, Name, Value)",
             inputs: &[DOCUMENTS, OPTIONS],
             outputs: &[COMPOUND, POSITIVE, NEGATIVE],
@@ -131,7 +136,10 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     }],
     evidence: BuiltinDocumentationEvidence {
         implementation: &[],
-        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Default and custom ratio scores", location: "crates/runmat-runtime/src/builtins/strings/text_analytics/sentiment.rs" }],
+        verification: &[
+            BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Default and custom ratio scores", location: "crates/runmat-runtime/src/builtins/strings/text_analytics/sentiment.rs" },
+            BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Default and custom ratio scores through compiled calls", location: "crates/runmat-vm/tests/text_analytics.rs" },
+        ],
         notes: &[],
     },
     ..super::documentation::DOCUMENTATION

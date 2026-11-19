@@ -1,7 +1,9 @@
 //! Ratio classification uses lexical scores without VADER's sentence modifiers.
 use super::*;
+use crate::context::host_allocation::{host_allocation_runtime_error, CapturedHostAllocation};
 use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
+use std::{future::Future, task::Poll};
 
 #[runtime_builtin(
     name = "ratioSentimentScores",
@@ -23,11 +25,30 @@ pub(super) async fn ratio_sentiment_scores_builtin(
             "expected tokenized documents followed by name-value pairs",
         ));
     }
+    let allocation = |cause| {
+        host_allocation_runtime_error(
+            runtime,
+            "RunMat:ratioSentimentScores:HostAllocation",
+            "ratioSentimentScores: the scoring workspace changed",
+            cause,
+        )
+    };
+    let authority = runtime
+        .map(CapturedHostAllocation::capture)
+        .transpose()
+        .map_err(allocation)?;
+    let check = || -> BuiltinResult<()> {
+        if let Some((runtime, authority)) = runtime.zip(authority.as_ref()) {
+            authority.check(runtime).map_err(allocation)?;
+        }
+        Ok(())
+    };
     crate::context::host_allocation::require_unbounded_workspace(
         runtime,
         RATIO,
         "sentiment scoring needs an unrestricted host workspace",
     )?;
+    check()?;
     let document = match &args[0] {
         Value::Object(object) if object.is_class(TOKENIZED_DOCUMENT_CLASS) => object,
         _ => return Err(error("expected a tokenizedDocument array")),
@@ -41,7 +62,22 @@ pub(super) async fn ratio_sentiment_scores_builtin(
         .ok_or_else(|| error("option name must be scalar text"))?;
         let value = &args[index + 1];
         if option.as_str().eq_ignore_ascii_case("SentimentLexicon") && custom_lexicon.is_none() {
-            custom_lexicon = Some(sentiment_lexicon_from_table(value, LexiconUse::Ratio).await?);
+            let mut read = std::pin::pin!(async {
+                let read = sentiment_lexicon_from_table(value, LexiconUse::Ratio);
+                match runtime {
+                    Some(runtime) => runtime.scope(read).await,
+                    None => read.await,
+                }
+            });
+            custom_lexicon = Some(
+                std::future::poll_fn(|cx| {
+                    if let Err(error) = check() {
+                        return Poll::Ready(Err(error));
+                    }
+                    read.as_mut().poll(cx).map(|result| check().and(result))
+                })
+                .await?,
+            );
         } else if option.as_str().eq_ignore_ascii_case("Threshold") && threshold.is_none() {
             threshold = Some(
                 real_numeric_scalar(value)
@@ -82,6 +118,7 @@ pub(super) async fn ratio_sentiment_scores_builtin(
                     .await
                     .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
             }
+            check()?;
         }
         let negative_magnitude = negative.abs();
         signed.push(if positive / negative_magnitude > threshold {
@@ -117,7 +154,10 @@ pub(super) async fn ratio_sentiment_scores_builtin(
             Value::output_list(outputs)
         }
     };
-    RootedValue::in_optional_context(output, runtime)
+    check()?;
+    let output = RootedValue::in_optional_context(output, runtime)?;
+    check()?;
+    Ok(output)
 }
 
 fn error(message: impl std::fmt::Display) -> crate::RuntimeError {
