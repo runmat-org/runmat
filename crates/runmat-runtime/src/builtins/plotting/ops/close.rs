@@ -225,9 +225,11 @@ pub(crate) mod tests {
             let handle = FigureHandle::from(7);
             select_figure(handle);
             let receiver = figure_graphics_receiver(handle).unwrap().unwrap();
-            let figure = graphics_receiver_object(&receiver).unwrap().unwrap();
+            let figure = graphics_receiver_object(receiver.clone()).unwrap().unwrap();
             let axes_receiver = axes_graphics_receiver(handle, 0).unwrap().unwrap();
-            let axes = graphics_receiver_object(&axes_receiver).unwrap().unwrap();
+            let axes = graphics_receiver_object(axes_receiver.clone())
+                .unwrap()
+                .unwrap();
             assert!(close_plot_targets(&[axes]).is_err());
             let unrelated = Value::HandleObject(runmat_value::HandleRef {
                 class_name: "Unrelated".into(),
@@ -270,7 +272,7 @@ pub(crate) mod tests {
             assert!(close_plot_targets(&[figure]).is_err());
             assert!(graphics_receiver_valid(&replacement));
             assert!(clone_figure(handle).is_some());
-            let replacement = graphics_receiver_object(&replacement).unwrap().unwrap();
+            let replacement = graphics_receiver_object(replacement).unwrap().unwrap();
             assert_eq!(
                 close_plot_targets(&[Value::Num(7.0), replacement]).unwrap(),
                 1.0
