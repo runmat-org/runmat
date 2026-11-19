@@ -1,7 +1,7 @@
 //! Stored-datetime numeric components share borrowed input and exact output.
 use crate::context::host_allocation::{
     host_allocation_runtime_error, HostAllocationCheckpoint, HostAllocationError,
-    HostAllocationPolicy, HostAllocationReceipt,
+    HostAllocationPlan, HostAllocationPolicy, HostAllocationReceipt,
 };
 use crate::context::RuntimeContext;
 use crate::execution::{CpuCooperationBudget, CpuCooperationPolicy, RootedValueLease};
@@ -54,18 +54,39 @@ impl<'a> Work<'a> {
         Ok(work)
     }
     pub(in crate::builtins::datetime) fn check(&self) -> BuiltinResult<()> {
-        if let Some(owner) = &self.owner {
-            owner.check(
-                self.runtime
-                    .expect("captured allocation owner has a context"),
-            )
-        } else {
-            HostAllocationReceipt::policy(self.runtime).and_then(|policy| match policy {
-                HostAllocationPolicy::Unbounded => Ok(()),
-                HostAllocationPolicy::Managed => Err(HostAllocationError::StaleAuthority),
-            })
-        }
-        .map_err(|source| allocation_error(self.runtime, self.label, source))
+        let check = || {
+            if let Some(owner) = &self.owner {
+                owner.check(
+                    self.runtime
+                        .expect("captured allocation owner has a context"),
+                )?;
+                if HostAllocationReceipt::policy(self.runtime)? != HostAllocationPolicy::Managed {
+                    return Err(HostAllocationError::StaleAuthority);
+                }
+                owner.check_original()
+            } else {
+                match HostAllocationReceipt::policy(self.runtime)? {
+                    HostAllocationPolicy::Unbounded => Ok(()),
+                    HostAllocationPolicy::Managed => Err(HostAllocationError::StaleAuthority),
+                }
+            }
+        };
+        check().map_err(|source| allocation_error(self.runtime, self.label, source))
+    }
+
+    pub(in crate::builtins::datetime) fn admit_output(
+        &self,
+        plan: HostAllocationPlan,
+    ) -> BuiltinResult<Option<HostAllocationReceipt>> {
+        self.check()?;
+        let receipt = self
+            .owner
+            .as_ref()
+            .map(|owner| HostAllocationReceipt::admit_captured(owner.clone(), plan))
+            .transpose()
+            .map_err(|source| allocation_error(self.runtime, self.label, source))?;
+        self.check()?;
+        Ok(receipt)
     }
     fn capacity(&self) -> usize {
         (self.remaining.min(256) - self.pending) as usize

@@ -422,8 +422,9 @@ fn stored_second_pending_work_releases_exact_output_on_cancel_rotation_or_upgrad
         Cancel,
         Rotate,
         Upgrade,
+        Downgrade,
     }
-    for stop in [Stop::Cancel, Stop::Rotate, Stop::Upgrade] {
+    for stop in [Stop::Cancel, Stop::Rotate, Stop::Upgrade, Stop::Downgrade] {
         let ledger = crate::context::host_effect::ManagedHostEffectLedger::new(1_048_576);
         let parallel = Rc::new(ComponentParallel {
             finite: Cell::new(!matches!(stop, Stop::Upgrade)),
@@ -471,6 +472,7 @@ fn stored_second_pending_work_releases_exact_output_on_cancel_rotation_or_upgrad
             }
             Stop::Rotate => ledger.revoke(),
             Stop::Upgrade => parallel.finite.set(true),
+            Stop::Downgrade => parallel.finite.set(false),
         }
         ready.set(true);
         let Poll::Ready(Err(error)) = call.as_mut().poll(&mut Context::from_waker(&waker)) else {
@@ -484,7 +486,7 @@ fn stored_second_pending_work_releases_exact_output_on_cancel_rotation_or_upgrad
                     .and_then(|e| e.downcast_ref::<ExecutionServiceError>()),
                 Some(ExecutionServiceError::Cancelled)
             )),
-            Stop::Rotate | Stop::Upgrade => assert!(matches!(
+            Stop::Rotate | Stop::Upgrade | Stop::Downgrade => assert!(matches!(
                 error
                     .source()
                     .and_then(|e| e.downcast_ref::<ExecutionServiceError>()),

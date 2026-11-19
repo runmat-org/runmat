@@ -22,17 +22,11 @@ pub(super) fn admit(
     shape: &[usize],
     scratch: u64,
 ) -> BuiltinResult<Option<HostAllocationReceipt>> {
-    work.check()?;
     let bytes = HostAllocationPlan::retained_tensor_bytes(NumericDType::F64, shape)
         .map_err(|source| allocation_error(work.runtime, work.label, source))?;
     let plan = HostAllocationPlan::new(scratch, bytes)
         .map_err(|source| allocation_error(work.runtime, work.label, source))?;
-    let receipt = HostAllocationReceipt::admit(work.runtime, plan)
-        .map_err(|source| allocation_error(work.runtime, work.label, source))?;
-    // Admission cannot switch an initially Unbounded operation to Managed,
-    // or replace the original Managed issuer, before physical allocation.
-    work.check()?;
-    Ok(receipt)
+    work.admit_output(plan)
 }
 
 impl<'runtime, 'receipt> Output<'runtime, 'receipt> {

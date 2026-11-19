@@ -85,9 +85,7 @@ async fn nweekdate_builtin(
     let retained = HostAllocationPlan::retained_tensor_bytes(NumericDType::F64, &shape)
         .map_err(|cause| allocation(runtime, cause))?;
     let plan = HostAllocationPlan::new(0, retained).map_err(|cause| allocation(runtime, cause))?;
-    let receipt =
-        HostAllocationReceipt::admit(runtime, plan).map_err(|cause| allocation(runtime, cause))?;
-    work.check()?;
+    let receipt = work.admit_output(plan)?;
     let serials = if let Some(receipt) = receipt {
         let active =
             runtime.ok_or_else(|| allocation(runtime, HostAllocationError::StaleAuthority))?;
@@ -239,11 +237,19 @@ mod tests {
         assert_eq!(run(options(1.0, 0.0)), Value::Num(738311.0));
         assert_eq!(run(options(1.0, 2.0)), Value::Num(738318.0));
         assert_eq!(run(options(5.0, 0.0)), Value::Num(0.0));
+        assert_eq!(run(options(1.0, 0.0)[..4].to_vec()), Value::Num(738311.0));
         let mut datetime = options(1.0, 2.0);
         datetime.push(Value::from("datetime"));
         let result = run(datetime);
         let serials = super::super::serials_from_datetime_value(&result).unwrap();
         assert_eq!(serials.materialize_f64(), [738318.0]);
+
+        let mut absent = options(5.0, 0.0);
+        absent.push(Value::CharArray(runmat_value::CharArray::new_row(
+            "datetime",
+        )));
+        let serials = super::super::serials_from_datetime_value(&run(absent)).unwrap();
+        assert_eq!(serials.materialize_f64(), [0.0]);
     }
 
     #[test]
