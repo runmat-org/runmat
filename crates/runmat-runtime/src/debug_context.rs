@@ -7,6 +7,8 @@ use runmat_value::{
 };
 use std::cell::RefCell;
 
+pub mod breakpoints;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DebugFrame {
     pub function: String,

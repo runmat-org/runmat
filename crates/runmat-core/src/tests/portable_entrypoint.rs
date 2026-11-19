@@ -462,13 +462,60 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         let unit = block_on(session.compile_source_for_statement_stop(file.to_str().unwrap()))
             .expect("the session prepares the selected file without execution");
         assert_eq!(unit.source().text, source);
+        let location = unit
+            .locate_debugger_statement(
+                session.runtime_context(),
+                None,
+                runmat_parser::debugger::DebugStopLocation::Line(
+                    std::num::NonZeroUsize::new(4).unwrap(),
+                ),
+            )
+            .unwrap()
+            .unwrap();
+        let site = location
+            .source_site()
+            .expect("saved source issues a breakpoint address");
+        session
+            .runtime_context()
+            .record_source_breakpoint(site.clone(), None)
+            .unwrap();
+        session
+            .runtime_context()
+            .clone()
+            .record_source_breakpoint(site.clone(), Some("input > 0"))
+            .unwrap();
         // Both pause routes below must execute the admitted source, not the
         // current file behind the same name.
         std::fs::write(
             &file,
-            "function output = pausedFunction(input)\noutput = 0;\nend\n",
+            source.replacen("output = input + 1;", "output = input + 3;", 1),
         )
         .unwrap();
+        let edited =
+            block_on(session.compile_source_for_statement_stop(file.to_str().unwrap())).unwrap();
+        let lookup = |unit: &ExecutableUnit| {
+            let runtime = unit
+                .bind_runtime_sources(session.runtime_context().clone())
+                .unwrap();
+            let owner = unit.selected_source_owner(&runtime).unwrap();
+            let source = runtime
+                .program_source_ref(unit.primary_source_id().unwrap())
+                .unwrap();
+            runtime.source_breakpoint_at(&owner, source, location.span)
+        };
+        assert_eq!(lookup(&unit).unwrap().condition(), Some("input > 0"));
+        assert!(
+            lookup(&edited).is_none(),
+            "an edit invalidates the original file revision even when offsets match"
+        );
+        let worker = session
+            .runtime_context()
+            .fork_selected_script_worker()
+            .unwrap();
+        assert!(worker.record_source_breakpoint(site.clone(), None).is_err());
+        assert!(!worker.remove_source_breakpoint(site));
+        assert!(session.runtime_context().remove_source_breakpoint(site));
+        assert!(lookup(&unit).is_none());
         unit
     };
     #[cfg(target_arch = "wasm32")]

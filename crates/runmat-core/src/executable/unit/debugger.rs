@@ -4,6 +4,7 @@ use super::ExecutableUnit;
 use runmat_execution::{Digest, ExecutableEntrypointKind, FunctionBindingOrigin};
 use runmat_parser::debugger::DebugStopLocation;
 use runmat_runtime::context::RuntimeContext;
+use runmat_runtime::debug_context::breakpoints::SourceBreakpointSite;
 use runmat_static_analysis::project::composition::function_leaf_name;
 use runmat_types::{FunctionId, FunctionKind, FunctionSourceRole, ProgramSourceId, Span};
 use runmat_vm::{locate_projected_debugger_statement, ProjectedDebuggerLocation};
@@ -11,12 +12,21 @@ use std::num::NonZeroUsize;
 
 /// Exact statement address in a compiled source revision. A lookup does not
 /// install a breakpoint or authorize resuming any execution.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DebuggerStatementLocation {
     pub origin: FunctionBindingOrigin,
     pub source_revision: Digest,
     pub span: Span,
     pub line: u64,
+    source_site: Option<SourceBreakpointSite>,
+}
+
+impl DebuggerStatementLocation {
+    /// File-backed sites can be retained by the originating runtime. Inline
+    /// executable locations have no stable file address.
+    pub fn source_site(&self) -> Option<&SourceBreakpointSite> {
+        self.source_site.as_ref()
+    }
 }
 
 impl ExecutableUnit {
@@ -75,6 +85,7 @@ impl ExecutableUnit {
             source_revision: Digest::sha256(self.source().text.as_bytes()),
             span: site.span(),
             line: site.line(),
+            source_site: runtime.debugger_source_site(&owner, site.source(), site.span()),
         }))
     }
 

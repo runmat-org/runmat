@@ -65,6 +65,7 @@ pub struct RuntimeContextState {
     pub(crate) warning_policy: RefCell<crate::warnings::WarningPolicy>,
     pub(crate) timing: RefCell<super::timing::TimingSessionState>,
     pub(crate) profiler: RefCell<super::profiler::ProfilerSessionState>,
+    pub(crate) debugger_breakpoints: RefCell<crate::debug_context::breakpoints::BreakpointState>,
     pub(crate) scheduler_messages: super::scheduler_messages::SchedulerMessages,
     pub(crate) timers: RefCell<super::timer::TimerSessionState>,
     pub(super) web_viewers: super::host_web::WebViewerReceivers,
@@ -127,6 +128,9 @@ impl RuntimeContextState {
             warning_policy: RefCell::new(crate::warnings::WarningPolicy::default()),
             timing: RefCell::new(super::timing::TimingSessionState::default()),
             profiler: RefCell::new(super::profiler::ProfilerSessionState::default()),
+            debugger_breakpoints: RefCell::new(
+                crate::debug_context::breakpoints::BreakpointState::default(),
+            ),
             scheduler_messages: super::scheduler_messages::SchedulerMessages::default(),
             timers: RefCell::new(super::timer::TimerSessionState::default()),
             web_viewers: super::host_web::WebViewerReceivers::default(),
