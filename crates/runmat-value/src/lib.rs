@@ -91,7 +91,7 @@ pub use object::LinearRowRole;
 pub use object::{AnalyzerReportEvidence, AnalyzerSourceRevision};
 pub use object::{
     ContainersMapEntry, ContainersMapKey, ContainersMapKeyType, ContainersMapStorage,
-    ContainersMapValueClass, ContainersMapValueType, DynamicPropertyAdmissionError,
+    ContainersMapValueClass, ContainersMapValueType, DeferredTallPlan, DynamicPropertyAdmissionError,
     DynamicPropertyDef, ExactObjectBuilder, ExactObjectQuote, GraphicsCallbackDisposition,
     GraphicsCallbackHostFailure, GraphicsCallbackIngressFailure, GraphicsCallbackKind,
     GraphicsCallbackResult, GraphicsCallbackRolePayload, GraphicsReceiverKind, GraphicsReceiverRef,

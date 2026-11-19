@@ -18,6 +18,7 @@ pub mod optimization_model;
 pub mod optimization_variable;
 mod payload;
 mod selected_class;
+mod tall;
 pub mod warm_start;
 
 pub use analyzer_report::{AnalyzerReportEvidence, AnalyzerSourceRevision};
@@ -60,6 +61,7 @@ pub use selected_class::{
     SelectedReceiverConstructorDisplay, SelectedReceiverDeclarations,
     SelectedReceiverMethodDeclaration, SelectedReceiverPropertyDeclaration,
 };
+pub use tall::DeferredTallPlan;
 
 #[cfg(test)]
 #[path = "tests.rs"]

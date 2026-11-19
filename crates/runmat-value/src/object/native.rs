@@ -10,8 +10,8 @@ use super::optimization_model::{
 use super::warm_start::ActiveSetWarmStartData;
 use super::{
     optimization_variable::OptimizationVariablePayload, AnalyzerReportEvidence,
-    ContainersMapStorage, GraphicsReceiverRef, MemmapReceiverAuthority, MemmapReceiverState,
-    NumericFactorData, ObjectInstance,
+    ContainersMapStorage, DeferredTallPlan, GraphicsReceiverRef, MemmapReceiverAuthority,
+    MemmapReceiverState, NumericFactorData, ObjectInstance,
 };
 use crate::optimization_model::PreparedOptimizationNative;
 use crate::{ExactArrayClaimPromotionError, SharedStorageIdentity};
@@ -119,6 +119,7 @@ pub(super) enum NativeObjectPayload {
     ContainersMap(SharedNativeState<ContainersMapStorage>),
     ForeignHostControl(ForeignRef),
     DatasetAuthority(ForeignRef),
+    DeferredTall(SharedNativeState<DeferredTallPlan>),
     MatFileAuthority(ForeignRef),
     MemmapReceiver(SharedNativeState<MemmapReceiverState>),
     TcpAuthority(ForeignRef),
@@ -216,6 +217,7 @@ impl NativeObjectPayload {
             }
             Self::ForeignHostControl(value) => Self::ForeignHostControl(value.clone()),
             Self::DatasetAuthority(value) => Self::DatasetAuthority(value.clone()),
+            Self::DeferredTall(value) => Self::DeferredTall(value.clone()),
             Self::MatFileAuthority(value) => Self::MatFileAuthority(value.clone()),
             Self::TcpAuthority(value) => Self::TcpAuthority(value.clone()),
             Self::GraphicsReceiver(value) => Self::GraphicsReceiver(value.clone()),
@@ -238,6 +240,7 @@ pub enum ObjectPersistencePayloadKind {
     ContainersMap,
     ForeignHostControl,
     DatasetAuthority,
+    DeferredTall,
     MatFileAuthority,
     MemmapReceiver,
     TcpAuthority,
@@ -263,6 +266,7 @@ impl Trace for NativeObjectPayload {
             | Self::TcpAuthority(_)
             | Self::GraphicsReceiver(_) => {}
             Self::NumericFactor(_) | Self::AnalyzerReport(_) => {}
+            Self::DeferredTall(value) => value.get().source().trace(tracer),
             Self::OptimizationVariable(value) => value.get().trace(tracer),
             Self::OptimizationModel(value) => value.get().trace(tracer),
             Self::OptimizationProblem(value) => value.get().trace(tracer),
@@ -298,6 +302,7 @@ impl ObjectInstance {
             Some(NativeObjectPayload::OptimizationProblem(storage)) => storage.has_retained_claim(),
             Some(NativeObjectPayload::ActiveSetWarmStart(storage)) => storage.has_retained_claim(),
             Some(NativeObjectPayload::EquationProblem(storage)) => storage.has_retained_claim(),
+            Some(NativeObjectPayload::DeferredTall(_)) => false,
             _ => true,
         }
     }
@@ -309,6 +314,9 @@ impl ObjectInstance {
             return Ok((0, 0));
         };
         match native {
+            NativeObjectPayload::DeferredTall(_) => {
+                Err(ExactHostNumericAllocationError::UnsupportedClass)
+            }
             NativeObjectPayload::EquationProblem(storage) if !storage.has_retained_claim() => {
                 Err(ExactHostNumericAllocationError::UnsupportedClass)
             }
@@ -358,7 +366,8 @@ impl ObjectInstance {
                 | NativeObjectPayload::OptimizationModel(_)
                 | NativeObjectPayload::OptimizationProblem(_)
                 | NativeObjectPayload::ActiveSetWarmStart(_)
-                | NativeObjectPayload::EquationProblem(_),
+                | NativeObjectPayload::EquationProblem(_)
+                | NativeObjectPayload::DeferredTall(_),
             ) => Err(ExactHostNumericAllocationError::UnsupportedClass),
             Some(NativeObjectPayload::NumericFactor(storage)) => storage.try_admit_exact(0, permit),
             Some(NativeObjectPayload::AnalyzerReport(storage)) => {
@@ -393,6 +402,7 @@ impl ObjectInstance {
             Some(NativeObjectPayload::DatasetAuthority(_)) => {
                 ObjectPersistencePayloadKind::DatasetAuthority
             }
+            Some(NativeObjectPayload::DeferredTall(_)) => ObjectPersistencePayloadKind::DeferredTall,
             Some(NativeObjectPayload::MatFileAuthority(_)) => {
                 ObjectPersistencePayloadKind::MatFileAuthority
             }
@@ -545,6 +555,9 @@ impl ObjectInstance {
     pub fn with_dataset_authority(self, reference: ForeignRef) -> Self {
         self.with_native(NativeObjectPayload::DatasetAuthority(reference))
     }
+    pub fn with_deferred_tall(self, plan: DeferredTallPlan) -> Self {
+        self.with_native(NativeObjectPayload::DeferredTall(SharedNativeState::new(plan)))
+    }
     pub fn with_matfile_authority(self, reference: ForeignRef) -> Self {
         self.with_native(NativeObjectPayload::MatFileAuthority(reference))
     }
@@ -569,6 +582,12 @@ impl ObjectInstance {
     pub fn dataset_authority(&self) -> Option<&ForeignRef> {
         match self.generation().native_payload.as_ref() {
             Some(NativeObjectPayload::DatasetAuthority(value)) => Some(value),
+            _ => None,
+        }
+    }
+    pub fn deferred_tall(&self) -> Option<&DeferredTallPlan> {
+        match self.generation().native_payload.as_ref()? {
+            NativeObjectPayload::DeferredTall(value) => Some(value.get()),
             _ => None,
         }
     }
@@ -673,6 +692,7 @@ impl ObjectInstance {
                     visitor(snapshot);
                 }
             }
+            Some(NativeObjectPayload::DeferredTall(value)) => visitor(value.get().source()),
             _ => {}
         }
     }
@@ -717,6 +737,9 @@ impl ObjectInstance {
                     MemmapReceiverAuthority::Detached(value) => Some(value),
                     _ => None,
                 }
+            }
+            Some(NativeObjectPayload::DeferredTall(value)) if index == 0 => {
+                Some(value.get().source())
             }
             _ => None,
         }

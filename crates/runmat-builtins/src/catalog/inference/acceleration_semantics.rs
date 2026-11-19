@@ -20,6 +20,13 @@ pub(super) fn infer_gather(request: &CallRequest, entry: &BuiltinCatalogEntry) -
         .iter()
         .cloned()
         .map(|mut fact| {
+            if matches!(&fact.kind, ValueKindFact::Object(object)
+                if object.runtime_class.as_ref().is_some_and(|class| class.is(runmat_types::standard::TALL)))
+            {
+                // The opaque tall plan holds the original class and geometry.
+                // An object fact alone cannot describe the gathered source.
+                return ValueFact::unknown(DynamicReason::RuntimeValue);
+            }
             fact.residency = ResidencyFact::Host;
             fact
         })

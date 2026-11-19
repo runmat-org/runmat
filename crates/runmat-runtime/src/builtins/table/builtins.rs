@@ -7,8 +7,10 @@ mod indexing;
 mod io;
 mod predicates;
 mod selectors;
+pub(crate) mod tall;
 mod timetable;
 
+pub(crate) use tall::gather_tall;
 #[allow(unused_imports)]
 pub(crate) use {
     analytics::*, constructors::*, conversions::*, indexing::*, io::*, predicates::*, selectors::*,

@@ -12,7 +12,21 @@ pub(crate) async fn istabular_builtin(value: Value) -> BuiltinResult<Value> {
         &runmat_builtins::ISTABULAR_TOO_MANY_OUTPUTS,
         "istabular",
     )?;
+    ensure_resident_predicate(&value, "istabular")?;
     Ok(Value::Bool(is_table_value(&value)))
+}
+
+fn ensure_resident_predicate(value: &Value, caller: &'static str) -> BuiltinResult<()> {
+    if matches!(value, Value::Object(object) if object.is_class(runmat_types::standard::TALL)) {
+        return Err(crate::build_runtime_error(format!(
+            "{caller}: tall predicates are not available; gather the value first"
+        ))
+        .with_builtin(caller)
+        .with_identifier("RunMat:tall:PredicateUnsupported")
+        .build()
+        .into());
+    }
+    Ok(())
 }
 
 #[runtime_builtin(
@@ -21,6 +35,7 @@ pub(crate) async fn istabular_builtin(value: Value) -> BuiltinResult<Value> {
     builtin_path = "crate::builtins::table::builtins"
 )]
 pub(crate) async fn istable_builtin(value: Value) -> BuiltinResult<Value> {
+    ensure_resident_predicate(&value, "istable")?;
     Ok(Value::Bool(matches!(
         value,
         Value::Object(ref object) if object.is_class(TABLE_CLASS)
@@ -33,6 +48,7 @@ pub(crate) async fn istable_builtin(value: Value) -> BuiltinResult<Value> {
     builtin_path = "crate::builtins::table::builtins"
 )]
 pub(crate) async fn istimetable_builtin(value: Value) -> BuiltinResult<Value> {
+    ensure_resident_predicate(&value, "istimetable")?;
     Ok(Value::Bool(matches!(
         value,
         Value::Object(ref object) if object.is_class(TIMETABLE_CLASS)

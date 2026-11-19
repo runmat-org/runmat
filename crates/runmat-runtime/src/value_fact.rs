@@ -136,6 +136,13 @@ pub fn value_fact(value: &Value) -> ValueFact {
                 invalidation: InvalidationVector::default(),
             }
         }
+        Value::Object(value) if value.deferred_tall().is_some() => object(
+            value.class_name().clone(),
+            BTreeMap::new(),
+            false,
+            false,
+            ShapeFact::Unknown,
+        ),
         Value::Object(value) if value.optimization_variable_shape().is_some() => object(
             value.class_name().clone(),
             BTreeMap::new(),
