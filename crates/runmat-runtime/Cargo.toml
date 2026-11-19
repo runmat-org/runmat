@@ -203,6 +203,8 @@ runmat-geometry-fixtures = { workspace = true }
 runmat-accelerate-api = { workspace = true, features = ["test-support"] }
 runmat-macros = { workspace = true } 
 matfile = "0.5.0"
+# The packaging integration test compiles the same Unicode generator as build.rs.
+regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode-gencat"] }
 tempfile = "3.20"
 serde = { version = "1.0", features = ["derive"] }
 wasm-bindgen-test = "0.3"
