@@ -103,7 +103,7 @@ fn log(
         message,
         severity: DiagnosticSeverity::Information,
         phase,
-        source: None,
+        source: crate::testing::current_diagnostic_source(),
         details: vec![DiagnosticDetail {
             label: "Verbosity".into(),
             value: level.to_string(),

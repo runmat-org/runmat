@@ -1,6 +1,7 @@
 //! Project real sequenced test events to the language's diagnostic values.
 
 mod exception;
+mod stack;
 
 use std::collections::BTreeMap;
 
@@ -161,11 +162,16 @@ fn record_value(
         }
         _ => char_value(runtime, &diagnostic.message)?,
     };
+    let stack = match kind {
+        RecordedEvent::Exception => stack::from_exception(runtime, captured_exception)?,
+        _ => stack::from_source(runtime, diagnostic.source.as_ref())?,
+    };
     let fields = [
         ("Event", char_value(runtime, event)?),
         ("EventScope", scope.value().clone()),
         ("EventLocation", char_value(runtime, location)?),
         ("Report", report.clone()),
+        ("Stack", stack.value().clone()),
     ];
     match kind {
         RecordedEvent::Qualification(_) => {
@@ -212,14 +218,13 @@ fn record_value(
         }
         RecordedEvent::Exception => {
             let value = exception::value(runtime, captured_exception, diagnostic)?;
-            let stack = exception::stack(runtime, captured_exception)?;
             super::object_from_fields_in_context(
                 runtime,
                 class.display_name(),
                 fields
                     .iter()
                     .map(|(k, v)| (*k, v))
-                    .chain([("Exception", &value), ("Stack", stack.value())]),
+                    .chain(std::iter::once(("Exception", &value))),
             )
         }
     }

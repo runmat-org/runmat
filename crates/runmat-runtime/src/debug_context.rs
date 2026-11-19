@@ -152,6 +152,25 @@ impl DebugFrameProjection {
             })
     }
 
+    fn function_at_source(&self, source: SourceId) -> Option<&str> {
+        if let Some((_, frame)) = self
+            .overlays
+            .iter()
+            .rev()
+            .find(|(_, frame)| frame.source_id == Some(source))
+        {
+            return Some(&frame.function);
+        }
+        let mut current = self.head.as_ref().map(ExactShared::get);
+        while let Some(node) = current {
+            if node.frame.source_id == Some(source) {
+                return Some(&node.frame.function);
+            }
+            current = node.parent.as_ref().map(ExactShared::get);
+        }
+        None
+    }
+
     fn frames(&self) -> Vec<DebugFrame> {
         let mut frames = self
             .overlays
@@ -241,6 +260,17 @@ pub fn current_function_name() -> Option<String> {
     } else {
         DIRECT_FRAMES.with(|frames| frames.borrow().current_function_name())
     }
+}
+
+pub(crate) fn function_name_at_source(
+    runtime: &crate::context::RuntimeContext,
+    source: SourceId,
+) -> Option<String> {
+    runtime
+        .debug_projection()
+        .borrow()
+        .function_at_source(source)
+        .map(str::to_owned)
 }
 
 pub fn reset_for_tests() {

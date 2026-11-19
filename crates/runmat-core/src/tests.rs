@@ -10859,6 +10859,8 @@ end
         assert(isa(records(1), 'matlab.unittest.plugins.diagnosticrecord.LoggedDiagnosticRecord'));
         assert(strcmp(records(1).Event, 'DiagnosticLogged'));
         assert(strcmp(records(1).LoggedDiagnosticResult.DiagnosticText, 'record-this'));
+        assert(endsWith(records(1).Stack.file, 'selectionTests.m'));
+        assert(records(1).Stack.line == 7);
         assert(isdatetime(records(1).Timestamp));
         loggedYear = year(records(1).Timestamp);
         assert(isa(records(2), 'matlab.unittest.plugins.diagnosticrecord.QualificationDiagnosticRecord'));
@@ -10866,6 +10868,7 @@ end
         assert(isa(records(2).EventScope, 'matlab.unittest.Scope'));
         assert(strcmp(records(2).TestDiagnosticResults.DiagnosticText, 'alpha-failed'));
         assert(contains(records(2).FrameworkDiagnosticResults.DiagnosticText, 'verifyEqual'));
+        assert(records(2).Stack.line == 9);
         assert(isa(testrunner('minimal'), 'matlab.unittest.TestRunner'));
 
         suite = testsuite('selectionTests.m', 'Name', 'testZeta');

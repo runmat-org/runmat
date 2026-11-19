@@ -259,6 +259,44 @@ pub fn active_test_context() -> Option<ActiveTestContext> {
     current_test_context_state().map(|state| state.borrow().active.clone())
 }
 
+/// Observe the source of the active test diagnostic. A caller-expression
+/// span must resolve through the selected runtime to an issued source record.
+pub(crate) fn current_diagnostic_source() -> Option<SourceDescriptor> {
+    let runtime = crate::context::legacy::active()?;
+    current_test_context_state().ok()?;
+    let callsite = crate::callsite::current_callsite()?;
+    let source_id = callsite.source_id?;
+    let source = crate::source_context::source_info_in_context(&runtime, source_id)?;
+    let identity = source.portable_identity()?;
+    let span = callsite
+        .arg_spans
+        .iter()
+        .copied()
+        .filter(|span| span.start < span.end && span.end <= source.text.len())
+        .reduce(runmat_types::merge_span)?;
+    // Use byte offsets and one-based coordinates from the issued text.
+    use crate::CallFrameDiagnosticSource;
+    let (start_line, start_column) = CallFrameDiagnosticSource::line_column_from_text(
+        &source.text,
+        Some((span.start, span.end)),
+    )?;
+    let (end_line, end_column) =
+        CallFrameDiagnosticSource::line_column_from_text(&source.text, Some((span.end, span.end)))?;
+    Some(SourceDescriptor {
+        owner_identity: identity.owner_identity.clone(),
+        relative_path: identity.relative_path.clone(),
+        semantic_path: crate::debug_context::function_name_at_source(&runtime, source_id)?,
+        span: SourceSpan {
+            start_byte: span.start.try_into().ok()?,
+            end_byte: span.end.try_into().ok()?,
+            start_line: start_line.try_into().ok()?,
+            start_column: start_column.try_into().ok()?,
+            end_line: end_line.try_into().ok()?,
+            end_column: end_column.try_into().ok()?,
+        },
+    })
+}
+
 pub fn record_test_command(command: TestCommand) -> Result<(), &'static str> {
     {
         let state = current_test_context_state()

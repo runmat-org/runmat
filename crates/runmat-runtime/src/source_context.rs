@@ -30,6 +30,13 @@ pub struct SourceInfo {
     portable_identity: Option<PortableSourceIdentity>,
 }
 
+impl SourceInfo {
+    /// Presentation provenance for this issued diagnostic source.
+    pub(crate) fn portable_identity(&self) -> Option<&PortableSourceIdentity> {
+        self.portable_identity.as_ref()
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct SourceCurrentProjection {
     base: Option<SourceInfo>,

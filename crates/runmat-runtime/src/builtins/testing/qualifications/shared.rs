@@ -193,7 +193,7 @@ fn finish_qualification(
         message: String::new(),
         severity: DiagnosticSeverity::Error,
         phase,
-        source: None,
+        source: crate::testing::current_diagnostic_source(),
         details,
     };
     diagnostic.set_qualification_messages(default_message, user_message);

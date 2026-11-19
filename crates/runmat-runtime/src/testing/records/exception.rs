@@ -3,14 +3,13 @@
 use runmat_test::result::Diagnostic;
 use runmat_value::{
     ExactArrayInitializationError, ExactArrayStorage, ExceptionStack, MException, MExceptionParts,
-    SharedShape, Utf8Text, Value,
+    Utf8Text, Value,
 };
 
 use crate::context::host_allocation::{
     HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
 };
 use crate::context::RuntimeContext;
-use crate::execution::RootedValue;
 use crate::runtime_error::RuntimeErrorOwner;
 use crate::BuiltinResult;
 
@@ -91,45 +90,4 @@ pub(super) fn value(
         MException::from_owned_fields(identifier, message, stack, original.cloned())
     };
     Ok(Value::MException(exception))
-}
-
-pub(super) fn stack(
-    runtime: &RuntimeContext,
-    original: Option<&RuntimeErrorOwner>,
-) -> BuiltinResult<RootedValue> {
-    let frames = original.map_or(&[][..], |error| error.context.call_frames.as_slice());
-    let count = frames.len();
-    let names =
-        crate::execution::RootedValues::try_initialize_in_context(count, runtime, |index| {
-            super::char_value(runtime, &frames[index].function)
-        })?;
-    let files =
-        crate::execution::RootedValues::try_initialize_in_context(count, runtime, |index| {
-            let source = frames[index].diagnostic_source.as_ref();
-            super::char_value(runtime, source.map_or("", |source| source.display_name()))
-        })?;
-    let lines = crate::execution::RootedValues::try_initialize_in_context(
-        count,
-        runtime,
-        |index| -> BuiltinResult<Value> {
-            let frame = &frames[index];
-            Ok(Value::Num(
-                frame
-                    .diagnostic_source
-                    .as_ref()
-                    .and_then(|source| source.line_column(frame.span))
-                    .map_or(f64::NAN, |(line, _)| line as f64),
-            ))
-        },
-    )?;
-    crate::execution::structure::construct_struct_array_from_values_in_context(
-        runtime,
-        [
-            ("file", &files[..]),
-            ("name", &names[..]),
-            ("line", &lines[..]),
-        ]
-        .into_iter(),
-        &SharedShape::new_unmanaged(vec![count, 1]),
-    )
 }
