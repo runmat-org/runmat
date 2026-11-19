@@ -58,6 +58,15 @@ pub(crate) struct BreakpointState {
 }
 
 impl RuntimeContext {
+    pub fn has_source_breakpoints(&self) -> bool {
+        !self
+            .state()
+            .debugger_breakpoints
+            .borrow()
+            .sources
+            .is_empty()
+    }
+
     /// Create a site only from a live, admitted source with a physical file
     /// path and an exact content revision. Inline source and synthetic spans
     /// cannot address a file breakpoint.

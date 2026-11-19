@@ -5,16 +5,49 @@ use futures::channel::oneshot;
 use runmat_execution::{CancellationToken, FunctionBindingOrigin};
 use runmat_runtime::context::host_allocation::require_unbounded_workspace;
 use runmat_runtime::context::{RuntimeContext, RuntimeContextLocalId};
+use runmat_runtime::source_context::{RuntimeSourceRef, SelectedProgramSourceOwner};
 use runmat_runtime::{build_runtime_error, GpuGatherRetry, RuntimeError};
-use runmat_types::ProgramPointId;
+use runmat_types::{ProgramPointId, Span};
+use std::collections::BTreeMap;
 
 #[derive(Debug)]
 pub(crate) struct StatementStop {
     hit: oneshot::Sender<PausedScriptStatement>,
-    pause: PausedScriptStatement,
-    receive: oneshot::Receiver<Release>,
+    target: StopTarget,
     runtime: RuntimeContextLocalId,
     cancellation: CancellationToken,
+}
+
+#[derive(Debug)]
+enum StopTarget {
+    Explicit(StopCoordinates),
+    Registered {
+        owner: SelectedProgramSourceOwner,
+        sites: BTreeMap<usize, StopCoordinates>,
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StopCoordinates {
+    line: u64,
+    pc: usize,
+    origin: FunctionBindingOrigin,
+    point: ProgramPointId,
+    source: RuntimeSourceRef,
+    span: Span,
+}
+
+impl From<&SelectedStatementSite<'_>> for StopCoordinates {
+    fn from(site: &SelectedStatementSite<'_>) -> Self {
+        Self {
+            line: site.line(),
+            pc: site.range().start,
+            origin: site.origin(),
+            point: site.range().statement,
+            source: site.source(),
+            span: site.span(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -52,6 +85,14 @@ impl PausedScriptStatement {
         self.origin
     }
 
+    pub fn point(&self) -> ProgramPointId {
+        self.point
+    }
+
+    pub fn source(&self) -> RuntimeSourceRef {
+        self.source
+    }
+
     /// Release the original frame at its current PC. The run reports its own
     /// terminal result; this receipt only acknowledges the accepted release.
     pub fn resume(self) -> Result<(), ScriptStatementReleaseError> {
@@ -86,38 +127,75 @@ impl StatementStop {
         let owner = runtime.local_identity();
         let cancellation = runtime.cancellation();
         check_authority(runtime, owner, &cancellation)?;
-        let (release, receive) = oneshot::channel();
         Ok(Box::new(Self {
             hit,
-            pause: PausedScriptStatement {
-                line: site.line(),
-                pc: site.range().start,
-                origin: site.origin(),
-                point: site.range().statement,
-                source: site.source(),
-                release,
-            },
-            receive,
+            target: StopTarget::Explicit(site.into()),
             runtime: owner,
             cancellation,
         }))
+    }
+
+    pub(crate) fn for_registered_source(
+        runtime: &RuntimeContext,
+        owner: SelectedProgramSourceOwner,
+        sites: BTreeMap<usize, StopCoordinates>,
+    ) -> Result<(Box<Self>, ScriptStatementReached), RuntimeError> {
+        let runtime_id = runtime.local_identity();
+        let cancellation = runtime.cancellation();
+        check_authority(runtime, runtime_id, &cancellation)?;
+        if !owner.is_bound_in(runtime) {
+            return Err(changed_authority());
+        }
+        let (hit, reached) = oneshot::channel();
+        let stop = Box::new(Self {
+            hit,
+            target: StopTarget::Registered { owner, sites },
+            runtime: runtime_id,
+            cancellation,
+        });
+        Ok((stop, reached))
     }
 
     pub(crate) fn check_authority(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
         check_authority(runtime, self.runtime, &self.cancellation)
     }
 
-    pub(crate) fn owns_pc(&self, pc: usize) -> bool {
-        self.pause.pc == pc
+    pub(crate) fn pending_at(
+        &self,
+        runtime: &RuntimeContext,
+        pc: usize,
+    ) -> Result<Option<StopCoordinates>, RuntimeError> {
+        match &self.target {
+            StopTarget::Explicit(site) => Ok((site.pc == pc).then_some(*site)),
+            StopTarget::Registered { owner, sites } => {
+                let Some(site) = sites.get(&pc) else {
+                    return Ok(None);
+                };
+                self.check_authority(runtime)?;
+                let Some(breakpoint) = runtime.source_breakpoint_at(owner, site.source, site.span)
+                else {
+                    return Ok(None);
+                };
+                if breakpoint.condition().is_some() {
+                    return Err(build_runtime_error(
+                        "the registered stop requires a debugger condition evaluator",
+                    )
+                    .with_identifier("RunMat:Debug:ConditionUnavailable")
+                    .build());
+                }
+                Ok(Some(*site))
+            }
+        }
     }
 
     pub(crate) async fn stop(
         self,
         runtime: &RuntimeContext,
         bytecode: &Bytecode,
+        site: StopCoordinates,
     ) -> Result<(), RuntimeError> {
         self.check_authority(runtime)?;
-        let (source, point, pc) = (self.pause.source, self.pause.point, self.pause.pc);
+        let (source, point, pc) = (site.source, site.point, site.pc);
         let check_site = || {
             if bytecode.source_id != Some(BytecodeSourceRef::Runtime(source))
                 || source.resolve_in(runtime).is_none()
@@ -131,11 +209,19 @@ impl StatementStop {
         check_site()?;
         let Self {
             hit,
-            pause,
-            receive,
             runtime: owner,
             cancellation,
+            ..
         } = self;
+        let (release, receive) = oneshot::channel();
+        let pause = PausedScriptStatement {
+            line: site.line,
+            pc,
+            origin: site.origin,
+            point,
+            source,
+            release,
+        };
         // The only release sender travels in the actual reached event. A host
         // cannot resume an unstarted or different command with an integer PC.
         hit.send(pause)

@@ -283,16 +283,18 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         if completion_boundary.is_some_and(|boundary| boundary.pc() == *pc) {
             break;
         }
-        if statement_stop
+        if let Some(site) = statement_stop
             .as_ref()
-            .is_some_and(|stop| stop.owns_pc(*pc))
+            .map(|stop| stop.pending_at(&context.runtime, *pc))
+            .transpose()?
+            .flatten()
         {
             set_vm_pc(*pc);
             interp_engine::check_cancelled(&context.runtime)?;
             statement_stop
                 .take()
                 .expect("matched selected stop")
-                .stop(&context.runtime, bytecode)
+                .stop(&context.runtime, bytecode, site)
                 .await?;
             interp_engine::check_cancelled(&context.runtime)?;
         }

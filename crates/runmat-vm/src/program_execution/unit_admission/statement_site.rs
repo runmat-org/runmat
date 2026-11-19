@@ -8,7 +8,7 @@ use super::{
     RuntimeBoundExecutableUnit,
 };
 use crate::bytecode::{StatementPcProjection, StatementPcProjectionError, StatementPcRange};
-use crate::interpreter::statement_stop::{check_unbounded, StatementStop};
+use crate::interpreter::statement_stop::{check_unbounded, StatementStop, StopCoordinates};
 use crate::program_execution::dynamic_admission::DynamicEvalAdmissionPort;
 use crate::{Bytecode, BytecodeSourceRef, FunctionBytecode};
 use crate::{InterpreterVars, WorkspaceInterpreterOutcome};
@@ -192,17 +192,26 @@ impl RuntimeBoundExecutableUnit {
         line: SelectedStatementLine,
     ) -> Result<Option<SelectedStatementSite<'_>>, StatementSiteError> {
         let (revision, owner) = self.statement_source_admission(runtime)?;
-        let stream = match body {
+        self.selected_statement_stream(owner, body)?
+            .site(runtime, owner, revision, line)
+    }
+
+    fn selected_statement_stream<'a>(
+        &'a self,
+        owner: &SelectedProgramSourceOwner,
+        body: SelectedStatementBody<'_>,
+    ) -> Result<StatementStream<'a>, StatementSiteError> {
+        match body {
             SelectedStatementBody::Entrypoint => match self.entrypoint {
                 RuntimeBoundEntrypoint::Script(origin) => {
-                    StatementStream::script(&self.bytecode, origin)
+                    Ok(StatementStream::script(&self.bytecode, origin))
                 }
                 RuntimeBoundEntrypoint::Function(id) => self
                     .registry()
                     .get_current(id)
                     .ok_or(StatementSiteError::ForeignFunction)
-                    .and_then(|body| StatementStream::function(body, owner))?,
-                _ => return Err(StatementSiteError::UnsupportedBody),
+                    .and_then(|body| StatementStream::function(body, owner)),
+                _ => Err(StatementSiteError::UnsupportedBody),
             },
             SelectedStatementBody::Function(binding) => {
                 if !binding.authority.admits_local(&owner.session_lease()) {
@@ -218,10 +227,9 @@ impl RuntimeBoundExecutableUnit {
                     .get_current(FunctionId(binding.function))
                     .filter(|body| lease.matches(&body.definition_owner))
                     .ok_or(StatementSiteError::ForeignFunction)?;
-                StatementStream::function(body, owner)?
+                StatementStream::function(body, owner)
             }
-        };
-        stream.site(runtime, owner, revision, line)
+        }
     }
 
     /// Find the next source statement at or after a file-wide line in the
@@ -310,6 +318,91 @@ fn locate_file_line<'a>(
 }
 
 impl RuntimeBoundExecutableUnit {
+    /// Use the originating session's registered source sites in one selected
+    /// interpreter body. The observer receives the first reached site, not
+    /// the first by source order. Subsequent invocations reselect from the
+    /// same registry. Site conditions require a selected frame evaluator.
+    pub fn prepare_registered_statement_stop(
+        &self,
+        runtime: &RuntimeContext,
+        body: SelectedStatementBody<'_>,
+    ) -> Result<
+        Option<(PreparedRegisteredStatementStop<'_>, ScriptStatementReached)>,
+        runmat_runtime::RuntimeError,
+    > {
+        let (revision, owner) = self
+            .statement_source_admission(runtime)
+            .map_err(statement_stop_error)?;
+        if !runtime.has_source_breakpoints() {
+            return Ok(None);
+        }
+        let stream = self
+            .selected_statement_stream(owner, body)
+            .map_err(statement_stop_error)?;
+        if runtime
+            .program_revision()
+            .is_some_and(|current| current != revision)
+        {
+            return Err(statement_stop_error(StatementSiteError::ForeignSource));
+        }
+        if self.declares_interop()
+            || !self.static_imports().is_empty()
+            || !self.linked_native_imports().is_empty()
+            || runtime.selected_graph_program().is_some()
+        {
+            return Err(statement_stop_error(StatementSiteError::UnsupportedBody));
+        }
+        let function = match body {
+            SelectedStatementBody::Entrypoint => match self.entrypoint {
+                RuntimeBoundEntrypoint::Script(_) => None,
+                RuntimeBoundEntrypoint::Function(function) => Some(function),
+                _ => return Err(statement_stop_error(StatementSiteError::UnsupportedBody)),
+            },
+            SelectedStatementBody::Function(binding) => Some(FunctionId(binding.function)),
+        };
+        if let Some(function) = function {
+            let definition = self
+                .registry()
+                .get_current(function)
+                .ok_or_else(|| statement_stop_error(StatementSiteError::ForeignFunction))?;
+            if !definition.parfor_regions.is_empty() || !definition.spmd_regions.is_empty() {
+                return Err(statement_stop_error(StatementSiteError::UnsupportedBody));
+            }
+        } else if !self.bytecode.parfor_regions.is_empty() || !self.bytecode.spmd_regions.is_empty()
+        {
+            return Err(statement_stop_error(StatementSiteError::UnsupportedBody));
+        }
+        check_unbounded(runtime)?;
+        let sites = stream
+            .registered_sites(runtime, owner, revision)
+            .map_err(statement_stop_error)?;
+        if sites.is_empty() {
+            return Ok(None);
+        }
+        let runtime = owner
+            .bind_runtime(runtime.clone())
+            .map_err(statement_stop_error)?
+            .with_program_revision(Some(revision.clone()));
+        let (stop, reached) = StatementStop::for_registered_source(&runtime, owner.clone(), sites)?;
+        let prepared = match function {
+            Some(function) => {
+                PreparedRegisteredStatementStop::Function(PreparedFunctionStatementStop {
+                    function,
+                    registry: self.registry(),
+                    runtime,
+                    stop: Some(stop),
+                })
+            }
+            None => PreparedRegisteredStatementStop::Script(PreparedScriptStatementStop {
+                bytecode: self.bytecode(),
+                runtime: runtime
+                    .with_invocation_arity(runmat_runtime::context::RuntimeInvocationArity::Script),
+                stop: Some(stop),
+            }),
+        };
+        Ok(Some((prepared, reached)))
+    }
+
     /// Prepare one actual stop in this unit's root script frame. The exact
     /// interpreter route disables shortcuts that can skip its statement PC.
     /// No breakpoint is installed in a normal run, another frame, or a worker.
@@ -424,6 +517,13 @@ impl RuntimeBoundExecutableUnit {
             reached,
         )))
     }
+}
+
+/// The original execution route remains responsible for arguments, workspace
+/// publication, and results; only the reached statement hands control off.
+pub enum PreparedRegisteredStatementStop<'a> {
+    Script(PreparedScriptStatementStop<'a>),
+    Function(PreparedFunctionStatementStop<'a>),
 }
 
 impl AdmittedExecutableUnit {
@@ -757,6 +857,48 @@ impl<'a> StatementStream<'a> {
         self.locate_from(text, first)?
             .map(|boundary| boundary.into_site(text, revision, source, self.origin))
             .transpose()
+    }
+
+    fn registered_sites(
+        &self,
+        runtime: &RuntimeContext,
+        owner: &SelectedProgramSourceOwner,
+        revision: &ProgramRevision,
+    ) -> Result<BTreeMap<usize, StopCoordinates>, StatementSiteError> {
+        let (source, text) = statement_source_text(runtime, owner, self.source)?;
+        let origin = FunctionBindingOrigin::from_revision(revision, self.origin.function)
+            .map_err(|_| StatementSiteError::ForeignFunction)?;
+        if origin != self.origin
+            || self
+                .points
+                .keys()
+                .any(|point| point.function != origin.function)
+        {
+            return Err(StatementSiteError::ForeignFunction);
+        }
+        if self.spans.len() != self.instruction_count {
+            return Err(StatementSiteError::InvalidSpan(
+                self.spans.len().min(self.instruction_count),
+            ));
+        }
+        let mut sites = BTreeMap::new();
+        for range in StatementPcProjection::new(self.points, self.instruction_count)?.iter() {
+            let span = self.spans[range.start];
+            if validate_source_span(text, range.start, span)?
+                && runtime.source_breakpoint_at(owner, source, span).is_some()
+            {
+                if self.spans[range.start..range.end]
+                    .iter()
+                    .any(|other| *other != span)
+                {
+                    return Err(StatementSiteError::InvalidSpan(range.start));
+                }
+                let site = SourceBoundary::Statement { range, span }
+                    .into_site(text, revision, source, origin)?;
+                sites.insert(range.start, StopCoordinates::from(&site));
+            }
+        }
+        Ok(sites)
     }
 
     fn locate_from(

@@ -568,6 +568,71 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
     assert_eq!(output.len(), 1);
     assert_eq!(output[0].text.trim(), "resumed-function");
 
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let owner = bound.selected_source_owner().unwrap();
+        let site = |line| {
+            let selected = bound
+                .selected_statement_site(
+                    runtime,
+                    runmat_vm::SelectedStatementBody::Entrypoint,
+                    runmat_vm::SelectedStatementLine::AtOrAfter(
+                        std::num::NonZeroUsize::new(line).unwrap(),
+                    ),
+                )
+                .unwrap()
+                .unwrap();
+            runtime
+                .debugger_source_site(owner, selected.source(), selected.span())
+                .unwrap()
+        };
+        let early = site(2);
+        let late = site(5);
+        runtime
+            .record_source_breakpoint(early.clone(), None)
+            .unwrap();
+        runtime
+            .record_source_breakpoint(late.clone(), None)
+            .unwrap();
+        let Some((runmat_vm::PreparedRegisteredStatementStop::Function(registered), reached)) =
+            bound
+                .prepare_registered_statement_stop(
+                    runtime,
+                    runmat_vm::SelectedStatementBody::Entrypoint,
+                )
+                .unwrap()
+        else {
+            panic!("registered sites select the admitted function")
+        };
+        assert!(runtime.remove_source_breakpoint(&early));
+        let arguments = runmat_runtime::call::BuiltinArguments::from_borrowed(
+            &[runmat_value::Value::Num(40.)],
+            Some(runtime),
+        )
+        .unwrap()
+        .into_function_arguments();
+        let execution = std::pin::pin!(registered.invoke(arguments, 1, None));
+        let Either::Left((Ok(paused), execution)) = block_on(select(reached, execution)) else {
+            panic!("the remaining registered site should pause the original function")
+        };
+        assert_eq!(paused.line(), 5);
+        assert_eq!(take_console()[0].text.trim(), "before-function-stop");
+        paused.resume().unwrap();
+        assert_eq!(
+            block_on(execution).unwrap().as_slice(),
+            &[runmat_value::Value::Num(42.)]
+        );
+        assert_eq!(take_console()[0].text.trim(), "resumed-function");
+        assert!(runtime.remove_source_breakpoint(&late));
+        assert!(bound
+            .prepare_registered_statement_stop(
+                runtime,
+                runmat_vm::SelectedStatementBody::Entrypoint
+            )
+            .unwrap()
+            .is_none());
+    }
+
     // The native Core path uses the session's projected registry. It must
     // choose the same function and keep that invocation's original outputs.
     let invocation = || {

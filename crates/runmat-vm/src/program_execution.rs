@@ -54,10 +54,10 @@ pub use unit_admission::{
     admit_executable_unit, locate_projected_debugger_statement, selected_graph_callable_facts,
     selected_graph_callable_facts_for_owner, AdmittedExecutableUnit, ExecutableUnitAdmissionError,
     GraphCodecAdmission, PausedScriptStatement, PreparedFunctionStatementStop,
-    PreparedScriptStatementStop, ProjectedDebuggerLocation, RetainedExecutableSourceOwner,
-    RuntimeBoundExecutableUnit, ScriptStatementReached, ScriptStatementReleaseError,
-    SelectedGraphCallableFacts, SelectedStatementBody, SelectedStatementLine,
-    SelectedStatementSite, SelectedUnitInteropReceipt, StatementSiteError,
+    PreparedRegisteredStatementStop, PreparedScriptStatementStop, ProjectedDebuggerLocation,
+    RetainedExecutableSourceOwner, RuntimeBoundExecutableUnit, ScriptStatementReached,
+    ScriptStatementReleaseError, SelectedGraphCallableFacts, SelectedStatementBody,
+    SelectedStatementLine, SelectedStatementSite, SelectedUnitInteropReceipt, StatementSiteError,
 };
 
 pub(crate) fn capture_region_sources(
