@@ -391,9 +391,10 @@ impl RuntimeContext {
             ));
         }
         let result = self
-            .control_profiler(request, budget)
-            .await
-            .map_err(collection_error)?;
+            .control_profiler_with_capture(request, budget, Some(&captured))
+            .await;
+        check()?;
+        let result = result.map_err(collection_error)?;
         match result {
             ProfilerControlResult::Changed => Ok(ProfilerLanguageProjection::Changed),
             ProfilerControlResult::Status(status) => status

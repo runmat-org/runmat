@@ -1,5 +1,6 @@
 //! Parsed Rust control requests. Language ABI/publication remains separate.
 use super::*;
+use crate::context::host_allocation::CapturedHostAllocation;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProfilerOptions {
@@ -221,6 +222,16 @@ impl RuntimeContext {
         request: ProfilerControlRequest,
         budget: ProfilerControlBudget,
     ) -> Result<ProfilerControlResult, ProfilerCollectorError> {
+        self.control_profiler_with_capture(request, budget, None)
+            .await
+    }
+
+    pub(super) async fn control_profiler_with_capture(
+        &self,
+        request: ProfilerControlRequest,
+        budget: ProfilerControlBudget,
+        captured: Option<&CapturedHostAllocation>,
+    ) -> Result<ProfilerControlResult, ProfilerCollectorError> {
         let budget =
             self.profiler_control_budget()
                 .map_or(budget, |selected| ProfilerControlBudget {
@@ -262,10 +273,11 @@ impl RuntimeContext {
                         self.set_profiler_running(false)?;
                     }
                 }
-                return self
-                    .snapshot_stopped_profiler()
-                    .await
-                    .map(ProfilerControlResult::Info);
+                let snapshot = match captured {
+                    Some(captured) => self.snapshot_stopped_profiler_captured(captured).await,
+                    None => self.snapshot_stopped_profiler().await,
+                }?;
+                return Ok(ProfilerControlResult::Info(snapshot));
             }
             Some(ProfilerAction::Resume) if before.collector.is_some() => {
                 if options != before.options {
