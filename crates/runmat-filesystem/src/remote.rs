@@ -3,6 +3,7 @@ mod native;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 mod workspace_wire;
+mod workspace_streaming;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{RemoteFsConfig, RemoteFsProvider};

@@ -1,5 +1,7 @@
 //! Shared canonical workspace codec.
-pub(super) use runmat_workspace_contracts::wire::{decode, encode, MAX_WIRE_BYTES};
+pub(super) use runmat_workspace_contracts::wire::{decode, encode};
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) use runmat_workspace_contracts::wire::MAX_WIRE_BYTES;
 #[cfg(test)]
 mod tests {
     use super::*;

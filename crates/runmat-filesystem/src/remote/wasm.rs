@@ -10,18 +10,21 @@ use crate::{
     PublicationDurability,
 };
 use async_trait::async_trait;
-use js_sys::{ArrayBuffer, Uint8Array};
+use js_sys::Uint8Array;
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 use url::Url;
 use uuid::Uuid;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::JsValue;
+
+#[path = "wasm/workspace_streaming.rs"]
+mod workspace_streaming;
 
 const MANIFEST_HASH: &str = "manifest:v1";
 const SHARD_PREFIX: &str = "/.runmat/shards";
@@ -78,7 +81,6 @@ struct FsWriteChunkRequest<'a> {
     create_new: bool,
     data: &'a [u8],
     hash: Option<&'a str>,
-    expected_version_id: Option<&'a str>,
 }
 
 struct UploadSessionCompleteParams<'a> {
@@ -90,6 +92,7 @@ struct UploadSessionCompleteParams<'a> {
     chunk_count: usize,
     create_new: bool,
     hash: Option<&'a str>,
+    expected_version_id: Option<&'a str>,
 }
 
 impl RemoteFsProvider {
@@ -100,7 +103,10 @@ impl RemoteFsProvider {
                 "RemoteFsConfig.base_url must be provided",
             ));
         }
-        let base = Url::parse(&config.base_url).map_err(map_url_err)?;
+        let mut base = Url::parse(&config.base_url).map_err(map_url_err)?;
+        if !base.path().ends_with('/') {
+            base.set_path(&format!("{}/", base.path()));
+        }
         Ok(Self {
             base,
             auth_header: config.auth_token.map(|token| format!("Bearer {token}")),
@@ -210,9 +216,8 @@ impl RemoteFsProvider {
         let range = format!("bytes={offset}-{end}");
         xhr.set_request_header("Range", &range)
             .map_err(|err| map_js_error("set_request_header", err))?;
-        self.apply_headers(&xhr, None)?;
         self.dispatch(&xhr, None)?;
-        let bytes = self.read_bytes(&xhr, "GET", url);
+        let bytes = self.read_bytes(&xhr, "GET", &sanitize_url_for_log(url));
         match &bytes {
             Ok(payload) => info!(
                 "remote.fs.signed_url.read_range_ok path={} url={} bytes={}",
@@ -271,7 +276,7 @@ impl RemoteFsProvider {
             Some(bytes) => {
                 let array = Uint8Array::new_with_length(bytes.len() as u32);
                 array.copy_from(bytes);
-                xhr.send_with_opt_array_buffer(Some(&array.buffer()))
+                xhr.send_with_opt_js_u8_array(Some(&array))
                     .map_err(|err| map_js_error("XmlHttpRequest::send", err))?;
             }
             None => {
@@ -339,7 +344,7 @@ impl RemoteFsProvider {
             .ok()
             .flatten()
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| xhr.status_text());
+            .unwrap_or_else(|| xhr.status_text().unwrap_or_default());
         let kind = match status {
             404 => ErrorKind::NotFound,
             401 | 403 => ErrorKind::PermissionDenied,
@@ -614,6 +619,14 @@ impl RemoteFsProvider {
         Ok(buffer)
     }
 
+    fn download_file(&self, path: &str, metadata: &MetadataResponse) -> io::Result<Vec<u8>> {
+        if metadata.hash.as_deref() == Some(MANIFEST_HASH) {
+            self.download_sharded_file(path, metadata.len)
+        } else {
+            self.download_raw_file(path, metadata.len)
+        }
+    }
+
     fn upload_entire_file(&self, path: &str, data: &[u8], create_new: bool) -> io::Result<()> {
         if data.len() as u64 >= self.shard_threshold_bytes {
             return self.upload_sharded_file(path, data, create_new);
@@ -815,6 +828,10 @@ fn should_use_direct_read(length: u64, threshold: u64) -> bool {
 
 #[async_trait(?Send)]
 impl FsProvider for RemoteFsProvider {
+    fn workspace_transfer(&self) -> Option<&dyn crate::workspace::streaming::WorkspaceTransfer> {
+        Some(self)
+    }
+
     fn supports_workspace_transactions(&self) -> bool {
         true
     }
@@ -850,7 +867,7 @@ impl FsProvider for RemoteFsProvider {
                         ));
                     }
                     if flags.read || flags.append {
-                        data = self.download_raw_file(&normalized, meta.len)?;
+                        data = self.download_file(&normalized, &meta)?;
                         content_loaded = true;
                     }
                     metadata = meta.into();
@@ -917,7 +934,7 @@ impl FsProvider for RemoteFsProvider {
                 "remote path is not a file",
             ));
         }
-        match self.download_raw_file(&normalized, meta.len) {
+        match self.download_file(&normalized, &meta) {
             Ok(bytes) => Ok(bytes),
             Err(error) => {
                 warn!(

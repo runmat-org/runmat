@@ -7,7 +7,9 @@ use crate::{WorkspacePublicationId, WorkspaceRevision};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+pub mod transport;
 pub mod wire;
+pub use transport::*;
 
 // These bound one control message, never the workspace or publication.
 pub const MAX_WORKSPACE_CONTROL_BYTES: usize = 4 * 1024 * 1024;
@@ -204,7 +206,7 @@ impl WorkspaceTransferScope {
             .try_for_each(|path| validate_relative_path(path))
     }
 
-    fn excludes(&self, path: &str) -> bool {
+    pub fn excludes(&self, path: &str) -> bool {
         self.excluded_subtrees.iter().any(|excluded| {
             path == excluded.as_str()
                 || path

@@ -33,7 +33,6 @@ mod unavailable;
 pub use file_lock::ExclusiveFileLock;
 mod publication;
 pub use publication::{AtomicCreateResult, AtomicReplaceOutcome, PublicationDurability};
-#[cfg(not(target_arch = "wasm32"))]
 pub mod remote;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod sandbox;
@@ -65,7 +64,6 @@ pub use provider_path::{
     normalize_virtual_path, FsPathNamespace,
 };
 use provider_path::{capture_provider_many, capture_provider_pair};
-#[cfg(not(target_arch = "wasm32"))]
 pub use remote::{RemoteFsConfig, RemoteFsProvider};
 pub use resource::{
     capture_resource_lease, capture_resource_lease_for_effect, CapturedFsResourceLease,
@@ -429,6 +427,12 @@ impl DirEntry {
 
 #[async_trait(?Send)]
 pub trait FsProvider: Send + Sync + 'static {
+    /// Access this provider's original project transfer authority. A wrapper
+    /// must preserve its path and session restrictions before exposing it.
+    fn workspace_transfer(&self) -> Option<&dyn workspace::streaming::WorkspaceTransfer> {
+        None
+    }
+
     /// Capability metadata only; capture and publication still perform admission.
     fn supports_workspace_transactions(&self) -> bool {
         false

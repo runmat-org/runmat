@@ -6,6 +6,8 @@ pub use runmat_workspace_contracts::{
     MAX_WORKSPACE_PUBLICATION_BYTES, MAX_WORKSPACE_PUBLICATION_EDITS,
 };
 
+pub mod streaming;
+
 /// Original native journal receipt of a visible commit whose durability participating access
 /// could not confirm. Its presence is neither successful recovery nor rejection.
 pub fn indeterminate_receipt(error: &std::io::Error) -> Option<&WorkspacePublicationReceipt> {

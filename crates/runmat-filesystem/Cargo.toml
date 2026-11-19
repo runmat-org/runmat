@@ -34,7 +34,12 @@ wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 serde-wasm-bindgen = "0.6"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["XmlHttpRequest", "XmlHttpRequestResponseType"] }
+web-sys = { version = "0.3", features = [
+    "AbortController", "AbortSignal", "Headers", "ReadableStream",
+    "ReadableStreamDefaultReader", "Request", "RequestCredentials",
+    "RequestInit", "RequestRedirect", "Response", "Window", "WorkerGlobalScope",
+    "XmlHttpRequest", "XmlHttpRequestResponseType",
+] }
 uuid = { version = "1", features = ["v4", "js"], default-features = false }
 
 [target.'cfg(windows)'.dependencies]

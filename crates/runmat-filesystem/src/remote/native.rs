@@ -15,6 +15,9 @@ use crossbeam_utils::thread;
 use once_cell::sync::Lazy;
 use reqwest::blocking::{Client, Response};
 use reqwest::StatusCode;
+
+#[path = "native/workspace_streaming.rs"]
+mod workspace_streaming;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -76,6 +79,7 @@ impl Default for RemoteFsConfig {
 #[derive(Clone)]
 struct RemoteInner {
     client: Client,
+    workspace_client: Client,
     base: Url,
     auth_header: Option<String>,
     chunk_bytes: usize,
@@ -141,8 +145,17 @@ impl RemoteInner {
             .user_agent(USER_AGENT.clone())
             .build()
             .map_err(map_http_err)?;
+        let workspace_client = Client::builder()
+            .timeout(config.timeout)
+            .user_agent(USER_AGENT.clone())
+            // A signed object grant is for one URL. Do not forward a file
+            // or authenticated project control body through a redirect.
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(map_http_err)?;
         Ok(Self {
             client,
+            workspace_client,
             base,
             auth_header: config.auth_token.map(|token| format!("Bearer {token}")),
             chunk_bytes: config.chunk_bytes.max(64 * 1024),
@@ -1153,6 +1166,10 @@ struct UploadTask {
 
 #[async_trait(?Send)]
 impl FsProvider for RemoteFsProvider {
+    fn workspace_transfer(&self) -> Option<&dyn crate::workspace::streaming::WorkspaceTransfer> {
+        Some(self)
+    }
+
     fn supports_workspace_transactions(&self) -> bool {
         true
     }
