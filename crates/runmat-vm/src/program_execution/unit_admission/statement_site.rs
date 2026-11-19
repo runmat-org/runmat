@@ -85,6 +85,59 @@ impl SelectedStatementSite<'_> {
     }
 }
 
+/// A source lookup in the local compiler's selected bytecode. A script
+/// origin is supplied separately for file-wide lookup, where its instructions
+/// are not members of the function registry.
+#[derive(Debug, Clone, Copy)]
+pub enum ProjectedDebuggerLocation {
+    ScriptFirst(FunctionBindingOrigin),
+    FunctionFirst(FunctionBindingOrigin),
+    FileLine {
+        line: NonZeroUsize,
+        script: Option<FunctionBindingOrigin>,
+    },
+}
+
+/// Resolve a debugger address from already-projected compiler code. The
+/// exact runtime source binding and revision must be installed by its owner.
+pub fn locate_projected_debugger_statement<'a>(
+    runtime: &'a RuntimeContext,
+    owner: &SelectedProgramSourceOwner,
+    bytecode: &Bytecode,
+    location: ProjectedDebuggerLocation,
+) -> Result<Option<SelectedStatementSite<'a>>, StatementSiteError> {
+    let revision = runtime
+        .program_revision()
+        .ok_or(StatementSiteError::MissingAdmission)?;
+    if !owner.is_bound_in(runtime) {
+        return Err(StatementSiteError::ForeignSource);
+    }
+    let registry = &bytecode.function_registry;
+    let program = revision
+        .identity_digest()
+        .map_err(|_| StatementSiteError::MissingAdmission)?;
+    let stream = match location {
+        ProjectedDebuggerLocation::ScriptFirst(origin) => StatementStream::script(bytecode, origin),
+        ProjectedDebuggerLocation::FunctionFirst(origin) => {
+            let mut matches = registry.functions.values().filter(|body| {
+                body.binding_origin == Some(origin) && body.source_id == bytecode.source_id
+            });
+            let body = matches.next().ok_or(StatementSiteError::ForeignFunction)?;
+            if matches.next().is_some() {
+                return Err(StatementSiteError::ForeignFunction);
+            }
+            StatementStream::function(body, owner)?
+        }
+        ProjectedDebuggerLocation::FileLine { line, script } => {
+            return locate_file_line(runtime, owner, revision, bytecode, registry, line, script);
+        }
+    };
+    if stream.origin.program != program {
+        return Err(StatementSiteError::ForeignFunction);
+    }
+    stream.site(runtime, owner, revision, SelectedStatementLine::First)
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum StatementSiteError {
     #[error("this executable has no selected source and revision")]
@@ -180,57 +233,83 @@ impl RuntimeBoundExecutableUnit {
         line: NonZeroUsize,
     ) -> Result<Option<SelectedStatementSite<'_>>, StatementSiteError> {
         let (revision, owner) = self.statement_source_admission(runtime)?;
-        let (source, text) = statement_source_text(runtime, owner, self.bytecode.source_id)?;
-        let Some(first) = SelectedStatementLine::AtOrAfter(line).start_offset(text) else {
-            return Ok(None);
+        let script = match self.entrypoint {
+            RuntimeBoundEntrypoint::Script(origin) => Some(origin),
+            _ => None,
         };
-        let program = revision
-            .identity_digest()
-            .map_err(|_| StatementSiteError::MissingAdmission)?;
-        let mut best: Option<(FunctionBindingOrigin, SourceBoundary)> = None;
-        let mut ambiguous = false;
-        let mut consider = |stream: StatementStream<'_>| -> Result<(), StatementSiteError> {
-            if stream.origin.program != program {
-                return Err(StatementSiteError::ForeignFunction);
-            }
-            if let Some(candidate) = stream.locate_from(text, first)? {
-                let offset = candidate.start();
-                if let Some((_, previous)) = &best {
-                    match offset.cmp(&previous.start()) {
-                        std::cmp::Ordering::Greater => return Ok(()),
-                        std::cmp::Ordering::Equal => {
-                            ambiguous = true;
-                            return Ok(());
-                        }
-                        std::cmp::Ordering::Less => {}
-                    }
-                }
-                best = Some((stream.origin, candidate));
-                ambiguous = false;
-            }
-            Ok(())
-        };
-        if let RuntimeBoundEntrypoint::Script(origin) = self.entrypoint {
-            consider(StatementStream::script(&self.bytecode, origin))?;
-        }
-        for body in self.registry().functions.values() {
-            if !matches!(
-                body.source_role,
-                FunctionSourceRole::Anonymous | FunctionSourceRole::Synthetic
-            ) && body.source_id.and_then(BytecodeSourceRef::runtime) == Some(source)
-            {
-                consider(StatementStream::function(body, owner)?)?;
-            }
-        }
-        let Some((origin, boundary)) = best else {
-            return Ok(None);
-        };
-        if ambiguous {
-            return Err(StatementSiteError::AmbiguousBoundary(boundary.start()));
-        }
-        boundary.into_site(text, revision, source, origin).map(Some)
+        locate_file_line(
+            runtime,
+            owner,
+            revision,
+            &self.bytecode,
+            self.registry(),
+            line,
+            script,
+        )
     }
+}
 
+fn locate_file_line<'a>(
+    runtime: &RuntimeContext,
+    owner: &SelectedProgramSourceOwner,
+    revision: &'a ProgramRevision,
+    bytecode: &Bytecode,
+    registry: &crate::FunctionRegistry,
+    line: NonZeroUsize,
+    script: Option<FunctionBindingOrigin>,
+) -> Result<Option<SelectedStatementSite<'a>>, StatementSiteError> {
+    let (source, text) = statement_source_text(runtime, owner, bytecode.source_id)?;
+    let Some(first) = SelectedStatementLine::AtOrAfter(line).start_offset(text) else {
+        return Ok(None);
+    };
+    let program = revision
+        .identity_digest()
+        .map_err(|_| StatementSiteError::MissingAdmission)?;
+    let mut best: Option<(FunctionBindingOrigin, SourceBoundary)> = None;
+    let mut ambiguous = false;
+    let mut consider = |stream: StatementStream<'_>| -> Result<(), StatementSiteError> {
+        if stream.origin.program != program {
+            return Err(StatementSiteError::ForeignFunction);
+        }
+        if let Some(candidate) = stream.locate_from(text, first)? {
+            let offset = candidate.start();
+            if let Some((_, previous)) = &best {
+                match offset.cmp(&previous.start()) {
+                    std::cmp::Ordering::Greater => return Ok(()),
+                    std::cmp::Ordering::Equal => {
+                        ambiguous = true;
+                        return Ok(());
+                    }
+                    std::cmp::Ordering::Less => {}
+                }
+            }
+            best = Some((stream.origin, candidate));
+            ambiguous = false;
+        }
+        Ok(())
+    };
+    if let Some(origin) = script {
+        consider(StatementStream::script(bytecode, origin))?;
+    }
+    for body in registry.functions.values() {
+        if !matches!(
+            body.source_role,
+            FunctionSourceRole::Anonymous | FunctionSourceRole::Synthetic
+        ) && body.source_id.and_then(BytecodeSourceRef::runtime) == Some(source)
+        {
+            consider(StatementStream::function(body, owner)?)?;
+        }
+    }
+    let Some((origin, boundary)) = best else {
+        return Ok(None);
+    };
+    if ambiguous {
+        return Err(StatementSiteError::AmbiguousBoundary(boundary.start()));
+    }
+    boundary.into_site(text, revision, source, origin).map(Some)
+}
+
+impl RuntimeBoundExecutableUnit {
     /// Prepare one actual stop in this unit's root script frame. The exact
     /// interpreter route disables shortcuts that can skip its statement PC.
     /// No breakpoint is installed in a normal run, another frame, or a worker.

@@ -639,6 +639,29 @@ fn portable_script_entrypoint_rejects_registry_and_layout_identity_mismatches() 
         .unwrap()
         .expect("file-wide search reaches the local function");
     assert_eq!(local.line(), 10);
+    let local_direct = unit
+        .locate_debugger_statement(
+            session.runtime_context(),
+            None,
+            runmat_parser::debugger::DebugStopLocation::Line(
+                std::num::NonZeroUsize::new(9).unwrap(),
+            ),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (local_direct.origin, local_direct.span),
+        (local.origin(), local.span())
+    );
+    let script_direct = unit
+        .locate_debugger_statement(
+            session.runtime_context(),
+            None,
+            runmat_parser::debugger::DebugStopLocation::First,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(script_direct.line, 3);
     assert_ne!(
         Some(local.origin().function),
         envelope.manifest.identity.entrypoint_function

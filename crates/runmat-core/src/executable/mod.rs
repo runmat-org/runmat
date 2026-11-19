@@ -32,6 +32,6 @@ pub use source_map::{ExecutableSourceMap, SourceMapEntry};
 pub(crate) use unit::ExecutableUnitDraft;
 pub(crate) use unit::RuntimeConstructorAdmissions;
 pub use unit::{
-    reachability_requires_python, ExecutableFunctionInterface, ExecutableFunctionParameter,
-    ExecutableUnit,
+    reachability_requires_python, DebuggerStatementLocation, ExecutableFunctionInterface,
+    ExecutableFunctionParameter, ExecutableUnit,
 };

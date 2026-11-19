@@ -1,13 +1,83 @@
 //! Source-local function selection for debugger locations.
 
 use super::ExecutableUnit;
-use runmat_execution::FunctionBindingOrigin;
+use runmat_execution::{Digest, ExecutableEntrypointKind, FunctionBindingOrigin};
 use runmat_parser::debugger::DebugStopLocation;
+use runmat_runtime::context::RuntimeContext;
 use runmat_static_analysis::project::composition::function_leaf_name;
-use runmat_types::{FunctionId, FunctionKind, FunctionSourceRole, ProgramSourceId};
+use runmat_types::{FunctionId, FunctionKind, FunctionSourceRole, ProgramSourceId, Span};
+use runmat_vm::{locate_projected_debugger_statement, ProjectedDebuggerLocation};
 use std::num::NonZeroUsize;
 
+/// Exact statement address in a compiled source revision. A lookup does not
+/// install a breakpoint or authorize resuming any execution.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DebuggerStatementLocation {
+    pub origin: FunctionBindingOrigin,
+    pub source_revision: Digest,
+    pub span: Span,
+    pub line: u64,
+}
+
 impl ExecutableUnit {
+    /// Resolve parsed debugger operands against this unit's immutable local
+    /// code and source binding. No transport envelope is required.
+    pub fn locate_debugger_statement(
+        &self,
+        runtime: &RuntimeContext,
+        marker: Option<&str>,
+        location: DebugStopLocation<'_>,
+    ) -> Result<Option<DebuggerStatementLocation>, String> {
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "debugger source lookup",
+            "projecting the selected compiler source requires an unrestricted workspace",
+        )
+        .map_err(|error| error.to_string())?;
+        let revision = &self.revision().program_revision;
+        let selector = if let Some(origin) = self.debugger_function_origin(marker, location)? {
+            ProjectedDebuggerLocation::FunctionFirst(origin)
+        } else {
+            let (kind, function) = self.entrypoint_identity(None)?;
+            let entry = function
+                .map(|id| FunctionBindingOrigin::from_revision(revision, id))
+                .transpose()
+                .map_err(|error| error.to_string())?;
+            match (location, kind, entry) {
+                (DebugStopLocation::First, ExecutableEntrypointKind::Script, Some(origin)) => {
+                    ProjectedDebuggerLocation::ScriptFirst(origin)
+                }
+                (DebugStopLocation::First, ExecutableEntrypointKind::Function, Some(origin)) => {
+                    ProjectedDebuggerLocation::FunctionFirst(origin)
+                }
+                (DebugStopLocation::First, ExecutableEntrypointKind::DeclarationOnly, _) => {
+                    ProjectedDebuggerLocation::FileLine {
+                        line: NonZeroUsize::MIN,
+                        script: None,
+                    }
+                }
+                (DebugStopLocation::Line(line), kind, _) => ProjectedDebuggerLocation::FileLine {
+                    line,
+                    script: entry.filter(|_| kind == ExecutableEntrypointKind::Script),
+                },
+                _ => return Err("debugger location has no selected executable body".into()),
+            }
+        };
+        let runtime = self
+            .bind_runtime_sources(runtime.clone())?
+            .with_program_revision(Some(revision.clone()));
+        let owner = self.selected_source_owner(&runtime)?;
+        let bytecode = self.runtime_bytecode(&runtime)?;
+        let site = locate_projected_debugger_statement(&runtime, &owner, &bytecode, selector)
+            .map_err(|error| error.to_string())?;
+        Ok(site.map(|site| DebuggerStatementLocation {
+            origin: site.origin(),
+            source_revision: Digest::sha256(self.source().text.as_bytes()),
+            span: site.span(),
+            line: site.line(),
+        }))
+    }
+
     /// Select the exact compiled function for an explicit debugger location.
     /// A file-wide line or default request returns `None`; selecting its
     /// executable statement is a separate operation. This does not set a stop.

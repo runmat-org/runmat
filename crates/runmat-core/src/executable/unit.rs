@@ -39,6 +39,7 @@ mod code_cache;
 mod function_identity;
 #[path = "unit/debugger.rs"]
 mod debugger;
+pub use debugger::DebuggerStatementLocation;
 #[path = "unit/selected_runtime.rs"]
 mod selected_runtime;
 

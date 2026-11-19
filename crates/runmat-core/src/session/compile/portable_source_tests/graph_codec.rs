@@ -144,6 +144,22 @@ fn admitted_capture_free_nested_graph_uses_the_selected_source_path() {
     assert_eq!(site.origin(), origin);
     assert_eq!(site.range().statement.function, body.portable_function);
     assert_eq!(site.source(), body.source_id.unwrap().runtime().unwrap());
+    let direct = unit
+        .locate_debugger_statement(
+            session.runtime_context(),
+            Some("outer>inner"),
+            DebugStopLocation::First,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (direct.origin, direct.span, direct.line),
+        (site.origin(), site.span(), site.line())
+    );
+    assert_eq!(
+        direct.source_revision,
+        runmat_execution::Digest::sha256(unit.source().text.as_bytes())
+    );
     let file_site = |line| {
         bound
             .selected_primary_source_line(
