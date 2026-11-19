@@ -146,6 +146,7 @@ impl RuntimeContext {
             });
         }
         self.profiler_parent = Some(guard.id);
-        Ok((self, RuntimeProfilerFrame { guard }))
+        let frame = self.own_profiler_frame(guard);
+        Ok((self, frame))
     }
 }

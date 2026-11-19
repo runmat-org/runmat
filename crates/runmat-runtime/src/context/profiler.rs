@@ -6,6 +6,8 @@ use super::{
 };
 use std::{rc::Weak, time::Duration};
 mod control;
+mod frame_epoch;
+use frame_epoch::ProfilerFrameEpoch;
 mod history_projection;
 mod lines;
 mod language;
@@ -157,6 +159,7 @@ struct Collector {
     history_truncated: bool,
     running: bool,
     fault: Option<ProfilerFault>,
+    frame_epoch: Option<runmat_execution::resource::ExactShared<ProfilerFrameEpoch>>,
 }
 impl Collector {
     fn active(&self) -> usize {
@@ -239,15 +242,33 @@ pub struct ProfilerCollectorStatus {
 /// Records retain definition/source leases without snapshotting arguments or results.
 pub struct RuntimeProfilerFrame {
     guard: ProfilerInvocationGuard,
+    epoch: Option<runmat_execution::resource::ExactShared<ProfilerFrameEpoch>>,
 }
 impl RuntimeProfilerFrame {
     /// Retire a genuine returned or exceptional frame without replacing the
     /// originating language error if observation itself also fails.
     pub fn complete<T>(
-        self,
+        mut self,
         runtime: &RuntimeContext,
         result: Result<T, crate::RuntimeError>,
     ) -> Result<T, crate::RuntimeError> {
+        if let Some(epoch) = &self.epoch {
+            match epoch.get().is_retired_for(self.guard.id, runtime) {
+                Ok(true) => {
+                    // This exact host-issued epoch retired the observation.
+                    // User completion is not a second normal profiler exit.
+                    self.guard.finished = true;
+                    return result;
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    return crate::runtime_error::complete_with_cleanup(
+                        result,
+                        Err(collection_error(error)),
+                    )
+                }
+            }
+        }
         let failed = result.is_err();
         let completion = self
             .guard
@@ -385,6 +406,7 @@ impl RuntimeContext {
             HostControlVec::with_capacity(capacities.invocations, allocation.as_ref())?;
         let history = HostControlVec::with_capacity(capacities.history, allocation.as_ref())?;
         let lines = HostControlVec::with_capacity(capacities.lines, allocation.as_ref())?;
+        let frame_epoch = ProfilerFrameEpoch::prepare(self, allocation.as_ref())?;
         if let Some(owner) = &allocation {
             owner.checkpoint(self)?;
         }
@@ -403,6 +425,7 @@ impl RuntimeContext {
                 history_truncated: false,
                 running: true,
                 fault: None,
+                frame_epoch,
             },
         })
     }
@@ -463,6 +486,16 @@ impl RuntimeContext {
                     state.options.history_size = prepared.configuration.0.history;
                 }
             }
+            if let Some(epoch) = &prepared.collector.frame_epoch {
+                epoch.get().issue(generation);
+            }
+            if let Some(epoch) = state
+                .collector
+                .as_ref()
+                .and_then(|collector| collector.frame_epoch.as_ref())
+            {
+                epoch.get().retire();
+            }
             state.collector.replace(prepared.collector)
         };
         drop(retired);
@@ -483,6 +516,13 @@ impl RuntimeContext {
             state.generation = generation;
             state.revision = revision;
             state.snapshot_busy = false;
+            if let Some(epoch) = state
+                .collector
+                .as_ref()
+                .and_then(|collector| collector.frame_epoch.as_ref())
+            {
+                epoch.get().retire();
+            }
             state.collector.take()
         };
         drop(retired);
@@ -721,7 +761,8 @@ impl RuntimeContext {
             .begin_profiler_invocation(self.profiler_parent)
             .map_err(collection_error)?;
         self.profiler_parent = Some(guard.id);
-        Ok((self, RuntimeProfilerFrame { guard }))
+        let frame = self.own_profiler_frame(guard);
+        Ok((self, frame))
     }
 
     /// Stopped or invalidated collectors issue no new frame observations.
@@ -768,7 +809,19 @@ impl RuntimeContext {
             });
         }
         self.profiler_parent = Some(guard.id);
-        Ok((self, RuntimeProfilerFrame { guard }))
+        let frame = self.own_profiler_frame(guard);
+        Ok((self, frame))
+    }
+
+    fn own_profiler_frame(&self, guard: ProfilerInvocationGuard) -> RuntimeProfilerFrame {
+        let epoch = self
+            .state()
+            .profiler
+            .borrow()
+            .collector
+            .as_ref()
+            .and_then(|collector| collector.frame_epoch.clone());
+        RuntimeProfilerFrame { guard, epoch }
     }
 
     pub(super) fn without_profiler_parent(mut self) -> Self {

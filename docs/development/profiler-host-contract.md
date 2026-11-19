@@ -123,6 +123,16 @@ independent sessions and worker forks start unselected. Trusted raw embedding
 prepare/pause operations keep their separate existing contract. This does not
 register the public command or grant a client permission to choose host limits.
 
+Selected collectors also fund one exact shared frame-epoch token. The collector
+and its RuntimeProfilerFrame owners retain that token without a RuntimeContext,
+source or collector-buffer backedge. Clear/replacement retires the exact epoch
+before dropping observations. A later matching frame completion preserves its
+user result without sampling a clock or inventing a profiler exit; a foreign
+Runtime cannot use that retirement. Live selected frames can retain only this
+charged small token after collector retirement. Raw embedding guards remain
+weak and keep their existing stale-generation and pause behavior. Timed live
+stop evidence and active On/Off/Info ordering remain separate prerequisites.
+
 Stopped, healthy idle collectors accept a changed history size in the same
 history mode. The existing copy gate fences cooperative preparation; exact new
 event backing is admitted before copying retained entry/exit identities and

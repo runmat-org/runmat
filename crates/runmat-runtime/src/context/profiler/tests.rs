@@ -522,6 +522,38 @@ fn language_dispatch_projects_status_and_refuses_missing_report_metadata_after_s
         ))
     );
     runtime.clear_profiler_collector().unwrap();
+
+    apply(&[Value::String("on".into())], 0).unwrap();
+    let (old_context, old_frame) = runtime.clone().enter_unidentified_profiler_frame().unwrap();
+    runtime.clear_profiler_collector().unwrap();
+    apply(&[Value::String("on".into())], 0).unwrap();
+    let (fresh_context, fresh_frame) = runtime.clone().enter_unidentified_profiler_frame().unwrap();
+    assert_eq!(old_frame.complete(&old_context, Ok(9)).unwrap(), 9);
+    let fresh = runtime.profiler_collector_status().unwrap();
+    assert_eq!((fresh.active, fresh.completed, fresh.history), (1, 0, 1));
+    assert_eq!(
+        fresh.fault, None,
+        "an old owner cannot finish the new generation"
+    );
+    runtime.clear_profiler_collector().unwrap();
+    let failure = fresh_frame
+        .complete::<()>(
+            &fresh_context,
+            Err(crate::runtime_error::semantic_error(
+                "Profiler:OriginalBodyFailure",
+                "original user body failure",
+            )),
+        )
+        .unwrap_err();
+    assert_eq!(failure.identifier(), Some("Profiler:OriginalBodyFailure"));
+    assert!(runtime.profiler_collector_status().is_none());
+    apply(&[Value::String("on".into())], 0).unwrap();
+    let (_, old_frame) = runtime.clone().enter_unidentified_profiler_frame().unwrap();
+    runtime.clear_profiler_collector().unwrap();
+    assert!(
+        old_frame.complete(&self::runtime(), Ok(())).is_err(),
+        "retirement is not foreign completion authority"
+    );
 }
 
 #[test]

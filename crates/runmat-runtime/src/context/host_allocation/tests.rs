@@ -1373,6 +1373,22 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         .prepare_profiler_collector(capacities, ProfilerHistoryMode::Sequence)
         .unwrap();
     context.commit_profiler_collector(staged).unwrap();
+    let funded = ledger.snapshot().live_reserved_bytes;
+    let (frame_context, frame) = context.clone().enter_unidentified_profiler_frame().unwrap();
+    context.clear_profiler_collector().unwrap();
+    let epoch_only = ledger.snapshot().live_reserved_bytes;
+    assert!(
+        epoch_only > 0 && epoch_only < funded,
+        "selected live frame retains only its charged epoch, not collector backing"
+    );
+    assert_eq!(frame.complete(&frame_context, Ok(42)).unwrap(), 42);
+    drop(frame_context);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    let staged = context
+        .prepare_profiler_collector(capacities, ProfilerHistoryMode::Sequence)
+        .unwrap();
+    context.commit_profiler_collector(staged).unwrap();
     let definition = context.prepare_profiler_script_definition(None).unwrap();
     assert!(definition.source_info().is_none());
     let (script_runtime, script) = context
