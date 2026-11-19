@@ -313,6 +313,9 @@ export {
   createIndexedDbFsProvider,
   createDefaultFsProvider,
   createRemoteFsProvider,
+  createRemoteWorkspaceTransport,
+  WorkspacePublicationTranscript,
+  WorkspaceUploadCompletionError,
   MemoryVolume
 } from "./fs/index.js";
 export type {
@@ -320,6 +323,10 @@ export type {
   IndexedDbFsHandle,
   IndexedDbProviderOptions,
   RemoteProviderOptions,
+  RemoteWorkspaceTransport,
+  WorkspaceDownloadSink,
+  WorkspaceUploadOptions,
+  WorkspaceUploadSource,
   VolumeSnapshotEntry
 } from "./fs/index.js";
 export type {

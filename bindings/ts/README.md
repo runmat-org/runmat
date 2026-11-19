@@ -160,6 +160,16 @@ Common providers:
 
 The provider contract covers reads, writes, metadata, directory listing, deletion, rename, directory creation, and readonly metadata used by MATLAB-compatible I/O builtins.
 
+Use `createRemoteWorkspaceTransport({ baseUrl, authToken })` with a project URL
+to page through a pinned remote workspace, transfer individual files, and
+publish staged edits. Download into private staging with a
+`WorkspaceDownloadSink`; the adapter calls `commit` only after the byte count
+and SHA-256 match the manifest. For uploads, provide bounded ranges from the
+selected file through `WorkspaceUploadSource`. Use `WorkspacePublicationTranscript`
+to seal the exact ordered edit pages for finish and receipt lookup. Signed
+storage requests carry no project credentials. This transport is independent
+of the ordinary `createRemoteFsProvider` and requires the streamed server routes.
+
 `createInMemoryFsProvider({ initialFiles })` seeds a ready-to-use tree, creating parent directories for nested seed paths. Later `writeFile` calls still require an existing parent directory; use `createDirAll` explicitly when needed.
 
 The optional `renameReplace(from, to)` hook supports forced `movefile` replacement. Implement it as one provider-owned operation: reject unsupported replacement, incompatible types, and nonempty destination directories before mutation, and preserve both paths on failure. Do not implement it by deleting the destination and then calling `rename`. The built-in memory provider supports compatible file and empty-directory replacement; a host without this hook reports unsupported replacement without calling its ordinary rename or delete hooks. The remote provider does not currently expose this operation.

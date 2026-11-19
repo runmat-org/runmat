@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRemoteFsProvider } from "./remote.js";
-import { encodeWorkspace, decodeWorkspace } from "./workspace-codec.js";
+import { createRemoteFsProvider, createRemoteWorkspaceTransport } from "./remote.js";
+import { encodeWorkspace, decodeWorkspace, encodeStreamedWorkspace, decodeStreamedWorkspace } from "./workspace-codec.js";
+import { WorkspacePublicationTranscript } from "./workspace-streamed-contracts.js";
 import type { WorkspaceCaptureRequest } from "../generated/fea-workspace-contracts.js";
 const capture: WorkspaceCaptureRequest = { root: "/", excluded_subtrees: [], max_files: 100, max_bytes: 10000 };
 const revision = new Array(32).fill(1);
@@ -63,5 +64,96 @@ describe("remote workspace transport", () => {
     const digest = [...revision] as [number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number];
     await expect(provider.publishWorkspace!({ id: [...id], root: "/", excluded_subtrees: [], expected_revision: digest, edits: [] })).rejects.toThrow();
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("streamed remote workspace transport", () => {
+  const selection = { root: "/", excluded_subtrees: [".git"] };
+  const digest = (hex: string) => Array.from(Buffer.from(hex, "hex"));
+  const sha256 = digest("039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81");
+  const content = { size: 3, sha256 } as import("../generated/fea-workspace-contracts.js").WorkspaceContentIdentity;
+  const response = (body: unknown) => new Response(new Uint8Array(encodeStreamedWorkspace(body)).buffer,
+    { headers: { "Content-Type": "application/cbor" } });
+  const transport = () => createRemoteWorkspaceTransport({
+    baseUrl: "https://api.example/v1/projects/project", authToken: "project-secret",
+    headers: { "X-Project-Policy": "policy", "X-RunMat-Client": "test" },
+  });
+
+  it("uses exact 64-bit CBOR integers and reads bounded typed manifest frames", async () => {
+    const bytes = encodeStreamedWorkspace({ size: 4_294_967_297 });
+    expect(decodeWorkspace(bytes)).toEqual({ size: 4_294_967_297n });
+    expect(decodeStreamedWorkspace(bytes)).toEqual({ size: 4_294_967_297 });
+    const fetch = vi.fn().mockResolvedValueOnce(response({
+      type: "page", page: { revision, entries: [{ path: "main.m", version: "pinned-v", content, readonly: false }], next: null },
+    })).mockResolvedValueOnce(response({ type: "missing_root", revision }));
+    vi.stubGlobal("fetch", fetch);
+    const remote = transport();
+    await expect(remote.readManifestPage({ selection, cursor: null })).resolves.toMatchObject({ type: "page" });
+    await expect(remote.readManifestPage({ selection, cursor: null })).resolves.toEqual({ type: "missing_root", revision });
+    expect(fetch.mock.calls[0][0]).toBe("https://api.example/v1/projects/project/collaboration/workspace/manifest");
+  });
+
+  it("checks downloaded bytes before committing and omits credentials on signed requests", async () => {
+    const stream = (second: number) => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(Uint8Array.of(1, second));
+        controller.enqueue(Uint8Array.of(3));
+        controller.close();
+      },
+    }));
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ download_url: "https://storage.example/object?signature=signed-secret" }))
+      .mockResolvedValueOnce(stream(2))
+      .mockResolvedValueOnce(response({ download_url: "https://storage.example/object?signature=signed-secret" }))
+      .mockResolvedValueOnce(stream(9));
+    vi.stubGlobal("fetch", fetch);
+    const read = { selection, revision, path: "main.m", version: "pinned-v" } as import("../generated/fea-workspace-contracts.js").WorkspaceContentReadRequest;
+    const sink = { write: vi.fn(), commit: vi.fn(), abort: vi.fn() };
+    const remote = transport();
+    await remote.downloadFile(read, content, sink);
+    expect(sink.write.mock.calls.map(([part]) => part)).toEqual([Uint8Array.of(1, 2), Uint8Array.of(3)]);
+    expect(sink.commit).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls[0][1]).toMatchObject({ headers: { Authorization: "Bearer project-secret", "X-Project-Policy": "policy" } });
+    expect(fetch.mock.calls[1][1]).toMatchObject({ credentials: "omit", redirect: "error", referrerPolicy: "no-referrer" });
+    expect(fetch.mock.calls[1][1].headers).toBeUndefined();
+    await expect(remote.downloadFile(read, content, sink)).rejects.toThrow(/SHA-256/);
+    expect(sink.commit).toHaveBeenCalledTimes(1);
+    expect(sink.abort).toHaveBeenCalledOnce();
+  });
+
+  it("stages bounded source ranges and trusts only the matching verified receipt", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ session_id: "session", chunk_size_bytes: 2 }))
+      .mockResolvedValueOnce(response({ index: 0, upload_url: "https://storage.example/first", headers: [] }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(response({ index: 1, upload_url: "https://storage.example/second", headers: [] }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(response({ stage_id: "session", content }));
+    vi.stubGlobal("fetch", fetch);
+    const source = { read: vi.fn((offset: number, length: number) => Uint8Array.of(1, 2, 3).slice(offset, offset + length)) };
+    await expect(transport().stageFile(source, content, { maxChunkBytes: 2 }))
+      .resolves.toEqual({ stage_id: "session", content });
+    expect(source.read.mock.calls).toEqual([[0, 2, expect.any(AbortSignal)], [2, 1, expect.any(AbortSignal)]]);
+    for (const index of [2, 4]) {
+      expect(fetch.mock.calls[index][1]).toMatchObject({ method: "PUT", credentials: "omit", redirect: "error" });
+      expect([...fetch.mock.calls[index][1].headers.entries()]).toEqual([]);
+    }
+    expect(decodeStreamedWorkspace(new Uint8Array(fetch.mock.calls[5][1].body))).toEqual({ session_id: "session", chunk_count: 2 });
+  });
+
+  it("seals the same ordered transcript as the Rust workspace contract", () => {
+    const start = {
+      id: new Array(16).fill(3), selection: { root: "/design", excluded_subtrees: [".git", "scratch"] },
+      expected_revision: new Array(32).fill(19),
+    } as import("../generated/fea-workspace-contracts.js").WorkspacePublicationStart;
+    const transcript = new WorkspacePublicationTranscript(start);
+    transcript.append({ id: start.id, start: 0, edits: [
+      { type: "write", path: "les modèles/a.m", upload: { stage_id: "stg/one",
+        content: { size: 1029, sha256: new Array(32).fill(7) as typeof content.sha256 } } },
+      { type: "remove", path: "old.m" },
+    ] });
+    transcript.append({ id: start.id, start: 2, edits: [{ type: "rename", from: "in.m", to: "out.m" }] });
+    expect(Buffer.from(transcript.finish().fingerprint).toString("hex"))
+      .toBe("a85189605a63ed4d845d0f715e0a216ff68c9296d7948684f2f5c67ec0e49fef");
   });
 });
