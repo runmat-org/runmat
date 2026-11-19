@@ -1515,6 +1515,123 @@ impl crate::context::RuntimeParallelService for Finite {
 }
 
 #[test]
+fn tabular_clip_does_not_repoll_a_predicate_after_authority_changes() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeContext,
+        RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
+    };
+    use crate::user_functions::{
+        admit_user_function_with, install_local_semantic_function_invoker,
+        install_semantic_function_resolver, test_support::rooted_single_value_sequence,
+    };
+    use runmat_execution::cancellation::CancellationSource;
+    use std::{cell::Cell, future::Future, rc::Rc, sync::Arc, task::Poll};
+
+    struct SwitchablePolicy(Finite, Rc<Cell<bool>>);
+    impl RuntimeParallelService for SwitchablePolicy {
+        fn supports(&self, capability: ParallelCapability) -> bool {
+            self.0.supports(capability)
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let mut resources = self.0.placement_resources();
+            if !self.1.get() {
+                resources.memory_available_bytes = None;
+            }
+            resources
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            self.0.managed_host_effect_ledger()
+        }
+    }
+
+    let options = [
+        Value::from("DataVariables"),
+        Value::function_handle("clip_pending_predicate".into()),
+    ];
+    let lower = Value::Num(0.0);
+    let upper = Value::Num(5.0);
+    for (managed, remove_bound) in [(false, false), (true, false), (true, true)] {
+        let input = crate::builtins::table::table_from_columns(
+            vec!["Amount".into()],
+            vec![Value::Tensor(
+                Tensor::new(vec![-1.0, 9.0], vec![2, 1]).unwrap(),
+            )],
+        )
+        .unwrap();
+        let original = CancellationSource::new();
+        let enforced_bound = Rc::new(Cell::new(managed));
+        let mut ports = RuntimeServicePorts::default();
+        if managed {
+            ports = ports.with_parallel(Rc::new(SwitchablePolicy(
+                Finite(ManagedHostEffectLedger::new(1 << 20)),
+                enforced_bound.clone(),
+            )));
+        }
+        let runtime = RuntimeContext::with_cancellation(
+            Rc::new(crate::execution::RuntimeExecutionService::new()),
+            original.token(),
+        )
+        .with_service_ports(ports);
+        let _active = runtime.enter();
+        let _resolver = install_semantic_function_resolver(Some(Arc::new(|name| {
+            (name == "clip_pending_predicate").then_some(317)
+        })))
+        .unwrap();
+        let polls = Rc::new(Cell::new(0));
+        let predicate_polls = polls.clone();
+        let _invoker = install_local_semantic_function_invoker(Rc::new(
+            move |selected, function, arguments, outputs| {
+                assert_eq!(function, 317);
+                assert_eq!(arguments.len(), 1);
+                assert_eq!(outputs, 1);
+                let polls = predicate_polls.clone();
+                admit_user_function_with(selected.as_ref(), move || async move {
+                    std::future::poll_fn(|_| {
+                        let previous = polls.replace(polls.get() + 1);
+                        if previous == 0 {
+                            Poll::Pending
+                        } else {
+                            Poll::Ready(rooted_single_value_sequence(Value::Bool(true)))
+                        }
+                    })
+                    .await
+                })
+            },
+        ))
+        .unwrap();
+        let mut call = std::pin::pin!(crate::builtins::table::clip_tabular(
+            Some(&runtime),
+            &input,
+            &lower,
+            &upper,
+            crate::call::FunctionArgumentView::from_slice(&options),
+        ));
+        let mut context = std::task::Context::from_waker(futures::task::noop_waker_ref());
+        assert!(call.as_mut().poll(&mut context).is_pending());
+        assert_eq!(polls.get(), 1, "the actual predicate must have started");
+
+        let replacement = CancellationSource::new();
+        if remove_bound {
+            // Leave the original generation, ledger and epoch intact. Its
+            // receipt alone must not permit a move to the unbounded policy.
+            enforced_bound.set(false);
+        } else {
+            runtime.replace_cancellation_token(replacement.token());
+        }
+        let Poll::Ready(Err(error)) = call.as_mut().poll(&mut context) else {
+            panic!("the original clip request cannot continue under replacement authority");
+        };
+        assert!(!original.token().is_cancelled());
+        assert_eq!(polls.get(), 1, "the old predicate must not resume");
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:parallel:InfrastructureFailure")
+        );
+        assert_eq!(error.gpu_gather_retry(), crate::GpuGatherRetry::Never);
+    }
+}
+
+#[test]
 fn managed_clip_retains_final_native_storage_and_releases_workspace_and_results() {
     use crate::context::{
         host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,

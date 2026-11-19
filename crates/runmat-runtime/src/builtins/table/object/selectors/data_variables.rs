@@ -4,8 +4,7 @@ use crate::context::host_allocation::{
     host_allocation_runtime_error, HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
     HostTypedWorkspace,
 };
-use crate::context::RuntimeContext;
-use crate::execution::{CpuCooperationBudget, RootedValue, RootedValues};
+use crate::execution::{CpuCooperationBudget, RootedValue};
 
 fn allocation(runtime: &RuntimeContext, cause: HostAllocationError) -> crate::RuntimeError {
     let mut error = host_allocation_runtime_error(
@@ -189,7 +188,9 @@ pub(in crate::builtins::table) async fn managed_data_variable_mask<'a>(
     runtime: &RuntimeContext,
     selector: &Value,
     object: &'a ObjectInstance,
+    check_owner: impl Fn() -> BuiltinResult<()>,
 ) -> BuiltinResult<DataVariableMask<'a>> {
+    check_owner()?;
     let variables = table_variables_ref(object)?
         .ok_or_else(|| invalid_variable("DataVariables: missing variable storage"))?;
     let properties = match object
@@ -265,13 +266,15 @@ pub(in crate::builtins::table) async fn managed_data_variable_mask<'a>(
         return Ok(mask);
     }
     if selector.is_function_handle() {
+        check_owner()?;
         let target = RootedValue::in_context(selector.clone(), runtime)?;
-        let callable = crate::call::descriptor::RepeatableCallable::select_deferred_rooted(
-            Some(runtime),
-            target,
-        )?;
+        let callable = RepeatableCallable::select_deferred_rooted(Some(runtime), target)?;
         for index in 0..width {
-            mask.checkpoint(runtime)?;
+            let check = || {
+                check_owner()?;
+                mask.checkpoint(runtime)
+            };
+            check()?;
             let column = variables
                 .fields
                 .get(mask.name(index))
@@ -279,17 +282,8 @@ pub(in crate::builtins::table) async fn managed_data_variable_mask<'a>(
             let arguments = RootedValues::try_initialize_in_context(1, runtime, |_| {
                 Ok::<_, crate::RuntimeError>(column.clone())
             })?;
-            let result = callable.invoke_rooted(runtime, arguments, 1).await?;
-            mask.checkpoint(runtime)?;
-            let chosen = match result.value().as_slice() {
-                [Value::Bool(value)] => *value,
-                [Value::LogicalArray(value)] if value.data.len() == 1 => value.data[0] != 0,
-                _ => {
-                    return Err(invalid_variable(
-                        "DataVariables: predicate must return one logical scalar",
-                    ))
-                }
-            };
+            let chosen =
+                invoke_data_variable_predicate(Some(runtime), &callable, arguments, check).await?;
             mask.bits.as_mut_slice()[index] = u8::from(chosen);
             step(runtime, &mask, &mut budget).await?;
         }

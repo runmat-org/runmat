@@ -1,8 +1,12 @@
 use super::*;
 use crate::builtins::common::tensor as tensor_utils;
 use crate::builtins::strings::core::compat::{pattern_source, PatternSource};
+use crate::call::descriptor::RepeatableCallable;
 use crate::context::host_allocation::{host_allocation_runtime_error, CapturedHostAllocation};
+use crate::context::RuntimeContext;
+use crate::execution::RootedValues;
 use runmat_value::NumericScalar;
+use std::future::{poll_fn, Future};
 mod data_variables;
 pub(in crate::builtins::table) use data_variables::{
     borrowed_text_equals, managed_data_variable_mask, DataVariableMask,
@@ -10,11 +14,21 @@ pub(in crate::builtins::table) use data_variables::{
 
 /// DataVariables accepts predicates, patterns and abbreviated logical vectors;
 /// these are transform controls, rather than ordinary table indices.
-pub(crate) async fn parse_data_variable_selector(
-    runtime: Option<&crate::context::RuntimeContext>,
+pub(crate) fn parse_data_variable_selector<'a>(
+    runtime: Option<&'a RuntimeContext>,
+    selector: &'a Value,
+    object: &'a ObjectInstance,
+    names: &'a [String],
+) -> impl Future<Output = BuiltinResult<Vec<String>>> + 'a {
+    parse_data_variable_selector_checked(runtime, selector, object, names, || Ok(()))
+}
+
+pub(super) async fn parse_data_variable_selector_checked(
+    runtime: Option<&RuntimeContext>,
     selector: &Value,
     object: &ObjectInstance,
     names: &[String],
+    check_owner: impl Fn() -> BuiltinResult<()>,
 ) -> BuiltinResult<Vec<String>> {
     let allocation_error = |cause| {
         host_allocation_runtime_error(
@@ -29,6 +43,7 @@ pub(crate) async fn parse_data_variable_selector(
         .transpose()
         .map_err(allocation_error)?;
     let check = || {
+        check_owner()?;
         if let Some((runtime, captured)) = runtime.zip(captured.as_ref()) {
             captured.check(runtime).map_err(allocation_error)?;
             if !captured.is_managed() {
@@ -133,10 +148,9 @@ pub(crate) async fn parse_data_variable_selector(
         return Ok(selected);
     }
     if selector.is_function_handle() {
-        use crate::execution::{RootedValue, RootedValues};
+        use crate::execution::RootedValue;
         let target = RootedValue::in_optional_context(selector.clone(), runtime)?;
-        let callable =
-            crate::call::descriptor::RepeatableCallable::select_deferred_rooted(runtime, target)?;
+        let callable = RepeatableCallable::select_deferred_rooted(runtime, target)?;
         let variables = table_variables_ref(object)?
             .ok_or_else(|| invalid_variable("DataVariables: missing variable storage"))?;
         let mut selected = Vec::new();
@@ -151,26 +165,38 @@ pub(crate) async fn parse_data_variable_selector(
                 None => RootedValues::new(vec![column.clone()])
                     .map_err(|error| error.into_runtime_error())?,
             };
-            let result = callable
-                .invoke_retained(runtime, arguments.into(), 1)
-                .await?;
-            check()?;
-            let chosen = match result.value().as_slice() {
-                [Value::Bool(chosen)] => *chosen,
-                [Value::LogicalArray(chosen)] if chosen.data.len() == 1 => chosen.data[0] != 0,
-                _ => {
-                    return Err(invalid_variable(
-                        "DataVariables: predicate must return one logical scalar",
-                    ))
-                }
-            };
-            if chosen {
+            if invoke_data_variable_predicate(runtime, &callable, arguments, check).await? {
                 selected.push(name.clone());
             }
         }
         return Ok(selected);
     }
     parse_variable_selector_for_object(Some(selector), object, names)
+}
+
+/// A pending predicate can have effects on its next poll. Retain the caller's
+/// authority across that poll, including when the callback has no finite receipt.
+async fn invoke_data_variable_predicate(
+    runtime: Option<&RuntimeContext>,
+    callable: &RepeatableCallable,
+    arguments: RootedValues,
+    check: impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<bool> {
+    let mut invocation = std::pin::pin!(callable.invoke_retained(runtime, arguments.into(), 1));
+    let result = poll_fn(|context| {
+        check()?;
+        let result = invocation.as_mut().poll(context);
+        check()?;
+        result
+    })
+    .await?;
+    match result.value().as_slice() {
+        [Value::Bool(value)] => Ok(*value),
+        [Value::LogicalArray(value)] if value.data.len() == 1 => Ok(value.data[0] != 0),
+        _ => Err(invalid_variable(
+            "DataVariables: predicate must return one logical scalar",
+        )),
+    }
 }
 
 pub(in crate::builtins::table) fn parse_row_selector(

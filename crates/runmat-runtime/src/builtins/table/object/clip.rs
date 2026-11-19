@@ -1,4 +1,5 @@
 //! Table clipping retains the receiver's row and variable metadata.
+use super::selectors::parse_data_variable_selector_checked;
 use super::*;
 use crate::builtins::math::elementwise::clip::ClipAllocation;
 use crate::context::host_allocation::{host_allocation_runtime_error, HostAllocationError};
@@ -128,7 +129,10 @@ pub(crate) async fn clip_tabular(
     }
     owner.check(None)?;
     let selected = if let Some(selector) = data_variables {
-        parse_data_variable_selector(runtime, selector, object, &names).await?
+        parse_data_variable_selector_checked(runtime, selector, object, &names, || {
+            owner.check(None)
+        })
+        .await?
     } else if let Some(bounds) = lower_vars.or(upper_vars) {
         // Traverse the input order even when bound tables reorder their names.
         names
@@ -228,6 +232,7 @@ async fn replace_default(
                 runtime.expect("managed options have runtime"),
                 selector,
                 object,
+                check_owner,
             )
             .await?,
         )
