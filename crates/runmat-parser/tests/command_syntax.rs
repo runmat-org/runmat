@@ -19,6 +19,47 @@ fn basic_command_syntax_to_func_call() {
 }
 
 #[test]
+fn debugger_command_keeps_file_markers_locations_and_condition_source() {
+    let condition = "n >= 4 && any([1, 2; 3, 4] == n)";
+    for (source, expected) in [
+        (
+            format!("dbstop in ./model.m>outer>helper if {condition}; flag = 1;"),
+            vec!["in", "./model.m>outer>helper", "if", condition],
+        ),
+        (
+            "dbstop at 4@2 in model.m; flag = 1;".into(),
+            vec!["at", "4@2", "in", "model.m"],
+        ),
+        (
+            "dbstop if caught error MATLAB:badsubscript; flag = 1;".into(),
+            vec!["if", "caught", "error", "MATLAB:badsubscript"],
+        ),
+    ] {
+        let parsed = parse(&source).unwrap();
+        let Stmt::ExprStmt(Expr::CommandCall(name, args, _), _, _) = &parsed.body[0] else {
+            panic!("expected a debugger command for {source:?}");
+        };
+        assert_eq!(name, "dbstop");
+        assert_eq!(args.len(), expected.len());
+        for (arg, expected) in args.iter().zip(expected) {
+            let Expr::String(literal, span) = arg else {
+                panic!("expected an exact debugger command operand");
+            };
+            assert_eq!(literal, &format!("\"{expected}\""));
+            assert_eq!(&source[span.start..span.end], expected);
+        }
+        assert_eq!(parsed.body.len(), 2);
+    }
+    let restore = parse("dbstop(b)").unwrap();
+    assert!(!matches!(
+        &restore.body[0],
+        Stmt::ExprStmt(Expr::CommandCall(..), _, _)
+    ));
+    assert!(parse("dbstop in model at 4 if").is_err());
+    assert!(parse("dbstop in model if any([1, 2)").is_err());
+}
+
+#[test]
 fn command_form_with_quoted_and_ellipsis() {
     // echo with quoted arg and ellipsis line continuation
     let program = parse("echo 'hello' ...\n 42").unwrap();

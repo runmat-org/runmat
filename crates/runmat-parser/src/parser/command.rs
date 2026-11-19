@@ -4,6 +4,8 @@ use crate::{CompatMode, Expr, SyntaxError};
 
 use super::Parser;
 
+mod debugger;
+
 #[derive(Clone, Copy)]
 struct CommandVerb {
     name: &'static str,
@@ -317,8 +319,13 @@ impl Parser {
                 "Command syntax is disabled in strict compatibility mode; call functions with parentheses.",
             ));
         }
+        let debugger_stop = self.starts_debugger_stop_form();
         let name_token = self.next().unwrap();
-        let mut args = self.parse_command_args(&name_token.lexeme);
+        let mut args = if debugger_stop {
+            self.parse_debugger_stop_args()?
+        } else {
+            self.parse_command_args(&name_token.lexeme)
+        };
         if let Some(command) = self.lookup_command(&name_token.lexeme) {
             self.normalize_command_args(command, &mut args[..])?;
         }
@@ -332,6 +339,9 @@ impl Parser {
     }
 
     pub(super) fn can_start_command_form(&self) -> bool {
+        if self.starts_debugger_stop_form() {
+            return true;
+        }
         let Some(current) = self.tokens.get(self.pos) else {
             return false;
         };
