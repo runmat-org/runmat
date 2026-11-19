@@ -9,8 +9,6 @@ pub(super) async fn dispatch(
         vars,
         sequence_register,
         context,
-        try_stack,
-        last_exception,
         imports,
         pc,
         source_id,
@@ -25,7 +23,7 @@ pub(super) async fn dispatch(
     let (identity, bound, fallback_policy, arg_count, out_count, publication) = match instr {
         Instr::CallSemanticFunctionMulti(function, arg_count, out_count) => (
             runmat_hir::CallableIdentity::BoundFunction(*function),
-            calls::selected_static_call_binding(&context.runtime, instr, *pc, *function)?
+            calls::selected_static_call_binding(&context.runtime, instr, pc, *function)?
                 .or_else(|| function_registry.static_binding(*function)),
             runmat_hir::CallableFallbackPolicy::None,
             *arg_count,
@@ -36,7 +34,7 @@ pub(super) async fn dispatch(
             let out_count = requested_outputs_from_slot(vars, *out_count_slot)?;
             (
                 runmat_hir::CallableIdentity::BoundFunction(*function),
-                calls::selected_static_call_binding(&context.runtime, instr, *pc, *function)?
+                calls::selected_static_call_binding(&context.runtime, instr, pc, *function)?
                     .or_else(|| function_registry.static_binding(*function)),
                 runmat_hir::CallableFallbackPolicy::None,
                 *arg_count,
@@ -54,7 +52,7 @@ pub(super) async fn dispatch(
                 runmat_hir::CallableIdentity::BoundFunction(function)
                 | runmat_hir::CallableIdentity::AnonymousFunction(function)
                 | runmat_hir::CallableIdentity::ExternalFunction { function, .. } => {
-                    calls::selected_static_call_binding(&context.runtime, instr, *pc, *function)?
+                    calls::selected_static_call_binding(&context.runtime, instr, pc, *function)?
                 }
                 _ => None,
             };
@@ -80,12 +78,7 @@ pub(super) async fn dispatch(
                     runmat_hir::CallableIdentity::BoundFunction(function)
                     | runmat_hir::CallableIdentity::AnonymousFunction(function)
                     | runmat_hir::CallableIdentity::ExternalFunction { function, .. } => {
-                        calls::selected_static_call_binding(
-                            &context.runtime,
-                            instr,
-                            *pc,
-                            *function,
-                        )?
+                        calls::selected_static_call_binding(&context.runtime, instr, pc, *function)?
                     }
                     _ => None,
                 },
@@ -99,7 +92,6 @@ pub(super) async fn dispatch(
     };
     let result = handle_user_function_call(
         calls::UserCallContext {
-            stack,
             runtime: &context.runtime,
             process_driver: context.process_driver.clone(),
             identity,
@@ -111,31 +103,18 @@ pub(super) async fn dispatch(
             call_arg_spans: call_arg_spans.as_ref().cloned(),
             current_function_name,
             imports: imports.as_slice(),
-            exception: calls::ExceptionRouteContext {
-                try_stack,
-                vars,
-                last_exception,
-                pc,
-            },
         },
+        stack,
         arg_count,
     )
     .await?;
-    match result {
-        UserCallHandling::Completed(sequence) => match publication {
-            OutputPublication::Fixed(count) => {
-                calls::publish_rooted_fixed_outputs(stack, sequence, count)?
-            }
-            OutputPublication::Sequence => {
-                sequence_register.stage_rooted_call_output_sequence(stack, sequence)?;
-            }
-        },
-        UserCallHandling::Caught => {
-            return Ok(Some(DispatchHandled::Generic(
-                DispatchDecision::ContinueLoop,
-            )));
+    match publication {
+        OutputPublication::Fixed(count) => {
+            calls::publish_rooted_fixed_outputs(stack, result, count)?
         }
-        UserCallHandling::Uncaught(error) => return Err(*error),
+        OutputPublication::Sequence => {
+            sequence_register.stage_rooted_call_output_sequence(stack, result)?;
+        }
     }
     Ok(Some(DispatchHandled::Generic(
         DispatchDecision::FallThrough,

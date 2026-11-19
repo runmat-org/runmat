@@ -367,10 +367,8 @@ fn dispatch_call<'a>(
         vars: state.vars,
         sequence_register: state.sequence_register,
         context: state.context,
-        try_stack: state.try_stack,
-        last_exception: state.last_exception,
         imports: state.imports,
-        pc: state.pc,
+        pc: *state.pc,
         source_id: meta.source_id,
         source_ref: meta
             .bytecode

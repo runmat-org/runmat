@@ -908,7 +908,6 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                 sequence_register: &mut *sequence_register,
                 context: &mut *context,
                 try_stack: &mut *try_stack,
-                last_exception: &mut *last_exception,
                 imports: &mut *imports,
                 global_aliases,
                 persistent_aliases: &mut *persistent_aliases,
@@ -1009,6 +1008,8 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         let dispatch_result = match dispatch_result {
             Ok(result) => result,
             Err(err) => {
+                // Calls return their failure here too. Keep one owner for
+                // retiring operands and entering the enclosing catch.
                 #[cfg(feature = "native-accel")]
                 fusion_observations.abort();
                 sequence_register.clear(stack);

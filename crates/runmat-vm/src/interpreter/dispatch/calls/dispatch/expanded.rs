@@ -9,8 +9,6 @@ pub(super) async fn dispatch(
         vars,
         sequence_register,
         context,
-        try_stack,
-        last_exception,
         imports,
         pc,
         source_id,
@@ -143,7 +141,7 @@ pub(super) async fn dispatch(
                 runmat_hir::CallableIdentity::BoundFunction(function)
                 | runmat_hir::CallableIdentity::AnonymousFunction(function)
                 | runmat_hir::CallableIdentity::ExternalFunction { function, .. } => {
-                    calls::selected_static_call_binding(&context.runtime, instr, *pc, *function)?
+                    calls::selected_static_call_binding(&context.runtime, instr, pc, *function)?
                 }
                 _ => None,
             };
@@ -154,11 +152,10 @@ pub(super) async fn dispatch(
                 &context.runtime,
             )
             .await?;
-            match args
+            let sequence = args
                 .with_unbounded_values_async(|args| {
                     handle_prepared_user_function_call(
                         calls::UserCallContext {
-                            stack,
                             runtime: &context.runtime,
                             process_driver: context.process_driver.clone(),
                             identity: identity.clone(),
@@ -170,28 +167,12 @@ pub(super) async fn dispatch(
                             call_arg_spans: call_arg_spans.as_ref().cloned(),
                             current_function_name,
                             imports: imports.as_slice(),
-                            exception: calls::ExceptionRouteContext {
-                                try_stack,
-                                vars,
-                                last_exception,
-                                pc,
-                            },
                         },
                         args,
                     )
                 })
-                .await??
-            {
-                UserCallHandling::Completed(sequence) => {
-                    calls::publish_rooted_fixed_outputs(stack, sequence, out_count)?;
-                }
-                UserCallHandling::Caught => {
-                    return Ok(Some(DispatchHandled::Generic(
-                        DispatchDecision::ContinueLoop,
-                    )))
-                }
-                UserCallHandling::Uncaught(err) => return Err(*err),
-            }
+                .await??;
+            calls::publish_rooted_fixed_outputs(stack, sequence, out_count)?;
             Ok(Some(DispatchHandled::Generic(
                 DispatchDecision::FallThrough,
             )))
@@ -211,11 +192,10 @@ pub(super) async fn dispatch(
                 &context.runtime,
             )
             .await?;
-            match args
+            let sequence = args
                 .with_unbounded_values_async(|args| {
                     handle_workspace_first_prepared_call(
                         calls::WorkspaceFirstCallContext {
-                            stack,
                             runtime: &context.runtime,
                             process_driver: context.process_driver.clone(),
                             workspace_name: name,
@@ -229,28 +209,12 @@ pub(super) async fn dispatch(
                             current_function_name,
                             imports: imports.as_slice(),
                             function_registry,
-                            exception: calls::ExceptionRouteContext {
-                                try_stack,
-                                vars,
-                                last_exception,
-                                pc,
-                            },
                         },
                         args,
                     )
                 })
-                .await??
-            {
-                UserCallHandling::Completed(sequence) => {
-                    calls::publish_rooted_fixed_outputs(stack, sequence, out_count)?;
-                }
-                UserCallHandling::Caught => {
-                    return Ok(Some(DispatchHandled::Generic(
-                        DispatchDecision::ContinueLoop,
-                    )))
-                }
-                UserCallHandling::Uncaught(err) => return Err(*err),
-            }
+                .await??;
+            calls::publish_rooted_fixed_outputs(stack, sequence, out_count)?;
             Ok(Some(DispatchHandled::Generic(
                 DispatchDecision::FallThrough,
             )))
@@ -271,11 +235,10 @@ pub(super) async fn dispatch(
                 &context.runtime,
             )
             .await?;
-            match args
+            let sequence = args
                 .with_unbounded_values_async(|args| {
                     handle_workspace_first_prepared_call(
                         calls::WorkspaceFirstCallContext {
-                            stack,
                             runtime: &context.runtime,
                             process_driver: context.process_driver.clone(),
                             workspace_name: name,
@@ -289,35 +252,19 @@ pub(super) async fn dispatch(
                             current_function_name,
                             imports: imports.as_slice(),
                             function_registry,
-                            exception: calls::ExceptionRouteContext {
-                                try_stack,
-                                vars,
-                                last_exception,
-                                pc,
-                            },
                         },
                         args,
                     )
                 })
-                .await??
-            {
-                UserCallHandling::Completed(sequence) => {
-                    sequence_register.stage_rooted_call_output_sequence(stack, sequence)?;
-                }
-                UserCallHandling::Caught => {
-                    return Ok(Some(DispatchHandled::Generic(
-                        DispatchDecision::ContinueLoop,
-                    )))
-                }
-                UserCallHandling::Uncaught(err) => return Err(*err),
-            }
+                .await??;
+            sequence_register.stage_rooted_call_output_sequence(stack, sequence)?;
             Ok(Some(DispatchHandled::Generic(
                 DispatchDecision::FallThrough,
             )))
         }
         Instr::CallSemanticFunctionExpandMultiOutput(function, specs, out_count) => {
             let selected_bound =
-                calls::selected_static_call_binding(&context.runtime, instr, *pc, *function)?
+                calls::selected_static_call_binding(&context.runtime, instr, pc, *function)?
                     .or_else(|| function_registry.static_binding(*function));
             let args = build_user_function_expand_multi_args(
                 stack,
@@ -326,11 +273,10 @@ pub(super) async fn dispatch(
                 &context.runtime,
             )
             .await?;
-            match args
+            let sequence = args
                 .with_unbounded_values_async(|args| {
                     handle_prepared_user_function_call(
                         calls::UserCallContext {
-                            stack,
                             runtime: &context.runtime,
                             process_driver: context.process_driver.clone(),
                             identity: runmat_hir::CallableIdentity::BoundFunction(*function),
@@ -342,28 +288,12 @@ pub(super) async fn dispatch(
                             call_arg_spans: call_arg_spans.as_ref().cloned(),
                             current_function_name,
                             imports: imports.as_slice(),
-                            exception: calls::ExceptionRouteContext {
-                                try_stack,
-                                vars,
-                                last_exception,
-                                pc,
-                            },
                         },
                         args,
                     )
                 })
-                .await??
-            {
-                UserCallHandling::Completed(sequence) => {
-                    calls::publish_rooted_fixed_outputs(stack, sequence, out_count)?;
-                }
-                UserCallHandling::Caught => {
-                    return Ok(Some(DispatchHandled::Generic(
-                        DispatchDecision::ContinueLoop,
-                    )))
-                }
-                UserCallHandling::Uncaught(err) => return Err(*err),
-            }
+                .await??;
+            calls::publish_rooted_fixed_outputs(stack, sequence, out_count)?;
             Ok(Some(DispatchHandled::Generic(
                 DispatchDecision::FallThrough,
             )))

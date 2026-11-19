@@ -33,7 +33,6 @@ fn immediate_instructions_run_only_when_polled_without_boxing() {
     let mut sequence = SequenceState::default();
     let mut execution = crate::bytecode::program::ExecutionContext::default();
     let mut try_stack = Vec::new();
-    let mut last_exception = None;
     let mut imports = Vec::new();
     let global_aliases = runmat_runtime::workspace::bindings::FrameGlobalBindings::default();
     let mut persistent_aliases = HashMap::new();
@@ -67,7 +66,6 @@ fn immediate_instructions_run_only_when_polled_without_boxing() {
                     sequence_register: &mut sequence,
                     context: &mut execution,
                     try_stack: &mut try_stack,
-                    last_exception: &mut last_exception,
                     imports: &mut imports,
                     global_aliases: &global_aliases,
                     persistent_aliases: &mut persistent_aliases,

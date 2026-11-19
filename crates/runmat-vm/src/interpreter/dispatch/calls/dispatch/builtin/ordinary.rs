@@ -9,8 +9,6 @@ pub(super) async fn dispatch(
         vars,
         sequence_register,
         context,
-        try_stack,
-        last_exception,
         imports,
         pc,
         source_id,
@@ -47,31 +45,18 @@ pub(super) async fn dispatch(
             invocation_arity,
             function_registry,
             current_function_name,
-            exception: calls::ExceptionRouteContext {
-                try_stack,
-                vars,
-                last_exception,
-                pc,
-            },
+            pc,
         },
         out_count,
     )
     .await?;
-    match result {
-        BuiltinHandling::Completed(sequence) => match publication {
-            OutputPublication::Fixed(count) => {
-                calls::publish_rooted_fixed_outputs(stack, sequence, count)?
-            }
-            OutputPublication::Sequence => {
-                sequence_register.stage_rooted_call_output_sequence(stack, sequence)?;
-            }
-        },
-        BuiltinHandling::Caught => {
-            return Ok(Some(DispatchHandled::Generic(
-                DispatchDecision::ContinueLoop,
-            )));
+    match publication {
+        OutputPublication::Fixed(count) => {
+            calls::publish_rooted_fixed_outputs(stack, result, count)?
         }
-        BuiltinHandling::Uncaught(error) => return Err(*error),
+        OutputPublication::Sequence => {
+            sequence_register.stage_rooted_call_output_sequence(stack, result)?;
+        }
     }
     Ok(Some(DispatchHandled::Generic(
         DispatchDecision::FallThrough,

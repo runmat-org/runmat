@@ -1,19 +1,16 @@
 use crate::bytecode::instr::PropertyDefaultLiteral;
 use crate::call::builtins as call_builtins;
-use crate::call::builtins::ImportedBuiltinResolution;
 use crate::call::closures as call_closures;
 use crate::call::shared::build_expanded_args_from_specs;
 use crate::call::{execute_callable_descriptor, execute_callable_descriptor_owned, root_values};
 use crate::interpreter::debug;
-use crate::interpreter::dispatch::exceptions::{redirect_exception_to_catch, ExceptionHandling};
-use crate::interpreter::vars::InterpreterVars;
 use crate::object::class_def as obj_class_def;
 use runmat_hir::{CallableFallbackPolicy, CallableIdentity};
 use runmat_runtime::call::arguments::ArgumentSpec;
 use runmat_runtime::call::descriptor::{CallableCallKind, CallableDescriptor, CallableTarget};
 use runmat_runtime::object::resolve as obj_resolve;
 use runmat_runtime::RuntimeError;
-use runmat_value::{MException, Value};
+use runmat_value::Value;
 
 /// Select only a compiler-enumerated instruction reference. A selected graph
 /// may contain the same numeric FunctionId in several admitted V3 units; the
@@ -59,21 +56,9 @@ pub(super) use dispatch::{dispatch_call, CallDispatchContext};
 #[path = "calls/user_preparation.rs"]
 mod user_preparation;
 
-pub enum BuiltinHandling {
-    Completed(runmat_runtime::execution::RootedValueSequence),
-    Caught,
-    Uncaught(Box<RuntimeError>),
-}
-
 /// `None` means the method handled publication itself; `Some` transfers its
 /// existing rooted output without inflating a two-variant enum.
 pub type MethodHandling = Option<runmat_runtime::execution::RootedValueSequence>;
-
-pub enum UserCallHandling {
-    Completed(runmat_runtime::execution::RootedValueSequence),
-    Caught,
-    Uncaught(Box<RuntimeError>),
-}
 
 pub(super) fn root_sequence(
     sequence: runmat_value::ValueSequence,
@@ -118,13 +103,6 @@ pub struct MethodExpandCallContext<'a> {
     pub runtime: &'a runmat_runtime::context::RuntimeContext,
 }
 
-pub struct ExceptionRouteContext<'a> {
-    pub try_stack: &'a mut Vec<crate::interpreter::state::ActiveTryHandler>,
-    pub vars: &'a mut InterpreterVars,
-    pub last_exception: &'a mut Option<MException>,
-    pub pc: &'a mut usize,
-}
-
 pub struct BuiltinCallContext<'a> {
     pub runtime: &'a runmat_runtime::context::RuntimeContext,
     pub process_driver: Option<crate::interpreter::process_driver::ProcessDriverHandle>,
@@ -137,11 +115,10 @@ pub struct BuiltinCallContext<'a> {
     pub invocation_arity: runmat_runtime::context::RuntimeInvocationArity,
     pub function_registry: &'a crate::bytecode::FunctionRegistry,
     pub current_function_name: &'a str,
-    pub exception: ExceptionRouteContext<'a>,
+    pub pc: usize,
 }
 
 pub struct UserCallContext<'a> {
-    pub stack: &'a mut crate::interpreter::stack::InterpreterStack,
     pub runtime: &'a runmat_runtime::context::RuntimeContext,
     pub process_driver: Option<crate::interpreter::process_driver::ProcessDriverHandle>,
     pub identity: CallableIdentity,
@@ -153,7 +130,6 @@ pub struct UserCallContext<'a> {
     pub call_arg_spans: Option<runmat_runtime::callsite::CallsiteSpans>,
     pub current_function_name: &'a str,
     pub imports: &'a [(Vec<String>, bool)],
-    pub exception: ExceptionRouteContext<'a>,
 }
 
 /// Only a catalog-proven non-callback builtin may stay on the caller's poll
@@ -173,7 +149,6 @@ fn descriptor_needs_continuation(descriptor: &CallableDescriptor) -> bool {
 }
 
 pub struct WorkspaceFirstCallContext<'a> {
-    pub stack: &'a mut crate::interpreter::stack::InterpreterStack,
     pub runtime: &'a runmat_runtime::context::RuntimeContext,
     pub process_driver: Option<crate::interpreter::process_driver::ProcessDriverHandle>,
     pub workspace_name: &'a str,
@@ -187,7 +162,6 @@ pub struct WorkspaceFirstCallContext<'a> {
     pub current_function_name: &'a str,
     pub imports: &'a [(Vec<String>, bool)],
     pub function_registry: &'a crate::bytecode::FunctionRegistry,
-    pub exception: ExceptionRouteContext<'a>,
 }
 
 fn imported_static_method_owner(
@@ -271,47 +245,10 @@ pub async fn build_user_function_expand_multi_args(
     build_expanded_args_from_specs(stack, specs, sequence_state, runtime).await
 }
 
-pub fn handle_builtin_outcome(
-    result: Result<runmat_runtime::execution::RootedValueSequence, RuntimeError>,
-    imported: ImportedBuiltinResolution,
-    _output_hint: usize,
-    stack: &mut crate::interpreter::stack::InterpreterStack,
-    ctx: ExceptionRouteContext<'_>,
-) -> Result<BuiltinHandling, RuntimeError> {
-    let ExceptionRouteContext {
-        try_stack,
-        vars,
-        last_exception,
-        pc,
-    } = ctx;
-    match result {
-        Ok(sequence) => Ok(BuiltinHandling::Completed(sequence)),
-        Err(err) => match imported {
-            ImportedBuiltinResolution::Resolved(sequence) => {
-                Ok(BuiltinHandling::Completed(sequence))
-            }
-            ImportedBuiltinResolution::Ambiguous(err) => Err(err),
-            ImportedBuiltinResolution::NotFound => Ok(
-                match redirect_exception_to_catch(err, try_stack, vars, last_exception, pc, stack) {
-                    ExceptionHandling::Caught => BuiltinHandling::Caught,
-                    ExceptionHandling::Uncaught(err) => BuiltinHandling::Uncaught(err),
-                },
-            ),
-        },
-    }
-}
-
-pub fn handle_builtin_call_multi<'a>(
-    ctx: BuiltinCallContext<'a>,
-    out_count: usize,
-) -> impl std::future::Future<Output = Result<BuiltinHandling, RuntimeError>> + 'a {
-    handle_builtin_call_inner(ctx, out_count)
-}
-
-async fn handle_builtin_call_inner(
+pub async fn handle_builtin_call_multi(
     ctx: BuiltinCallContext<'_>,
     requested_outputs: usize,
-) -> Result<BuiltinHandling, RuntimeError> {
+) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
     let BuiltinCallContext {
         runtime,
         process_driver,
@@ -324,26 +261,14 @@ async fn handle_builtin_call_inner(
         invocation_arity,
         function_registry,
         current_function_name,
-        exception,
-    } = ctx;
-    let ExceptionRouteContext {
-        try_stack: _,
-        vars: _,
-        last_exception: _,
         pc,
-    } = &exception;
-    debug::trace_call_builtin(**pc, name, arg_count, stack);
+    } = ctx;
+    debug::trace_call_builtin(pc, name, arg_count, stack);
     if call_builtins::is_vm_intrinsic_builtin(name) {
         let result = call_builtins::vm_intrinsic_builtin(stack, name, arg_count, invocation_arity);
-        return handle_builtin_outcome(
-            result
-                .and_then(runmat_runtime::call::arguments::adapt_legacy_builtin_result)
-                .and_then(root_sequence),
-            ImportedBuiltinResolution::NotFound,
-            requested_outputs,
-            stack,
-            exception,
-        );
+        return result
+            .and_then(runmat_runtime::call::arguments::adapt_legacy_builtin_result)
+            .and_then(root_sequence);
     }
     if call_builtins::is_vm_dynamic_workspace_builtin(name) {
         let result = call_builtins::vm_dynamic_workspace_builtin_with_driver(
@@ -360,17 +285,9 @@ async fn handle_builtin_call_inner(
             },
         )
         .await;
-        return handle_builtin_outcome(
-            result.and_then(|result| {
-                result.try_map_owned(
-                    runmat_runtime::call::arguments::adapt_legacy_builtin_result,
-                    |error| error.into_runtime_error(),
-                )
-            }),
-            ImportedBuiltinResolution::NotFound,
-            requested_outputs,
-            stack,
-            exception,
+        return result?.try_map_owned(
+            runmat_runtime::call::arguments::adapt_legacy_builtin_result,
+            |error| error.into_runtime_error(),
         );
     }
     let args = call_builtins::collect_call_args(stack, arg_count)?;
@@ -387,7 +304,7 @@ async fn handle_builtin_call_inner(
     let result =
         call_builtins::call_builtin_or_imported(runtime, name, imports, &args, requested_outputs)
             .await;
-    let result = match result {
+    match result {
         Ok(sequence) => match runtime.vm_fusion_host_route() {
             Some(route) => route
                 .retire_builtin_operands(runtime, args)
@@ -395,23 +312,24 @@ async fn handle_builtin_call_inner(
             None => Ok(sequence),
         },
         Err(error) => Err(error),
-    };
-    handle_builtin_outcome(
-        result,
-        ImportedBuiltinResolution::NotFound,
-        requested_outputs,
-        stack,
-        exception,
-    )
+    }
+}
+
+pub async fn handle_user_function_call(
+    ctx: UserCallContext<'_>,
+    stack: &mut crate::interpreter::stack::InterpreterStack,
+    arg_count: usize,
+) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
+    let args = crate::call::builtins::collect_call_args(stack, arg_count)?;
+    handle_prepared_user_function_call(ctx, args).await
 }
 
 pub async fn handle_prepared_user_function_call(
     ctx: UserCallContext<'_>,
     args: Vec<Value>,
-) -> Result<UserCallHandling, RuntimeError> {
+) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
     let _roots = root_values(&args)?;
     let UserCallContext {
-        stack,
         runtime,
         process_driver,
         identity,
@@ -423,17 +341,9 @@ pub async fn handle_prepared_user_function_call(
         call_arg_spans,
         current_function_name,
         imports,
-        exception,
     } = ctx;
     let current_class_context =
         runmat_runtime::class_registry::class_context_for_function(current_function_name);
-    let ExceptionRouteContext {
-        try_stack,
-        vars,
-        last_exception,
-        pc,
-    } = exception;
-
     let preparation_callsite_guard = runmat_runtime::callsite::push_function_input_callsite_spans(
         source_id,
         call_arg_spans.clone(),
@@ -455,7 +365,7 @@ pub async fn handle_prepared_user_function_call(
             .unwrap_or(runmat_runtime::context::RuntimeInvocationArity::Script),
     );
     drop(preparation_callsite_guard);
-    let result = if let Some(driver) =
+    if let Some(driver) =
         process_driver.filter(|_| descriptor_needs_continuation(&prepared.descriptor))
     {
         let callsite = call_arg_spans.map(|arg_spans| runmat_runtime::callsite::CallsiteInfo {
@@ -511,36 +421,15 @@ pub async fn handle_prepared_user_function_call(
                 .transpose()?
         };
         execute_callable_descriptor(runtime, prepared.descriptor).await
-    };
-    if prepared.route == user_preparation::UserCallRoute::StaticMethod {
-        return result.map(UserCallHandling::Completed);
     }
-    match result {
-        Ok(result) => Ok(UserCallHandling::Completed(result)),
-        Err(err) => Ok(
-            match redirect_exception_to_catch(err, try_stack, vars, last_exception, pc, stack) {
-                ExceptionHandling::Caught => UserCallHandling::Caught,
-                ExceptionHandling::Uncaught(err) => UserCallHandling::Uncaught(err),
-            },
-        ),
-    }
-}
-
-pub async fn handle_user_function_call(
-    ctx: UserCallContext<'_>,
-    arg_count: usize,
-) -> Result<UserCallHandling, RuntimeError> {
-    let args = crate::call::builtins::collect_call_args(ctx.stack, arg_count)?;
-    handle_prepared_user_function_call(ctx, args).await
 }
 
 pub async fn handle_workspace_first_prepared_call(
     ctx: WorkspaceFirstCallContext<'_>,
     args: Vec<Value>,
-) -> Result<UserCallHandling, RuntimeError> {
+) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
     let _roots = root_values(&args)?;
     let WorkspaceFirstCallContext {
-        stack,
         runtime,
         process_driver,
         workspace_name,
@@ -554,20 +443,19 @@ pub async fn handle_workspace_first_prepared_call(
         current_function_name,
         imports,
         function_registry,
-        exception,
     } = ctx;
 
     if let Some(base) = crate::runtime::workspace::workspace_lookup(workspace_name) {
         if bare_identifier && args.is_empty() {
-            return Ok(UserCallHandling::Completed(root_sequence(
+            return root_sequence(
                 runmat_value::ValueSequence::single(base)
                     .map_err(runmat_runtime::sequence::sequence_error_to_runtime)?,
-            )?));
+            );
         }
         let _callsite_guard =
             runmat_runtime::callsite::push_callsite_spans(source_id, call_arg_spans)?;
         let _output_guard = runmat_runtime::output_context::push_output_count(out_count);
-        let result = super::indexing::paren_index_sequence(
+        return super::indexing::paren_index_sequence(
             runtime,
             base,
             args,
@@ -575,21 +463,6 @@ pub async fn handle_workspace_first_prepared_call(
             function_registry,
         )
         .await;
-        let ExceptionRouteContext {
-            try_stack,
-            vars,
-            last_exception,
-            pc,
-        } = exception;
-        return match result {
-            Ok(sequence) => Ok(UserCallHandling::Completed(sequence)),
-            Err(err) => Ok(
-                match redirect_exception_to_catch(err, try_stack, vars, last_exception, pc, stack) {
-                    ExceptionHandling::Caught => UserCallHandling::Caught,
-                    ExceptionHandling::Uncaught(err) => UserCallHandling::Uncaught(err),
-                },
-            ),
-        };
     }
 
     if let CallableIdentity::Builtin(id) = &identity {
@@ -610,37 +483,15 @@ pub async fn handle_workspace_first_prepared_call(
                 },
             )
             .await;
-            let ExceptionRouteContext {
-                try_stack,
-                vars,
-                last_exception,
-                pc,
-            } = exception;
-            return match result {
-                Ok(value) => Ok(UserCallHandling::Completed(value.try_map_owned(
-                    runmat_runtime::call::arguments::adapt_legacy_builtin_result,
-                    |error| error.into_runtime_error(),
-                )?)),
-                Err(err) => Ok(
-                    match redirect_exception_to_catch(
-                        err,
-                        try_stack,
-                        vars,
-                        last_exception,
-                        pc,
-                        stack,
-                    ) {
-                        ExceptionHandling::Caught => UserCallHandling::Caught,
-                        ExceptionHandling::Uncaught(err) => UserCallHandling::Uncaught(err),
-                    },
-                ),
-            };
+            return result?.try_map_owned(
+                runmat_runtime::call::arguments::adapt_legacy_builtin_result,
+                |error| error.into_runtime_error(),
+            );
         }
     }
 
     handle_prepared_user_function_call(
         UserCallContext {
-            stack,
             runtime,
             process_driver,
             identity,
@@ -652,7 +503,6 @@ pub async fn handle_workspace_first_prepared_call(
             call_arg_spans,
             current_function_name,
             imports,
-            exception,
         },
         args,
     )
@@ -846,13 +696,7 @@ pub(crate) fn checked_class_registration(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        descriptor_needs_continuation, handle_builtin_outcome, publish_fixed_outputs,
-        ExceptionRouteContext,
-    };
-    use crate::call::builtins::ImportedBuiltinResolution;
-    use crate::interpreter::errors::mex;
-    use crate::interpreter::vars::InterpreterVars;
+    use super::{descriptor_needs_continuation, publish_fixed_outputs};
     use runmat_value::Value;
 
     #[test]
@@ -905,36 +749,5 @@ mod tests {
             error,
             runmat_value::ValueSequenceError::TransientValue(_)
         ));
-    }
-
-    #[test]
-    fn handle_builtin_outcome_preserves_ambiguous_import_identifier() {
-        let mut try_stack: Vec<crate::interpreter::state::ActiveTryHandler> = Vec::new();
-        let mut vars = InterpreterVars::from_owned(Vec::new());
-        let mut last_exception = None;
-        let mut pc = 0usize;
-        let mut stack = crate::interpreter::stack::InterpreterStack::unbounded();
-
-        let outcome = handle_builtin_outcome(
-            Err("primary builtin failure".into()),
-            ImportedBuiltinResolution::Ambiguous(mex(
-                "AmbiguousBuiltinImport",
-                "ambiguous builtin via imports",
-            )),
-            1,
-            &mut stack,
-            ExceptionRouteContext {
-                try_stack: &mut try_stack,
-                vars: &mut vars,
-                last_exception: &mut last_exception,
-                pc: &mut pc,
-            },
-        );
-        let err = match outcome {
-            Err(err) => err,
-            Ok(_) => panic!("ambiguous imported builtin must surface explicit identifier"),
-        };
-        assert_eq!(err.identifier(), Some("RunMat:AmbiguousBuiltinImport"));
-        assert!(err.message().contains("ambiguous builtin via imports"));
     }
 }

@@ -13264,6 +13264,22 @@ fn try_catch_binding_uses_semantic_vm() {
         ),
         "try/catch binding should materialize the exact exception text"
     );
+
+    let nested = execute_text_request(
+        &mut session,
+        "fail = @() error('Client:Nested', 'nested failure');\ntry\n  value = 1 + fail();\ncatch err\n  seen = err.identifier;\nend\nvalue = 7;",
+    )
+    .expect("caller catches a failed function handle invocation");
+    assert!(outcome_has_named_upsert(
+        &nested,
+        "seen",
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("Client:Nested")),
+    ));
+    assert!(outcome_has_named_upsert(
+        &nested,
+        "value",
+        &runmat_value::Value::Num(7.0),
+    ));
 }
 
 #[test]

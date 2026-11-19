@@ -9,10 +9,7 @@ pub(super) async fn dispatch(
         vars,
         sequence_register,
         context,
-        try_stack,
-        last_exception,
         imports,
-        pc,
         source_id,
         source_ref,
         call_arg_spans,
@@ -30,9 +27,8 @@ pub(super) async fn dispatch(
             out_count,
         } => {
             let args = crate::call::builtins::collect_call_args(stack, *arg_count)?;
-            match handle_workspace_first_prepared_call(
+            let sequence = handle_workspace_first_prepared_call(
                 calls::WorkspaceFirstCallContext {
-                    stack,
                     runtime: &context.runtime,
                     process_driver: context.process_driver.clone(),
                     workspace_name: name,
@@ -46,27 +42,11 @@ pub(super) async fn dispatch(
                     current_function_name,
                     imports: imports.as_slice(),
                     function_registry,
-                    exception: calls::ExceptionRouteContext {
-                        try_stack,
-                        vars,
-                        last_exception,
-                        pc,
-                    },
                 },
                 args,
             )
-            .await?
-            {
-                UserCallHandling::Completed(sequence) => {
-                    calls::publish_rooted_fixed_outputs(stack, sequence, out_count)?;
-                }
-                UserCallHandling::Caught => {
-                    return Ok(Some(DispatchHandled::Generic(
-                        DispatchDecision::ContinueLoop,
-                    )))
-                }
-                UserCallHandling::Uncaught(err) => return Err(*err),
-            }
+            .await?;
+            calls::publish_rooted_fixed_outputs(stack, sequence, out_count)?;
             Ok(Some(DispatchHandled::Generic(
                 DispatchDecision::FallThrough,
             )))
@@ -81,9 +61,8 @@ pub(super) async fn dispatch(
         } => {
             let out_count = requested_outputs_from_slot(vars, *out_count_slot)?;
             let args = crate::call::builtins::collect_call_args(stack, *arg_count)?;
-            match handle_workspace_first_prepared_call(
+            let sequence = handle_workspace_first_prepared_call(
                 calls::WorkspaceFirstCallContext {
-                    stack,
                     runtime: &context.runtime,
                     process_driver: context.process_driver.clone(),
                     workspace_name: name,
@@ -97,27 +76,11 @@ pub(super) async fn dispatch(
                     current_function_name,
                     imports: imports.as_slice(),
                     function_registry,
-                    exception: calls::ExceptionRouteContext {
-                        try_stack,
-                        vars,
-                        last_exception,
-                        pc,
-                    },
                 },
                 args,
             )
-            .await?
-            {
-                UserCallHandling::Completed(sequence) => {
-                    sequence_register.stage_rooted_call_output_sequence(stack, sequence)?;
-                }
-                UserCallHandling::Caught => {
-                    return Ok(Some(DispatchHandled::Generic(
-                        DispatchDecision::ContinueLoop,
-                    )))
-                }
-                UserCallHandling::Uncaught(err) => return Err(*err),
-            }
+            .await?;
+            sequence_register.stage_rooted_call_output_sequence(stack, sequence)?;
             Ok(Some(DispatchHandled::Generic(
                 DispatchDecision::FallThrough,
             )))

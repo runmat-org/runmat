@@ -35,7 +35,7 @@ pub use calls::{
     handle_create_semantic_closure, handle_load_method, handle_load_static_property,
     handle_method_or_member_index_expand_multi_call, handle_method_or_member_index_multi_call,
     handle_prepared_user_function_call, handle_register_class, handle_user_function_call,
-    handle_workspace_first_prepared_call, BuiltinHandling, UserCallHandling,
+    handle_workspace_first_prepared_call,
 };
 pub use control_flow::{apply_control_flow_action, DispatchDecision};
 pub use exceptions::{redirect_exception_to_catch, ExceptionHandling};
@@ -73,7 +73,6 @@ pub struct DispatchState<'a> {
     pub sequence_register: &'a mut SequenceState,
     pub context: &'a mut crate::bytecode::program::ExecutionContext,
     pub try_stack: &'a mut Vec<crate::interpreter::state::ActiveTryHandler>,
-    pub last_exception: &'a mut Option<runmat_value::MException>,
     pub imports: &'a mut Vec<(Vec<String>, bool)>,
     pub global_aliases: &'a runmat_runtime::workspace::bindings::FrameGlobalBindings,
     pub persistent_aliases: &'a mut crate::interpreter::persistent::PersistentAliases,
