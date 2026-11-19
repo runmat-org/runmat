@@ -178,6 +178,9 @@ async fn load_scalar_member_with_context(
     }
     match base {
         Value::Object(obj) => {
+            if obj.deferred_tall().is_some() {
+                return Err(crate::object::protocol::deferred_tall_member_error());
+            }
             let selected = crate::class_registry::checked_receiver_projection(&obj)?;
             let lookup_property = |name: &runmat_types::MemberName| match &selected {
                 Some(projection) => projection.receiver_property(obj.class_name(), name),

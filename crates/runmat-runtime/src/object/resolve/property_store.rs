@@ -14,6 +14,9 @@ fn admit(
     field: &str,
     caller: MemberCaller<'_>,
 ) -> Result<Store, RuntimeError> {
+    if obj.deferred_tall().is_some() {
+        return Err(crate::object::protocol::deferred_tall_member_error());
+    }
     let selected = crate::class_registry::checked_receiver_projection(obj)?;
     let property = match &selected {
         Some(projection) => projection.receiver_property(obj.class_name(), &field.into()),

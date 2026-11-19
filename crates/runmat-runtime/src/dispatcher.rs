@@ -300,6 +300,9 @@ fn gather_if_needed_async_impl<'a>(
                 }
                 Ok(Value::StructArray(gathered))
             }
+            // Deferred array plans have a separate public gather owner. The
+            // generic provider path only retains their existing object shell.
+            Value::Object(obj) if obj.deferred_tall().is_some() => Ok(Value::Object(obj.clone())),
             Value::Object(obj) => {
                 if !obj
                     .properties()
@@ -925,6 +928,8 @@ fn visit_gpu_handles_inner(
             });
             result?;
         }
+        Value::Object(value)
+            if traversal == GpuTraversal::Gather && value.deferred_tall().is_some() => {}
         Value::Object(value) => value
             .properties()
             .values()

@@ -40,12 +40,27 @@ impl<'value, 'permit> ValueTraceWorkspace<'value, 'permit> {
         source: &'value Value,
         tracer: &mut dyn Tracer,
     ) -> Result<(), ExactHostNumericAllocationError> {
+        self.try_trace_matching(source, tracer, |_| false).map(|_| ())
+    }
+
+    /// Inspect the same physical edges as the GC tracer, stopping at the first
+    /// matching value. Handle targets stay with the caller's supplied tracer.
+    pub fn try_trace_matching(
+        &mut self,
+        source: &'value Value,
+        tracer: &mut dyn Tracer,
+        mut matches: impl FnMut(&Value) -> bool,
+    ) -> Result<bool, ExactHostNumericAllocationError> {
         self.frames.clear();
         let mut current = Some(Step::Value(source));
         loop {
             match current.take() {
                 Some(Step::Mark(handle)) => tracer.mark(handle),
                 Some(Step::Value(value)) => {
+                    if matches(value) {
+                        self.frames.clear();
+                        return Ok(true);
+                    }
                     if let Value::Closure(closure) = value {
                         // The former pending stack popped ancestor handles
                         // before captures. These frames follow that same
@@ -72,7 +87,7 @@ impl<'value, 'permit> ValueTraceWorkspace<'value, 'permit> {
             }
             let Some(frame) = self.frames.last_mut() else {
                 debug_assert!(self.frames.is_empty());
-                return Ok(());
+                return Ok(false);
             };
             if let Some(step) = frame.next() {
                 current = Some(step);

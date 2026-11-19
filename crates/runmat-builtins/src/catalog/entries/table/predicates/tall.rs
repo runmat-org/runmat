@@ -52,7 +52,7 @@ pub const TALL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         related: &["gather", "table", "timetable"],
         sections: &[BuiltinDocumentationSection {
             heading: "Supported inputs and operations",
-            paragraphs: &["This implementation accepts dense host numeric and logical arrays, tables, and timetables. It retains the source without copying its array data. Datastore sources, direct tall predicates and size queries, and finite-managed execution are outside this implementation."],
+            paragraphs: &["This implementation accepts dense host numeric and logical arrays, tables, and timetables. It retains the source without copying its array data. Gather the value before saving it, querying its size, or applying a table predicate. Datastore sources and finite-managed execution are unsupported."],
         }],
         examples: &[BuiltinExample {
             id: "gather-in-memory-source",

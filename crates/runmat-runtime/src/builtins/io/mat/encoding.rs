@@ -47,6 +47,10 @@ pub(crate) async fn encode_workspace_to_mat_bytes_for_owner(
     owner: MatEncodingOwner,
     mut cooperation: Option<&mut MatCodecCooperation<'_>>,
 ) -> BuiltinResult<Vec<u8>> {
+    for (_, value) in entries {
+        completed(&mut cooperation, 0).await?;
+        crate::builtins::introspection::object_serialization::reject_deferred_tall(value)?;
+    }
     let mut mat_vars = Vec::with_capacity(entries.len());
     for (name, value) in entries {
         completed(&mut cooperation, 0).await?;

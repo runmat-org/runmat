@@ -10,11 +10,13 @@ mod assembly;
 #[cfg(test)]
 #[path = "object_serialization/factor_tests.rs"]
 mod factor_tests;
+mod mat_deferred;
 mod mat_load;
 #[cfg(test)]
 #[path = "object_serialization/pending_tests.rs"]
 mod pending_tests;
 mod restore;
+pub(crate) use mat_deferred::reject_deferred_tall;
 pub(crate) use mat_load::{classify_mat_load_restoration, MatLoadRestoration};
 
 pub(crate) const SAVEOBJ_METHOD: runmat_types::StaticMethodName =
@@ -314,6 +316,7 @@ pub(crate) fn prepare_mat_object_element(
         RootedValueLease::for_traced(&value).map_err(|error| error.into_runtime_error());
     async move {
         let _input_root = input_root?;
+        reject_deferred_tall(&value)?;
         if let Value::Object(object) = &value {
             if object.is_class(runmat_types::standard::DECOMPOSITION) {
                 let selected = runtime.ok_or_else(|| {
@@ -1003,6 +1006,7 @@ pub(crate) async fn restore_value_from_mat_load_in_context(
 pub async fn saveobj_builtin(value: Value) -> crate::BuiltinResult<RootedValue> {
     let _input_root =
         RootedValueLease::for_traced(&value).map_err(|error| error.into_runtime_error())?;
+    reject_deferred_tall(&value)?;
     match value {
         receiver @ (Value::Object(_) | Value::HandleObject(_)) => {
             match call_saveobj_if_available(receiver, None).await? {

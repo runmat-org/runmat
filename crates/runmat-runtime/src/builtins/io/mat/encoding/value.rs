@@ -412,7 +412,7 @@ async fn prepare_object_element(
     element: Value,
     cooperation: &mut Option<&mut MatCodecCooperation<'_>>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    match cooperation.as_deref_mut() {
+    let saved = match cooperation.as_deref_mut() {
         Some(cooperation) => {
             let runtime = cooperation.runtime();
             cooperation
@@ -429,5 +429,7 @@ async fn prepare_object_element(
             )
             .await
         }
-    }
+    }?;
+    crate::builtins::introspection::object_serialization::reject_deferred_tall(saved.value())?;
+    Ok(saved)
 }

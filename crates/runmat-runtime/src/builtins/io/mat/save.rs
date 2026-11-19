@@ -140,6 +140,7 @@ async fn save_builtin(
         workspace_read.retain_values(entries.iter().map(|(_, value)| value))?;
         let mut unique_entries = deduplicate_entries(entries);
         if request.append {
+            preflight_deferred_values(&unique_entries, &mut cooperation).await?;
             unique_entries = append_existing_entries(
                 &destination,
                 unique_entries,
@@ -267,6 +268,7 @@ async fn encode_selected_entries(
     workspace_read: &mut WorkspaceReadSet<'_>,
     cooperation: &mut MatCodecCooperation<'_>,
 ) -> BuiltinResult<()> {
+    preflight_deferred_values(&entries, cooperation).await?;
     let mut mat_vars = Vec::with_capacity(entries.len());
     for (name, value) in entries {
         cooperation.completed(0).await?;
@@ -279,6 +281,17 @@ async fn encode_selected_entries(
         cooperation.completed(0).await?;
     }
     write_mat_file(destination, &mat_vars, MatEncodingOwner::Save, cooperation).await
+}
+
+async fn preflight_deferred_values(
+    entries: &[(String, Value)],
+    cooperation: &mut MatCodecCooperation<'_>,
+) -> BuiltinResult<()> {
+    for (_, value) in entries {
+        cooperation.completed(0).await?;
+        crate::builtins::introspection::object_serialization::reject_deferred_tall(value)?;
+    }
+    Ok(())
 }
 
 mod controls;

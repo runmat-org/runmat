@@ -212,6 +212,118 @@ mod tests {
         }
     }
 
+    fn assert_deferred_boundaries(owner: &RuntimeContext, tall: &Value) {
+        use crate::builtins::introspection::object_serialization::prepare_mat_object_element;
+        use crate::class_registry::{self, RuntimeClass, RuntimeMethod};
+        use crate::object::protocol::{self, ObjectAccessContext, ObjectProtocol};
+        use futures::executor::block_on;
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+
+        let _active = owner.enter();
+        let portable = block_on(crate::gather_if_needed_async(tall)).unwrap();
+        assert_eq!(&portable, tall, "provider inputs retain the deferred plan");
+
+        for class in ["tall", "TallMatParentFixture"] {
+            class_registry::register_class(RuntimeClass {
+                display: None,
+                events: Default::default(),
+                name: class.into(),
+                parent: None,
+                properties: Default::default(),
+                methods: ["saveobj", "subsref"]
+                    .into_iter()
+                    .map(|name| {
+                        (
+                            name.into(),
+                            RuntimeMethod {
+                                display: None,
+                                name: name.into(),
+                                is_static: false,
+                                is_abstract: false,
+                                is_sealed: false,
+                                access: runmat_types::MemberAccess::Public,
+                                function_name: "tall_test_ambient_hook".into(),
+                                implicit_class_argument: None,
+                                role: runmat_types::ClassMethodRole::Ordinary,
+                            },
+                        )
+                    })
+                    .collect(),
+            });
+        }
+        let resolved = Arc::new(AtomicUsize::new(0));
+        let probe = Arc::clone(&resolved);
+        let _resolver =
+            crate::user_functions::install_semantic_function_resolver(Some(Arc::new(move |_| {
+                probe.fetch_add(1, Ordering::SeqCst);
+                None
+            })))
+            .unwrap();
+        assert!(
+            class_registry::lookup_method(&standard::TALL.owned(), &"saveobj".into()).is_some()
+        );
+        assert!(protocol::selected_receiver_has_authority(tall).unwrap());
+        assert!(protocol::resolve_declared_object_method(
+            tall,
+            &"saveobj".into(),
+            &ObjectAccessContext::default()
+        )
+        .unwrap()
+        .is_none());
+        assert_eq!(
+            protocol::resolve_object_protocol(
+                tall,
+                ObjectProtocol::Subsref,
+                &ObjectAccessContext::default()
+            )
+            .unwrap_err()
+            .identifier(),
+            Some("RunMat:tall:UnsupportedOperation")
+        );
+        let stub = Value::Object(ObjectInstance::new(standard::TALL.display_name()));
+        assert_eq!(
+            gather_tall(Some(owner), &stub).unwrap_err().identifier(),
+            Some("RunMat:tall:MissingPlan")
+        );
+
+        let mut nested = runmat_value::UnboundedStructValueBuilder::new();
+        nested.insert("Plan".into(), tall.clone());
+        let nested = Value::Cell(
+            runmat_value::CellArray::new(vec![Value::Struct(nested.finish())], 1, 1).unwrap(),
+        );
+        let table =
+            crate::builtins::table::table_from_columns(vec!["Data".into()], vec![nested]).unwrap();
+        let mut parent = runmat_value::UnboundedObjectBuilder::new("TallMatParentFixture");
+        parent.insert("Table".into(), table);
+        let parent = Value::Object(parent.finish());
+        for value in [tall.clone(), parent.clone()] {
+            let error = block_on(prepare_mat_object_element(value, Some(owner))).unwrap_err();
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:tall:PersistenceUnsupported")
+            );
+        }
+
+        let entries = [
+            (
+                "earlier".into(),
+                Value::Object(ObjectInstance::new("TallMatParentFixture")),
+            ),
+            ("later".into(), parent),
+        ];
+        let error =
+            block_on(crate::builtins::io::mat::save::encode_workspace_to_mat_bytes(&entries))
+                .unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:tall:PersistenceUnsupported")
+        );
+        assert_eq!(resolved.load(Ordering::SeqCst), 0);
+    }
+
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn tall_plan_keeps_shape_session_and_deferred_predicate_authority() {
@@ -250,7 +362,8 @@ mod tests {
                 .evaluate_in(&owner.session_lease()),
             Some(Value::Bool(false))
         );
-        let handle = runmat_gc::gc_allocate(Value::Num(7.0)).unwrap();
+        let fixture_root = runmat_gc::gc_allocate_rooted(Value::Num(7.0)).unwrap();
+        let handle = fixture_root.handle();
         let handles = Value::Cell(
             runmat_value::CellArray::new(
                 vec![Value::HandleObject(runmat_value::HandleRef {
@@ -296,6 +409,7 @@ mod tests {
             value_codec::encode_inline_value(&alias),
             Err(value_codec::ValueCodecError::Unsupported { .. })
         ));
+        assert_deferred_boundaries(&owner, &alias);
         let file_datastore = Value::Object(ObjectInstance::new("fileDatastore"));
         assert_eq!(
             tall_builtin(Some(owner.clone()), file_datastore)
