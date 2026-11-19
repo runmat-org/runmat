@@ -693,6 +693,19 @@ fn frozen_recursive_totals_preserve_observed_intervals_without_double_counting_n
         (snapshot.edges()[0].parent, snapshot.edges()[0].child),
         (0, 0)
     );
+    let relations =
+        futures::executor::block_on(snapshot.project_observed_function_relations(&runtime, 0))
+            .unwrap();
+    assert_eq!(relations.observed_children, 1);
+    assert!(
+        relations.children().is_none(),
+        "recursive child time remains unqualified"
+    );
+    let Value::Struct(parents) = relations.parents().unwrap().value() else {
+        panic!("observed recursive parent count");
+    };
+    assert_eq!(parents.fields["Index"], Value::Num(1.));
+    assert_eq!(parents.fields["NumCalls"], Value::Num(1.));
     assert_eq!(snapshot.history().len(), 4);
     assert!(snapshot
         .history()

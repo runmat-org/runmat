@@ -474,6 +474,20 @@ retained fullpath, field order and abandoned-call omission. The finite ledger
 fixture checks partial-row allocation and exact release back to its snapshot's
 retained baseline. Full info publication still fails on its separate metadata,
 line/count, clock and coverage prerequisites. These source tests have not run.
+
+`project_observed_function_relations` prepares the documented `Parents` and
+`Children` fields for a selected snapshot row. The projection uses the same
+row indices as the partial FunctionTable. Parent entries contain the exact
+one-based `Index` and `NumCalls`. Child entries add the observed elapsed time
+in seconds. A stopped, abandoned or recursive call can leave child timing
+unqualified; the projection then omits `Children` and reports the number of
+distinct observed children separately. When the collector observes no
+relations, the field stays absent. The internal column layout and all-route
+coverage remain separate release gates.
+
+The existing compiled Core fixture verifies relation indices, counts and exact
+retained child time. The recursion and finite ledger fixtures verify omission
+of unqualified recursive time and release of relation output claims.
 Snapshot row indices are zero-based Rust data. A MATLAB history producer must
 check conversion to one-based exact double indices. The reference establishes
 two history rows for sequence mode and four for timestamp mode; empty geometry

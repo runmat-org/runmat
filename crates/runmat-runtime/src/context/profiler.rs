@@ -20,6 +20,7 @@ mod metadata;
 mod known_fields;
 mod known_table;
 mod known_report;
+mod relations;
 pub use control::*;
 use identity::DefinitionIdentity;
 pub use identity::{ProfilerDefinitionSource, ProfilerDefinitionTarget};
@@ -29,6 +30,7 @@ pub use known_fields::{
 };
 pub use known_report::ProfilerKnownReportProjection;
 pub use known_table::ProfilerKnownFunctionTableProjection;
+pub use relations::ProfilerObservedFunctionRelations;
 pub use language::*;
 pub use lines::{ProfilerLineKind, ProfilerLineObservation};
 pub use metadata::{ProfilerFunctionMetadataRecipe, ProfilerNameOwnerRecipe};

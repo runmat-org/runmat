@@ -741,6 +741,46 @@ mod tests {
             };
             assert_eq!(name.try_row_string().unwrap().as_deref(), Some(expected));
         }
+        let entry_links = info
+            .project_observed_function_relations(&runtime, 0)
+            .await
+            .unwrap();
+        let child_links = info
+            .project_observed_function_relations(&runtime, 1)
+            .await
+            .unwrap();
+        assert_eq!(
+            (entry_links.observed_children, entry_links.observed_parents),
+            (1, 0)
+        );
+        assert_eq!(
+            (child_links.observed_children, child_links.observed_parents),
+            (0, 1)
+        );
+        assert!(!entry_links.complete_call_coverage);
+        assert!(entry_links.parents().is_none() && child_links.children().is_none());
+        let Value::Struct(children) = entry_links.children().unwrap().value() else {
+            panic!("observed child relation");
+        };
+        let Value::Struct(parents) = child_links.parents().unwrap().value() else {
+            panic!("observed parent relation");
+        };
+        assert_eq!(
+            children.fields.keys().collect::<Vec<_>>(),
+            ["Index", "NumCalls", "TotalTime"]
+        );
+        assert_eq!(
+            parents.fields.keys().collect::<Vec<_>>(),
+            ["Index", "NumCalls"]
+        );
+        assert_eq!(children.fields["Index"], Value::Num(2.));
+        assert_eq!(children.fields["NumCalls"], Value::Num(1.));
+        assert_eq!(parents.fields["Index"], Value::Num(1.));
+        assert_eq!(parents.fields["NumCalls"], Value::Num(1.));
+        assert_eq!(
+            children.fields["TotalTime"],
+            Value::Num(info.snapshot().edges()[0].elapsed.as_secs_f64())
+        );
         let Value::Tensor(history) = &report.fields["FunctionHistory"] else {
             panic!("double history")
         };
@@ -766,6 +806,7 @@ mod tests {
         assert_eq!(runtime.profiler_configuration().unwrap().0.invocations, 4);
         control(&runtime, &["clear"], 0).await;
         assert_eq!(info.snapshot().functions().len(), 2);
+        assert_eq!(children.fields["Index"], Value::Num(2.));
         assert_eq!(
             history.as_f64_slice().unwrap()[1],
             1.,
