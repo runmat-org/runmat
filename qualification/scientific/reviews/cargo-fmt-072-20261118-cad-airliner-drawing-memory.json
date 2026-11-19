@@ -6,7 +6,7 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "b3dd3d7d352519dbd0c24a164f6867ffffd65ac6b89418695a3a490a29b5fdc1",
+  "sha256": "e61a531b92c6977e768a9672cf42ab90a34c9e0ac12e2901fd8d32147b4934de",
   "files": 26439,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
@@ -16,7 +16,7 @@
  "qualification_evidence": [
   {
    "path": "qualification/scientific/evidence/cargo-fmt-072-20261118.json",
-   "sha256": "e34ebf3756dd6e8be66867f25763cceebcfd6982c6e9009a9848e5874a1a1044"
+   "sha256": "f91a431bd9d2a76c8345524d154b00661099464e51628990b6c112e682bb6356"
   }
  ],
  "changed_inputs": [
@@ -2037,6 +2037,34 @@
    "reason": "Formatting only: cargo fmt --all with the pinned rustfmt (rustc 1.90.0) and the repository rustfmt.toml. Tokens, expressions, arguments and control flow are unchanged."
   },
   {
+   "path": "crates/runmat-cli/src/commands/fea/snapshot/views.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f0f2dbc2434016eae8719c007705ddc4b21e8370"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "76decc91d4da02c9736a82599251bab416ab691b"
+   ],
+   "reason": "Display only: 1e945c104a (disp072) makes the CLI snapshot poster call the shared mode-shape legend function in runmat-runtime field_scene/legend.rs instead of its own copy. The poster label, unit and range are unchanged (47 CLI snapshot tests pass). Solver arithmetic, published fields and receipt measurements are unchanged."
+  },
+  {
+   "path": "crates/runmat-cli/src/commands/fea/snapshot/views/profiles.rs",
+   "before": [
+    "100644",
+    "blob",
+    "d0580bef5afd0eade987f2af8fc18b8b93748ac3"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "25e75b690693b51b7dcb6a33d87c7f3663422b62"
+   ],
+   "reason": "Display only: 1e945c104a (disp072) makes the CLI snapshot poster call the shared mode-shape legend function in runmat-runtime field_scene/legend.rs instead of its own copy. The poster label, unit and range are unchanged (47 CLI snapshot tests pass). Solver arithmetic, published fields and receipt measurements are unchanged."
+  },
+  {
    "path": "crates/runmat-cli/tests/check_cli.rs",
    "before": [
     "100644",
@@ -2163,6 +2191,20 @@
    "reason": "Formatting only: cargo fmt --all with the pinned rustfmt (rustc 1.90.0) and the repository rustfmt.toml. Tokens, expressions, arguments and control flow are unchanged."
   },
   {
+   "path": "crates/runmat-design-tools/tests/recognize.rs",
+   "before": [
+    "100644",
+    "blob",
+    "6d799ba3eeffac62e6c6814295ffc97f03a2ce07"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a6fc67aada65318f31a3cc277bcaa18c31472b60"
+   ],
+   "reason": "Test only: escapes the temp STEP path's backslashes in the part source so the recognize tests compile on Windows (no-op on Linux and macOS). No production code changes. No cohort runs it."
+  },
+  {
    "path": "crates/runmat-design-tools/tests/tools.rs",
    "before": [
     "100644",
@@ -2191,6 +2233,34 @@
    "reason": "Formatting only: cargo fmt --all with the pinned rustfmt (rustc 1.90.0) and the repository rustfmt.toml. Tokens, expressions, arguments and control flow are unchanged."
   },
   {
+   "path": "crates/runmat-filesystem/src/remote/native.rs",
+   "before": [
+    "100644",
+    "blob",
+    "40b215bdf012fdd5aa8425ae09e56a941f077c1d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "3797c0885fd98c6e28a8c273a2c4f4ad1d5a95ab"
+   ],
+   "reason": "Remote file read only: 3af73068ba returns an empty buffer for a 0-byte pinned version without a server range request (the server refuses a 1-byte range on an empty file). Nonempty reads are unchanged; the test server now refuses out-of-range reads as the server does. No cohort reads a remote filesystem."
+  },
+  {
+   "path": "crates/runmat-filesystem/src/remote/wasm.rs",
+   "before": [
+    "100644",
+    "blob",
+    "fbd84460415c1ee43c7d06e17ef4fb933e93b64c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "95210834cbab0a1436ed7672e825c3a8bebe5e40"
+   ],
+   "reason": "Remote file read only: 3af73068ba returns an empty buffer for a 0-byte pinned version without a server range request (the server refuses a 1-byte range on an empty file). Nonempty reads are unchanged; the test server now refuses out-of-range reads as the server does. No cohort reads a remote filesystem."
+  },
+  {
    "path": "crates/runmat-geometry/io/src/exact.rs",
    "before": [
     "100644",
@@ -2214,9 +2284,9 @@
    "after": [
     "100644",
     "blob",
-    "8e104abbd2f26441b201c9c5bf7b8396fa97ee05"
+    "e9911de05b538dfcab5d631b0b67ac31d4bf9f38"
    ],
-   "reason": "STEP export only; no cohort exports STEP. d36e979417 makes each exported part's surfaces direct (ShapeCustom_DirectModification) before the OCCT writer, so OCCT 8.0 no longer drops a cone face with a negative semi-angle. Import, healing and meshing are unchanged."
+   "reason": "STEP export only; no cohort exports STEP. d36e979417 makes each exported part's surfaces direct (ShapeCustom_DirectModification) before the OCCT writer, so OCCT 8.0 no longer drops a cone face with a negative semi-angle; every indirect elementary surface is written direct and other surfaces keep their geometry. A later commit corrects the code comment to say so (comment only). Import, healing and meshing are unchanged."
   },
   {
    "path": "crates/runmat-geometry/kernel/src/stroke.rs",
@@ -2438,9 +2508,9 @@
    "after": [
     "100644",
     "blob",
-    "ac13a718f51936fd9467698261f22f0b202146ad"
+    "525af7a5fadac41a4f1d0be0e8b57c55e35d5279"
    ],
-   "reason": "Test only: adds a STEP export round-trip of a part with a drill point (a cone with a negative semi-angle) and a countersink, asserting every face is written, the re-imported solid is closed, and face names and colours survive. It covers d36e979417 (STEP export only). No production code changes. No cohort runs it: typed_fea_geometry_cli, remote::driver_replacement_tests, runtime_scale and cad_airliner_drawing are other test targets."
+   "reason": "Test only: adds a STEP export round-trip of a part with a drill point (a cone with a negative semi-angle) and a countersink, asserting every face is written, the re-imported solid is closed, and face names and colours survive. It covers d36e979417 (STEP export only). No production code changes. No cohort runs it: typed_fea_geometry_cli, remote::driver_replacement_tests, runtime_scale and cad_airliner_drawing are other test targets. 6c5e093873 then escapes the temp path's backslashes in the part source so the test compiles on Windows; test only."
   },
   {
    "path": "crates/runmat-geometry/wasm-host/tests/cad_surface_commands.rs",
@@ -2639,6 +2709,48 @@
    "reason": "Formatting only: cargo fmt --all with the pinned rustfmt (rustc 1.90.0) and the repository rustfmt.toml. Tokens, expressions, arguments and control flow are unchanged."
   },
   {
+   "path": "crates/runmat-runtime/src/analysis/field_scene.rs",
+   "before": [
+    "100644",
+    "blob",
+    "b99263dba56f04ab4300f1cae3db36975e652d7b"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2dbaf9d1ee5cbe642c93c9b7158171bdbc9998dd"
+   ],
+   "reason": "Display only: 1e945c104a (disp072) labels a mode-ordinal field in the live field-scene legend as 'Mode N relative amplitude', 0 to 1, as the snapshot posters already do, and carries the mode index on FieldData for that label. It changes legend text and range only; solver arithmetic, published field values, units in the store and receipt measurements are unchanged."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/field_scene/deformation.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7e6496510f4e0759eef7bbab86b1e4b21d0517e1"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "0a9f01ec5a6300f18e370bd2695e3bdcfe3b0ede"
+   ],
+   "reason": "Display only: 1e945c104a (disp072) labels a mode-ordinal field in the live field-scene legend as 'Mode N relative amplitude', 0 to 1, as the snapshot posters already do, and carries the mode index on FieldData for that label. It changes legend text and range only; solver arithmetic, published field values, units in the store and receipt measurements are unchanged."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/field_scene/legend.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f5dce334181e98cbb139008126a780499172e3b5"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "9c5af0d0c8d2b244ada9f3f987bfb6c84e1ff672"
+   ],
+   "reason": "Display only: 1e945c104a (disp072) labels a mode-ordinal field in the live field-scene legend as 'Mode N relative amplitude', 0 to 1, as the snapshot posters already do, and carries the mode index on FieldData for that label. It changes legend text and range only; solver arithmetic, published field values, units in the store and receipt measurements are unchanged."
+  },
+  {
    "path": "crates/runmat-runtime/src/analysis/field_scene/legend/tests.rs",
    "before": [
     "100644",
@@ -2651,6 +2763,20 @@
     "6e01f8bd7d17233703a306aa72327021474b70fb"
    ],
    "reason": "Formatting only: cargo fmt --all with the pinned rustfmt (rustc 1.90.0) and the repository rustfmt.toml. Tokens, expressions, arguments and control flow are unchanged."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/field_scene/view.rs",
+   "before": [
+    "100644",
+    "blob",
+    "0fdec65b38a72cf422d18c4fb6cdff6bbb4653a9"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "41167297631f8e763aa6dbf510cd2637ab77fad4"
+   ],
+   "reason": "Display only: 1e945c104a (disp072) labels a mode-ordinal field in the live field-scene legend as 'Mode N relative amplitude', 0 to 1, as the snapshot posters already do, and carries the mode index on FieldData for that label. It changes legend text and range only; solver arithmetic, published field values, units in the store and receipt measurements are unchanged."
   },
   {
    "path": "crates/runmat-runtime/src/analysis/mod.rs",
@@ -2693,6 +2819,20 @@
     "b7eff1fea5bc3ebc485cbb599a756ae6d9178cee"
    ],
    "reason": "Formatting only: cargo fmt --all with the pinned rustfmt (rustc 1.90.0) and the repository rustfmt.toml. Tokens, expressions, arguments and control flow are unchanged."
+  },
+  {
+   "path": "crates/runmat-runtime/src/builtins/generated_wasm_registry.rs",
+   "before": [
+    "100644",
+    "blob",
+    "4a80752722615d713bab3049d29240eb2d47cf92"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "12c6b5a59fba201397801a40449930119c810d46"
+   ],
+   "reason": "Generated: scripts/regenerate-wasm-registry.sh after the subplot axes-slot repair (8b33ada885) changed the builtin source fingerprint. Only REGISTRY_SOURCE_FINGERPRINT changes; the 3084 registry entries, builtin and constant counts and manifest digest are identical. It is read only by the wasm32 build; no cohort runs a wasm build."
   },
   {
    "path": "crates/runmat-runtime/src/builtins/plotting/core/state/property_mutation/layout.rs",
@@ -2891,5 +3031,5 @@
    "reason": "Formatting only: cargo fmt --all with the pinned rustfmt (rustc 1.90.0) and the repository rustfmt.toml. Tokens, expressions, arguments and control flow are unchanged."
   }
  ],
- "reason": "Conserves the fresh 0.7.2 scientific measurements across the CI repairs. cargo fmt --all on the measured source (3583e21662, whose scientific inputs equal the measured 912f34e3cd inventory) reproduces the 191 formatted Rust files of bd7dd3a4d1 blob for blob. Other changed inputs: the regenerated FEA highlighting grammar, which adds one field-quantity word and no execution path reads it; the subplot axes-slot repair in runtime plotting state (8b33ada885), which no cohort exercises; the OCCT host's per-thread STEP import table (a6fb58c3ad; the airliner cohort imports no STEP file, so its table is empty either way); the STEP exporter's direct-surface pass (d36e979417; no cohort exports STEP); and test-only edits that no cohort runs (eight OCCT CAD tests read the always-known mass-properties volume; the G128 multigrid memory test is ignored). Solver arithmetic, model inputs, dependencies, features and thresholds are unchanged. This review is not a rerun of the scientific or performance measurements."
+ "reason": "Conserves the fresh 0.7.2 scientific measurements across the CI repairs. cargo fmt --all on the measured source (3583e21662, whose scientific inputs equal the measured 912f34e3cd inventory) reproduces the 191 formatted Rust files of bd7dd3a4d1 blob for blob. Other changed inputs: the regenerated FEA highlighting grammar and the regenerated wasm builtin registry (fingerprint line only), which adds one field-quantity word and no execution path reads it; the empty pinned-file read in the remote filesystem providers (3af73068ba); the mode-shape legend wording in the live field scene and CLI snapshot (1e945c104a; legend text and range only); the subplot axes-slot repair in runtime plotting state (8b33ada885), which no cohort exercises; the OCCT host's per-thread STEP import table (a6fb58c3ad; the airliner cohort imports no STEP file, so its table is empty either way); the STEP exporter's direct-surface pass (d36e979417; no cohort exports STEP); and test-only edits that no cohort runs (eight OCCT CAD tests read the always-known mass-properties volume; the G128 multigrid memory test is ignored). Solver arithmetic, model inputs, dependencies, features and thresholds are unchanged. This review is not a rerun of the scientific or performance measurements."
 }
