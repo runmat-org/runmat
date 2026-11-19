@@ -7,9 +7,13 @@
 use super::{RuntimeContext, RuntimeContextState};
 use runmat_execution::{JobId, ProgramExecutionAssignment};
 use std::{
+    collections::BTreeMap,
     path::{Component, Path, PathBuf},
     rc::Rc,
 };
+
+mod task_hooks;
+pub use task_hooks::{CapturedTaskHookSource, SelectedAttachedTaskHook, WorkerTaskHook};
 
 pub const MAX_WORKER_ATTACHMENT_ENTRIES: usize = 4096;
 pub const MAX_WORKER_ATTACHMENT_PATH_BYTES: usize = 32768;
@@ -61,6 +65,7 @@ pub trait RuntimeWorkerAttachmentRoot: std::fmt::Debug {
 pub struct CapturedWorkerAttachments {
     invocation: WorkerAttachmentInvocation,
     root: Rc<dyn RuntimeWorkerAttachmentRoot>,
+    task_hooks: BTreeMap<WorkerTaskHook, CapturedTaskHookSource>,
 }
 
 impl CapturedWorkerAttachments {
@@ -123,7 +128,11 @@ impl CapturedWorkerAttachments {
         }
         drop(names);
         drop(destinations);
-        Ok(Self { invocation, root })
+        Ok(Self {
+            invocation,
+            root,
+            task_hooks: BTreeMap::new(),
+        })
     }
 
     pub(crate) fn root(&self) -> &Path {

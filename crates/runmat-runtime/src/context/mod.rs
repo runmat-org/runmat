@@ -116,8 +116,9 @@ mod source_evaluation;
 mod state;
 mod worker_attachments;
 pub use worker_attachments::{
-    CapturedWorkerAttachments, RuntimeWorkerAttachmentRoot, WorkerAttachedFile,
-    WorkerAttachmentInvocation, WorkerAttachmentsGuard, MAX_WORKER_ATTACHMENT_ENTRIES,
+    CapturedTaskHookSource, CapturedWorkerAttachments, RuntimeWorkerAttachmentRoot,
+    SelectedAttachedTaskHook, WorkerAttachedFile, WorkerAttachmentInvocation,
+    WorkerAttachmentsGuard, WorkerTaskHook, MAX_WORKER_ATTACHMENT_ENTRIES,
     MAX_WORKER_ATTACHMENT_METADATA_BYTES, MAX_WORKER_ATTACHMENT_PATH_BYTES,
 };
 mod super_constructor;
