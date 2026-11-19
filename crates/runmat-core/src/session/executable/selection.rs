@@ -234,7 +234,7 @@ impl RunMatSession {
             if backend == crate::ExecutableBackendPolicy::ForcedGenericNative {
                 return self.construct_generic_entrypoint(context);
             }
-            if self.native_tiering_enabled && !context.runtime.has_source_breakpoints() {
+            if self.native_tiering_enabled && !context.runtime.has_debugger_breakpoints() {
                 return self.construct_tiered_entrypoint(context);
             }
         }
@@ -297,7 +297,7 @@ impl RunMatSession {
             if backend == crate::ExecutableBackendPolicy::ForcedGenericNative {
                 return self.construct_generic_procedure(context, target);
             }
-            if self.native_tiering_enabled && !context.runtime.has_source_breakpoints() {
+            if self.native_tiering_enabled && !context.runtime.has_debugger_breakpoints() {
                 return self.construct_tiered_procedure(context, target);
             }
         }

@@ -859,6 +859,7 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         assert!(!cleared.has_errors(), "{cleared:?}");
         assert!(!session.runtime_context().has_source_breakpoints());
         drop(cleared);
+
         let invalid = command_request(
             &mut session,
             "bad = [s s]; bad(2).file = 'missing_breakpoint_fixture.m'; dbstop(bad);",
@@ -894,6 +895,31 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         );
         assert!(!cleared.has_errors(), "{cleared:?}");
         assert!(!session.runtime_context().has_source_breakpoints());
+        drop(cleared);
+
+        let event = command_request(&mut session,
+            "dbstop if unsuppressed output; savedEvent = dbstatus; dbclear('if','unsuppressed','output'); dbstop(savedEvent);",
+        );
+        assert!(!event.has_errors(), "{event:?}");
+        drop(event);
+        let observed = prompts.clone();
+        prompts.store(0, std::sync::atomic::Ordering::Relaxed);
+        session.install_async_input_handler(move |request| {
+            observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(request.prompt, "Paused at line 3\nK>> ");
+            async { Ok(crate::InputResponse::Line("dbcont".into())) }
+        });
+        let execution = command_request(
+            &mut session,
+            "quiet = 1;\ndisp('ordinary output');\nvisible = 42\nassert(visible == 42);",
+        );
+        assert!(!execution.has_errors(), "{execution:?}");
+        assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(execution.stdin_events.len(), 1);
+        drop(execution);
+        let cleared = command_request(&mut session, "dbclear all;");
+        assert!(!cleared.has_errors(), "{cleared:?}");
+        assert!(!session.runtime_context().has_debugger_breakpoints());
     }
 }
 

@@ -168,6 +168,7 @@ pub struct RuntimeContext {
     >,
     debug_projection:
         super::poll_projection::PollProjection<crate::debug_context::DebugFrameProjection>,
+    debugger_observation: bool,
     output_projection: super::poll_projection::PollProjection<
         super::output_projection::InvocationOutputProjection,
     >,
@@ -365,6 +366,7 @@ impl RuntimeContext {
             source_selection: InvocationSourceSelection::Inherited,
             source_catalog_view: None,
             debug_projection: super::poll_projection::PollProjection::legacy(Default::default()),
+            debugger_observation: true,
             output_projection: super::poll_projection::PollProjection::legacy(Default::default()),
             call_projection: super::poll_projection::PollProjection::legacy(Default::default()),
             call_projection_lineage: Rc::new(()),
@@ -1876,6 +1878,17 @@ impl RuntimeContext {
         loader: Option<Rc<crate::user_functions::DynamicFunctionLoader>>,
     ) {
         self.state.call.borrow_mut().dynamic_loader = loader;
+    }
+
+    pub(crate) fn observes_debugger_breakpoints(&self) -> bool {
+        self.debugger_observation
+    }
+
+    /// A conditional-breakpoint expression may call a function. Its child
+    /// evaluation must not recursively enter a second debugger prompt.
+    pub fn without_debugger_observation(mut self) -> Self {
+        self.debugger_observation = false;
+        self
     }
 
     /// Install the native loader's read-only selection view for introspection.

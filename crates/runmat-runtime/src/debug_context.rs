@@ -12,11 +12,18 @@ pub mod breakpoints;
 #[derive(Debug)]
 pub enum DebuggerCommand {
     Words(Vec<String>),
-    Restore(Vec<SavedFileBreakpoint>),
+    ClearEvent(Vec<String>),
+    Restore(Vec<SavedBreakpoint>),
     ClearFile {
         file: String,
         location: Option<String>,
     },
+}
+
+#[derive(Debug)]
+pub enum SavedBreakpoint {
+    File(SavedFileBreakpoint),
+    Event(breakpoints::EventBreakpoint),
 }
 
 #[derive(Debug)]
@@ -76,7 +83,11 @@ pub enum DebuggerInput {
 /// Ask the owner of an already paused frame for a debugger control. This
 /// uses the runtime's normal host input adapter and starts no new execution.
 pub async fn request_debugger_input(line: u64) -> Result<DebuggerInput, crate::RuntimeError> {
-    let prompt = format!("Paused at line {line}\nK>> ");
+    let prompt = if line == 0 {
+        "Paused\nK>> ".to_owned()
+    } else {
+        format!("Paused at line {line}\nK>> ")
+    };
     loop {
         match crate::interaction::request_line_async(&prompt, true)
             .await?

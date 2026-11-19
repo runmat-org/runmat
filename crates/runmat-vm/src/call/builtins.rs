@@ -654,7 +654,7 @@ pub(crate) async fn evaluate_debugger_condition(
             caller_source_id: selected.source_id,
             dynamic_admission: selected.dynamic_admission,
             driver: selected.driver,
-            runtime: runtime.clone(),
+            runtime: runtime.clone().without_debugger_observation(),
             target_effect: WorkspaceEvalTargetEffect::DebuggerCondition,
             terminal_output: DynamicTerminalOutput::Suppress,
             empty_value_when_no_result: true,

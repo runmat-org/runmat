@@ -34,6 +34,11 @@ pub const DBSTOP_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             inputs: &SAVED,
             outputs: &[],
         },
+        BuiltinSignatureDescriptor {
+            label: "dbstop if unsuppressed output",
+            inputs: &COMMAND,
+            outputs: &[],
+        },
     ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
@@ -119,7 +124,8 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "Breakpoints apply to the saved revision used when you set them. Set the breakpoint again after editing the file.",
                 "`dbstop(b)` restores the file breakpoints in a saved structure. It resolves the recorded files and lines again before installing the breakpoints.",
-                "Event breakpoints and anonymous-function stops are unavailable in this implementation.",
+                "Run `dbstop if unsuppressed output` to pause after RunMat displays a statement's value. Output from `disp` and `fprintf` does not trigger this stop. Remove it with `dbclear if unsuppressed output`.",
+                "Error, warning, nonfinite-value, and anonymous-function stops are unavailable in this implementation.",
             ],
         },
     ],

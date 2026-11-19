@@ -336,6 +336,36 @@ pub(crate) fn check_unbounded(runtime: &RuntimeContext) -> Result<(), RuntimeErr
     )
 }
 
+/// Keep the current interpreter frame alive after a completed language
+/// effect. The output or error that caused the stop is never replayed.
+pub(crate) async fn pause_after_event(
+    runtime: &RuntimeContext,
+    bytecode: &Bytecode,
+    pc: usize,
+) -> Result<(), RuntimeError> {
+    use runmat_runtime::debug_context::{request_debugger_input, DebuggerInput};
+    check_unbounded(runtime)?;
+    let line = bytecode
+        .source_id
+        .and_then(|source| source.resolve_in(runtime))
+        .and_then(|source| runmat_runtime::source_context::source_info_in_context(runtime, source))
+        .and_then(|info| {
+            runmat_runtime::CallFrameDiagnosticSource::line_column_from_text(
+                &info.text,
+                bytecode
+                    .instr_spans
+                    .get(pc)
+                    .map(|span| (span.start, span.end)),
+            )
+        })
+        .map(|(line, _)| line)
+        .unwrap_or(0);
+    match runtime.scope(request_debugger_input(line)).await? {
+        DebuggerInput::Continue => super::engine::check_cancelled(runtime),
+        DebuggerInput::Quit => Err(super::engine::cancellation_error()),
+    }
+}
+
 fn check_authority(
     runtime: &RuntimeContext,
     owner: RuntimeContextLocalId,

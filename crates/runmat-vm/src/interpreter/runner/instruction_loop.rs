@@ -765,6 +765,18 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         let mut store_local_after_fallback_store = |_func_name: &str, _stored_offset: usize| {};
         #[cfg(feature = "native-accel")]
         let executed_pc = *pc;
+        let observe_output = match &bytecode.instructions[executed_pc] {
+            Instr::EmitStackTop { label } => {
+                !matches!(label, crate::bytecode::EmitLabel::InternalCapture) && !stack.is_empty()
+            }
+            Instr::EmitVar { var_index, label } => {
+                !matches!(label, crate::bytecode::EmitLabel::InternalCapture)
+                    && vars.get(*var_index).is_some()
+            }
+            _ => false,
+        } && context.runtime.stops_on_debugger_event(
+            runmat_runtime::debug_context::breakpoints::EventBreakpoint::UnsuppressedOutput,
+        );
         // The installed region supplies only request-local, instruction-scoped
         // host evidence. The ordinary dispatcher still owns execution and
         // restores the outer runtime before any result or catch is handled.
@@ -986,6 +998,14 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                 }
             }
         };
+        if observe_output {
+            crate::interpreter::statement_stop::pause_after_event(
+                &context.runtime,
+                bytecode,
+                executed_pc,
+            )
+            .await?;
+        }
         if let Some(decision) = dispatch_result {
             match decision {
                 interp_dispatch::DispatchHandled::Generic(DispatchDecision::ContinueLoop) => {

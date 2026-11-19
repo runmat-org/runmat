@@ -216,7 +216,7 @@ impl RunMatSession {
             log::debug!(target: "runmat_core::native_tiering", "native interactive admission skipped reason=tiering_disabled");
             return Ok(None);
         }
-        if runtime.has_source_breakpoints() {
+        if runtime.has_debugger_breakpoints() {
             return Ok(None);
         }
         // Empty inputs and function-definition-only inputs intentionally have no

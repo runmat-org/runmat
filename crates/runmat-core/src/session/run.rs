@@ -82,7 +82,9 @@ impl RunMatSession {
         use runmat_parser::debugger::{
             parse_debug_stop_request, DebugStopLocation, DebugStopRequest,
         };
-        use runmat_runtime::debug_context::DebuggerCommand;
+        use runmat_runtime::debug_context::{
+            breakpoints::EventBreakpoint, DebuggerCommand, SavedBreakpoint,
+        };
         let compat = self.compat_mode;
         let awaits = self.top_level_await_enabled;
         let project = self.project_handoff.clone();
@@ -90,8 +92,9 @@ impl RunMatSession {
             .set_debugger_command_handler(Some(Rc::new(move |runtime, command| {
                 let project = project.clone();
                 Box::pin(async move {
-                    let words = match command {
-                        DebuggerCommand::Words(words) => words,
+                    let (words, event_enabled) = match command {
+                        DebuggerCommand::Words(words) => (words, true),
+                        DebuggerCommand::ClearEvent(words) => (words, false),
                         DebuggerCommand::ClearFile { file, location } => {
                             let mut words = vec!["in", file.as_str()];
                             if let Some(location) = location.as_deref() { words.extend(["at", location]); }
@@ -114,7 +117,12 @@ impl RunMatSession {
                         DebuggerCommand::Restore(saved) => {
                             let mut compiled = HashMap::new();
                             let mut sites = Vec::with_capacity(saved.len());
-                            for item in &saved {
+                            let mut events = Vec::new();
+                            for record in &saved {
+                                let item = match record {
+                                    SavedBreakpoint::File(item) => item,
+                                    SavedBreakpoint::Event(event) => { events.push(*event); continue; }
+                                };
                                 let unit = match compiled.entry(item.file.as_str()) {
                                     std::collections::hash_map::Entry::Occupied(entry) => {
                                         entry.into_mut()
@@ -142,7 +150,9 @@ impl RunMatSession {
                                     unit.prepare_debugger_breakpoint(&runtime, None, location)?;
                                 sites.push((site, item.expression.as_deref()));
                             }
-                            return runtime.record_source_breakpoints(sites);
+                            runtime.record_source_breakpoints(sites)?;
+                            for event in events { runtime.set_event_breakpoint(event, true); }
+                            return Ok(());
                         }
                     };
                     let words = words.iter().map(String::as_str).collect::<Vec<_>>();
@@ -152,16 +162,27 @@ impl RunMatSession {
                                 .with_identifier("RunMat:dbstop:InvalidInput")
                                 .build()
                         })?;
+                    if let DebugStopRequest::Event(event) = request {
+                        let event = match event {
+                            runmat_parser::debugger::DebugStopEvent::UnsuppressedOutput => EventBreakpoint::UnsuppressedOutput,
+                            _ => return Err(build_runtime_error("this event breakpoint is not available")
+                                .with_identifier("RunMat:dbstop:EventUnavailable").build()),
+                        };
+                        runtime.set_event_breakpoint(event, event_enabled);
+                        return Ok(());
+                    }
                     let DebugStopRequest::File {
                         target,
                         location,
                         condition,
                     } = request
                     else {
-                        return Err(build_runtime_error("event breakpoints are not available")
-                            .with_identifier("RunMat:dbstop:EventUnavailable")
-                            .build());
+                        unreachable!("event handled above");
                     };
+                    if !event_enabled {
+                        return Err(build_runtime_error("dbclear if requires an event")
+                            .with_identifier("RunMat:dbclear:InvalidInput").build());
+                    }
                     let unit = compile_debugger_unit(
                         &runtime,
                         target.path,

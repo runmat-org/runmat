@@ -2,7 +2,9 @@
 
 use super::{integer_value, text_value, BuiltinResult, FunctionArgumentView, NumericDType, Value};
 use crate::builtins::common::tensor;
-use crate::debug_context::{DebuggerCommand, SavedFileBreakpoint};
+use crate::debug_context::{
+    breakpoints::EventBreakpoint, DebuggerCommand, SavedBreakpoint, SavedFileBreakpoint,
+};
 use std::num::NonZeroUsize;
 
 fn invalid(detail: &str) -> crate::RuntimeError {
@@ -40,11 +42,15 @@ fn parse_words(args: FunctionArgumentView<'_>) -> BuiltinResult<DebuggerCommand>
 
 fn append_row<'a>(
     field: impl Fn(&str) -> Option<&'a Value>,
-    saved: &mut Vec<SavedFileBreakpoint>,
+    saved: &mut Vec<SavedBreakpoint>,
 ) -> BuiltinResult<()> {
     if let Some(condition) = field("cond") {
         let condition = text_value(condition, "dbstop")?
             .ok_or_else(|| invalid("saved cond must be character text"))?;
+        if condition == "unsuppressed output" {
+            saved.push(SavedBreakpoint::Event(EventBreakpoint::UnsuppressedOutput));
+            return Ok(());
+        }
         if !condition.is_empty() {
             return Err(crate::build_runtime_error(
                 "dbstop: restoring event breakpoints is unavailable",
@@ -86,13 +92,13 @@ fn append_row<'a>(
             })
             .transpose()?
             .filter(|value| !value.is_empty());
-        saved.push(SavedFileBreakpoint {
+        saved.push(SavedBreakpoint::File(SavedFileBreakpoint {
             file: file.clone(),
             line: NonZeroUsize::new(line)
                 .ok_or_else(|| invalid("saved breakpoint line must be positive"))?,
             anonymous: anonymous.get(index).copied().and_then(NonZeroUsize::new),
             expression,
-        });
+        }));
     }
     Ok(())
 }

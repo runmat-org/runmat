@@ -158,6 +158,28 @@ pub(super) async fn list(
             ("identifier".into(), identifier),
         ]));
     }
+    if file.is_none() {
+        for event in runtime.map_or_else(Vec::new, RuntimeContext::event_breakpoints) {
+            if output {
+                let empty_cell = || {
+                    CellArray::new(Vec::new(), 0, 0)
+                        .map(Value::Cell)
+                        .map_err(list_error)
+                };
+                rows.push(StructValue::from_fields_unbounded([
+                    ("name".into(), character("")?),
+                    ("file".into(), character("")?),
+                    ("line".into(), empty_value()),
+                    ("anonymous".into(), empty_value()),
+                    ("expression".into(), empty_cell()?),
+                    ("cond".into(), character(event.label())?),
+                    ("identifier".into(), empty_cell()?),
+                ]));
+            } else {
+                record_console_line(ConsoleStream::Stdout, format!("Stop if {}.", event.label()))?;
+            }
+        }
+    }
     if !output {
         return Ok(empty_value());
     }
@@ -171,7 +193,10 @@ pub(super) async fn list(
 }
 
 fn character(text: &str) -> BuiltinResult<Value> {
-    let units = text.encode_utf16().collect::<Vec<_>>();
+    let units = text
+        .encode_utf16()
+        .map(runmat_value::Utf16CodeUnit::from)
+        .collect::<Vec<_>>();
     let len = units.len();
     CharArray::from_code_units(units, 1, len)
         .map(Value::CharArray)
@@ -209,13 +234,11 @@ pub(super) async fn clear(
         &words[..]
     };
     match words {
-        [all] if all.eq_ignore_ascii_case("all") => runtime.clear_source_breakpoints(None, None),
+        [all] if all.eq_ignore_ascii_case("all") => runtime.clear_debugger_breakpoints(),
         [condition, ..] if condition.eq_ignore_ascii_case("if") => {
-            return Err(
-                crate::build_runtime_error("dbclear: event breakpoints are unavailable")
-                    .with_identifier("RunMat:dbclear:EventUnavailable")
-                    .build(),
-            );
+            runtime
+                .register_debugger_command(DebuggerCommand::ClearEvent(words.to_vec()))
+                .await?;
         }
         [file] => {
             runtime

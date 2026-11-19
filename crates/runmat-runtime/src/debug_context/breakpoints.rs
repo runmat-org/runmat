@@ -7,7 +7,23 @@ use crate::source_context::{RuntimeSourceRef, SelectedProgramSourceOwner};
 use crate::{build_runtime_error, RuntimeError};
 use runmat_execution::Digest;
 use runmat_types::Span;
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialOrd, PartialEq)]
+pub enum EventBreakpoint {
+    UnsuppressedOutput,
+}
+
+impl EventBreakpoint {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::UnsuppressedOutput => "unsuppressed output",
+        }
+    }
+}
 
 /// Exact authored location selected from an issued program source. It can be
 /// matched after recompilation, without trusting a reusable runtime source ID
@@ -87,22 +103,27 @@ impl SourceBreakpoint {
 #[derive(Debug, Default)]
 pub(crate) struct BreakpointState {
     sources: HashMap<SourceBreakpointKey, SourceBreakpoint>,
+    events: HashSet<EventBreakpoint>,
 }
 
 impl RuntimeContext {
     pub fn has_source_breakpoints(&self) -> bool {
-        !self
-            .state()
-            .debugger_breakpoints
-            .borrow()
-            .sources
-            .is_empty()
+        self.observes_debugger_breakpoints()
+            && !self
+                .state()
+                .debugger_breakpoints
+                .borrow()
+                .sources
+                .is_empty()
     }
 
     /// An unrelated file or an edited version cannot select the debug route.
     pub fn has_source_breakpoints_in(&self, owner: &SelectedProgramSourceOwner) -> bool {
         let state = self.state().debugger_breakpoints.borrow();
-        if state.sources.is_empty() || !owner.is_issued_in(self) {
+        if !self.observes_debugger_breakpoints()
+            || state.sources.is_empty()
+            || !owner.is_issued_in(self)
+        {
             return false;
         }
         owner.selected_sources().any(|(_, source, info)| {
@@ -234,7 +255,7 @@ impl RuntimeContext {
         span: Span,
     ) -> Option<SourceBreakpoint> {
         let state = self.state().debugger_breakpoints.borrow();
-        if state.sources.is_empty() {
+        if !self.observes_debugger_breakpoints() || state.sources.is_empty() {
             return None;
         }
         let (key, _) = self.debugger_source_key(owner, source, span)?;
@@ -274,5 +295,51 @@ impl RuntimeContext {
                     && function_path.is_none_or(|name| site.function_path() == Some(name));
                 !matches
             });
+    }
+
+    pub fn has_debugger_breakpoints(&self) -> bool {
+        if !self.observes_debugger_breakpoints() {
+            return false;
+        }
+        let state = self.state().debugger_breakpoints.borrow();
+        !state.sources.is_empty() || !state.events.is_empty()
+    }
+
+    pub fn stops_on_debugger_event(&self, event: EventBreakpoint) -> bool {
+        self.observes_debugger_breakpoints()
+            && self
+                .state()
+                .debugger_breakpoints
+                .borrow()
+                .events
+                .contains(&event)
+    }
+
+    pub fn set_event_breakpoint(&self, event: EventBreakpoint, enabled: bool) {
+        let mut state = self.state().debugger_breakpoints.borrow_mut();
+        if enabled {
+            state.events.insert(event);
+        } else {
+            state.events.remove(&event);
+        }
+    }
+
+    pub fn event_breakpoints(&self) -> Vec<EventBreakpoint> {
+        let mut events = self
+            .state()
+            .debugger_breakpoints
+            .borrow()
+            .events
+            .iter()
+            .copied()
+            .collect::<Vec<_>>();
+        events.sort_unstable();
+        events
+    }
+
+    pub fn clear_debugger_breakpoints(&self) {
+        let mut state = self.state().debugger_breakpoints.borrow_mut();
+        state.sources.clear();
+        state.events.clear();
     }
 }
