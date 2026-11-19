@@ -1,15 +1,17 @@
 //! Selected application presentation and retirement of HTML Viewer tabs.
 use super::{SelectedWebDocument, WebViewerOptions};
 use crate::context::{
-    host_allocation::require_unbounded_workspace, RuntimeContext, RuntimeHostService,
-    RuntimeServiceFuture,
+    host_allocation::require_unbounded_workspace, RuntimeContext, RuntimeContextState,
+    RuntimeHostService, RuntimeServiceFuture,
 };
 use crate::RuntimeError;
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     rc::{Rc, Weak},
-    sync,
 };
+
+mod receivers;
+pub(in crate::context) use receivers::WebViewerReceivers;
 
 pub enum WebViewerContent {
     /// Return the most recent tab, opening a blank one only if none exists.
@@ -44,8 +46,6 @@ pub struct WebViewerOpened {
 /// Clones share the pending close attempt and accepted terminal state.
 #[derive(Clone)]
 pub struct WebViewerHandle {
-    session: sync::Weak<()>,
-    issuer: Weak<dyn RuntimeHostService>,
     tab: WebViewerTab,
 }
 
@@ -58,6 +58,53 @@ pub struct WebViewerTab(Rc<ViewerTabInner>);
 struct ViewerTabInner {
     operation: Rc<dyn RuntimeWebViewerTab>,
     state: Cell<TabState>,
+    owner: RefCell<Option<TabOwner>>,
+    receiver: Cell<Option<runmat_gc::GcHandle>>,
+}
+
+struct TabOwner {
+    session: Weak<RuntimeContextState>,
+    presenter: Weak<dyn RuntimeHostService>,
+}
+
+impl TabOwner {
+    fn matches(&self, runtime: &RuntimeContext) -> bool {
+        self.session.ptr_eq(&Rc::downgrade(runtime.state()))
+            && runtime
+                .service_ports()
+                .host()
+                .is_some_and(|host| self.presenter.ptr_eq(&Rc::downgrade(host)))
+    }
+}
+
+impl ViewerTabInner {
+    fn owned_by(&self, runtime: &RuntimeContext) -> bool {
+        self.owner
+            .borrow()
+            .as_ref()
+            .is_some_and(|owner| owner.matches(runtime))
+    }
+
+    fn retire(&self) {
+        self.state.set(TabState::Closed);
+        let Some(target) = self.receiver.take() else {
+            return;
+        };
+        let session = self
+            .owner
+            .borrow()
+            .as_ref()
+            .and_then(|owner| owner.session.upgrade());
+        if let Some(session) = session {
+            session.web_viewers.retire_target(target);
+        }
+    }
+}
+
+impl Drop for ViewerTabInner {
+    fn drop(&mut self) {
+        self.retire();
+    }
 }
 
 impl WebViewerTab {
@@ -65,12 +112,14 @@ impl WebViewerTab {
         Self(Rc::new(ViewerTabInner {
             operation,
             state: Cell::new(TabState::Open),
+            owner: RefCell::new(None),
+            receiver: Cell::new(None),
         }))
     }
 
     /// Retire this exact tab after an observed manual dismissal.
     pub fn retire(&self) {
-        self.0.state.set(TabState::Closed);
+        self.0.retire();
     }
 }
 
@@ -129,29 +178,35 @@ impl RuntimeContext {
                 "RunMat:web:ViewerRetired",
             ));
         }
+        {
+            let mut owner = tab.0.owner.borrow_mut();
+            match owner.as_ref() {
+                Some(owner) if !owner.matches(self) => return Err(viewer_owner_mismatch()),
+                Some(_) => {}
+                None => {
+                    *owner = Some(TabOwner {
+                        session: Rc::downgrade(self.state()),
+                        presenter: Rc::downgrade(host),
+                    });
+                }
+            }
+        }
         Ok(WebViewerOpened {
-            handle: WebViewerHandle {
-                session: self.session_lease(),
-                issuer: Rc::downgrade(host),
-                tab,
-            },
+            handle: WebViewerHandle { tab },
             current_address,
         })
     }
 
     pub async fn close_web_viewer(&self, handle: &WebViewerHandle) -> Result<(), RuntimeError> {
-        let issued_here = sync::Weak::ptr_eq(&self.session_lease(), &handle.session)
-            && self
-                .service_ports()
-                .host()
-                .is_some_and(|host| handle.issuer.ptr_eq(&Rc::downgrade(host)));
-        if !issued_here {
-            return Err(viewer_error(
-                "HTML Viewer handle belongs to a different session or host",
-                "RunMat:web:ViewerOwnerMismatch",
-            ));
-        }
         let tab = &handle.tab.0;
+        if !tab.owned_by(self) {
+            return Err(viewer_owner_mismatch());
+        }
+        require_unbounded_workspace(
+            Some(self),
+            "close",
+            "HTML Viewer close requires an unbounded workspace",
+        )?;
         match tab.state.get() {
             TabState::Open => tab.state.set(TabState::Closing),
             TabState::Closing => {
@@ -167,14 +222,21 @@ impl RuntimeContext {
                 ))
             }
         }
-        let attempt = ClosingTab(&tab.state);
+        let _attempt = ClosingTab(&tab.state);
         self.cpu_cooperation()
             .await_cancellable(async { tab.operation.close().await })
             .await
             .map_err(|error| error.into_runtime_error_in_context(Some(self)))??;
-        attempt.0.set(TabState::Closed);
+        tab.retire();
         Ok(())
     }
+}
+
+fn viewer_owner_mismatch() -> RuntimeError {
+    viewer_error(
+        "HTML Viewer handle belongs to a different session or host",
+        "RunMat:web:ViewerOwnerMismatch",
+    )
 }
 
 pub(in crate::context) fn viewer_unavailable() -> RuntimeError {
@@ -194,8 +256,11 @@ fn viewer_error(message: &'static str, identifier: &'static str) -> RuntimeError
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::builtins::{close::close_builtin, common::test_support::builtin_arguments};
     use crate::context::{HostInteraction, RuntimeServicePorts};
     use futures::{executor::block_on, task::noop_waker_ref};
+    use runmat_types::standard::HTML_VIEWER;
+    use runmat_value::{HandleRef, ObjectInstance, ObjectPersistencePayloadKind, Value};
     use std::{future::Future, task::Context};
 
     #[derive(Default)]
@@ -215,7 +280,7 @@ mod tests {
         }
     }
 
-    struct Host(WebViewerTab);
+    struct Host(RefCell<WebViewerTab>);
 
     impl RuntimeHostService for Host {
         fn console(&self, _: crate::console::ConsoleStream, _: crate::console::ConsoleText) {}
@@ -235,7 +300,7 @@ mod tests {
             request: WebViewerRequest,
         ) -> RuntimeServiceFuture<Result<WebViewerHostPresentation, RuntimeError>> {
             assert!(matches!(request.content, WebViewerContent::CurrentOrBlank));
-            let tab = self.0.clone();
+            let tab = self.0.borrow().clone();
             Box::pin(async move {
                 Ok(WebViewerHostPresentation {
                     tab,
@@ -248,43 +313,119 @@ mod tests {
     #[test]
     fn web_viewer_closes_only_the_selected_tab_and_retires_pending_close() {
         let tab = Rc::new(Tab::default());
-        let host = Rc::new(Host(WebViewerTab::new(tab.clone())));
+        let issued = WebViewerTab::new(tab.clone());
+        let host = Rc::new(Host(RefCell::new(issued.clone())));
         let context = || {
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
                 .with_service_ports(RuntimeServicePorts::default().with_host(host.clone()))
         };
         let selected = context();
-        let open = || {
-            block_on(selected.show_web_viewer(WebViewerRequest {
+        let open = |runtime: &RuntimeContext| {
+            block_on(runtime.show_web_viewer(WebViewerRequest {
                 content: WebViewerContent::CurrentOrBlank,
                 options: WebViewerOptions::default(),
             }))
         };
-        let opened = open().unwrap();
+        let close = |runtime: &RuntimeContext, value: &Value| {
+            block_on(close_builtin(
+                Some(runtime.clone()),
+                builtin_arguments(vec![value.clone()]),
+            ))
+        };
+        let opened = open(&selected).unwrap();
         assert_eq!(opened.current_address, "about:blank");
-        let alias = open().unwrap().handle;
+        let language_viewer = || {
+            block_on(selected.execute_web_call(&[], 2, 16))
+                .unwrap()
+                .viewer
+                .unwrap()
+        };
+        let receiver = language_viewer();
+        let alias = language_viewer();
+        let Value::HandleObject(handle) = receiver.value() else {
+            panic!("viewer must be a scalar MATLAB handle");
+        };
+        assert_eq!(handle.class_name, HTML_VIEWER);
+        assert_eq!(receiver.value(), alias.value());
         assert_eq!(
-            block_on(context().close_web_viewer(&alias))
+            runmat_gc::gc_with_value(&handle.target, |value| match value {
+                Value::Object(object) => object.persistence_payload_kind(),
+                _ => panic!("not an object backing the handle"),
+            })
+            .unwrap(),
+            ObjectPersistencePayloadKind::WebViewerReceiver
+        );
+        assert!(crate::execution::value_codec::encode_inline_value(receiver.value()).is_err());
+        assert!(
+            !crate::is_handle_valid(handle),
+            "an ambient context grants no authority"
+        );
+        {
+            let _scope = selected.enter();
+            assert!(crate::is_handle_valid(handle));
+        }
+
+        let foreign = context();
+        assert_eq!(
+            block_on(foreign.close_web_viewer(&opened.handle))
                 .unwrap_err()
                 .identifier(),
             Some("RunMat:web:ViewerOwnerMismatch")
         );
+        let replacement = selected.clone().with_service_ports(
+            RuntimeServicePorts::default().with_host(Rc::new(Host(RefCell::new(issued)))),
+        );
+        for runtime in [&foreign, &replacement] {
+            assert_eq!(
+                close(runtime, receiver.value()).unwrap_err().identifier(),
+                Some("RunMat:close:InvalidHandle")
+            );
+            let Err(error) = open(runtime) else {
+                panic!("a tab cannot be presented by a different owner");
+            };
+            assert_eq!(error.identifier(), Some("RunMat:web:ViewerOwnerMismatch"));
+        }
+
+        let forged = runmat_gc::gc_allocate_rooted(Value::Object(
+            ObjectInstance::new(HTML_VIEWER).with_web_viewer_receiver(),
+        ))
+        .unwrap();
+        let forged_receiver = Value::HandleObject(HandleRef {
+            class_name: HTML_VIEWER.into(),
+            target: forged.handle(),
+            valid: true,
+        });
+        assert_eq!(
+            close(&selected, &forged_receiver).unwrap_err().identifier(),
+            Some("RunMat:close:InvalidHandle")
+        );
+        {
+            let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
+            let mixed = block_on(close_builtin(
+                Some(selected.clone()),
+                builtin_arguments(vec![receiver.value().clone(), Value::Num(1.0)]),
+            ))
+            .unwrap_err();
+            assert_eq!(mixed.identifier(), Some("RunMat:close:InvalidArgument"));
+        }
         assert_eq!(tab.close_calls.get(), 0);
+
         tab.defer_close.set(true);
-        let mut pending = Box::pin(selected.close_web_viewer(&opened.handle));
+        let mut pending = Box::pin(close_builtin(
+            Some(selected.clone()),
+            builtin_arguments(vec![receiver.value().clone()]),
+        ));
         assert!(pending
             .as_mut()
             .poll(&mut Context::from_waker(noop_waker_ref()))
             .is_pending());
         assert_eq!(
-            block_on(selected.close_web_viewer(&alias))
-                .unwrap_err()
-                .identifier(),
+            close(&selected, alias.value()).unwrap_err().identifier(),
             Some("RunMat:web:ViewerClosePending")
         );
         drop(pending);
         tab.defer_close.set(false);
-        block_on(selected.close_web_viewer(&alias)).unwrap();
+        assert_eq!(close(&selected, alias.value()).unwrap(), 1.0);
         assert_eq!(
             block_on(selected.close_web_viewer(&opened.handle))
                 .unwrap_err()
@@ -292,9 +433,29 @@ mod tests {
             Some("RunMat:web:ViewerClosed")
         );
         assert_eq!(tab.close_calls.get(), 2);
-        let Err(error) = open() else {
+        let Err(error) = open(&selected) else {
             panic!("a retired tab must not be published again");
         };
         assert_eq!(error.identifier(), Some("RunMat:web:ViewerRetired"));
+        let _scope = selected.enter();
+        assert!(!crate::is_handle_valid(handle));
+
+        let successor = Rc::new(Tab::default());
+        let successor_tab = WebViewerTab::new(successor.clone());
+        host.0.replace(successor_tab.clone());
+        let successor_receiver = language_viewer();
+        assert_ne!(successor_receiver.value(), receiver.value());
+        assert_eq!(
+            close(&selected, receiver.value()).unwrap_err().identifier(),
+            Some("RunMat:close:InvalidHandle")
+        );
+        successor_tab.retire();
+        assert_eq!(
+            close(&selected, successor_receiver.value())
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:close:InvalidHandle")
+        );
+        assert_eq!(successor.close_calls.get(), 0);
     }
 }

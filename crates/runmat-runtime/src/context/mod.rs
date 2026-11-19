@@ -189,6 +189,7 @@ pub use host_dialog::{
 };
 pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
+pub(crate) use host_web::invalid_viewer_close_handle;
 pub use host_web::{
     ExternalWebLaunch, ExternalWebTarget, RuntimeExternalWebService, RuntimeWebViewerTab,
     SelectedWebDocument, WebCallOutputs, WebFileLocation, WebNavigation, WebViewerContent,

@@ -1,18 +1,18 @@
 //! Execute the requested web route and prepare its exact output prefix.
 use super::{
     unavailable, viewer_unavailable, ExternalWebLaunch, WebFileLocation, WebNavigation,
-    WebViewerContent, WebViewerHandle, WebViewerRequest,
+    WebViewerContent, WebViewerRequest,
 };
 use crate::context::{host_allocation::require_unbounded_workspace, RuntimeContext};
+use crate::execution::RootedValue;
 use crate::RuntimeError;
 use runmat_value::{CharArray, Value};
 
-/// Outputs before the language boundary attaches a GC handle to the tab.
-/// No viewer handle means an external call returned an empty second output
-/// (if requested); a missing address means the third output was not requested.
+/// Typed outputs ready for the language adapter. An external call leaves the
+/// second output empty. The address is present only for a third Viewer output.
 pub struct WebCallOutputs {
     pub status: Option<u8>,
-    pub viewer: Option<WebViewerHandle>,
+    pub viewer: Option<RootedValue>,
     pub address: Option<Value>,
 }
 
@@ -88,7 +88,9 @@ impl RuntimeContext {
                 require_workspace()?;
                 WebCallOutputs {
                     status: (outputs > 0).then_some(0),
-                    viewer: (outputs > 1).then_some(opened.handle),
+                    viewer: (outputs > 1)
+                        .then(|| self.publish_web_viewer_receiver(&opened.handle))
+                        .transpose()?,
                     address: (outputs > 2).then(|| {
                         if string_address {
                             Value::string(opened.current_address)

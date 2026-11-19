@@ -13,11 +13,19 @@ pub use document::SelectedWebDocument;
 pub use invocation::ExternalWebFile;
 pub use invocation::WebCallOutputs;
 pub use navigation::{WebFileLocation, WebNavigation, WebViewerOptions};
-pub(super) use viewer::viewer_unavailable;
+pub(super) use viewer::{viewer_unavailable, WebViewerReceivers};
 pub use viewer::{
     RuntimeWebViewerTab, WebViewerContent, WebViewerHandle, WebViewerHostPresentation,
     WebViewerOpened, WebViewerRequest, WebViewerTab,
 };
+
+pub(crate) fn invalid_viewer_close_handle() -> RuntimeError {
+    crate::build_runtime_error("close: invalid HTML Viewer handle")
+        .with_builtin("close")
+        .with_identifier("RunMat:close:InvalidHandle")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+}
 
 /// An external address. Local paths and inline HTML use the viewer's
 /// filesystem and presentation authority instead of this transport.

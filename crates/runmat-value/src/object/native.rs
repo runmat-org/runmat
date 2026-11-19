@@ -123,6 +123,7 @@ pub(super) enum NativeObjectPayload {
     MemmapReceiver(SharedNativeState<MemmapReceiverState>),
     TcpAuthority(ForeignRef),
     GraphicsReceiver(GraphicsReceiverRef),
+    WebViewerReceiver,
     NumericFactor(SharedNativeState<NumericFactorData>),
     AnalyzerReport(SharedNativeState<AnalyzerReportEvidence>),
     OptimizationVariable(SharedNativeState<OptimizationVariablePayload>),
@@ -219,6 +220,7 @@ impl NativeObjectPayload {
             Self::MatFileAuthority(value) => Self::MatFileAuthority(value.clone()),
             Self::TcpAuthority(value) => Self::TcpAuthority(value.clone()),
             Self::GraphicsReceiver(value) => Self::GraphicsReceiver(value.clone()),
+            Self::WebViewerReceiver => Self::WebViewerReceiver,
             Self::NumericFactor(value) => Self::NumericFactor(value.clone()),
             Self::AnalyzerReport(value) => Self::AnalyzerReport(value.clone()),
             Self::OptimizationVariable(value) => Self::OptimizationVariable(value.clone()),
@@ -242,6 +244,7 @@ pub enum ObjectPersistencePayloadKind {
     MemmapReceiver,
     TcpAuthority,
     GraphicsReceiver,
+    WebViewerReceiver,
     NumericFactor,
     AnalyzerReport,
     OptimizationVariable,
@@ -261,7 +264,8 @@ impl Trace for NativeObjectPayload {
             | Self::DatasetAuthority(_)
             | Self::MatFileAuthority(_)
             | Self::TcpAuthority(_)
-            | Self::GraphicsReceiver(_) => {}
+            | Self::GraphicsReceiver(_)
+            | Self::WebViewerReceiver => {}
             Self::NumericFactor(_) | Self::AnalyzerReport(_) => {}
             Self::OptimizationVariable(value) => value.get().trace(tracer),
             Self::OptimizationModel(value) => value.get().trace(tracer),
@@ -404,6 +408,9 @@ impl ObjectInstance {
             }
             Some(NativeObjectPayload::GraphicsReceiver(_)) => {
                 ObjectPersistencePayloadKind::GraphicsReceiver
+            }
+            Some(NativeObjectPayload::WebViewerReceiver) => {
+                ObjectPersistencePayloadKind::WebViewerReceiver
             }
             Some(NativeObjectPayload::NumericFactor(_)) => {
                 ObjectPersistencePayloadKind::NumericFactor
@@ -554,6 +561,20 @@ impl ObjectInstance {
     pub fn with_graphics_receiver(self, receiver: GraphicsReceiverRef) -> Self {
         self.with_native(NativeObjectPayload::GraphicsReceiver(receiver))
     }
+
+    /// Mark a non-durable Viewer receiver. The selected Runtime session must
+    /// still authenticate the exact GC target against its presenter record.
+    pub fn with_web_viewer_receiver(self) -> Self {
+        self.with_native(NativeObjectPayload::WebViewerReceiver)
+    }
+
+    pub fn is_web_viewer_receiver(&self) -> bool {
+        matches!(
+            self.generation().native_payload.as_ref(),
+            Some(NativeObjectPayload::WebViewerReceiver)
+        )
+    }
+
     pub fn with_memmap_receiver(self, receiver: MemmapReceiverState) -> Self {
         self.with_native(NativeObjectPayload::MemmapReceiver(SharedNativeState::new(
             receiver,

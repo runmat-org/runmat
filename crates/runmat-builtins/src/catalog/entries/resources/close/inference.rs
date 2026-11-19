@@ -7,7 +7,13 @@ use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     for (index, value) in request.arguments.iter().enumerate() {
-        if definitely_invalid(value) {
+        if known_viewer_target(value) && request.arguments.len() != 1 {
+            diagnostics.push(argument_error(
+                "RM-CATALOG-CLOSE-TARGET",
+                "close accepts an HTML Viewer as its sole target",
+                index,
+            ));
+        } else if definitely_invalid(value) {
             diagnostics.push(argument_error(
                 "RM-CATALOG-CLOSE-TARGET",
                 "close expects a host figure number, TCP receiver, selector, or admitted container",
@@ -60,7 +66,7 @@ fn possible_routes(value: &ValueFact, literal: Option<&str>) -> (bool, bool) {
     if known_tcp_target(value) {
         return (false, true);
     }
-    if known_graphics_target(value) {
+    if known_graphics_target(value) || known_viewer_target(value) {
         return (true, false);
     }
     match &value.kind {
@@ -84,10 +90,8 @@ fn possible_routes(value: &ValueFact, literal: Option<&str>) -> (bool, bool) {
             routes
         }
         ValueKindFact::Unknown | ValueKindFact::Composite(_) => (true, true),
-        // Graphics handle parsing accepts numeric/text targets, not objects.
-        // Without a known runtime class, however, this may still be a sealed
-        // TCP client or server at execution time.
-        ValueKindFact::Object(object) if object.runtime_class.is_none() => (false, true),
+        // With no runtime class, the object could be a TCP receiver or a Viewer.
+        ValueKindFact::Object(object) if object.runtime_class.is_none() => (true, true),
         _ => (false, false),
     }
 }
@@ -97,6 +101,11 @@ fn known_tcp_target(value: &ValueFact) -> bool {
         if object.runtime_class.as_ref().is_some_and(|class|
             class == &crate::TCPCLIENT_CLASS.owned()
                 || class == &crate::TCPSERVER_CLASS.owned()))
+}
+
+fn known_viewer_target(value: &ValueFact) -> bool {
+    matches!(&value.kind, ValueKindFact::Object(object)
+        if object.runtime_class.as_ref().is_some_and(|class| class == &standard::HTML_VIEWER.owned()))
 }
 
 fn known_graphics_target(value: &ValueFact) -> bool {
@@ -125,9 +134,14 @@ fn definitely_invalid(value: &ValueFact) -> bool {
                     .skip(2)
                     .any(|dim| dim.is_some_and(|dim| dim != 1))
         }),
-        ValueKindFact::Object(object) => object.runtime_class.as_ref().is_some_and(|class| {
-            class != &crate::TCPCLIENT_CLASS.owned() && class != &crate::TCPSERVER_CLASS.owned()
-        }),
+        ValueKindFact::Object(object) if object.runtime_class.is_some() => {
+            if known_viewer_target(value) {
+                value.shape.is_definitely_nonscalar()
+            } else {
+                !known_tcp_target(value)
+            }
+        }
+        ValueKindFact::Object(_) => false,
         ValueKindFact::Cell(_) => false,
         _ => true,
     }
@@ -267,7 +281,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_object_class_may_require_network_but_not_graphics() {
+    fn unknown_object_class_may_require_network_or_a_viewer() {
         let object = ValueFact::scalar(ValueKindFact::Object(ObjectFact {
             class: None,
             runtime_class: None,
@@ -284,9 +298,39 @@ mod tests {
             .capabilities
             .0
             .contains(&CapabilityRequirement::Network));
-        assert!(!result
+        assert!(result
             .capabilities
             .0
             .contains(&CapabilityRequirement::UserInterface));
+    }
+
+    #[test]
+    fn viewer_receiver_requires_ui_without_network_and_must_be_the_sole_target() {
+        let entry = &super::super::CLOSE_CATALOG_ENTRY;
+        let viewer = ValueFact::scalar(ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(standard::HTML_VIEWER.owned()),
+            properties: Default::default(),
+            properties_complete: false,
+            handle_semantics: Some(true),
+        }));
+        let accepted = infer(
+            &request(vec![viewer.clone()], RequestedOutputCount::One),
+            entry,
+        );
+        assert!(accepted.diagnostics.is_empty());
+        assert!(accepted
+            .capabilities
+            .0
+            .contains(&CapabilityRequirement::UserInterface));
+        assert!(!accepted
+            .capabilities
+            .0
+            .contains(&CapabilityRequirement::Network));
+        let mixed = infer(
+            &request(vec![viewer.clone(), viewer], RequestedOutputCount::One),
+            entry,
+        );
+        assert!(!mixed.diagnostics.is_empty());
     }
 }
