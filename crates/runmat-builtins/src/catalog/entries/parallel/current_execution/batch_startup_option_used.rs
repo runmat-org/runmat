@@ -1,4 +1,5 @@
-use super::*;
+use super::{CURRENT_CONTEXT_ERROR, CURRENT_INPUT_ERROR, GET_CURRENT_TASK_CATALOG_ENTRY};
+use crate::*;
 use runmat_types::{CallInference, CallRequest, EffectKind, ValueFact, ValueKindFact};
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
