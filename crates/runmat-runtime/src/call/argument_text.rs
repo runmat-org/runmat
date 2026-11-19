@@ -4,7 +4,7 @@
 use crate::context::{
     host_allocation::{
         host_allocation_runtime_error, HostAllocationError, HostAllocationPlan,
-        HostAllocationReceipt,
+        HostAllocationPolicy, HostAllocationReceipt,
     },
     RuntimeContext,
 };
@@ -165,10 +165,26 @@ pub fn copy_parts(
     parts: &[&str],
     runtime: Option<&RuntimeContext>,
 ) -> Result<Utf8Text, RuntimeError> {
+    let cancellation = runtime.map(RuntimeContext::cancellation);
+    let check_cancellation = || {
+        if let (Some(runtime), Some(selected)) = (runtime, &cancellation) {
+            if selected.is_cancelled() {
+                return Err(allocation(Some(runtime), HostAllocationError::Cancelled));
+            }
+            if !selected.same_generation(&runtime.cancellation()) {
+                return Err(allocation(
+                    Some(runtime),
+                    HostAllocationError::StaleAuthority,
+                ));
+            }
+        }
+        Ok(())
+    };
     let owner =
         HostAllocationReceipt::capture_owner(runtime).map_err(|e| allocation(runtime, e))?;
     let mut length = 0usize;
     for part in parts {
+        check_cancellation()?;
         if let Some(owner) = &owner {
             owner
                 .check(runtime.expect("managed text owner"))
@@ -180,7 +196,18 @@ pub fn copy_parts(
     }
     let bytes = Utf8Text::requested_bytes_for_capacity(length)
         .map_err(|e| allocation(runtime, e.into()))?;
-    let receipt = admit(runtime, bytes, usize::from(length != 0))?;
+    check_cancellation()?;
+    // Reserve against the owner selected before scanning, never a replacement
+    // service installed during the length pass.
+    let receipt = owner
+        .map(|owner| {
+            HostAllocationReceipt::admit_captured(
+                owner,
+                output_plan(runtime, bytes, usize::from(length != 0))?,
+            )
+            .map_err(|e| allocation(runtime, e))
+        })
+        .transpose()?;
     if let Some(receipt) = &receipt {
         let context = runtime.expect("managed text owner");
         let permit = receipt
@@ -193,7 +220,19 @@ pub fn copy_parts(
             .map_err(|e| allocation(runtime, e))?;
         result.map_err(|e| copy_error(runtime, e))
     } else {
-        Ok(Utf8Text::new(parts.iter().copied().collect()))
+        let check_unbounded = || {
+            check_cancellation()?;
+            match HostAllocationReceipt::policy(runtime).map_err(|e| allocation(runtime, e))? {
+                HostAllocationPolicy::Unbounded => Ok(()),
+                HostAllocationPolicy::Managed => {
+                    Err(allocation(runtime, HostAllocationError::StaleAuthority))
+                }
+            }
+        };
+        check_unbounded()?;
+        let result = Utf8Text::new(parts.iter().copied().collect());
+        check_unbounded()?;
+        Ok(result)
     }
 }
 
@@ -235,16 +274,20 @@ fn admit(
     bytes: usize,
     claims: usize,
 ) -> Result<Option<HostAllocationReceipt>, RuntimeError> {
+    HostAllocationReceipt::admit(runtime, output_plan(runtime, bytes, claims)?)
+        .map_err(|e| allocation(runtime, e))
+}
+fn output_plan(
+    runtime: Option<&RuntimeContext>,
+    bytes: usize,
+    claims: usize,
+) -> Result<HostAllocationPlan, RuntimeError> {
     let output = HostAllocationPlan::retained_exact_output_bytes(
         u64::try_from(bytes).map_err(|_| allocation(runtime, HostAllocationError::Overflow))?,
         claims,
     )
     .map_err(|e| allocation(runtime, e))?;
-    HostAllocationReceipt::admit(
-        runtime,
-        HostAllocationPlan::new(0, output).map_err(|e| allocation(runtime, e))?,
-    )
-    .map_err(|e| allocation(runtime, e))
+    HostAllocationPlan::new(0, output).map_err(|e| allocation(runtime, e))
 }
 fn copy_error(
     runtime: Option<&RuntimeContext>,
@@ -290,6 +333,118 @@ fn allocation(runtime: Option<&RuntimeContext>, source: HostAllocationError) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::context::host_effect::ManagedHostEffectLedger;
+    use crate::context::{
+        ParallelCapability, RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
+    };
+    use std::{cell::Cell, rc::Rc};
+
+    struct RotatingTextOwner {
+        original: ManagedHostEffectLedger,
+        replacement: ManagedHostEffectLedger,
+        reads: Cell<usize>,
+        switch_after: usize,
+        initially_unbounded: bool,
+    }
+
+    impl RuntimeParallelService for RotatingTextOwner {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let reads = self.reads.get();
+            let replaced = reads >= self.switch_after;
+            let state = if replaced {
+                &self.replacement
+            } else {
+                &self.original
+            }
+            .snapshot();
+            self.reads.set(reads + 1);
+            RuntimeParallelResources {
+                memory_available_bytes: (!self.initially_unbounded || replaced)
+                    .then_some(state.free_bytes()),
+                epoch: state.epoch,
+                ..Default::default()
+            }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(if self.reads.get() >= self.switch_after {
+                self.replacement.clone()
+            } else {
+                self.original.clone()
+            })
+        }
+    }
+
+    fn text_context(owner: Rc<RotatingTextOwner>) -> RuntimeContext {
+        RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+            .with_service_ports(RuntimeServicePorts::default().with_parallel(owner))
+    }
+
+    #[test]
+    fn concatenation_never_reacquires_a_replacement_allocation_owner() {
+        for (switch_after, initially_unbounded) in [(4, false), (1, true)] {
+            let owner = Rc::new(RotatingTextOwner {
+                original: ManagedHostEffectLedger::new(16_384),
+                replacement: ManagedHostEffectLedger::new(16_384),
+                reads: Cell::new(0),
+                // For the managed case, replace after the final length-pass
+                // checkpoint reads its resources, before admission. Both
+                // ledgers stay current with the same epoch throughout.
+                switch_after,
+                initially_unbounded,
+            });
+            let runtime = text_context(owner.clone());
+            let error = copy_parts(&["a", "b"], Some(&runtime)).unwrap_err();
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:parallel:InfrastructureFailure")
+            );
+            for ledger in [&owner.original, &owner.replacement] {
+                let state = ledger.snapshot();
+                assert_eq!(state.live_reserved_bytes, 0);
+                assert_eq!(state.live_claimed_bytes, 0);
+                assert_eq!(state.peak_reserved_bytes, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn concatenation_retains_only_its_explicit_owner_under_a_foreign_context() {
+        let owner = Rc::new(RotatingTextOwner {
+            original: ManagedHostEffectLedger::new(16_384),
+            replacement: ManagedHostEffectLedger::new(16_384),
+            reads: Cell::new(0),
+            switch_after: usize::MAX,
+            initially_unbounded: false,
+        });
+        let foreign = Rc::new(RotatingTextOwner {
+            original: ManagedHostEffectLedger::new(16_384),
+            replacement: ManagedHostEffectLedger::new(16_384),
+            reads: Cell::new(0),
+            switch_after: usize::MAX,
+            initially_unbounded: false,
+        });
+        let runtime = text_context(owner.clone());
+        let foreign_runtime = text_context(foreign.clone());
+        let _entered = foreign_runtime.enter();
+        let result = copy_parts(&["é", "🙂"], Some(&runtime)).unwrap();
+        assert_eq!(result.as_str(), "é🙂");
+        let expected = HostAllocationPlan::retained_exact_output_bytes(
+            Utf8Text::requested_bytes_for_capacity("é🙂".len()).unwrap() as u64,
+            1,
+        )
+        .unwrap();
+        assert_eq!(owner.original.snapshot().live_claimed_bytes, expected);
+        assert_eq!(foreign.original.snapshot().live_reserved_bytes, 0);
+        let alias = result.clone();
+        drop(result);
+        assert_eq!(owner.original.snapshot().live_claimed_bytes, expected);
+        drop(alias);
+        assert_eq!(owner.original.snapshot().live_claimed_bytes, 0);
+        assert_eq!(owner.original.snapshot().live_reserved_bytes, 0);
+    }
 
     #[test]
     fn bounded_scalar_formatter_preserves_existing_conversion() {

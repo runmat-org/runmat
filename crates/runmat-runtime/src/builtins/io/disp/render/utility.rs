@@ -80,10 +80,20 @@ pub(super) fn format_scalar_number(value: f64) -> String {
 }
 
 pub(super) fn split_lines(text: &str) -> Vec<String> {
-    if text.is_empty() {
-        return vec![String::new()];
-    }
-    text.lines().map(|line| line.to_string()).collect()
+    display_lines(text).map(str::to_owned).collect()
+}
+
+fn display_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.is_empty()
+        .then_some("")
+        .into_iter()
+        .chain(text.lines())
+}
+
+pub(super) fn single_display_line(text: &str) -> Option<&str> {
+    let mut lines = display_lines(text);
+    let first = lines.next()?;
+    lines.next().is_none().then_some(first)
 }
 
 pub(super) fn quote_double(text: &str) -> String {

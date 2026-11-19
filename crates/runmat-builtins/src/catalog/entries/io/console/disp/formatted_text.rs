@@ -65,7 +65,10 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationSection {
             heading: "Current limits",
-            paragraphs: &["Capture uses RunMat's standard value renderer and requires an unbounded host workspace. User-defined display methods still need separate capture support."],
+            paragraphs: &[
+                "Managed execution supports scalar text with one display line, missing strings and logical scalars. The result includes a terminal newline and preserves markup in input text. Logical scalar arrays are supported when their shape describes one value.",
+                "Multiline text, string-array containers, numeric rendering, tables and other structured values still require an unbounded host workspace. Capturing user-defined display methods is not yet supported.",
+            ],
         },
     ],
     examples: &[BuiltinExample {

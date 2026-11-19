@@ -30,6 +30,19 @@ pub(super) async fn formatted_display_text_builtin(
         return Err(invalid("expected at most one output"));
     }
     let style = presentation(&rest, runtime)?;
+    crate::context::host_allocation::HostAllocationReceipt::policy(runtime).map_err(|source| {
+        crate::context::host_allocation::host_allocation_runtime_error(
+            runtime,
+            "RunMat:formattedDisplayText:OutputAllocation",
+            "display text allocation policy is unavailable",
+            source,
+        )
+    })?;
+    if let Some(line) = super::render::borrowed_capture_line(&value, style) {
+        let text = crate::call::argument_text::copy_parts(&[line, "\n"], runtime)
+            .map_err(|error| crate::builtins::common::map_control_flow_with_builtin(error, NAME))?;
+        return Ok(Value::String(text.into()));
+    }
     require_unbounded_workspace(
         runtime,
         NAME,
