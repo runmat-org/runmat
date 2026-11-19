@@ -48,7 +48,7 @@ Evidence kind: SemanticRealization. Criterion: General procedural construction r
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::generated_geometry_freezes_function_provenance_and_typed_arguments` (crates/runmat-analysis/language/tests/programs.rs:666) - Generated geometry freezes imported-function provenance and typed arguments at check.<br>`runmat-geometry-ops[lib]::feature::tests::generated_geometry_receives_resolved_arguments` (crates/runmat-geometry/ops/src/feature/tests.rs:490) - Generated geometry receives resolved arguments at the provider boundary; materialization of the function result is covered by the OCCT tests. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::generated_geometry_freezes_function_provenance_and_typed_arguments` (crates/runmat-analysis/language/tests/programs.rs:667) - Generated geometry freezes imported-function provenance and typed arguments at check.<br>`runmat-geometry-ops[lib]::feature::tests::generated_geometry_receives_resolved_arguments` (crates/runmat-geometry/ops/src/feature/tests.rs:490) - Generated geometry receives resolved arguments at the provider boundary; materialization of the function result is covered by the OCCT tests. |
 | shared_infrastructure | canonical_mixed_topology | public_study | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | native_process | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | durable | OPEN |  |
@@ -108,7 +108,7 @@ Evidence kind: SemanticRealization. Criterion: The initial selector surface maps
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::name_selectors_must_match_names_the_source_carries` (crates/runmat-analysis/language/tests/programs.rs:462) - Name selectors must match names the inspected source carries; tag and id selector forms are covered elsewhere.<br>`runmat-analysis-language[test:programs]::edge_and_vertex_name_selectors_must_match_names_the_source_carries` (crates/runmat-analysis/language/tests/programs.rs:506) - Edge and vertex name selectors are checked against the edge and vertex names the inspected source carries, like face and solid names. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::name_selectors_must_match_names_the_source_carries` (crates/runmat-analysis/language/tests/programs.rs:463) - Name selectors must match names the inspected source carries; tag and id selector forms are covered elsewhere.<br>`runmat-analysis-language[test:programs]::edge_and_vertex_name_selectors_must_match_names_the_source_carries` (crates/runmat-analysis/language/tests/programs.rs:507) - Edge and vertex name selectors are checked against the edge and vertex names the inspected source carries, like face and solid names. |
 
 ## selector_inspection
 
@@ -116,7 +116,7 @@ Evidence kind: SemanticRealization. Criterion: The inspection result and interac
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::name_selectors_must_match_names_the_source_carries` (crates/runmat-analysis/language/tests/programs.rs:462) - Selection by name resolves only against imported metadata; the interactive view exposure is not covered. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::name_selectors_must_match_names_the_source_carries` (crates/runmat-analysis/language/tests/programs.rs:463) - Selection by name resolves only against imported metadata; the interactive view exposure is not covered. |
 
 ## region_role_rejection
 
@@ -124,7 +124,7 @@ Evidence kind: SemanticRealization. Criterion: Consumers cannot reinterpret a de
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-geometry-core[lib]::model::authoring_tests::feature_region_selectors_must_resolve_in_the_authored_graph` (crates/runmat-geometry/core/src/model/authoring_tests.rs:117) - Feature region selectors must resolve in the authored graph; consumer reinterpretation of roles is checked in the property-assignment tests. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-geometry-core[lib]::model::authoring_tests::feature_region_selectors_must_resolve_in_the_authored_graph` (crates/runmat-geometry/core/src/model/authoring_tests.rs:118) - Feature region selectors must resolve in the authored graph; consumer reinterpretation of roles is checked in the property-assignment tests. |
 
 ## ap242_exchange
 

@@ -128,7 +128,7 @@ Evidence kind: SemanticRealization. Criterion: crates/runmat-lsp/src/core/ langu
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-lsp[lib]::core::fea::tests::checked_editor_product_drives_diagnostics_navigation_and_signature_help` (crates/runmat-lsp/src/core/fea/tests.rs:76) - The checked editor product drives diagnostics, navigation and signature help across an imported material file; completion, rename and formatting services are no... |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-lsp[lib]::core::fea::tests::checked_editor_product_drives_diagnostics_navigation_and_signature_help` (crates/runmat-lsp/src/core/fea/tests.rs:72) - The checked editor product drives diagnostics, navigation and signature help across an imported material file; completion, rename and formatting services are no... |
 
 ## cli_and_native_adapters
 
@@ -160,7 +160,7 @@ Evidence kind: SemanticRealization. Criterion: Input is one source file and a so
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-fea-syntax[lib]::tests::recovers_at_the_next_top_level_declaration` (crates/runmat-fea-syntax/src/tests.rs:145) - Malformed top-level token then valid material declaration; syntax recovery only, not complete editor services. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-language[lib]::tests::recovers_at_the_next_top_level_declaration` (crates/runmat-language/src/tests.rs:173) - Malformed top-level token then valid material declaration; syntax recovery only, not complete editor services. |
 
 ## module_graph_pass
 
@@ -192,7 +192,7 @@ Evidence kind: SemanticRealization. Criterion: Each geometry declaration becomes
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::constructed_and_derived_geometry_lower_parameterized_feature_graphs` (crates/runmat-analysis/language/tests/programs.rs:588) - Constructed and derived geometry lower parameterized feature graphs.<br>`runmat-analysis-language[test:programs]::generated_geometry_freezes_function_provenance_and_typed_arguments` (crates/runmat-analysis/language/tests/programs.rs:666) - Generated geometry freezes imported-function provenance and typed arguments; constructed, derived and file-import lowering are other cases. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::constructed_and_derived_geometry_lower_parameterized_feature_graphs` (crates/runmat-analysis/language/tests/programs.rs:589) - Constructed and derived geometry lower parameterized feature graphs.<br>`runmat-analysis-language[test:programs]::generated_geometry_freezes_function_provenance_and_typed_arguments` (crates/runmat-analysis/language/tests/programs.rs:667) - Generated geometry freezes imported-function provenance and typed arguments; constructed, derived and file-import lowering are other cases. |
 
 ## physical_lowering
 
@@ -208,7 +208,7 @@ Evidence kind: SemanticRealization. Criterion: The compiler binds model paramete
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:studies]::study_rejects_mesh_lineage_mismatch_and_out_of_bounds_model_constants` (crates/runmat-analysis/language/tests/studies.rs:296) - Mesh-lineage mismatch and out-of-bounds model constants are rejected when a study binds geometry and mesh; sweep lowering is covered elsewhere. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:studies]::study_rejects_mesh_lineage_mismatch_and_out_of_bounds_model_constants` (crates/runmat-analysis/language/tests/studies.rs:299) - Mesh-lineage mismatch and out-of-bounds model constants are rejected when a study binds geometry and mesh; sweep lowering is covered elsewhere. |
 
 ## output_lowering
 
@@ -276,7 +276,7 @@ Evidence kind: SemanticRealization. Criterion: Verify completion, hover, signatu
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-lsp[lib]::core::fea::tests::checked_editor_product_drives_diagnostics_navigation_and_signature_help` (crates/runmat-lsp/src/core/fea/tests.rs:76) - Diagnostics, definition and signature help over a complete multi-file source; incomplete-file recovery and cross-language navigation are not covered here. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-lsp[lib]::core::fea::tests::checked_editor_product_drives_diagnostics_navigation_and_signature_help` (crates/runmat-lsp/src/core/fea/tests.rs:72) - Diagnostics, definition and signature help over a complete multi-file source; incomplete-file recovery and cross-language navigation are not covered here. |
 
 ## execution_release_verification
 

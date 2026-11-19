@@ -16,7 +16,7 @@ Evidence kind: PublicationIntegrity. Criterion: The evidence catalog (markdown a
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-qualification[test:witness_tags]::verdicts_follow_test_results_and_never_exceed_tags` (crates/runmat-analysis/qualification/tests/witness_tags.rs:80) - Unit-level check of the verdict derivation (PASS only when every tagged test passed, FAIL on failure or missing test, OPEN without tags); the generated files co... |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-qualification[test:witness_tags]::verdicts_follow_test_results_and_never_exceed_tags` (crates/runmat-analysis/qualification/tests/witness_tags.rs:81) - Unit-level check of the verdict derivation (PASS only when every tagged test passed, FAIL on failure or missing test, OPEN without tags); the generated files co... |
 
 ## scope_inventory_complete
 
@@ -32,5 +32,5 @@ Evidence kind: PublicationIntegrity. Criterion: Requirement and obligation decla
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-qualification[test:registry_integrity]::owning_sources_exist` (crates/runmat-analysis/qualification/tests/registry_integrity.rs:149) - Every requirement's owning source files exist in the repository; duplicate, empty and unknown-name checks are in the sibling tests.<br>`runmat-analysis-qualification[test:registry_integrity]::every_declared_envelope_name_round_trips` (crates/runmat-analysis/qualification/tests/registry_integrity.rs:160) - Every formulation, mesh order and execution name round-trips through its wire name and every required envelope is drawn from the declared vocabulary. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-qualification[test:registry_integrity]::owning_sources_exist` (crates/runmat-analysis/qualification/tests/registry_integrity.rs:150) - Every requirement's owning source files exist in the repository; duplicate, empty and unknown-name checks are in the sibling tests.<br>`runmat-analysis-qualification[test:registry_integrity]::every_declared_envelope_name_round_trips` (crates/runmat-analysis/qualification/tests/registry_integrity.rs:161) - Every formulation, mesh order and execution name round-trips through its wire name and every required envelope is drawn from the declared vocabulary. |
 

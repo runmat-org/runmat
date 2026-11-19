@@ -435,7 +435,7 @@
           "name": "physics::electrical::cross_section::tests::microstrip_matches_hammerstad_jensen",
           "package": "runmat-analysis-fea",
           "result": "passed",
-          "run_date": "2026-11-08",
+          "run_date": "2026-11-19",
           "source": "crates/runmat-analysis/fea/src/physics/electrical/cross_section/tests.rs",
           "target": "Library"
         }
@@ -449,7 +449,7 @@
           "name": "physics::electrical::cross_section::tests::stripline_matches_cohn_exact_forms",
           "package": "runmat-analysis-fea",
           "result": "passed",
-          "run_date": "2026-11-08",
+          "run_date": "2026-11-19",
           "source": "crates/runmat-analysis/fea/src/physics/electrical/cross_section/tests.rs",
           "target": "Library"
         }
@@ -459,11 +459,11 @@
       "id": "trace-impedance-ipc-2141a",
       "tests": [
         {
-          "line": 181,
+          "line": 187,
           "name": "physics::electrical::cross_section::tests::microstrip_and_stripline_agree_with_ipc_2141a_inside_their_ranges",
           "package": "runmat-analysis-fea",
           "result": "passed",
-          "run_date": "2026-11-08",
+          "run_date": "2026-11-19",
           "source": "crates/runmat-analysis/fea/src/physics/electrical/cross_section/tests.rs",
           "target": "Library"
         }
@@ -473,11 +473,11 @@
       "id": "trace-impedance-mesh-convergence",
       "tests": [
         {
-          "line": 216,
+          "line": 226,
           "name": "physics::electrical::cross_section::tests::microstrip_impedance_converges_with_the_mesh_and_enclosure",
           "package": "runmat-analysis-fea",
           "result": "passed",
-          "run_date": "2026-11-08",
+          "run_date": "2026-11-19",
           "source": "crates/runmat-analysis/fea/src/physics/electrical/cross_section/tests.rs",
           "target": "Library"
         }
@@ -570,13 +570,11 @@
           "target": "Library"
         },
         {
-          "line": 1198,
+          "line": 1365,
           "name": "two_fluid_interface_example_publishes_the_plane_wave_transmission_loss",
           "package": "runmat",
-          "result": {
-            "failed": "test failed"
-          },
-          "run_date": "2026-11-08",
+          "result": "passed",
+          "run_date": "2026-11-19",
           "source": "crates/runmat-cli/tests/check_cli.rs",
           "target": "Integration(\"check_cli\")"
         }
@@ -707,7 +705,7 @@
           "target": "Library"
         },
         {
-          "line": 1182,
+          "line": 1349,
           "name": "plane_poiseuille_example_publishes_the_analytic_pressure_drop",
           "package": "runmat",
           "result": "passed",
@@ -1043,7 +1041,7 @@
               "tests": [
                 {
                   "boundary": "Generated geometry freezes imported-function provenance and typed arguments at check.",
-                  "line": 666,
+                  "line": 667,
                   "name": "generated_geometry_freezes_function_provenance_and_typed_arguments",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1297,7 +1295,7 @@
               "tests": [
                 {
                   "boundary": "Name selectors must match names the inspected source carries; tag and id selector forms are covered elsewhere.",
-                  "line": 462,
+                  "line": 463,
                   "name": "name_selectors_must_match_names_the_source_carries",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1307,7 +1305,7 @@
                 },
                 {
                   "boundary": "Edge and vertex name selectors are checked against the edge and vertex names the inspected source carries, like face and solid names.",
-                  "line": 506,
+                  "line": 507,
                   "name": "edge_and_vertex_name_selectors_must_match_names_the_source_carries",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1332,7 +1330,7 @@
               "tests": [
                 {
                   "boundary": "Selection by name resolves only against imported metadata; the interactive view exposure is not covered.",
-                  "line": 462,
+                  "line": 463,
                   "name": "name_selectors_must_match_names_the_source_carries",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1357,7 +1355,7 @@
               "tests": [
                 {
                   "boundary": "Feature region selectors must resolve in the authored graph; consumer reinterpretation of roles is checked in the property-assignment tests.",
-                  "line": 117,
+                  "line": 118,
                   "name": "model::authoring_tests::feature_region_selectors_must_resolve_in_the_authored_graph",
                   "package": "runmat-geometry-core",
                   "result": "passed",
@@ -1770,7 +1768,7 @@
               "tests": [
                 {
                   "boundary": "The read-only catalog resolves without runtime bindings.",
-                  "line": 106,
+                  "line": 45,
                   "name": "operations::tests::read_only_catalog_resolves_without_runtime_bindings",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1937,7 +1935,7 @@
               "tests": [
                 {
                   "boundary": "Modal residual vectors and modal-reduced static correction lower into the typed procedure settings; malformed values are rejected with a procedure diagnostic.",
-                  "line": 411,
+                  "line": 414,
                   "name": "modal_reduction_enrichment_lowers_into_typed_procedure_settings",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1947,7 +1945,7 @@
                 },
                 {
                   "boundary": "A transient procedure with no start_time is rejected with a located procedure diagnostic and no study is produced, so physical defaults are not invented; covers the transient requiredness case only, not every declaration kind or the three principles as a whole.",
-                  "line": 493,
+                  "line": 498,
                   "name": "procedure_requiredness_rejects_hidden_physical_defaults",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1997,7 +1995,7 @@
               "tests": [
                 {
                   "boundary": "One required procedure member (start_time) is enforced for structural transient; the full required/optional member table for all declaration kinds is not exercised.",
-                  "line": 493,
+                  "line": 498,
                   "name": "procedure_requiredness_rejects_hidden_physical_defaults",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -2142,7 +2140,7 @@
               "tests": [
                 {
                   "boundary": "A modal analysis retaining a basis feeds a modal transient through a named state reference lowered into the canonical sequence; other state kinds and the study-as-runnable-root rule are not covered.",
-                  "line": 357,
+                  "line": 360,
                   "name": "study_lowers_typed_modal_state_flow_into_the_canonical_sequence",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -2345,20 +2343,20 @@
                   "boundary": "Representative declarations, spans and imports only; no complete grammar or semantics proof.",
                   "line": 66,
                   "name": "tests::parses_representative_language_surface",
-                  "package": "runmat-fea-syntax",
+                  "package": "runmat-language",
                   "result": "passed",
-                  "run_date": "2026-11-08",
-                  "source": "crates/runmat-fea-syntax/src/tests.rs",
+                  "run_date": "2026-11-19",
+                  "source": "crates/runmat-language/src/tests.rs",
                   "target": "Library"
                 },
                 {
                   "boundary": "One formatter fixture and second formatting equality; no complete recovery or adversarial grammar credit.",
-                  "line": 272,
+                  "line": 300,
                   "name": "tests::formatter_is_canonical_and_idempotent",
-                  "package": "runmat-fea-syntax",
+                  "package": "runmat-language",
                   "result": "passed",
-                  "run_date": "2026-11-08",
-                  "source": "crates/runmat-fea-syntax/src/tests.rs",
+                  "run_date": "2026-11-19",
+                  "source": "crates/runmat-language/src/tests.rs",
                   "target": "Library"
                 }
               ]
@@ -2711,7 +2709,7 @@
               "tests": [
                 {
                   "boundary": "The checked editor product drives diagnostics, navigation and signature help across an imported material file; completion, rename and formatting services are not asserted.",
-                  "line": 76,
+                  "line": 72,
                   "name": "core::fea::tests::checked_editor_product_drives_diagnostics_navigation_and_signature_help",
                   "package": "runmat-lsp",
                   "result": "passed",
@@ -2778,12 +2776,12 @@
               "tests": [
                 {
                   "boundary": "Malformed top-level token then valid material declaration; syntax recovery only, not complete editor services.",
-                  "line": 145,
+                  "line": 173,
                   "name": "tests::recovers_at_the_next_top_level_declaration",
-                  "package": "runmat-fea-syntax",
+                  "package": "runmat-language",
                   "result": "passed",
-                  "run_date": "2026-11-08",
-                  "source": "crates/runmat-fea-syntax/src/tests.rs",
+                  "run_date": "2026-11-19",
+                  "source": "crates/runmat-language/src/tests.rs",
                   "target": "Library"
                 }
               ]
@@ -2878,7 +2876,7 @@
               "tests": [
                 {
                   "boundary": "Constructed and derived geometry lower parameterized feature graphs.",
-                  "line": 588,
+                  "line": 589,
                   "name": "constructed_and_derived_geometry_lower_parameterized_feature_graphs",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -2888,7 +2886,7 @@
                 },
                 {
                   "boundary": "Generated geometry freezes imported-function provenance and typed arguments; constructed, derived and file-import lowering are other cases.",
-                  "line": 666,
+                  "line": 667,
                   "name": "generated_geometry_freezes_function_provenance_and_typed_arguments",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -2938,7 +2936,7 @@
               "tests": [
                 {
                   "boundary": "Mesh-lineage mismatch and out-of-bounds model constants are rejected when a study binds geometry and mesh; sweep lowering is covered elsewhere.",
-                  "line": 296,
+                  "line": 299,
                   "name": "study_rejects_mesh_lineage_mismatch_and_out_of_bounds_model_constants",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -3111,7 +3109,7 @@
               "tests": [
                 {
                   "boundary": "Diagnostics, definition and signature help over a complete multi-file source; incomplete-file recovery and cross-language navigation are not covered here.",
-                  "line": 76,
+                  "line": 72,
                   "name": "core::fea::tests::checked_editor_product_drives_diagnostics_navigation_and_signature_help",
                   "package": "runmat-lsp",
                   "result": "passed",
@@ -3706,7 +3704,7 @@
       "title": "Immutable exact geometry and truthful engineering exchange"
     },
     {
-      "fail": 1,
+      "fail": 0,
       "id": "FEA-AUTHORING-CUTOVER-001",
       "obligations": [
         {
@@ -3715,17 +3713,15 @@
               "execution": "source_check",
               "formulation": "shared_infrastructure",
               "mesh": "mesh_independent",
-              "status": "FAIL",
+              "status": "PARTIAL",
               "tests": [
                 {
                   "boundary": "scripts/fea/check-language-surface-ledger.mjs passes: every accepted field and variant of the authoring surface has a reviewed disposition in the ledger; semantic equivalence of old and new forms is not checked by it.",
                   "line": 63,
                   "name": "language_surface_ledger_has_no_unreviewed_field",
                   "package": "runmat-analysis-qualification",
-                  "result": {
-                    "failed": "test failed"
-                  },
-                  "run_date": "2026-11-08",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-analysis/qualification/tests/release_checks.rs",
                   "target": "Integration(\"release_checks\")"
                 }
@@ -4018,7 +4014,7 @@
         }
       ],
       "open": 34,
-      "partial": 0,
+      "partial": 1,
       "pass": 0,
       "tagged": 0,
       "title": "Complete authoring surface and one compiler authority"
@@ -4064,7 +4060,7 @@
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-08",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-analysis/qualification/tests/release_checks.rs",
                   "target": "Integration(\"release_checks\")"
                 }
@@ -4119,7 +4115,7 @@
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-08",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-analysis/qualification/tests/release_checks.rs",
                   "target": "Integration(\"release_checks\")"
                 }
@@ -4895,7 +4891,7 @@
               "tests": [
                 {
                   "boundary": "Solver-mesh material regions select the assigned solid materials; beam, shell and cell roles are not covered by this test.",
-                  "line": 2655,
+                  "line": 2598,
                   "name": "assembly::tests::solver_mesh_material_regions_select_assigned_solid_materials",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -5116,7 +5112,7 @@
                 },
                 {
                   "boundary": "A thermomechanical study requires the union of solid capabilities.",
-                  "line": 145,
+                  "line": 147,
                   "name": "study::compilation::tests::thermomechanical_study_requires_the_union_of_solid_capabilities",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -8431,7 +8427,7 @@
               "tests": [
                 {
                   "boundary": "interpolate(...) of a finite-volume cell field at one point lowers to the containing cell's native value and passes authored validation; path sampling of cell fields is not covered",
-                  "line": 532,
+                  "line": 559,
                   "name": "study::authored_observation::tests::point_interpolation_of_a_cell_field_samples_the_containing_cell",
                   "package": "runmat-analysis-core",
                   "result": "passed",
@@ -8441,7 +8437,7 @@
                 },
                 {
                   "boundary": "Tet4/Tet10 sampled topology retains original four/fifteen-point rule identities, positions, edge IDs and integration indices and rejects mismatched topology/count; no recovered-value convergence or global distributed reduction.",
-                  "line": 12,
+                  "line": 53,
                   "name": "results::observation::topology::tests::sampled_observation_topology_retains_each_original_rule_order_and_identity",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -8874,7 +8870,7 @@
               "tests": [
                 {
                   "boundary": "Two executions of one random-response study from a script keep one definition run id, publish distinct attempts, and the definition id resolves to the latest attempt. Remote placement and retry attempts inside one execution are not exercised.",
-                  "line": 1069,
+                  "line": 1233,
                   "name": "a_script_running_the_same_study_twice_publishes_two_attempts",
                   "package": "runmat",
                   "result": "passed",
@@ -10384,6 +10380,16 @@
                   "target": "Library"
                 },
                 {
+                  "boundary": "The check-time count estimate reproduces the multigrid plan's node count, stiffness pattern and scratch exactly from Euler counts, and its memory within a tenth or the model's fixed reservations (8 MB).",
+                  "line": 60,
+                  "name": "adaptation::structural_recovery::qualification_tests::counted_static_estimate_matches_the_mesh_based_multigrid_plan",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
+                  "source": "crates/runmat-analysis/fea/src/adaptation/structural_recovery/qualification_tests.rs",
+                  "target": "Library"
+                },
+                {
                   "boundary": "Face-glued elastic tetrahedra with a three-node anchor are proved positive definite without a global factor.",
                   "line": 96,
                   "name": "algebra::elastic_rigidity::tests::face_glued_and_anchored_tetrahedra_are_proved",
@@ -11233,7 +11239,7 @@
                 },
                 {
                   "boundary": "Count-only numerical profiling covers real codec arrays across header-width transitions and rejects arrays beyond admitted canonical capacity without visiting them. Domain metadata and transport remain separately reserved. This is structural codec accounting, not measured RSS or whole study admission.",
-                  "line": 71,
+                  "line": 77,
                   "name": "planning::resource::numeric_profile::tests::count_only_inventory_covers_real_codec_headers_and_large_arrays",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -11843,7 +11849,7 @@
                 },
                 {
                   "boundary": "a thermal steady run with no observations, staged in a publication (its field chunks stream to the spill area), reads back through the staged-record reader with every temperature and heat-flux field unchanged; this is the read thermal observation binding uses.",
-                  "line": 4697,
+                  "line": 4698,
                   "name": "analysis::tests::staged_thermal_steady_run_reads_back_its_streamed_fields",
                   "package": "runmat-runtime",
                   "result": "passed",
@@ -11937,7 +11943,7 @@
                 },
                 {
                   "boundary": "Default numerical-cache placement is resolved before adding a transient scope, explicit host roots are preserved, and relative roots reject. Both native session constructors use this shared configuration operation. It does not independently establish payload admissibility, cross-process throughput or diagnostic replay success.",
-                  "line": 229,
+                  "line": 234,
                   "name": "config::tests::meshing_cache_grant_is_resolved_before_transient_scope_and_preserves_explicit_root",
                   "package": "runmat-execution-runner-native",
                   "result": "passed",
@@ -12381,7 +12387,7 @@
                 },
                 {
                   "boundary": "Three translated/rotated long-edge pairs retain half-separation resolution across a thin gap while preserving the long direction at the global baseline. Original contact and search-control cases remain separate. Sampled witnesses are not a closest-distance certificate or general local spatial-support qualification.",
-                  "line": 1150,
+                  "line": 1402,
                   "name": "shared::geometry_metric::proximity::tests::thin_extrusion_gap_resolution_preserves_long_direction_under_rotation_and_translation",
                   "package": "runmat-meshing-curve",
                   "result": "passed",
@@ -12501,7 +12507,7 @@
                 },
                 {
                   "boundary": "Up to4096 applicable scopes preserve every source count while repeated physical tensors leave density unchanged, for diagonal and non-diagonal inputs. This finite component family does not qualify arbitrary spatial metric fields or complete CAD/study cost.",
-                  "line": 184,
+                  "line": 188,
                   "name": "metric::tests::topology_multiplicity_preserves_density_and_all_constraint_provenance",
                   "package": "runmat-meshing-size",
                   "result": "passed",
@@ -12511,7 +12517,7 @@
                 },
                 {
                   "boundary": "Diagonal maxima with equal cross terms and conservative sums for distinct noncommuting tensors preserve sampled directional constraints and exact duplicate identity. This is not a minimum-volume anisotropic intersection or an arbitrary floating-point proof.",
-                  "line": 239,
+                  "line": 244,
                   "name": "metric::tests::tensor_intersection_preserves_each_direction_and_equal_cross_terms",
                   "package": "runmat-meshing-size",
                   "result": "passed",
@@ -12521,11 +12527,21 @@
                 },
                 {
                   "boundary": "Compact scope lookup matches exhaustive incident selection across source groups and sparse incident sets. This preserves canonical selection; whole-stage allocation, cancellation and native scaling require separate evidence.",
-                  "line": 291,
+                  "line": 296,
                   "name": "metric::tests::compact_scope_index_matches_exhaustive_incident_selection",
                   "package": "runmat-meshing-size",
                   "result": "passed",
                   "run_date": "2026-11-08",
+                  "source": "crates/runmat-meshing/size/src/metric/tests.rs",
+                  "target": "Library"
+                },
+                {
+                  "boundary": "A face that does not bound a supported edge receives that edge's sizing graded by distance through `evaluate_at`, the same size an interior volume point at that location receives, and keeps its own uniform size far from the support. This local fixture does not discharge original-model meshing, physical quality, resource or scientific gates.",
+                  "line": 447,
+                  "name": "metric::tests::every_scope_receives_entity_local_sizing_graded_by_distance",
+                  "package": "runmat-meshing-size",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-meshing/size/src/metric/tests.rs",
                   "target": "Library"
                 },
@@ -12701,11 +12717,31 @@
                 },
                 {
                   "boundary": "A support edge that passes through the diametral ball of a nearby recovered segment edge selects that edge for splitting; an edge sharing an endpoint with the support edge and an edge whose ball the support edge misses are not selected. This local fixture does not discharge original-model meshing, physical quality, resource or scientific gates.",
-                  "line": 102,
+                  "line": 203,
                   "name": "cdt::facet_recovery::support_refinement::encroachment::tests::support_edge_selects_the_segment_edge_whose_diametral_ball_it_enters_deepest",
                   "package": "runmat-meshing-tetrahedron",
                   "result": "passed",
                   "run_date": "2026-11-08",
+                  "source": "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/support_refinement/encroachment.rs",
+                  "target": "Library"
+                },
+                {
+                  "boundary": "A facet-interior split node selects, among the candidate segment edges of its triangle, the one whose diametral ball holds it deepest; a candidate whose ball the node misses, and an edge that is no candidate, are not selected. This local fixture does not discharge original-model meshing, physical quality, resource or scientific gates.",
+                  "line": 242,
+                  "name": "cdt::facet_recovery::support_refinement::encroachment::tests::interior_node_selects_the_segment_edge_whose_diametral_ball_holds_it",
+                  "package": "runmat-meshing-tetrahedron",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
+                  "source": "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/support_refinement/encroachment.rs",
+                  "target": "Library"
+                },
+                {
+                  "boundary": "A support triangle whose obtuse corner lies opposite a recovered segment edge selects that edge for splitting; the same triangle selects nothing when the edge opposite the obtuse corner is a plain support edge, and an acute triangle selects nothing. This local fixture does not discharge original-model meshing, physical quality, resource or scientific gates.",
+                  "line": 281,
+                  "name": "cdt::facet_recovery::support_refinement::encroachment::tests::obtuse_corner_selects_the_segment_edge_opposite_it",
+                  "package": "runmat-meshing-tetrahedron",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/support_refinement/encroachment.rs",
                   "target": "Library"
                 },
@@ -13281,7 +13317,7 @@
                 },
                 {
                   "boundary": "Analytic per-corner derivatives agree with independent physical-coordinate metric finite differences across point ordering, translation, scale and off-diagonal anisotropy. Degenerate and nonfinite inputs reject derivative proposals. Exact orientation and full quality remain separate acceptance authorities; these arithmetic checks establish no whole-model convergence or throughput.",
-                  "line": 62,
+                  "line": 61,
                   "name": "cdt::volume_quality::jacobian::gradient::tests::corner_derivatives_match_independent_metric_differences_across_orders_and_scales",
                   "package": "runmat-meshing-tetrahedron",
                   "result": "passed",
@@ -15066,7 +15102,7 @@
               "tests": [
                 {
                   "boundary": "Tet10 body-force quadrature preserves the integrated volume resultant.",
-                  "line": 3653,
+                  "line": 3578,
                   "name": "assembly::tests::tet10_body_force_quadrature_preserves_integrated_volume_resultant",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15084,7 +15120,7 @@
               "tests": [
                 {
                   "boundary": "An explicit body-force density integrates over beam and shell volumes.",
-                  "line": 4132,
+                  "line": 4057,
                   "name": "assembly::tests::explicit_body_force_density_integrates_beam_and_shell_volume",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15102,7 +15138,7 @@
               "tests": [
                 {
                   "boundary": "A shell assembles authored Rayleigh damping; solid damping is not asserted here.",
-                  "line": 3100,
+                  "line": 3025,
                   "name": "assembly::tests::shell_assembles_authored_rayleigh_damping",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15112,7 +15148,7 @@
                 },
                 {
                   "boundary": "An explicit body-force density integrates over beam and shell volumes.",
-                  "line": 4132,
+                  "line": 4057,
                   "name": "assembly::tests::explicit_body_force_density_integrates_beam_and_shell_volume",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15337,7 +15373,7 @@
               "tests": [
                 {
                   "boundary": "A large load sweep does not fabricate degrees of freedom from the excitation count; diagnostic completeness is not asserted.",
-                  "line": 4767,
+                  "line": 4765,
                   "name": "tests::large_load_sweep_does_not_fabricate_dofs_from_excitation_count",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15474,7 +15510,7 @@
                 },
                 {
                   "boundary": "Mixed beam and shell connectivity assembles one shared DOF system.",
-                  "line": 3936,
+                  "line": 3861,
                   "name": "assembly::tests::mixed_beam_shell_connectivity_assembles_one_shared_dof_system",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15494,7 +15530,7 @@
                 },
                 {
                   "boundary": "A mixed beam and shell model solves and recovers each formulation.",
-                  "line": 816,
+                  "line": 813,
                   "name": "tests::mixed_beam_shell_model_solves_and_recovers_each_formulation",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15512,7 +15548,7 @@
               "tests": [
                 {
                   "boundary": "Mixed beam and shell connectivity assembles one shared DOF system.",
-                  "line": 3936,
+                  "line": 3861,
                   "name": "assembly::tests::mixed_beam_shell_connectivity_assembles_one_shared_dof_system",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15522,7 +15558,7 @@
                 },
                 {
                   "boundary": "A mixed beam and shell model solves and recovers each formulation.",
-                  "line": 816,
+                  "line": 813,
                   "name": "tests::mixed_beam_shell_model_solves_and_recovers_each_formulation",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15774,7 +15810,7 @@
                 },
                 {
                   "boundary": "An unconstrained shell retains its physical rigid-body null space.",
-                  "line": 4735,
+                  "line": 4660,
                   "name": "assembly::tests::unconstrained_shell_retains_its_physical_rigid_body_nullspace",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -16552,7 +16588,7 @@
               "tests": [
                 {
                   "boundary": "A homogeneous two-term multipoint equation reduces the modal operator of one Tet10 solid: every extracted mode satisfies the equation and no frequency drops. Distributing couplings, ties and nonhomogeneous equations in modal extraction are not exercised.",
-                  "line": 5320,
+                  "line": 5318,
                   "name": "tests::modal_extraction_reduces_a_homogeneous_equation_constraint",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -16802,7 +16838,7 @@
               "tests": [
                 {
                   "boundary": "Explicit connectors assemble physical stiffness and damping operators on a beam fixture; only the connector kinds in that fixture are exercised.",
-                  "line": 2926,
+                  "line": 2851,
                   "name": "assembly::tests::explicit_connectors_assemble_physical_stiffness_and_damping_operators",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -16812,7 +16848,7 @@
                 },
                 {
                   "boundary": "Connector targets and foundation semantics fail closed.",
-                  "line": 3026,
+                  "line": 2951,
                   "name": "assembly::tests::explicit_connector_targets_and_foundation_semantics_fail_closed",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -17454,7 +17490,7 @@
               "tests": [
                 {
                   "boundary": "Admitted parallel solid recovery matches the serial static fields exactly; assembly and solve parallelism and accelerator or remote placement are not covered.",
-                  "line": 5000,
+                  "line": 4998,
                   "name": "tests::admitted_parallel_solid_recovery_matches_serial_static_fields_exactly",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -18392,7 +18428,7 @@
               "tests": [
                 {
                   "boundary": "A physical preload publishes a signed-load linear geometric stiffness on a Tet4 fixture.",
-                  "line": 2041,
+                  "line": 2038,
                   "name": "tests::physical_preload_publishes_signed_load_linear_geometric_stiffness",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -19012,7 +19048,7 @@
               "tests": [
                 {
                   "boundary": "A single-tetrahedron compressive preload buckling problem has an exact residual and load factors that scale inversely with load; column and frame buckling, mesh convergence and sign cases are not covered.",
-                  "line": 2134,
+                  "line": 2131,
                   "name": "tests::physical_compressive_preload_buckling_has_exact_residual_and_inverse_load_scaling",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -19856,7 +19892,7 @@
               "tests": [
                 {
                   "boundary": "Single-tetrahedron preload buckling with exact residual and inverse load scaling.",
-                  "line": 2134,
+                  "line": 2131,
                   "name": "tests::physical_compressive_preload_buckling_has_exact_residual_and_inverse_load_scaling",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -21003,7 +21039,7 @@
                 },
                 {
                   "boundary": "A two-layer linear-mesh box with a contact conductance (or equivalent resistance) matches the one-dimensional series-resistance solution at every node, the interface jump equals flux over conductance, and the energy balance closes; Tet10 is not run.",
-                  "line": 141,
+                  "line": 137,
                   "name": "pipeline::thermal::physical::interface_tests::contact_conductance_carries_the_series_resistance_flux_and_jump",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -21013,7 +21049,7 @@
                 },
                 {
                   "boundary": "Perfect contact shares the interface temperature across the joint.",
-                  "line": 200,
+                  "line": 196,
                   "name": "pipeline::thermal::physical::interface_tests::perfect_contact_shares_the_interface_temperature",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -21161,7 +21197,7 @@
                 },
                 {
                   "boundary": "The manifest and published state carry second-side joint temperatures and element means read each body's side, matching the closed form at every centroid; Tet4 only.",
-                  "line": 225,
+                  "line": 221,
                   "name": "pipeline::thermal::physical::interface_tests::published_state_and_element_means_read_each_side_of_the_joint",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -21487,7 +21523,7 @@
               "tests": [
                 {
                   "boundary": "On a two-layer joint box with a contact conductance, a budget below the proving factor selects the conduction multigrid (AMG-PCG, no proving factor), and its temperature matches the factor solve and the series-resistance solution at every node.",
-                  "line": 90,
+                  "line": 99,
                   "name": "pipeline::thermal::physical::conduction_tests::conduction_multigrid_matches_the_proving_factorization",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -21512,7 +21548,7 @@
               "tests": [
                 {
                   "boundary": "A usage allowance that runs out inside the conduction multigrid solve refuses the run with the typed usage error.",
-                  "line": 128,
+                  "line": 140,
                   "name": "pipeline::thermal::physical::conduction_tests::conduction_multigrid_accounting_refusal_is_typed_usage",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -21537,7 +21573,7 @@
               "tests": [
                 {
                   "boundary": "A body with no prescribed temperature and no convection is refused on the conduction multigrid path with an error naming the undetermined temperature.",
-                  "line": 159,
+                  "line": 177,
                   "name": "pipeline::thermal::physical::conduction_tests::conduction_multigrid_refuses_an_unanchored_body",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -21587,7 +21623,7 @@
               "tests": [
                 {
                   "boundary": "The measured requested-heap peak of a whole steady linear run (preassembly, solve, then manifest construction and header encoding), on both solve paths, fits the preassembly reservation the run admits.",
-                  "line": 224,
+                  "line": 248,
                   "name": "pipeline::thermal::physical::conduction_tests::steady_run_peak_fits_the_preassembly_reservation",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -21612,7 +21648,7 @@
               "tests": [
                 {
                   "boundary": "The thermal support derivation (projection, clique support, symbolic factor analysis) never requests more heap than the planning law at the exact support size, and the count-only estimate is at or above that bound, on Tet4 and Tet10 meshes up to 15,625 nodes.",
-                  "line": 432,
+                  "line": 428,
                   "name": "planning::resource::thermal_operator::tests::thermal_support_derivation_peak_fits_the_planning_law",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -21637,7 +21673,7 @@
               "tests": [
                 {
                   "boundary": "With a finite contact conductance the split projection and the interface cliques stay within the planning law.",
-                  "line": 190,
+                  "line": 211,
                   "name": "pipeline::thermal::physical::conduction_tests::split_interface_support_derivation_fits_the_planning_law",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -22533,7 +22569,7 @@
               "tests": [
                 {
                   "boundary": "Both-order serial native artifact import and semantic terminal state roundtrip; no producer-death, remote, partitioned or GPU credit.",
-                  "line": 76,
+                  "line": 77,
                   "name": "analysis_kernel::thermal::tests::native_thermal_serial_transport_import_and_terminal_state_round_trip",
                   "package": "runmat-execution-runner-native",
                   "result": "passed",
@@ -22551,7 +22587,7 @@
               "tests": [
                 {
                   "boundary": "Both-order serial native artifact import and semantic terminal state roundtrip; no producer-death, remote, partitioned or GPU credit.",
-                  "line": 76,
+                  "line": 77,
                   "name": "analysis_kernel::thermal::tests::native_thermal_serial_transport_import_and_terminal_state_round_trip",
                   "package": "runmat-execution-runner-native",
                   "result": "passed",
@@ -27756,7 +27792,7 @@
               "tests": [
                 {
                   "boundary": "Selected malformed source cases only, not complete quality-envelope convergence.",
-                  "line": 206,
+                  "line": 241,
                   "name": "topology::finite_volume::tests::rejects_nonmanifold_missing_boundary_inversion_curvature_and_mutated_record",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -27766,7 +27802,7 @@
                 },
                 {
                   "boundary": "The flattest cells of three study meshes at their study offsets; the closure check admits them and still resolves a reversed face (V/2) by more than four orders of magnitude.",
-                  "line": 475,
+                  "line": 510,
                   "name": "topology::finite_volume::tests::flat_study_cells_close_within_the_rounding_bound_and_keep_face_errors_detectable",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -27840,7 +27876,7 @@
               "tests": [
                 {
                   "boundary": "Exact finite-volume construction counts and one-below limits; requested bytes are not RSS.",
-                  "line": 253,
+                  "line": 288,
                   "name": "topology::finite_volume::tests::exact_admission_bounds_succeed_and_each_one_below_rejects",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -29830,13 +29866,13 @@
               "tests": [
                 {
                   "boundary": "The CHT plate-channel example runs two-way from `runmat run` to a completed, numerically acceptable run; interface closure is the runtime gate, not asserted here.",
-                  "line": 1223,
+                  "line": 1390,
                   "name": "cht_plate_channel_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-08",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -29896,13 +29932,13 @@
               "tests": [
                 {
                   "boundary": "The compliant-tube example runs steady two-way FSI from `runmat run` to a completed, numerically acceptable run.",
-                  "line": 1243,
+                  "line": 1410,
                   "name": "fsi_compliant_tube_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-08",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -31498,7 +31534,7 @@
       "title": "Acoustic transient analysis"
     },
     {
-      "fail": 1,
+      "fail": 0,
       "id": "FEA-ACOUSTIC-OUTPUTS-001",
       "obligations": [
         {
@@ -31563,17 +31599,15 @@
               "execution": "public_study",
               "formulation": "acoustic_harmonic",
               "mesh": "tet10",
-              "status": "FAIL",
+              "status": "PARTIAL",
               "tests": [
                 {
                   "boundary": "transmission_loss on the public two-fluid interface example (m = 4) lies within 0.1 dB of 1.938 dB at 500, 1000 and 2000 Hz; no muffler or one-third-octave sweep.",
-                  "line": 1198,
+                  "line": 1365,
                   "name": "two_fluid_interface_example_publishes_the_plane_wave_transmission_loss",
                   "package": "runmat",
-                  "result": {
-                    "failed": "test failed"
-                  },
-                  "run_date": "2026-11-08",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -31712,7 +31746,7 @@
         }
       ],
       "open": 18,
-      "partial": 1,
+      "partial": 2,
       "pass": 0,
       "tagged": 0,
       "title": "Sound pressure level, transmission loss, intensity and power"
@@ -32041,7 +32075,7 @@
               "tests": [
                 {
                   "boundary": "The thermal-prestress example runs thermal steady, then thermomechanical preload, then prestressed modal from `runmat run`; no reference values.",
-                  "line": 1260,
+                  "line": 1656,
                   "name": "thermal_prestress_example_runs_its_three_step_chain",
                   "package": "runmat",
                   "result": "passed",
@@ -32632,13 +32666,13 @@
               "tests": [
                 {
                   "boundary": "The induction-gear example runs three authored frequencies with a current-driven coil terminal from `runmat run`, one case per frequency, to a completed, numerically acceptable run; no skin-depth reference is asserted here.",
-                  "line": 1271,
+                  "line": 1671,
                   "name": "induction_gear_example_runs_its_three_frequency_harmonic_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-08",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -32933,6 +32967,172 @@
       "pass": 0,
       "tagged": 0,
       "title": "Electromagnetic outputs and fields"
+    },
+    {
+      "fail": 0,
+      "id": "FEA-EM-LINE-001",
+      "obligations": [
+        {
+          "cells": [
+            {
+              "execution": "numerical_kernel",
+              "formulation": "quasi_static_tem",
+              "mesh": "tri3",
+              "status": "PARTIAL",
+              "tests": [
+                {
+                  "boundary": "Zero-thickness surface microstrip, w/h = 0.5 to 4 and εr 2.2 to 9.8 on the default mesh: Z0 and εeff against Hammerstad and Jensen within 0.5 %; not thick or masked traces.",
+                  "line": 98,
+                  "name": "physics::electrical::cross_section::tests::microstrip_matches_hammerstad_jensen",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
+                  "source": "crates/runmat-analysis/fea/src/physics/electrical/cross_section/tests.rs",
+                  "target": "Library"
+                },
+                {
+                  "boundary": "Zero-thickness centred stripline, w/b = 0.2 to 1: Z0 against Cohn's exact conformal-mapping form within 0.3 %.",
+                  "line": 130,
+                  "name": "physics::electrical::cross_section::tests::stripline_matches_cohn_exact_forms",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
+                  "source": "crates/runmat-analysis/fea/src/physics/electrical/cross_section/tests.rs",
+                  "target": "Library"
+                },
+                {
+                  "boundary": "Thick-copper surface microstrip and symmetric stripline inside the IPC-2141A stated ranges: Z0 within the 5 % tolerance set for these empirical forms.",
+                  "line": 187,
+                  "name": "physics::electrical::cross_section::tests::microstrip_and_stripline_agree_with_ipc_2141a_inside_their_ranges",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
+                  "source": "crates/runmat-analysis/fea/src/physics/electrical/cross_section/tests.rs",
+                  "target": "Library"
+                }
+              ]
+            }
+          ],
+          "criterion": "Single lines: Z0, εeff, delay, C and L of surface microstrip and stripline agree with Hammerstad–Jensen (zero-thickness microstrip, within 0.5 %), Cohn's exact stripline form (within 0.3 %) and the IPC-2141A microstrip and stripline forms inside their stated ranges (within 5 %). A homogeneous dielectric gives εeff = εr exactly.",
+          "evidence_kind": "IndependentReference",
+          "id": "line_parameters"
+        },
+        {
+          "cells": [
+            {
+              "execution": "numerical_kernel",
+              "formulation": "quasi_static_tem",
+              "mesh": "tri3",
+              "status": "PARTIAL",
+              "tests": [
+                {
+                  "boundary": "Zero-thickness edge-coupled stripline pairs: even- and odd-mode impedances against Cohn's exact forms within 0.3 %, Zdiff = 2 Zodd and Zcommon = Zeven / 2.",
+                  "line": 130,
+                  "name": "physics::electrical::cross_section::tests::stripline_matches_cohn_exact_forms",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
+                  "source": "crates/runmat-analysis/fea/src/physics/electrical/cross_section/tests.rs",
+                  "target": "Library"
+                },
+                {
+                  "boundary": "Surface microstrip pair: inhomogeneous dielectric gives distinct odd and even εeff, negative far-end coupling (inductive coupling dominates), Zdiff below twice the single-ended Z0, and wider spacing moves Zdiff toward 2 Z0.",
+                  "line": 270,
+                  "name": "physics::electrical::cross_section::tests::microstrip_pair_couples_as_an_inhomogeneous_line",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
+                  "source": "crates/runmat-analysis/fea/src/physics/electrical/cross_section/tests.rs",
+                  "target": "Library"
+                }
+              ]
+            }
+          ],
+          "criterion": "Pairs: the 2×2 per-length C and L matrices are symmetric; odd- and even-mode impedances of edge-coupled stripline agree with Cohn's exact coupled-strip forms within 0.3 %; Zdiff = 2 Zodd and Zcommon = Zeven / 2 for a symmetric pair; a homogeneous dielectric gives zero far-end coupling; a microstrip pair has distinct modal εeff and negative far-end coupling.",
+          "evidence_kind": "IndependentReference",
+          "id": "pair_parameters"
+        },
+        {
+          "cells": [
+            {
+              "execution": "numerical_kernel",
+              "formulation": "quasi_static_tem",
+              "mesh": "tri3",
+              "status": "PARTIAL",
+              "tests": [
+                {
+                  "boundary": "A 35 µm-thick microstrip at w/h = 1.75: halving the edge size three times changes Z0 by successively smaller amounts, the last below 0.1 %, and doubling the enclosure changes Z0 by under 0.05 %.",
+                  "line": 226,
+                  "name": "physics::electrical::cross_section::tests::microstrip_impedance_converges_with_the_mesh_and_enclosure",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
+                  "source": "crates/runmat-analysis/fea/src/physics/electrical/cross_section/tests.rs",
+                  "target": "Library"
+                }
+              ]
+            }
+          ],
+          "criterion": "Halving the edge element size three times changes Z0 of a thick-copper microstrip by successively smaller amounts, the last below 0.1 %; doubling the open-region enclosure changes Z0 by under 0.05 %.",
+          "evidence_kind": "SpatialConvergence",
+          "id": "mesh_convergence"
+        },
+        {
+          "cells": [
+            {
+              "execution": "numerical_kernel",
+              "formulation": "quasi_static_tem",
+              "mesh": "tri3",
+              "status": "PARTIAL",
+              "tests": [
+                {
+                  "boundary": "Solder mask, etch angle and coplanar ground each move Z0 the physical way (mask and coplanar ground lower it, a sloped sidewall raises it), the stackup's inner copper fill follows the dielectric above, and malformed stackups are rejected.",
+                  "line": 305,
+                  "name": "physics::electrical::cross_section::tests::stackup_inputs_change_impedance_the_physical_way",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
+                  "source": "crates/runmat-analysis/fea/src/physics/electrical/cross_section/tests.rs",
+                  "target": "Library"
+                }
+              ]
+            }
+          ],
+          "criterion": "The stackup inputs act physically: conformal solder mask and coplanar ground lower Z0, a sloped etch sidewall raises it; malformed sections (overlapping traces, no return conductor, an etch angle with no far face, a missing or non-signal layer, εr below 1, a growth ratio outside (1, 2]) are rejected with the reason.",
+          "evidence_kind": "SemanticRealization",
+          "id": "cross_section_inputs"
+        },
+        {
+          "cells": [
+            {
+              "execution": "public_study",
+              "formulation": "quasi_static_tem",
+              "mesh": "tri3",
+              "status": "PARTIAL",
+              "tests": [
+                {
+                  "boundary": "The page's trace-impedance example runs both studies through `runmat run`: the single-ended microstrip publishes Z0 within [49.7, 50.7] Ω and the edge-coupled pair Zdiff within [98.7, 100.7] Ω on the default graded mesh, inline stackup; the layout-file stackup is covered at check time only.",
+                  "line": 259,
+                  "name": "trace_impedance_example_publishes_the_microstrip_and_pair_impedances",
+                  "package": "runmat",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
+                  "source": "crates/runmat-cli/tests/check_cli.rs",
+                  "target": "Integration(\"check_cli\")"
+                }
+              ]
+            }
+          ],
+          "criterion": "A `.fea` study with a `cross_section` geometry, a triangle mesh and an `electromagnetic line_parameters` analysis checks and runs through `runmat check` and `runmat run`, takes its stackup inline or from a `.circuit.layout`, and publishes every output of this requirement; the 50 Ω microstrip and 100 Ω pair example runs with receipts.",
+          "evidence_kind": "PublicRun",
+          "id": "public_study"
+        }
+      ],
+      "open": 0,
+      "partial": 5,
+      "pass": 0,
+      "tagged": 0,
+      "title": "Trace impedance from board cross-sections"
     },
     {
       "fail": 0,
@@ -33906,13 +34106,13 @@
               "tests": [
                 {
                   "boundary": "One public two-way CHT example on a linear mesh converges.",
-                  "line": 1223,
+                  "line": 1390,
                   "name": "cht_plate_channel_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-08",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -34654,7 +34854,7 @@
               "tests": [
                 {
                   "boundary": "pressure_drop on the public plane Poiseuille example (L/h = 30, Re = 1) lies within 5% of the fully developed 12 mu U L / h^2 = 36 Pa; the uniform inlet's entrance loss (about 0.9 h of equivalent length, +3%) is inside the band.",
-                  "line": 1182,
+                  "line": 1349,
                   "name": "plane_poiseuille_example_publishes_the_analytic_pressure_drop",
                   "package": "runmat",
                   "result": "passed",
@@ -35037,13 +35237,13 @@
               "tests": [
                 {
                   "boundary": "Steady compliant tube only; no transient ALE run.",
-                  "line": 1243,
+                  "line": 1410,
                   "name": "fsi_compliant_tube_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-08",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -35164,16 +35364,16 @@
                 {
                   "boundary": "A part-in-air assembly imports as two named solids; with shared interfaces it yields six interface faces, keeps the names Part, Air, Outer boundary and the part's face name on the shared face, and builds its closure.",
                   "line": 92,
-                  "name": "separate_parts_stay_independent_unless_interfaces_are_shared",
+                  "name": "a_single_solid_part_imports_with_shared_interfaces_requested",
                   "package": "runmat-geometry-io",
                   "result": "passed",
-                  "run_date": "2026-11-08",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-geometry/io/tests/shared_interfaces.rs",
                   "target": "Integration(\"shared_interfaces\")"
                 },
                 {
                   "boundary": "A General Fuse compound imports with its shared faces and solid names.",
-                  "line": 183,
+                  "line": 199,
                   "name": "a_general_fuse_compound_imports_with_its_shared_faces_and_solid_names",
                   "package": "runmat-geometry-io",
                   "result": "passed",
@@ -35183,7 +35383,7 @@
                 },
                 {
                   "boundary": "Imprinted coincident faces of an assembly become one shared face with one source ordinal.",
-                  "line": 250,
+                  "line": 266,
                   "name": "imprinted_coincident_faces_become_one_shared_face_with_one_source_ordinal",
                   "package": "runmat-geometry-io",
                   "result": "passed",
@@ -35387,7 +35587,7 @@
                 },
                 {
                   "boundary": "Authored `units = m` over a STEP file declaring millimetres resolves to metres and reports a located units-override warning; the check stays valid.",
-                  "line": 192,
+                  "line": 195,
                   "name": "select_name_resolves_only_names_authored_in_the_cad_file",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -35397,7 +35597,7 @@
                 },
                 {
                   "boundary": "`select name` resolves only names authored in the STEP file; a selections file under .runmat/geometry is never read.",
-                  "line": 249,
+                  "line": 260,
                   "name": "only_names_authored_in_the_cad_file_resolve",
                   "package": "runmat",
                   "result": "passed",
@@ -35484,7 +35684,7 @@
       "title": "Exact CAD import of real parts and assemblies"
     },
     {
-      "fail": 1,
+      "fail": 0,
       "id": "FEA-MESH-DISCRETIZATION-001",
       "obligations": [
         {
@@ -35694,7 +35894,7 @@
                 },
                 {
                   "boundary": "An uncertifiable Tet10 relaxes interior midsides to chords and boundary midsides only to the chordal deviation from their exact image; real parts are exercised by the hv-electrode and coax studies.",
-                  "line": 628,
+                  "line": 654,
                   "name": "cdt::solver_topology::order_elevation::relaxation_tests::relaxation_keeps_boundary_midsides_within_the_chordal_deviation",
                   "package": "runmat-meshing-tetrahedron",
                   "result": "passed",
@@ -35703,8 +35903,28 @@
                   "target": "Library"
                 },
                 {
+                  "boundary": "Cached margin profiles and the parallel candidate profiles equal profiles taken from scratch with the node placed at each candidate, so repair decisions are unchanged.",
+                  "line": 36,
+                  "name": "cdt::solver_topology::order_elevation::optimization::repair_state::tests::cached_and_candidate_profiles_match_profiles_from_scratch",
+                  "package": "runmat-meshing-tetrahedron",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
+                  "source": "crates/runmat-meshing/tetrahedron/src/cdt/solver_topology/order_elevation/optimization/repair_state/tests.rs",
+                  "target": "Library"
+                },
+                {
+                  "boundary": "The incremental Tet10 invalid-element inventory equals a full certification of every element after arbitrary node moves, including moves that invalidate elements and moves back to an earlier position.",
+                  "line": 58,
+                  "name": "cdt::solver_topology::order_elevation::validity::tests::incremental_inventory_matches_full_certification_after_node_moves",
+                  "package": "runmat-meshing-tetrahedron",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
+                  "source": "crates/runmat-meshing/tetrahedron/src/cdt/solver_topology/order_elevation/validity/tests.rs",
+                  "target": "Library"
+                },
+                {
                   "boundary": "Curve midpoints whose pcurve images a trim classifier reports outside (the pin fitting v1 STEP) are admitted by curve/surface agreement; concave-trim surface fallback is exercised by the site CAD runs.",
-                  "line": 404,
+                  "line": 405,
                   "name": "cdt::solver_topology::tests::tet10_curve_midpoints_do_not_trim_classify_their_own_pcurve_images",
                   "package": "runmat-meshing-tetrahedron",
                   "result": "passed",
@@ -35734,7 +35954,7 @@
                 },
                 {
                   "boundary": "The size-defect edge candidate splits only an edge with an interior endpoint and lies strictly inside its source; whole-part runtime is measured on the cantilever study.",
-                  "line": 449,
+                  "line": 451,
                   "name": "cdt::volume_refinement::tests::size_refinement_splits_the_longest_edge_with_an_interior_endpoint",
                   "package": "runmat-meshing-tetrahedron",
                   "result": "passed",
@@ -35801,7 +36021,7 @@
               "tests": [
                 {
                   "boundary": "the bracket element that passed the mesher's positivity certificate but failed analysis stiffness quadrature is rejected by the one rule both now apply, and its straightened (affine) repair is admitted; the repair search itself is not covered.",
-                  "line": 938,
+                  "line": 946,
                   "name": "quality::tet10_element::tests::bracket_element_377_fails_the_shared_rule_and_its_straightened_repair_passes",
                   "package": "runmat-meshing-core",
                   "result": "passed",
@@ -35821,7 +36041,7 @@
                 },
                 {
                   "boundary": "Tet10 elevation is deterministic and shares exact boundary midpoints; the scaled-Jacobian floor on thin or curved real parts is not asserted.",
-                  "line": 299,
+                  "line": 300,
                   "name": "cdt::solver_topology::tests::deterministic_tet10_elevation_shares_exact_boundary_midpoints",
                   "package": "runmat-meshing-tetrahedron",
                   "result": "passed",
@@ -35916,7 +36136,7 @@
               "tests": [
                 {
                   "boundary": "A mesh artifact and its evidence round-trip with complete canonical topology; per-stage counters and quality distributions are asserted in sibling tests.",
-                  "line": 302,
+                  "line": 303,
                   "name": "contracts::canonical::artifact_tests::artifact_and_evidence_round_trip_with_complete_canonical_topology",
                   "package": "runmat-meshing-core",
                   "result": "passed",
@@ -35958,17 +36178,15 @@
               "execution": "native_process",
               "formulation": "shared_infrastructure",
               "mesh": "canonical_mixed_topology",
-              "status": "FAIL",
+              "status": "PARTIAL",
               "tests": [
                 {
                   "boundary": "RunMat and the OCCT incremental mesher agree on box invariants (volume and gradient energy); box only, no curved or real part.",
                   "line": 20,
                   "name": "differential::runmat_and_independent_meshers_agree_on_box_invariants",
                   "package": "runmat-execution-runner-native",
-                  "result": {
-                    "failed": "test failed"
-                  },
-                  "run_date": "2026-11-08",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-execution-runner-native/tests/occt_exact_meshing/differential.rs",
                   "target": "Integration(\"occt_exact_meshing\")"
                 }
@@ -35988,7 +36206,7 @@
         }
       ],
       "open": 23,
-      "partial": 6,
+      "partial": 7,
       "pass": 0,
       "tagged": 0,
       "title": "Valid tetrahedral meshes on exact geometry"
@@ -36089,7 +36307,7 @@
       "title": "Real parts mesh with a published success rate"
     },
     {
-      "fail": 2,
+      "fail": 0,
       "id": "FEA-MESH-EXECUTION-001",
       "obligations": [
         {
@@ -36186,7 +36404,7 @@
               "tests": [
                 {
                   "boundary": "The whole harness-less meshing process-conformance target (worker child processes, progress, cancellation, remote conformance and remote recovery) exits successfully; it is one witness, so the individual claims are not separated.",
-                  "line": 269,
+                  "line": 275,
                   "name": "main",
                   "package": "runmat-execution-runner-native",
                   "result": "passed",
@@ -36228,23 +36446,21 @@
               "execution": "remote_execution",
               "formulation": "shared_infrastructure",
               "mesh": "canonical_mixed_topology",
-              "status": "FAIL",
+              "status": "PARTIAL",
               "tests": [
                 {
                   "boundary": "Exact meshing admission retries and cancels after an actual encrypted driver replacement.",
-                  "line": 823,
+                  "line": 829,
                   "name": "remote::driver_replacement_tests::exact_meshing_admission_retries_and_cancels_after_encrypted_driver_replacement",
                   "package": "runmat-execution-runner-native",
-                  "result": {
-                    "failed": "test failed"
-                  },
-                  "run_date": "2026-11-08",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-execution-runner-native/src/remote/driver_replacement_tests.rs",
                   "target": "Library"
                 },
                 {
                   "boundary": "The retry budget is exhausted after two driver losses; worker-process loss and transfer resumption are covered by the process-conformance target.",
-                  "line": 851,
+                  "line": 857,
                   "name": "remote::driver_replacement_tests::exact_meshing_admission_exhausts_retry_budget_after_two_driver_losses",
                   "package": "runmat-execution-runner-native",
                   "result": "passed",
@@ -36415,7 +36631,7 @@
               "execution": "source_check",
               "formulation": "shared_infrastructure",
               "mesh": "canonical_mixed_topology",
-              "status": "FAIL",
+              "status": "PARTIAL",
               "tests": [
                 {
                   "boundary": "The meshing conformance catalog validator passes (15 cases covering the 16 required feature classes); the SLO report freshness and the other validators are separate witnesses.",
@@ -36432,10 +36648,8 @@
                   "line": 82,
                   "name": "meshing_corpus_catalog_validates",
                   "package": "runmat-analysis-qualification",
-                  "result": {
-                    "failed": "test failed"
-                  },
-                  "run_date": "2026-11-08",
+                  "result": "passed",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-analysis/qualification/tests/release_checks.rs",
                   "target": "Integration(\"release_checks\")"
                 },
@@ -36475,7 +36689,7 @@
         }
       ],
       "open": 17,
-      "partial": 4,
+      "partial": 6,
       "pass": 0,
       "tagged": 0,
       "title": "Deterministic, distributed and bounded meshing"
@@ -36494,7 +36708,7 @@
               "tests": [
                 {
                   "boundary": "The structural static STEP documentation example runs from the CLI and publishes fields; the other examples are separate cases.",
-                  "line": 345,
+                  "line": 435,
                   "name": "structural_static_step_documentation_example_runs_and_publishes_fields",
                   "package": "runmat",
                   "result": "passed",
@@ -36504,7 +36718,7 @@
                 },
                 {
                   "boundary": "The response-spectrum documentation example runs its two-step study.",
-                  "line": 503,
+                  "line": 601,
                   "name": "response_spectrum_documentation_example_runs_its_two_step_study",
                   "package": "runmat",
                   "result": "passed",
@@ -36514,7 +36728,7 @@
                 },
                 {
                   "boundary": "The random-response documentation example runs and exposes paged statistical fields.",
-                  "line": 607,
+                  "line": 705,
                   "name": "random_response_documentation_example_exposes_paged_statistical_fields",
                   "package": "runmat",
                   "result": "passed",
@@ -36524,7 +36738,7 @@
                 },
                 {
                   "boundary": "The acoustic cavity harmonic example runs its frequency sweep to a completed, numerically acceptable run.",
-                  "line": 710,
+                  "line": 808,
                   "name": "acoustic_cavity_example_runs_its_certified_frequency_sweep",
                   "package": "runmat",
                   "result": "passed",
@@ -36892,7 +37106,7 @@
               "tests": [
                 {
                   "boundary": "Local public chained run only; remote execution is a separate case.",
-                  "line": 1260,
+                  "line": 1656,
                   "name": "thermal_prestress_example_runs_its_three_step_chain",
                   "package": "runmat",
                   "result": "passed",
@@ -36931,13 +37145,13 @@
               "tests": [
                 {
                   "boundary": "Local public CHT run only; remote execution is a separate case.",
-                  "line": 1223,
+                  "line": 1390,
                   "name": "cht_plate_channel_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-08",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -36958,13 +37172,13 @@
               "tests": [
                 {
                   "boundary": "Local public FSI run only; remote execution is a separate case.",
-                  "line": 1243,
+                  "line": 1410,
                   "name": "fsi_compliant_tube_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-08",
+                  "run_date": "2026-11-19",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -37129,7 +37343,7 @@
               "tests": [
                 {
                   "boundary": "Checking a study with a force given as a traction prints error[fea.semantic.model], the file:line:col arrow, the source line, a caret underline labeled with the expected unit (Pa) and the checked summary, with no cascade error; leading-indent trimming and the JSON form are not asserted here.",
-                  "line": 997,
+                  "line": 1159,
                   "name": "fea_check_prints_located_diagnostics_like_m_files",
                   "package": "runmat",
                   "result": "passed",
@@ -37161,7 +37375,7 @@
               "tests": [
                 {
                   "boundary": "The same file with the unit corrected and no load_case checks cleanly, so the load joins the default case; multiple loads with an explicit case set are not compared.",
-                  "line": 997,
+                  "line": 1159,
                   "name": "fea_check_prints_located_diagnostics_like_m_files",
                   "package": "runmat",
                   "result": "passed",
@@ -37193,7 +37407,7 @@
               "tests": [
                 {
                   "boundary": "kV/mm, kA, mT and MHz parse with the correct scale and dimension; kW, MW, mA, MN and mN are not asserted here.",
-                  "line": 223,
+                  "line": 328,
                   "name": "physical::parse::tests::electrical_prefixes_scale_to_si",
                   "package": "runmat-types",
                   "result": "passed",
@@ -37744,7 +37958,7 @@
               "tests": [
                 {
                   "boundary": "Unit-level check of the verdict derivation (PASS only when every tagged test passed, FAIL on failure or missing test, OPEN without tags); the generated files come from the evidence_report command.",
-                  "line": 80,
+                  "line": 81,
                   "name": "verdicts_follow_test_results_and_never_exceed_tags",
                   "package": "runmat-analysis-qualification",
                   "result": "passed",
@@ -37794,7 +38008,7 @@
               "tests": [
                 {
                   "boundary": "Every requirement's owning source files exist in the repository; duplicate, empty and unknown-name checks are in the sibling tests.",
-                  "line": 149,
+                  "line": 150,
                   "name": "owning_sources_exist",
                   "package": "runmat-analysis-qualification",
                   "result": "passed",
@@ -37804,7 +38018,7 @@
                 },
                 {
                   "boundary": "Every formulation, mesh order and execution name round-trips through its wire name and every required envelope is drawn from the declared vocabulary.",
-                  "line": 160,
+                  "line": 161,
                   "name": "every_declared_envelope_name_round_trips",
                   "package": "runmat-analysis-qualification",
                   "result": "passed",
@@ -40812,7 +41026,7 @@
                 },
                 {
                   "boundary": "a persisted run keeps its content once, as typed metadata (no untyped copy), and materializes back to the original fields; observation chunking is covered by publication tests.",
-                  "line": 75,
+                  "line": 76,
                   "name": "analysis::storage::tests::persisted_run_keeps_typed_metadata_as_its_single_content_copy",
                   "package": "runmat-runtime",
                   "result": "passed",
@@ -40837,7 +41051,7 @@
               "tests": [
                 {
                   "boundary": "a dense poster scene draws only its boundary triangles and, by default, feature edges (the cube's 12 creases) instead of the full mesh wireframe; rendering itself is not covered.",
-                  "line": 304,
+                  "line": 305,
                   "name": "analysis::field_scene::tests::dense_poster_scene_draws_boundary_triangles_and_feature_edges_only",
                   "package": "runmat-runtime",
                   "result": "passed",
@@ -41411,14 +41625,14 @@
       "title": "Thermal studies the pages run"
     }
   ],
-  "run_date": "2026-11-08",
+  "run_date": "2026-11-19",
   "schema_version": 1,
   "tests_run": true,
   "totals": {
-    "cells": 3706,
-    "fail": 14,
+    "cells": 3711,
+    "fail": 9,
     "open": 3310,
-    "partial": 382,
+    "partial": 392,
     "pass": 0,
     "tagged": 0
   }
