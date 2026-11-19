@@ -119,7 +119,11 @@ fn register_test_records() {
         Some(root),
         &["LoggedDiagnosticResult", "Verbosity", "Timestamp"],
     );
-    register_plain_class(UNIT_TEST_EXCEPTION_RECORD.display_name(), Some(root), &[]);
+    register_plain_class(
+        UNIT_TEST_EXCEPTION_RECORD.display_name(),
+        Some(root),
+        &["Exception", "Stack"],
+    );
     register_plain_class(
         UNIT_TEST_DIAGNOSTIC_RESULT.display_name(),
         None,

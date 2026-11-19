@@ -258,7 +258,10 @@ impl LifecycleEngine {
                     dynamic_teardowns,
                     next_teardown_order,
                 );
-                self.record_fault(case, phase, failure.fault, state, diagnostics, events);
+                let sequence = events.next_sequence();
+                let allow_original =
+                    self.record_fault(case, phase, failure.fault, state, diagnostics, events);
+                executor.observe_fault_event(sequence, allow_original);
                 false
             }
         };
@@ -364,7 +367,7 @@ impl LifecycleEngine {
         state: &mut LifecycleState,
         diagnostics: &mut Vec<Diagnostic>,
         events: &mut SequencedEventSink<'_, S>,
-    ) {
+    ) -> bool {
         let (identifier, message) = match &fault {
             ExecutionFault::Uncaught(message) => ("runmat:test:UncaughtError", message),
             ExecutionFault::TimedOut(message) => ("runmat:test:Timeout", message),
@@ -373,6 +376,7 @@ impl LifecycleEngine {
         };
         state.apply_fault(&fault);
         let redacted = self.redaction.redact(message);
+        let allow_original = !redacted.truncated && self.redaction.allows_local_original();
         let diagnostic = Diagnostic {
             identifier: identifier.into(),
             message: redacted.text,
@@ -391,6 +395,7 @@ impl LifecycleEngine {
             attempt: case.context.attempt,
             diagnostic,
         });
+        allow_original
     }
 }
 

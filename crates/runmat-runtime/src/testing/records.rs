@@ -1,5 +1,9 @@
 //! Project real sequenced test events to the language's diagnostic values.
 
+mod exception;
+
+use std::collections::BTreeMap;
+
 use runmat_test::event::{TestEvent, TestEventPayload};
 use runmat_test::lifecycle::{ExecutionPhase, QualificationKind};
 use runmat_test::result::Diagnostic;
@@ -15,6 +19,7 @@ use crate::context::host_allocation::{
 use crate::context::RuntimeContext;
 use crate::execution::object_array::{Class, ObjectArrayConstruction};
 use crate::execution::{RootedValue, RootedValues};
+use crate::runtime_error::RuntimeErrorOwner;
 use crate::{BuiltinResult, RuntimeError};
 
 use super::runner_text::{ensure_scope_class, ensure_verbosity_class, TestVerbosity};
@@ -71,22 +76,30 @@ pub fn recorded_test_details_in_context(
     runtime: &RuntimeContext,
     location: &str,
     events: &[TestEvent],
+    exceptions: &BTreeMap<u64, RuntimeErrorOwner>,
     logging: TestVerbosity,
 ) -> BuiltinResult<RootedValue> {
     crate::context::with_original_scope(Some(runtime), || {
         super::ensure_testing_classes();
         ensure_scope_class();
         ensure_verbosity_class();
-        let mut selected = events
-            .iter()
-            .filter_map(|event| event_to_record(event, logging));
+        let mut selected = events.iter().filter_map(|event| {
+            let (kind, diagnostic) = event_to_record(event, logging)?;
+            Some((event.sequence, kind, diagnostic))
+        });
         let values =
             RootedValues::try_initialize_in_context(selected.clone().count(), runtime, |_| {
-                let (kind, diagnostic) = selected
+                let (sequence, kind, diagnostic) = selected
                     .next()
                     .expect("record count from the same event slice");
-                record_value(runtime, location, kind, diagnostic)
-                    .map(|value| value.with_owned(|value| value))
+                record_value(
+                    runtime,
+                    location,
+                    kind,
+                    diagnostic,
+                    exceptions.get(&sequence),
+                )
+                .map(|value| value.with_owned(|value| value))
             })?;
         let records = if values.len() == 1 {
             RootedValue::in_context(values[0].clone(), runtime)?
@@ -122,6 +135,7 @@ fn record_value(
     location: &str,
     kind: RecordedEvent,
     diagnostic: &Diagnostic,
+    captured_exception: Option<&RuntimeErrorOwner>,
 ) -> BuiltinResult<RootedValue> {
     let (class, event) = kind.describe();
     let scope = match diagnostic.phase {
@@ -196,11 +210,18 @@ fn record_value(
                 ]),
             )
         }
-        RecordedEvent::Exception => super::object_from_fields_in_context(
-            runtime,
-            class.display_name(),
-            fields.iter().map(|(k, v)| (*k, v)),
-        ),
+        RecordedEvent::Exception => {
+            let value = exception::value(runtime, captured_exception, diagnostic)?;
+            let stack = exception::stack(runtime, captured_exception)?;
+            super::object_from_fields_in_context(
+                runtime,
+                class.display_name(),
+                fields
+                    .iter()
+                    .map(|(k, v)| (*k, v))
+                    .chain([("Exception", &value), ("Stack", stack.value())]),
+            )
+        }
     }
 }
 

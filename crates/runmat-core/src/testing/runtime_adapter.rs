@@ -221,6 +221,7 @@ async fn run_arguments(
     let case_reporter = reporter
         .is_some()
         .then_some(&mut report_case as &mut dyn FnMut(&runmat_test::result::TestResult));
+    let retain_exceptions = matches!(options.details, MatlabResultDetails::Recorded(_));
     // The nested lifecycle/child-execution future is large. Construct its
     // one exact-admitted continuation inside the admission boundary, after
     // the caller's poll frame has passed only these small references. A
@@ -230,7 +231,12 @@ async fn run_arguments(
     runmat_runtime::execution::admit_domain_continuation_with(&runtime, move || async move {
         *completed_report = Some(
             test_session
-                .run_test_snapshot_with_case_reporter(test_snapshot, test_selector, case_reporter)
+                .run_test_snapshot_with_case_reporter(
+                    test_snapshot,
+                    test_selector,
+                    case_reporter,
+                    retain_exceptions,
+                )
                 .await
                 .map_err(domain_error)?,
         );
@@ -508,6 +514,7 @@ fn result_value(
                         runtime,
                         &descriptor.display_name,
                         events,
+                        &run.exceptions,
                         logging,
                     )?
                     .with_owned(|value| value)

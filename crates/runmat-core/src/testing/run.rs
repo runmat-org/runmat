@@ -25,6 +25,7 @@ pub struct CoreTestRun {
     pub events: Vec<TestEvent>,
     pub coverage: Vec<runmat_test::coverage::CoverageFragment>,
     durations: BTreeMap<TestId, Duration>,
+    pub(super) exceptions: BTreeMap<u64, runmat_runtime::runtime_error::RuntimeErrorOwner>,
 }
 
 impl CoreTestRun {
@@ -43,7 +44,7 @@ impl RunMatSession {
         snapshot: &FrozenTestRunSnapshot,
         selector: &TestSelector,
     ) -> Result<CoreTestRun, TestDomainError> {
-        self.run_test_snapshot_with_case_reporter(snapshot, selector, None)
+        self.run_test_snapshot_with_case_reporter(snapshot, selector, None, false)
             .await
     }
 
@@ -52,6 +53,7 @@ impl RunMatSession {
         snapshot: &FrozenTestRunSnapshot,
         selector: &TestSelector,
         mut report_case: Option<&mut dyn FnMut(&TestResult)>,
+        retain_exceptions: bool,
     ) -> Result<CoreTestRun, TestDomainError> {
         let plan = self
             .discover_tests(snapshot)?
@@ -74,6 +76,9 @@ impl RunMatSession {
             .ok()
             .flatten();
         let mut executor = CoreTestExecutor::new(self, catalog, parameters, control);
+        if retain_exceptions {
+            executor.retain_exceptions();
+        }
         let lifecycle = LifecycleEngine::new(RedactionPolicy::new(
             Vec::<String>::new(),
             runmat_test::protocol::ProtocolLimits::default().max_output_bytes_per_attempt as usize,
@@ -160,12 +165,14 @@ impl RunMatSession {
         sink.emit(TestEventPayload::RunFinished { result: run_result });
         drop(sink);
         let coverage = executor.coverage_fragments(&coverage.counts());
+        let exceptions = executor.take_exceptions();
         Ok(CoreTestRun {
             plan,
             results,
             events,
             coverage,
             durations,
+            exceptions,
         })
     }
 }
@@ -212,6 +219,7 @@ mod tests {
             ),
             &TestSelector::default(),
             Some(&mut |result| reported.push((result.test_id.clone(), result.state))),
+            false,
         ))
         .unwrap();
 

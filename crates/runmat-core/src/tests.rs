@@ -10765,6 +10765,10 @@ function testBeta(testCase)
   testCase.log(matlab.automation.Verbosity.Detailed, 'runner-visible-log');
   testCase.verifyTrue(true);
 end
+
+function testZeta(testCase)
+  error('RunMat:Fixture:OriginalError', 'original test exception');
+end
 "#,
     )
     .expect("write function test file");
@@ -10863,6 +10867,16 @@ end
         assert(strcmp(records(2).TestDiagnosticResults.DiagnosticText, 'alpha-failed'));
         assert(contains(records(2).FrameworkDiagnosticResults.DiagnosticText, 'verifyEqual'));
         assert(isa(testrunner('minimal'), 'matlab.unittest.TestRunner'));
+
+        suite = testsuite('selectionTests.m', 'Name', 'testZeta');
+        faultResult = runner.run(suite);
+        fault = faultResult.Details.DiagnosticRecord;
+        assert(faultResult.Failed && faultResult.Incomplete);
+        assert(strcmp(fault.Event, 'ExceptionThrown'));
+        assert(strcmp(fault.Exception.identifier, 'RunMat:Fixture:OriginalError'));
+        assert(strcmp(fault.Exception.message, 'original test exception'));
+        assert(~isempty(fault.Stack));
+        assert(any([fault.Stack.line] > 0));
         "#,
     )
     .expect("exec succeeds");

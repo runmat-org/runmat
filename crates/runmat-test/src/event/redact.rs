@@ -22,6 +22,10 @@ impl RedactionPolicy {
         self.redact_with_limit(value, self.max_text_bytes)
     }
 
+    pub(crate) fn allows_local_original(&self) -> bool {
+        self.secrets.is_empty()
+    }
+
     pub fn redact_with_limit(&self, value: &str, max_text_bytes: usize) -> RedactedText {
         let mut text = value.to_owned();
         for secret in &self.secrets {

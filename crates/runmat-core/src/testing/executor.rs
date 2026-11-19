@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
+use runmat_runtime::runtime_error::RuntimeErrorOwner;
 use runmat_runtime::testing::{
     install_test_context_in, ActiveTestContext, RuntimeTeardownInvocation,
 };
@@ -33,6 +34,8 @@ pub struct CoreTestExecutor<'a> {
     runtime_teardowns: HashMap<String, RegisteredRuntimeTeardown>,
     control: InvocationControl,
     limits: ProtocolLimits,
+    exceptions: Option<BTreeMap<u64, RuntimeErrorOwner>>,
+    pending_exception: Option<RuntimeErrorOwner>,
 }
 
 impl<'a> CoreTestExecutor<'a> {
@@ -50,7 +53,31 @@ impl<'a> CoreTestExecutor<'a> {
             runtime_teardowns: HashMap::new(),
             control,
             limits: ProtocolLimits::default(),
+            exceptions: None,
+            pending_exception: None,
         }
+    }
+
+    pub(super) fn retain_exceptions(&mut self) {
+        self.exceptions = Some(BTreeMap::new());
+    }
+
+    pub(super) fn take_exceptions(&mut self) -> BTreeMap<u64, RuntimeErrorOwner> {
+        self.exceptions.take().unwrap_or_default()
+    }
+
+    fn failure_with_partial(
+        &mut self,
+        error: RunError,
+        partial: ExecutionResponse,
+    ) -> ExecutionFailure {
+        let fault = classify_run_failure(&error);
+        if self.exceptions.is_some() && matches!(fault, ExecutionFault::Uncaught(_)) {
+            if let RunError::Runtime(error) = error {
+                self.pending_exception = Some(RuntimeErrorOwner::new(error));
+            }
+        }
+        ExecutionFailure { fault, partial }
     }
 
     pub(super) fn coverage_fragments(
@@ -185,7 +212,7 @@ impl<'a> CoreTestExecutor<'a> {
             Err(error) if qualification_already_recorded(&response.commands, &error) => {
                 Ok(response)
             }
-            Err(error) => Err(run_error_failure_with_partial(error, response)),
+            Err(error) => Err(self.failure_with_partial(error, response)),
         }
     }
 
@@ -240,13 +267,13 @@ impl<'a> CoreTestExecutor<'a> {
                 commands: Vec::new(),
                 output: take_console_output(&runtime),
             }),
-            Err(error) => Err(ExecutionFailure {
-                fault: ExecutionFault::Uncaught(error.to_string()),
-                partial: ExecutionResponse {
+            Err(error) => Err(self.failure_with_partial(
+                RunError::Runtime(error),
+                ExecutionResponse {
                     commands: Vec::new(),
                     output: take_console_output(&runtime),
                 },
-            }),
+            )),
         }
     }
 }
@@ -254,6 +281,16 @@ impl<'a> CoreTestExecutor<'a> {
 impl TestExecutor for CoreTestExecutor<'_> {
     fn execute<'a>(&'a mut self, request: &'a ExecutionRequest) -> ExecutionFuture<'a> {
         Box::pin(async move { self.execute_request(request).await })
+    }
+
+    fn observe_fault_event(&mut self, sequence: u64, allow_original: bool) {
+        if let (true, Some(exceptions), Some(error)) = (
+            allow_original,
+            &mut self.exceptions,
+            self.pending_exception.take(),
+        ) {
+            exceptions.insert(sequence, error);
+        }
     }
 }
 
@@ -291,11 +328,11 @@ fn uncaught(message: String) -> ExecutionFailure {
 }
 
 fn run_error_failure(error: RunError) -> ExecutionFailure {
-    run_error_failure_with_partial(error, ExecutionResponse::default())
+    classify_run_failure(&error).into()
 }
 
-fn run_error_failure_with_partial(error: RunError, partial: ExecutionResponse) -> ExecutionFailure {
-    let fault = match &error {
+fn classify_run_failure(error: &RunError) -> ExecutionFault {
+    match error {
         RunError::Runtime(error)
             if error
                 .identifier()
@@ -311,6 +348,5 @@ fn run_error_failure_with_partial(error: RunError, partial: ExecutionResponse) -
             ExecutionFault::TimedOut(error.to_string())
         }
         _ => ExecutionFault::Uncaught(error.to_string()),
-    };
-    ExecutionFailure { fault, partial }
+    }
 }
