@@ -1,17 +1,24 @@
 //! Local interactive CLI selection. Shared session factories and workers never
 //! install this port, and unsupported platforms keep the capability absent.
+use crate::app::host_environment::InteractiveHostEnvironment;
 use runmat_core::RunMatSession;
 use runmat_runtime::context::RuntimeExternalWebService;
 use std::rc::Rc;
 
 pub(crate) fn install_interactive_external_web(session: &mut RunMatSession, stdin_is_tty: bool) {
-    if let Some(launcher) = selected_launcher(stdin_is_tty) {
+    let environment = InteractiveHostEnvironment::current();
+    if let Some(launcher) = selected_launcher(stdin_is_tty, &environment) {
         session.install_external_web_service(launcher);
     }
 }
 
-fn selected_launcher(stdin_is_tty: bool) -> Option<Rc<dyn RuntimeExternalWebService>> {
-    if !stdin_is_tty {
+fn selected_launcher(
+    stdin_is_tty: bool,
+    environment: &InteractiveHostEnvironment,
+) -> Option<Rc<dyn RuntimeExternalWebService>> {
+    // `--plot-headless` and the plotting configuration choose a plot backend
+    // only. Process restrictions and remote-session hints govern this port.
+    if !stdin_is_tty || !environment.allows_external_web() {
         return None;
     }
     #[cfg(target_os = "macos")]
@@ -33,10 +40,12 @@ mod macos {
         string::{kCFStringEncodingUTF8, CFString},
         url::{CFURLCreateWithBytes, CFURLRef, CFURL},
     };
+    use runmat_execution::CancellationToken;
     use runmat_runtime::{
         context::{
             ExternalWebLaunch, ExternalWebTarget, RuntimeExternalWebService, RuntimeServiceFuture,
         },
+        execution::ExecutionServiceError,
         RuntimeError,
     };
     use std::{ffi::c_void, ptr};
@@ -47,10 +56,11 @@ mod macos {
         fn launch_external_web(
             &self,
             target: ExternalWebTarget,
+            cancellation: CancellationToken,
         ) -> RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>> {
-            // Runtime's cancellable first poll owns this effect. No process,
-            // terminal browser, shell or detached task is created by this port.
-            Box::pin(async move { Ok(launch(&target)) })
+            // The invocation owns this effect. No shell, foreground browser
+            // process or detached runtime task is created here.
+            Box::pin(async move { launch(&target, &cancellation) })
         }
     }
 
@@ -78,10 +88,13 @@ mod macos {
         fn LSOpenFromURLSpec(spec: *const LaunchUrlSpec, launched: *mut CFURLRef) -> i32;
     }
 
-    fn launch(target: &ExternalWebTarget) -> ExternalWebLaunch {
+    fn launch(
+        target: &ExternalWebTarget,
+        cancellation: &CancellationToken,
+    ) -> Result<ExternalWebLaunch, RuntimeError> {
         let bytes = target.as_str().as_bytes();
         let Ok(length) = isize::try_from(bytes.len()) else {
-            return ExternalWebLaunch::LaunchFailed;
+            return Ok(ExternalWebLaunch::LaunchFailed);
         };
         // SAFETY: bytes remain live for the call; CoreFoundation copies them.
         // Every non-null Create/Copy result below receives one owning wrapper.
@@ -95,7 +108,7 @@ mod macos {
             )
         };
         if raw_url.is_null() {
-            return ExternalWebLaunch::LaunchFailed;
+            return Ok(ExternalWebLaunch::LaunchFailed);
         }
         let url = unsafe { CFURL::wrap_under_create_rule(raw_url) };
         let mut raw_error: CFErrorRef = ptr::null_mut();
@@ -107,7 +120,7 @@ mod macos {
         let error =
             (!raw_error.is_null()).then(|| unsafe { CFError::wrap_under_create_rule(raw_error) });
         if raw_app.is_null() {
-            return lookup_failure(error.as_ref());
+            return Ok(lookup_failure(error.as_ref()));
         }
         let app = unsafe { CFURL::wrap_under_create_rule(raw_app) };
         let urls = CFArray::<CFURL>::from_CFTypes(&[url]);
@@ -118,10 +131,24 @@ mod macos {
             launch_flags: LAUNCH_DEFAULTS,
             async_ref_con: ptr::null_mut(),
         };
-        // SAFETY: spec's retained app and array outlive this synchronous call.
-        // The optional returned URL is not requested. Success means the OS
-        // accepted an asynchronous launch, not that a page finished loading.
-        launch_status(unsafe { LSOpenFromURLSpec(&spec, ptr::null_mut()) })
+        issue_launch(cancellation, || {
+            // SAFETY: spec's retained app and array outlive this call. The
+            // optional returned URL is not requested. Success means the OS
+            // accepted the open, not that a page finished loading.
+            unsafe { LSOpenFromURLSpec(&spec, ptr::null_mut()) }
+        })
+    }
+
+    fn issue_launch(
+        cancellation: &CancellationToken,
+        open: impl FnOnce() -> i32,
+    ) -> Result<ExternalWebLaunch, RuntimeError> {
+        // The synchronous lookup could overlap cancellation on another
+        // thread. Use the invocation's original token at the OS effect itself.
+        if cancellation.is_cancelled() {
+            return Err(ExecutionServiceError::Cancelled.into_runtime_error());
+        }
+        Ok(launch_status(open()))
     }
 
     fn lookup_failure(error: Option<&CFError>) -> ExternalWebLaunch {
@@ -186,6 +213,18 @@ mod macos {
             for code in [APPLICATION_NOT_FOUND, -43, -10826, -10810, 1] {
                 assert_eq!(launch_status(code), ExternalWebLaunch::LaunchFailed);
             }
+            let source = runmat_execution::cancellation::CancellationSource::new();
+            let original = source.token();
+            assert_eq!(
+                issue_launch(&original, || 0).unwrap(),
+                ExternalWebLaunch::Opened
+            );
+            // Model an invocation cancelled while the default-app lookup was
+            // in progress. The boundary never calls the OS launch closure.
+            source.cancel(runmat_execution::CancellationReason::User);
+            let error =
+                issue_launch(&original, || panic!("cancelled launch reached the OS")).unwrap_err();
+            assert!(runmat_runtime::runtime_error::error_has_control_cancellation_origin(&error));
         }
     }
 }
@@ -196,7 +235,26 @@ mod tests {
 
     #[test]
     fn external_web_selection_requires_interactive_stdin_and_supported_platform() {
-        assert!(selected_launcher(false).is_none());
-        assert_eq!(selected_launcher(true).is_some(), cfg!(target_os = "macos"));
+        let ordinary = InteractiveHostEnvironment::from_presence(|_| false);
+        assert!(selected_launcher(false, &ordinary).is_none());
+        assert_eq!(
+            selected_launcher(true, &ordinary).is_some(),
+            cfg!(target_os = "macos")
+        );
+        for marker in [
+            "HEADLESS",
+            "NO_GUI",
+            "CI",
+            "GITHUB_ACTIONS",
+            "SSH_CLIENT",
+            "SSH_CONNECTION",
+            "SSH_TTY",
+        ] {
+            let restricted = InteractiveHostEnvironment::from_presence(|name| name == marker);
+            assert!(selected_launcher(true, &restricted).is_none(), "{marker}");
+        }
+        let forwarded =
+            InteractiveHostEnvironment::from_presence(|name| matches!(name, "SSH_TTY" | "DISPLAY"));
+        assert!(selected_launcher(true, &forwarded).is_none());
     }
 }

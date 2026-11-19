@@ -1,6 +1,7 @@
 //! External URL launches belong to the selected application host.
 use super::RuntimeContext;
 use crate::RuntimeError;
+use runmat_execution::CancellationToken;
 use url::Url;
 
 mod navigation;
@@ -79,6 +80,7 @@ pub trait RuntimeExternalWebService {
     fn launch_external_web(
         &self,
         target: ExternalWebTarget,
+        cancellation: CancellationToken,
     ) -> super::RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>>;
 }
 
@@ -94,9 +96,12 @@ impl RuntimeContext {
             .external_web()
             .filter(|_| self.execution_assignment().is_none())
         {
-            return self
-                .cpu_cooperation()
-                .await_cancellable(async { launcher.launch_external_web(target).await })
+            let budget = self.cpu_cooperation();
+            let cancellation = budget.cancellation_token();
+            return budget
+                .await_cancellable(async {
+                    launcher.launch_external_web(target, cancellation).await
+                })
                 .await
                 .map_err(|error| error.into_runtime_error_in_context(Some(self)))?;
         }
@@ -178,14 +183,16 @@ mod tests {
         }
     }
 
-    struct LocalLauncher(Cell<usize>);
+    struct LocalLauncher(Cell<usize>, CancellationToken);
 
     impl RuntimeExternalWebService for LocalLauncher {
         fn launch_external_web(
             &self,
             target: ExternalWebTarget,
+            cancellation: CancellationToken,
         ) -> RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>> {
             assert_eq!(target.as_str(), "https://example.test/");
+            assert!(cancellation.same_generation(&self.1));
             self.0.set(self.0.get() + 1);
             Box::pin(async { Ok(ExternalWebLaunch::NoBrowser) })
         }
@@ -200,11 +207,14 @@ mod tests {
             calls: Cell::new(0),
             response: ExternalWebLaunch::Opened,
         });
-        let launcher = Rc::new(LocalLauncher(Cell::new(0)));
+        let original = runmat_execution::cancellation::CancellationSource::new();
+        let launcher = Rc::new(LocalLauncher(Cell::new(0), original.token()));
         let ports = RuntimeServicePorts::default().with_external_web(launcher.clone());
-        let context =
-            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
-                .with_service_ports(ports.clone().with_host(host.clone()));
+        let context = RuntimeContext::with_cancellation(
+            Rc::new(crate::execution::RuntimeExecutionService::new()),
+            original.token(),
+        )
+        .with_service_ports(ports.clone().with_host(host.clone()));
         drop(context.launch_external_web(target()));
         assert_eq!(launcher.0.get(), 0);
         assert_eq!(

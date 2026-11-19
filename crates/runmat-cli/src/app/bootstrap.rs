@@ -444,10 +444,8 @@ fn report_plot_context_status(config: &RunMatRuntimeConfig) {
 
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 fn gui_disabled_by_environment() -> bool {
-    ["CI", "GITHUB_ACTIONS", "HEADLESS", "NO_GUI"]
-        .iter()
-        .any(|name| std::env::var_os(name).is_some())
-        || (std::env::var_os("SSH_CLIENT").is_some() && !display_advertised())
+    super::host_environment::InteractiveHostEnvironment::current()
+        .auto_graphics_disabled(display_advertised)
 }
 
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -532,5 +530,12 @@ mod graphics_policy_tests {
                 |name| (name == variable).then(|| value.into())
             ));
         }
+        let ssh =
+            super::super::host_environment::InteractiveHostEnvironment::from_presence(|name| {
+                name == "SSH_TTY"
+            });
+        assert!(ssh.auto_graphics_disabled(|| false));
+        assert!(!ssh.auto_graphics_disabled(|| true));
+        assert!(!ssh.allows_external_web());
     }
 }
