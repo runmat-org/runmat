@@ -173,6 +173,7 @@ mod tests {
             vec!["runmat", "main.m"],
             vec!["runmat", "run", "main.m"],
             vec!["runmat", "repl"],
+            vec!["runmat", "--batch", "plot(1:10)"],
         ] {
             assert!(applies(&Cli::try_parse_from(args).unwrap()));
         }

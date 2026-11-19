@@ -47,6 +47,8 @@ async fn grouped_arrays_and_graph_paths_execute_in_browser() {
     let payload = shared::execute_script_with_runtime(
         &runtime,
         r#"
+startupMode = batchStartupOptionUsed();
+assert(islogical(startupMode) && ~startupMode, 'Browser sessions use standard startup');
 g = digraph([1 2 1], [2 3 3], [3 -2 5]);
 [ids, d] = nearest(g, 3, Inf, 'Direction', 'incoming');
 assert(isequal(ids, [2;1]), 'Directed nearest node order');

@@ -2123,7 +2123,7 @@ impl RuntimeContext {
                     },
                 )?,
                 services,
-                RuntimeStartupMode::Standard,
+                self.startup_mode(),
             )
         };
         child.acceleration_policy = self.acceleration_policy;

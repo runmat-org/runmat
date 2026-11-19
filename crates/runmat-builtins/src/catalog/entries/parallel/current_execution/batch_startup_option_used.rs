@@ -51,14 +51,14 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("batchStartupOptionUsed"),
     slug: Some("batchStartupOptionUsed"),
     summary: "Check whether RunMat started with the batch option.",
-    description: "`batchStartupOptionUsed` returns a logical scalar. It is true in a CLI session started with `-batch` or `--batch`, and false in ordinary CLI, Desktop, browser, and scheduled worker sessions.",
+    description: "`batchStartupOptionUsed` returns a logical scalar. It is true when the host process started with `-batch` or `--batch`, and false in ordinary CLI, Desktop, browser, and independently launched worker processes.",
     keywords: &["batch", "startup", "automation", "noninteractive"],
     related: &["batch", "input", "inputdlg"],
     sections: &[BuiltinDocumentationSection {
         heading: "Supply defaults during automation",
         paragraphs: &[
             "Use this function to choose a default instead of asking for input. Run `runmat -batch \"myscript\"` to execute a script on the search path, or pass a quoted statement. RunMat prints its ordinary execution output and exits with a nonzero status if the statement fails.",
-            "Startup mode stays the same through nested calls. Redirecting a stream, passing a filename, or submitting a scheduled job leaves the startup mode unchanged. Batch startup rejects terminal input and input dialogs.",
+            "Startup mode stays the same through nested calls and execution within the same process. Redirecting a stream, passing a filename, or scheduling a job does not set the flag. Batch startup rejects terminal input and input dialogs.",
         ],
     }],
     examples: &[BuiltinExample {

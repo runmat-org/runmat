@@ -3,7 +3,7 @@ use std::rc::Rc;
 use runmat_execution::cancellation::CancellationSource;
 use runmat_execution::CancellationReason;
 
-use super::{RuntimeContext, RuntimeServicePorts};
+use super::{RuntimeContext, RuntimeServicePorts, RuntimeStartupMode};
 use crate::execution::RuntimeExecutionService;
 
 #[test]
@@ -303,19 +303,22 @@ fn script_worker_fork_isolates_mutable_owners_without_increasing_numerical_or_lo
     let source = CancellationSource::new();
     let workspace = BaseWorkspaceOwner::new();
     let base = Rc::new(BaseWorkspaceService::new(workspace));
-    let context =
-        RuntimeContext::with_cancellation(Rc::new(RuntimeExecutionService::new()), source.token())
-            .with_dense_evd_thread_limit(NumericalThreadLimit::new(1).unwrap())
-            .with_service_ports(
-                RuntimeServicePorts::default()
-                    .with_workspace(base.clone())
-                    .with_base_workspace(base)
-                    .with_source_analyzer(Rc::new(CallerAnalyzer))
-                    .with_host(Rc::new(NonCapturingPortableHost)),
-            )
-            .with_search_path(std::sync::Arc::new(
-                crate::builtins::common::path_state::SearchPath::new("caller-only".into()),
-            ));
+    let context = RuntimeContext::with_startup_mode(
+        Rc::new(RuntimeExecutionService::new()),
+        source.token(),
+        RuntimeStartupMode::Batch,
+    )
+    .with_dense_evd_thread_limit(NumericalThreadLimit::new(1).unwrap())
+    .with_service_ports(
+        RuntimeServicePorts::default()
+            .with_workspace(base.clone())
+            .with_base_workspace(base)
+            .with_source_analyzer(Rc::new(CallerAnalyzer))
+            .with_host(Rc::new(NonCapturingPortableHost)),
+    )
+    .with_search_path(std::sync::Arc::new(
+        crate::builtins::common::path_state::SearchPath::new("caller-only".into()),
+    ));
     context
         .session_variable_authority()
         .store_global_with_context(&context, "caller_global", runmat_value::Value::Num(7.))
@@ -331,6 +334,7 @@ fn script_worker_fork_isolates_mutable_owners_without_increasing_numerical_or_lo
     let automatic = context.computational_thread_maximum();
     let child = context.fork_selected_script_worker().unwrap();
     assert_ne!(context.local_identity(), child.local_identity());
+    assert_eq!(child.startup_mode(), RuntimeStartupMode::Batch);
     assert!(Rc::ptr_eq(context.execution(), child.execution()));
     assert_eq!(
         child.dense_evd_thread_limit(),
