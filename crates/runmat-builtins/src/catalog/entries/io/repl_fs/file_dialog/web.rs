@@ -261,7 +261,13 @@ pub(super) const ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     contract: BuiltinContractDeclaration {
         maturity: BuiltinContractMaturity::Incomplete,
         inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
-        effects: &[EffectKind::UserInterface, EffectKind::FilesystemRead, EffectKind::HostCallback, EffectKind::MaySuspend, EffectKind::MayThrow],
+        effects: &[
+            EffectKind::FilesystemRead,
+            EffectKind::UserInterface,
+            EffectKind::HostCallback,
+            EffectKind::MaySuspend,
+            EffectKind::MayThrow,
+        ],
         ..super::super::uigetdir::UIGETDIR_CATALOG_ENTRY.contract
     },
     integer_audit: Some(&BuiltinIntegerAuditDescriptor {
