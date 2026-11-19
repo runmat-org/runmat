@@ -69,16 +69,15 @@ impl<'a> NamedPredictors<'a> {
         };
         plan.checkpoint()?;
         let [rows, columns] = declaration.shape() else {
-            return Err(fail(function, "InputNames must be a row or column vector"));
+            return Err(plan.invalid("InputNames must be a row or column vector"));
         };
         declaration
             .validate_layout()
-            .map_err(|error| fail(function, error))?;
+            .map_err(|error| plan.invalid(error))?;
         if (*rows != 1 && *columns != 1)
             || !(1..=MAX_DATA_INPUTS).contains(&declaration.data().len())
         {
-            return Err(fail(
-                function,
+            return Err(plan.invalid(
                 format!("named predictor profile requires a vector of 1 through {MAX_DATA_INPUTS} input names"),
             ));
         }
@@ -88,16 +87,13 @@ impl<'a> NamedPredictors<'a> {
                 .as_str()
                 .filter(|name| valid_name(name))
                 .ok_or_else(|| {
-                    fail(
-                        function,
-                        "InputNames must contain nonmissing, nonempty bounded names",
-                    )
+                    plan.invalid("InputNames must contain nonmissing, nonempty bounded names")
                 })?;
             if declaration.data()[..index]
                 .iter()
                 .any(|other| other.as_str() == Some(name))
             {
-                return Err(fail(function, "duplicate declared input name"));
+                return Err(plan.invalid("duplicate declared input name"));
             }
         }
         for (layer_index, layer) in layers.iter().enumerate() {
@@ -105,10 +101,7 @@ impl<'a> NamedPredictors<'a> {
                 plan.checkpoint()?;
             }
             let Value::Object(layer) = layer else {
-                return Err(fail(
-                    function,
-                    "named input topology requires typed layer objects",
-                ));
+                return Err(plan.invalid("named input topology requires typed layer objects"));
             };
             if !K::from_identity(layer.class_name()).is_some_and(K::is_input) {
                 continue;
@@ -118,30 +111,27 @@ impl<'a> NamedPredictors<'a> {
                 .property("Name")
                 .and_then(RootName::borrow)
                 .ok_or_else(|| {
-                    fail(
-                        function,
-                        "each predictor root requires an explicit bounded layer name",
-                    )
+                    plan.invalid("each predictor root requires an explicit bounded layer name")
                 })?;
             let index = plan
                 .names()
                 .position(|name| root.matches(name))
-                .ok_or_else(|| fail(function, "InputNames omits a typed predictor root"))?;
+                .ok_or_else(|| plan.invalid("InputNames omits a typed predictor root"))?;
             if plan.producers[index].replace(layer_index).is_some() {
-                return Err(fail(
-                    function,
-                    "declared input matches multiple predictor roots",
-                ));
+                return Err(plan.invalid("declared input matches multiple predictor roots"));
             }
         }
         if plan.producers[..plan.len()].iter().any(Option::is_none) {
-            return Err(fail(
-                function,
-                "InputNames contains a name that is not a typed predictor root",
-            ));
+            return Err(
+                plan.invalid("InputNames contains a name that is not a typed predictor root")
+            );
         }
         plan.checkpoint()?;
         Ok(plan)
+    }
+
+    fn invalid(&self, detail: impl std::fmt::Display) -> crate::RuntimeError {
+        fail(self.function, detail)
     }
 
     fn names(&self) -> impl ExactSizeIterator<Item = &str> {
@@ -213,20 +203,17 @@ impl<'a> NamedPredictors<'a> {
         for &(name, value) in named {
             self.checkpoint()?;
             if !valid_name(name) {
-                return Err(fail(
-                    self.function,
-                    "supplied input name is not a bounded nonempty name",
-                ));
+                return Err(self.invalid("supplied input name is not a bounded nonempty name"));
             }
             let index = self
                 .names()
                 .position(|expected| expected == name)
-                .ok_or_else(|| fail(self.function, "supplied input name is not declared"))?;
+                .ok_or_else(|| self.invalid("supplied input name is not declared"))?;
             if output.slots[index]
                 .replace(self.binding(index, value))
                 .is_some()
             {
-                return Err(fail(self.function, "duplicate supplied input name"));
+                return Err(self.invalid("duplicate supplied input name"));
             }
         }
         self.checkpoint()?;
@@ -251,10 +238,7 @@ impl<'a> NamedPredictors<'a> {
     fn prepare_binding(&self, len: usize) -> BuiltinResult<BoundPredictors<'_>> {
         self.checkpoint()?;
         if len != self.len() {
-            return Err(fail(
-                self.function,
-                "predictor value count must match InputNames",
-            ));
+            return Err(self.invalid("predictor value count must match InputNames"));
         }
         Ok(BoundPredictors {
             slots: [None; MAX_DATA_INPUTS],
