@@ -65,6 +65,7 @@ export {
   MAX_WORKSPACE_SCOPE_EXCLUSIONS,
   MAX_WORKSPACE_TRANSFER_PATH_BYTES,
   MAX_WORKSPACE_TRANSFER_TOKEN_BYTES,
+  MAX_WORKSPACE_CONTENT_CHUNK_BYTES,
 } from "./generated/fea-workspace-contracts.js";
 export type {
   WorkspaceCaptureRequest,
@@ -76,6 +77,15 @@ export type {
   WorkspaceTransferScope,
   WorkspaceContentDigest,
   WorkspaceContentIdentity,
+  WorkspaceContentReadRequest,
+  WorkspaceContentReadGrant,
+  WorkspaceContentUploadStart,
+  WorkspaceContentUploadSession,
+  WorkspaceContentUploadChunk,
+  WorkspaceContentUploadHeader,
+  WorkspaceContentUploadTarget,
+  WorkspaceContentUploadComplete,
+  WorkspaceContentUploadAbort,
   WorkspaceManifestCursor,
   WorkspaceManifestEntry,
   WorkspaceManifestRequest,
