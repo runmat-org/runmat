@@ -15929,10 +15929,45 @@ grid = getCodistributor(onGrid);
 assert(grid.BlockSize == uint64(1));
 assert(grid.Orientation == "col");
 assert(all(gather(onGrid) == input, "all"));
+
+rows = reshape(uint64(1:30), [5, 3, 2]);
+rows(4, 3, 2) = 0x0020000000000001u64;
+rowDistributor = codistributor1d(uint32(1), uint64([2, 1, 1, 1]), uint64([5, 3, 2]));
+byRow = redistribute(distributed(rows), rowDistributor);
+suffix = tail(byRow, uint64(4));
+suffixDistributor = getCodistributor(suffix);
+assert(suffixDistributor.Dimension == uint64(1));
+assert(all(suffixDistributor.Partition == uint64([1, 1, 1, 1])));
+assert(isequal(gather(suffix), rows(2:5, :, :)));
+last = tail(byRow, 1);
+lastDistributor = getCodistributor(last);
+assert(all(lastDistributor.Partition == uint64([0, 0, 0, 1])));
+assert(isequal(gather(last), rows(5, :, :)));
+assert(isequal(gather(tail(byRow)), rows));
+assert(isequal(gather(tail(byColumn, 2)), input(3:4, :)));
 "#,
     )
     .expect("typed redistribution executes");
     assert!(outcome.diagnostics.is_empty(), "{:?}", outcome.diagnostics);
+
+    for (command, identifier) in [
+        ("tail(byRow)", "RunMat:tail:DistributedDisplayUnavailable"),
+        (
+            "ignored = tail(onGrid, 2);",
+            "RunMat:tail:DistributedPlacementUnavailable",
+        ),
+    ] {
+        let outcome =
+            execute_text_request(&mut session, command).expect("distributed tail diagnostic");
+        assert!(
+            outcome
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == identifier),
+            "{command}: {:?}",
+            outcome.diagnostics
+        );
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

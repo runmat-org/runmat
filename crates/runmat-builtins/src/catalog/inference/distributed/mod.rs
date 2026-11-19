@@ -5,7 +5,7 @@ mod admission;
 mod mapping;
 
 pub(in crate::catalog::inference) use mapping::{
-    infer_distributed_map, infer_distributed_scalar_like,
+    infer_distributed_map, infer_distributed_row_suffix, infer_distributed_scalar_like,
 };
 
 pub fn infer_partition_local_call(

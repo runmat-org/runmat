@@ -99,6 +99,19 @@ fn distributable_shape(value: &Value) -> Option<Vec<usize>> {
     })
 }
 
+/// Read a row span from one local, class-preserving distributed partition.
+pub fn select_partition_row_span(
+    runtime: &crate::context::RuntimeContext,
+    value: Value,
+    rows: std::ops::Range<usize>,
+) -> Result<Value, RuntimeError> {
+    let shape = distributable_shape(&value)
+        .ok_or_else(|| error("this partition does not support class-preserving row selection"))?;
+    let source = scalar_partition_source(&value)?.unwrap_or(value);
+    let plan = crate::indexing::plan::build_row_span_plan(Some(runtime), &shape, rows)?;
+    crate::indexing::value::read_with_plan_in_context(Some(runtime), source, &plan)
+}
+
 fn scalar_partition_source(value: &Value) -> Result<Option<Value>, RuntimeError> {
     let source = match value {
         Value::Num(value) => {

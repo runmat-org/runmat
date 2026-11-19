@@ -21,6 +21,18 @@ const INVALID: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     when: "The arguments do not specify an indexable array or a positive integer row count.",
     message: "tail: invalid argument",
 };
+const DISTRIBUTED_PLACEMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TAIL.DISTRIBUTED_PLACEMENT_UNAVAILABLE",
+    identifier: Some("RunMat:tail:DistributedPlacementUnavailable"),
+    when: "The distributed layout, value class, or execution owner cannot select global rows.",
+    message: "tail: distributed row selection is unavailable",
+};
+const DISTRIBUTED_DISPLAY: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TAIL.DISTRIBUTED_DISPLAY_UNAVAILABLE",
+    identifier: Some("RunMat:tail:DistributedDisplayUnavailable"),
+    when: "A distributed input is passed without assigning the output.",
+    message: "tail: assign the distributed result, then gather it explicitly to display its rows",
+};
 pub const TAIL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
         BuiltinSignatureDescriptor {
@@ -44,7 +56,12 @@ pub const TAIL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             outputs: &[],
         },
     ],
-    errors: &[INVALID, TAIL_TOO_MANY_OUTPUTS],
+    errors: &[
+        INVALID,
+        TAIL_TOO_MANY_OUTPUTS,
+        DISTRIBUTED_PLACEMENT,
+        DISTRIBUTED_DISPLAY,
+    ],
     ..super::HEAD_DESCRIPTOR
 };
 
@@ -62,11 +79,12 @@ pub const TAIL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         sections: &[BuiltinDocumentationSection {
             heading: "Display or return rows",
             paragraphs: &[
-                "Call `tail(A)` or `tail(A, k)` without an output to display the selected rows in the console. The call leaves `ans` unchanged.",
+                "For local and GPU inputs, call `tail(A)` or `tail(A, k)` without an output to display the selected rows in the console. The call leaves `ans` unchanged.",
                 "The result retains the input class, row order, and trailing dimensions. Tables retain variable metadata and selected row names or times. A GPU array uses its owning provider's indexed read.",
                 "Sparse variables stay sparse. For datetime, duration, and calendar duration values, the same row selection applies to every component and keeps the original metadata.",
                 "With finite host memory, table and timetable subsets retain their original properties through admitted column and row-axis owners. Named rows are selected by ordinal, and datetime or duration row times are selected without extrapolation. Empty-width tables retain their row count. Dense numeric, logical, text and cell columns use the admitted indexing path; sparse columns stay sparse.",
-                "Display and top-level categorical selection still require an unrestricted workspace. The finite tabular route requires canonical property storage and datetime or duration timetable axes. Nested table variables and variables without an indexing or temporal row owner remain unsupported. Ordinary workspace selection keeps its existing behavior. Tall and distributed inputs are outside this implementation.",
+                "Display and top-level categorical selection still require an unrestricted workspace. The finite tabular route requires canonical property storage and datetime or duration timetable axes. Nested table variables and variables without an indexing or temporal row owner remain unsupported. Tall inputs are outside this implementation.",
+                "From the client, use `B = tail(D, k)` to select the last global rows of a distributed numeric or logical array whose native owner retains every partition. The result stays distributed. This form requires an unrestricted workspace and supports contiguous row blocks, replicated arrays, and one-dimensional distributions along another axis. To view the selected values, explicitly gather `B` and display it. Row-cyclic, two-dimensional block-cyclic, and custom distributions do not support this form.",
             ],
         }],
         examples: &[BuiltinExample {
@@ -96,6 +114,10 @@ pub const TAIL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 kind: BuiltinEvidenceKind::UnitTest,
                 label: "Finite table columns, row names, times, properties and ledger reclamation",
                 location: "crates/runmat-runtime/src/builtins/table/builtins/constructors/allocation.rs",
+            }, BuiltinEvidenceReference {
+                kind: BuiltinEvidenceKind::IntegrationTest,
+                label: "Client distributed row suffix and partition geometry",
+                location: "crates/runmat-core/src/tests.rs",
             }],
             ..BuiltinDocumentationEvidence::EMPTY
         },
@@ -111,6 +133,7 @@ pub const TAIL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     },
     placement: BuiltinPlacementContract {
         accelerator: BuiltinAcceleratorPolicy::Optional,
+        distributed: crate::BuiltinDistributedPolicy::OwnerRowSuffix,
         ..super::HEAD_ENTRY.placement
     },
     extensions: &[],

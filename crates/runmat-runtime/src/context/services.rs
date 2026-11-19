@@ -1663,6 +1663,22 @@ pub trait RuntimeDistributedService {
         scheme: DistributionScheme,
     ) -> RuntimeServiceFuture<Result<runmat_execution::DistributedValueHandle, RuntimeError>>;
 
+    /// Select at most `rows` trailing global rows. A provider may refuse
+    /// when its placement cannot produce a valid result without gathering.
+    fn select_row_suffix(
+        &self,
+        _runtime: super::RuntimeContext,
+        _handle: runmat_value::SharedDistributedHandle,
+        _rows: usize,
+    ) -> RuntimeServiceFuture<Result<runmat_value::SharedDistributedHandle, RuntimeError>> {
+        Box::pin(async {
+            Err(crate::runtime_error::semantic_error(
+                "RunMat:tail:DistributedPlacementUnavailable",
+                "tail: the selected distributed owner does not support global row selection",
+            ))
+        })
+    }
+
     fn invoke(
         &self,
         request: RuntimeDistributedCallRequest,

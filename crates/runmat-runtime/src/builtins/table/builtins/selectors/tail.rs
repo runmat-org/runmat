@@ -23,6 +23,9 @@ pub(super) async fn evaluate(
         ));
     }
     let limit = rest.first().map(row_limit).transpose()?.unwrap_or(8);
+    if let Value::Distributed(handle) = value {
+        return select_distributed(runtime, handle, limit, outputs).await;
+    }
     if outputs == Some(0) {
         require_unbounded_workspace(
             runtime,
@@ -49,6 +52,40 @@ pub(super) async fn evaluate(
     } else {
         Ok(selected)
     }
+}
+
+async fn select_distributed(
+    runtime: Option<&RuntimeContext>,
+    handle: runmat_value::SharedDistributedHandle,
+    limit: usize,
+    outputs: Option<usize>,
+) -> BuiltinResult<Value> {
+    if outputs == Some(0) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:tail:DistributedDisplayUnavailable",
+            "tail: assign the distributed result, then gather it explicitly to display its rows",
+        ));
+    }
+    let runtime = runtime.ok_or_else(|| {
+        crate::runtime_error::semantic_error(
+            "RunMat:tail:DistributedPlacementUnavailable",
+            "tail: distributed row selection requires an active execution context",
+        )
+    })?;
+    require_unbounded_workspace(
+        Some(runtime),
+        "tail",
+        "distributed row selection requires an unrestricted workspace",
+    )?;
+    crate::parallel::lease::validate_distributed(runtime, &handle)?;
+    let service = runtime
+        .service_ports()
+        .require_distributed("tail")
+        .map_err(|error| error.into_runtime_error())?;
+    service
+        .select_row_suffix(runtime.clone(), handle, limit)
+        .await
+        .map(Value::Distributed)
 }
 
 fn select(runtime: Option<&RuntimeContext>, value: Value, limit: usize) -> BuiltinResult<Value> {

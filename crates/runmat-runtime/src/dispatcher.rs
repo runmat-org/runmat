@@ -661,7 +661,8 @@ async fn try_distributed_builtin(
         )
         .with_identifier("RunMat:parallel:DistributedBuiltinUnsupported")
         .build()),
-        runmat_builtins::BuiltinDistributedPolicy::InspectHandles => Ok(None),
+        runmat_builtins::BuiltinDistributedPolicy::InspectHandles
+        | runmat_builtins::BuiltinDistributedPolicy::OwnerRowSuffix => Ok(None),
         runmat_builtins::BuiltinDistributedPolicy::MaterializeArguments => {
             let (context, service) = distributed_service(name, runtime)?;
             let materialized = args

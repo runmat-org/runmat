@@ -33,6 +33,9 @@ pub(super) fn infer(entry: &BuiltinCatalogEntry, request: &CallRequest) -> CallI
         BuiltinDistributedPolicy::MaterializeArguments => {
             super::super::distributed::infer_partition_local_call(entry, request)
         }
+        BuiltinDistributedPolicy::OwnerRowSuffix => {
+            super::super::distributed::infer_distributed_row_suffix(entry, request)
+        }
         BuiltinDistributedPolicy::Unsupported | BuiltinDistributedPolicy::InspectHandles => {
             super::infer_local(entry, request)
         }
