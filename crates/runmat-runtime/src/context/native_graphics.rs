@@ -8,7 +8,8 @@ use super::{
 use crate::builtins::plotting::state::{self, FigureSnapshotEntry};
 use crate::{build_runtime_error, RuntimeError};
 use runmat_plot::gui::host_loop::{WindowOpenPort, WindowOpenReceipt};
-use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef};
+use runmat_plot::plots::app_geometry::AppControlGeometry;
+use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
@@ -240,6 +241,41 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
                 snapshot: scene.snapshot,
             },
         )))
+    }
+
+    fn presented_app_geometry(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        slot: u32,
+    ) -> Result<Option<AppControlGeometry>, RuntimeError> {
+        if runtime.is_cancelled()
+            || self.0.closed.get()
+            || self.0.opener.is_closed()
+            || !self
+                .0
+                .callbacks
+                .upgrade()
+                .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
+            || !state::figure_scene_is_current(receiver, scene)
+        {
+            return Ok(None);
+        }
+        let windows = self
+            .0
+            .windows
+            .try_borrow()
+            .map_err(|_| error("native window owner is busy"))?;
+        Ok(windows
+            .get(&scene.figure())
+            .filter(|window| window.receiver.shares_lease(receiver))
+            .and_then(|window| {
+                window
+                    .receipt
+                    .frame_port()
+                    .presented_app_geometry(receiver, scene, slot)
+            }))
     }
 
     fn stage_scene(

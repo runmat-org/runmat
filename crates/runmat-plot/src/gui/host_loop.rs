@@ -6,6 +6,7 @@
 use super::frame_command::{FrameCommand, FrameError, FramePort};
 use super::lifecycle::{self, frame_ports};
 use super::{PlotWindow, WindowConfig};
+use crate::plots::app_geometry::AppGeometrySurface;
 use futures::channel::oneshot;
 use runmat_time::Instant;
 use std::collections::HashMap;
@@ -298,10 +299,10 @@ impl ApplicationHandler<FrameCommand> for HostApplication {
         let Some(mut frame) = command.begin() else {
             return;
         };
-        let figure = frame.take_figure();
+        let (figure, selected_scene) = frame.take_figure();
         let result = hosted
             .window
-            .set_figure(figure)
+            .set_frame_figure(figure, selected_scene)
             .map_err(|error| FrameError::Prepare(error.to_string()))
             .and_then(|()| {
                 hosted
@@ -326,7 +327,7 @@ impl ApplicationHandler<FrameCommand> for HostApplication {
             return;
         };
         let close = match &event {
-            WindowEvent::CloseRequested => true,
+            WindowEvent::CloseRequested | WindowEvent::Destroyed => true,
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 matches!(event.physical_key, PhysicalKey::Code(KeyCode::Escape))
                     || (matches!(event.physical_key, PhysicalKey::Code(KeyCode::KeyQ))
@@ -399,6 +400,15 @@ impl HostedWindow {
     }
 }
 
+impl Drop for HostedWindow {
+    fn drop(&mut self) {
+        if let Some(signal) = self._lifecycle_registration.signal() {
+            signal.store(true, Ordering::Release);
+        }
+        self.window.invalidate_app_geometry();
+    }
+}
+
 fn open_window(
     request: OpenRequest,
     target: &ActiveEventLoop,
@@ -451,7 +461,14 @@ fn open_window(
         let close_signal = lifecycle_registration
             .signal()
             .expect("nonzero registered window");
-        let port = FramePort::new(proxy.clone(), window.window.id(), close_signal);
+        let app_geometry = AppGeometrySurface::default();
+        window.app_geometry = Some(app_geometry.clone());
+        let port = FramePort::new(
+            proxy.clone(),
+            window.window.id(),
+            close_signal,
+            app_geometry,
+        );
         frame_registration
             .activate(port.clone())
             .map_err(WindowOpenError::Routing)?;
