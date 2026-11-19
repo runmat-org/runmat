@@ -271,6 +271,22 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
         )
         .unwrap(),
     ] {
+        let selector_metadata = if let Value::FunctionHandle(handle) = &selector {
+            // Selecting the repeatable predicate promotes this original name
+            // owner. Both selector and options aliases retain its claim.
+            let name = handle.clone().into_text_owner();
+            assert!(!name.has_retained_claim());
+            crate::context::host_allocation::HostAllocationPlan::retained_exact_output_bytes(
+                u64::try_from(
+                    runmat_value::Utf8Text::requested_bytes_for_capacity(name.capacity()).unwrap(),
+                )
+                .unwrap(),
+                usize::from(name.capacity() != 0),
+            )
+            .unwrap()
+        } else {
+            0
+        };
         for replace in [true, false] {
             let options = [
                 Value::from("DataVariables"),
@@ -287,9 +303,13 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
             ))
             .unwrap();
             assert_eq!(result.value(), &x);
-            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+            assert_eq!(ledger.snapshot().live_reserved_bytes, selector_metadata);
             drop(result);
+            drop(options);
+            assert_eq!(ledger.snapshot().live_reserved_bytes, selector_metadata);
         }
+        drop(selector);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
     let empty_table = |height| {
         block_on(crate::builtins::table::builtins::array2table_builtin(
