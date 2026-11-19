@@ -1,4 +1,4 @@
-//! Test-gated default property section for an exact issued scalar receiver.
+//! Test-gated default property section for exact issued object receivers.
 
 use super::{append_member_lines, Value};
 use crate::class_registry::SelectedReceiverView;
@@ -14,7 +14,21 @@ use runmat_types::MemberAccess;
 fn selected_object_property_section(
     runtime: &RuntimeContext,
     value: Value,
-) -> Result<impl std::future::Future<Output = Result<Vec<String>, RuntimeError>>, RuntimeError> {
+) -> Result<
+    Option<impl std::future::Future<Output = Result<Vec<String>, RuntimeError>>>,
+    RuntimeError,
+> {
+    match &value {
+        Value::Object(_) | Value::HandleObject(_) | Value::ObjectArray(_) => {}
+        // A value nested in an ordinary container does not select the
+        // object-property branch. Leave its display to the caller.
+        Value::Cell(_) | Value::Struct(_) | Value::StructArray(_) => return Ok(None),
+        _ => {
+            return Err(unavailable(
+                "other array representations require their display owner",
+            ))
+        }
+    }
     require_unbounded_workspace(
         Some(runtime),
         "details",
@@ -22,9 +36,9 @@ fn selected_object_property_section(
     )?;
     let scope = runtime.prepare_poll_scope()?;
     let receiver = RootedValue::in_context(value, runtime)?;
-    Ok(scope.construct_result_unboxed(move |runtime| async move {
-        property_section(&runtime, receiver).await
-    }))
+    Ok(Some(scope.construct_result_unboxed(
+        move |runtime| async move { property_section(&runtime, receiver).await },
+    )))
 }
 
 async fn property_section(
@@ -36,7 +50,20 @@ async fn property_section(
         "details",
         "object property rendering requires an unbounded workspace",
     )?;
-    let selected = checked_live_scalar(receiver.value())?;
+    let (selected, scalar) = match receiver.value() {
+        Value::ObjectArray(array) if array.len() != 1 => {
+            (checked_array_declaration(runtime, array).await?, None)
+        }
+        Value::ObjectArray(array) => {
+            let element = &array.data()[0];
+            let selected = checked_live_scalar(element, true)?;
+            if selected.declarations().class() != array.class_name() {
+                return Err(unavailable("scalar array has a different nominal class"));
+            }
+            (selected, Some(element))
+        }
+        value => (checked_live_scalar(value, true)?, Some(value)),
+    };
     let layout = selected.display_layout()?;
     let mut properties = Vec::new();
     for (name, property) in layout.properties() {
@@ -58,12 +85,18 @@ async fn property_section(
             "abstract or static property presentation remains unavailable",
         ));
     }
+    let Some(scalar) = scalar else {
+        return Ok(properties
+            .into_iter()
+            .map(|(_, name, _)| format!("    {}", name.display_name()))
+            .collect());
+    };
     let mut lines = Vec::new();
     for (_, name, _) in properties {
         let field = crate::call::argument_text::copy_parts(&[name.display_name()], Some(runtime))?;
         let value = crate::object::resolve::read_default_member_sequence_text_with_optional_access(
             Some(runtime),
-            receiver.value().clone(),
+            scalar.clone(),
             field,
             false,
             None,
@@ -73,7 +106,7 @@ async fn property_section(
         .try_into_single()?;
         // A getter may suspend, replace a same-named registry class, or revoke
         // authority. Recheck the actual receiver, never the current class name.
-        let live = checked_live_scalar(receiver.value())?;
+        let live = checked_live_scalar(scalar, true)?;
         if !std::sync::Arc::ptr_eq(selected.declarations(), live.declarations()) {
             return Err(unavailable(
                 "receiver declaration changed during property rendering",
@@ -89,7 +122,73 @@ async fn property_section(
     Ok(lines)
 }
 
-fn checked_live_scalar(receiver: &Value) -> Result<SelectedReceiverView, RuntimeError> {
+async fn checked_array_declaration(
+    runtime: &RuntimeContext,
+    array: &runmat_value::ObjectArray,
+) -> Result<SelectedReceiverView, RuntimeError> {
+    const CHUNK: usize = 128;
+    let mut selected: Option<SelectedReceiverView> = None;
+    let mut accept = |current: SelectedReceiverView| {
+        if current.declarations().class() != array.class_name()
+            || selected.as_ref().is_some_and(|earlier| {
+                !std::sync::Arc::ptr_eq(earlier.declarations(), current.declarations())
+            })
+        {
+            return Err(unavailable(
+                "object array mixes distinct class declarations",
+            ));
+        }
+        if selected.is_none() {
+            selected = Some(current);
+        }
+        Ok(())
+    };
+    let mut cooperation = runtime.cpu_cooperation();
+    if array.is_empty() {
+        if array.has_unselected_provenance() {
+            return Err(unavailable(
+                "empty array includes unselected declaration provenance",
+            ));
+        }
+        for chunk in array.selected_provenance().chunks(CHUNK) {
+            for facts in chunk {
+                accept(crate::class_registry::checked_receiver_facts(facts)?)?;
+            }
+            array_checkpoint(runtime, &mut cooperation, chunk.len()).await?;
+        }
+    } else {
+        for chunk in array.data().chunks(CHUNK) {
+            for element in chunk {
+                // A nonscalar listing describes the class, not any element's
+                // dynamic properties or property values.
+                accept(checked_live_scalar(element, false)?)?;
+            }
+            array_checkpoint(runtime, &mut cooperation, chunk.len()).await?;
+        }
+    }
+    selected.ok_or_else(|| unavailable("object array has no issuing declaration receipt"))
+}
+
+async fn array_checkpoint(
+    runtime: &RuntimeContext,
+    cooperation: &mut crate::execution::CpuCooperationBudget,
+    checked: usize,
+) -> Result<(), RuntimeError> {
+    cooperation
+        .checkpoint(checked as u64)
+        .await
+        .map_err(|source| source.into_runtime_error_in_context(Some(runtime)))?;
+    require_unbounded_workspace(
+        Some(runtime),
+        "details",
+        "allocation policy changed while checking object array declarations",
+    )
+}
+
+fn checked_live_scalar(
+    receiver: &Value,
+    with_values: bool,
+) -> Result<SelectedReceiverView, RuntimeError> {
     let check = |object: &runmat_value::ObjectInstance, is_handle| {
         let selected = crate::class_registry::checked_receiver_projection(object)?
             .ok_or_else(|| unavailable("object has no issuing declaration receipt"))?;
@@ -98,7 +197,7 @@ fn checked_live_scalar(receiver: &Value) -> Result<SelectedReceiverView, Runtime
                 "receiver representation differs from its class kind",
             ));
         }
-        if object.dynamic_property_definitions().next().is_some() {
+        if with_values && object.dynamic_property_definitions().next().is_some() {
             return Err(unavailable(
                 "dynamic-property presentation remains unavailable",
             ));

@@ -127,9 +127,9 @@ public nonhidden properties through the canonical receiver/property authority;
 do not read arbitrary object storage or call overloaded `disp`, `display` or
 `subsref`. Keep dependent-getter failures and cancellation visible.
 
-Nonscalar/empty object arrays need names without scalar value reads. Dynamic
-properties need their actual Hidden/GetAccess metadata on the selected scalar
-receiver. Deleted handles need the canonical validity owner. Inheritance needs
+Nonscalar and empty object arrays list names without scalar value reads.
+Dynamic properties need their actual Hidden/GetAccess metadata on the selected
+scalar receiver. Deleted handles need the canonical validity owner. Inheritance needs
 the exact selected ancestry, not a later registry publication.
 
 Emit completed text through the existing session console owner, with its capture,
@@ -155,11 +155,20 @@ If a getter deletes the handle, the renderer discards the partial listing.
 
 The staged operation propagates getter errors and refuses finite workspaces
 before rooting or reading the receiver. Inherited declarations, deleted handle
-display, dynamic properties, object arrays, static and abstract properties, and
-complete methods, events, and superclass sections remain open. The receiver's
+display, dynamic properties, static and abstract properties, and complete
+methods, events, and superclass sections remain open. The receiver's
 ordinary method facts retain their original access, role and display attributes,
 including unknown attributes. The property fixture emits no console output and
 does not register `details`.
+
+An issued object array with several elements lists declared properties without
+reading values or dynamic properties from its elements. An empty selection
+uses the exact declaration receipts retained by the existing object array
+owner. The name list requires the same sealed class declaration throughout.
+A matching class name alone does not qualify an array that mixes products or
+lacks provenance. A one-element array uses the scalar property reader. Cells
+and structs stay on the ordinary display route, even if they contain objects.
+This stage does not render an array header or publish a report.
 
 ## Keep constructor declarations separate from dispatch
 

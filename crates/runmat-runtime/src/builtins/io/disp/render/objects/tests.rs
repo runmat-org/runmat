@@ -259,8 +259,34 @@ fn selected_scalar_property_section(is_handle: bool) {
         Value::Object(object)
     };
     let value = RootedValue::in_context(value, &runtime).unwrap();
-    let section = |runtime| selected_object_property_section(runtime, value.value().clone());
-    let work = section(&runtime).unwrap();
+    let section = |runtime| {
+        selected_object_property_section(runtime, value.value().clone())
+            .map(|result| result.expect("issued scalar must select the object renderer"))
+    };
+    let class = layout.class().clone();
+    let issued_array = |len| {
+        Value::ObjectArray(
+            runmat_value::ObjectArray::row(class.clone(), vec![value.value().clone(); len])
+                .unwrap(),
+        )
+    };
+    if is_handle {
+        let names = selected_object_property_section(&runtime, issued_array(2))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            futures::executor::block_on(names).unwrap(),
+            ["    zeta", "    alpha"]
+        );
+        assert_eq!(
+            calls.get(),
+            0,
+            "names-only handle list cannot call the getter"
+        );
+    }
+    let work = selected_object_property_section(&runtime, issued_array(1))
+        .unwrap()
+        .unwrap();
     let foreign = exact_fixture_runtime();
     let _foreign = foreign.enter();
     let lines = futures::executor::block_on(work).expect("read in the issuing scope");
@@ -301,7 +327,9 @@ fn selected_object_property_section_refuses_unknown_or_managed_layout_before_get
     let runtime = exact_fixture_runtime();
     let _scope = runtime.enter();
     let (object, _) = selected_receiver(&runtime, false, false);
-    let future = selected_object_property_section(&runtime, Value::Object(object)).unwrap();
+    let future = selected_object_property_section(&runtime, Value::Object(object))
+        .unwrap()
+        .unwrap();
     assert_eq!(
         futures::executor::block_on(future)
             .unwrap_err()
@@ -320,4 +348,60 @@ fn selected_object_property_section_refuses_unknown_or_managed_layout_before_get
     );
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
+fn selected_object_arrays_list_names_from_exact_retained_provenance() {
+    let runtime = exact_fixture_runtime();
+    let _scope = runtime.enter();
+    let (object, _) = selected_receiver(&runtime, true, false);
+    let class = object.class_name().clone();
+    let first = Value::Object(object);
+    let (other_product, _) = selected_receiver(&runtime, true, false);
+    let array =
+        runmat_value::ObjectArray::row(class.clone(), vec![first.clone(), first.clone()]).unwrap();
+    let names = |value| {
+        futures::executor::block_on(
+            selected_object_property_section(&runtime, value)
+                .unwrap()
+                .unwrap(),
+        )
+    };
+    // There is no getter invoker installed. Rendering values would fail.
+    assert_eq!(
+        names(Value::ObjectArray(array.clone())).unwrap(),
+        ["    zeta", "    alpha"]
+    );
+    let empty =
+        crate::execution::object_array::select(&array, std::iter::empty(), &[0, 2], Some(&runtime))
+            .unwrap();
+    assert_eq!(
+        names(empty.value().clone()).unwrap(),
+        ["    zeta", "    alpha"]
+    );
+    let unissued = runmat_value::ObjectArray::empty(class.clone(), vec![0, 2]).unwrap();
+    assert!(names(Value::ObjectArray(unissued)).is_err());
+    let mixed =
+        runmat_value::ObjectArray::row(class, vec![first.clone(), Value::Object(other_product)])
+            .unwrap();
+    assert_eq!(
+        names(Value::ObjectArray(mixed.clone()))
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:details:DisplayUnavailable")
+    );
+    let empty_mixed =
+        crate::execution::object_array::select(&mixed, std::iter::empty(), &[0, 2], Some(&runtime))
+            .unwrap();
+    assert_eq!(
+        names(empty_mixed.value().clone()).unwrap_err().identifier(),
+        Some("RunMat:details:DisplayUnavailable")
+    );
+    let cell = Value::Cell(runmat_value::CellArray::new(vec![first], 1, 1).unwrap());
+    let structure = Value::Struct(runmat_value::StructValue::new());
+    for ordinary in [cell, structure] {
+        assert!(selected_object_property_section(&runtime, ordinary)
+            .unwrap()
+            .is_none());
+    }
 }
