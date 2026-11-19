@@ -129,6 +129,22 @@ fn legacy_dist_size_is_a_row_and_does_not_allocate_the_requested_weight_matrix()
         let error = evaluate(None, args.view()).unwrap_err();
         assert_eq!(error.identifier(), DIST_UNSUPPORTED_FORM.identifier);
     }
+
+    let selected = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let _selected_outputs = {
+        let _active = selected.enter();
+        crate::output_count::push_output_count(Some(2)).unwrap()
+    };
+    let foreign = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let _active = foreign.enter();
+    let _foreign_outputs = crate::output_count::push_output_count(Some(1)).unwrap();
+    let input = [Value::Num(1.)];
+    let arguments = crate::call::BuiltinArguments::from_borrowed(&input, Some(&selected)).unwrap();
+    let error = super::super::dist_builtin_registered(Some(selected), arguments).unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        runmat_builtins::DIST_TOO_MANY_OUTPUTS.identifier
+    );
 }
 
 struct Finite(ManagedHostEffectLedger);

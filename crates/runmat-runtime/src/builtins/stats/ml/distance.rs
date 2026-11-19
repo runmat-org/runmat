@@ -55,10 +55,11 @@ fn dist_builtin_registered(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    crate::output_count::validate_fixed_outputs(
+    crate::output_count::validate_bounded_outputs_in(
         &runmat_builtins::DIST_DESCRIPTOR,
         &runmat_builtins::DIST_TOO_MANY_OUTPUTS,
         "dist",
+        runtime.as_ref(),
     )?;
     legacy_dist::evaluate(runtime.as_ref(), args.view())
 }

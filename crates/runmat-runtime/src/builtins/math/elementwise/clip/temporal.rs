@@ -12,7 +12,6 @@ use runmat_value::{
     NumericDType, ObjectInstance,
 };
 use std::borrow::Cow;
-use std::cmp::Ordering;
 
 fn require_builtin_storage(object: &ObjectInstance) -> BuiltinResult<()> {
     if object.selected_class().is_some() || object.has_native_payload() {
