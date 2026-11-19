@@ -43,9 +43,10 @@ async fn read_parquet_table_impl(
     options: &ParquetReadOptions,
 ) -> BuiltinResult<Value> {
     use super::parquet_temporal::{
-        time_to_duration_days, MICROS_PER_DAY, MILLIS_PER_DAY, NANOS_PER_DAY,
+        time_to_duration_days, timestamp_to_instant, MICROS_PER_DAY, MILLIS_PER_DAY, NANOS_PER_DAY,
     };
     use ::parquet::arrow::{arrow_reader::ParquetRecordBatchReaderBuilder, ProjectionMask};
+    use ::parquet::basic::LogicalType;
     use arrow_array::{
         types::{Date32Type, Date64Type, Int32Type},
         Array, BooleanArray, DictionaryArray, Float32Array, Float64Array, Int16Array, Int32Array,
@@ -73,7 +74,71 @@ async fn read_parquet_table_impl(
     let selected_projection =
         ProjectionMask::roots(builder.parquet_schema(), selected_indices.to_vec());
     let row_groups = selected_row_groups(builder.metadata().num_row_groups(), options)?;
-    let batch_reader = builder
+    let mut columns = selected_names
+        .iter()
+        .map(|name| {
+            let (_, field) = schema.column_with_name(name).ok_or_else(|| {
+                invalid_variable(format!(
+                    "parquetread: schema is missing projected column '{name}'"
+                ))
+            })?;
+            let adjusted_to_utc = match field.data_type() {
+                DataType::Timestamp(..) => builder
+                    .parquet_schema()
+                    .columns()
+                    .iter()
+                    .find(|column| column.path().parts() == std::slice::from_ref(name))
+                    .and_then(|column| match column.logical_type_ref() {
+                        Some(LogicalType::Timestamp(timestamp)) => {
+                            Some(timestamp.is_adjusted_to_u_t_c)
+                        }
+                        _ => None,
+                    }),
+                _ => None,
+            };
+            ParquetColumnBuilder::from_arrow(field.data_type(), adjusted_to_utc)
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let zoned = columns
+        .iter()
+        .any(|column| matches!(column, ParquetColumnBuilder::ZonedDateTime { .. }));
+    let authority_error = |source| {
+        crate::context::host_allocation::host_allocation_runtime_error(
+            runtime,
+            "RunMat:parquetread:HostAllocation",
+            "parquetread: the selected Arrow workspace changed",
+            source,
+        )
+    };
+    let selected = if zoned {
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "parquetread",
+            "zoned Parquet decoding requires an unrestricted Arrow workspace",
+        )?;
+        let selected = runtime
+            .map(crate::context::host_allocation::CapturedHostAllocation::capture)
+            .transpose()
+            .map_err(authority_error)?;
+        if selected
+            .as_ref()
+            .is_some_and(|owner| owner.control_owner().is_some())
+        {
+            return Err(authority_error(
+                crate::context::host_allocation::HostAllocationError::StaleAuthority,
+            ));
+        }
+        selected
+    } else {
+        None
+    };
+    let check_authority = || -> BuiltinResult<()> {
+        if let Some((runtime, selected)) = runtime.zip(selected.as_ref()) {
+            selected.check(runtime).map_err(authority_error)?;
+        }
+        Ok(())
+    };
+    let mut batch_reader = builder
         .with_projection(selected_projection)
         .with_row_groups(row_groups)
         .build()
@@ -88,19 +153,11 @@ async fn read_parquet_table_impl(
             )
         })?;
 
-    let mut columns = selected_names
-        .iter()
-        .map(|name| {
-            let (_, field) = schema.column_with_name(name).ok_or_else(|| {
-                invalid_variable(format!(
-                    "parquetread: schema is missing projected column '{name}'"
-                ))
-            })?;
-            ParquetColumnBuilder::from_arrow(field.data_type())
-        })
-        .collect::<BuiltinResult<Vec<_>>>()?;
-
-    for batch in batch_reader {
+    loop {
+        check_authority()?;
+        let Some(batch) = batch_reader.next() else {
+            break;
+        };
         let batch = batch.map_err(|err| {
             table_error_with_source(
                 &TABLE_ERROR_UNSUPPORTED_FILE,
@@ -111,14 +168,31 @@ async fn read_parquet_table_impl(
                 err,
             )
         })?;
+        check_authority()?;
         append_record_batch(&batch, &selected_names, &mut columns)?;
     }
 
-    let values = columns
-        .into_iter()
-        .map(|column| column.into_value(runtime))
-        .collect::<BuiltinResult<Vec<_>>>()?;
-    return table_from_columns_with_properties(selected_names, values, None);
+    let mut values = Vec::with_capacity(columns.len());
+    let mut roots = Vec::with_capacity(if zoned { columns.len() } else { 0 });
+    for column in columns {
+        check_authority()?;
+        let value = column.into_value(runtime).await?;
+        check_authority()?;
+        if zoned {
+            // Another canonical zoned constructor can suspend. Keep the
+            // already completed columns alive through that suspension.
+            let (value, lease) =
+                crate::execution::RootedValue::in_optional_context(value, runtime)?
+                    .into_value_and_lease();
+            roots.push(lease);
+            values.push(value);
+        } else {
+            values.push(value);
+        }
+    }
+    let table = table_from_columns_with_properties(selected_names, values, None)?;
+    check_authority()?;
+    return Ok(table);
 
     fn append_record_batch(
         batch: &RecordBatch,
@@ -250,26 +324,29 @@ async fn read_parquet_table_impl(
                     |a, i| a.value(i),
                 )?,
                 DataType::Timestamp(unit, _) => match unit {
-                    arrow_schema::TimeUnit::Second => {
-                        push_temporal::<TimestampSecondArray>(array, builder, |a, i| {
-                            seconds_since_unix_to_datenum(a.value(i) as f64)
+                    TimeUnit::Second => {
+                        push_timestamp::<TimestampSecondArray>(array, builder, 1, |a, i| {
+                            a.value(i)
                         })?
                     }
-                    arrow_schema::TimeUnit::Millisecond => {
-                        push_temporal::<TimestampMillisecondArray>(array, builder, |a, i| {
-                            millis_since_unix_to_datenum(a.value(i) as f64)
-                        })?
-                    }
-                    arrow_schema::TimeUnit::Microsecond => {
-                        push_temporal::<TimestampMicrosecondArray>(array, builder, |a, i| {
-                            seconds_since_unix_to_datenum(a.value(i) as f64 / 1_000_000.0)
-                        })?
-                    }
-                    arrow_schema::TimeUnit::Nanosecond => {
-                        push_temporal::<TimestampNanosecondArray>(array, builder, |a, i| {
-                            seconds_since_unix_to_datenum(a.value(i) as f64 / 1_000_000_000.0)
-                        })?
-                    }
+                    TimeUnit::Millisecond => push_timestamp::<TimestampMillisecondArray>(
+                        array,
+                        builder,
+                        1_000,
+                        |a, i| a.value(i),
+                    )?,
+                    TimeUnit::Microsecond => push_timestamp::<TimestampMicrosecondArray>(
+                        array,
+                        builder,
+                        1_000_000,
+                        |a, i| a.value(i),
+                    )?,
+                    TimeUnit::Nanosecond => push_timestamp::<TimestampNanosecondArray>(
+                        array,
+                        builder,
+                        1_000_000_000,
+                        |a, i| a.value(i),
+                    )?,
                 },
                 DataType::Dictionary(_, value_type)
                     if matches!(value_type.as_ref(), DataType::Utf8) =>
@@ -390,6 +467,38 @@ async fn read_parquet_table_impl(
                     time_to_duration_days(value_at(array, row), ticks_per_day).ok_or_else(
                         || invalid_variable("parquetread: TIME value is outside [0, 24 hours)"),
                     )?,
+                );
+            }
+        }
+        Ok(())
+    }
+
+    fn push_timestamp<A: Array + 'static>(
+        array: &dyn Array,
+        builder: &mut ParquetColumnBuilder,
+        per_second: i64,
+        value_at: impl Fn(&A, usize) -> i64,
+    ) -> BuiltinResult<()> {
+        let array = array
+            .as_any()
+            .downcast_ref::<A>()
+            .ok_or_else(|| invalid_variable("parquetread: invalid TIMESTAMP column"))?;
+        for row in 0..array.len() {
+            let ticks = (!array.is_null(row)).then(|| value_at(array, row));
+            if let ParquetColumnBuilder::ZonedDateTime { instants, .. } = builder {
+                let instant = ticks
+                    .map(|ticks| {
+                        timestamp_to_instant(ticks, per_second).ok_or_else(|| {
+                            invalid_variable("parquetread: invalid TIMESTAMP instant")
+                        })
+                    })
+                    .transpose()?;
+                instants.push(instant);
+            } else {
+                builder.push_datetime(
+                    ticks.map(|ticks| {
+                        seconds_since_unix_to_datenum(ticks as f64 / per_second as f64)
+                    }),
                 );
             }
         }
@@ -538,6 +647,11 @@ enum ParquetColumnBuilder {
         values: Vec<f64>,
     },
     #[cfg(not(target_arch = "wasm32"))]
+    ZonedDateTime {
+        zone: std::sync::Arc<str>,
+        instants: Vec<Option<runmat_value::zoned_datetime::PosixInstant>>,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
     Duration {
         days: Vec<f64>,
     },
@@ -545,7 +659,10 @@ enum ParquetColumnBuilder {
 
 impl ParquetColumnBuilder {
     #[cfg(not(target_arch = "wasm32"))]
-    fn from_arrow(data_type: &arrow_schema::DataType) -> BuiltinResult<Self> {
+    fn from_arrow(
+        data_type: &arrow_schema::DataType,
+        adjusted_to_utc: Option<bool>,
+    ) -> BuiltinResult<Self> {
         use arrow_schema::DataType;
         let integer = match data_type {
             DataType::Int8 => Some(IntValue::I8(0)),
@@ -573,9 +690,26 @@ impl ParquetColumnBuilder {
             {
                 Self::Text { values: Vec::new() }
             }
-            DataType::Date32 | DataType::Date64 | DataType::Timestamp(_, _) => {
-                Self::DateTime { values: Vec::new() }
+            DataType::Timestamp(_, zone) => {
+                let zone = zone.as_ref().filter(|zone| !zone.is_empty());
+                match (adjusted_to_utc, zone) {
+                    (Some(false), Some(_)) => {
+                        return Err(invalid_variable(
+                            "parquetread: timezone metadata conflicts with a local TIMESTAMP",
+                        ))
+                    }
+                    (Some(true), None) => Self::ZonedDateTime {
+                        zone: "UTC".into(),
+                        instants: Vec::new(),
+                    },
+                    (_, Some(zone)) => Self::ZonedDateTime {
+                        zone: zone.clone(),
+                        instants: Vec::new(),
+                    },
+                    (_, None) => Self::DateTime { values: Vec::new() },
+                }
             }
+            DataType::Date32 | DataType::Date64 => Self::DateTime { values: Vec::new() },
             DataType::Time32(arrow_schema::TimeUnit::Millisecond)
             | DataType::Time64(
                 arrow_schema::TimeUnit::Microsecond | arrow_schema::TimeUnit::Nanosecond,
@@ -645,13 +779,20 @@ impl ParquetColumnBuilder {
                 _ => unreachable!("parquetread column kind changed within one Arrow array"),
             },
             #[cfg(not(target_arch = "wasm32"))]
+            Self::ZonedDateTime { .. } => {
+                unreachable!("parquetread zoned timestamps use push_timestamp")
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             Self::Duration { .. } => {
                 unreachable!("parquetread duration columns use push_duration")
             }
         }
     }
 
-    fn into_value(self, runtime: Option<&crate::context::RuntimeContext>) -> BuiltinResult<Value> {
+    async fn into_value(
+        self,
+        runtime: Option<&crate::context::RuntimeContext>,
+    ) -> BuiltinResult<Value> {
         match self {
             Self::Number { values } => Tensor::new(values.clone(), vec![values.len(), 1])
                 .map(Value::Tensor)
@@ -676,6 +817,13 @@ impl ParquetColumnBuilder {
                     tensor,
                     "yyyy-MM-dd HH:mm:ss",
                 )
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::ZonedDateTime { zone, instants } => {
+                crate::builtins::datetime::datetime_object_from_zoned_instants(
+                    runtime, &zone, &instants,
+                )
+                .await
             }
             #[cfg(not(target_arch = "wasm32"))]
             Self::Duration { days } => {

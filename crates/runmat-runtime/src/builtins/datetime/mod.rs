@@ -75,6 +75,8 @@ pub(crate) use self::component_builtins::{
     __runmat_wasm_register_builtin_year_builtin,
 };
 use self::construction::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use self::constructor_builtin::zoned::datetime_object_from_zoned_instants;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::constructor_builtin::__runmat_wasm_register_builtin_datetime_builtin;
 pub use self::conversion::datetime_summary;

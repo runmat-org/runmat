@@ -1,8 +1,21 @@
-//! Parquet TIME values map to canonical duration days at the I/O boundary.
+//! Parquet logical TIME/TIMESTAMP conversions at the I/O boundary.
+
+use runmat_value::zoned_datetime::{PosixInstant, NANOS_PER_SECOND};
 
 pub(super) const MILLIS_PER_DAY: i64 = 86_400_000;
 pub(in crate::builtins::table) const MICROS_PER_DAY: i64 = 86_400_000_000;
 pub(super) const NANOS_PER_DAY: i64 = 86_400_000_000_000;
+
+pub(in crate::builtins::table) fn instant_to_micros(instant: PosixInstant) -> Option<i64> {
+    let (seconds, nanos) = instant.parts();
+    i64::try_from(i128::from(seconds) * 1_000_000 + i128::from(nanos / 1_000)).ok()
+}
+
+pub(super) fn timestamp_to_instant(ticks: i64, per_second: i64) -> Option<PosixInstant> {
+    let seconds = ticks.div_euclid(per_second);
+    let nanos = ticks.rem_euclid(per_second) * (i64::from(NANOS_PER_SECOND) / per_second);
+    PosixInstant::new(seconds, u32::try_from(nanos).ok()?)
+}
 
 pub(super) fn time_to_duration_days(ticks: i64, ticks_per_day: i64) -> Option<f64> {
     (0..ticks_per_day)

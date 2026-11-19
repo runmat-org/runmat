@@ -1,16 +1,21 @@
 use super::controls::{Encoding, Options, RowGroups};
 use super::{invalid, BuiltinResult, StructValue, Value, NAME};
-use crate::builtins::table::import::parquet_temporal::duration_days_to_micros;
+use crate::builtins::table::import::parquet_temporal::{
+    duration_days_to_micros, instant_to_micros,
+};
 use arrow_array::{
     ArrayRef, BooleanArray, Float32Array, Float64Array, Int16Array, Int32Array, Int64Array,
-    Int8Array, RecordBatch, StringArray, Time64MicrosecondArray, UInt16Array, UInt32Array,
-    UInt64Array, UInt8Array,
+    Int8Array, RecordBatch, StringArray, Time64MicrosecondArray, TimestampMicrosecondArray,
+    UInt16Array, UInt32Array, UInt64Array, UInt8Array,
 };
 use arrow_schema::{DataType, Field, Schema};
 use parquet::arrow::ArrowWriter;
 use parquet::file::properties::{WriterProperties, WriterVersion};
 use parquet::schema::types::ColumnPath;
-use runmat_value::IntegerStorage;
+use runmat_value::{
+    zoned_datetime::{civil_serial, ZonedArray},
+    IntegerStorage, ObjectInstance,
+};
 use std::sync::Arc;
 
 pub(super) fn encode(
@@ -151,13 +156,68 @@ fn column(value: &Value, height: usize, legacy: bool) -> BuiltinResult<ArrayRef>
         _ if crate::builtins::duration::is_duration_object(value) => {
             duration_column(value, height)?
         }
+        Value::Object(object) if object.is_class(runmat_types::standard::DATETIME) => {
+            datetime_column(object, height)?
+        }
         _ => {
             return Err(invalid(
-                "expected a host real numeric, logical, character, string, or duration column",
+                "expected a host real numeric, logical, character, string, duration, or datetime column",
             ))
         }
     };
     Ok(array)
+}
+
+fn datetime_column(column: &ObjectInstance, height: usize) -> BuiltinResult<ArrayRef> {
+    if column.selected_class().is_some() || column.has_native_payload() {
+        return Err(invalid(
+            "datetime columns require built-in datetime storage",
+        ));
+    }
+    if let Some(instants) = ZonedArray::from_object(column).map_err(invalid)? {
+        if !column_shape(instants.shape(), height) {
+            return Err(invalid("expected a single datetime column"));
+        }
+        let ticks = (0..height)
+            .map(|row| {
+                instants
+                    .at(row)
+                    .map_err(invalid)?
+                    .map(|instant| {
+                        instant_to_micros(instant).ok_or_else(|| {
+                            invalid("datetime exceeds the Parquet microsecond range")
+                        })
+                    })
+                    .transpose()
+            })
+            .collect::<BuiltinResult<Vec<_>>>()?;
+        // Values are already UTC instants. The Arrow field carries their
+        // original zone without a second conversion or local host lookup.
+        return Ok(Arc::new(
+            TimestampMicrosecondArray::from(ticks).with_timezone(instants.zone()),
+        ));
+    }
+    let civil_micros = |days| {
+        if f64::is_nan(days) {
+            return Ok(None);
+        }
+        let civil = crate::builtins::datetime::naive_from_datenum(days)
+            .map_err(|cause| invalid(cause.message()))?;
+        // Unix civil epoch arithmetic; the Arrow field has no TimeZone.
+        Ok(Some(civil.and_utc().timestamp_micros()))
+    };
+    let ticks = match civil_serial(column).map_err(invalid)? {
+        Some(Value::Num(days)) if height == 1 => vec![civil_micros(*days)?],
+        Some(Value::Tensor(days)) if column_shape(days.shape(), height) => days
+            .as_f64_slice()
+            .ok_or_else(|| invalid("datetime columns require host civil serial storage"))?
+            .iter()
+            .copied()
+            .map(civil_micros)
+            .collect::<BuiltinResult<Vec<_>>>()?,
+        _ => return Err(invalid("expected a single datetime column")),
+    };
+    Ok(Arc::new(TimestampMicrosecondArray::from(ticks)))
 }
 
 fn duration_column(value: &Value, height: usize) -> BuiltinResult<ArrayRef> {
@@ -207,6 +267,9 @@ fn integer(values: &IntegerStorage, legacy: bool) -> ArrayRef {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::builtins::datetime::{
+        datetime_object_from_serial_tensor, datetime_object_from_zoned_instants,
+    };
     use crate::builtins::duration::{
         duration_host_component, duration_object_from_days_tensor, is_duration_object,
     };
@@ -219,7 +282,7 @@ mod tests {
     use arrow_schema::TimeUnit;
     use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
     use parquet::basic::{Compression, LogicalType, TimeUnit as ParquetTimeUnit};
-    use runmat_value::{NumericStorage, Tensor};
+    use runmat_value::{zoned_datetime::PosixInstant, NumericStorage, Tensor};
 
     #[test]
     fn parquetwrite_emits_exact_columns_and_row_groups() {
@@ -234,16 +297,36 @@ mod tests {
             "hh:mm:ss",
         )
         .unwrap();
+        let civil_days = [719_528.5, f64::NAN, 719_529.75];
+        let civil = datetime_object_from_serial_tensor(
+            None,
+            Tensor::new(civil_days.to_vec(), vec![3, 1]).unwrap(),
+            "yyyy-MM-dd",
+        )
+        .unwrap();
+        let zone = "America/New_York";
+        let instants = [
+            PosixInstant::new(-1, 999_999_999),
+            None,
+            PosixInstant::new(1_730_611_800, 123_456_789),
+        ];
+        let zoned =
+            futures::executor::block_on(datetime_object_from_zoned_instants(None, zone, &instants))
+                .unwrap();
         let vars = StructValue::from_fields_unbounded([
             ("original".into(), Value::Tensor(data)),
             ("elapsed".into(), elapsed),
+            ("civil".into(), civil),
+            ("zoned".into(), zoned),
         ]);
         let args: BuiltinArguments = RootedValues::new(vec![
             Value::string("VariableNames"),
             Value::StringArray(
                 runmat_value::StringArray::new(
-                    vec!["μ count".to_owned(), "elapsed".to_owned()],
-                    vec![1, 2],
+                    ["μ count", "elapsed", "civil", "zoned"]
+                        .map(str::to_owned)
+                        .to_vec(),
+                    vec![1, 4],
                 )
                 .unwrap(),
             ),
@@ -258,7 +341,9 @@ mod tests {
         ])
         .unwrap()
         .into();
-        let names = vec!["original".to_owned(), "elapsed".to_owned()];
+        let names = ["original", "elapsed", "civil", "zoned"]
+            .map(str::to_owned)
+            .to_vec();
         let opts = Options::parse(args.view(), names.clone(), 3).unwrap();
         let encoded = encode(3, &names, &vars, opts).unwrap();
         let directory = tempfile::tempdir().unwrap();
@@ -275,6 +360,19 @@ mod tests {
             reader.parquet_schema().column(1).logical_type(),
             Some(LogicalType::time(false, ParquetTimeUnit::MICROS)),
         );
+        for (column, tz) in [(2, None), (3, Some(zone))] {
+            assert_eq!(
+                reader.schema().field(column).data_type(),
+                &DataType::Timestamp(TimeUnit::Microsecond, tz.map(Arc::from)),
+            );
+            assert_eq!(
+                reader.parquet_schema().column(column).logical_type(),
+                Some(LogicalType::timestamp(
+                    tz.is_some(),
+                    ParquetTimeUnit::MICROS
+                )),
+            );
+        }
         let groups = reader.metadata().row_groups();
         assert_eq!(
             groups
@@ -288,6 +386,8 @@ mod tests {
             .all(|group| group.column(0).compression() == Compression::GZIP(Default::default())));
         let mut actual = Vec::new();
         let mut times = Vec::new();
+        let mut civil_ticks = Vec::new();
+        let mut utc_ticks = Vec::new();
         for batch in reader.build().unwrap() {
             let batch = batch.unwrap();
             actual.extend_from_slice(
@@ -307,9 +407,25 @@ mod tests {
                 (0..column.len())
                     .map(|index| (!column.is_null(index)).then(|| column.value(index))),
             );
+            for (column, ticks) in [(2, &mut civil_ticks), (3, &mut utc_ticks)] {
+                let values = batch
+                    .column(column)
+                    .as_any()
+                    .downcast_ref::<TimestampMicrosecondArray>()
+                    .unwrap();
+                ticks.extend(
+                    (0..values.len())
+                        .map(|index| (!values.is_null(index)).then(|| values.value(index))),
+                );
+            }
         }
         assert_eq!(actual, exact);
         assert_eq!(times, [Some(11), None, Some(6_543_210)]);
+        assert_eq!(
+            civil_ticks,
+            [Some(-43_200_000_000), None, Some(64_800_000_000)]
+        );
+        assert_eq!(utc_ticks, [Some(-1), None, Some(1_730_611_800_123_456)]);
 
         let imported = futures::executor::block_on(read_parquet_table(
             None,
@@ -333,6 +449,29 @@ mod tests {
         assert_eq!(days[0], 11.0 / day);
         assert!(days[1].is_nan());
         assert_eq!(days[2], 6_543_210.0 / day);
+        let Value::Object(civil) = &values.fields["civil"] else {
+            panic!("expected civil datetime");
+        };
+        assert!(ZonedArray::from_object(civil).unwrap().is_none());
+        let Some(Value::Tensor(serials)) = civil_serial(civil).unwrap() else {
+            panic!("expected serial datetime storage");
+        };
+        let serials = serials.as_f64_slice().unwrap();
+        assert_eq!(serials[0], civil_days[0]);
+        assert!(serials[1].is_nan());
+        assert_eq!(serials[2], civil_days[2]);
+        let Value::Object(zoned) = &values.fields["zoned"] else {
+            panic!("expected zoned datetime");
+        };
+        let instants = ZonedArray::from_object(zoned).unwrap().unwrap();
+        assert_eq!(instants.zone(), zone);
+        assert_eq!(instants.shape(), &[3, 1]);
+        assert_eq!(instants.at(0).unwrap(), PosixInstant::new(-1, 999_999_000));
+        assert_eq!(instants.at(1).unwrap(), None);
+        assert_eq!(
+            instants.at(2).unwrap(),
+            PosixInstant::new(1_730_611_800, 123_456_000)
+        );
         for invalid_days in [-1.0 / day, 1.0, f64::INFINITY] {
             let duration = duration_object_from_days_tensor(
                 None,

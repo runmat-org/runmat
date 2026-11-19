@@ -6,6 +6,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
 "`OutputType` accepts `\"table\"`; `\"timetable\"` is rejected until timetable row-time synthesis for Parquet is implemented.",
 "`RowFilter` is rejected until rowfilter predicate execution is available.",
 "Parquet TIME columns in milliseconds, microseconds, or nanoseconds import as duration columns. Nulls import as missing durations. TIME values must be in the range from zero up to, but not including, 24 hours.",
+"Parquet TIMESTAMP columns import as civil datetimes or UTC instants. For UTC-normalized data, the reader restores a supported original time zone from the Arrow schema, or uses UTC when the zone is absent. Unsupported time zones raise an error. Zoned decoding requires an unrestricted host workspace. Null timestamps import as NaT.",
 "Unsupported nested or complex Parquet logical types raise deterministic import errors instead of producing partial columns.",
 "Parquet support currently requires a native runtime. Browser/WASM calls report RunMat:readtable:UnsupportedFileType; no GPU kernel or fusion route is provided. File paths and admitted option values are host controls; results remain host-resident.",
 "All native signed and unsigned integer column classes are preserved. RowGroups controls are decoded from native integer storage without a double round trip. RowTimes and timetable output remain unsupported."] }],
