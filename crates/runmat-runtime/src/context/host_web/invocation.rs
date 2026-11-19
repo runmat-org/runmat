@@ -3,50 +3,50 @@ use super::{
     unavailable, viewer_unavailable, ExternalWebLaunch, WebFileLocation, WebNavigation,
     WebViewerContent, WebViewerRequest,
 };
-use crate::context::{host_allocation::require_unbounded_workspace, RuntimeContext};
+use crate::context::{
+    host_allocation::{
+        host_allocation_runtime_error, require_unbounded_workspace, CapturedHostAllocation,
+        HostAllocationError,
+    },
+    RuntimeContext,
+};
 use crate::execution::RootedValueSequence;
 use crate::RuntimeError;
 use runmat_value::{CharArray, Tensor, Value, ValueSequence};
+use std::future::{poll_fn, Future};
 
 impl RuntimeContext {
     /// Use the installed owner for all documented destination forms. Missing
     /// capabilities report an error before trying a different destination.
     /// Viewer outputs are admitted before committing any visible tab change.
-    pub async fn execute_web_call(
+    pub async fn execute_web_call<'a>(
         &self,
-        args: &[Value],
+        args: impl IntoIterator<Item = &'a Value>,
         outputs: usize,
         maximum_document_bytes: usize,
     ) -> Result<RootedValueSequence, RuntimeError> {
         if outputs > 3 {
             return Err(invalid("expected zero to three outputs"));
         }
-        let require_workspace = || {
-            require_unbounded_workspace(
-                Some(self),
-                "web",
-                "web host transport and result projection require an unbounded workspace",
-            )
-        };
-        require_workspace()?;
-        let address = args.first().map(text_argument).transpose()?;
-        let string_address = matches!(args.first(), Some(Value::String(_) | Value::StringArray(_)));
-        let options = args
-            .iter()
-            .skip(1)
-            .map(text_argument)
-            .collect::<Result<Vec<_>, _>>()?;
+        require_unbounded_workspace(
+            Some(self),
+            "web",
+            "web host transport and result projection require an unbounded workspace",
+        )?;
+        let mut args = args.into_iter();
+        let first = args.next();
+        let address = first.map(text_argument).transpose()?;
+        let string_address = matches!(first, Some(Value::String(_) | Value::StringArray(_)));
+        let options = args.map(text_argument).collect::<Result<Vec<_>, _>>()?;
         let request = WebNavigation::parse(address.as_deref(), options.iter().map(AsRef::as_ref))?;
         match request {
             WebNavigation::External(target) => {
-                let status = self.launch_external_web(target).await?;
-                require_workspace()?;
-                external_outputs(self, status, outputs)
+                self.run_external_web_call(outputs, self.launch_external_web(target))
+                    .await
             }
             WebNavigation::ExternalFile(location) => {
-                let status = self.launch_selected_web_file(&location).await?;
-                require_workspace()?;
-                external_outputs(self, status, outputs)
+                self.run_external_web_call(outputs, self.launch_selected_web_file(&location))
+                    .await
             }
             viewer => {
                 if !self
@@ -100,6 +100,43 @@ impl RuntimeContext {
                 .await
             }
         }
+    }
+
+    async fn run_external_web_call(
+        &self,
+        outputs: usize,
+        launch: impl Future<Output = Result<ExternalWebLaunch, RuntimeError>>,
+    ) -> Result<RootedValueSequence, RuntimeError> {
+        let invalid_authority = |error| {
+            host_allocation_runtime_error(
+                Some(self),
+                "RunMat:Placement:InsufficientResourceEvidence",
+                "web: the original browser launch authority is no longer available",
+                error,
+            )
+        };
+        let authority = CapturedHostAllocation::capture(self).map_err(invalid_authority)?;
+        if authority.is_managed() {
+            return Err(invalid_authority(HostAllocationError::StaleAuthority));
+        }
+        // Admit the requested result before the browser can receive the request.
+        // The launch acknowledgement then selects one already-rooted result.
+        let opened = external_outputs(self, ExternalWebLaunch::Opened, outputs)?;
+        let no_browser = external_outputs(self, ExternalWebLaunch::NoBrowser, outputs)?;
+        let failed = external_outputs(self, ExternalWebLaunch::LaunchFailed, outputs)?;
+        let mut launch = std::pin::pin!(launch);
+        let status = poll_fn(|cx| {
+            authority.check(self).map_err(invalid_authority)?;
+            let result = launch.as_mut().poll(cx);
+            authority.check(self).map_err(invalid_authority)?;
+            result
+        })
+        .await?;
+        Ok(match status {
+            ExternalWebLaunch::Opened => opened,
+            ExternalWebLaunch::NoBrowser => no_browser,
+            ExternalWebLaunch::LaunchFailed => failed,
+        })
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -285,6 +322,7 @@ mod tests {
     };
     use futures::executor::block_on;
     use runmat_execution::CancellationToken;
+    use std::task::{Context, Poll};
     use std::{cell::Cell, rc::Rc};
 
     struct Tab;
@@ -307,6 +345,7 @@ mod tests {
 
     struct Host {
         launches: Cell<usize>,
+        launch_status: Cell<ExternalWebLaunch>,
         projections: Cell<usize>,
         tab: WebViewerTab,
     }
@@ -326,7 +365,8 @@ mod tests {
         ) -> RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>> {
             assert_eq!(address.as_str(), "https://example.test/");
             self.launches.set(self.launches.get() + 1);
-            Box::pin(async { Ok(ExternalWebLaunch::LaunchFailed) })
+            let status = self.launch_status.get();
+            Box::pin(async move { Ok(status) })
         }
         fn supports_web_viewer(&self) -> bool {
             true
@@ -359,6 +399,7 @@ mod tests {
     fn web_call_projects_status_empty_browser_outputs_and_viewer_text_class() {
         let host = Rc::new(Host {
             launches: Cell::new(0),
+            launch_status: Cell::new(ExternalWebLaunch::LaunchFailed),
             projections: Cell::new(0),
             tab: WebViewerTab::new(Rc::new(Tab)),
         });
@@ -366,8 +407,13 @@ mod tests {
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
                 .with_service_ports(RuntimeServicePorts::default().with_host(host.clone()));
         let external = [Value::string("https://example.test/")];
+        let call = |args: &[Value], outputs| {
+            block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
+                &runtime, "web", args, outputs,
+            ))
+        };
         for outputs in 0..=3 {
-            let result = block_on(runtime.execute_web_call(&external, outputs, 16)).unwrap();
+            let result = call(&external, outputs).unwrap();
             let result = result.as_slice();
             assert_eq!(result.len(), outputs);
             if outputs > 0 {
@@ -383,10 +429,18 @@ mod tests {
             }
         }
         assert_eq!(host.launches.get(), 4);
-        assert!(block_on(runtime.execute_web_call(&external, 4, 16)).is_err());
+        assert!(call(&external, 4).is_err());
+        assert!(call(&[external[0].clone(), character("-invalid")], 1).is_err());
         assert_eq!(host.launches.get(), 4);
-        assert!(block_on(runtime.execute_web_call(&[Value::Num(42.0)], 3, 16)).is_err());
-        let blank = block_on(runtime.execute_web_call(&[], 2, 16)).unwrap();
+        for (status, code) in [
+            (ExternalWebLaunch::Opened, 0.0),
+            (ExternalWebLaunch::NoBrowser, 1.0),
+        ] {
+            host.launch_status.set(status);
+            assert_eq!(call(&external, 1).unwrap().as_slice()[0], Value::Num(code));
+        }
+        assert!(call(&[Value::Num(42.0)], 3).is_err());
+        let blank = call(&[], 2).unwrap();
         assert_eq!(blank.as_slice().len(), 2);
         assert_eq!(blank.as_slice()[0], Value::Num(0.0));
         assert!(matches!(&blank.as_slice()[1], Value::HandleObject(_)));
@@ -395,7 +449,7 @@ mod tests {
             let string_address = matches!(address, Value::String(_));
             let args = [address, character("-new"), Value::string("-notoolbar")];
             assert!(block_on(runtime.execute_web_call(&args, 3, 1)).is_err());
-            let result = block_on(runtime.execute_web_call(&args, 3, 16)).unwrap();
+            let result = call(&args, 3).unwrap();
             let result = result.as_slice();
             assert_eq!(result.len(), 3);
             assert_eq!(result[0], Value::Num(0.0));
@@ -410,5 +464,44 @@ mod tests {
             );
         }
         assert_eq!(host.projections.get(), 3);
+
+        let unprovided =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        for (args, identifier) in [
+            (&external[..], "RunMat:host:ExternalWebUnavailable"),
+            (&[][..], "RunMat:host:WebViewerUnavailable"),
+        ] {
+            let result = block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
+                &unprovided,
+                "web",
+                args,
+                0,
+            ));
+            assert_eq!(result.err().unwrap().identifier(), Some(identifier));
+        }
+    }
+
+    #[test]
+    fn replacing_invocation_does_not_poll_a_pending_external_launch_again() {
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let polls = Cell::new(0);
+        let launch = poll_fn(|_| {
+            assert_eq!(polls.replace(polls.get() + 1), 0);
+            Poll::Pending
+        });
+        let mut call = std::pin::pin!(runtime.run_external_web_call(3, launch));
+        let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+        assert!(call.as_mut().poll(&mut cx).is_pending());
+        let _previous =
+            runtime.replace_cancellation_token(runmat_execution::CancellationSource::new().token());
+        let Poll::Ready(Err(error)) = call.as_mut().poll(&mut cx) else {
+            panic!("a revoked invocation must not resume the launcher");
+        };
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:parallel:InfrastructureFailure")
+        );
+        assert_eq!(polls.get(), 1);
     }
 }

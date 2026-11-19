@@ -11,6 +11,7 @@ pub(crate) mod inputdlg;
 pub(crate) mod questdlg;
 #[path = "clipboard.rs"]
 pub(crate) mod clipboard;
+pub(crate) mod web;
 
 #[cfg(test)]
 mod selected_context_tests;

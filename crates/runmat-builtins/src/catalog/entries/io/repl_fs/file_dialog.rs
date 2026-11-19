@@ -6,11 +6,13 @@ use runmat_types::{
 mod inputdlg;
 mod questdlg;
 mod clipboard;
+mod web;
 
 pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
     &clipboard::CLIPBOARD_CATALOG_ENTRY,
     &inputdlg::INPUTDLG_CATALOG_ENTRY,
     &questdlg::QUESTDLG_CATALOG_ENTRY,
+    &web::ENTRY,
 ];
 
 pub(super) fn text(value: &ValueFact) -> bool {
