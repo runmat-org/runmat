@@ -500,13 +500,17 @@ mod tests {
         let bindings = js_sys::Object::new();
         let forbidden = Function::new_no_args("throw new Error('inline route must not run')");
         Reflect::set(&bindings, &"captureWorkspace".into(), &forbidden).unwrap();
+        Reflect::set(&bindings, &"publishWorkspace".into(), &forbidden).unwrap();
+        Reflect::set(&bindings, &"lookupWorkspacePublication".into(), &forbidden).unwrap();
         Reflect::set(&bindings, &"workspaceTransfer".into(), workspace).unwrap();
         JsFsProvider::new(bindings.as_ref()).unwrap()
     }
 
     #[wasm_bindgen_test]
     async fn exchange_bounded_parts_on_original_host_and_retire_a_cancelled_wait() {
-        assert!(provider(&JsValue::UNDEFINED).workspace_transfer().is_none());
+        let inline_only = provider(&JsValue::UNDEFINED);
+        assert!(inline_only.workspace_transfer().is_none());
+        assert!(!inline_only.supports_workspace_transactions());
         let host = Function::new_no_args(r#"
             return {
                 reservedWorkspaceRoots: ['/__runmat/packages'],
@@ -552,6 +556,7 @@ mod tests {
             };
         "#).call0(&JsValue::UNDEFINED).unwrap();
         let fs = provider(&host);
+        assert!(fs.supports_workspace_transactions());
         let namespaced = |root: &str| WorkspaceTransferScope {
             root: root.into(),
             excluded_subtrees: vec!["private".into()],
