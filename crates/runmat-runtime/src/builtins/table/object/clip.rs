@@ -4,7 +4,7 @@ use crate::context::host_allocation::{
     host_allocation_runtime_error, HostAllocationError, HostAllocationPolicy, HostAllocationReceipt,
 };
 use crate::context::RuntimeContext;
-use crate::execution::RootedValue;
+use crate::execution::{CpuCooperationBudget, RootedValue};
 
 fn check(runtime: Option<&RuntimeContext>) -> BuiltinResult<()> {
     crate::context::host_allocation::require_unbounded_workspace(
@@ -43,6 +43,56 @@ fn variable_bound<'a>(
     }
 }
 
+/// Validate storage rather than inferring all bound rows from the first
+/// column's height. A selected subset can leave valid extra columns unused.
+async fn validate_bound_variables(
+    runtime: Option<&RuntimeContext>,
+    source: &StructValue,
+    bounds: [Option<&StructValue>; 2],
+    implicit_selection: bool,
+    check_owner: impl Fn() -> BuiltinResult<()>,
+    cooperation: &mut Option<CpuCooperationBudget>,
+) -> BuiltinResult<()> {
+    for table in bounds.into_iter().flatten() {
+        for (name, value) in table.fields.iter() {
+            check_owner()?;
+            if !source.fields.contains_key(name) || value_row_count(value)? != 1 {
+                return Err(invalid_variable(
+                    "clip: each one-row bound variable must match an input variable",
+                ));
+            }
+            if let Some(cooperation) = cooperation.as_mut() {
+                cooperation
+                    .checkpoint(1)
+                    .await
+                    .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+            }
+            check_owner()?;
+        }
+    }
+    if let (true, [Some(lower), Some(upper)]) = (implicit_selection, bounds) {
+        let disagreement =
+            || invalid_variable("clip: bound tables must identify the same operated variables");
+        if lower.fields.len() != upper.fields.len() {
+            return Err(disagreement());
+        }
+        for name in lower.fields.keys() {
+            check_owner()?;
+            if !upper.fields.contains_key(name) {
+                return Err(disagreement());
+            }
+            if let Some(cooperation) = cooperation.as_mut() {
+                cooperation
+                    .checkpoint(1)
+                    .await
+                    .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+            }
+            check_owner()?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) async fn clip_tabular(
     runtime: Option<&RuntimeContext>,
     x: &Value,
@@ -53,6 +103,7 @@ pub(crate) async fn clip_tabular(
     if options.is_empty() {
         return replace_default(runtime, x, lower, upper, None, false).await;
     }
+    let (data_variables, append) = parse_options(options)?;
     if HostAllocationReceipt::policy(runtime).map_err(|cause| {
         host_allocation_runtime_error(
             runtime,
@@ -62,9 +113,7 @@ pub(crate) async fn clip_tabular(
         )
     })? == HostAllocationPolicy::Managed
     {
-        let (selector, append) =
-            managed_replacement_options(runtime.expect("managed policy has runtime"), options)?;
-        return replace_default(runtime, x, lower, upper, selector, append).await;
+        return replace_default(runtime, x, lower, upper, data_variables, append).await;
     }
     check(runtime)?;
     let source = RootedValue::in_optional_context(x.clone(), runtime)?;
@@ -78,73 +127,39 @@ pub(crate) async fn clip_tabular(
     let lower_table = bound_table(lower)?;
     let upper_table = bound_table(upper)?;
     let names = table_variable_names_from_object(object)?;
-    for bounds in [lower_table, upper_table].into_iter().flatten() {
-        if table_variable_names_from_object(bounds)?
-            .iter()
-            .any(|name| !names.contains(name))
-        {
-            return Err(invalid_variable(
-                "clip: bound tables contain an unknown input variable",
-            ));
-        }
-    }
-    let mut data_variables = None;
-    let mut replace = None;
-    if options.len() % 2 != 0 {
-        return Err(invalid_argument("clip: expected name-value pairs"));
-    }
-    for pair in options.chunks_exact(2) {
-        match scalar_text(&pair[0], "clip option")?
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "datavariables" if data_variables.is_none() => data_variables = pair.get(1),
-            "replacevalues" if replace.is_none() => {
-                replace = Some(match &pair[1] {
-                    Value::LogicalArray(value) if value.data.len() == 1 => value.data[0] != 0,
-                    value => zero_one_bool_scalar(value, "clip ReplaceValues")?,
-                })
-            }
-            "datavariables" | "replacevalues" => {
-                return Err(invalid_argument("clip: duplicate name-value option"))
-            }
-            _ => return Err(invalid_argument("clip: unrecognized name-value option")),
-        }
+    let variables = table_variables_ref(object)?
+        .ok_or_else(|| invalid_variable("clip: missing table variable storage"))?;
+    let mut cooperation = runtime.map(RuntimeContext::cpu_cooperation);
+    let lower_vars = lower_table.map(table_variables_ref).transpose()?.flatten();
+    let upper_vars = upper_table.map(table_variables_ref).transpose()?.flatten();
+    validate_bound_variables(
+        runtime,
+        variables,
+        [lower_vars, upper_vars],
+        data_variables.is_none(),
+        || check(runtime),
+        &mut cooperation,
+    )
+    .await?;
+    for table in [lower_table, upper_table].into_iter().flatten() {
+        // Keep legacy metadata checks on the ordinary route. The actual keys
+        // and per-column row geometry were verified in the common preflight.
+        table_variable_names_from_object(table)?;
     }
     let selected = if let Some(selector) = data_variables {
         parse_data_variable_selector(runtime, selector, object, &names).await?
-    } else if let Some(bounds) = lower_table.or(upper_table) {
-        let selected = table_variable_names_from_object(bounds)?;
-        if let (Some(lower), Some(upper)) = (lower_table, upper_table) {
-            let upper_names = table_variable_names_from_object(upper)?;
-            let lower_names = table_variable_names_from_object(lower)?;
-            if upper_names.len() != lower_names.len()
-                || lower_names.iter().any(|name| !upper_names.contains(name))
-            {
-                return Err(invalid_variable(
-                    "clip: bound tables must identify the same operated variables",
-                ));
-            }
-        }
+    } else if let Some(bounds) = lower_vars.or(upper_vars) {
         // Traverse the input order even when bound tables reorder their names.
-        if selected.iter().any(|name| !names.contains(name)) {
-            return Err(invalid_variable(
-                "clip: bound tables contain an unknown input variable",
-            ));
-        }
         names
             .iter()
-            .filter(|name| selected.contains(name))
+            .filter(|name| bounds.fields.contains_key(name.as_str()))
             .cloned()
             .collect()
     } else {
         names.clone()
     };
     validate_unique_names(&selected)?;
-    let variables = table_variables_ref(object)?
-        .ok_or_else(|| invalid_variable("clip: missing table variable storage"))?;
     let mut results = Vec::with_capacity(selected.len());
-    let mut cooperation = runtime.map(RuntimeContext::cpu_cooperation);
     for name in &selected {
         check(runtime)?;
         let input = variables
@@ -167,7 +182,7 @@ pub(crate) async fn clip_tabular(
         }
         check(runtime)?;
     }
-    let append_names = (!replace.unwrap_or(true)).then(|| {
+    let append_names = append.then(|| {
         selected
             .iter()
             .map(|name| format!("{name}_clipped"))
@@ -223,44 +238,15 @@ async fn replace_default(
     let lower_vars = lower_table.map(table_variables_ref).transpose()?.flatten();
     let upper_vars = upper_table.map(table_variables_ref).transpose()?.flatten();
     let mut cooperation = runtime.map(RuntimeContext::cpu_cooperation);
-    for bounds in [lower_vars, upper_vars].into_iter().flatten() {
-        for (name, value) in bounds.fields.iter() {
-            check_owner()?;
-            if !variables.fields.contains_key(name) || value_row_count(value)? != 1 {
-                return Err(invalid_variable(
-                    "clip: each one-row bound variable must match an input variable",
-                ));
-            }
-            if let Some(cooperation) = &mut cooperation {
-                cooperation
-                    .checkpoint(1)
-                    .await
-                    .map_err(|error| error.into_runtime_error_in_context(runtime))?;
-            }
-            check_owner()?;
-        }
-    }
-    if let (None, Some(lower), Some(upper)) = (selector, lower_vars, upper_vars) {
-        if lower.fields.len() != upper.fields.len() {
-            return Err(invalid_variable(
-                "clip: bound tables must identify the same operated variables",
-            ));
-        }
-        for name in lower.fields.keys() {
-            if !upper.fields.contains_key(name) {
-                return Err(invalid_variable(
-                    "clip: bound tables must identify the same operated variables",
-                ));
-            }
-            if let Some(cooperation) = &mut cooperation {
-                cooperation
-                    .checkpoint(1)
-                    .await
-                    .map_err(|error| error.into_runtime_error_in_context(runtime))?;
-            }
-            check_owner()?;
-        }
-    }
+    validate_bound_variables(
+        runtime,
+        variables,
+        [lower_vars, upper_vars],
+        selector.is_none(),
+        &check_owner,
+        &mut cooperation,
+    )
+    .await?;
     let selection: Option<DataVariableMask<'_>> = if let Some(selector) = selector {
         Some(
             managed_data_variable_mask(
@@ -439,8 +425,7 @@ async fn replace_default(
 }
 
 /// Borrow controls before admitting selection or canonical metadata growth.
-fn managed_replacement_options<'a>(
-    _runtime: &RuntimeContext,
+fn parse_options<'a>(
     options: crate::call::FunctionArgumentView<'a>,
 ) -> BuiltinResult<(Option<&'a Value>, bool)> {
     if options.len() % 2 != 0 {

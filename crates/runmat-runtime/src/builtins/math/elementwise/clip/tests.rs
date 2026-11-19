@@ -266,6 +266,71 @@ fn default_tabular_clipping_reuses_exact_field_owners_under_finite_admission() {
         object.property("Properties"),
         original.property("Properties")
     );
+    {
+        let ordinary =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let options = [Value::from("DataVariables"), Value::from("Date")];
+        let clip = |runtime, lower| {
+            block_on(crate::builtins::table::clip_tabular(
+                Some(runtime),
+                &x,
+                lower,
+                &upper,
+                crate::call::FunctionArgumentView::from_slice(&options),
+            ))
+        };
+        let Value::Object(lower_object) = &lower else {
+            panic!("lower table");
+        };
+        let lower_vars = crate::builtins::table::table_variables_ref(lower_object)
+            .unwrap()
+            .unwrap();
+        // Only the second bound variable is malformed. The first column
+        // still reports height one. Selecting Date does not excuse this
+        // invalid bound table; valid extra Count columns are accepted.
+        let mut malformed = runmat_value::UnboundedObjectBuilder::new("table");
+        malformed.insert(
+            "__table_variables".into(),
+            Value::Struct(runmat_value::StructValue::from_fields_unbounded([
+                (
+                    "Date".into(),
+                    lower_vars.fields.get("Date").unwrap().clone(),
+                ),
+                (
+                    "Count".into(),
+                    Value::Tensor(Tensor::new(vec![0.0, 1.0], vec![2, 1]).unwrap()),
+                ),
+            ])),
+        );
+        let malformed = Value::Object(malformed.finish());
+        let source_vars = crate::builtins::table::table_variables_ref(original)
+            .unwrap()
+            .unwrap();
+        let runtime_results = [&ordinary, &runtime].map(|runtime| {
+            let selected = clip(runtime, &lower).unwrap();
+            let Value::Object(selected) = selected.value() else {
+                panic!("selected table");
+            };
+            let selected = crate::builtins::table::table_variables_ref(selected)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                selected.fields.get("Count"),
+                source_vars.fields.get("Count")
+            );
+            assert_eq!(selected.fields.get("Date"), vars.fields.get("Date"));
+
+            clip(runtime, &malformed).unwrap_err()
+        });
+        assert_eq!(
+            runtime_results[0].identifier(),
+            runtime_results[1].identifier()
+        );
+        assert_eq!(runtime_results[0].message(), runtime_results[1].message());
+        assert!(runtime_results[0]
+            .message()
+            .contains("one-row bound variable"));
+    }
     assert!(ledger.snapshot().live_reserved_bytes > 0);
     drop(result);
     drop(x);
