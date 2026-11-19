@@ -31,7 +31,8 @@ pub use statement_site::{
     locate_projected_debugger_statement, PausedScriptStatement, PreparedFunctionStatementStop,
     PreparedRegisteredStatementStop, PreparedScriptStatementStop, ProjectedDebuggerLocation,
     ScriptStatementReached, ScriptStatementReleaseError, SelectedStatementBody,
-    SelectedStatementLine, SelectedStatementSite, StatementSiteError, StatementStopSites,
+    SelectedStatementLine, SelectedStatementSite, StatementSiteError, StatementStopDelivery,
+    StatementStopSites,
 };
 
 /// Fully decoded executable unit whose component identities and revisions have

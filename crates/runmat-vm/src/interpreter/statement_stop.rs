@@ -13,10 +13,24 @@ use std::collections::BTreeMap;
 
 #[derive(Debug)]
 pub(crate) struct StatementStop {
-    hit: oneshot::Sender<PausedScriptStatement>,
+    delivery: StatementStopDelivery,
     target: StopTarget,
     runtime: RuntimeContextLocalId,
     cancellation: CancellationToken,
+}
+
+/// How the reached frame receives a release. An observer receives one token;
+/// session input can release the same invocation at each registered site.
+#[derive(Debug)]
+pub enum StatementStopDelivery {
+    Observer(oneshot::Sender<PausedScriptStatement>),
+    SessionInput,
+}
+
+impl From<oneshot::Sender<PausedScriptStatement>> for StatementStopDelivery {
+    fn from(sender: oneshot::Sender<PausedScriptStatement>) -> Self {
+        Self::Observer(sender)
+    }
 }
 
 #[derive(Debug)]
@@ -143,7 +157,7 @@ impl StatementStop {
         let cancellation = runtime.cancellation();
         check_authority(runtime, owner, &cancellation)?;
         Ok(Box::new(Self {
-            hit,
+            delivery: hit.into(),
             target: StopTarget::Explicit(site.into()),
             runtime: owner,
             cancellation,
@@ -166,7 +180,7 @@ impl StatementStop {
         runtime: &RuntimeContext,
         owner: SelectedProgramSourceOwner,
         sites: BTreeMap<usize, StopCoordinates>,
-        hit: oneshot::Sender<PausedScriptStatement>,
+        delivery: impl Into<StatementStopDelivery>,
     ) -> Result<Box<Self>, RuntimeError> {
         let runtime_id = runtime.local_identity();
         let cancellation = runtime.cancellation();
@@ -175,7 +189,7 @@ impl StatementStop {
             return Err(changed_authority());
         }
         Ok(Box::new(Self {
-            hit,
+            delivery: delivery.into(),
             target: StopTarget::Registered { owner, sites },
             runtime: runtime_id,
             cancellation,
@@ -213,12 +227,13 @@ impl StatementStop {
         }
     }
 
+    /// Keep observing source sites only when session input owns the release.
     pub(crate) async fn stop(
-        self,
+        self: Box<Self>,
         runtime: &RuntimeContext,
         bytecode: &Bytecode,
         pending: PendingStatementStop,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<Option<Box<Self>>, RuntimeError> {
         self.check_authority(runtime)?;
         let site = pending.site;
         let (source, point, pc) = (site.source, site.point, site.pc);
@@ -233,12 +248,20 @@ impl StatementStop {
             }
         };
         check_site()?;
-        let Self {
-            hit,
-            runtime: owner,
-            cancellation,
-            ..
-        } = self;
+        if matches!(self.delivery, StatementStopDelivery::SessionInput) {
+            use runmat_runtime::debug_context::{request_debugger_input, DebuggerInput};
+            match runtime.scope(request_debugger_input(site.line)).await? {
+                DebuggerInput::Continue => {
+                    self.check_authority(runtime)?;
+                    check_site()?;
+                    return Ok(Some(self));
+                }
+                DebuggerInput::Quit => return Err(super::engine::cancellation_error()),
+            }
+        }
+        let StatementStopDelivery::Observer(hit) = self.delivery else {
+            unreachable!("session input delivered above")
+        };
         let (release, receive) = oneshot::channel();
         let pause = PausedScriptStatement {
             line: site.line,
@@ -254,8 +277,9 @@ impl StatementStop {
             .map_err(|_| super::engine::cancellation_error())?;
         match receive.await {
             Ok(Release::Resume) => {
-                check_authority(runtime, owner, &cancellation)?;
-                check_site()
+                check_authority(runtime, self.runtime, &self.cancellation)?;
+                check_site()?;
+                Ok(None)
             }
             Ok(Release::Quit) | Err(_) => Err(super::engine::cancellation_error()),
         }

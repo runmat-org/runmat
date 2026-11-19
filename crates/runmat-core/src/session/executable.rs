@@ -44,7 +44,6 @@ struct ProcedureCall {
 struct StatementStopRequest {
     body: StatementStopBody,
     sites: runmat_vm::StatementStopSites,
-    reached: futures::channel::oneshot::Sender<runmat_vm::PausedScriptStatement>,
 }
 
 enum StatementStopBody {
@@ -817,8 +816,7 @@ impl RunMatSession {
             control,
             Some(StatementStopRequest {
                 body: StatementStopBody::Script,
-                sites: line.into(),
-                reached,
+                sites: runmat_vm::StatementStopSites::Line { line, reached },
             }),
         );
         (execution, observer)
@@ -845,8 +843,7 @@ impl RunMatSession {
             control,
             Some(StatementStopRequest {
                 body: StatementStopBody::Function,
-                sites: line.into(),
-                reached,
+                sites: runmat_vm::StatementStopSites::Line { line, reached },
             }),
         );
         (execution, observer)
@@ -875,8 +872,7 @@ impl RunMatSession {
             control,
             Some(StatementStopRequest {
                 body,
-                sites: runmat_vm::StatementStopSites::Registered,
-                reached,
+                sites: runmat_vm::StatementStopSites::Registered(reached.into()),
             }),
         );
         (execution, observer)
@@ -891,43 +887,21 @@ impl RunMatSession {
         invocation: crate::ProcedureInvocation,
         control: &'a crate::InvocationControl,
     ) -> impl std::future::Future<Output = InvocationResult> + 'a {
-        use super::input::{debugger_input, DebuggerInput};
-        use futures::future::{select, Either};
-
-        let runtime = self.runtime_context.clone();
-        let (execution, reached) =
-            self.invoke_executable_with_registered_breakpoints(unit, invocation, control);
-        async move {
-            let execution = std::pin::pin!(execution);
-            let (paused, execution) = match select(reached, execution).await {
-                Either::Left((Ok(paused), execution)) => (paused, execution),
-                Either::Left((Err(_), execution)) => return execution.await,
-                Either::Right((outcome, _)) => return outcome,
-            };
-            let input = std::pin::pin!(runtime.scope(debugger_input(paused.line())));
-            let (action, execution) = match select(input, execution).await {
-                Either::Left((action, execution)) => (action, execution),
-                Either::Right((outcome, _)) => return outcome,
-            };
-            let release = match action {
-                Ok(DebuggerInput::Continue) => paused.resume(),
-                Ok(DebuggerInput::Quit) => paused.quit(),
-                Err(error) => {
-                    let _ = paused.quit();
-                    let _ = execution.await;
-                    return Err(RunError::Runtime(error));
-                }
-            };
-            match execution.await {
-                Err(error) => Err(error),
-                Ok(result) => {
-                    release.map_err(|error| {
-                        runtime_error("RunMat:Debug:StaleStatementStop", error.to_string())
-                    })?;
-                    Ok(result)
-                }
-            }
-        }
+        let body = match &invocation.target {
+            crate::ProcedureTarget::Entrypoint => StatementStopBody::Script,
+            _ => StatementStopBody::Function,
+        };
+        self.invoke_rooted_executable(
+            unit,
+            invocation,
+            control,
+            Some(StatementStopRequest {
+                body,
+                sites: runmat_vm::StatementStopSites::Registered(
+                    runmat_vm::StatementStopDelivery::SessionInput,
+                ),
+            }),
+        )
     }
 
     fn admit_invocation_arguments(
@@ -1088,7 +1062,7 @@ impl RunMatSession {
         }
         let statement_stop = statement_stop
             .filter(|request| {
-                !matches!(request.sites, runmat_vm::StatementStopSites::Registered)
+                !matches!(&request.sites, runmat_vm::StatementStopSites::Registered(_))
                     || runtime.has_source_breakpoints_in(selected.source_owner())
             })
             .map(|request| {
@@ -1110,7 +1084,6 @@ impl RunMatSession {
                             selected.source_owner(),
                             &runtime_bytecode,
                             request.sites,
-                            request.reached,
                         )
                         .map(SelectedStatementStop::Script)
                         .map_err(RunError::Runtime),
@@ -1119,7 +1092,6 @@ impl RunMatSession {
                             admitted: Box::new(admitted),
                             source_owner: selected.source_owner(),
                             sites: request.sites,
-                            reached: request.reached,
                         },
                     )),
                 }

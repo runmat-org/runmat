@@ -124,7 +124,8 @@ pub use program_execution::{
     RetainedCallableStageLimits, RetainedExecutableSourceOwner, RuntimeBoundExecutableUnit,
     ScriptStatementReached, ScriptStatementReleaseError, SelectedFingerprintInvariant,
     SelectedGraphCallableFacts, SelectedStatementBody, SelectedStatementLine,
-    SelectedStatementSite, SelectedUnitInteropReceipt, StatementSiteError, StatementStopSites,
+    SelectedStatementSite, SelectedUnitInteropReceipt, StatementSiteError, StatementStopDelivery,
+    StatementStopSites,
 };
 pub use program_execution::{
     compiled_graph_execution_capabilities, encode_portable_region_sources_v1,

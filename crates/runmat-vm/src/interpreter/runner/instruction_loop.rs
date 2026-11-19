@@ -319,7 +319,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                 true
             };
             if stop_here {
-                statement_stop
+                statement_stop = statement_stop
                     .take()
                     .expect("matched selected stop")
                     .stop(&context.runtime, bytecode, site)

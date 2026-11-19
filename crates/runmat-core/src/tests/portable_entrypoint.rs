@@ -736,15 +736,29 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
             );
             assert_eq!(take_console()[0].text.trim(), "resumed-function");
         }
+        let later = block_on(session.record_file_breakpoint(
+            runmat_parser::debugger::DebugStopFile {
+                path: filename.to_str().unwrap(),
+                function_path: None,
+            },
+            runmat_parser::debugger::DebugStopLocation::Line(
+                std::num::NonZeroUsize::new(6).unwrap(),
+            ),
+            None,
+        ))
+        .unwrap();
         let prompts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let seen = prompts.clone();
         session.install_async_input_handler(move |request| {
-            seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let index = seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             assert!(matches!(
                 request.kind,
                 crate::InputRequestKind::Line { echo: true }
             ));
-            assert_eq!(request.prompt, "Paused at line 5\nK>> ");
+            assert_eq!(
+                request.prompt,
+                ["Paused at line 5\nK>> ", "Paused at line 6\nK>> "][index]
+            );
             async { Ok(crate::InputResponse::Line("dbcont".into())) }
         });
         assert_eq!(
@@ -753,7 +767,7 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
                 .as_slice(),
             &[runmat_value::Value::Num(42.)]
         );
-        assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 2);
         let output = take_console();
         assert_eq!(output.len(), 2);
         assert_eq!(output[0].text.trim(), "before-function-stop");
@@ -761,6 +775,9 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         assert!(session
             .runtime_context()
             .remove_source_breakpoint(location.source_site().unwrap()));
+        assert!(session
+            .runtime_context()
+            .remove_source_breakpoint(later.source_site().unwrap()));
         let (execution, reached) =
             session.invoke_executable_with_registered_breakpoints(&unit, invocation(), &control);
         let (outcome, paused) = block_on(join(execution, reached));

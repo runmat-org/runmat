@@ -9,6 +9,31 @@ use std::cell::RefCell;
 
 pub mod breakpoints;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DebuggerInput {
+    Continue,
+    Quit,
+}
+
+/// Ask the owner of an already paused frame for a debugger control. This
+/// uses the runtime's normal host input adapter and starts no new execution.
+pub async fn request_debugger_input(line: u64) -> Result<DebuggerInput, crate::RuntimeError> {
+    let prompt = format!("Paused at line {line}\nK>> ");
+    loop {
+        match crate::interaction::request_line_async(&prompt, true)
+            .await?
+            .trim()
+        {
+            "dbcont" => return Ok(DebuggerInput::Continue),
+            "dbquit" => return Ok(DebuggerInput::Quit),
+            _ => crate::console::record_console_line(
+                crate::console::ConsoleStream::Stderr,
+                "Enter dbcont to continue or dbquit to stop.",
+            )?,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DebugFrame {
     pub function: String,

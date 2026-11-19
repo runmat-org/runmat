@@ -24,6 +24,7 @@ use std::{collections::BTreeMap, num::NonZeroUsize};
 
 pub use crate::interpreter::statement_stop::{
     PausedScriptStatement, ScriptStatementReached, ScriptStatementReleaseError,
+    StatementStopDelivery,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -41,16 +42,13 @@ pub enum SelectedStatementLine {
 }
 
 /// Select an explicit one-shot line or the session's recorded source sites.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub enum StatementStopSites {
-    Line(SelectedStatementLine),
-    Registered,
-}
-
-impl From<SelectedStatementLine> for StatementStopSites {
-    fn from(line: SelectedStatementLine) -> Self {
-        Self::Line(line)
-    }
+    Line {
+        line: SelectedStatementLine,
+        reached: futures::channel::oneshot::Sender<PausedScriptStatement>,
+    },
+    Registered(StatementStopDelivery),
 }
 
 impl SelectedStatementLine {
@@ -549,8 +547,7 @@ impl AdmittedExecutableUnit {
         source_owner: &SelectedProgramSourceOwner,
         registry: &'a crate::FunctionRegistry,
         function: FunctionId,
-        selection: impl Into<StatementStopSites>,
-        reached: futures::channel::oneshot::Sender<PausedScriptStatement>,
+        selection: StatementStopSites,
     ) -> Result<PreparedFunctionStatementStop<'a>, runmat_runtime::RuntimeError> {
         check_unbounded(runtime)?;
         let revision = &self.envelope.manifest.identity.program;
@@ -584,7 +581,7 @@ impl AdmittedExecutableUnit {
         }
         let stop = StatementStream::function(body, source_owner)
             .map_err(statement_stop_error)?
-            .prepare_observer(runtime, source_owner, revision, selection.into(), reached)?;
+            .prepare_stop(runtime, source_owner, revision, selection)?;
         Ok(PreparedFunctionStatementStop {
             function,
             registry,
@@ -602,8 +599,7 @@ impl AdmittedExecutableUnit {
         runtime: &RuntimeContext,
         source_owner: &SelectedProgramSourceOwner,
         bytecode: &'a Bytecode,
-        selection: impl Into<StatementStopSites>,
-        reached: futures::channel::oneshot::Sender<PausedScriptStatement>,
+        selection: StatementStopSites,
     ) -> Result<PreparedScriptStatementStop<'a>, runmat_runtime::RuntimeError> {
         check_unbounded(runtime)?;
         let AdmittedEntrypoint::Script { origin } = self.entrypoint else {
@@ -644,12 +640,11 @@ impl AdmittedExecutableUnit {
                 StatementSiteError::DifferentScriptCode,
             ));
         }
-        let stop = StatementStream::script(bytecode, origin).prepare_observer(
+        let stop = StatementStream::script(bytecode, origin).prepare_stop(
             runtime,
             source_owner,
             revision,
-            selection.into(),
-            reached,
+            selection,
         )?;
         Ok(PreparedScriptStatementStop {
             bytecode,
@@ -817,21 +812,20 @@ fn statement_source_text<'a>(
 }
 
 impl<'a> StatementStream<'a> {
-    fn prepare_observer(
+    fn prepare_stop(
         &self,
         runtime: &RuntimeContext,
         owner: &SelectedProgramSourceOwner,
         revision: &ProgramRevision,
         selection: StatementStopSites,
-        reached: futures::channel::oneshot::Sender<PausedScriptStatement>,
     ) -> Result<Option<Box<StatementStop>>, runmat_runtime::RuntimeError> {
         match selection {
-            StatementStopSites::Line(line) => self
+            StatementStopSites::Line { line, reached } => self
                 .site(runtime, owner, revision, line)
                 .map_err(statement_stop_error)?
                 .map(|site| StatementStop::with_observer(runtime, &site, reached))
                 .transpose(),
-            StatementStopSites::Registered => {
+            StatementStopSites::Registered(delivery) => {
                 if !runtime.has_source_breakpoints() {
                     return Ok(None);
                 }
@@ -841,7 +835,7 @@ impl<'a> StatementStream<'a> {
                 if sites.is_empty() {
                     return Ok(None);
                 }
-                StatementStop::with_registered_observer(runtime, owner.clone(), sites, reached)
+                StatementStop::with_registered_observer(runtime, owner.clone(), sites, delivery)
                     .map(Some)
             }
         }
