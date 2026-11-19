@@ -52,6 +52,22 @@ fn stack<'a>(
     count: usize,
     frame: impl Fn(usize) -> Frame<'a>,
 ) -> BuiltinResult<RootedValue> {
+    let line_value = |frame: Frame<'_>| Value::Num(frame.line.map_or(f64::NAN, |line| line as f64));
+    if count == 1 {
+        let frame = frame(0);
+        let file = super::char_value(runtime, frame.file)?;
+        let name = super::char_value(runtime, frame.name)?;
+        let line = line_value(frame);
+        return crate::execution::construct_struct_from_fields_in_context(
+            runtime,
+            [
+                ("file", file.value()),
+                ("name", name.value()),
+                ("line", &line),
+            ]
+            .into_iter(),
+        );
+    }
     let names = RootedValues::try_initialize_in_context(count, runtime, |index| {
         super::char_value(runtime, frame(index).name)
     })?;
@@ -60,9 +76,7 @@ fn stack<'a>(
     })?;
     let lines =
         RootedValues::try_initialize_in_context(count, runtime, |index| -> BuiltinResult<Value> {
-            Ok(Value::Num(
-                frame(index).line.map_or(f64::NAN, |line| line as f64),
-            ))
+            Ok(line_value(frame(index)))
         })?;
     crate::execution::structure::construct_struct_array_from_values_in_context(
         runtime,
