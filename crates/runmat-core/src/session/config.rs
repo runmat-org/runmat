@@ -905,7 +905,7 @@ mod tests {
                 )
                 .await;
             if fail {
-                let Err(RunError::Runtime(error)) = result else {
+                let Err(crate::RunError::Runtime(error)) = result else {
                     panic!("the real target error must survive collector saturation");
                 };
                 assert_eq!(error.identifier(), Some("RunMat:ProfilerFixture:TargetFailure"));
