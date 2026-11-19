@@ -28,7 +28,7 @@ properties only. It does not resolve inheritance, invoke getters, add dynamic
 properties, grant class authority or establish the availability of stored values.
 
 The VM compiler's existing class-registration projection consumes this view.
-It emits `BytecodeClassProperty::is_hidden = Some(declared_hidden)` in the
+It emits `BytecodeClassProperty::is_hidden = declared_hidden` in the
 definition-ordered property vector. The optional canonical field preserves these
 facts through script and function-registry artifacts.
 The existing HIR declaration fixtures exercise local/external definition order,
@@ -68,7 +68,7 @@ nonhidden status. No visibility is reconstructed from storage fields or a
 current registry class. Checked class publication and receiver-declaration
 construction reject duplicate or out-of-range known positions.
 
-Property Abstract is independently optional in bytecode revision 27 and Native
+Property Abstract is independently optional in bytecode revision 28 and Native
 IR revision 23. Omitted fields remain unknown and serialize omitted; explicit
 null is rejected. The borrowed local declaration view retains bare, true, false
 and negated literal evidence without evaluating attribute expressions. External
@@ -172,37 +172,43 @@ explicit null in both interpreter V2 and the executable unit's selected-class
 admission path. The latter verifies the envelope but does not reserialize its
 nested bytecode, so it needs the field parser to enforce this rule. The existing
 declaration-only portable fixture exercises both omission and explicit null in
-the actual bytecode component. This parser change leaves revision checks alone.
+the actual bytecode component. Interpreter V2 and nested executable units use
+the same paired instruction-revision rules below.
 
 Known visibility enters canonical instruction serialization, so existing local
 bytecode and function fingerprints distinguish the products automatically.
 Canonical component bytes also differ; the executable component's existing
 SHA-256 identity therefore changes without a second identity mechanism. Source
-and constructor occurrence checks remain required. Earlier interpreter V2
-readers reject the new field through typed canonical normalization. Earlier
-executable-unit readers can silently discard it because they decode nested
-components without that check. Do not use the current revision pair to publish
-known visibility to other workers.
+and constructor occurrence checks remain required. Older executable-unit readers
+can discard unfamiliar instruction fields. New display facts therefore require
+bytecode 28 and function registry 20, which those readers reject before decoding
+the component. No new facts are emitted with the legacy pair.
 
-### Portable migration gate
+### Preserve paired portable revisions
 
-The published 0.7.1 format already uses bytecode revision 27 and function
-registry revision 19. Preserve their existing read support. Before shipping
-known visibility, admit exact executable-unit pairs 27/19 and 28/20. Validate
-all class instructions in the bytecode and function registry: the old pair
-requires omitted visibility; the new pair accepts omission or a boolean. Keep
-mixed pairs invalid. Apply the corresponding revision rules in interpreter V2
-script and program payloads. This version split lets older workers reject new
-components before decoding them; deploy a matching runtime for newly compiled
-components.
+The instruction wire owner admits exactly bytecode/function-registry pairs
+27/19 and 28/20. A legacy pair requires all class/method display records and
+property Hidden/Abstract fields to be omitted. Even an explicit Unknown display
+record is a new field and is rejected under the legacy pair. The new pair
+accepts optional evidence, with omission still meaning Unknown. Mixed pairs and
+earlier revisions remain unsupported. Interpreter V2 scripts use bytecode 27
+or 28; programs require the corresponding exact registry pair.
 
-Core import also checks that a reconstructed unit regenerates the exact incoming
-envelope. Preserve the admitted component revisions through that re-emission
-and through the selected-unit registry rewrite before enabling dual reads.
-Recompiling from the original declaration can supply visibility missing from a
-legacy artifact; re-encoding legacy bytes cannot recover it. This prerequisite
-does not change the producer revision, add dual reads, or enable portable
-visibility or `details`.
+Fresh compilation emits 28/20. The admitted revision is retained as nonserialized
+transport provenance in Bytecode/FunctionRegistry and Core's existing imported
+contract. It supplies no definition or receiver authority and is excluded from
+semantic body fingerprints. Re-encoding preserves an admitted legacy pair or an
+omission-only new pair. Every class instruction is checked, including script
+bound bodies, nested registry bodies and Core's full compiler inventory before
+foreign projections are removed. Core imports each original dependency product
+under its own pair and preserves that pair through registry reconstruction and
+exact envelope re-emission. The outer executable protocol is unchanged.
+
+Recompiling an original declaration can supply facts missing from a legacy
+artifact; re-encoding cannot recover them. Changing a legacy in-memory product
+to contain display facts makes legacy encoding fail. A new runtime is required
+to consume 28/20 products. These wire rules do not register or implement
+`details`, and no published legacy data is rewritten.
 
 For Runtime retention, bind each occurrence to its exact
 selected unit, declaration position/class and source issuance. Attach the receipt

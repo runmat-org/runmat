@@ -251,14 +251,15 @@ fn rejects_products_advertising_pre_external_deferred_schemas() {
             Kind::FunctionRegistry => &mut legacy.manifest.revisions.function_registry_schema,
             _ => unreachable!(),
         };
-        *revision -= 1;
+        let delta = if kind == Kind::Mir { 1 } else { 2 };
+        *revision -= delta;
         legacy
             .manifest
             .components
             .iter_mut()
             .find(|descriptor| descriptor.kind == kind)
             .unwrap()
-            .schema_version -= 1;
+            .schema_version -= delta;
         legacy.validate().unwrap();
         assert!(
             ExecutableUnit::from_portable_envelope(&legacy).is_err(),

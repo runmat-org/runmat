@@ -635,8 +635,22 @@ pub fn admit_executable_unit(
     let bytecode_payload = envelope
         .component(ExecutableComponentKind::Bytecode)
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("bytecode"))?;
-    let bytecode: Bytecode = serde_json::from_slice(&bytecode_payload.bytes)
+    let mut bytecode: Bytecode = serde_json::from_slice(&bytecode_payload.bytes)
         .map_err(ExecutableUnitAdmissionError::InvalidBytecode)?;
+    let wire_revision = crate::InstructionWireRevision::from_pair(
+        envelope.manifest.revisions.bytecode_schema,
+        envelope.manifest.revisions.function_registry_schema,
+    )
+    .ok_or_else(|| {
+        ExecutableUnitAdmissionError::ComponentRevisions(
+            "unsupported paired bytecode/function registry revision".into(),
+        )
+    })?;
+    wire_revision
+        .validate_bytecode(&bytecode)
+        .map_err(|message| ExecutableUnitAdmissionError::ComponentRevisions(message.into()))?;
+    bytecode.artifact_revision = wire_revision;
+    bytecode.function_registry.artifact_revision = wire_revision;
     if !bytecode.bound_functions.is_empty()
         || !bytecode.function_registry.functions.is_empty()
         || bytecode.layout.is_some()
@@ -650,6 +664,10 @@ pub fn admit_executable_unit(
         ))?;
     let mut registry: FunctionRegistry = serde_json::from_slice(&registry_payload.bytes)
         .map_err(ExecutableUnitAdmissionError::InvalidRegistry)?;
+    wire_revision
+        .validate_registry(&registry)
+        .map_err(|message| ExecutableUnitAdmissionError::ComponentRevisions(message.into()))?;
+    registry.artifact_revision = wire_revision;
     crate::validate_compiled_parallel_contracts(
         &bytecode,
         &registry,

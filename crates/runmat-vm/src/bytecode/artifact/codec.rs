@@ -2,7 +2,8 @@ use super::envelope::{decode_canonical_body, decode_envelope, encode_payload};
 use super::error::invalid;
 use super::{InterpreterPayloadError, InterpreterPayloadForm, InterpreterRevisionField};
 use crate::bytecode::{
-    Bytecode, FunctionRegistry, BYTECODE_SCHEMA_VERSION, FUNCTION_REGISTRY_SCHEMA_VERSION,
+    Bytecode, FunctionRegistry, InstructionWireRevision, BYTECODE_SCHEMA_VERSION,
+    FUNCTION_REGISTRY_SCHEMA_VERSION,
 };
 
 const SCRIPT_V2_PREAMBLE: &[u8] = b"runmat-interpreter-script-v2\n";
@@ -11,6 +12,10 @@ const PROGRAM_V2_PREAMBLE: &[u8] = b"runmat-interpreter-program-v2\n";
 pub fn encode_interpreter_script_v2(
     bytecode: &Bytecode,
 ) -> Result<Vec<u8>, InterpreterPayloadError> {
+    bytecode
+        .artifact_revision
+        .validate_bytecode(bytecode)
+        .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
     bytecode
         .validate_portable_source_origins()
         .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
@@ -31,13 +36,13 @@ pub fn encode_interpreter_script_v2(
     encode_payload(
         InterpreterPayloadForm::ScriptV2,
         SCRIPT_V2_PREAMBLE,
-        &[("bytecode", BYTECODE_SCHEMA_VERSION)],
+        &[("bytecode", bytecode.artifact_revision.bytecode_schema())],
         bytecode,
     )
 }
 
 pub fn decode_interpreter_script_v2(bytes: &[u8]) -> Result<Bytecode, InterpreterPayloadError> {
-    let body = decode_envelope(
+    let decoded = decode_envelope(
         bytes,
         InterpreterPayloadForm::ScriptV2,
         SCRIPT_V2_PREAMBLE,
@@ -46,8 +51,30 @@ pub fn decode_interpreter_script_v2(bytes: &[u8]) -> Result<Bytecode, Interprete
             InterpreterRevisionField::Bytecode,
             BYTECODE_SCHEMA_VERSION,
         )],
-    )?;
-    let bytecode: Bytecode = decode_canonical_body(body, InterpreterPayloadForm::ScriptV2)?;
+    );
+    let (body, revision) = match decoded {
+        Ok(body) => (body, InstructionWireRevision::DisplayFacts),
+        Err(InterpreterPayloadError::UnsupportedRevision {
+            field: InterpreterRevisionField::Bytecode,
+            actual: 27,
+            ..
+        }) => (
+            decode_envelope(
+                bytes,
+                InterpreterPayloadForm::ScriptV2,
+                SCRIPT_V2_PREAMBLE,
+                &[("bytecode", InterpreterRevisionField::Bytecode, 27)],
+            )?,
+            InstructionWireRevision::Legacy,
+        ),
+        Err(error) => return Err(error),
+    };
+    let mut bytecode: Bytecode = decode_canonical_body(body, InterpreterPayloadForm::ScriptV2)?;
+    revision
+        .validate_bytecode(&bytecode)
+        .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
+    bytecode.artifact_revision = revision;
+    bytecode.function_registry.artifact_revision = revision;
     bytecode
         .validate_portable_source_origins()
         .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
@@ -76,6 +103,10 @@ pub fn encode_interpreter_program_v2(
     registry: &FunctionRegistry,
 ) -> Result<Vec<u8>, InterpreterPayloadError> {
     registry
+        .artifact_revision
+        .validate_registry(registry)
+        .map_err(|message| invalid(InterpreterPayloadForm::ProgramV2, message))?;
+    registry
         .validate_portable_source_origins()
         .map_err(|message| invalid(InterpreterPayloadForm::ProgramV2, message))?;
     for function in registry.functions.values() {
@@ -100,8 +131,11 @@ pub fn encode_interpreter_program_v2(
         InterpreterPayloadForm::ProgramV2,
         PROGRAM_V2_PREAMBLE,
         &[
-            ("bytecode", BYTECODE_SCHEMA_VERSION),
-            ("function_registry", FUNCTION_REGISTRY_SCHEMA_VERSION),
+            ("bytecode", registry.artifact_revision.bytecode_schema()),
+            (
+                "function_registry",
+                registry.artifact_revision.function_registry_schema(),
+            ),
         ],
         registry,
     )
@@ -110,7 +144,7 @@ pub fn encode_interpreter_program_v2(
 pub fn decode_interpreter_program_v2(
     bytes: &[u8],
 ) -> Result<FunctionRegistry, InterpreterPayloadError> {
-    let body = decode_envelope(
+    let decoded = decode_envelope(
         bytes,
         InterpreterPayloadForm::ProgramV2,
         PROGRAM_V2_PREAMBLE,
@@ -126,9 +160,37 @@ pub fn decode_interpreter_program_v2(
                 FUNCTION_REGISTRY_SCHEMA_VERSION,
             ),
         ],
-    )?;
-    let registry: FunctionRegistry =
+    );
+    let (body, revision) = match decoded {
+        Ok(body) => (body, InstructionWireRevision::DisplayFacts),
+        Err(InterpreterPayloadError::UnsupportedRevision {
+            field: InterpreterRevisionField::Bytecode,
+            actual: 27,
+            ..
+        }) => (
+            decode_envelope(
+                bytes,
+                InterpreterPayloadForm::ProgramV2,
+                PROGRAM_V2_PREAMBLE,
+                &[
+                    ("bytecode", InterpreterRevisionField::Bytecode, 27),
+                    (
+                        "function_registry",
+                        InterpreterRevisionField::FunctionRegistry,
+                        19,
+                    ),
+                ],
+            )?,
+            InstructionWireRevision::Legacy,
+        ),
+        Err(error) => return Err(error),
+    };
+    let mut registry: FunctionRegistry =
         decode_canonical_body(body, InterpreterPayloadForm::ProgramV2)?;
+    revision
+        .validate_registry(&registry)
+        .map_err(|message| invalid(InterpreterPayloadForm::ProgramV2, message))?;
+    registry.artifact_revision = revision;
     registry
         .validate_portable_source_origins()
         .map_err(|message| invalid(InterpreterPayloadForm::ProgramV2, message))?;

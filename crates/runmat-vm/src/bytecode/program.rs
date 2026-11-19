@@ -478,6 +478,7 @@ impl FunctionBytecode {
     /// function dispatch cannot accidentally discard executable contracts.
     pub(crate) fn execution_bytecode(&self, registry: &FunctionRegistry) -> Bytecode {
         let mut bytecode = Bytecode::with_instructions(self.instructions.clone(), self.var_count);
+        bytecode.artifact_revision = registry.artifact_revision;
         bytecode.catch_scopes = self.catch_scopes.clone();
         bytecode.instr_spans = self.instr_spans.clone();
         bytecode.call_arg_spans = self.call_arg_spans.clone();
@@ -688,6 +689,9 @@ struct SelectedSiteView {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FunctionRegistryData {
+    /// Retain the exact admitted envelope revision across canonical re-emission.
+    #[serde(skip)]
+    pub artifact_revision: super::InstructionWireRevision,
     pub functions: HashMap<FunctionId, FunctionBytecode>,
     #[serde(default)]
     pub names: HashMap<String, FunctionId>,
@@ -951,6 +955,7 @@ impl FunctionRegistry {
         }
         Self {
             data: std::rc::Rc::new(FunctionRegistryData {
+                artifact_revision: super::InstructionWireRevision::default(),
                 functions,
                 names,
                 source_functions,
@@ -1946,6 +1951,9 @@ impl runmat_runtime::call::descriptor::FunctionNameResolver for FunctionRegistry
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Bytecode {
+    /// Transport provenance only, omitted from canonical instruction identity.
+    #[serde(skip)]
+    pub artifact_revision: super::InstructionWireRevision,
     pub instructions: Vec<Instr>,
     /// Compiler-derived operand-stack capacity. Artifact decoders validate
     /// this claim against the same CFG used by bytecode verification.
@@ -2166,6 +2174,7 @@ impl Bytecode {
 
     pub fn empty() -> Self {
         Self {
+            artifact_revision: super::InstructionWireRevision::default(),
             instructions: Vec::new(),
             stack_geometry: super::BytecodeStackGeometry::default(),
             catch_scopes: Vec::new(),
@@ -2223,7 +2232,9 @@ impl Bytecode {
 
     pub fn function_registry(&self) -> FunctionRegistry {
         if self.function_registry.functions.is_empty() && !self.bound_functions.is_empty() {
-            return FunctionRegistry::new(self.bound_functions.clone());
+            let mut registry = FunctionRegistry::new(self.bound_functions.clone());
+            registry.artifact_revision = self.artifact_revision;
+            return registry;
         }
         self.function_registry.clone()
     }

@@ -229,6 +229,7 @@ fn compile_with_bound_analysis(
     let stack_geometry =
         crate::bytecode::derive_stack_geometry(&c.instructions).map_err(CompileError::new)?;
     let bytecode = Bytecode {
+        artifact_revision: super::InstructionWireRevision::default(),
         active_function: entrypoint_target,
         active_class_method_owner: None,
         instructions: c.instructions,

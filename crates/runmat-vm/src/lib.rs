@@ -47,8 +47,8 @@ pub fn compile_class_declarations(
 }
 pub use bytecode::{
     decode_interpreter_program_v2, decode_interpreter_script_v2, encode_interpreter_program_v2,
-    encode_interpreter_script_v2, InterpreterPayloadError, InterpreterPayloadForm,
-    InterpreterRevisionField,
+    encode_interpreter_script_v2, InstructionWireRevision, InterpreterPayloadError,
+    InterpreterPayloadForm, InterpreterRevisionField,
 };
 pub use bytecode::{
     rebind_session_source, remap_closed_session_function, remap_decorated_session_definitions,

@@ -66,6 +66,7 @@ pub struct ExecutableUnit {
 /// Manifest contracts retained from an imported portable product.
 #[derive(Debug)]
 pub(super) struct ImportedPortableContract {
+    pub instruction_revision: runmat_vm::InstructionWireRevision,
     pub interop: runmat_types::InteropManifest,
     pub parallel: runmat_types::ParallelManifest,
     pub optional_sections: Vec<runmat_execution::ExecutableOptionalSection>,

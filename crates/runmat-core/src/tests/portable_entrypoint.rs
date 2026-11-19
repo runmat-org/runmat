@@ -47,6 +47,14 @@ fn constructorless_class_has_admitted_declaration_product_without_callable_entry
     }
 
     assert_eq!(property_visibility(&admitted), Some(true));
+    let mut disguised = envelope.clone();
+    set_instruction_pair(&mut disguised, 27, 19);
+    assert!(matches!(
+        runmat_vm::admit_executable_unit(&disguised.canonical_bytes().unwrap()),
+        Err(runmat_vm::ExecutableUnitAdmissionError::ComponentRevisions(
+            _
+        ))
+    ));
     let kind = runmat_execution::ExecutableComponentKind::Bytecode;
     let mut payload: serde_json::Value =
         serde_json::from_slice(&envelope.component(kind).unwrap().bytes).unwrap();
@@ -56,6 +64,17 @@ fn constructorless_class_has_admitted_declaration_product_without_callable_entry
         .iter()
         .position(|instruction| instruction.get("RegisterClass").is_some())
         .expect("class instruction in bytecode payload");
+    let mut legacy_payload = payload.clone();
+    omit_display_attributes(&mut legacy_payload);
+    let mut legacy = envelope.clone();
+    replace_component(&mut legacy, kind, &legacy_payload);
+    set_instruction_pair(&mut legacy, 27, 19);
+    let legacy = runmat_vm::admit_executable_unit(&legacy.canonical_bytes().unwrap()).unwrap();
+    assert_eq!(property_visibility(&legacy), None);
+    assert_eq!(
+        legacy.bytecode().artifact_revision,
+        runmat_vm::InstructionWireRevision::Legacy
+    );
     payload["instructions"][class_index]["RegisterClass"]["properties"][0]
         .as_object_mut()
         .unwrap()
@@ -278,6 +297,51 @@ fn class_constructor_manifest_uses_its_exact_admitted_registry_name() {
         crate::ExecutableUnit::from_portable_envelope(&envelope)
             .expect("registered constructor alias survives an exact-origin round trip");
 
+        // Every imported component keeps its exact paired version, including
+        // a new product whose optional fields are all omitted. Reconstructing
+        // the compiler registry must not silently upgrade/downgrade it.
+        for revision in [
+            runmat_vm::InstructionWireRevision::Legacy,
+            runmat_vm::InstructionWireRevision::DisplayFacts,
+        ] {
+            let mut versioned = envelope.clone();
+            for kind in [
+                runmat_execution::ExecutableComponentKind::Bytecode,
+                runmat_execution::ExecutableComponentKind::FunctionRegistry,
+            ] {
+                let mut value: serde_json::Value =
+                    serde_json::from_slice(&versioned.component(kind).unwrap().bytes).unwrap();
+                omit_display_attributes(&mut value);
+                replace_component(&mut versioned, kind, &value);
+            }
+            set_instruction_pair(
+                &mut versioned,
+                revision.bytecode_schema(),
+                revision.function_registry_schema(),
+            );
+            let admitted =
+                runmat_vm::admit_executable_unit(&versioned.canonical_bytes().unwrap()).unwrap();
+            assert_eq!(admitted.bytecode().artifact_revision, revision);
+            assert_eq!(admitted.registry().artifact_revision, revision);
+            let restored = crate::ExecutableUnit::from_portable_envelope(&versioned).unwrap();
+            assert_eq!(
+                restored.portable_envelope_for(Some("SeedDerived")).unwrap(),
+                versioned
+            );
+            for pair in [(27, 20), (28, 19), (26, 18)] {
+                let mut mixed = versioned.clone();
+                set_instruction_pair(&mut mixed, pair.0, pair.1);
+                assert!(
+                    runmat_vm::admit_executable_unit(&mixed.canonical_bytes().unwrap()).is_err()
+                );
+                assert!(crate::ExecutableUnit::from_portable_envelope(&mixed).is_err());
+            }
+        }
+        let mut disguised = envelope.clone();
+        set_instruction_pair(&mut disguised, 27, 19);
+        assert!(runmat_vm::admit_executable_unit(&disguised.canonical_bytes().unwrap()).is_err());
+        assert!(crate::ExecutableUnit::from_portable_envelope(&disguised).is_err());
+
         let mut wrong_name = envelope.clone();
         wrong_name.manifest.identity.entrypoint = "SeedDerived".into();
         let error = runmat_vm::admit_executable_unit(
@@ -309,6 +373,50 @@ fn class_constructor_manifest_uses_its_exact_admitted_registry_name() {
             ),
             "{error}"
         );
+    }
+}
+
+fn set_instruction_pair(
+    envelope: &mut runmat_execution::ExecutableUnitEnvelope,
+    bytecode: u16,
+    registry: u16,
+) {
+    use runmat_execution::ExecutableComponentKind as Kind;
+    envelope.manifest.revisions.bytecode_schema = bytecode;
+    envelope.manifest.revisions.function_registry_schema = registry;
+    for descriptor in &mut envelope.manifest.components {
+        match descriptor.kind {
+            Kind::Bytecode => descriptor.schema_version = bytecode,
+            Kind::FunctionRegistry => descriptor.schema_version = registry,
+            _ => {}
+        }
+    }
+}
+
+fn omit_display_attributes(value: &mut serde_json::Value) {
+    if let Some(class) = value.get_mut("RegisterClass") {
+        class.as_object_mut().unwrap().remove("display");
+        for property in class["properties"].as_array_mut().unwrap() {
+            let property = property.as_object_mut().unwrap();
+            property.remove("is_hidden");
+            property.remove("is_abstract");
+        }
+        for method in class["methods"].as_array_mut().unwrap() {
+            method.as_object_mut().unwrap().remove("display");
+        }
+    }
+    match value {
+        serde_json::Value::Object(fields) => {
+            for child in fields.values_mut() {
+                omit_display_attributes(child);
+            }
+        }
+        serde_json::Value::Array(elements) => {
+            for child in elements {
+                omit_display_attributes(child);
+            }
+        }
+        _ => {}
     }
 }
 

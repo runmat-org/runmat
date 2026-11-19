@@ -99,6 +99,18 @@ async fn original_transitive_dependencies_survive_cold_native_execution_and_rede
         "the original middle product preserves its own outbound leaf import"
     );
     let restored = ExecutableUnit::from_portable_envelope(&envelope).unwrap();
+    // Each flat original product retains its own exact component pair. The
+    // nested compiler import/rewrite must not infer a legacy pair merely
+    // because these function bodies contain no class display facts.
+    for manifest in std::iter::once(&envelope.manifest).chain(
+        envelope
+            .dependency_products
+            .iter()
+            .map(|product| &product.manifest),
+    ) {
+        assert_eq!(manifest.revisions.bytecode_schema, 28);
+        assert_eq!(manifest.revisions.function_registry_schema, 20);
+    }
     assert_eq!(
         restored
             .portable_envelope_for_function(original.function_in(&restored))

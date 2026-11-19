@@ -626,6 +626,11 @@ impl ExecutableUnit {
         &self,
     ) -> Result<runmat_execution::ExecutableComponentRevisions, String> {
         let analysis = &self.analysis().revision;
+        let instruction_revision = self
+            .imported_contract
+            .as_ref()
+            .map(|contract| contract.instruction_revision)
+            .unwrap_or_default();
         Ok(runmat_execution::ExecutableComponentRevisions {
             catalog_schema: u16::try_from(analysis.catalog_schema)
                 .map_err(|_| "builtin catalog schema exceeds the executable schema".to_string())?,
@@ -638,9 +643,9 @@ impl ExecutableUnit {
             )),
             analysis_schema: analysis.schema_version,
             mir_schema: runmat_mir::MIR_SCHEMA_VERSION,
-            bytecode_schema: runmat_vm::BYTECODE_SCHEMA_VERSION,
+            bytecode_schema: instruction_revision.bytecode_schema(),
             vm_layout_schema: runmat_vm::VM_LAYOUT_SCHEMA_VERSION,
-            function_registry_schema: runmat_vm::FUNCTION_REGISTRY_SCHEMA_VERSION,
+            function_registry_schema: instruction_revision.function_registry_schema(),
             source_map_schema: SOURCE_MAP_SCHEMA_VERSION,
             region_schema: runmat_types::REGION_CONTRACT_SCHEMA_VERSION,
             interop_schema: runmat_types::INTEROP_MANIFEST_SCHEMA_VERSION,
@@ -716,6 +721,13 @@ impl ExecutableUnit {
                 })
                 .map(|entry| entry.relative_path.clone());
         }
+        let instruction_revision = self
+            .imported_contract
+            .as_ref()
+            .map(|contract| contract.instruction_revision)
+            .unwrap_or_default();
+        instruction_revision.validate_bytecode(&bytecode)?;
+        instruction_revision.validate_registry(&functions)?;
         [
             (Kind::Mir, canonical_json(self.mir())?),
             (Kind::Analysis, self.analysis().canonical_bytes()?),

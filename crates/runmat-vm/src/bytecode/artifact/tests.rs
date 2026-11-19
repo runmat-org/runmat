@@ -8,9 +8,18 @@ use runmat_hir::FunctionId;
 use std::collections::{HashMap, HashSet};
 
 const SCRIPT_V2_PREAMBLE: &[u8] = b"runmat-interpreter-script-v2\n";
+const PROGRAM_V2_PREAMBLE: &[u8] = b"runmat-interpreter-program-v2\n";
 
 #[test]
 fn optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown() {
+    assert_eq!(
+        crate::InstructionWireRevision::default().bytecode_schema(),
+        BYTECODE_SCHEMA_VERSION
+    );
+    assert_eq!(
+        crate::InstructionWireRevision::default().function_registry_schema(),
+        FUNCTION_REGISTRY_SCHEMA_VERSION
+    );
     let script = |hidden| {
         Bytecode::with_instructions(
             vec![
@@ -200,8 +209,8 @@ fn optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown
         assert_eq!(encode_interpreter_program_v2(&decoded).unwrap(), encoded);
     }
 
-    // Earlier producer bytes at THIS component revision omit visibility.
-    // This is not a migration of older component versions or 0.7.2 data.
+    // Revision 27 is the exact legacy omission-only format. Revision 28 also
+    // permits omission, but its accepted version must not downgrade on emit.
     let earlier = script(None);
     let earlier_value = serde_json::to_value(&earlier).unwrap();
     assert!(earlier_value["instructions"][0]["RegisterClass"]
@@ -215,16 +224,131 @@ fn optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown
     let earlier_bytes = super::envelope::encode_payload(
         InterpreterPayloadForm::ScriptV2,
         SCRIPT_V2_PREAMBLE,
-        &[("bytecode", BYTECODE_SCHEMA_VERSION)],
+        &[("bytecode", 27)],
         &earlier_value,
     )
     .unwrap();
     let decoded = decode_interpreter_script_v2(&earlier_bytes).unwrap();
+    assert_eq!(
+        decoded.artifact_revision,
+        crate::InstructionWireRevision::Legacy
+    );
     assert_eq!(visibility(&decoded), None);
     assert_eq!(
         encode_interpreter_script_v2(&decoded).unwrap(),
         earlier_bytes
     );
+    let registry = FunctionRegistry::new(HashMap::from([(
+        FunctionId(0),
+        FunctionBytecode {
+            instructions: earlier.instructions.clone(),
+            ..Default::default()
+        },
+    )]));
+    let legacy_registry = super::envelope::encode_payload(
+        InterpreterPayloadForm::ProgramV2,
+        PROGRAM_V2_PREAMBLE,
+        &[("bytecode", 27), ("function_registry", 19)],
+        &registry,
+    )
+    .unwrap();
+    let decoded_registry = decode_interpreter_program_v2(&legacy_registry).unwrap();
+    assert_eq!(
+        decoded_registry.artifact_revision,
+        crate::InstructionWireRevision::Legacy
+    );
+    assert_eq!(
+        encode_interpreter_program_v2(&decoded_registry).unwrap(),
+        legacy_registry
+    );
+    for pair in [(27, 20), (28, 19), (26, 18)] {
+        let mixed = super::envelope::encode_payload(
+            InterpreterPayloadForm::ProgramV2,
+            PROGRAM_V2_PREAMBLE,
+            &[("bytecode", pair.0), ("function_registry", pair.1)],
+            &registry,
+        )
+        .unwrap();
+        assert!(decode_interpreter_program_v2(&mixed).is_err());
+    }
+    for field in 0..4 {
+        let mut changed = earlier.clone();
+        let Instr::RegisterClass {
+            display,
+            properties,
+            methods,
+            ..
+        } = &mut changed.instructions[0]
+        else {
+            unreachable!()
+        };
+        match field {
+            0 => {
+                *display = Some(runmat_types::DisplayAttributeFacts {
+                    is_hidden: None,
+                    is_abstract: None,
+                })
+            }
+            1 => properties[0].is_hidden = Some(false),
+            2 => properties[0].is_abstract = Some(false),
+            _ => methods.push(crate::bytecode::instr::BytecodeClassMethod {
+                display: Some(runmat_types::DisplayAttributeFacts {
+                    is_hidden: Some(false),
+                    is_abstract: Some(false),
+                }),
+                name: "method".into(),
+                function_name: "ClassDisplayWireFixture.method".into(),
+                role: runmat_types::ClassMethodRole::Ordinary,
+                is_static: false,
+                is_abstract: false,
+                is_sealed: false,
+                access: runmat_types::MemberAccess::Public,
+            }),
+        }
+        let legacy = super::envelope::encode_payload(
+            InterpreterPayloadForm::ScriptV2,
+            SCRIPT_V2_PREAMBLE,
+            &[("bytecode", 27)],
+            &changed,
+        )
+        .unwrap();
+        assert!(decode_interpreter_script_v2(&legacy).is_err());
+        changed.artifact_revision = crate::InstructionWireRevision::Legacy;
+        assert!(encode_interpreter_script_v2(&changed).is_err());
+        let body = FunctionBytecode {
+            instructions: changed.instructions,
+            ..Default::default()
+        };
+        let mut registry = FunctionRegistry::new(HashMap::from([(FunctionId(0), body.clone())]));
+        let legacy = super::envelope::encode_payload(
+            InterpreterPayloadForm::ProgramV2,
+            PROGRAM_V2_PREAMBLE,
+            &[("bytecode", 27), ("function_registry", 19)],
+            &registry,
+        )
+        .unwrap();
+        assert!(decode_interpreter_program_v2(&legacy).is_err());
+        registry.artifact_revision = crate::InstructionWireRevision::Legacy;
+        assert!(encode_interpreter_program_v2(&registry).is_err());
+        for bound in [false, true] {
+            let mut nested = Bytecode::with_instructions(vec![Instr::Return], 0);
+            if bound {
+                nested.bound_functions.insert(FunctionId(0), body.clone());
+            } else {
+                nested.function_registry = registry.clone();
+            }
+            let legacy = super::envelope::encode_payload(
+                InterpreterPayloadForm::ScriptV2,
+                SCRIPT_V2_PREAMBLE,
+                &[("bytecode", 27)],
+                &nested,
+            )
+            .unwrap();
+            assert!(decode_interpreter_script_v2(&legacy).is_err());
+            nested.artifact_revision = crate::InstructionWireRevision::Legacy;
+            assert!(encode_interpreter_script_v2(&nested).is_err());
+        }
+    }
 
     // Same class spelling, including a current registry publication, is not
     // evidence that an earlier executable's absent visibility is false.
@@ -243,7 +367,7 @@ fn optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown
     let previous_revision = super::envelope::encode_payload(
         InterpreterPayloadForm::ScriptV2,
         SCRIPT_V2_PREAMBLE,
-        &[("bytecode", BYTECODE_SCHEMA_VERSION - 1)],
+        &[("bytecode", 26)],
         &earlier_value,
     )
     .unwrap();

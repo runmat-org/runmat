@@ -264,6 +264,7 @@ pub(crate) fn local_bytecode_semantic_fingerprint(
     bytecode: &super::Bytecode,
 ) -> Result<String, serde_json::Error> {
     let super::Bytecode {
+        artifact_revision: _,
         instructions,
         stack_geometry,
         catch_scopes,

@@ -17,16 +17,22 @@ mod source_ref;
 mod stack_geometry;
 mod statement_pc;
 mod subscript;
+mod wire_revision;
+pub use wire_revision::InstructionWireRevision;
 
 /// Portable schema for serialized [`Bytecode`] payloads. Version 25 carries
 /// verifier-derived operand-stack geometry; older payloads cannot default a
 /// managed capacity claim. Version 26 adds external deferred targets
 /// (`CreateExternalFuture`).
-pub const BYTECODE_SCHEMA_VERSION: u16 = 27;
+/// Version 28 carries optional class/property/method display facts. Legacy
+/// version 27 is readable only with those fields absent.
+pub const BYTECODE_SCHEMA_VERSION: u16 = 28;
 /// Portable schema for serialized [`FunctionRegistry`] payloads. Version 18
 /// carries the borrowed stochastic opcode in retained function bodies.
 /// Version 19 retains external deferred targets in function bodies.
-pub const FUNCTION_REGISTRY_SCHEMA_VERSION: u16 = 19;
+/// Version 20 pairs with bytecode 28 and retains the same display facts in
+/// function bodies. Only exact pairs 27/19 and 28/20 are admitted.
+pub const FUNCTION_REGISTRY_SCHEMA_VERSION: u16 = 20;
 
 pub use artifact::{
     decode_interpreter_program_v2, decode_interpreter_script_v2, encode_interpreter_program_v2,
