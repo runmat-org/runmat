@@ -155,10 +155,10 @@ impl Provider {
         host: &HostNumericTensorView<'_>,
         mode: JointRestore,
     ) -> ProviderExecutionResult<GpuTensorHandle> {
-        assert_eq!(host.shape, &[1, 1]);
+        assert_eq!(host.shape, &[1, 1, 2]);
         assert_eq!(host.storage, GpuTensorStorage::Real);
-        // The sequential median of column medians is 3.5, not 2.5.
-        assert!(matches!(host.data, HostNumericDataView::F64(values) if values == &[2.5]));
+        // A sequential median of column medians would give [3.5, 7.0].
+        assert!(matches!(host.data, HostNumericDataView::F64(values) if values == &[2.5, 5.0]));
         let output = match mode {
             JointRestore::Success => self.inner.upload_numeric_raw(host)?,
             JointRestore::Unsupported => {
@@ -177,14 +177,14 @@ impl Provider {
                     .lock()
                     .unwrap()
                     .as_ref()
-                    .expect("borrowed source requested as the result")
+                    .expect("resident axes requested as the result")
                     .acquire()
-                    .expect("original operand remains live during restoration")
+                    .expect("resident axes remain live during restoration")
                     .with_view(GpuTensorView::contiguous(host.shape.to_vec()))
-                    .expect("alias view fits the original backing"));
+                    .expect("full-capacity reshape of the resident axes"));
             }
             JointRestore::Malformed => self.inner.upload_numeric_raw(&HostNumericTensorView {
-                data: HostNumericDataView::F32(&[2.5]),
+                data: HostNumericDataView::F32(&[2.5, 5.0]),
                 shape: host.shape,
                 storage: host.storage,
             })?,
@@ -273,9 +273,6 @@ fn input(provider: &Provider) -> GpuTensorHandle {
         .with_provenance(GpuHandleProvenance::Automatic)
         .unwrap()
 }
-fn axes() -> Value {
-    Value::Tensor(Tensor::new(vec![1., 2.], vec![1, 2]).unwrap())
-}
 fn assert_original_error(error: &runmat_runtime::RuntimeError) {
     assert_eq!(error.gpu_gather_retry, GpuGatherRetry::Never);
     let carrier = error
@@ -358,15 +355,30 @@ fn median_rejects_provider_metadata_and_original_aliases_without_gather() {
     ] {
         let provider = Provider::new(mode);
         let _active = ThreadProviderGuard::set(Some(provider));
-        let input = input(provider);
+        let input = if matches!(mode, Mode::Alias) {
+            // An explicit reduction over the singleton first axis keeps the
+            // input geometry. The provider can return an authentic alias
+            // without inventing a view that truncates the backing allocation.
+            provider
+                .inner
+                .upload(&HostTensorView {
+                    data: &[1., 2.],
+                    shape: &[1, 2],
+                })
+                .unwrap()
+        } else {
+            input(provider)
+        };
         *provider.alias.lock().unwrap() = Some(input.downgrade());
         let weak = input.allocation_lease().downgrade();
-        let error = block_on(call_builtin_async_with_outputs(
-            "median",
-            &[Value::GpuTensor(input.clone())],
-            1,
-        ))
-        .unwrap_err();
+        let mut args = vec![Value::GpuTensor(input.clone())];
+        if matches!(mode, Mode::Alias) {
+            args.push(Value::Num(1.));
+        }
+        let error = block_on(call_builtin_async_with_outputs("median", &args, 1)).unwrap_err();
+        if matches!(mode, Mode::Alias) {
+            assert!(error.message.contains("invalid provider reduction output"));
+        }
         assert_eq!(error.gpu_gather_retry, GpuGatherRetry::Never, "{mode:?}");
         assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
         assert_eq!(provider.downloads.load(Ordering::SeqCst), 0);
@@ -378,6 +390,7 @@ fn median_rejects_provider_metadata_and_original_aliases_without_gather() {
             .all(|weak| weak.acquire().is_none()));
         assert!(weak.acquire().is_some());
         drop(error);
+        drop(args);
         drop(input);
         assert!(weak.acquire().is_none());
     }
@@ -395,19 +408,39 @@ fn joint_median_restores_once_and_preserves_typed_outcomes_and_retirement() {
         for explicit in [false, true] {
             let provider = Provider::new(Mode::JointRestore(mode));
             let _active = ThreadProviderGuard::set(Some(provider));
-            let input = input(provider)
+            let data = [1., 3., 2., 8., 2., 6., 4., 16.];
+            let input = provider
+                .inner
+                .upload(&HostTensorView {
+                    data: &data,
+                    shape: &[2, 2, 2],
+                })
+                .unwrap()
                 .with_provenance(if explicit {
                     GpuHandleProvenance::Explicit
                 } else {
                     GpuHandleProvenance::Automatic
                 })
                 .unwrap();
-            *provider.alias.lock().unwrap() = Some(input.downgrade());
+            let axes = provider
+                .inner
+                .upload(&HostTensorView {
+                    data: &[1., 2.],
+                    shape: &[1, 2],
+                })
+                .unwrap()
+                .with_provenance(GpuHandleProvenance::Automatic)
+                .unwrap();
+            *provider.alias.lock().unwrap() = Some(axes.downgrade());
             let weak = input.allocation_lease().downgrade();
-            let args = [Value::GpuTensor(input.clone()), axes()];
+            let axes_weak = axes.allocation_lease().downgrade();
+            let args = [
+                Value::GpuTensor(input.clone()),
+                Value::GpuTensor(axes.clone()),
+            ];
             let result = block_on(call_builtin_async_with_outputs("median", &args, 1));
             assert_eq!(provider.calls.load(Ordering::SeqCst), 0, "{mode:?}");
-            assert_eq!(provider.downloads.load(Ordering::SeqCst), 1, "{mode:?}");
+            assert_eq!(provider.downloads.load(Ordering::SeqCst), 2, "{mode:?}");
             assert_eq!(provider.uploads.load(Ordering::SeqCst), 1, "{mode:?}");
             match mode {
                 JointRestore::Success => {
@@ -416,11 +449,12 @@ fn joint_median_restores_once_and_preserves_typed_outcomes_and_retirement() {
                         panic!("successful restoration must remain resident");
                     };
                     assert!(!output.shares_allocation_with(&input));
+                    assert!(!output.shares_allocation_with(&axes));
                     assert_eq!(handle_is_explicit(output), explicit);
-                    assert_eq!(output.shape(), &[1, 1]);
+                    assert_eq!(output.shape(), &[1, 1, 2]);
                     assert_eq!(
                         block_on(provider.inner.download(output)).unwrap().data,
-                        [2.5]
+                        [2.5, 5.0]
                     );
                     assert!(provider.produced.lock().unwrap()[0].acquire().is_some());
                 }
@@ -429,8 +463,8 @@ fn joint_median_restores_once_and_preserves_typed_outcomes_and_retirement() {
                     let Value::Tensor(output) = result.value() else {
                         panic!("automatic typed unsupported restoration retains the host tensor");
                     };
-                    assert_eq!(output.shape(), &[1, 1]);
-                    assert_eq!(output.as_f64_slice(), Some(&[2.5][..]));
+                    assert_eq!(output.shape(), &[1, 1, 2]);
+                    assert_eq!(output.as_f64_slice(), Some(&[2.5, 5.0][..]));
                 }
                 _ => {
                     let error = result.unwrap_err();
@@ -448,10 +482,11 @@ fn joint_median_restores_once_and_preserves_typed_outcomes_and_retirement() {
                             assert!(!error.is_unsupported());
                             assert_broken_pipe(error);
                         }
-                        (
-                            JointRestore::Alias | JointRestore::Malformed,
-                            NumericUploadError::Invalid(_),
-                        ) => {}
+                        (JointRestore::Alias, NumericUploadError::Invalid(reason)) => {
+                            assert!(reason.to_string().contains("aliasing a borrowed input"));
+                            assert!(reason.cleanup_error().is_none());
+                        }
+                        (JointRestore::Malformed, NumericUploadError::Invalid(_)) => {}
                         _ => panic!("unexpected restoration error for {mode:?}: {cause:?}"),
                     }
                 }
@@ -466,13 +501,19 @@ fn joint_median_restores_once_and_preserves_typed_outcomes_and_retirement() {
             );
             assert!(produced.iter().all(|lease| lease.acquire().is_none()));
             assert!(weak.acquire().is_some());
+            assert!(axes_weak.acquire().is_some());
             assert_eq!(
                 block_on(provider.inner.download(&input)).unwrap().data,
-                [1., 3., 2., 8.]
+                data
+            );
+            assert_eq!(
+                block_on(provider.inner.download(&axes)).unwrap().data,
+                [1., 2.]
             );
             drop(args);
-            drop(input);
+            drop((input, axes));
             assert!(weak.acquire().is_none());
+            assert!(axes_weak.acquire().is_none());
         }
     }
 }
