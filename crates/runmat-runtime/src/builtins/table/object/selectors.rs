@@ -65,16 +65,19 @@ pub(crate) async fn parse_data_variable_selector(
     } {
         let source = pattern_source(pattern)
             .ok_or_else(|| invalid_variable("DataVariables: invalid pattern object"))?;
-        let regex = match source {
+        let (regex, typed) = match source {
             PatternSource::Regex(source) => {
                 check()?;
-                Some(
-                    regex::Regex::new(&format!("^(?:{source})$")).map_err(|error| {
-                        invalid_variable(format!("DataVariables: invalid pattern: {error}"))
-                    })?,
+                (
+                    Some(
+                        regex::Regex::new(&format!("^(?:{source})$")).map_err(|error| {
+                            invalid_variable(format!("DataVariables: invalid pattern: {error}"))
+                        })?,
+                    ),
+                    None,
                 )
             }
-            _ => None,
+            _ => (None, source.finite_whole(check)?),
         };
         let mut selected = Vec::new();
         let mut cooperation = runtime.map(crate::context::RuntimeContext::cpu_cooperation);
@@ -82,9 +85,10 @@ pub(crate) async fn parse_data_variable_selector(
             check()?;
             let matched = match &regex {
                 Some(regex) => regex.is_match(name),
-                None => source
-                    .try_matches_whole(name, check)?
-                    .expect("typed pattern"),
+                None => typed
+                    .as_ref()
+                    .expect("typed pattern")
+                    .matches(name, check)?,
             };
             if matched {
                 selected.push(name.clone());
