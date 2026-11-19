@@ -14,7 +14,10 @@ enum Authority {
         runtime: Option<RuntimeContext>,
         cancellation: Option<CancellationToken>,
     },
-    Selected(PreparedRuntimeScope),
+    Selected {
+        scope: PreparedRuntimeScope,
+        cancellation: CancellationToken,
+    },
     Unselected(PreparedUnselectedScope),
 }
 impl Authority {
@@ -34,7 +37,13 @@ impl Authority {
                     with_captured_scope(Some(runtime), cancellation.as_ref(), || drop(scope));
                     return Err(error);
                 }
-                Self::Selected(scope)
+                Self::Selected {
+                    scope,
+                    cancellation: cancellation
+                        .as_ref()
+                        .expect("selected cancellation")
+                        .clone(),
+                }
             }
             None => Self::Unselected(PreparedUnselectedScope::prepare(None)?),
         };
@@ -47,22 +56,26 @@ impl Authority {
                 runtime,
                 cancellation,
             } => CapturedScopeGuard::enter(runtime.as_ref(), cancellation.as_ref()),
-            Self::Selected(scope) => CapturedScopeGuard {
-                _runtime: scope.enter(),
-                _cancellation: None,
-            },
+            Self::Selected {
+                scope,
+                cancellation,
+            } => CapturedScopeGuard::enter(Some(&scope.context), Some(cancellation)),
             Self::Unselected(scope) => CapturedScopeGuard {
                 _runtime: scope.enter(),
                 _cancellation: None,
             },
         }
     }
-    fn check_pending(&self) -> Result<(), RuntimeError> {
+    fn check_current(&self) -> Result<(), RuntimeError> {
         match self {
             Self::Pending {
                 runtime: Some(runtime),
                 cancellation,
             } => check_captured(runtime, cancellation.as_ref()),
+            Self::Selected {
+                scope,
+                cancellation,
+            } => check_captured(&scope.context, Some(cancellation)),
             _ => Ok(()),
         }
     }
@@ -159,7 +172,7 @@ impl<M> RuntimeScopeFactory<M> {
         M: FnOnce() -> F,
     {
         let authority = self.authority.take().expect("unconstructed scope");
-        let failure = authority.check_pending().err();
+        let failure = authority.check_current().err();
         let _guard = authority.enter();
         let future = if failure.is_some() {
             drop(self.make_work.take());
@@ -201,9 +214,16 @@ pin_project_lite::pin_project! {
     }
 }
 impl<F> ScopedFuture<F> {
-    pub(super) fn from_prepared(scope: PreparedRuntimeScope, future: F) -> Self {
+    pub(super) fn from_prepared(
+        scope: PreparedRuntimeScope,
+        cancellation: CancellationToken,
+        future: F,
+    ) -> Self {
         Self {
-            authority: Authority::Selected(scope),
+            authority: Authority::Selected {
+                scope,
+                cancellation,
+            },
             future: Some(future),
             failure: None,
             finished: false,
@@ -233,6 +253,12 @@ where
             retire_child(this.future);
             return Poll::Ready(Err(source));
         }
+        if let Err(source) = this.authority.check_current() {
+            *this.finished = true;
+            let _guard = this.authority.enter();
+            retire_child(this.future);
+            return Poll::Ready(Err(source));
+        }
         let _guard = this.authority.enter();
         let result = this
             .future
@@ -240,8 +266,26 @@ where
             .as_pin_mut()
             .expect("scope polled after completion")
             .poll(cx);
+        // Cancellation or a replaced slot cannot publish a successful result
+        // or leave a pending child alive until another poll. Destruction still
+        // runs under the original token and exact prepared context.
+        if !matches!(&result, Poll::Ready(Err(_))) {
+            if let Err(source) = this.authority.check_current() {
+                *this.finished = true;
+                {
+                    let _cleanup = this.authority.enter();
+                    retire_child(this.future.as_mut());
+                }
+                {
+                    let _cleanup = this.authority.enter();
+                    drop(result);
+                }
+                return Poll::Ready(Err(source));
+            }
+        }
         if result.is_ready() {
             *this.finished = true;
+            let _cleanup = this.authority.enter();
             retire_child(this.future)
         }
         result
