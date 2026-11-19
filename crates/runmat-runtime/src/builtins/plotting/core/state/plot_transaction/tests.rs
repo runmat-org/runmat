@@ -21,10 +21,12 @@ fn prepared_plot_rejection_and_capacity_failure_preserve_scene_and_children() {
     let mut figure = Figure::new();
     figure.set_visible(false);
     figure.set_subplot_grid(1, 2);
-    figure.set_active_axes_index(1);
     figure.set_axes_title(0, "original");
     let plot = figure.add_line_plot_on_axes(line(10.), 0);
     let handle = import_figure(figure);
+    // Import initializes Runtime selection separately from the render model.
+    select_axes_for_figure(handle, 1).unwrap();
+    assert_eq!(current_axes_state().active_index, 1);
     let child = register_line_handle(handle, 0, plot);
     let receiver = plot_child_graphics_receiver(child as u64).unwrap().unwrap();
     let target = target(handle);
