@@ -9,7 +9,7 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
         UiTableTextAlignment,
     };
 
-    let mut figure = Figure::new_with_kind(FigureKind::Ui);
+    let figure = Figure::new_with_kind(FigureKind::Ui);
     let before = figure.retained_snapshot_bytes().unwrap();
     let preview = UiTablePresentation::new(
         7,
@@ -20,7 +20,11 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
         vec![vec!["<fixed text> 18446744073709551615".into()]],
     )
     .unwrap();
-    assert!(figure.insert_ui_table(preview.clone()).is_ok());
+    let insertion = figure.prepare_ui_table_insertion(preview.clone()).unwrap();
+    let budget = insertion.retained_snapshot_bytes();
+    assert!(figure.ui_tables().is_empty());
+    let mut figure = figure.clone_with_ui_table_insertion(insertion);
+    assert!(figure.retained_snapshot_bytes().unwrap() <= budget);
     assert!(figure.insert_ui_table(preview.clone()).is_err());
     assert!(figure.retained_snapshot_bytes().unwrap() > before);
     let table_style = UiTableStyleLayer {

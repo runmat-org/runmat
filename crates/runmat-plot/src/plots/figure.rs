@@ -509,6 +509,27 @@ pub use ui_table::{
     UiTableCellStyle, UiTablePresentation, UiTableStyleLayer, UiTableStyleTarget, UiTableTextAlignment,
 };
 
+/// One bounded replacement of the table presentation list. Preparation does
+/// not clone the Figure's plot or axes state.
+pub struct PreparedUiTableInsertion {
+    tables: Vec<UiTablePresentation>,
+    retained_bytes: usize,
+}
+
+impl PreparedUiTableInsertion {
+    pub fn retained_snapshot_bytes(&self) -> usize {
+        self.retained_bytes
+    }
+}
+
+fn retained_ui_table_bytes(tables: &[UiTablePresentation], capacity: usize) -> Option<usize> {
+    let mut bytes = crate::plots::clone_budget::vec::<UiTablePresentation>(capacity)?;
+    for table in tables {
+        crate::plots::clone_budget::add(&mut bytes, table.retained_snapshot_bytes()?)?;
+    }
+    Some(bytes)
+}
+
 impl Figure {
     /// Proposed text metadata uses the same retained-body accounting as a
     /// real snapshot, without cloning plot data or its backing allocations.
@@ -543,11 +564,8 @@ impl Figure {
         let mut total = crate::plots::clone_budget::vec::<PlotElement>(self.plots.capacity())?;
         crate::plots::clone_budget::add(
             &mut total,
-            crate::plots::clone_budget::vec::<UiTablePresentation>(self.ui_tables.capacity())?,
+            retained_ui_table_bytes(&self.ui_tables, self.ui_tables.capacity())?,
         )?;
-        for table in &self.ui_tables {
-            crate::plots::clone_budget::add(&mut total, table.retained_snapshot_bytes()?)?;
-        }
         crate::plots::clone_budget::add(&mut total, self.colormap.retained_snapshot_bytes()?)?;
         crate::plots::clone_budget::add(
             &mut total,
@@ -689,6 +707,12 @@ impl Figure {
     }
 
     pub fn insert_ui_table(&mut self, table: UiTablePresentation) -> Result<(), &'static str> {
+        self.check_ui_table_insert(&table)?;
+        self.ui_tables.push(table);
+        Ok(())
+    }
+
+    fn check_ui_table_insert(&self, table: &UiTablePresentation) -> Result<(), &'static str> {
         if self.kind != FigureKind::Ui
             || self.geometry_source.is_some()
             || self.ui_tables.len() >= UiTablePresentation::MAX_COMPONENTS
@@ -697,8 +721,31 @@ impl Figure {
         {
             return Err("an app figure cannot admit this table projection");
         }
-        self.ui_tables.push(table);
         Ok(())
+    }
+
+    pub fn prepare_ui_table_insertion(
+        &self,
+        table: UiTablePresentation,
+    ) -> Result<PreparedUiTableInsertion, &'static str> {
+        self.check_ui_table_insert(&table)?;
+        let mut tables = self.ui_tables.clone();
+        tables.push(table);
+        let retained_bytes = (|| {
+            self.retained_snapshot_bytes()?
+                .checked_sub(retained_ui_table_bytes(&self.ui_tables, self.ui_tables.capacity())?)?
+                .checked_add(retained_ui_table_bytes(&tables, tables.capacity())?)
+        })()
+        .ok_or("app table scene retention overflowed")?;
+        Ok(PreparedUiTableInsertion { tables, retained_bytes })
+    }
+
+    /// Materialize only after the selected host admits the prepared bound.
+    /// The caller authenticates the unchanged source Figure before publishing.
+    pub fn clone_with_ui_table_insertion(&self, insertion: PreparedUiTableInsertion) -> Self {
+        let mut candidate = self.clone();
+        candidate.ui_tables = insertion.tables;
+        candidate
     }
 
     pub fn remove_ui_table(&mut self, id: u32) -> bool {

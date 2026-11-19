@@ -105,17 +105,21 @@ pub(crate) async fn create(
         .find(|id| !source.ui_tables().iter().any(|entry| entry.id() == *id))
         .ok_or_else(|| error("app figure reached its admitted table limit"))?;
     let display = project(id, &data)?;
-    let mut candidate = source.as_ref().clone();
-    candidate.insert_ui_table(display).map_err(error)?;
-    let bytes = candidate
-        .retained_snapshot_bytes()
-        .ok_or_else(|| error("prepared table scene exceeds retention bounds"))?;
+    let insertion = source.prepare_ui_table_insertion(display).map_err(error)?;
+    let bytes = insertion.retained_snapshot_bytes();
     let proposal = RuntimeGraphicsSceneProposal::from_property(parent.selection(), source, bytes)?;
     {
         let _scope = runtime.enter();
         service.admit_scene_update(&proposal)?;
     }
     work.check()?;
+    let candidate = source.clone_with_ui_table_insertion(insertion);
+    if candidate
+        .retained_snapshot_bytes()
+        .is_none_or(|actual| actual > bytes)
+    {
+        return Err(error("materialized table scene exceeds the admitted bound"));
+    }
     let receiver = issue_graphics_receiver(GraphicsReceiverKind::UiTable {
         figure: owner.as_u32(),
         id,
@@ -170,14 +174,7 @@ pub(crate) async fn create(
         return Err(error("app table retired during presentation"));
     }
     let _ = publication.child.take();
-    notify_event(FigureEventView {
-        handle: owner,
-        kind: FigureEventKind::Updated,
-        revision: Some(entry.revision),
-        figure: Some(entry.figure.as_ref()),
-        receiver: Some(&parent_receiver),
-        scene: Some(&entry.scene_lease),
-    });
+    notify_current(&entry, &parent_receiver);
     Ok(root)
 }
 
@@ -312,23 +309,30 @@ impl Drop for RemovalRepaint<'_> {
                 let _ = service.stage_scene(self.parent.clone());
             }
         }
-        let still_current = {
-            let guard = registry();
-            guard
-                .figures
-                .get(&self.entry.handle)
-                .is_some_and(|state| state.scene_lease.shares_lease(&self.entry.scene_lease))
-        };
-        if still_current {
-            notify_event(FigureEventView {
-                handle: self.entry.handle,
-                kind: FigureEventKind::Updated,
-                revision: Some(self.entry.revision),
-                figure: Some(self.entry.figure.as_ref()),
-                receiver: Some(&self.parent),
-                scene: Some(&self.entry.scene_lease),
-            });
-        }
+        notify_current(&self.entry, &self.parent);
+    }
+}
+
+fn notify_current(entry: &FigureSnapshotEntry, parent: &GraphicsReceiverRef) {
+    let still_current = {
+        let guard = registry();
+        guard.figures.get(&entry.handle).is_some_and(|state| {
+            state.scene_lease.shares_lease(&entry.scene_lease)
+                && state
+                    .figure_receiver
+                    .as_ref()
+                    .is_some_and(|receiver| receiver.shares_lease(parent))
+        })
+    };
+    if still_current {
+        notify_event(FigureEventView {
+            handle: entry.handle,
+            kind: FigureEventKind::Updated,
+            revision: Some(entry.revision),
+            figure: Some(entry.figure.as_ref()),
+            receiver: Some(parent),
+            scene: Some(&entry.scene_lease),
+        });
     }
 }
 
