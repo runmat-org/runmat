@@ -2911,6 +2911,7 @@ mod tests {
                 "openfig",
                 "pathsep",
                 "pattern",
+                "pattern.plus",
                 "pcode",
                 "pyargs",
                 "pyenv",
