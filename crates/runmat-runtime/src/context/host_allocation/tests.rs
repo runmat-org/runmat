@@ -1382,7 +1382,7 @@ fn profiler_report_keeps_original_cancellation_when_host_rebinds_during_capture(
             self.ledger.clone()
         }
     }
-    for finite in [false, true] {
+    for (finite, status_only) in [(false, false), (true, false), (false, true), (true, true)] {
         let ledger = finite.then(|| ManagedHostEffectLedger::new(65_536));
         let original = CancellationSource::new();
         let successor = CancellationSource::new();
@@ -1396,6 +1396,24 @@ fn profiler_report_keeps_original_cancellation_when_host_rebinds_during_capture(
         });
         let context = runtime(RuntimeServicePorts::default().with_parallel(parallel.clone()))
             .with_cancellation_token(original.token());
+        if status_only {
+            let status = context.profiler_control_status();
+            *slot.borrow_mut() = Some(context.clone());
+            parallel.armed.set(true);
+            let Err(error) = status.project_language_status(&context) else {
+                panic!("successor token cannot uncancel the original status operation");
+            };
+            assert!(crate::runtime_error::error_has_control_cancellation_origin(
+                &error
+            ));
+            assert!(original.token().is_cancelled());
+            assert!(!context.cancellation().is_cancelled());
+            if let Some(ledger) = &ledger {
+                assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+            }
+            drop(slot.borrow_mut().take());
+            continue;
+        }
         let staged = context
             .prepare_profiler_collector(
                 ProfilerCapacities {

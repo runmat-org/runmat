@@ -116,20 +116,6 @@ pub(super) fn allocation(
 fn invalid_string(message: String) -> crate::RuntimeError {
     invalid(message)
 }
-pub(super) fn character(
-    runtime: &RuntimeContext,
-    text: &str,
-) -> Result<Value, crate::RuntimeError> {
-    character_parts(runtime, &[text])
-}
-pub(super) fn character_parts(
-    runtime: &RuntimeContext,
-    parts: &[&str],
-) -> Result<Value, crate::RuntimeError> {
-    let captured = super::super::host_allocation::CapturedHostAllocation::capture(runtime)
-        .map_err(|cause| allocation(runtime, cause))?;
-    character_parts_captured(runtime, &captured, parts)
-}
 pub(super) fn character_parts_captured(
     runtime: &RuntimeContext,
     captured: &super::super::host_allocation::CapturedHostAllocation,
@@ -203,69 +189,78 @@ impl ProfilerControlStatus {
         &self,
         runtime: &RuntimeContext,
     ) -> Result<RootedValue, crate::RuntimeError> {
-        let owner = HostControlAllocationOwner::capture(runtime)
+        let captured = super::super::host_allocation::CapturedHostAllocation::capture(runtime)
             .map_err(|cause| allocation(runtime, cause))?;
-        let cancellation = runtime.cancellation();
+        self.project_language_status_captured(runtime, &captured)
+    }
+
+    pub(super) fn project_language_status_captured(
+        &self,
+        runtime: &RuntimeContext,
+        captured: &super::super::host_allocation::CapturedHostAllocation,
+    ) -> Result<RootedValue, crate::RuntimeError> {
+        captured
+            .check(runtime)
+            .map_err(|cause| allocation(runtime, cause))?;
         if self.options.history_size as u128 > (1u128 << 53) {
             return Err(invalid("HistorySize has no exact double projection"));
         }
         let fields = [
             (
                 "ProfilerStatus",
-                character(
+                character_parts_captured(
                     runtime,
-                    if self.collector.is_some_and(|status| status.running) {
+                    captured,
+                    &[if self.collector.is_some_and(|status| status.running) {
                         "on"
                     } else {
                         "off"
-                    },
+                    }],
                 )?,
             ),
-            ("DetailLevel", character(runtime, "mmex")?),
+            (
+                "DetailLevel",
+                character_parts_captured(runtime, captured, &["mmex"])?,
+            ),
             (
                 "Timer",
-                character(
+                character_parts_captured(
                     runtime,
-                    match self.options.timer {
+                    captured,
+                    &[match self.options.timer {
                         RuntimeObservationClockMode::Performance => "performance",
                         RuntimeObservationClockMode::Processor => "processor",
                         RuntimeObservationClockMode::Real => "real",
                         RuntimeObservationClockMode::Cpu => "cpu",
-                    },
+                    }],
                 )?,
             ),
             (
                 "HistoryTracking",
-                character(
+                character_parts_captured(
                     runtime,
-                    match self.options.history {
+                    captured,
+                    &[match self.options.history {
                         ProfilerHistoryMode::None => "off",
                         ProfilerHistoryMode::Sequence => "on",
                         ProfilerHistoryMode::Timestamp => "timestamp",
-                    },
+                    }],
                 )?,
             ),
             ("HistorySize", Value::Num(self.options.history_size as f64)),
         ];
         // Fields contain only native character/numeric owners, no GC handles.
-        if let Some(owner) = &owner {
-            owner
-                .checkpoint(runtime)
-                .map_err(|cause| allocation(runtime, cause))?;
-        }
-        let result = crate::execution::structure::construct_struct_from_fields_in_context(
+        captured
+            .check(runtime)
+            .map_err(|cause| allocation(runtime, cause))?;
+        let result = crate::execution::structure::construct_struct_from_fields_in_captured_context(
             runtime,
+            captured,
             fields.iter().map(|(name, value)| (*name, value)),
         )?;
-        if cancellation.is_cancelled() {
-            return Err(crate::execution::ExecutionServiceError::Cancelled
-                .into_runtime_error_in_context(Some(runtime)));
-        }
-        if let Some(owner) = &owner {
-            owner
-                .checkpoint(runtime)
-                .map_err(|cause| allocation(runtime, cause))?;
-        }
+        captured
+            .check(runtime)
+            .map_err(|cause| allocation(runtime, cause))?;
         Ok(result)
     }
 }

@@ -869,6 +869,30 @@ fn known_report_composite_never_adopts_another_selected_ledger() {
     assert_eq!(a.snapshot().live_reserved_bytes, baseline_a);
     drop(report_b);
     assert_eq!(b.snapshot().live_reserved_bytes, 0);
+
+    // Status uses the same composite binding for every text field and the
+    // final structure, even when another live ledger is temporarily selected.
+    let status = runtime.profiler_control_status();
+    selected.use_b.set(true);
+    assert!(status
+        .project_language_status_captured(&runtime, &captured_a)
+        .is_err());
+    assert_eq!(a.snapshot().live_reserved_bytes, baseline_a);
+    assert_eq!(b.snapshot().live_reserved_bytes, 0);
+    let status_b = status.project_language_status(&runtime).unwrap();
+    let status_b_bytes = b.snapshot().live_reserved_bytes;
+    assert!(status_b_bytes > 0);
+    selected.use_b.set(false);
+    let status_a = status
+        .project_language_status_captured(&runtime, &captured_a)
+        .unwrap();
+    assert!(a.snapshot().live_reserved_bytes > baseline_a);
+    assert_eq!(b.snapshot().live_reserved_bytes, status_b_bytes);
+    assert_eq!(status_a.value(), status_b.value());
+    drop(status_a);
+    assert_eq!(a.snapshot().live_reserved_bytes, baseline_a);
+    drop(status_b);
+    assert_eq!(b.snapshot().live_reserved_bytes, 0);
     runtime.clear_profiler_collector().unwrap();
     drop((snapshot, lease, definition));
     assert_eq!(a.snapshot().live_reserved_bytes, 0);
