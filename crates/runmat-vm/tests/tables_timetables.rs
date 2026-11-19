@@ -225,9 +225,21 @@ fn categorical_dictionary_and_selector_surface_executes_from_scripts() {
 
 #[test]
 fn nominal_read_surface_uses_type_directed_and_dotted_methods() {
-    execute_source(
-        "A = nominal([3 1 NaN 3], {'low','high','unused'}, [1 3 5]); labels = getlabels(A); assert(isequal(labels, {'low','high','unused'})); assert(isequal(labels,A.getlabels())); B = A([4 3 1]); assert(strcmp(class(B),'nominal')); assert(~iscategorical(B)); assert(isequal(size(B),[1 3])); assert(isequal(getlabels(B),labels)); E = A([]); assert(isempty(E)); assert(isequal(getlabels(E),labels)); last = A(end); assert(isequal(size(last),[1 1])); assert(isequal(getlabels(last),labels));",
-    ).expect("compiled nominal method selection and read indexing");
+    execute_source(concat!(
+        "A = nominal([3 1 NaN 3], {'low','high','unused'}, [1 3 5]);\n",
+        "labels = getlabels(A); assert(isequal(labels, {'low','high','unused'}));\n",
+        "assert(isequal(labels,A.getlabels())); B = A([4 3 1]);\n",
+        "assert(strcmp(class(B),'nominal')); assert(~iscategorical(B));\n",
+        "assert(isequal(size(B),[1 3])); assert(isequal(getlabels(B),labels));\n",
+        "E = A([]); assert(isempty(E)); assert(isequal(getlabels(E),labels));\n",
+        "last = A(end); assert(isequal(size(last),[1 1]));\n",
+        "assert(isequal(getlabels(last),labels));\n",
+        "M = reshape(A,[2 2]); assert(strcmp(class(M),'nominal'));\n",
+        "assert(isequal(size(M),[2 2])); assert(isequal(getlabels(M),labels));\n",
+        "V = reshape(M,[],1); assert(isequal(size(V),[4 1]));\n",
+        "assert(isequal(getlabels(V),labels)); assert(isequal(size(A),[1 4]));",
+    ))
+    .expect("compiled nominal method selection, read indexing, and reshape");
 }
 
 #[test]

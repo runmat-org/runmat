@@ -70,9 +70,15 @@ The official legacy method list also includes `getlevels`, `islevel`,
 `levelcounts`, `addlevels`, `droplevels`, `mergelevels`, `reorderlevels` and
 `setlabels`. They are not registered by this checkpoint. `getlevels` is documented
 as a vector of the input's class; its exact orientation and empty geometry need
-an independent receipt. Assignment, concatenation, reshape, conversions,
+an independent receipt. Assignment, concatenation, conversions,
 `isundefined`, summary and grouping require their actual legacy dispatch
 contracts. Categorical support alone does not establish nominal support.
+
+`reshape` changes the shape of the existing observation code storage and keeps
+the source dictionary. It uses the same dimension parser and finite shape
+admission as numeric reshape, then publishes the new object properties under
+the authority captured before parsing. The compiled indexing fixture and the
+managed reshape fixture include this route.
 
 RunMat MAT files retain the nominal class, level dictionary and array shape.
 The shared MAT decoder restores the typed codes and dictionary before method

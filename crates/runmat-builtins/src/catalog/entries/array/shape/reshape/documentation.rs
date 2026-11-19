@@ -4,7 +4,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
  keywords: &["reshape","resize","dimensions","gpu","auto dimension"], sections: &[BuiltinDocumentationSection { heading: "Behavior", paragraphs: &["Accepts either a size vector `reshape(A, [m n …])` or individual dimensions `reshape(A, m, n, …)`.",
 "Exactly one dimension may be specified as `[]`; RunMat infers its value from `numel(A)`.",
 "Dimensions must be nonnegative integers. Zero-sized dimensions are allowed when `numel(A) == 0`.",
-"Works on numeric, logical, complex, string, char, GPU, cell, structure, and object arrays using each runtime carrier's admitted shape rules. Character and cell arrays can be reshaped into higher dimensions when the element count matches.",
+"Works on numeric, logical, complex, string, char, GPU, cell, structure, and object arrays using each runtime carrier's admitted shape rules. Character and cell arrays can be reshaped into higher dimensions when the element count matches. Reshaping a nominal array preserves its class, level dictionary, and column-major observation order.",
 "All eight integer data classes preserve authoritative native storage exactly, and typed integer dimensions are decoded structurally.",
 "Contiguous GPU reshape retains the input allocation as a shape view. Lazy device layouts materialize through their exact owner; host carriers retain their existing structural reshape path.",
 "Scalar input preserves its value; an output extent product other than one is rejected. Higher-rank singleton shapes may use an array carrier.",

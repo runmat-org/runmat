@@ -5,6 +5,8 @@ use crate::aggregate::structure::operations as struct_ops;
 use crate::builtins::common::gpu_helpers;
 use crate::builtins::common::shape::value_numel;
 use crate::builtins::common::tensor;
+use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
+use crate::execution::{object::replacement, RootedValue};
 use crate::{build_runtime_error, RuntimeError};
 pub use runmat_builtins::RESHAPE_DESCRIPTOR;
 use runmat_builtins::*;
@@ -42,8 +44,10 @@ async fn reshape_builtin(
     value: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    let nominal = matches!(&value, Value::Object(object)
+        if object.is_class(runmat_types::standard::NOMINAL));
     if !rest.is_empty()
-        && (matches!(value, Value::Object(_) | Value::HandleObject(_))
+        && ((!nominal && matches!(value, Value::Object(_) | Value::HandleObject(_)))
             || !shape_transform_input_supported(
                 &crate::value_fact::value_fact(&value),
                 ArrayShapeTransform::Reshape,
@@ -82,24 +86,89 @@ async fn reshape_builtin(
         ));
     }
     let runtime = crate::context::legacy::active();
+    if nominal {
+        return reshape_nominal(value, rest.view(), runtime.as_ref()).await;
+    }
+    reshape_array(value, rest.view(), runtime.as_ref()).await
+}
+
+async fn reshape_array(
+    value: Value,
+    dimensions: crate::call::FunctionArgumentView<'_>,
+    runtime: Option<&RuntimeContext>,
+) -> crate::BuiltinResult<Value> {
     if matches!(
         &value,
         Value::Tensor(_) | Value::ComplexTensor(_) | Value::LogicalArray(_)
     ) {
-        if let Some(runtime) = runtime.as_ref() {
-            if let Some(mut admitted) = admission::ReshapeDimensions::prepare(runtime, rest.view())?
+        if let Some(runtime) = runtime {
+            if let Some(mut admitted) = admission::ReshapeDimensions::prepare(runtime, dimensions)?
             {
-                admitted.parse(rest.view(), runtime).await?;
+                admitted.parse(dimensions, runtime).await?;
                 let numel = value_numel(&value).await?;
                 admitted.finalize(numel)?;
                 return admitted.publish(value, runtime);
             }
         }
     }
-    let tokens = parse_size_arguments(rest.view()).await?;
+    let tokens = parse_size_arguments(dimensions).await?;
     let numel = value_numel(&value).await?;
     let dims = finalize_dimensions(tokens, numel)?;
     reshape_value(value, &dims)
+}
+
+async fn reshape_nominal(
+    value: Value,
+    dimensions: crate::call::FunctionArgumentView<'_>,
+    runtime: Option<&RuntimeContext>,
+) -> crate::BuiltinResult<Value> {
+    let allocation = |message: &'static str, cause| {
+        crate::context::host_allocation::host_allocation_runtime_error(
+            runtime,
+            "RunMat:reshape:AllocationFailed",
+            message,
+            cause,
+        )
+    };
+    let captured = runtime
+        .map(CapturedHostAllocation::capture)
+        .transpose()
+        .map_err(|cause| {
+            allocation("reshape: nominal allocation authority is unavailable", cause)
+        })?;
+    RootedValue::in_optional_context(value, runtime)?
+        .with_owned_async(|value| async move {
+            let Value::Object(mut object) = value else {
+                unreachable!("nominal reshape has a validated object receiver")
+            };
+            let Some(Value::Tensor(codes)) = object.property("Codes") else {
+                return Err(reshape_size_error(
+                    "reshape: nominal observation codes are missing",
+                ));
+            };
+            let codes = reshape_array(Value::Tensor(codes.clone()), dimensions, runtime).await?;
+            let updates = [("Codes", &codes)].into_iter();
+            if let Some((runtime, captured)) = runtime.zip(captured.as_ref()) {
+                replacement::replace_properties_captured(
+                    runtime,
+                    captured,
+                    &mut object,
+                    updates,
+                    allocation,
+                    reshape_error,
+                )?;
+            } else {
+                replacement::replace_properties(
+                    None,
+                    &mut object,
+                    updates,
+                    allocation,
+                    reshape_error,
+                )?;
+            }
+            Ok(Value::Object(object))
+        })
+        .await
 }
 
 fn reshape_value(value: Value, dims: &[usize]) -> crate::BuiltinResult<Value> {
@@ -583,6 +652,40 @@ pub(crate) mod tests {
             panic!("expected tensor result");
         };
         assert_eq!(tensor.shape(), &[3, 2]);
+        drop(result);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+
+        let source = block_on(crate::call_builtin_async(
+            "nominal",
+            &[Value::Tensor(tensor_from_slice(
+                &[1., 2., f64::NAN, 1., 2., 2.],
+                &[6, 1],
+            ))],
+        ))
+        .expect("nominal source");
+        let result = block_on(reshape_nominal(
+            source.value().clone(),
+            crate::call::FunctionArgumentView::from_slice(&controls),
+            Some(&runtime),
+        ))
+        .expect("admitted nominal reshape");
+        let (Value::Object(input), Value::Object(output)) = (source.value(), &result) else {
+            panic!("nominal objects");
+        };
+        assert!(output.is_class(runmat_types::standard::NOMINAL));
+        assert_eq!(input.property("Categories"), output.property("Categories"));
+        let (Some(Value::Tensor(before)), Some(Value::Tensor(after))) =
+            (input.property("Codes"), output.property("Codes"))
+        else {
+            panic!("nominal codes");
+        };
+        assert_eq!(before.shape(), &[6, 1]);
+        assert_eq!(after.shape(), &[3, 2]);
+        assert_eq!(
+            before.as_f64_slice().unwrap().as_ptr(),
+            after.as_f64_slice().unwrap().as_ptr()
+        );
+        assert!(ledger.snapshot().live_claimed_bytes > shape_charge);
         drop(result);
         assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
     }
