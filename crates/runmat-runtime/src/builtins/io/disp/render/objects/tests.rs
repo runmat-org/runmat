@@ -160,6 +160,34 @@ fn selected_receiver_with_ancestry(
         );
         bindings.insert(owner, Some(bind(index + 1)));
     }
+    if inherited {
+        for (index, (declaring_class, name, is_static, access)) in [
+            (&ancestor, "assemble", true, MemberAccess::Public),
+            (&ancestor, "shadowedMethod", false, MemberAccess::Public),
+            (&class, "shadowedMethod", false, MemberAccess::Private),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let owner = ClassMethodOwner {
+                declaring_class: declaring_class.clone(),
+                method: name.into(),
+                is_static,
+                role: ClassMethodRole::Ordinary,
+            };
+            methods.insert(
+                owner.clone(),
+                Arc::new(SelectedReceiverMethodDeclaration {
+                    display: Some(ORDINARY),
+                    owner: owner.clone(),
+                    is_abstract: false,
+                    access,
+                    standard_substruct: false,
+                }),
+            );
+            bindings.insert(owner, Some(bind(index + 6)));
+        }
+    }
     let getter = bindings
         .iter()
         .find(|(owner, _)| owner.method.display_name() == "get.zeta")
@@ -175,7 +203,7 @@ fn selected_receiver_with_ancestry(
             constructor: SelectedReceiverConstructorDisplay::Declared(
                 SelectedReceiverMethodDeclaration {
                     display: Some(DisplayAttributeFacts {
-                        is_hidden: Some(true),
+                        is_hidden: Some(!inherited),
                         is_abstract: Some(false),
                     }),
                     owner: ClassMethodOwner {
@@ -185,7 +213,11 @@ fn selected_receiver_with_ancestry(
                         role: ClassMethodRole::Constructor,
                     },
                     is_abstract: false,
-                    access: MemberAccess::Protected,
+                    access: if inherited {
+                        MemberAccess::Public
+                    } else {
+                        MemberAccess::Protected
+                    },
                     standard_substruct: false,
                 },
             ),
@@ -255,6 +287,32 @@ fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility
     let _scope = runtime.enter();
     let (object, getter) = selected_receiver_with_ancestry(&runtime, true, true, true, false);
     let class = object.class_name().clone();
+    let selected = crate::class_registry::checked_receiver_projection(&object)
+        .unwrap()
+        .unwrap();
+    let layout = selected.display_layout().unwrap();
+    let inventory = layout.public_method_inventory();
+    assert!(inventory.needs_more_evidence());
+    let mut methods = inventory.declared_public_methods().collect::<Vec<_>>();
+    methods.sort_unstable_by(|left, right| left.owner.method.cmp(&right.owner.method));
+    assert_eq!(
+        methods
+            .iter()
+            .map(|method| method.owner.method.display_name())
+            .collect::<Vec<_>>(),
+        ["DetailedObject", "assemble", "display"]
+    );
+    let [constructor, inherited_static, ordinary] = methods.as_slice() else {
+        unreachable!("confirmed exact declared method inventory")
+    };
+    assert_eq!(constructor.owner.role, ClassMethodRole::Constructor);
+    assert!(!selected.receiver_declares_method(&class, &constructor.owner.method));
+    assert!(inherited_static.owner.is_static);
+    assert_eq!(
+        inherited_static.owner.declaring_class.display_name(),
+        "example.DisplayBase"
+    );
+    assert_eq!(&ordinary.owner.declaring_class, &class);
     let mut builder = object.into_unbounded_builder().ok().unwrap();
     for (name, hidden, get_access) in [
         ("zDynamic", false, MemberAccess::Public),
@@ -447,6 +505,15 @@ fn selected_scalar_property_section(is_handle: bool) {
     assert!(layout
         .ordinary_methods()
         .any(|method| method.owner.method.display_name() == "disp" && method.display.is_none()));
+    let inventory = layout.public_method_inventory();
+    assert!(inventory.needs_more_evidence());
+    assert_eq!(
+        inventory
+            .declared_public_methods()
+            .map(|method| method.owner.method.display_name())
+            .collect::<Vec<_>>(),
+        ["display"]
+    );
 
     let calls = Rc::new(Cell::new(0));
     let observed = Rc::clone(&calls);

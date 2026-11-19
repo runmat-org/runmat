@@ -231,8 +231,9 @@ does not use it to identify a receiver's issuing class.
 timestamp. They have no typed action or class-documentation target. Links need
 an explicit host capability, an action that identifies the issuing class, and
 a consumer that opens the selected documentation or inventory. Do not publish
-command URLs or inert hyperlink labels. Method and event inventories and
-clickable documentation, method, event, and superclass links remain open.
+command URLs or inert hyperlink labels. The complete method and event
+inventories and clickable documentation, method, event, and superclass links
+remain open.
 The report also needs coverage for arrays with deleted elements, other array
 representations, and finite workspaces before public registration.
 
@@ -261,6 +262,22 @@ a same-named registration cannot change the retained declaration. The scalar
 property fixture checks that its layout can borrow a hidden constructor without
 exposing it to ordinary method dispatch. Ordering and visibility of implicit
 default constructors still need a pinned oracle before the methods link ships.
+
+The staged public-method inventory borrows the effective ordinary declarations
+and the explicit constructor from the same sealed receiver. It keeps the
+declaring class, method identity, and static/constructor role. A private or
+hidden effective declaration cannot expose a same-named ancestor. The inventory
+selects proven public, nonhidden rows. It flags unresolved visibility, property
+accessor listing, missing or ambiguous constructor evidence, and missing
+intrinsic `handle` methods. It does not infer a public method from a missing
+attribute or a dispatch-only accessor. No presenter treats this projection
+as a complete list or assigns a MATLAB ordering to it.
+
+The report fixture checks an inherited static declaration, a private
+same-name override, a visible explicit constructor, and known display methods.
+It also checks that unknown visibility and accessors do not contribute
+proven public rows. The R2026a oracle still needs to settle accessor and default
+constructor inclusion, constructor name collisions, and list ordering.
 
 This work does not register `details` or render a complete MATLAB-compatible
 object report. No builds or tests were run in this source-only lane.
