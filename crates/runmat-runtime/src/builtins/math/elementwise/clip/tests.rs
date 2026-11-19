@@ -191,20 +191,24 @@ fn default_tabular_clipping_reuses_exact_field_owners_under_finite_admission() {
         )
         .unwrap()
     };
-    let x = crate::builtins::table::table_from_columns(
-        vec!["Count".into(), "Date".into(), "Label".into()],
-        vec![
-            Value::Tensor(
-                Tensor::new_integer(IntegerStorage::U64(vec![1, u64::MAX]), vec![2, 1]).unwrap(),
-            ),
-            date(vec![1.0, 9.0]),
-            Value::StringArray(
-                runmat_value::StringArray::new(vec!["keep".into(), "both".into()], vec![2, 1])
-                    .unwrap(),
-            ),
-        ],
-    )
-    .unwrap();
+    let source_table = || {
+        crate::builtins::table::table_from_columns(
+            vec!["Count".into(), "Date".into(), "Label".into()],
+            vec![
+                Value::Tensor(
+                    Tensor::new_integer(IntegerStorage::U64(vec![1, u64::MAX]), vec![2, 1])
+                        .unwrap(),
+                ),
+                date(vec![1.0, 9.0]),
+                Value::StringArray(
+                    runmat_value::StringArray::new(vec!["keep".into(), "both".into()], vec![2, 1])
+                        .unwrap(),
+                ),
+            ],
+        )
+        .unwrap()
+    };
+    let x = source_table();
     let lower = crate::builtins::table::table_from_columns(
         vec!["Date".into(), "Count".into()],
         vec![date(vec![2.0]), Value::Int(IntValue::U64(2))],
@@ -269,11 +273,12 @@ fn default_tabular_clipping_reuses_exact_field_owners_under_finite_admission() {
     {
         let ordinary =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let ordinary_source = source_table();
         let options = [Value::from("DataVariables"), Value::from("Date")];
-        let clip = |runtime, lower| {
+        let clip = |runtime, source, lower| {
             block_on(crate::builtins::table::clip_tabular(
                 Some(runtime),
-                &x,
+                source,
                 lower,
                 &upper,
                 crate::call::FunctionArgumentView::from_slice(&options),
@@ -306,8 +311,11 @@ fn default_tabular_clipping_reuses_exact_field_owners_under_finite_admission() {
         let source_vars = crate::builtins::table::table_variables_ref(original)
             .unwrap()
             .unwrap();
-        let runtime_results = [&ordinary, &runtime].map(|runtime| {
-            let selected = clip(runtime, &lower).unwrap();
+        // The earlier finite replacement promoted the live source's metadata.
+        // Give the ordinary path independent owners rather than asking it to
+        // edit storage already claimed by the managed ledger.
+        let runtime_results = [(&ordinary, &ordinary_source), (&runtime, &x)].map(|(runtime, source)| {
+            let selected = clip(runtime, source, &lower).unwrap();
             let Value::Object(selected) = selected.value() else {
                 panic!("selected table");
             };
@@ -320,7 +328,7 @@ fn default_tabular_clipping_reuses_exact_field_owners_under_finite_admission() {
             );
             assert_eq!(selected.fields.get("Date"), vars.fields.get("Date"));
 
-            clip(runtime, &malformed).unwrap_err()
+            clip(runtime, source, &malformed).unwrap_err()
         });
         assert_eq!(
             runtime_results[0].identifier(),
