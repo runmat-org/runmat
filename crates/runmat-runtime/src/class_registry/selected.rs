@@ -176,8 +176,7 @@ impl SelectedReceiverView {
     }
 
     /// Borrow display facts from this exact receiver receipt. The first
-    /// renderer handles local declarations only. Constructor declarations
-    /// remain in the selected class product, outside this receiver inventory.
+    /// renderer handles local declarations only.
     #[cfg(test)]
     pub(crate) fn display_layout(
         &self,
@@ -244,9 +243,15 @@ impl SelectedReceiverDisplayLayout<'_> {
         self.class.properties.iter()
     }
 
+    /// The exact constructor declaration in the receiver's class, with its
+    /// original access and visibility. Absence does not describe MATLAB's
+    /// implicit default constructor.
+    pub(crate) fn constructor(&self) -> Option<&runmat_value::SelectedReceiverMethodDeclaration> {
+        self.class.constructor.as_ref()
+    }
+
     /// Exact Ordinary declarations only, including static/access/visibility
-    /// facts. Constructors have a separate executable binding and are not
-    /// silently manufactured as ordinary methods or a complete public list.
+    /// facts. This inventory does not include constructor bindings.
     pub(crate) fn ordinary_methods(
         &self,
     ) -> impl Iterator<Item = &runmat_value::SelectedReceiverMethodDeclaration> {
@@ -307,40 +312,48 @@ impl SelectedClassProjection {
                     .with_identifier("RunMat:ClassProductInvalid")
                     .build()
             })?;
-            for method in selected
-                .methods
-                .values()
-                .filter(|method| method.role == ClassMethodRole::Ordinary)
-            {
+            let mut constructor = None;
+            for method in selected.methods.values() {
                 let owner = ClassMethodOwner {
                     declaring_class: name.clone(),
                     method: method.name.clone(),
                     is_static: method.is_static,
                     role: method.role,
                 };
-                let standard_substruct =
-                    self.receiver_method_convention(&owner)
+                let is_constructor = method.role == ClassMethodRole::Constructor;
+                let standard_substruct = !is_constructor
+                    && self
+                        .receiver_method_convention(&owner)
                         .is_some_and(|convention| {
                             matches!(
                                 convention,
                                 super::RuntimeMethodCallingConvention::StandardSubstruct
                             )
                         });
-                methods.insert(
-                    owner.clone(),
-                    Arc::new(runmat_value::SelectedReceiverMethodDeclaration {
-                        display: method.display,
-                        owner,
-                        is_abstract: method.is_abstract,
-                        access: method.access,
-                        standard_substruct,
-                    }),
-                );
+                let declaration = runmat_value::SelectedReceiverMethodDeclaration {
+                    display: method.display,
+                    owner,
+                    is_abstract: method.is_abstract,
+                    access: method.access,
+                    standard_substruct,
+                };
+                if is_constructor {
+                    if constructor.replace(declaration).is_some() {
+                        return Err(crate::build_runtime_error(
+                            "selected class declares more than one constructor",
+                        )
+                        .with_identifier("RunMat:ClassProductInvalid")
+                        .build());
+                    }
+                } else {
+                    methods.insert(declaration.owner.clone(), Arc::new(declaration));
+                }
             }
             classes.insert(
                 name.clone(),
                 runmat_value::SelectedReceiverClassDeclaration {
                     display: selected.display,
+                    constructor,
                     parent: selected.parent.clone(),
                     properties: selected
                         .properties

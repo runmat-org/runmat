@@ -120,6 +120,21 @@ fn selected_receiver(
                 class.clone(),
                 SelectedReceiverClassDeclaration {
                     display: Some(ORDINARY),
+                    constructor: Some(SelectedReceiverMethodDeclaration {
+                        display: Some(DisplayAttributeFacts {
+                            is_hidden: Some(true),
+                            is_abstract: Some(false),
+                        }),
+                        owner: ClassMethodOwner {
+                            declaring_class: class.clone(),
+                            method: "DetailedObject".into(),
+                            is_static: false,
+                            role: ClassMethodRole::Constructor,
+                        },
+                        is_abstract: false,
+                        access: MemberAccess::Protected,
+                        standard_substruct: false,
+                    }),
                     parent: None,
                     properties,
                     events: HashMap::new(),
@@ -156,6 +171,12 @@ fn selected_object_property_section_uses_exact_getter_without_overloads() {
         .unwrap();
     let layout = receipt.display_layout().unwrap();
     assert_eq!(layout.class().display_name(), "example.DetailedObject");
+    let constructor = layout.constructor().expect("exact constructor declaration");
+    assert_eq!(&constructor.owner.declaring_class, layout.class());
+    assert_eq!(constructor.owner.role, ClassMethodRole::Constructor);
+    assert_eq!(constructor.display.unwrap().is_hidden, Some(true));
+    assert_eq!(constructor.access, MemberAccess::Protected);
+    assert!(!receipt.receiver_declares_method(layout.class(), &constructor.owner.method));
     assert_eq!(layout.ordinary_methods().count(), 4);
     let subscript = layout
         .ordinary_methods()

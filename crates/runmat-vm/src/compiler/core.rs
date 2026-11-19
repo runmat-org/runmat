@@ -5160,7 +5160,12 @@ mod tests {
             ("Hidden=false", false),
             ("~Hidden", false),
         ] {
-            let (_, instruction) = project(&format!("classdef ({attribute}) VisibilitySource\n properties\n Value = 1\n end\n methods({attribute})\n function out = method(obj)\n out = obj.Value;\n end\n end\n end"));
+            let (_, instruction) = project(&format!(
+                "classdef ({attribute}) VisibilitySource\n properties\n Value = 1\n end\n \
+                 methods({attribute})\n function out = method(obj)\n out = obj.Value;\n end\n end\n \
+                 methods({attribute}, Access=protected)\n function obj = VisibilitySource()\n \
+                 obj.Value = 2;\n end\n end\n end"
+            ));
             assert!(crate::bytecode::program::same_class_registration(
                 &instruction,
                 &instruction
@@ -5188,6 +5193,10 @@ mod tests {
                 registration.class.methods.get("method").unwrap().display,
                 expected
             );
+            let constructor = registration.class.methods.get("VisibilitySource").unwrap();
+            assert_eq!(constructor.display, expected);
+            assert_eq!(constructor.role, runmat_types::ClassMethodRole::Constructor);
+            assert_eq!(constructor.access, runmat_types::MemberAccess::Protected);
             let selected = runmat_runtime::class_registry::prepare_selected_class_projection(vec![
                 registration,
             ])
@@ -5195,26 +5204,54 @@ mod tests {
             let retained = selected
                 .receiver_declarations(&"VisibilitySource".into())
                 .unwrap();
-            assert_eq!(
-                retained
-                    .class_declarations()
-                    .get("VisibilitySource")
-                    .unwrap()
-                    .display,
-                expected
-            );
+            let retained_class = retained
+                .class_declarations()
+                .get("VisibilitySource")
+                .unwrap();
+            assert_eq!(retained_class.display, expected);
             assert_eq!(retained.methods().get("method").unwrap().display, expected);
+            let constructor = retained_class.constructor.as_ref().unwrap();
+            assert_eq!(constructor.display, expected);
+            assert_eq!(
+                constructor.owner.role,
+                runmat_types::ClassMethodRole::Constructor
+            );
+            assert_eq!(constructor.access, runmat_types::MemberAccess::Protected);
+            assert!(!retained.methods().contains_key("VisibilitySource"));
+            if hidden {
+                let mut omitted = different.clone();
+                let Instr::RegisterClass { methods, .. } = &mut omitted else {
+                    unreachable!()
+                };
+                methods
+                    .iter_mut()
+                    .find(|method| method.role == runmat_types::ClassMethodRole::Constructor)
+                    .unwrap()
+                    .display = None;
+                let selected =
+                    runmat_runtime::class_registry::prepare_selected_class_projection(vec![
+                        register(omitted),
+                    ])
+                    .unwrap();
+                let retained = selected
+                    .receiver_declarations(&"VisibilitySource".into())
+                    .unwrap();
+                let omitted_constructor = retained.class_declarations()["VisibilitySource"]
+                    .constructor
+                    .as_ref()
+                    .unwrap();
+                assert_eq!(omitted_constructor.display, None);
+                assert_eq!(
+                    omitted_constructor.access,
+                    runmat_types::MemberAccess::Protected
+                );
+            }
             let Instr::RegisterClass { methods, .. } = &mut different else {
                 unreachable!()
             };
-            methods
-                .iter_mut()
-                .find(|method| method.name.display_name() == "method")
-                .unwrap()
-                .display
-                .as_mut()
-                .unwrap()
-                .is_hidden = Some(!hidden);
+            for method in methods {
+                method.display.as_mut().unwrap().is_hidden = Some(!hidden);
+            }
             runmat_runtime::class_registry::register_checked_classes(vec![register(different)])
                 .unwrap();
             let current =
@@ -5231,13 +5268,17 @@ mod tests {
                 Some(!hidden)
             );
             assert_eq!(
-                retained
-                    .class_declarations()
+                current
+                    .methods
                     .get("VisibilitySource")
                     .unwrap()
-                    .display,
-                expected
+                    .display
+                    .unwrap()
+                    .is_hidden,
+                Some(!hidden)
             );
+            assert_eq!(retained_class.display, expected);
+            assert_eq!(constructor.display, expected);
             assert_eq!(retained.methods().get("method").unwrap().display, expected);
         }
         for (attribute, expected) in [

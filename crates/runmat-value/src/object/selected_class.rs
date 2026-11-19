@@ -9,9 +9,9 @@ use std::sync::Arc;
 
 use crate::BoundFunctionBinding;
 
-/// Receiver-owned, port-free selection facts. Each method has its own exact
-/// binding, since inherited declarations can be admitted in a different V3
-/// unit from the constructor. Local function numbers alone select nothing.
+/// Receiver-owned declaration facts. Ordinary methods pair these facts with
+/// separately issued call bindings. A constructor display record carries
+/// only the declaration, never an invocation capability.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectedReceiverMethodDeclaration {
     pub display: Option<runmat_types::DisplayAttributeFacts>,
@@ -34,6 +34,9 @@ pub struct SelectedReceiverPropertyDeclaration {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectedReceiverClassDeclaration {
     pub display: Option<runmat_types::DisplayAttributeFacts>,
+    /// The constructor declared by this class, if present in the selected
+    /// product. This is metadata only; it carries no execution binding.
+    pub constructor: Option<SelectedReceiverMethodDeclaration>,
     pub parent: Option<ClassIdentity>,
     pub properties: HashMap<MemberName, SelectedReceiverPropertyDeclaration>,
     pub events: HashMap<MemberName, EventDeclaration>,
@@ -60,7 +63,15 @@ impl SelectedReceiverDeclarations {
         classes: HashMap<ClassIdentity, SelectedReceiverClassDeclaration>,
         owner_methods: HashMap<ClassMethodOwner, Arc<SelectedReceiverMethodDeclaration>>,
     ) -> Option<Self> {
-        for declaration in classes.values() {
+        for (class_name, declaration) in &classes {
+            if declaration.constructor.as_ref().is_some_and(|constructor| {
+                &constructor.owner.declaring_class != class_name
+                    || constructor.owner.role != ClassMethodRole::Constructor
+                    || constructor.owner.is_static
+                    || constructor.standard_substruct
+            }) {
+                return None;
+            }
             if declaration.properties.iter().any(|(name, property)| {
                 property.display.is_some_and(|display| {
                     display.declaration_index >= declaration.properties.len()
@@ -331,6 +342,7 @@ mod tests {
                         derived.clone(),
                         SelectedReceiverClassDeclaration {
                             display: None,
+                            constructor: None,
                             parent: Some(base.clone()),
                             properties: HashMap::new(),
                             events: HashMap::new(),
@@ -340,6 +352,7 @@ mod tests {
                         base.clone(),
                         SelectedReceiverClassDeclaration {
                             display: None,
+                            constructor: None,
                             parent: None,
                             properties: HashMap::new(),
                             events: HashMap::new(),
@@ -412,6 +425,7 @@ mod tests {
                     class.clone(),
                     SelectedReceiverClassDeclaration {
                         display: None,
+                        constructor: None,
                         parent: None,
                         properties: HashMap::new(),
                         events: HashMap::new(),

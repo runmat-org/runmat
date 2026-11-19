@@ -171,6 +171,7 @@ fn selected_load_product(runtime: &crate::context::RuntimeContext) -> Rc<Selecte
                 class.clone(),
                 SelectedReceiverClassDeclaration {
                     display: None,
+                    constructor: None,
                     parent: None,
                     properties: HashMap::from([(
                         runmat_types::MemberName::from("child"),

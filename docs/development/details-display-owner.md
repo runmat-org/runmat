@@ -154,8 +154,31 @@ before rooting or reading the receiver. Inherited declarations, handle and
 dynamic properties, object arrays, static and abstract properties, and complete
 methods, events, and superclass sections remain open. The receiver's Ordinary
 method facts retain their original access, role and display attributes, including
-unknown attributes. That inventory does not include constructors. The property
-fixture emits no console output and does not register `details`.
+unknown attributes. The property fixture emits no console output and does not
+register `details`.
+
+## Keep constructor declarations separate from dispatch
+
+The [R2026a `methods` reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/methods.html)
+lists public, nonhidden methods. Its example includes the public `MException`
+constructor. The [R2026a constructor reference](https://www.mathworks.com/help/releases/R2026a/matlab/matlab_oop/class-constructor-methods.html)
+distinguishes explicit constructors from defaults. The display path must keep
+the original constructor access and visibility rather than infer them from the
+object's existence or the constructor that instantiated it.
+
+The selected class product already receives constructor method facts in
+`RegisterClass`. The selected declaration stores them with their declaring
+class, and the scalar display layout borrows that record. The ordinary method
+maps and receiver call bindings still exclude constructors. Missing visibility
+stays unknown, and a class with no constructor declaration does not gain a
+synthetic public entry. This change adds no portable field or second registry.
+
+The existing VM fixture checks the protected constructor with true and false
+Hidden, verifies that an omitted display record stays unknown, and checks that
+a same-named registration cannot change the retained declaration. The scalar
+property fixture checks that its layout can borrow a hidden constructor without
+exposing it to ordinary method dispatch. Ordering and visibility of implicit
+default constructors still need a pinned oracle before the methods link ships.
 
 No Runtime details dispatch, object rendering, console output or compiled details
 witness is claimed here. No builds or tests were run in this source-only lane.
