@@ -5210,7 +5210,7 @@ mod tests {
                 .unwrap();
             assert_eq!(retained_class.display, expected);
             assert_eq!(retained.methods().get("method").unwrap().display, expected);
-            let constructor = retained_class.constructor.as_ref().unwrap();
+            let constructor = retained_class.constructor.declaration().unwrap();
             assert_eq!(constructor.display, expected);
             assert_eq!(
                 constructor.owner.role,
@@ -5238,7 +5238,7 @@ mod tests {
                     .unwrap();
                 let omitted_constructor = retained.class_declarations()["VisibilitySource"]
                     .constructor
-                    .as_ref()
+                    .declaration()
                     .unwrap();
                 assert_eq!(omitted_constructor.display, None);
                 assert_eq!(

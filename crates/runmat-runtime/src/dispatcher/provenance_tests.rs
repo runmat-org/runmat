@@ -170,7 +170,7 @@ fn owned_object_array_projection_preserves_class_shape_and_source_aliases() {
                     class.clone(),
                     SelectedReceiverClassDeclaration {
                         display: None,
-                        constructor: None,
+                        constructor: Default::default(),
                         parent: None,
                         properties: HashMap::new(),
                         events: HashMap::new(),

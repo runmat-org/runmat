@@ -246,8 +246,8 @@ impl SelectedReceiverDisplayLayout<'_> {
     /// The exact constructor declaration in the receiver's class, with its
     /// original access and visibility. Absence does not describe MATLAB's
     /// implicit default constructor.
-    pub(crate) fn constructor(&self) -> Option<&runmat_value::SelectedReceiverMethodDeclaration> {
-        self.class.constructor.as_ref()
+    pub(crate) fn constructor(&self) -> &runmat_value::SelectedReceiverConstructorDisplay {
+        &self.class.constructor
     }
 
     /// Exact Ordinary declarations only, including static/access/visibility
@@ -299,6 +299,8 @@ impl SelectedClassProjection {
         &self,
         class: &ClassIdentity,
     ) -> Result<Arc<runmat_value::SelectedReceiverDeclarations>, crate::RuntimeError> {
+        use runmat_value::SelectedReceiverConstructorDisplay as ConstructorDisplay;
+
         if let Some(existing) = self.receiver_declarations.borrow().get(class) {
             return Ok(Arc::clone(existing));
         }
@@ -312,15 +314,21 @@ impl SelectedClassProjection {
                     .with_identifier("RunMat:ClassProductInvalid")
                     .build()
             })?;
-            let mut constructor = None;
+            let mut constructor = ConstructorDisplay::Absent;
             for method in selected.methods.values() {
+                let is_constructor = method.role == ClassMethodRole::Constructor;
+                if is_constructor && method.is_static {
+                    // A host factory can use the constructor role for dispatch.
+                    // It is neither a language constructor nor an ordinary
+                    // receiver method and does not invalidate this product.
+                    continue;
+                }
                 let owner = ClassMethodOwner {
                     declaring_class: name.clone(),
                     method: method.name.clone(),
                     is_static: method.is_static,
                     role: method.role,
                 };
-                let is_constructor = method.role == ClassMethodRole::Constructor;
                 let standard_substruct = !is_constructor
                     && self
                         .receiver_method_convention(&owner)
@@ -338,13 +346,10 @@ impl SelectedClassProjection {
                     standard_substruct,
                 };
                 if is_constructor {
-                    if constructor.replace(declaration).is_some() {
-                        return Err(crate::build_runtime_error(
-                            "selected class declares more than one constructor",
-                        )
-                        .with_identifier("RunMat:ClassProductInvalid")
-                        .build());
-                    }
+                    constructor = match constructor {
+                        ConstructorDisplay::Absent => ConstructorDisplay::Declared(declaration),
+                        _ => ConstructorDisplay::Ambiguous,
+                    };
                 } else {
                     methods.insert(declaration.owner.clone(), Arc::new(declaration));
                 }

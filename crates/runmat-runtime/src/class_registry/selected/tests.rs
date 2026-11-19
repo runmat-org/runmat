@@ -2,11 +2,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::task::Poll;
 
-use runmat_types::{ClassIdentity, MemberAccess, MemberName};
-use runmat_value::Value;
+use runmat_types::{ClassIdentity, ClassMethodRole, MemberAccess, MemberName, MethodName};
+use runmat_value::{SelectedReceiverConstructorDisplay, Value};
 
 use super::super::{
-    prepare_selected_class_projection, CheckedClassRegistration, RuntimeClass, RuntimeProperty,
+    prepare_selected_class_projection, CheckedClassRegistration, RuntimeClass, RuntimeMethod,
+    RuntimeProperty,
 };
 
 fn product(seed: f64) -> Rc<super::SelectedClassProjection> {
@@ -110,17 +111,61 @@ fn selected_receiver_retains_canonical_dynamicprops_ancestry() {
         is_abstract: false,
         enumerations: Vec::new(),
     };
-    let product = prepare_selected_class_projection(vec![
-        registration(
-            base.clone(),
-            Some(runmat_types::standard::DYNAMIC_PROPERTIES.owned()),
-        ),
-        registration(derived.clone(), Some(base.clone())),
-    ])
-    .expect("checked selected ancestry");
+    let constructor = |name: &str, is_static| {
+        let name = MethodName::from(name);
+        (
+            name.clone(),
+            RuntimeMethod {
+                display: Some(runmat_types::DisplayAttributeFacts {
+                    is_hidden: Some(false),
+                    is_abstract: Some(false),
+                }),
+                function_name: name.as_str().to_owned(),
+                name,
+                role: ClassMethodRole::Constructor,
+                is_static,
+                is_abstract: false,
+                is_sealed: false,
+                access: MemberAccess::Public,
+                implicit_class_argument: None,
+            },
+        )
+    };
+    let mut base_registration = registration(
+        base.clone(),
+        Some(runmat_types::standard::DYNAMIC_PROPERTIES.owned()),
+    );
+    base_registration
+        .class
+        .methods
+        .extend([constructor(base.display_name(), true)]);
+    let mut derived_registration = registration(derived.clone(), Some(base.clone()));
+    derived_registration.class.methods.extend([
+        constructor(derived.display_name(), false),
+        constructor("LegacyConstructorAlias", false),
+    ]);
+    let product = prepare_selected_class_projection(vec![base_registration, derived_registration])
+        .expect("checked selected ancestry");
     let facts = product
         .receiver_declarations(&derived)
         .expect("complete selected receiver declarations");
+    assert_eq!(
+        facts.class_declarations()[&base].constructor,
+        SelectedReceiverConstructorDisplay::Absent,
+        "the host static factory is not a language constructor"
+    );
+    assert_eq!(
+        facts.class_declarations()[&derived].constructor,
+        SelectedReceiverConstructorDisplay::Ambiguous,
+        "legacy candidates cannot invalidate an otherwise valid receiver"
+    );
+    for name in [
+        base.display_name(),
+        derived.display_name(),
+        "LegacyConstructorAlias",
+    ] {
+        assert!(!facts.methods().contains_key(name));
+    }
     assert_eq!(
         facts.ancestry(),
         &[

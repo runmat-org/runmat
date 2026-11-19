@@ -21,6 +21,29 @@ pub struct SelectedReceiverMethodDeclaration {
     pub standard_substruct: bool,
 }
 
+/// What the selected product proves about its class's explicit language
+/// constructor. Host static factories do not contribute a candidate.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum SelectedReceiverConstructorDisplay {
+    /// No nonstatic declaration was retained. This says nothing about an
+    /// implicit default constructor.
+    #[default]
+    Absent,
+    Declared(SelectedReceiverMethodDeclaration),
+    /// Older or host registrations can describe several candidates, even
+    /// though a source class has only one constructor. No candidate wins.
+    Ambiguous,
+}
+
+impl SelectedReceiverConstructorDisplay {
+    pub fn declaration(&self) -> Option<&SelectedReceiverMethodDeclaration> {
+        match self {
+            Self::Declared(declaration) => Some(declaration),
+            Self::Absent | Self::Ambiguous => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectedReceiverPropertyDeclaration {
     pub display: Option<runmat_types::PropertyDisplayFacts>,
@@ -36,7 +59,7 @@ pub struct SelectedReceiverClassDeclaration {
     pub display: Option<runmat_types::DisplayAttributeFacts>,
     /// The constructor declared by this class, if present in the selected
     /// product. This is metadata only; it carries no execution binding.
-    pub constructor: Option<SelectedReceiverMethodDeclaration>,
+    pub constructor: SelectedReceiverConstructorDisplay,
     pub parent: Option<ClassIdentity>,
     pub properties: HashMap<MemberName, SelectedReceiverPropertyDeclaration>,
     pub events: HashMap<MemberName, EventDeclaration>,
@@ -64,12 +87,16 @@ impl SelectedReceiverDeclarations {
         owner_methods: HashMap<ClassMethodOwner, Arc<SelectedReceiverMethodDeclaration>>,
     ) -> Option<Self> {
         for (class_name, declaration) in &classes {
-            if declaration.constructor.as_ref().is_some_and(|constructor| {
-                &constructor.owner.declaring_class != class_name
-                    || constructor.owner.role != ClassMethodRole::Constructor
-                    || constructor.owner.is_static
-                    || constructor.standard_substruct
-            }) {
+            if declaration
+                .constructor
+                .declaration()
+                .is_some_and(|constructor| {
+                    &constructor.owner.declaring_class != class_name
+                        || constructor.owner.role != ClassMethodRole::Constructor
+                        || constructor.owner.is_static
+                        || constructor.standard_substruct
+                })
+            {
                 return None;
             }
             if declaration.properties.iter().any(|(name, property)| {
@@ -342,7 +369,7 @@ mod tests {
                         derived.clone(),
                         SelectedReceiverClassDeclaration {
                             display: None,
-                            constructor: None,
+                            constructor: Default::default(),
                             parent: Some(base.clone()),
                             properties: HashMap::new(),
                             events: HashMap::new(),
@@ -352,7 +379,7 @@ mod tests {
                         base.clone(),
                         SelectedReceiverClassDeclaration {
                             display: None,
-                            constructor: None,
+                            constructor: Default::default(),
                             parent: None,
                             properties: HashMap::new(),
                             events: HashMap::new(),
@@ -425,7 +452,7 @@ mod tests {
                     class.clone(),
                     SelectedReceiverClassDeclaration {
                         display: None,
-                        constructor: None,
+                        constructor: Default::default(),
                         parent: None,
                         properties: HashMap::new(),
                         events: HashMap::new(),

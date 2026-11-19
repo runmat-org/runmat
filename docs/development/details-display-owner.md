@@ -171,7 +171,10 @@ The selected class product already receives constructor method facts in
 class, and the scalar display layout borrows that record. The ordinary method
 maps and receiver call bindings still exclude constructors. Missing visibility
 stays unknown, and a class with no constructor declaration does not gain a
-synthetic public entry. This change adds no portable field or second registry.
+synthetic public entry. Static host factories are not language constructors.
+If a checked legacy class contains several nonstatic constructor candidates,
+its receiver remains usable; the display layout records that it cannot select
+one. This change adds no portable field or second registry.
 
 The existing VM fixture checks the protected constructor with true and false
 Hidden, verifies that an omitted display record stays unknown, and checks that

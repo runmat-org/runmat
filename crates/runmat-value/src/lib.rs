@@ -101,8 +101,9 @@ pub use object::{
     ObjectArrayQuote, ObjectClassPreparationError, ObjectEditInput, ObjectEditPreparationError,
     ObjectInstance, ObjectPersistencePayloadKind, PreparedObjectClassName,
     SelectedObjectClassFacts, SelectedObjectMethod, SelectedReceiverClassDeclaration,
-    SelectedReceiverDeclarations, SelectedReceiverMethodDeclaration,
-    SelectedReceiverPropertyDeclaration, UnboundedObjectBuilder, ValidatedObjectArrayParts,
+    SelectedReceiverConstructorDisplay, SelectedReceiverDeclarations,
+    SelectedReceiverMethodDeclaration, SelectedReceiverPropertyDeclaration, UnboundedObjectBuilder,
+    ValidatedObjectArrayParts,
 };
 pub use object::{
     DenseOrthogonalFactorData, FactorPermutation, NativeDenseFactorMatrix,

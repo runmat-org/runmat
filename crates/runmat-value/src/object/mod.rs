@@ -57,8 +57,8 @@ pub use numeric_factor::{
 use payload::{ObjectPayload, SharedObjectPayload};
 pub use selected_class::{
     SelectedObjectClassFacts, SelectedObjectMethod, SelectedReceiverClassDeclaration,
-    SelectedReceiverDeclarations, SelectedReceiverMethodDeclaration,
-    SelectedReceiverPropertyDeclaration,
+    SelectedReceiverConstructorDisplay, SelectedReceiverDeclarations,
+    SelectedReceiverMethodDeclaration, SelectedReceiverPropertyDeclaration,
 };
 
 #[cfg(test)]
