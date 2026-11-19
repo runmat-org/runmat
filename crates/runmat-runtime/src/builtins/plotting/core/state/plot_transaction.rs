@@ -1,6 +1,10 @@
 //! Plot publication shares one guarded mutation owner with callback properties.
 use super::*;
 
+#[cfg(test)]
+#[path = "plot_transaction/tests.rs"]
+mod tests;
+
 /// A plot prepares data without retaining a registry guard and commits only to
 /// the original live axes and its admitted scene successors.
 pub(crate) struct PreparedPlotTarget {
@@ -118,6 +122,48 @@ impl PreparedPlotTarget {
             apply,
         )
     }
+
+    /// Validate caller-owned preparation against the same live scene that will
+    /// be changed. Validation and plot collection reservation finish before
+    /// NextPlot clearing, selection, labels or revision change. The apply step
+    /// has no recoverable failure path.
+    ///
+    /// Prepare language outputs and data before calling this method. Validation
+    /// runs under the registry lock and must not call back into graphics or GC.
+    /// Apply must append no more than `additional_plots` plot elements.
+    /// Axes clearing, notifications and presentation retain their existing
+    /// allocation and post-commit failure contracts; this is not a rollback
+    /// boundary for those operations or admission for finite execution.
+    pub(crate) fn render_prepared<P, V, F>(
+        &self,
+        runtime: Option<&crate::context::RuntimeContext>,
+        builtin: &'static str,
+        options: PlotRenderOptions<'_>,
+        additional_plots: usize,
+        prepared: P,
+        validate: V,
+        apply: F,
+    ) -> BuiltinResult<String>
+    where
+        V: FnOnce(&Figure, usize, &P) -> BuiltinResult<()>,
+        F: FnOnce(&mut Figure, usize, P),
+    {
+        render_prepared_for_property(
+            &self.property,
+            Some((self.handle, self.axes)),
+            runtime,
+            false,
+            builtin,
+            options,
+            additional_plots,
+            prepared,
+            validate,
+            |figure, axes, prepared| {
+                apply(figure, axes, prepared);
+                Ok(())
+            },
+        )
+    }
 }
 
 pub(super) fn render_for_property<F>(
@@ -131,6 +177,36 @@ pub(super) fn render_for_property<F>(
 ) -> BuiltinResult<String>
 where
     F: FnOnce(&mut Figure, usize) -> BuiltinResult<()>,
+{
+    render_prepared_for_property(
+        property,
+        coordinates,
+        runtime,
+        append,
+        builtin,
+        opts,
+        0,
+        (),
+        |_, _, _| Ok(()),
+        |figure, axes, ()| apply(figure, axes),
+    )
+}
+
+fn render_prepared_for_property<P, V, F>(
+    property: &PropertyMutationTarget,
+    coordinates: Option<(FigureHandle, usize)>,
+    runtime: Option<&crate::context::RuntimeContext>,
+    append: bool,
+    builtin: &'static str,
+    opts: PlotRenderOptions<'_>,
+    additional_plots: usize,
+    prepared: P,
+    validate: V,
+    apply: F,
+) -> BuiltinResult<String>
+where
+    V: FnOnce(&Figure, usize, &P) -> BuiltinResult<()>,
+    F: FnOnce(&mut Figure, usize, P) -> BuiltinResult<()>,
 {
     let rendering_disabled = interactive_rendering_disabled();
     let host_managed_rendering = host_managed_rendering_enabled();
@@ -147,6 +223,20 @@ where
             |(_, axes)| axes,
         );
         let state = get_state_for_query(&mut reg, handle);
+        validate(&state.figure, axes_index, &prepared)
+            .map_err(|flow| map_control_flow_with_builtin(flow, builtin))?;
+        if additional_plots != 0 {
+            state
+                .figure
+                .try_reserve_plot_elements(additional_plots)
+                .map_err(|source| {
+                    super::plotting_error_with_source(
+                        builtin,
+                        "plot collection reservation failed before commit",
+                        source,
+                    )
+                })?;
+        }
         let is_app_axes = state
             .figure
             .axes_metadata(axes_index)
@@ -208,7 +298,7 @@ where
 
             let first_new_plot = state.figure.plots().count();
             let _axes_context = AxesContextGuard::install(state, axes_index);
-            apply(&mut state.figure, axes_index)
+            apply(&mut state.figure, axes_index, prepared)
                 .map_err(|flow| map_control_flow_with_builtin(flow, builtin))?;
             // New colormapped graphics use their axes' colormap, as in MATLAB.
             state.figure.apply_axes_colormaps_from(first_new_plot);

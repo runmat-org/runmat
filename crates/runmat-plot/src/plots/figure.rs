@@ -1892,6 +1892,17 @@ impl Figure {
         self.plots.len() - 1
     }
 
+    /// Reserve both collections used to append plot elements. Failure leaves
+    /// the scene, axes mapping and dirty state unchanged; capacity may grow.
+    /// This does not reserve renderer resources or axes-clearing workspace.
+    pub fn try_reserve_plot_elements(
+        &mut self,
+        additional: usize,
+    ) -> Result<(), std::collections::TryReserveError> {
+        self.plots.try_reserve(additional)?;
+        self.plot_axes_indices.try_reserve(additional)
+    }
+
     /// Add an already-built plot element to the figure.
     pub fn add_plot_element_on_axes(&mut self, element: PlotElement, axes_index: usize) -> usize {
         self.push_plot(element, axes_index)
@@ -3296,6 +3307,30 @@ mod tests {
     use super::*;
     use crate::plots::line::LineStyle;
     use glam::Vec3;
+
+    #[test]
+    fn plot_collection_reservation_preserves_scene_and_survives_axes_clear() {
+        let mut figure = Figure::new();
+        figure.add_line_plot(LinePlot::new(vec![0., 1.], vec![2., 3.]).unwrap());
+        figure.dirty = false;
+        assert!(figure.try_reserve_plot_elements(usize::MAX).is_err());
+        assert_eq!(figure.len(), 1);
+        assert_eq!(figure.plot_axes_indices, vec![0]);
+        assert!(!figure.dirty);
+        figure.try_reserve_plot_elements(3).unwrap();
+        let capacity = (figure.plots.capacity(), figure.plot_axes_indices.capacity());
+        assert!(capacity.0 >= 4 && capacity.1 >= 4);
+        assert!(!figure.dirty);
+        figure.clear_axes_children(&[0], true, |_, _| false);
+        for y in 0..3 {
+            figure.add_line_plot(LinePlot::new(vec![0., 1.], vec![y as f64; 2]).unwrap());
+        }
+        assert_eq!(
+            (figure.plots.capacity(), figure.plot_axes_indices.capacity()),
+            capacity
+        );
+        assert_eq!(figure.plot_axes_indices, vec![0, 0, 0]);
+    }
 
     #[test]
     fn test_figure_creation() {
