@@ -150,6 +150,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut diagnostics = Vec::new();
     let mut positional_end = request.arguments.len();
     let mut explicit_conversion = false;
+    let mut posix_conversion = false;
+    let mut timezone_seen = false;
+    let mut timezone_literal = None;
     let mut input_format = false;
     let mut format_seen = false;
     let mut unresolved_options = false;
@@ -163,7 +166,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
             break;
         };
-        if !matches!(option.trim(), "format" | "inputformat" | "convertfrom") {
+        if !matches!(
+            option.trim(),
+            "format" | "inputformat" | "convertfrom" | "timezone"
+        ) {
             diagnostics.push(argument_error(
                 "RM-DATETIME-OPTION-NAME",
                 format!("unsupported datetime option '{option}'"),
@@ -190,14 +196,26 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
             explicit_conversion = true;
             if let Some(value) = request.literals.literal_string_at(value_index) {
-                if value.trim() != "datenum" {
+                posix_conversion = value == "posixtime";
+                if !matches!(value.as_str(), "datenum" | "posixtime") {
                     diagnostics.push(argument_error(
                         "RM-DATETIME-CONVERSION",
-                        "only ConvertFrom='datenum' is implemented",
+                        "ConvertFrom supports 'datenum' and POSIX time with an explicit fixed TimeZone",
                         value_index,
                     ));
                 }
             }
+        }
+        if option.trim() == "timezone" {
+            if timezone_seen {
+                diagnostics.push(argument_error(
+                    "RM-DATETIME-DUPLICATE-OPTION",
+                    "TimeZone cannot be specified more than once",
+                    positional_end - 2,
+                ));
+            }
+            timezone_seen = true;
+            timezone_literal = request.literals.literal_string_at(value_index);
         }
         if option.trim() == "inputformat" {
             if input_format {
@@ -223,6 +241,23 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
 
     let positional = &request.arguments[..positional_end];
+    if posix_conversion && (!timezone_seen || timezone_literal.as_deref() == Some("")) {
+        diagnostics.push(argument_error(
+            "RM-DATETIME-CONVERSION-TIMEZONE",
+            "POSIX time requires an explicit UTC or fixed-offset TimeZone",
+            0,
+        ));
+    } else if !explicit_conversion
+        && timezone_literal
+            .as_deref()
+            .is_some_and(|zone| !zone.is_empty())
+    {
+        diagnostics.push(argument_error(
+            "RM-DATETIME-CONVERSION-TIMEZONE",
+            "a nonempty TimeZone requires explicit POSIX-time construction",
+            0,
+        ));
+    }
     if input_format
         && (explicit_conversion
             || positional.len() != 1
@@ -246,22 +281,22 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         if positional.len() != 1 {
             diagnostics.push(argument_error(
                 "RM-DATETIME-CONVERSION-ARITY",
-                "ConvertFrom='datenum' requires one numeric input",
+                "ConvertFrom requires one numeric input",
                 0,
             ));
             ShapeFact::Unknown
         } else {
-            if !matches!(
-                &positional[0].kind,
-                ValueKindFact::Unknown | ValueKindFact::Logical
-            ) && !matches!(
-                &positional[0].kind,
-                ValueKindFact::Numeric(number)
-                    if number.domain == runmat_types::NumericDomain::Real
-            ) {
+            if !matches!(&positional[0].kind, ValueKindFact::Unknown)
+                && !(matches!(&positional[0].kind, ValueKindFact::Logical) && !posix_conversion)
+                && !matches!(
+                    &positional[0].kind,
+                    ValueKindFact::Numeric(number)
+                        if number.domain == runmat_types::NumericDomain::Real
+                )
+            {
                 diagnostics.push(argument_error(
                     "RM-DATETIME-CONVERSION-INPUT",
-                    "ConvertFrom='datenum' requires real numeric input",
+                    "ConvertFrom requires real numeric input",
                     0,
                 ));
             }

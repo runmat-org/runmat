@@ -95,7 +95,7 @@ const SERIAL_CONVERSION: [BuiltinParamDescriptor; 3] = [
         ty: BuiltinParamType::StringScalar,
         arity: BuiltinParamArity::Required,
         default: None,
-        description: "Currently only 'datenum' is implemented.",
+        description: "'datenum' for unzoned serial dates.",
     },
 ];
 const WITH_OPTIONS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
@@ -103,7 +103,8 @@ const WITH_OPTIONS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Variadic,
     default: None,
-    description: "Constructor arguments followed by Format, InputFormat, or ConvertFrom pairs.",
+    description:
+        "Constructor arguments followed by Format, InputFormat, ConvertFrom, or TimeZone pairs.",
 }];
 
 pub const DATETIME_ERROR_INVALID_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
@@ -165,6 +166,11 @@ pub const DATETIME_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         BuiltinSignatureDescriptor {
             label: "t = datetime(serialDateNumbers, \"ConvertFrom\", \"datenum\")",
             inputs: &SERIAL_CONVERSION,
+            outputs: &OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "t = datetime(epochSeconds, \"ConvertFrom\", \"posixtime\", \"TimeZone\", zone)",
+            inputs: &WITH_OPTIONS,
             outputs: &OUTPUT,
         },
         BuiltinSignatureDescriptor {

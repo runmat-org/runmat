@@ -87,6 +87,7 @@ pub use numeric_spacing::{spacing_f32, spacing_f64};
 pub use object::optimization_model;
 pub use object::optimization_variable;
 pub use object::warm_start;
+pub use object::zoned_datetime;
 pub use object::LinearRowRole;
 pub use object::{AnalyzerReportEvidence, AnalyzerSourceRevision};
 pub use object::{

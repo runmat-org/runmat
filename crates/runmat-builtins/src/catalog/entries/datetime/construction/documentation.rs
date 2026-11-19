@@ -45,21 +45,21 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Options and compatibility",
             paragraphs: &[
-                "`Format` changes the object's display text, not its stored date. `InputFormat` selects a parsing format for text input. `ConvertFrom='datenum'` interprets numeric input as serial date numbers. Other conversion epochs, `Locale`, `PivotYear`, `TimeZone`, `Epoch`, and `TicksPerSecond` are not implemented; unsupported forms report an error rather than silently approximating their semantics.",
+                "`Format` controls display, and `InputFormat` specifies how to parse text. `ConvertFrom='datenum'` interprets numeric input as serial date numbers. To construct a zoned datetime array from seconds since the Unix epoch, use `datetime(x,'ConvertFrom','posixtime','TimeZone','UTC')` or give a fixed offset such as `'+05:30'`. `NaN` entries become `NaT`. Named time zones, civil-time zone conversion, other epochs, `Locale`, `PivotYear`, `Epoch`, and `TicksPerSecond` are unavailable.",
                 "A one-argument numeric input outside the m-by-3 and m-by-6 date-vector forms is treated as a raw serial date only in RunMat mode. Four- and five-component calls, logical numeric inputs, and resident numeric inputs are also RunMat-only extensions. MATLAB mode rejects these extension forms, including resident input before provider access.",
             ],
         },
         BuiltinDocumentationSection {
             heading: "Representation and execution",
             paragraphs: &[
-                "A datetime is a host object backed by a serial-date tensor and a `Format` property. There is no resident datetime class or GPU calendar kernel. RunMat mode may gather admitted resident numeric input through its provider owner; the result is still a host object. Construction is a fusion boundary and may suspend for a gather or throw for invalid input.",
+                "A datetime is a host object. Unzoned values store serial dates; zoned values store signed whole seconds and nanoseconds separately and retain `TimeZone` and `Format`. Zoned POSIX construction takes real dense host input. RunMat mode may gather admitted resident input for unzoned construction; the result is still a host object.",
                 "The no-argument and relative-text forms read the local clock and are nondeterministic. The other supported forms have no filesystem, network, callback, workspace, randomness, or user-interface effect. Native and WebAssembly runtimes use the same host representation; shared injectable clock, timezone, and locale services are not implemented.",
             ],
         },
         BuiltinDocumentationSection {
             heading: "Related operations",
             paragraphs: &[
-                "Assign `t.Format` to change rendering without changing the stored date. Linear indexing preserves datetime values. Component extractors such as `year`, `month`, `day`, and `hour` return numeric values. Datetime comparison and day arithmetic are supported; subtracting two datetimes returns a numeric day interval. Adding or subtracting a calendarDuration applies month-aware arithmetic, including end-of-month clamping.",
+                "Assign `t.Format` to change rendering without changing the stored date. For unzoned values, use linear indexing, component extraction, date arithmetic and calendarDuration arithmetic. Zoned values support absolute comparisons, dense array clipping and MAT file round trips. To display fractional seconds for zoned values, use 3, 6 or 9 `S` characters; use `Z` or `ZZZZZ` for the numeric offset. Changing the time zone, zoned arithmetic, indexing, component extraction and durable workspace snapshots are unavailable.",
                 "`datenum`, `datevec`, `datestr`, `weekday`, `eomday`, `etime`, and `isbetween` cover common legacy serial-date workflows. Business-day functions provide market-calendar calculations; their exact limitations are documented with those functions.",
             ],
         },

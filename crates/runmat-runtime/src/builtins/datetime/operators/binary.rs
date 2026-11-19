@@ -2,6 +2,8 @@
 use super::super::capabilities::{BUILTIN_NAME, DATETIME_CLASS};
 use super::super::*;
 use runmat_builtins::DatetimeBinaryOperation;
+use runmat_value::zoned_datetime::ZonedArray;
+use std::cmp::Ordering;
 #[cfg(test)]
 #[path = "binary/tests.rs"]
 mod tests;
@@ -86,6 +88,21 @@ fn datetime_binary_serials(
 }
 
 fn compare(lhs: &Value, rhs: &Value, operation: DatetimeBinaryOperation) -> BuiltinResult<Value> {
+    fn zoned(value: &Value) -> BuiltinResult<Option<ZonedArray<'_>>> {
+        match value {
+            Value::Object(object) => ZonedArray::from_object(object).map_err(datetime_error),
+            _ => Ok(None),
+        }
+    }
+    match (zoned(lhs)?, zoned(rhs)?) {
+        (Some(lhs), Some(rhs)) => return compare_zoned(lhs, rhs, operation),
+        (Some(_), None) | (None, Some(_)) => {
+            return Err(datetime_error(
+                "cannot compare zoned datetime with an unzoned operand",
+            ));
+        }
+        (None, None) => {}
+    }
     let (left, right, shape) = datetime_binary_serials(lhs, rhs, operation.method())?;
     let left_values = tensor::tensor_values_f64_cow(&left);
     let right_values = tensor::tensor_values_f64_cow(&right);
@@ -110,6 +127,49 @@ fn compare(lhs: &Value, rhs: &Value, operation: DatetimeBinaryOperation) -> Buil
         })
         .collect();
     tensor_or_scalar(out, shape)
+}
+
+fn compare_zoned(
+    lhs: ZonedArray<'_>,
+    rhs: ZonedArray<'_>,
+    operation: DatetimeBinaryOperation,
+) -> BuiltinResult<Value> {
+    let (count, shape) = match (lhs.len(), rhs.len()) {
+        (1, 1) => (1, &[1, 1][..]),
+        (1, len) => (len, rhs.shape()),
+        (len, 1) => (len, lhs.shape()),
+        (left, right) if left == right && lhs.shape() == rhs.shape() => (left, lhs.shape()),
+        _ => {
+            return Err(datetime_error(
+                "datetime operands must be scalar or have matching sizes",
+            ))
+        }
+    };
+    let mut output = Vec::with_capacity(count);
+    for index in 0..count {
+        let left = lhs
+            .at(if lhs.len() == 1 { 0 } else { index })
+            .map_err(datetime_error)?;
+        let right = rhs
+            .at(if rhs.len() == 1 { 0 } else { index })
+            .map_err(datetime_error)?;
+        let ordering = left.zip(right).map(|(left, right)| left.cmp(&right));
+        let matches = match operation {
+            DatetimeBinaryOperation::Eq => ordering == Some(Ordering::Equal),
+            DatetimeBinaryOperation::Ne => ordering != Some(Ordering::Equal),
+            DatetimeBinaryOperation::Lt => ordering == Some(Ordering::Less),
+            DatetimeBinaryOperation::Le => {
+                matches!(ordering, Some(Ordering::Less | Ordering::Equal))
+            }
+            DatetimeBinaryOperation::Gt => ordering == Some(Ordering::Greater),
+            DatetimeBinaryOperation::Ge => {
+                matches!(ordering, Some(Ordering::Greater | Ordering::Equal))
+            }
+            _ => unreachable!("only comparison operations enter comparison kernel"),
+        };
+        output.push(if matches { 1.0 } else { 0.0 });
+    }
+    tensor_or_scalar(output, shape.to_vec())
 }
 fn plus(
     runtime: Option<&crate::context::RuntimeContext>,

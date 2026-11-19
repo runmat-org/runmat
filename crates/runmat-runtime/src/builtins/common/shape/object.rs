@@ -16,6 +16,18 @@ pub(super) fn dimensions<'a>(
             others,
             payload,
         } => (primary, others.as_slice(), *payload),
+        ClassArrayShape::Alternatives(forms) => {
+            let mut present = forms.iter().filter(|form| has_any_property(object, form));
+            let first = present.next().filter(|_| present.next().is_none());
+            let form = first.ok_or_else(|| {
+                crate::build_runtime_error(format!(
+                    "{}: expected one declared array payload form",
+                    object.class_name()
+                ))
+                .build()
+            })?;
+            return self::dimensions(object, form);
+        }
     };
     let dimensions = property_dimensions(object, primary, kind)?;
     for property in others {
@@ -31,6 +43,23 @@ pub(super) fn dimensions<'a>(
         }
     }
     Ok(dimensions)
+}
+
+fn has_any_property(object: &ObjectInstance, shape: &ClassArrayShape) -> bool {
+    match shape {
+        ClassArrayShape::Property { property, .. } => object.property(&property.0).is_some(),
+        ClassArrayShape::ConsistentProperties {
+            primary, others, ..
+        } => {
+            object.property(&primary.0).is_some()
+                || others
+                    .iter()
+                    .any(|property| object.property(&property.0).is_some())
+        }
+        ClassArrayShape::Alternatives(forms) => {
+            forms.iter().any(|form| has_any_property(object, form))
+        }
+    }
 }
 
 fn property_dimensions<'a>(

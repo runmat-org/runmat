@@ -197,6 +197,28 @@ fn datetime_infers_cellstr_shape_and_rejects_known_nontext_elements() {
 }
 
 #[test]
+fn datetime_infers_explicit_zoned_posix_input_shape() {
+    let input = shape(2, 3);
+    let text = || text(ShapeFact::Scalar);
+    let result = inference::infer(
+        &request(
+            vec![number(input.clone()), text(), text(), text(), text()],
+            vec![
+                LiteralValue::Unknown,
+                LiteralValue::String("ConvertFrom".into()),
+                LiteralValue::String("posixtime".into()),
+                LiteralValue::String("TimeZone".into()),
+                LiteralValue::String("+05:30".into()),
+            ],
+            1,
+        ),
+        &DATETIME_CATALOG_ENTRY,
+    );
+    assert_eq!(result.outputs[0].shape, input);
+    assert!(result.diagnostics.is_empty());
+}
+
+#[test]
 fn datetime_option_forms_and_errors_are_explicit() {
     let conversion = inference::infer(
         &request(

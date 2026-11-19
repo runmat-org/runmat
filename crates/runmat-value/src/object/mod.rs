@@ -19,6 +19,7 @@ pub mod optimization_variable;
 mod payload;
 mod selected_class;
 pub mod warm_start;
+pub mod zoned_datetime;
 
 pub use analyzer_report::{AnalyzerReportEvidence, AnalyzerSourceRevision};
 pub use array::{

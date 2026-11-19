@@ -92,6 +92,55 @@ pub(super) fn format_serial(serial: f64, format: &str) -> BuiltinResult<String> 
     Ok(naive.format(&chrono_format).to_string())
 }
 
+/// The fixed-offset subset of the calendar formatter preserves nanoseconds
+/// and numeric offsets. Reject unsupported tokens rather than rendering them
+/// as if they were literal text.
+pub(super) fn zoned_display_format(format: &str) -> BuiltinResult<String> {
+    let mut remaining = format;
+    let mut result = String::new();
+    while let Some(ch) = remaining.chars().next() {
+        if let Some((source, target)) = [
+            ("yyyy", "%Y"),
+            ("MMM", "%b"),
+            ("MM", "%m"),
+            ("dd", "%d"),
+            ("HH", "%H"),
+            ("mm", "%M"),
+            ("ss", "%S"),
+            ("ZZZZZ", "%:z"),
+            ("Z", "%z"),
+        ]
+        .into_iter()
+        .find(|(source, _)| remaining.starts_with(source))
+        {
+            result.push_str(target);
+            remaining = &remaining[source.len()..];
+        } else if ch == 'S' {
+            let count = remaining.bytes().take_while(|byte| *byte == b'S').count();
+            let target = match count {
+                3 => "%3f",
+                6 => "%6f",
+                9 => "%9f",
+                _ => {
+                    return Err(datetime_error(
+                        "datetime: zoned fractional display supports 3, 6, or 9 S digits",
+                    ))
+                }
+            };
+            result.push_str(target);
+            remaining = &remaining[count..];
+        } else if ch.is_alphabetic() || ch == '%' {
+            return Err(datetime_error(
+                "datetime: unsupported zoned display format token",
+            ));
+        } else {
+            result.push(ch);
+            remaining = &remaining[ch.len_utf8()..];
+        }
+    }
+    Ok(result)
+}
+
 pub(super) fn parse_datetime_text(text: &str) -> Option<(NaiveDateTime, bool)> {
     parse_datetime_text_trimmed(text.trim())
 }

@@ -41,7 +41,7 @@ pub use selected::{
     SelectedClassProjection, SelectedReceiverMethodDeclaration, SelectedReceiverView,
 };
 mod standard_methods;
-pub(crate) use standard_methods::standard_runtime_methods;
+pub(crate) use standard_methods::{ensure_datetime_registered, standard_runtime_methods};
 
 #[derive(Debug, Clone)]
 pub struct RuntimeProperty {

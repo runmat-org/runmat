@@ -240,6 +240,10 @@ const fn assert_valid_static(name: &str) {
 }
 
 pub mod standard {
+    pub const DATETIME_INSTANT_SECONDS_PROPERTY: &str = "__instantSeconds";
+    pub const DATETIME_INSTANT_NANOS_PROPERTY: &str = "__instantNanos";
+    pub const DATETIME_TIME_ZONE_PROPERTY: &str = "TimeZone";
+    pub const DATETIME_DEFAULT_FORMAT: &str = "dd-MMM-yyyy HH:mm:ss";
     pub use super::graphics::*;
     pub use super::layers::*;
     use super::{ClassIdentity, StaticClassIdentity, StaticClassNamespace};

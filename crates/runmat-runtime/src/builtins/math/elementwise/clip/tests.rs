@@ -883,6 +883,102 @@ fn datetime_clip_refuses_zone_labels_without_an_instant_owner_on_any_operand() {
 }
 
 #[test]
+fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+    };
+    use runmat_value::zoned_datetime::ZonedArray;
+    use std::rc::Rc;
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let make = |values, shape, zone, format| {
+        block_on(crate::call_builtin_async_in_context(
+            &runtime,
+            "datetime",
+            &[
+                Value::Tensor(Tensor::new(values, shape).unwrap()),
+                Value::from("ConvertFrom"),
+                Value::from("posixtime"),
+                Value::from("TimeZone"),
+                Value::from(zone),
+                Value::from("Format"),
+                Value::from(format),
+            ],
+        ))
+        .unwrap()
+    };
+    let x = make(
+        vec![-1.25, f64::NAN, 1e-9, 11.],
+        vec![2, 2, 1],
+        "-08:00",
+        "yyyy-MM-dd HH:mm:ss.SSSSSSSSS Z",
+    );
+    let lower = make(vec![0., 2e-9], vec![1, 2], "+05:30", "dd-MMM-yyyy");
+    let upper = make(vec![5.], vec![1, 1], "UTC", "dd-MMM-yyyy");
+    let output = block_on(evaluate(
+        Some(&runtime),
+        x.value(),
+        lower.value(),
+        upper.value(),
+    ))
+    .unwrap();
+    let Value::Object(object) = output.value() else {
+        panic!("datetime result");
+    };
+    let Value::Object(input) = x.value() else {
+        panic!("datetime input");
+    };
+    let values = ZonedArray::from_object(object).unwrap().unwrap();
+    assert_eq!(values.shape(), &[2, 2, 1]);
+    assert_eq!(values.zone(), "-08:00");
+    assert_eq!(object.property("Format"), input.property("Format"));
+    assert_eq!(
+        crate::builtins::common::shape::value_dimensions_borrowed(output.value())
+            .unwrap()
+            .as_slice(),
+        &[2, 2, 1]
+    );
+    assert_eq!(
+        (0..4)
+            .map(|i| values.at(i).unwrap().map(|instant| instant.parts()))
+            .collect::<Vec<_>>(),
+        [Some((0, 0)), None, Some((0, 2)), Some((5, 0))]
+    );
+    let open = block_on(evaluate(
+        Some(&runtime),
+        x.value(),
+        &Value::Num(f64::NEG_INFINITY),
+        &Value::Num(f64::INFINITY),
+    ))
+    .unwrap();
+    let Value::Object(open_values) = open.value() else {
+        panic!("open result");
+    };
+    let open_values = ZonedArray::from_object(open_values).unwrap().unwrap();
+    assert_eq!(
+        open_values.at(0).unwrap().unwrap().parts(),
+        (-2, 750_000_000)
+    );
+    let error = block_on(evaluate(
+        Some(&runtime),
+        x.value(),
+        &Value::Num(f64::INFINITY),
+        upper.value(),
+    ))
+    .unwrap_err();
+    assert!(error.message().contains("open lower bound"));
+    drop(open);
+    drop(output);
+    drop(upper);
+    drop(lower);
+    drop(x);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
 fn temporal_clip_uses_exact_managed_object_replacement_and_releases_claims() {
     use crate::context::{
         host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,

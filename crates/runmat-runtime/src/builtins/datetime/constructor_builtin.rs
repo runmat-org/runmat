@@ -5,6 +5,9 @@ use super::capabilities::{
 };
 use super::*;
 
+#[path = "constructor_builtin/zoned.rs"]
+mod zoned;
+
 #[runmat_macros::runtime_builtin(
     name = "datetime",
     binding_variant = "default",
@@ -18,6 +21,36 @@ pub(super) async fn datetime_builtin(
     ensure_datetime_class_registered();
     let (positional_end, options) = parse_trailing_options(args.view())?;
     let positional_inputs = args.view().range(..positional_end)?;
+    if options
+        .convert_from
+        .as_deref()
+        .is_some_and(|kind| kind.eq_ignore_ascii_case("posixtime"))
+        && options
+            .time_zone
+            .as_deref()
+            .is_some_and(|zone| !zone.is_empty())
+    {
+        if options.input_format.is_some() || positional_inputs.len() != 1 {
+            return Err(datetime_argument_error(
+                "datetime: zoned POSIX conversion expects one numeric input and no InputFormat",
+            ));
+        }
+        return zoned::from_posix(runtime.as_ref(), &positional_inputs[0], &options)
+            .await
+            .map_err(|mut error| {
+                error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+                error
+            });
+    }
+    if options
+        .time_zone
+        .as_deref()
+        .is_some_and(|zone| !zone.is_empty())
+    {
+        return Err(datetime_argument_error(
+            "datetime: unsupported option 'TimeZone' outside explicit POSIX-time construction",
+        ));
+    }
     let mut budget = runtime
         .as_ref()
         .map(crate::context::RuntimeContext::cpu_cooperation);

@@ -8,6 +8,58 @@ use runmat_types::{CallableIdentity, MethodName, StaticClassIdentity};
 
 use super::RuntimeMethod;
 
+/// Both the constructor and MAT restoration issue the same datetime class in
+/// the selected session. Restoration need not construct a throwaway value.
+pub(crate) fn ensure_datetime_registered() {
+    use super::{register_builtin_class, ClassRegistration, RuntimeClass, RuntimeProperty};
+    use runmat_types::{standard, MemberAccess};
+    use runmat_value::Value;
+
+    static REGISTRATION: ClassRegistration = ClassRegistration::new(standard::DATETIME);
+    REGISTRATION.ensure(|| {
+        let properties = [
+            (
+                "Format",
+                standard::DATETIME_DEFAULT_FORMAT,
+                MemberAccess::Public,
+            ),
+            (
+                standard::DATETIME_TIME_ZONE_PROPERTY,
+                "",
+                MemberAccess::Private,
+            ),
+        ]
+        .into_iter()
+        .map(|(name, default, set_access)| {
+            (
+                name.into(),
+                RuntimeProperty {
+                    display: None,
+                    name: name.into(),
+                    is_static: false,
+                    is_constant: false,
+                    is_dependent: false,
+                    get_access: MemberAccess::Public,
+                    set_access,
+                    default_value: Some(Value::string(default)),
+                },
+            )
+        })
+        .collect();
+        register_builtin_class(
+            standard::DATETIME,
+            RuntimeClass {
+                display: None,
+                events: Default::default(),
+                name: standard::DATETIME.into(),
+                parent: None,
+                properties,
+                methods: standard_runtime_methods(standard::DATETIME),
+            },
+        );
+    });
+}
+
 pub(crate) fn standard_runtime_methods(
     class: StaticClassIdentity,
 ) -> HashMap<MethodName, RuntimeMethod> {

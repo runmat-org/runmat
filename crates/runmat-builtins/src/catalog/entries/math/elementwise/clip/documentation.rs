@@ -19,7 +19,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Clip datetime and duration arrays",
             paragraphs: &[
                 "Unzoned datetime and duration inputs clip their real floating components using bounds of the same temporal class. Use a double scalar `-Inf` or `Inf`, including a one-element double array, to leave the lower or upper side unchanged. The result keeps the input shape, Format, class and retained object metadata. Missing NaT and duration components stay missing.",
-                "Use unzoned datetime values for the input and datetime bounds. RunMat does not store absolute instants on datetime values yet. A time-zone label alone cannot determine an instant: when daylight saving time ends, the same local time can occur twice within one zone. Finite numeric bounds and calendarDuration inputs are not accepted.",
+                "For dense datetime arrays, use either unzoned input and bounds, or zoned input and bounds created from POSIX time. Zoned arrays compare absolute instants even when their UTC offsets differ. The result retains the input TimeZone and Format. Use -Inf and Inf for open bounds. Named time zones and tabular zoned datetime inputs are unavailable. Finite numeric bounds and calendarDuration inputs are not accepted.",
             ],
         },
         BuiltinDocumentationSection {

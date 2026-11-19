@@ -98,36 +98,7 @@ pub(super) fn datetime_gather_error(
 }
 
 pub(super) fn ensure_datetime_class_registered() {
-    DATETIME_CLASS_REGISTERED.ensure(|| {
-        let mut properties = HashMap::new();
-        properties.insert(
-            FORMAT_FIELD.into(),
-            crate::class_registry::RuntimeProperty {
-                display: None,
-                name: FORMAT_FIELD.into(),
-                is_static: false,
-                is_constant: false,
-                is_dependent: false,
-                get_access: MemberAccess::Public,
-                set_access: MemberAccess::Public,
-                default_value: Some(Value::string(DEFAULT_DATETIME_FORMAT.to_string())),
-            },
-        );
-
-        let methods = crate::class_registry::standard_runtime_methods(DATETIME_CLASS);
-
-        crate::class_registry::register_builtin_class(
-            DATETIME_CLASS,
-            crate::class_registry::RuntimeClass {
-                display: None,
-                events: Default::default(),
-                name: DATETIME_CLASS.into(),
-                parent: None,
-                properties,
-                methods,
-            },
-        );
-    });
+    crate::class_registry::ensure_datetime_registered();
 }
 
 pub(super) fn ensure_calendar_duration_class_registered() {
@@ -185,6 +156,7 @@ pub(super) struct DatetimeOptions {
     pub(super) format: Option<String>,
     pub(super) convert_from: Option<String>,
     pub(super) input_format: Option<String>,
+    pub(super) time_zone: Option<String>,
 }
 
 pub(super) fn parse_trailing_options(
@@ -205,6 +177,7 @@ pub(super) fn parse_trailing_options(
             "format" => &mut options.format,
             "convertfrom" => &mut options.convert_from,
             "inputformat" => &mut options.input_format,
+            "timezone" => &mut options.time_zone,
             _ => {
                 return Err(datetime_argument_error(format!(
                     "datetime: unsupported option '{name}'"
@@ -319,6 +292,14 @@ pub(super) fn format_for_object(obj: &ObjectInstance) -> BuiltinResult<String> {
 }
 
 pub(crate) fn serial_tensor_for_object(obj: &ObjectInstance) -> BuiltinResult<Tensor> {
+    if runmat_value::zoned_datetime::ZonedArray::from_object(obj)
+        .map_err(datetime_error)?
+        .is_some()
+    {
+        return Err(datetime_error(
+            "this operation does not yet support zoned datetime",
+        ));
+    }
     match obj.properties().get(SERIAL_FIELD) {
         Some(Value::Tensor(tensor)) => Ok(tensor.clone()),
         Some(Value::Num(value)) => Tensor::new(vec![*value], vec![1, 1])
@@ -345,7 +326,10 @@ pub(super) fn datetime_object_from_owned_parts(
     format: Value,
 ) -> BuiltinResult<Value> {
     ensure_datetime_class_registered();
-    let fields = [(SERIAL_FIELD, Value::Tensor(serials)), (FORMAT_FIELD, format)];
+    let fields = [
+        (SERIAL_FIELD, Value::Tensor(serials)),
+        (FORMAT_FIELD, format),
+    ];
     let object = crate::execution::object::construct_object_from_borrowed_fields(
         runtime,
         DATETIME_CLASS.display_name(),

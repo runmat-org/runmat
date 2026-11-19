@@ -315,6 +315,14 @@ pub(crate) fn prepare_mat_object_element(
     async move {
         let _input_root = input_root?;
         if let Value::Object(object) = &value {
+            if object.is_class(runmat_types::standard::DATETIME)
+                && object
+                    .properties()
+                    .iter()
+                    .any(|(name, _)| runmat_value::zoned_datetime::instant_field(name))
+            {
+                validate_mat_zoned_datetime(object, runtime)?;
+            }
             if object.is_class(runmat_types::standard::DECOMPOSITION) {
                 let selected = runtime.ok_or_else(|| {
                     serialization_error(
@@ -493,6 +501,10 @@ pub(crate) async fn resolve_mat_object_class(
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::builtins::math::optim::integer_constraint::ensure_registered();
     }
+    if class.is(runmat_types::standard::DATETIME) {
+        let _entry = runtime.map(crate::context::RuntimeContext::enter);
+        crate::class_registry::ensure_datetime_registered();
+    }
     if class.is(runmat_types::standard::TABLE) || class.is(runmat_types::standard::CATEGORICAL) {
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::builtins::table::ensure_table_class_registered();
@@ -661,6 +673,65 @@ pub(crate) async fn restore_mat_object_element(
             )
         });
     }
+    if class.is(runmat_types::standard::DATETIME)
+        && matches!(
+            product,
+            crate::context::CurrentClassProductResolution::RegisteredBuiltin(_)
+        )
+        && matches!(payload.value(), Value::Struct(fields) if fields.fields.iter().any(|(name, _)| runmat_value::zoned_datetime::instant_field(name)))
+    {
+        return payload.with_owned(|payload| {
+            let Value::Struct(fields) = payload else {
+                unreachable!("zoned datetime payload")
+            };
+            if handle || fields.fields.len() != 4 {
+                return Err(mat_zoned_datetime_error(
+                    "expected four zoned datetime value fields",
+                ));
+            }
+            use runmat_types::standard::{
+                DATETIME_INSTANT_NANOS_PROPERTY as NANOS,
+                DATETIME_INSTANT_SECONDS_PROPERTY as SECONDS, DATETIME_TIME_ZONE_PROPERTY as ZONE,
+            };
+            let read = |name| {
+                fields.fields.get(name).ok_or_else(|| {
+                    mat_zoned_datetime_error(format!("missing zoned datetime field {name}"))
+                })
+            };
+            let text = |name| {
+                let value = read(name)?;
+                if !matches!(
+                    value,
+                    Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
+                ) {
+                    return Err(mat_zoned_datetime_error(format!(
+                        "invalid zoned datetime text field {name}"
+                    )));
+                }
+                Ok(Value::String(
+                    crate::call::argument_text::convert(value, runtime)?.into(),
+                ))
+            };
+            let format = text("Format")?;
+            let zone = text(ZONE)?;
+            let object = crate::execution::object::construct_object_from_borrowed_fields(
+                runtime,
+                class.display_name(),
+                [
+                    (SECONDS, read(SECONDS)?),
+                    (NANOS, read(NANOS)?),
+                    ("Format", &format),
+                    (ZONE, &zone),
+                ]
+                .into_iter(),
+            )?;
+            let Value::Object(instance) = object.value() else {
+                unreachable!("restored zoned datetime")
+            };
+            validate_mat_zoned_datetime(instance, runtime)?;
+            Ok(object)
+        });
+    }
     if class.is(runmat_types::standard::CATEGORICAL)
         && matches!(
             product,
@@ -768,6 +839,39 @@ pub(crate) async fn restore_mat_object_element(
             Ok(object)
         }
     })
+}
+
+fn mat_zoned_datetime_error(message: impl Into<String>) -> crate::RuntimeError {
+    crate::build_runtime_error(message)
+        .with_identifier("RunMat:MAT:InvalidZonedDatetime")
+        .build()
+}
+
+fn validate_mat_zoned_datetime(
+    object: &runmat_value::ObjectInstance,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> crate::BuiltinResult<()> {
+    let source = runmat_value::zoned_datetime::ZonedArray::from_object(object)
+        .map_err(mat_zoned_datetime_error)?
+        .ok_or_else(|| mat_zoned_datetime_error("missing zoned datetime instant storage"))?;
+    for index in 0..source.len() {
+        if index.is_multiple_of(1024)
+            && runtime.is_some_and(crate::context::RuntimeContext::is_cancelled)
+        {
+            return Err(crate::execution::ExecutionServiceError::Cancelled
+                .into_runtime_error_in_context(runtime));
+        }
+        if let Some(value) = source.at(index).map_err(mat_zoned_datetime_error)? {
+            let (seconds, nanos) = value.parts();
+            if crate::context::RuntimeCalendarInstant::from_unix_timestamp(seconds, nanos).is_none()
+            {
+                return Err(mat_zoned_datetime_error(
+                    "zoned datetime MAT instant is outside the supported calendar range",
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Rebind a decoded object's storage to the exact current product selected for

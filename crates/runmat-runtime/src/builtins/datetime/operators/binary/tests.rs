@@ -76,6 +76,65 @@ fn missing_and_infinite_equality_are_complementary_without_changing_double_or_fi
         );
     }
 }
+
+#[test]
+fn fixed_offset_datetime_comparisons_order_instants_at_nanosecond_precision() {
+    use crate::builtins::datetime::constructor_builtin::datetime_builtin_source;
+    let make = |seconds, zone| {
+        futures::executor::block_on(datetime_builtin_source(
+            None,
+            vec![
+                Value::Num(seconds),
+                Value::from("ConvertFrom"),
+                Value::from("posixtime"),
+                Value::from("TimeZone"),
+                Value::from(zone),
+            ],
+        ))
+        .unwrap()
+    };
+    let utc = make(-1e-9, "UTC");
+    let other = make(-1e-9, "+05:30");
+    let epoch = make(0., "+05:30");
+    let missing = make(f64::NAN, "UTC");
+    let Value::Object(object) = &utc else {
+        panic!("datetime");
+    };
+    let instant = ZonedArray::from_object(object)
+        .unwrap()
+        .unwrap()
+        .at(0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(instant.parts(), (-1, 999_999_999));
+    let clock = datetime_display_text(&other).unwrap().unwrap();
+    assert_eq!(clock, "01-Jan-1970 05:29:59");
+    for (op, equals, before, unordered) in [
+        (Op::Eq, true, false, false),
+        (Op::Ne, false, true, true),
+        (Op::Lt, false, true, false),
+        (Op::Le, true, true, false),
+        (Op::Gt, false, false, false),
+        (Op::Ge, true, false, false),
+    ] {
+        for (right, expected) in [(&other, equals), (&epoch, before), (&missing, unordered)] {
+            let result = invoke(op, vec![utc.clone(), right.clone()]).unwrap();
+            assert_eq!(result, Value::Num(if expected { 1. } else { 0. }));
+        }
+    }
+    assert!(invoke(Op::Eq, vec![utc.clone(), scalar(0.)])
+        .unwrap_err()
+        .message()
+        .contains("unzoned"));
+    assert!(invoke(Op::Eq, vec![scalar(0.), utc.clone()])
+        .unwrap_err()
+        .message()
+        .contains("unzoned"));
+    assert!(invoke(Op::Plus, vec![utc, Value::Num(1.)])
+        .unwrap_err()
+        .message()
+        .contains("zoned"));
+}
 #[test]
 fn actual_rhs_dispatch_and_format_keep_datetime_and_numeric_day_difference_distinct() {
     let lhs = scalar(739_252.);

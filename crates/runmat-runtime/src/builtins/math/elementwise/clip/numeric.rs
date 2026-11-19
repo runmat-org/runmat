@@ -69,7 +69,10 @@ impl<'a> Input<'a> {
     }
 }
 
-fn allocation(runtime: Option<&RuntimeContext>, cause: HostAllocationError) -> RuntimeError {
+pub(super) fn allocation(
+    runtime: Option<&RuntimeContext>,
+    cause: HostAllocationError,
+) -> RuntimeError {
     let mut error = host_allocation_runtime_error(
         runtime,
         "RunMat:clip:AllocationFailed",
@@ -125,12 +128,48 @@ pub(super) async fn evaluate(
     upper: &Value,
 ) -> BuiltinResult<Value> {
     let (x, lower, upper) = (Input::new(x)?, Input::new(lower)?, Input::new(upper)?);
-    let rank = x
-        .shape()
-        .len()
-        .max(lower.shape().len())
-        .max(upper.shape().len())
-        .max(2);
+    let retained = if x.scalar() {
+        Ok(0)
+    } else {
+        match x.dtype() {
+            Some(dtype) => HostAllocationPlan::retained_tensor_bytes(dtype, x.shape()),
+            None => HostAllocationPlan::retained_logical_tensor_bytes(x.shape()),
+        }
+    };
+    let output = evaluate_ordered(
+        runtime,
+        [x.shape(), lower.shape(), upper.shape()],
+        retained,
+        (
+            |index| Ok(x.at(index)),
+            |index| Ok(lower.at(index)),
+            |index| Ok(upper.at(index)),
+        ),
+        compare,
+        |receipt| Output::new(x, runtime, receipt),
+        |output, index, chosen| output.set(index, cast(chosen, x.dtype())).map_err(invalid),
+    )
+    .await?;
+    output.finish(x, runtime)
+}
+
+/// Share clipping's broadcast validation and admitted traversal between
+/// numeric values and domains with a compound exact element representation.
+pub(super) async fn evaluate_ordered<T: Copy, O>(
+    runtime: Option<&RuntimeContext>,
+    shapes: [&[usize]; 3],
+    retained: Result<u64, HostAllocationError>,
+    read: (
+        impl Fn(usize) -> BuiltinResult<T>,
+        impl Fn(usize) -> BuiltinResult<T>,
+        impl Fn(usize) -> BuiltinResult<T>,
+    ),
+    compare: impl Fn(T, T) -> Option<Ordering>,
+    new_output: impl FnOnce(Option<&HostAllocationReceipt>) -> BuiltinResult<O>,
+    mut set: impl FnMut(&mut O, usize, T) -> BuiltinResult<()>,
+) -> BuiltinResult<O> {
+    let [x, lower, upper] = shapes;
+    let rank = x.len().max(lower.len()).max(upper.len()).max(2);
     let error = |cause| allocation(runtime, cause);
     let owner = HostAllocationReceipt::capture_owner(runtime).map_err(error)?;
     let check_admission = || {
@@ -149,9 +188,9 @@ pub(super) async fn evaluate(
     let mut admission_budget = runtime.map(RuntimeContext::cpu_cooperation);
     for axis in 0..rank {
         check_admission()?;
-        let actual = extent(x.shape(), axis);
+        let actual = extent(x, axis);
         for bound in [lower, upper] {
-            if pair_extent(actual, extent(bound.shape(), axis))? != actual {
+            if pair_extent(actual, extent(bound, axis))? != actual {
                 return Err(invalid(
                     "bounds must broadcast into X without expanding its size",
                 ));
@@ -165,15 +204,7 @@ pub(super) async fn evaluate(
         }
         check_admission()?;
     }
-    let retained = if x.scalar() {
-        0
-    } else {
-        match x.dtype() {
-            Some(dtype) => HostAllocationPlan::retained_tensor_bytes(dtype, x.shape()),
-            None => HostAllocationPlan::retained_logical_tensor_bytes(x.shape()),
-        }
-        .map_err(error)?
-    };
+    let retained = retained.map_err(error)?;
     let plan_bytes = PreparedBroadcastPlan::quoted_bytes(rank)
         .map_err(error)?
         .checked_mul(3)
@@ -189,7 +220,8 @@ pub(super) async fn evaluate(
     )
     .map_err(error)?;
     check(runtime, receipt.as_ref())?;
-    let mut output = Output::new(x, runtime, receipt.as_ref())?;
+    let mut output = new_output(receipt.as_ref())?;
+    let mut write = |index, chosen| set(&mut output, index, chosen);
     if let Some(receipt) = &receipt {
         let runtime = runtime.expect("managed receipt has its runtime");
         let mut shapes = receipt
@@ -197,74 +229,67 @@ pub(super) async fn evaluate(
             .map_err(error)?;
         let (out_shape, pair_shape) = shapes.as_mut_slice().split_at_mut(rank);
         for axis in 0..rank {
-            out_shape[axis] = extent(x.shape(), axis);
-            pair_shape[axis] =
-                pair_extent(extent(lower.shape(), axis), extent(upper.shape(), axis))?;
+            out_shape[axis] = extent(x, axis);
+            pair_shape[axis] = pair_extent(extent(lower, axis), extent(upper, axis))?;
         }
-        let mut bounds = PreparedBroadcastPlan::prepare(
-            receipt,
-            runtime,
-            lower.shape(),
-            upper.shape(),
-            pair_shape,
-        )
-        .map_err(error)?;
+        let mut bounds = PreparedBroadcastPlan::prepare(receipt, runtime, lower, upper, pair_shape)
+            .map_err(error)?;
         let mut lo =
-            PreparedBroadcastPlan::prepare(receipt, runtime, x.shape(), lower.shape(), out_shape)
-                .map_err(error)?;
+            PreparedBroadcastPlan::prepare(receipt, runtime, x, lower, out_shape).map_err(error)?;
         let mut hi =
-            PreparedBroadcastPlan::prepare(receipt, runtime, x.shape(), upper.shape(), out_shape)
-                .map_err(error)?;
+            PreparedBroadcastPlan::prepare(receipt, runtime, x, upper, out_shape).map_err(error)?;
         select(
             Some(runtime),
             Some(receipt),
-            x,
-            lower,
-            upper,
+            read,
+            &compare,
             bounds.iter(),
             lo.iter(),
             hi.iter(),
-            &mut output,
+            &mut write,
         )
         .await?;
     } else {
         check(runtime, None)?;
-        let bounds = BroadcastPlan::new(lower.shape(), upper.shape()).map_err(invalid)?;
-        let lo = BroadcastPlan::new(x.shape(), lower.shape()).map_err(invalid)?;
-        let hi = BroadcastPlan::new(x.shape(), upper.shape()).map_err(invalid)?;
+        let bounds = BroadcastPlan::new(lower, upper).map_err(invalid)?;
+        let lo = BroadcastPlan::new(x, lower).map_err(invalid)?;
+        let hi = BroadcastPlan::new(x, upper).map_err(invalid)?;
         select(
             runtime,
             None,
-            x,
-            lower,
-            upper,
+            read,
+            &compare,
             bounds.iter(),
             lo.iter(),
             hi.iter(),
-            &mut output,
+            &mut write,
         )
         .await?;
     }
     check(runtime, receipt.as_ref())?;
-    output.finish(x, runtime)
+    Ok(output)
 }
 
-async fn select<I, J, K>(
+async fn select<T: Copy, I, J, K>(
     runtime: Option<&RuntimeContext>,
     receipt: Option<&HostAllocationReceipt>,
-    x: Input<'_>,
-    lower: Input<'_>,
-    upper: Input<'_>,
+    read: (
+        impl Fn(usize) -> BuiltinResult<T>,
+        impl Fn(usize) -> BuiltinResult<T>,
+        impl Fn(usize) -> BuiltinResult<T>,
+    ),
+    compare: impl Fn(T, T) -> Option<Ordering>,
     bounds: I,
     lo: J,
     hi: K,
-    output: &mut Output,
+    write: &mut impl FnMut(usize, T) -> BuiltinResult<()>,
 ) -> BuiltinResult<()>
 where
     I: Iterator<Item = (usize, usize, usize)>,
     J: Iterator<Item = (usize, usize, usize)>,
     K: Iterator<Item = (usize, usize, usize)>,
 {
+    let (x, lower, upper) = read;
     let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
     let quantum = runtime.map_or(1024, |runtime| {
         match runtime.execution().cpu_cooperation_policy() {
@@ -275,7 +300,7 @@ where
     let mut pending = 0;
     for (_, li, ui) in bounds {
         if !matches!(
-            compare(lower.at(li), upper.at(ui)),
+            compare(lower(li)?, upper(ui)?),
             Some(Ordering::Less | Ordering::Equal)
         ) {
             return Err(invalid(
@@ -289,19 +314,20 @@ where
         }
     }
     for ((index, xi, li), (_, _, ui)) in lo.zip(hi) {
-        let value = x.at(xi);
+        let (value, lower) = (x(xi)?, lower(li)?);
         // Unordered data (NaN) stays unchanged; bounds were independently
         // validated before any clipped element can be published.
-        let chosen = if compare(value, lower.at(li)) == Some(Ordering::Less) {
-            lower.at(li)
-        } else if compare(value, upper.at(ui)) == Some(Ordering::Greater) {
-            upper.at(ui)
+        let chosen = if compare(value, lower) == Some(Ordering::Less) {
+            lower
         } else {
-            value
+            let upper = upper(ui)?;
+            if compare(value, upper) == Some(Ordering::Greater) {
+                upper
+            } else {
+                value
+            }
         };
-        output
-            .set(index, cast(chosen, x.dtype()))
-            .map_err(invalid)?;
+        write(index, chosen)?;
         pending += 1;
         if pending == quantum {
             cooperate(runtime, receipt, &mut budget, pending).await?;

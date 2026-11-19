@@ -962,6 +962,105 @@ fn datetime_accepts_existing_datetime_input() {
     );
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    use crate::builtins::io::mat::matfile::{matfile_builtin, matfile_subsasgn};
+    use crate::context::RuntimeContext;
+    use crate::execution::RuntimeExecutionService;
+    use crate::object::indexing::standard_substruct_fixture_from_parts;
+    use futures::executor::block_on;
+    use runmat_value::zoned_datetime::ZonedArray;
+    use std::rc::Rc;
+
+    let _provider = runmat_filesystem::provider_override_lock();
+    let directory = tempfile::tempdir().unwrap();
+    let path = Value::string(
+        directory
+            .path()
+            .join("epoch.mat")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    let make_runtime = || RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    {
+        let writer = make_runtime();
+        block_on(writer.scope(async {
+            let handle = matfile_builtin(
+                Some(writer.clone()),
+                path.clone(),
+                builtin_arguments(vec![Value::from("Writable"), Value::Bool(true)]),
+            )
+            .await
+            .unwrap();
+            for (name, seconds) in [
+                ("instant", Value::Num(-1e-9)),
+                (
+                    "series",
+                    Value::Tensor(Tensor::new(vec![-1e-9, f64::NAN], vec![2, 1]).unwrap()),
+                ),
+            ] {
+                let instant = super::constructor_builtin::datetime_builtin_source(
+                    Some(writer.clone()),
+                    vec![
+                        seconds,
+                        Value::from("ConvertFrom"),
+                        Value::from("posixtime"),
+                        Value::from("TimeZone"),
+                        Value::from("+05:30"),
+                        Value::from("Format"),
+                        Value::from("yyyy-MM-dd HH:mm:ss.SSSSSSSSS Z"),
+                    ],
+                )
+                .await
+                .unwrap();
+                let error =
+                    crate::execution::value_codec::encode_durable_value(&instant).unwrap_err();
+                assert!(error.to_string().contains("zoned datetime"));
+                let member = standard_substruct_fixture_from_parts(".", Value::from(name)).unwrap();
+                matfile_subsasgn(
+                    Some(writer.clone()),
+                    handle.value().clone(),
+                    member,
+                    instant,
+                )
+                .await
+                .unwrap();
+            }
+        }));
+    }
+    let reader = make_runtime();
+    let restored = block_on(crate::call_builtin_async_in_context(
+        &reader,
+        "load",
+        &[path],
+    ))
+    .unwrap();
+    let Value::Struct(workspace) = restored.value() else {
+        panic!("MAT variables");
+    };
+    for (name, shape) in [("instant", [1, 1]), ("series", [2, 1])] {
+        let value = workspace.fields.get(name).unwrap();
+        let Value::Object(object) = value else {
+            panic!("zoned datetime");
+        };
+        let dates = ZonedArray::from_object(object).unwrap().unwrap();
+        assert_eq!(dates.shape(), &shape);
+        assert_eq!(dates.zone(), "+05:30");
+        assert_eq!(dates.at(0).unwrap().unwrap().parts(), (-1, 999_999_999));
+        let text = datetime_string_array(value).unwrap().unwrap();
+        assert_eq!(
+            text.data()[0].as_str(),
+            Some("1970-01-01 05:29:59.999999999 +0530")
+        );
+        if name == "series" {
+            assert!(dates.at(1).unwrap().is_none());
+            assert_eq!(text.data()[1].as_str(), Some("NaT"));
+        }
+    }
+}
+
 #[test]
 fn datetime_parses_text_with_input_format() {
     let input = Value::StringArray(
