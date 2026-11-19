@@ -736,6 +736,28 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
             );
             assert_eq!(take_console()[0].text.trim(), "resumed-function");
         }
+        let prompts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = prompts.clone();
+        session.install_async_input_handler(move |request| {
+            seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            assert!(matches!(
+                request.kind,
+                crate::InputRequestKind::Line { echo: true }
+            ));
+            assert_eq!(request.prompt, "Paused at line 5\nK>> ");
+            async { Ok(crate::InputResponse::Line("dbcont".into())) }
+        });
+        assert_eq!(
+            block_on(session.invoke_executable_with_debugger_input(&unit, invocation(), &control))
+                .unwrap()
+                .as_slice(),
+            &[runmat_value::Value::Num(42.)]
+        );
+        assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 1);
+        let output = take_console();
+        assert_eq!(output.len(), 2);
+        assert_eq!(output[0].text.trim(), "before-function-stop");
+        assert_eq!(output[1].text.trim(), "resumed-function");
         assert!(session
             .runtime_context()
             .remove_source_breakpoint(location.source_site().unwrap()));

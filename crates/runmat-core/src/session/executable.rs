@@ -882,6 +882,54 @@ impl RunMatSession {
         (execution, observer)
     }
 
+    /// Drive registered source stops using the session input handler. Controls
+    /// release the original frame; the returned value or error is still the
+    /// executable's own terminal result.
+    pub fn invoke_executable_with_debugger_input<'a>(
+        &'a mut self,
+        unit: &'a crate::ExecutableUnit,
+        invocation: crate::ProcedureInvocation,
+        control: &'a crate::InvocationControl,
+    ) -> impl std::future::Future<Output = InvocationResult> + 'a {
+        use super::input::{debugger_input, DebuggerInput};
+        use futures::future::{select, Either};
+
+        let runtime = self.runtime_context.clone();
+        let (execution, reached) =
+            self.invoke_executable_with_registered_breakpoints(unit, invocation, control);
+        async move {
+            let execution = std::pin::pin!(execution);
+            let (paused, execution) = match select(reached, execution).await {
+                Either::Left((Ok(paused), execution)) => (paused, execution),
+                Either::Left((Err(_), execution)) => return execution.await,
+                Either::Right((outcome, _)) => return outcome,
+            };
+            let input = std::pin::pin!(runtime.scope(debugger_input(paused.line())));
+            let (action, execution) = match select(input, execution).await {
+                Either::Left((action, execution)) => (action, execution),
+                Either::Right((outcome, _)) => return outcome,
+            };
+            let release = match action {
+                Ok(DebuggerInput::Continue) => paused.resume(),
+                Ok(DebuggerInput::Quit) => paused.quit(),
+                Err(error) => {
+                    let _ = paused.quit();
+                    let _ = execution.await;
+                    return Err(RunError::Runtime(error));
+                }
+            };
+            match execution.await {
+                Err(error) => Err(error),
+                Ok(result) => {
+                    release.map_err(|error| {
+                        runtime_error("RunMat:Debug:StaleStatementStop", error.to_string())
+                    })?;
+                    Ok(result)
+                }
+            }
+        }
+    }
+
     fn admit_invocation_arguments(
         invocation: crate::ProcedureInvocation,
         control: &crate::InvocationControl,

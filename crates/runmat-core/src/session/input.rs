@@ -1,6 +1,30 @@
 use super::*;
 use std::sync::Mutex;
 
+pub(super) enum DebuggerInput {
+    Continue,
+    Quit,
+}
+
+/// Read controls for the original paused frame through the session's normal
+/// input adapter. No second execution is started while this prompt is open.
+pub(super) async fn debugger_input(line: u64) -> Result<DebuggerInput, RuntimeError> {
+    let prompt = format!("Paused at line {line}\nK>> ");
+    loop {
+        match runmat_runtime::interaction::request_line_async(&prompt, true)
+            .await?
+            .trim()
+        {
+            "dbcont" => return Ok(DebuggerInput::Continue),
+            "dbquit" => return Ok(DebuggerInput::Quit),
+            _ => runmat_runtime::console::record_console_line(
+                runmat_runtime::console::ConsoleStream::Stderr,
+                "Enter dbcont to continue or dbquit to stop.",
+            )?,
+        }
+    }
+}
+
 impl RunMatSession {
     /// Keep session input available through the outer lifecycle drain. The
     /// source-command recorder temporarily replaces this adapter and restores
