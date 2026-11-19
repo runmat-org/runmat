@@ -14,6 +14,35 @@ fn active_context(operation: &str) -> crate::BuiltinResult<crate::context::Runti
 }
 
 #[runtime_builtin(
+    name = "batchStartupOptionUsed",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::parallel::current"
+)]
+async fn batch_startup_option_used_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    arguments: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    const NAME: &str = "batchStartupOptionUsed";
+    require_no_arguments(NAME, arguments.view())?;
+    let context = runtime.ok_or_else(|| {
+        crate::runtime_error::semantic_error(
+            "RunMat:parallel:RuntimeContextUnavailable",
+            "batchStartupOptionUsed requires an active runtime context",
+        )
+    })?;
+    if crate::output_count::current_output_count_in(Some(&context)).is_some_and(|count| count > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:batchStartupOptionUsed:TooManyOutputs",
+            "batchStartupOptionUsed returns one logical scalar",
+        ));
+    }
+    Ok(Value::Bool(
+        context.startup_mode() == crate::context::RuntimeStartupMode::Batch,
+    ))
+}
+
+#[runtime_builtin(
     name = "getCurrentTask",
     binding_variant = "default",
     builtin_path = "crate::builtins::parallel::current"

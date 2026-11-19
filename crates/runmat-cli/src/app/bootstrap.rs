@@ -52,6 +52,16 @@ async fn run_cli_inner(
     >,
 ) -> Result<()> {
     crate::presentation::initialize(cli.color, crate::presentation::cli_output_mode(&cli));
+    if cli.batch_statement.is_some() {
+        if cli.command.is_some() {
+            anyhow::bail!(
+                "--batch runs a local statement and cannot be combined with a subcommand"
+            );
+        }
+        if !matches!(cli.execution.resolve()?, crate::cli::ExecutionTarget::Local) {
+            anyhow::bail!("--batch runs a local statement; use a project-owned source file for remote execution");
+        }
+    }
     if cli.generate_config {
         let sample_config = ConfigLoader::generate_sample_config();
         println!("{sample_config}");

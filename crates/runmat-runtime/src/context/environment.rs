@@ -104,6 +104,7 @@ impl super::RuntimeContext {
             } else {
                 super::RuntimeServicePorts::selected_unavailable()
             },
+            super::RuntimeStartupMode::Standard,
         )
         .with_search_path(search_path))
     }

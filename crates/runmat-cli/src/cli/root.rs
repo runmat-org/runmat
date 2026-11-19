@@ -190,6 +190,16 @@ pub struct Cli {
     #[arg(long)]
     pub generate_config: bool,
 
+    /// Execute a MATLAB statement once, without reading stdin. Also accepts -batch.
+    #[arg(
+        long = "batch",
+        value_name = "STATEMENT",
+        value_parser = clap::builder::NonEmptyStringValueParser::new(),
+        allow_hyphen_values = true,
+        conflicts_with_all = ["script", "cluster", "emit_bytecode", "generate_config"]
+    )]
+    pub batch_statement: Option<String>,
+
     /// Command to execute
     #[command(subcommand)]
     pub command: Option<Commands>,

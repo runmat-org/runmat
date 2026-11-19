@@ -121,6 +121,7 @@ async fn present_dialog<T>(
         &dyn super::RuntimeHostService,
     ) -> RuntimeServiceFuture<Result<T, RuntimeError>>,
 ) -> Result<T, RuntimeError> {
+    runtime.require_interactive_startup()?;
     let host = runtime.service_ports().host().ok_or_else(unavailable)?;
     // The host operation is lazy. A cancelled invocation drops the request's
     // future so the owning application can retire the pending modal.
@@ -150,6 +151,9 @@ pub(crate) fn select_file_open(
     request: runmat_filesystem::OpenFileDialogRequest,
 ) -> RuntimeServiceFuture<Result<Option<runmat_filesystem::OpenFileDialogSelection>, RuntimeError>>
 {
+    if let Some(Err(error)) = runtime.map(RuntimeContext::require_interactive_startup) {
+        return Box::pin(async move { Err(error) });
+    }
     let Some(host) = runtime.and_then(|runtime| runtime.service_ports().host().cloned()) else {
         return Box::pin(async { Ok(None) });
     };
@@ -161,6 +165,9 @@ pub(crate) fn select_file_save(
     request: runmat_filesystem::SaveFileDialogRequest,
 ) -> RuntimeServiceFuture<Result<Option<runmat_filesystem::SaveFileDialogSelection>, RuntimeError>>
 {
+    if let Some(Err(error)) = runtime.map(RuntimeContext::require_interactive_startup) {
+        return Box::pin(async move { Err(error) });
+    }
     let Some(host) = runtime.and_then(|runtime| runtime.service_ports().host().cloned()) else {
         return Box::pin(async { Ok(None) });
     };
@@ -172,6 +179,9 @@ pub(crate) fn select_directory(
     request: runmat_filesystem::DirectoryDialogRequest,
 ) -> RuntimeServiceFuture<Result<Option<runmat_filesystem::DirectoryDialogSelection>, RuntimeError>>
 {
+    if let Some(Err(error)) = runtime.map(RuntimeContext::require_interactive_startup) {
+        return Box::pin(async move { Err(error) });
+    }
     let Some(host) = runtime.and_then(|runtime| runtime.service_ports().host().cloned()) else {
         return Box::pin(async { Ok(None) });
     };

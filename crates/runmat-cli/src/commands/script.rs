@@ -9,6 +9,7 @@ use runmat_core::{
     },
     TelemetryHost, TelemetryRunConfig, TelemetryRunFinish,
 };
+use runmat_runtime::context::RuntimeStartupMode;
 use runmat_time::Instant;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,7 +22,7 @@ use crate::commands::fea::execute_fea_path;
 use crate::commands::package::install_project_for_source;
 use crate::commands::piped_input::PipedInput;
 use crate::commands::session::{
-    create_session_with_graphics, drive_with_graphics_callbacks, future::boxed_command,
+    create_session_with_startup, drive_with_graphics_callbacks, future::boxed_command,
 };
 use crate::commands::streams::emit_execution_streams;
 use crate::diagnostics::{format_frontend_error, format_runtime_diagnostic};
@@ -186,6 +187,7 @@ pub(crate) async fn execute_script_with_graphics(
             cli,
             config,
             graphics,
+            RuntimeStartupMode::Standard,
         )
     })
     .await
@@ -220,6 +222,30 @@ pub(crate) async fn execute_stdin_script_with_graphics(
             cli,
             config,
             graphics,
+            RuntimeStartupMode::Standard,
+        )
+    })
+    .await
+}
+
+pub(crate) async fn execute_batch_statement(
+    statement: &str,
+    cli: &Cli,
+    config: &RunMatRuntimeConfig,
+    graphics: &runmat_core::SessionGraphicsHost,
+) -> Result<()> {
+    let cwd = std::env::current_dir().context("Failed to resolve current directory")?;
+    boxed_command(|| {
+        execute_script_request(
+            cwd,
+            SourceInput::Text {
+                name: "<batch>".to_owned(),
+                text: statement.to_owned(),
+            },
+            cli,
+            config,
+            graphics,
+            RuntimeStartupMode::Batch,
         )
     })
     .await
@@ -279,6 +305,7 @@ pub(crate) async fn execute_script_contents(
             cli,
             config,
             &runmat_core::SessionGraphicsHost::Unavailable,
+            RuntimeStartupMode::Standard,
         )
     })
     .await
@@ -290,14 +317,16 @@ async fn execute_script_request(
     cli: &Cli,
     config: &RunMatRuntimeConfig,
     graphics: &runmat_core::SessionGraphicsHost,
+    startup_mode: RuntimeStartupMode,
 ) -> Result<()> {
     let enable_jit = config.jit.enabled;
-    let mut engine = create_session_with_graphics(
+    let mut engine = create_session_with_startup(
         enable_jit,
         config.runtime.verbose,
         config,
         "Failed to create execution engine",
         graphics,
+        startup_mode,
     )?;
     let _project_lease = install_project_for_source(&mut engine, &script, cli).await?;
     crate::commands::session::external_web::install_interactive_external_web(

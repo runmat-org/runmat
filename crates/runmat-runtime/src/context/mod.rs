@@ -229,7 +229,7 @@ pub use preferences::{
 pub use runtime::{
     ProgramExecutionAssignmentGuard, ProgramExecutionJobGuard, ProgramSourceSelectionError,
     RuntimeContext, RuntimeContextLocalId, RuntimeExecutionStack, RuntimeExecutionStackGuard,
-    RuntimeLanguageMode, RuntimeLanguagePolicy, SelectedGraphFunction,
+    RuntimeLanguageMode, RuntimeLanguagePolicy, RuntimeStartupMode, SelectedGraphFunction,
     SelectedGraphFunctionResolver, SelectedMethodDispatch, DEFAULT_CALLSTACK_LIMIT,
     DEFAULT_ERROR_NAMESPACE,
 };

@@ -1,4 +1,5 @@
 use super::*;
+use runmat_runtime::context::RuntimeStartupMode;
 mod child_settings;
 
 impl RunMatSession {
@@ -9,6 +10,15 @@ impl RunMatSession {
 
     /// Create a new session with specific options
     pub fn with_options(enable_jit: bool, verbose: bool) -> Result<Self> {
+        Self::with_startup_mode(enable_jit, verbose, RuntimeStartupMode::Standard)
+    }
+
+    /// Create the controlling session for an explicitly selected host startup mode.
+    pub fn with_startup_mode(
+        enable_jit: bool,
+        verbose: bool,
+        startup_mode: RuntimeStartupMode,
+    ) -> Result<Self> {
         Self::initialize(
             enable_jit,
             verbose,
@@ -18,6 +28,7 @@ impl RunMatSession {
             #[cfg(not(target_arch = "wasm32"))]
             None,
             None,
+            startup_mode,
         )
     }
 
@@ -52,6 +63,7 @@ impl RunMatSession {
             Some(parent_context),
             parent_mex_lane,
             None,
+            parent_context.startup_mode(),
         )
     }
 
@@ -71,6 +83,7 @@ impl RunMatSession {
             #[cfg(not(target_arch = "wasm32"))]
             None,
             Some(entries),
+            RuntimeStartupMode::Standard,
         )
     }
 
@@ -80,7 +93,13 @@ impl RunMatSession {
         verbose: bool,
         parent_context: &runmat_runtime::context::RuntimeContext,
     ) -> Result<Self> {
-        Self::initialize(enable_jit, verbose, Some(parent_context), None)
+        Self::initialize(
+            enable_jit,
+            verbose,
+            Some(parent_context),
+            None,
+            parent_context.startup_mode(),
+        )
     }
 
     fn initialize(
@@ -92,6 +111,7 @@ impl RunMatSession {
             runmat_runtime::foreign::MexNativeLaneChildFactory,
         >,
         environment: Option<Vec<(String, String)>>,
+        startup_mode: RuntimeStartupMode,
     ) -> Result<Self> {
         #[cfg(not(target_arch = "wasm32"))]
         let native_tiering_enabled = enable_jit && cfg!(feature = "jit");
@@ -107,9 +127,10 @@ impl RunMatSession {
             runmat_runtime::builtins::common::path_state::CapturedUserPathAuthority::capture()?;
         let search_path =
             Arc::new(runmat_runtime::builtins::common::path_state::SearchPath::new(String::new()));
-        let runtime_context = runmat_runtime::context::RuntimeContext::with_cancellation(
+        let runtime_context = runmat_runtime::context::RuntimeContext::with_startup_mode(
             std::rc::Rc::new(runmat_runtime::execution::RuntimeExecutionService::new()),
             cancellation.handle().token(),
+            startup_mode,
         )
         .with_search_path(search_path);
         runtime_context.initialize_computational_thread_policy();

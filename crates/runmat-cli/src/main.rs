@@ -186,10 +186,10 @@ async fn run(
         }
     }
     let requested_color = runmat::presentation::requested_color_mode(&args).unwrap_or_default();
-    let matches = runmat::Cli::command()
+    let parser = runmat::Cli::command()
         .color(runmat::presentation::clap_color_choice(requested_color))
-        .styles(runmat::presentation::clap_styles())
-        .get_matches_from(args);
+        .styles(runmat::presentation::clap_styles());
+    let matches = startup_matches(parser, args).unwrap_or_else(|error| error.exit());
     let cli = match runmat::Cli::from_arg_matches(&matches) {
         Ok(cli) => cli,
         Err(err) => {
@@ -222,6 +222,31 @@ async fn run(
     };
     exit_after_native_cad_if_needed(exit_code);
     ExitCode::from(exit_code)
+}
+
+fn startup_matches(
+    parser: clap::Command,
+    mut args: Vec<std::ffi::OsString>,
+) -> Result<clap::ArgMatches, clap::Error> {
+    // Prefer the normal parse, including a literal argument belonging to a
+    // different option. Only retry an option-shaped failure before `--`.
+    match parser.clone().try_get_matches_from(args.iter().cloned()) {
+        Err(original) if original.kind() == clap::error::ErrorKind::UnknownArgument => {
+            let alias = args
+                .iter_mut()
+                .skip(1)
+                .take_while(|arg| arg.as_os_str() != "--")
+                .find(|arg| arg.as_os_str() == "-batch");
+            match alias {
+                Some(alias) => {
+                    *alias = "--batch".into();
+                    parser.try_get_matches_from(args)
+                }
+                None => Err(original),
+            }
+        }
+        result => result,
+    }
 }
 
 fn exit_after_native_cad_if_needed(exit_code: u8) {

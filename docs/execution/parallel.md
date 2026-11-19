@@ -19,11 +19,19 @@ Worker ranges contain two ordered positive integers. The native adapter chooses 
 
 The [R2026a reference](https://www.mathworks.com/help/releases/R2026a/parallel-computing/parpool.html) also documents cluster-object resources, arbitrary profile names, thread pools, and name-value options. Those forms remain unsupported in this interface and report errors. Pool ranges do not add those capabilities.
 
-### Pending Session Configuration and Startup Provenance
+### Read the Startup Mode
+
+Use `batchStartupOptionUsed` to detect a session started with `runmat -batch`:
+
+```sh
+runmat -batch "if batchStartupOptionUsed, disp('Running without prompts'); end"
+```
+
+The option runs a statement once and returns a nonzero exit status on failure. Terminal input and input dialogs are unavailable in this mode. A regular file run, piped script, or scheduled `batch` job does not set this flag. See the [R2026a reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/batchstartupoptionused.html).
+
+### Pending Session Configuration
 
 [`pctconfig`](https://www.mathworks.com/help/releases/R2026a/parallel-computing/pctconfig.html) configures session-local communication settings and returns their current values. Its documented hostname and port-range settings require a transport that owns an advertised hostname and listening-port allocation. RunMat's native execution workers currently communicate through the existing stdio transport (`run_worker_stdio`); `NativeExecutionConfig` has no corresponding listener settings. Recording text in Runtime would not configure that transport. A future implementation needs a session-owned configuration operation on the selected transport, with validation before binding and an authoritative readback. It must preserve capability and resource admission. The reference's example also shows `poolstarttimeout`, whose exact setting contract still needs verification.
-
-[`batchStartupOptionUsed`](https://www.mathworks.com/help/releases/R2026a/matlab/ref/batchstartupoptionused.html) reports whether the process started with MATLAB's literal `-batch` option. A scheduled batch job does not establish that provenance. RunMat's selected process entrypoints distinguish internal worker modes, but they do not carry a compatible batch startup-mode contract into Runtime. Implementing this predicate requires startup provenance issued by the actual CLI or embedding entrypoint and installed immutably in the session. Hosts must define their supported startup modes before the predicate can report them. Neither API is implemented by this checkpoint.
 
 Use `gcp` to inspect the session pool:
 

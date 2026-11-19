@@ -6,6 +6,7 @@ use super::documentation::{
 use super::*;
 
 mod inference;
+mod batch_startup_option_used;
 mod max_num_comp_threads;
 pub use max_num_comp_threads::*;
 
@@ -198,6 +199,7 @@ pub const GET_ATTACHED_FILES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalog
 };
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &batch_startup_option_used::ENTRY,
     &GET_ATTACHED_FILES_CATALOG_ENTRY,
     &GET_CURRENT_CLUSTER_CATALOG_ENTRY,
     &GET_CURRENT_JOB_CATALOG_ENTRY,

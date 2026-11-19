@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use runmat_config::runtime::RunMatRuntimeConfig;
 use runmat_core::RunMatSession;
-use runmat_runtime::context::RuntimeGraphicsCallbackQueue;
+use runmat_runtime::context::{RuntimeGraphicsCallbackQueue, RuntimeStartupMode};
 use std::future::Future;
 
 pub(crate) mod future;
@@ -32,8 +32,26 @@ pub(crate) fn create_session_with_graphics(
     create_error_context: &'static str,
     graphics: &runmat_core::SessionGraphicsHost,
 ) -> Result<RunMatSession> {
-    let mut engine =
-        RunMatSession::with_options(enable_jit, verbose).context(create_error_context)?;
+    create_session_with_startup(
+        enable_jit,
+        verbose,
+        config,
+        create_error_context,
+        graphics,
+        RuntimeStartupMode::Standard,
+    )
+}
+
+pub(crate) fn create_session_with_startup(
+    enable_jit: bool,
+    verbose: bool,
+    config: &RunMatRuntimeConfig,
+    create_error_context: &'static str,
+    graphics: &runmat_core::SessionGraphicsHost,
+    startup_mode: RuntimeStartupMode,
+) -> Result<RunMatSession> {
+    let mut engine = RunMatSession::with_startup_mode(enable_jit, verbose, startup_mode)
+        .context(create_error_context)?;
     let mut effective = config.clone();
     effective.jit.enabled = enable_jit;
     engine

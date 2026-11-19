@@ -62,6 +62,15 @@ pub enum RuntimeLanguageMode {
     Strict,
 }
 
+/// Startup provenance supplied by the host when it creates a session.
+/// It is independent of the execution target and the availability of a terminal.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RuntimeStartupMode {
+    #[default]
+    Standard,
+    Batch,
+}
+
 /// Language and dynamic-source policy bound to one invocation.
 ///
 /// Session defaults live in [`RuntimeContextState`]. An invocation projection
@@ -274,11 +283,35 @@ impl RuntimeContext {
         execution: Rc<dyn RuntimeExecutionServices>,
         cancellation: CancellationToken,
     ) -> Self {
-        Self::with_environment_state(
+        Self::with_startup_mode(execution, cancellation, RuntimeStartupMode::Standard)
+    }
+
+    pub fn with_startup_mode(
+        execution: Rc<dyn RuntimeExecutionServices>,
+        cancellation: CancellationToken,
+        startup_mode: RuntimeStartupMode,
+    ) -> Self {
+        Self::with_environment_and_services(
             execution,
             cancellation,
             super::environment::EnvironmentState::from_host(),
+            RuntimeServicePorts::default(),
+            startup_mode,
         )
+    }
+
+    pub fn startup_mode(&self) -> RuntimeStartupMode {
+        self.state.startup_mode
+    }
+
+    pub(crate) fn require_interactive_startup(&self) -> crate::BuiltinResult<()> {
+        match self.startup_mode() {
+            RuntimeStartupMode::Standard => Ok(()),
+            RuntimeStartupMode::Batch => Err(crate::runtime_error::semantic_error(
+                "RunMat:startup:InteractiveInputInBatch",
+                "Input is unavailable in a session started with -batch",
+            )),
+        }
     }
 
     pub(super) fn with_environment_state(
@@ -291,6 +324,7 @@ impl RuntimeContext {
             cancellation,
             environment,
             RuntimeServicePorts::default(),
+            RuntimeStartupMode::Standard,
         )
     }
 
@@ -299,6 +333,7 @@ impl RuntimeContext {
         cancellation: CancellationToken,
         environment: super::environment::EnvironmentState,
         services: RuntimeServicePorts,
+        startup_mode: RuntimeStartupMode,
     ) -> Self {
         runmat_accelerate_api::register_execution_provider_authorizer(
             super::scope::execution_provider_authorization,
@@ -308,7 +343,10 @@ impl RuntimeContext {
         );
         runmat_filesystem::register_invocation_filesystem_resolver(selected_invocation_filesystem)
             .expect("Runtime filesystem selection callback must be unique");
-        let state = Rc::new(RuntimeContextState::new(RuntimeContextLocalId::next()));
+        let state = Rc::new(RuntimeContextState::new(
+            RuntimeContextLocalId::next(),
+            startup_mode,
+        ));
         crate::class_registry::register_context_state(&state);
         let context = Self {
             profiler_parent: None,
@@ -2067,8 +2105,12 @@ impl RuntimeContext {
             .without_external_web()
             .without_callable_artifacts();
         let mut child = if inherit_language_state {
-            Self::with_cancellation(self.execution.clone(), self.cancellation())
-                .with_service_ports(services)
+            Self::with_startup_mode(
+                self.execution.clone(),
+                self.cancellation(),
+                self.startup_mode(),
+            )
+            .with_service_ports(services)
         } else {
             Self::with_environment_and_services(
                 self.execution.clone(),
@@ -2081,6 +2123,7 @@ impl RuntimeContext {
                     },
                 )?,
                 services,
+                RuntimeStartupMode::Standard,
             )
         };
         child.acceleration_policy = self.acceleration_policy;

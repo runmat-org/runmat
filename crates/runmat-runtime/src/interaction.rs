@@ -150,6 +150,10 @@ pub fn invoke_installed_async_handler(
 }
 
 pub async fn request_line_async(prompt: &str, echo: bool) -> Result<String, RuntimeError> {
+    let context = crate::context::legacy::active();
+    if let Some(context) = &context {
+        context.require_interactive_startup()?;
+    }
     if let Some(response) = crate::context::accepts_queued_interaction()
         .then(take_queued_response)
         .flatten()
@@ -165,7 +169,7 @@ pub async fn request_line_async(prompt: &str, echo: bool) -> Result<String, Runt
         };
     }
 
-    if let Some(context) = crate::context::legacy::active() {
+    if let Some(context) = context {
         if let Some(host) = context.service_ports().host() {
             return match host
                 .interact(crate::context::HostInteraction::Line {
@@ -205,6 +209,10 @@ pub async fn request_line_async(prompt: &str, echo: bool) -> Result<String, Runt
 }
 
 pub async fn wait_for_key_async(prompt: &str) -> Result<(), RuntimeError> {
+    let context = crate::context::legacy::active();
+    if let Some(context) = &context {
+        context.require_interactive_startup()?;
+    }
     if let Some(response) = crate::context::accepts_queued_interaction()
         .then(take_queued_response)
         .flatten()
@@ -220,7 +228,7 @@ pub async fn wait_for_key_async(prompt: &str) -> Result<(), RuntimeError> {
         };
     }
 
-    if let Some(context) = crate::context::legacy::active() {
+    if let Some(context) = context {
         if let Some(host) = context.service_ports().host() {
             return match host
                 .interact(crate::context::HostInteraction::KeyPress {

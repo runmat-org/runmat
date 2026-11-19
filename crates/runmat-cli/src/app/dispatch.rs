@@ -21,6 +21,10 @@ pub(crate) async fn dispatch_with_graphics(
     config: &RunMatRuntimeConfig,
     graphics: &runmat_core::SessionGraphicsHost,
 ) -> Result<()> {
+    if let Some(statement) = &cli.batch_statement {
+        return boxed_command(|| script::execute_batch_statement(statement, cli, config, graphics))
+            .await;
+    }
     let command = cli.command.clone();
     let mut script_path = cli.script.clone();
     let mut emit_bytecode = cli.emit_bytecode.clone();

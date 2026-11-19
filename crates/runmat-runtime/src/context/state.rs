@@ -29,6 +29,7 @@ impl std::fmt::Debug for SessionResourceCleanup {
 /// complete state; new code uses the focused accessors on [`RuntimeContext`].
 #[derive(Debug)]
 pub struct RuntimeContextState {
+    pub(super) startup_mode: super::RuntimeStartupMode,
     pub(crate) computational_threads: Cell<super::numerical_threads::SessionThreadPolicy>,
     pub(crate) local_identity: super::RuntimeContextLocalId,
     pub(crate) gpu_device_selection: Cell<super::gpu_device::GpuDeviceSelection>,
@@ -98,8 +99,12 @@ pub struct RuntimeContextState {
 }
 
 impl RuntimeContextState {
-    pub fn new(local_identity: super::RuntimeContextLocalId) -> Self {
+    pub fn new(
+        local_identity: super::RuntimeContextLocalId,
+        startup_mode: super::RuntimeStartupMode,
+    ) -> Self {
         Self {
+            startup_mode,
             local_identity,
             gpu_device_selection: Cell::new(super::gpu_device::GpuDeviceSelection::Inherit),
             gpu_device_epoch: Cell::new(1),

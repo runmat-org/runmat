@@ -169,6 +169,47 @@ fn script_output_contract_preserves_output_before_failure() {
 }
 
 #[test]
+fn batch_startup_runs_one_statement_without_interactive_input() {
+    let source = "flag=batchStartupOptionUsed; assert(islogical(flag) && flag); assert(batchStartupOptionUsed()); disp('BATCH_MODE');";
+    for option in ["-batch", "--batch"] {
+        let output = run_runmat(&["--no-jit", option, source]);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "BATCH_MODE");
+    }
+
+    let standard = "assert(~batchStartupOptionUsed()); disp('STANDARD_MODE');";
+    for output in [
+        run_output_contract_script(standard, false),
+        run_script_with_piped_input(&["--no-jit"], standard).unwrap(),
+    ] {
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "STANDARD_MODE"
+        );
+    }
+
+    let output = run_runmat(&[
+        "--no-jit",
+        "-batch",
+        "disp('BEFORE_PROMPT'); input('NOT_A_PROMPT');",
+    ]);
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "BEFORE_PROMPT"
+    );
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Input is unavailable"));
+
+    for invalid in [
+        &["-batch", "assert(true);", "script.m"][..],
+        &["--batch", "assert(true);", "version"][..],
+    ] {
+        assert!(!run_runmat(invalid).status.success());
+    }
+}
+
+#[test]
 fn test_help_command() {
     let output = run_runmat(&["--help"]);
     assert!(output.status.success());
