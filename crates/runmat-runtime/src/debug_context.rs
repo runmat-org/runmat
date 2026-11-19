@@ -9,6 +9,46 @@ use std::cell::RefCell;
 
 pub mod breakpoints;
 
+/// The session's source compiler handles debugger declarations without
+/// executing the searched file. Arguments are the evaluated command words.
+pub type DebuggerCommandHandler =
+    dyn Fn(
+        crate::context::RuntimeContext,
+        Vec<String>,
+    ) -> crate::context::RuntimeServiceFuture<Result<(), crate::RuntimeError>>;
+
+impl crate::context::RuntimeContext {
+    pub fn set_debugger_command_handler(
+        &self,
+        handler: Option<std::rc::Rc<DebuggerCommandHandler>>,
+    ) {
+        self.state().call.borrow_mut().debugger_command_handler = handler;
+    }
+
+    pub async fn register_debugger_command(
+        &self,
+        words: Vec<String>,
+    ) -> Result<(), crate::RuntimeError> {
+        crate::context::host_allocation::require_unbounded_workspace(
+            Some(self),
+            "dbstop",
+            "breakpoint capture requires an unrestricted workspace",
+        )?;
+        let handler = self
+            .state()
+            .call
+            .borrow()
+            .debugger_command_handler
+            .clone()
+            .ok_or_else(|| {
+                crate::build_runtime_error("dbstop requires the session source compiler")
+                    .with_identifier("RunMat:dbstop:SourceCompilationUnavailable")
+                    .build()
+            })?;
+        handler(self.clone(), words).await
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DebuggerInput {
     Continue,

@@ -78,7 +78,56 @@ fn discover_known_project_symbols(source_name: Option<&str>) -> HashSet<String> 
 }
 
 impl RunMatSession {
+    pub(super) fn configure_debugger_source_service(&self) {
+        use runmat_parser::debugger::{parse_debug_stop_request, DebugStopRequest};
+        let compat = self.compat_mode;
+        let awaits = self.top_level_await_enabled;
+        let project = self.project_handoff.clone();
+        self.runtime_context
+            .set_debugger_command_handler(Some(Rc::new(move |runtime, words| {
+                let project = project.clone();
+                Box::pin(async move {
+                    let words = words.iter().map(String::as_str).collect::<Vec<_>>();
+                    let request = parse_debug_stop_request(&words, ParserOptions::new(compat))
+                        .map_err(|error| {
+                            build_runtime_error(format!("dbstop: {error}"))
+                                .with_identifier("RunMat:dbstop:InvalidInput")
+                                .build()
+                        })?;
+                    let DebugStopRequest::File {
+                        target,
+                        location,
+                        condition,
+                    } = request
+                    else {
+                        return Err(build_runtime_error("event breakpoints are not available")
+                            .with_identifier("RunMat:dbstop:EventUnavailable")
+                            .build());
+                    };
+                    let unit = runtime
+                        .cpu_cooperation()
+                        .await_cancellable(runtime.scope(super::dynamic::compile_debugger_source(
+                            &runtime,
+                            target.path,
+                            compat,
+                            awaits,
+                            project.as_ref(),
+                        )))
+                        .await
+                        .map_err(|error| error.into_runtime_error())??;
+                    unit.register_debugger_breakpoint(
+                        &runtime,
+                        target.function_path,
+                        location,
+                        condition,
+                    )?;
+                    Ok(())
+                })
+            })));
+    }
+
     pub(super) fn configure_dynamic_function_services(&self) {
+        self.configure_debugger_source_service();
         #[cfg(not(target_arch = "wasm32"))]
         self.runtime_context
             .set_native_name_observer(Some(self.mex_runtime.name_observer()));

@@ -2,13 +2,13 @@ use crate::call::{BuiltinArguments, FunctionArgumentView};
 use runmat_builtins::BuiltinErrorDescriptor;
 pub use runmat_builtins::{
     DBCLEAR_DESCRIPTOR, DBCLEAR_ERROR_TOO_MANY_OUTPUTS, DBSTACK_DESCRIPTOR, DBSTATUS_DESCRIPTOR,
-    DBSTATUS_ERROR_TOO_MANY_OUTPUTS, DBTYPE_DESCRIPTOR, DBTYPE_ERROR_TOO_MANY_OUTPUTS,
-    DEBUG_ERROR_FILE_NOT_FOUND, DEBUG_ERROR_FILE_READ, DEBUG_ERROR_INVALID_INPUT,
-    DEBUG_ERROR_NO_CURRENT_FILE, DEBUG_ERROR_TOO_MANY_INPUTS, DEBUG_ERROR_TOO_MANY_OUTPUTS,
-    GETCALLINFO_DESCRIPTOR, GETCALLINFO_ERROR_TOO_MANY_OUTPUTS, KEYBOARD_DESCRIPTOR,
-    KEYBOARD_ERROR_TOO_MANY_OUTPUTS, MISLOCKED_DESCRIPTOR, MISLOCKED_ERROR_TOO_MANY_OUTPUTS,
-    MLOCK_DESCRIPTOR, MLOCK_ERROR_TOO_MANY_OUTPUTS, MUNLOCK_DESCRIPTOR,
-    MUNLOCK_ERROR_TOO_MANY_OUTPUTS,
+    DBSTATUS_ERROR_TOO_MANY_OUTPUTS, DBSTOP_DESCRIPTOR, DBSTOP_ERROR_TOO_MANY_OUTPUTS,
+    DBTYPE_DESCRIPTOR, DBTYPE_ERROR_TOO_MANY_OUTPUTS, DEBUG_ERROR_FILE_NOT_FOUND,
+    DEBUG_ERROR_FILE_READ, DEBUG_ERROR_INVALID_INPUT, DEBUG_ERROR_NO_CURRENT_FILE,
+    DEBUG_ERROR_TOO_MANY_INPUTS, DEBUG_ERROR_TOO_MANY_OUTPUTS, GETCALLINFO_DESCRIPTOR,
+    GETCALLINFO_ERROR_TOO_MANY_OUTPUTS, KEYBOARD_DESCRIPTOR, KEYBOARD_ERROR_TOO_MANY_OUTPUTS,
+    MISLOCKED_DESCRIPTOR, MISLOCKED_ERROR_TOO_MANY_OUTPUTS, MLOCK_DESCRIPTOR,
+    MLOCK_ERROR_TOO_MANY_OUTPUTS, MUNLOCK_DESCRIPTOR, MUNLOCK_ERROR_TOO_MANY_OUTPUTS,
 };
 use runmat_macros::runtime_builtin;
 use runmat_thread_local::runmat_thread_local;
@@ -549,6 +549,41 @@ fn dbstatus_builtin(args: BuiltinArguments) -> BuiltinResult<Value> {
         "dbstatus",
     )?;
     dispatch_dbstatus(args.view())
+}
+
+#[runtime_builtin(
+    name = "dbstop",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::introspection::debugging"
+)]
+async fn dbstop_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: BuiltinArguments,
+) -> BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs(
+        &DBSTOP_DESCRIPTOR,
+        &DBSTOP_ERROR_TOO_MANY_OUTPUTS,
+        "dbstop",
+    )?;
+    let words = args
+        .view()
+        .iter()
+        .map(|word| {
+            text_value(word, "dbstop")?.ok_or_else(|| {
+                crate::build_runtime_error("dbstop expects command text")
+                    .with_identifier("RunMat:dbstop:InvalidInput")
+                    .build()
+            })
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let runtime = runtime.ok_or_else(|| {
+        crate::build_runtime_error("dbstop requires a runtime session")
+            .with_identifier("RunMat:dbstop:SourceCompilationUnavailable")
+            .build()
+    })?;
+    runtime.register_debugger_command(words).await?;
+    Ok(empty_value())
 }
 
 #[runtime_builtin(

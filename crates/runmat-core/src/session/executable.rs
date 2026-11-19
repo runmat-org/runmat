@@ -66,21 +66,13 @@ impl RunMatSession {
         condition: Option<&str>,
     ) -> std::result::Result<crate::DebuggerStatementLocation, RunError> {
         let unit = self.compile_source_for_statement_stop(target.path).await?;
-        let error =
-            |message: String| runtime_error("RunMat:Debug:StatementStopUnavailable", message);
-        let statement = unit
-            .locate_debugger_statement(&self.runtime_context, target.function_path, location)
-            .map_err(error)?
-            .ok_or_else(|| {
-                error("the selected source has no executable statement at that location".into())
-            })?;
-        let site = statement
-            .source_site()
-            .ok_or_else(|| error("the selected statement has no issued file address".into()))?;
-        self.runtime_context
-            .record_source_breakpoint(site.clone(), condition)
-            .map_err(RunError::Runtime)?;
-        Ok(statement)
+        unit.register_debugger_breakpoint(
+            &self.runtime_context,
+            target.function_path,
+            location,
+            condition,
+        )
+        .map_err(RunError::Runtime)
     }
 
     /// Compile the file currently selected by the session's source path for a
@@ -1204,6 +1196,7 @@ impl RunMatSession {
     }
 
     fn configure_executable_runtime(&self) {
+        self.configure_debugger_source_service();
         runmat_vm::set_dynamic_eval_options(
             self.compat_mode,
             self.compat_mode.allows_runmat_extensions(),

@@ -8,6 +8,7 @@ mod clear_cache;
 mod clear_all_memoized_caches;
 mod dbstack;
 mod dbstatus;
+mod dbstop;
 mod dbclear;
 mod dbtype;
 mod getcallinfo;
@@ -81,6 +82,7 @@ pub use self::clearvars::*;
 pub use self::dbclear::*;
 pub use self::dbstack::*;
 pub use self::dbstatus::*;
+pub use self::dbstop::*;
 pub use self::dbtype::*;
 pub use self::debugging_contract::{
     DEBUG_ERROR_FILE_NOT_FOUND, DEBUG_ERROR_FILE_READ, DEBUG_ERROR_INVALID_INPUT,
@@ -141,6 +143,7 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(clear_all_memoized_caches::ENTRIES.iter().copied());
     values.extend(dbstack::ENTRIES.iter().copied());
     values.extend(dbstatus::ENTRIES.iter().copied());
+    values.extend(dbstop::ENTRIES.iter().copied());
     values.extend(dbclear::ENTRIES.iter().copied());
     values.extend(dbtype::ENTRIES.iter().copied());
     values.extend(getcallinfo::ENTRIES.iter().copied());

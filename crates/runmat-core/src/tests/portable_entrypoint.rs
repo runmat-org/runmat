@@ -801,17 +801,17 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         let script = temp.path().join("pausedScript.m");
         std::fs::write(&script, "debugValue = 41;\ndebugValue = debugValue + 1;\n").unwrap();
         let script_path = script.to_str().unwrap();
-        let script_stop = block_on(session.record_file_breakpoint(
-            runmat_parser::debugger::DebugStopFile {
-                path: script_path,
-                function_path: None,
-            },
-            runmat_parser::debugger::DebugStopLocation::Line(
-                std::num::NonZeroUsize::new(2).unwrap(),
-            ),
-            Some("debugValue == 41"),
-        ))
-        .unwrap();
+        let command = format!(
+            "dbstop in '{}' at 2 if debugValue == 41",
+            script_path.replace('\'', "''")
+        );
+        let registration = block_on(session.run(&command)).unwrap();
+        assert!(!registration.has_errors(), "{registration:?}");
+        assert!(
+            registration.stdin_events.is_empty(),
+            "registration must not execute the file"
+        );
+        drop(registration);
         let requests = prompts.clone();
         prompts.store(0, std::sync::atomic::Ordering::Relaxed);
         session.install_async_input_handler(move |request| {
@@ -832,6 +832,16 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 1);
         assert_eq!(outcome.stdin_events.len(), 1);
         let script_unit = block_on(session.compile_source_for_statement_stop(script_path)).unwrap();
+        let script_stop = script_unit
+            .locate_debugger_statement(
+                session.runtime_context(),
+                None,
+                runmat_parser::debugger::DebugStopLocation::Line(
+                    std::num::NonZeroUsize::new(2).unwrap(),
+                ),
+            )
+            .unwrap()
+            .unwrap();
         prompts.store(0, std::sync::atomic::Ordering::Relaxed);
         assert!(block_on(session.invoke_executable(
             &script_unit,

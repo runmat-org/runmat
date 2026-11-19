@@ -219,6 +219,7 @@ pub(crate) struct CallState {
         Option<std::sync::Arc<crate::user_functions::SemanticNameCandidates>>,
     pub dynamic_loader: Option<std::rc::Rc<crate::user_functions::DynamicFunctionLoader>>,
     pub current_class_product_resolver: Option<std::rc::Rc<super::CurrentClassProductResolver>>,
+    pub debugger_command_handler: Option<std::rc::Rc<crate::debug_context::DebuggerCommandHandler>>,
     pub native_name_observer: Option<std::rc::Rc<crate::user_functions::NativeNameObserver>>,
     pub dynamic_clearer: Option<std::rc::Rc<crate::user_functions::DynamicFunctionClearer>>,
     pub dynamic_refresher: Option<std::rc::Rc<crate::user_functions::DynamicFunctionRefresher>>,

@@ -30,6 +30,33 @@ impl DebuggerStatementLocation {
 }
 
 impl ExecutableUnit {
+    pub(crate) fn register_debugger_breakpoint(
+        &self,
+        runtime: &RuntimeContext,
+        marker: Option<&str>,
+        location: DebugStopLocation<'_>,
+        condition: Option<&str>,
+    ) -> Result<DebuggerStatementLocation, runmat_runtime::RuntimeError> {
+        let unavailable = |message: String| {
+            runmat_runtime::build_runtime_error(message)
+                .with_identifier("RunMat:Debug:StatementStopUnavailable")
+                .build()
+        };
+        let statement = self
+            .locate_debugger_statement(runtime, marker, location)
+            .map_err(unavailable)?
+            .ok_or_else(|| {
+                unavailable(
+                    "the selected source has no executable statement at that location".into(),
+                )
+            })?;
+        let site = statement.source_site().ok_or_else(|| {
+            unavailable("the selected statement has no issued file address".into())
+        })?;
+        runtime.record_source_breakpoint(site.clone(), condition)?;
+        Ok(statement)
+    }
+
     /// Resolve parsed debugger operands against this unit's immutable local
     /// code and source binding. No transport envelope is required.
     pub fn locate_debugger_statement(
