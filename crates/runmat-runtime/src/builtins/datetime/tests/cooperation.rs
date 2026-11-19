@@ -395,27 +395,46 @@ fn date_retains_only_its_managed_character_result() {
     drop(alias);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
 
-    let read_date = || date_builtin(Some(runtime.clone()));
-    let read_clock = || super::super::component_builtins::clock_builtin(Some(runtime.clone()));
-    let read_calendar = |outputs| {
-        let _count = {
-            let _scope = runtime.enter();
-            crate::output_count::push_output_count(Some(outputs)).unwrap()
-        };
-        super::super::calendar::calendar_builtin(
-            Some(runtime.clone()),
-            crate::builtins::common::test_support::builtin_arguments(vec![]),
-        )
-    };
-    let calendar_matrix = || read_calendar(1);
-    let calendar_display = || read_calendar(0);
-    let reads: [&dyn Fn() -> crate::BuiltinResult<Value>; 4] =
-        [&read_date, &read_clock, &calendar_matrix, &calendar_display];
-    for read in reads {
+    enum Read {
+        Date,
+        Clock,
+        Calendar(usize),
+    }
+    for read in [
+        Read::Date,
+        Read::Clock,
+        Read::Calendar(1),
+        Read::Calendar(0),
+    ] {
         for replacement in [false, true] {
             assert_ne!(parallel.finite.get(), replacement);
             clock.change_policy.set(Some(replacement));
-            let error = read().unwrap_err();
+            // Give each call its own output-count projection. A retired count
+            // slot can keep that projection's managed backing until it drops.
+            let call_runtime = RuntimeContext::with_cancellation(
+                Rc::new(crate::execution::RuntimeExecutionService::new()),
+                source.token(),
+            )
+            .with_service_ports(
+                RuntimeServicePorts::default()
+                    .with_parallel(parallel.clone())
+                    .with_timing(clock.clone()),
+            );
+            let error = match read {
+                Read::Date => date_builtin(Some(call_runtime)),
+                Read::Clock => super::super::component_builtins::clock_builtin(Some(call_runtime)),
+                Read::Calendar(outputs) => {
+                    let _count = {
+                        let _scope = call_runtime.enter();
+                        crate::output_count::push_output_count(Some(outputs)).unwrap()
+                    };
+                    super::super::calendar::calendar_builtin(
+                        Some(call_runtime),
+                        crate::builtins::common::test_support::builtin_arguments(vec![]),
+                    )
+                }
+            }
+            .unwrap_err();
             assert!(matches!(
                 error
                     .source()
