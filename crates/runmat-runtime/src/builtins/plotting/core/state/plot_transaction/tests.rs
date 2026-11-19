@@ -14,6 +14,185 @@ fn target(handle: FigureHandle) -> PreparedPlotTarget {
     .unwrap()
 }
 
+fn surface(z: f64) -> runmat_plot::plots::surface::SurfacePlot {
+    runmat_plot::plots::surface::SurfacePlot::from_coordinate_grids(
+        vec![vec![0., 0.], vec![1., 1.]],
+        vec![vec![0., 1.], vec![0., 1.]],
+        vec![vec![z; 2]; 2],
+    )
+    .unwrap()
+}
+
+#[test]
+fn native_surface_batch_roots_outputs_and_installs_all_children_before_one_handoff() {
+    use crate::context::{
+        GraphicsFlushRequest, GraphicsSceneStaging, RuntimeContext, RuntimeGraphicsFlushOperation,
+        RuntimeGraphicsPresentationService, RuntimeServicePorts,
+    };
+    use std::rc::Rc;
+    struct Host {
+        calls: Cell<usize>,
+        children: RefCell<Vec<GraphicsReceiverRef>>,
+    }
+    impl RuntimeGraphicsPresentationService for Host {
+        fn flush(
+            &self,
+            _: GraphicsFlushRequest,
+        ) -> std::pin::Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
+            panic!("staging must not flush");
+        }
+        fn stage_scene(
+            &self,
+            _: GraphicsReceiverRef,
+        ) -> Result<GraphicsSceneStaging, RuntimeError> {
+            for receiver in self.children.borrow().iter() {
+                assert_eq!(
+                    graphics_receiver_class(receiver),
+                    Some(runmat_types::standard::GRAPHICS_SURFACE)
+                );
+            }
+            self.calls.set(self.calls.get() + 1);
+            Ok(GraphicsSceneStaging::DeferredToFlush)
+        }
+    }
+    runmat_gc::gc_test_context(|| {
+        let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+        reset_plot_state();
+        let host = Rc::new(Host {
+            calls: Cell::new(0),
+            children: RefCell::new(Vec::new()),
+        });
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_graphics_presentation(host.clone()),
+                );
+        let _selected = runtime.enter();
+        let mut figure = Figure::new();
+        let old_plot = figure.add_line_plot(line(10.));
+        let handle = import_figure(figure);
+        let old_child = register_line_handle(handle, 0, old_plot);
+        let old_receiver = plot_child_graphics_receiver(old_child as u64)
+            .unwrap()
+            .unwrap();
+        let target = target(handle);
+        let before = current_figure_revision(handle).unwrap();
+        let batch = target
+            .prepare_surfaces(
+                Some(&runtime),
+                "slice",
+                vec![surface(2.), surface(3.)],
+                vec![2, 1],
+            )
+            .unwrap();
+        let receivers = batch.pending_receivers();
+        let handles = batch.pending_handles();
+        assert!(receivers
+            .iter()
+            .all(|receiver| !graphics_receiver_valid(receiver)));
+        assert!(graphics_receiver_valid(&old_receiver));
+        assert_eq!(current_figure_revision(handle), Some(before));
+        assert_eq!(clone_figure(handle).unwrap().len(), 1);
+        runmat_gc::gc_collect_major().unwrap();
+        assert!(handles
+            .iter()
+            .all(|handle| runmat_gc::gc_with_value(handle, |_| ()).is_ok()));
+        *host.children.borrow_mut() = receivers.clone();
+        host.calls.set(0);
+        let output = batch.render(PlotRenderOptions::default()).unwrap();
+        assert_eq!(host.calls.get(), 1);
+        assert_eq!(
+            current_figure_revision(handle),
+            Some(before.wrapping_add(1))
+        );
+        assert_eq!(clone_figure(handle).unwrap().len(), 2);
+        assert!(!graphics_receiver_valid(&old_receiver));
+        let runmat_value::Value::ObjectArray(array) = output.value() else {
+            panic!("Surface array");
+        };
+        assert_eq!(array.shape(), &[2, 1]);
+        for (index, receiver) in receivers.iter().enumerate() {
+            let GraphicsReceiverKind::PlotChild { id } = receiver.kind() else {
+                panic!("child identity");
+            };
+            assert_eq!(
+                plot_child_handle_snapshot(id as f64).unwrap().plot_index(),
+                Some(index)
+            );
+        }
+        runmat_gc::gc_collect_major().unwrap();
+        assert!(handles
+            .iter()
+            .all(|handle| runmat_gc::gc_with_value(handle, |_| ()).is_ok()));
+        drop(output);
+        runmat_gc::gc_collect_major().unwrap();
+        assert!(handles
+            .iter()
+            .all(|handle| runmat_gc::gc_with_value(handle, |_| ()).is_err()));
+    });
+}
+
+#[test]
+fn native_surface_batch_cancellation_and_stale_axes_do_not_publish_pending_receivers() {
+    use runmat_execution::{cancellation::CancellationSource, CancellationReason};
+    use std::rc::Rc;
+    runmat_gc::gc_test_context(|| {
+        let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+        reset_plot_state();
+        let source = CancellationSource::new();
+        let runtime = crate::context::RuntimeContext::new(Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ))
+        .with_cancellation_token(source.token());
+        let mut figure = Figure::new();
+        figure.set_visible(false);
+        let old_plot = figure.add_line_plot(line(10.));
+        let handle = import_figure(figure);
+        let old_child = register_line_handle(handle, 0, old_plot);
+        let target = target(handle);
+        let before = current_figure_revision(handle);
+        assert!(target
+            .prepare_surfaces(None, "slice", vec![surface(2.)], vec![2, 1])
+            .is_err());
+        let cancelled = target
+            .prepare_surfaces(Some(&runtime), "slice", vec![surface(2.)], vec![1, 1])
+            .unwrap();
+        let receivers = cancelled.pending_receivers();
+        let handles = cancelled.pending_handles();
+        source.cancel(CancellationReason::User);
+        assert!(cancelled.render(PlotRenderOptions::default()).is_err());
+        assert_eq!(current_figure_revision(handle), before);
+        assert_eq!(clone_figure(handle).unwrap().len(), 1);
+        assert!(plot_child_handle_snapshot(old_child).is_ok());
+        assert!(receivers
+            .iter()
+            .all(|receiver| !graphics_receiver_valid(receiver)));
+        runmat_gc::gc_collect_major().unwrap();
+        assert!(handles
+            .iter()
+            .all(|handle| runmat_gc::gc_with_value(handle, |_| ()).is_err()));
+
+        let stale = target
+            .prepare_surfaces(None, "slice", vec![surface(3.)], vec![1, 1])
+            .unwrap();
+        let receivers = stale.pending_receivers();
+        let handles = stale.pending_handles();
+        close_figure(Some(handle)).unwrap();
+        let replacement = new_figure_handle();
+        let before = current_figure_revision(replacement);
+        assert!(stale.render(PlotRenderOptions::default()).is_err());
+        assert_eq!(current_figure_revision(replacement), before);
+        assert_eq!(clone_figure(replacement).unwrap().len(), 0);
+        assert!(receivers
+            .iter()
+            .all(|receiver| !graphics_receiver_valid(receiver)));
+        runmat_gc::gc_collect_major().unwrap();
+        assert!(handles
+            .iter()
+            .all(|handle| runmat_gc::gc_with_value(handle, |_| ()).is_err()));
+    });
+}
+
 #[test]
 fn prepared_plot_rejection_and_capacity_failure_preserve_scene_and_children() {
     let _guard = crate::builtins::plotting::tests::lock_plot_registry();

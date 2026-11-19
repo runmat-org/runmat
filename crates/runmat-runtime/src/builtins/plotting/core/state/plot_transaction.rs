@@ -1,6 +1,9 @@
 //! Plot publication shares one guarded mutation owner with callback properties.
 use super::*;
 
+#[path = "plot_transaction/surfaces.rs"]
+mod surfaces;
+
 #[cfg(test)]
 #[path = "plot_transaction/tests.rs"]
 mod tests;
@@ -149,12 +152,13 @@ impl PreparedPlotTarget {
             options,
             additional_plots,
             prepared,
-            validate,
-            |figure, axes, prepared| {
+            |figure, _, axes, prepared| validate(figure, axes, prepared),
+            |figure, _, axes, prepared| {
                 apply(figure, axes, prepared);
                 Ok(())
             },
         )
+        .map(|(message, ())| message)
     }
 }
 
@@ -179,12 +183,13 @@ where
         opts,
         0,
         (),
-        |_, _, _| Ok(()),
-        |figure, axes, ()| apply(figure, axes),
+        |_, _, _, _| Ok(()),
+        |figure, _, axes, ()| apply(figure, axes),
     )
+    .map(|(message, ())| message)
 }
 
-fn render_prepared_for_property<P, V, F>(
+fn render_prepared_for_property<P, O, V, F>(
     property: &PropertyMutationTarget,
     coordinates: Option<(FigureHandle, usize)>,
     runtime: Option<&crate::context::RuntimeContext>,
@@ -195,14 +200,14 @@ fn render_prepared_for_property<P, V, F>(
     prepared: P,
     validate: V,
     apply: F,
-) -> BuiltinResult<String>
+) -> BuiltinResult<(String, O)>
 where
-    V: FnOnce(&Figure, usize, &P) -> BuiltinResult<()>,
-    F: FnOnce(&mut Figure, usize, P) -> BuiltinResult<()>,
+    V: FnOnce(&Figure, &mut PlotChildRegistry, usize, &P) -> BuiltinResult<()>,
+    F: FnOnce(&mut Figure, &mut PlotChildRegistry, usize, P) -> BuiltinResult<O>,
 {
     let rendering_disabled = interactive_rendering_disabled();
     let host_managed_rendering = host_managed_rendering_enabled();
-    let (handle, figure_clone, receiver) = {
+    let (handle, figure_clone, receiver, output) = {
         let location = coordinates.map_or(PropertyLocation::CurrentFigure, |(handle, axes)| {
             PropertyLocation::Axes(handle, axes)
         });
@@ -214,8 +219,14 @@ where
             || get_state_mut(&mut reg, handle).active_axes,
             |(_, axes)| axes,
         );
-        let state = get_state_for_query(&mut reg, handle);
-        validate(&state.figure, axes_index, &prepared)
+        get_state_for_query(&mut reg, handle);
+        let PlotRegistry {
+            figures,
+            plot_children,
+            ..
+        } = &mut *reg;
+        let state = figures.get_mut(&handle).expect("selected figure");
+        validate(&state.figure, plot_children, axes_index, &prepared)
             .map_err(|flow| map_control_flow_with_builtin(flow, builtin))?;
         if additional_plots != 0 {
             state
@@ -270,8 +281,13 @@ where
                 }
             }
         }
-        {
-            let state = get_state_mut(&mut reg, handle);
+        let output = {
+            let PlotRegistry {
+                figures,
+                plot_children,
+                ..
+            } = &mut *reg;
+            let state = figures.get_mut(&handle).expect("selected figure");
             state.figure.set_active_axes_index(axes_index);
             if !opts.title.is_empty() {
                 state.figure.set_axes_title(axes_index, opts.title);
@@ -290,7 +306,7 @@ where
 
             let first_new_plot = state.figure.plots().count();
             let _axes_context = AxesContextGuard::install(state, axes_index);
-            apply(&mut state.figure, axes_index, prepared)
+            let output = apply(&mut state.figure, plot_children, axes_index, prepared)
                 .map_err(|flow| map_control_flow_with_builtin(flow, builtin))?;
             // New colormapped graphics use their axes' colormap, as in MATLAB.
             state.figure.apply_axes_colormaps_from(first_new_plot);
@@ -298,7 +314,8 @@ where
             // Increment revision after a successful mutation so surfaces can avoid
             // re-rendering unchanged figures when "presenting" an already-loaded handle.
             state.revision = state.revision.wrapping_add(1);
-        }
+            output
+        };
         let figure_clone = reg
             .figures
             .get(&handle)
@@ -309,7 +326,7 @@ where
             .figures
             .get(&handle)
             .and_then(|state| state.figure_receiver.clone());
-        (handle, figure_clone, receiver)
+        (handle, figure_clone, receiver, output)
     };
     property
         .notify(handle, &figure_clone, FigureEventKind::Updated)
@@ -325,7 +342,7 @@ where
             if service.stage_scene(receiver)?
                 == crate::context::GraphicsSceneStaging::DeferredToFlush
             {
-                return Ok(format!("Figure {} updated", handle.as_u32()));
+                return Ok((format!("Figure {} updated", handle.as_u32()), output));
             }
         }
     }
@@ -338,6 +355,7 @@ where
         host_managed_rendering,
         runtime.is_none(),
     )
+    .map(|message| (message, output))
 }
 
 fn overlay_family(figure: &Figure, selected: usize) -> Vec<usize> {
