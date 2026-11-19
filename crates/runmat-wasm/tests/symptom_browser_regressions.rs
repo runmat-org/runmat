@@ -289,6 +289,7 @@ assert(isvalid(ax), 'Reset preserves the axes handle');
 assert(strcmp(get(ax, 'NextPlot'), 'replace'), 'Reset selects replacement');
 assert(all(abs(get(ax, 'Position') - [20 25 240 180]) < 1e-10), 'Reset keeps the axes rectangle');
 close(fig);
+assert(~isvalid(fig), 'Closing typed app Figure retires its exact receiver');
 assert(~isvalid(ax), 'Closing the exact parent retires the axes');
 "#,
     )

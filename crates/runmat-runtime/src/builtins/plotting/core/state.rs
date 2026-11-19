@@ -4700,6 +4700,25 @@ pub fn close_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
     close_figure_selected(target, |_| true)
 }
 
+pub(crate) fn close_figure_receiver(
+    builtin: &'static str,
+    receiver: &GraphicsReceiverRef,
+) -> BuiltinResult<FigureHandle> {
+    let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
+        return Err(map_figure_error(
+            builtin,
+            FigureError::InvalidPlotObjectHandle,
+        ));
+    };
+    close_figure_selected(Some(FigureHandle::from(figure)), |state| {
+        state
+            .figure_receiver
+            .as_ref()
+            .is_some_and(|current| current.shares_lease(receiver))
+    })
+    .map_err(|error| map_figure_error(builtin, error))
+}
+
 fn close_figure_selected(
     target: Option<FigureHandle>,
     accepts: impl FnOnce(&FigureState) -> bool,

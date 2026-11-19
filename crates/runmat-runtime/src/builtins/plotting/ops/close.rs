@@ -1,14 +1,16 @@
 //! MATLAB-compatible `close` builtin.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 #[cfg(test)]
 use runmat_value::Value;
 
 #[cfg(test)]
 use super::op_common::figure_actions::parse_close_action;
-use super::op_common::figure_actions::{parse_close_action_view, FigureAction};
-use super::state::{close_figure, close_figure_with_builtin, figure_handles, FigureHandle};
+use super::op_common::figure_actions::{parse_close_action_view, CloseAction, CloseTarget};
+#[cfg(test)]
+use super::state::FigureHandle;
+use super::state::{close_figure, close_figure_with_builtin, figure_handles};
 
 pub(crate) fn close_plot_targets(
     runtime: Option<&crate::context::RuntimeContext>,
@@ -16,7 +18,7 @@ pub(crate) fn close_plot_targets(
 ) -> crate::BuiltinResult<f64> {
     let mut retirement = super::state::callbacks::retire_revoked_values_on_exit(runtime);
     match parse_close_action_view(rest)? {
-        FigureAction::Current => {
+        CloseAction::Current => {
             if figure_handles().is_empty() {
                 return Ok(1.0);
             }
@@ -24,8 +26,15 @@ pub(crate) fn close_plot_targets(
             retirement.arm();
             Ok(1.0)
         }
-        FigureAction::Handles(handles) => {
-            let unique: BTreeSet<u32> = handles.into_iter().map(|h| h.as_u32()).collect();
+        CloseAction::Handles(handles) => {
+            let mut unique = BTreeMap::new();
+            for target in handles {
+                let id = target.handle().as_u32();
+                // A numeric alias must never discard an exact receiver lease.
+                if matches!(&target, CloseTarget::Receiver(_)) || !unique.contains_key(&id) {
+                    unique.insert(id, target);
+                }
+            }
             if unique.is_empty() {
                 if figure_handles().is_empty() {
                     return Ok(1.0);
@@ -34,14 +43,20 @@ pub(crate) fn close_plot_targets(
                 retirement.arm();
                 return Ok(1.0);
             }
-            for id in unique {
-                let handle = FigureHandle::from(id);
-                close_figure_with_builtin("close", Some(handle))?;
+            for target in unique.into_values() {
+                match target {
+                    CloseTarget::Number(handle) => {
+                        close_figure_with_builtin("close", Some(handle))?
+                    }
+                    CloseTarget::Receiver(selection) => {
+                        super::state::close_figure_receiver("close", selection.receiver())?
+                    }
+                };
                 retirement.arm();
             }
             Ok(1.0)
         }
-        FigureAction::All => {
+        CloseAction::All => {
             let handles = figure_handles();
             if handles.is_empty() {
                 return Ok(1.0);
@@ -83,7 +98,7 @@ pub(crate) mod tests {
         let _guard = setup_plot_tests();
         assert!(matches!(
             parse_close_action(&[]).unwrap(),
-            FigureAction::Current
+            CloseAction::Current
         ));
     }
 
@@ -93,10 +108,10 @@ pub(crate) mod tests {
         let _guard = setup_plot_tests();
         let values = vec![Value::Num(3.0), Value::Num(1.0)];
         match parse_close_action(&values).unwrap() {
-            FigureAction::Handles(handles) => {
+            CloseAction::Handles(handles) => {
                 assert_eq!(handles.len(), 2);
-                assert_eq!(handles[0].as_u32(), 3);
-                assert_eq!(handles[1].as_u32(), 1);
+                assert_eq!(handles[0].handle().as_u32(), 3);
+                assert_eq!(handles[1].handle().as_u32(), 1);
             }
             other => panic!("unexpected variant: {other:?}"),
         }
@@ -117,10 +132,11 @@ pub(crate) mod tests {
 
         for storage in storages {
             let value = Value::Tensor(Tensor::new_integer(storage, vec![1, 1]).expect("figure"));
-            let FigureAction::Handles(handles) = parse_close_action(&[value]).unwrap() else {
+            let CloseAction::Handles(handles) = parse_close_action(&[value]).unwrap() else {
                 panic!("expected integer figure target");
             };
-            assert_eq!(handles, vec![FigureHandle::from(3)]);
+            assert_eq!(handles.len(), 1);
+            assert_eq!(handles[0].handle(), FigureHandle::from(3));
         }
     }
 
@@ -142,7 +158,7 @@ pub(crate) mod tests {
         let values = vec![Value::String("all".to_string().into())];
         assert!(matches!(
             parse_close_action(&values).unwrap(),
-            FigureAction::All
+            CloseAction::All
         ));
     }
 
@@ -195,6 +211,72 @@ pub(crate) mod tests {
             "unexpected error: {}",
             err.message()
         );
+    }
+
+    #[test]
+    fn close_typed_figure_preserves_exact_receiver_and_rejects_other_objects() {
+        let _guard = setup_plot_tests();
+        runmat_gc::gc_test_context(|| {
+            use super::super::state::{
+                axes_graphics_receiver, clone_figure, figure_graphics_receiver,
+                graphics_receiver_object, graphics_receiver_valid, select_figure,
+            };
+
+            let handle = FigureHandle::from(7);
+            select_figure(handle);
+            let receiver = figure_graphics_receiver(handle).unwrap().unwrap();
+            let figure = graphics_receiver_object(&receiver).unwrap().unwrap();
+            let axes_receiver = axes_graphics_receiver(handle, 0).unwrap().unwrap();
+            let axes = graphics_receiver_object(&axes_receiver).unwrap().unwrap();
+            assert!(close_plot_targets(&[axes]).is_err());
+            let unrelated = Value::HandleObject(runmat_value::HandleRef {
+                class_name: "Unrelated".into(),
+                target: runmat_gc::gc_allocate(Value::Object(runmat_value::ObjectInstance::new(
+                    "Unrelated",
+                )))
+                .unwrap(),
+                valid: true,
+            });
+            assert!(close_plot_targets(&[unrelated]).is_err());
+            let mut wrong_class = figure.clone();
+            let Value::HandleObject(wrong_handle) = &mut wrong_class else {
+                panic!("expected graphics handle object");
+            };
+            wrong_handle.class_name = runmat_types::standard::AXES.into();
+            assert!(close_plot_targets(&[wrong_class]).is_err());
+            assert!(graphics_receiver_valid(&receiver));
+
+            // Retain admission across replacement to test the mutation fence,
+            // independently of the parser's retired-object check.
+            let CloseAction::Handles(targets) =
+                parse_close_action(std::slice::from_ref(&figure)).unwrap()
+            else {
+                panic!("expected exact Figure target");
+            };
+            let CloseTarget::Receiver(selected) = &targets[0] else {
+                panic!("typed Figure must retain its receiver");
+            };
+            assert_eq!(
+                close_plot_targets(std::slice::from_ref(&figure)).unwrap(),
+                1.0
+            );
+            assert!(!graphics_receiver_valid(&receiver));
+            assert!(!graphics_receiver_valid(&axes_receiver));
+            select_figure(handle);
+            let replacement = figure_graphics_receiver(handle).unwrap().unwrap();
+            assert!(
+                super::super::state::close_figure_receiver("close", selected.receiver()).is_err()
+            );
+            assert!(close_plot_targets(&[figure]).is_err());
+            assert!(graphics_receiver_valid(&replacement));
+            assert!(clone_figure(handle).is_some());
+            let replacement = graphics_receiver_object(&replacement).unwrap().unwrap();
+            assert_eq!(
+                close_plot_targets(&[Value::Num(7.0), replacement]).unwrap(),
+                1.0
+            );
+            assert!(clone_figure(handle).is_none());
+        });
     }
 
     #[test]
