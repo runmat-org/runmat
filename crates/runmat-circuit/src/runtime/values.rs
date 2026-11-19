@@ -18,6 +18,7 @@ use super::{modules, Files};
 use crate::ir::{Design, Param, ParamValue, ValueCall};
 use crate::units::RegistryUnits;
 use runmat_language::m_calls::{call_key, effect_of, parameters_of, PendingCall, TableResult};
+use runmat_language::semantic::workspace_path::folder_of;
 use runmat_rules::{parse_quantity, Quantity, SourceKey};
 use std::collections::BTreeMap;
 
@@ -36,14 +37,6 @@ pub struct Outcome {
     pub pending: Vec<PendingCall>,
     /// A call that can't be made or failed: where it is written and why.
     pub errors: Vec<(SourceKey, String)>,
-}
-
-fn folder_of(path: &str) -> &str {
-    match path.rsplit_once('/') {
-        Some(("", _)) if path.starts_with('/') => "/",
-        Some((d, _)) => d,
-        None => "",
-    }
 }
 
 fn join(folder: &str, name: &str) -> String {

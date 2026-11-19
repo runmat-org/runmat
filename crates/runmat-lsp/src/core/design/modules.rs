@@ -2,6 +2,7 @@
 //! go-to-definition on `use part seat_frame as seat` opens the declaration in whichever file of
 //! the folder holds it, and hover says where the name resolved from.
 
+use runmat_language::semantic::workspace_path;
 use std::collections::BTreeMap;
 
 use runmat_language::ast::{UseDeclaration, UseSource};
@@ -29,7 +30,7 @@ impl Resolved {
     pub fn origin(&self) -> String {
         let place = match &self.from {
             None => "this folder".to_string(),
-            Some(f) if runmat_cad::modules::is_file_path(f) => format!("file `{f}`"),
+            Some(f) if workspace_path::is_file_path(f) => format!("file `{f}`"),
             Some(f) if f.starts_with('.') || f.starts_with('/') => format!("folder `{f}`"),
             Some(f) => format!(
                 "`{f}` (a folder alias or `+{}` package)",
@@ -211,7 +212,7 @@ pub fn design_at(
         let file = scope.locate(path, &kind, &name, from.as_deref()).ok()?;
         return Some((kind, name, file));
     }
-    let kind = runmat_cad::modules::kind_of_file(path)?;
+    let kind = workspace_path::kind_of_file(path)?;
     for (k, n) in runmat_cad::modules::scan(path, text).declarations {
         if let Some((start, end)) = declaration_at(text, &k, &n) {
             if k == kind && start <= offset && offset <= end {
@@ -233,7 +234,7 @@ pub fn use_completions(
     let t = before.trim_start();
     let rest = t.strip_prefix("use ")?;
     let scope = super::compile::module_scope(path, text, files);
-    let folder = runmat_cad::modules::folder_of(path).to_string();
+    let folder = workspace_path::folder_of(path).to_string();
     let item = |label: String, detail: String, kind| lsp_types::CompletionItem {
         label,
         detail: Some(detail),
@@ -242,11 +243,7 @@ pub fn use_completions(
     };
     let words: Vec<&str> = rest.split(' ').collect();
     match words.as_slice() {
-        [kind, partial]
-            if runmat_cad::modules::DESIGN_KINDS
-                .iter()
-                .any(|(k, _)| k == kind) =>
-        {
+        [kind, partial] if workspace_path::DESIGN_KINDS.iter().any(|(k, _)| k == kind) => {
             let row = scope.scope.folders.get(&folder)?;
             Some(
                 row.declarations

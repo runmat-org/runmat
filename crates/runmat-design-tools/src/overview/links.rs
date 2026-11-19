@@ -4,6 +4,7 @@ use super::facts::problems;
 use super::{plural, Level, Link, Ran, Relation};
 use crate::check::{check, CheckInput};
 use crate::{dependency_files, DesignKind, Files};
+use runmat_language::semantic::workspace_path;
 use runmat_language::{FeaDeclarationKind, FeaExpressionKind, FeaModuleItem, FeaStatementKind};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -61,7 +62,7 @@ pub fn study_geometry_files(study_path: &str, text: &str) -> Vec<String> {
                 continue;
             }
             if let FeaExpressionKind::String(relative) = &value.kind {
-                out.push(runmat_circuit::runtime::resolve_path(study_path, relative));
+                out.push(workspace_path::resolve_path(study_path, relative));
             }
         }
     }

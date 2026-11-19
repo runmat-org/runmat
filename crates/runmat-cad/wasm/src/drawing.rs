@@ -41,6 +41,7 @@ use runmat_cad::model::PartDocument;
 use runmat_cad::refs::name::EntityName;
 use runmat_cad::refs::reference::Reference;
 use runmat_cad::syntax::parse_drawing_in;
+use runmat_language::semantic::workspace_path;
 use serde_json::{json, Value};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -242,7 +243,7 @@ impl ModelReferences for CompiledModels {
         let base = self
             .root
             .clone()
-            .unwrap_or_else(|| runmat_cad::modules::folder_of(model.file.as_str()).to_owned());
+            .unwrap_or_else(|| workspace_path::folder_of(model.file.as_str()).to_owned());
         let relative = match file.strip_prefix(base.as_str()) {
             Some(rest) if !base.is_empty() && rest.starts_with('/') => &rest[1..],
             _ => file,

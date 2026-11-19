@@ -4,6 +4,7 @@
 //! report their front ends and ERC.
 
 use super::*;
+use runmat_language::semantic::workspace_path;
 
 /// Runs the dialect's compiler: its problems in this file and its projection.
 pub(super) fn compile(
@@ -281,7 +282,7 @@ fn cad_front_end<T>(
         if !(inner.ends_with(".part") || inner.ends_with(".assembly")) {
             continue;
         }
-        let resolved = runmat_circuit::runtime::resolve_path(path, inner);
+        let resolved = workspace_path::resolve_path(path, inner);
         if !files.contains_key(&resolved)
             && !files
                 .keys()

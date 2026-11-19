@@ -14,6 +14,7 @@
 //! - Completion, definition, references, rename and document symbols from the file's symbol
 //!   table ([`symbols`]); formatting with the shared design formatter.
 
+use runmat_language::semantic::workspace_path;
 use std::collections::BTreeMap;
 
 use lsp_types::{
@@ -406,7 +407,7 @@ impl DesignDocumentAnalysis {
     }
 
     fn file_location(&self, written: &str) -> Option<Location> {
-        let mut target = runmat_circuit::runtime::resolve_path(self.uri.path(), written);
+        let mut target = workspace_path::resolve_path(self.uri.path(), written);
         // `use circuit io from "./io"` and other extension-free paths name the kind's file.
         Dialect::for_path(&target)?;
         if !target.starts_with('/') {

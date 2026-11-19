@@ -185,38 +185,8 @@ fn file_change(path: &str, old: &str, change: SourceChange) -> FileChange {
  * Paths
  * --------------------------------------------------------------------------------------------- */
 
-/// `from` resolved against the folder of `base` (a file path), with `.` and `..` removed.
-pub fn resolve_path(base: &str, from: &str) -> String {
-    let joined = if from.starts_with('/') {
-        from.to_owned()
-    } else {
-        match base.rsplit_once('/') {
-            Some((dir, _)) => format!("{dir}/{from}"),
-            None => from.to_owned(),
-        }
-    };
-    let absolute = joined.starts_with('/');
-    let mut parts: Vec<&str> = Vec::new();
-    for part in joined.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                if parts.last().is_some_and(|p| *p != "..") {
-                    parts.pop();
-                } else if !absolute {
-                    parts.push("..");
-                }
-            }
-            p => parts.push(p),
-        }
-    }
-    let body = parts.join("/");
-    if absolute {
-        format!("/{body}")
-    } else {
-        body
-    }
-}
+/// `from` resolved against the folder of `base` (a file path), shared with every design file type.
+pub use runmat_language::semantic::workspace_path::resolve_path;
 
 pub fn is_layout(path: &str) -> bool {
     path.to_ascii_lowercase().ends_with(LAYOUT_SUFFIX)

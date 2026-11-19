@@ -20,6 +20,7 @@ use crate::runtime::{compile_part, resolve_path, Files};
 use runmat_cad::syntax::edit::{EditFailure, SourceChange};
 use runmat_cad::syntax::parse_drawing_in;
 use runmat_language::edit::TextEdit;
+use runmat_language::semantic::workspace_path;
 use runmat_types::Span;
 use serde_json::{Map, Value};
 
@@ -139,13 +140,10 @@ pub fn auto(
     let section = [right[0] + x / 2.0 - y / 2.0, top[1]];
     // The view names the part by symbol, in the drawing's folder or through `from`.
     let file = match runmat_cad::modules::module_text(path, &at) {
-        None => format!(
-            "model = {{ part = {} }}",
-            runmat_cad::modules::stem_name(&at)
-        ),
+        None => format!("model = {{ part = {} }}", workspace_path::stem_name(&at)),
         Some(from) => format!(
             "model = {{ part = {}, from = \"{from}\" }}",
-            runmat_cad::modules::stem_name(&at)
+            workspace_path::stem_name(&at)
         ),
     };
     let scope = crate::runtime::module_scope(path, text, files);

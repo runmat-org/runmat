@@ -12,15 +12,7 @@
 
 use super::{resolve_path, Files, CIRCUIT_SUFFIX};
 use crate::syntax::parse_circuit;
-
-/// The folder holding `path` (`""` for a top-level relative file).
-fn folder_of(path: &str) -> &str {
-    match path.rsplit_once('/') {
-        Some(("", _)) if path.starts_with('/') => "/",
-        Some((d, _)) => d,
-        None => "",
-    }
-}
+use runmat_language::semantic::workspace_path::{ancestors, folder_of, package_path};
 
 fn join(folder: &str, rel: &str) -> String {
     match folder {
@@ -75,22 +67,17 @@ pub fn folders(doc: &str, from: &str) -> Vec<String> {
         };
         return vec![target];
     }
-    let package: Vec<String> = from.split('.').map(|s| format!("+{s}")).collect();
-    let package = package.join("/");
-    let mut out = Vec::new();
-    let mut at = here.to_owned();
-    loop {
-        out.push(if at.is_empty() {
-            package.clone()
-        } else {
-            join(&at, &package)
-        });
-        if at.is_empty() || at == "/" {
-            break;
-        }
-        at = folder_of(&at).to_owned();
-    }
-    out
+    let package = package_path(from);
+    ancestors(here)
+        .into_iter()
+        .map(|at| {
+            if at.is_empty() {
+                package.clone()
+            } else {
+                join(&at, &package)
+            }
+        })
+        .collect()
 }
 
 /// The folder listings (`<folder>/`) a host reads so the uses of `doc` can resolve; for a

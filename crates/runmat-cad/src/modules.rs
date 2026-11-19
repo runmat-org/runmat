@@ -36,56 +36,11 @@ use std::collections::{BTreeMap, BTreeSet};
 pub mod file_form;
 pub use file_form::relative;
 
-/// The kinds a design declares, with their file extensions.
-pub const DESIGN_KINDS: &[(&str, &str)] = &[
-    ("part", ".part"),
-    ("assembly", ".assembly"),
-    ("circuit", ".circuit"),
-    ("drawing", ".drawing"),
-];
-
-/// The kind a design file's extension declares (`.circuit.layout` is not a definition).
-pub fn kind_of_file(path: &str) -> Option<&'static str> {
-    DESIGN_KINDS
-        .iter()
-        .find(|(_, ext)| path.ends_with(ext))
-        .map(|(k, _)| *k)
-}
-
-/// Whether a `from` path names one design file (the file form) rather than a folder.
-pub fn is_file_path(from: &str) -> bool {
-    kind_of_file(from).is_some() || from.ends_with(".circuit.layout")
-}
-
-/// The folder holding `path`: `""` for a relative top-level file, `"/"` for a file at the root
-/// of an absolute workspace (`/airliner.assembly`).
-pub fn folder_of(path: &str) -> &str {
-    match path.rsplit_once('/') {
-        Some(("", _)) if path.starts_with('/') => "/",
-        Some((d, _)) => d,
-        None => "",
-    }
-}
-
-/// `a/./b/../c` → `a/c`, keeping a leading `/`.
-pub fn normalize(path: &str) -> String {
-    let mut out: Vec<&str> = Vec::new();
-    for seg in path.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                out.pop();
-            }
-            s => out.push(s),
-        }
-    }
-    let joined = out.join("/");
-    if path.starts_with('/') {
-        format!("/{joined}")
-    } else {
-        joined
-    }
-}
+/// The workspace paths every design file type names files by.
+pub use runmat_language::semantic::workspace_path::{
+    ancestors, folder_of, is_file_path, kind_of_file, normalize, stem_name, DESIGN_KINDS,
+};
+use runmat_language::semantic::workspace_path::{package_path, stem};
 
 fn join(folder: &str, rel: &str) -> String {
     if folder.is_empty() {
@@ -93,54 +48,6 @@ fn join(folder: &str, rel: &str) -> String {
     } else {
         normalize(&format!("{folder}/{rel}"))
     }
-}
-
-fn stem(file: &str) -> &str {
-    let name = file.rsplit('/').next().unwrap_or(file);
-    name.split('.').next().unwrap_or(name)
-}
-
-/// The name standing for a file's single design: its stem, each character a name cannot hold
-/// written `_` (`engine-a.part` → `engine_a`).
-pub fn stem_name(file: &str) -> String {
-    let mut name: String = stem(file)
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if name.chars().next().is_none_or(|c| c.is_ascii_digit()) {
-        name.insert(0, '_');
-    }
-    name
-}
-
-/// The ancestors of `folder`, nearest first, ending at the workspace root (`""` or `/`).
-pub fn ancestors(folder: &str) -> Vec<String> {
-    let mut out = vec![folder.to_string()];
-    let mut at = folder.to_string();
-    while !at.is_empty() && at != "/" {
-        at = match at.rsplit_once('/') {
-            Some(("", _)) if at.starts_with('/') => "/".into(),
-            Some((d, _)) => d.into(),
-            None => String::new(),
-        };
-        out.push(at.clone());
-    }
-    out
-}
-
-/// The `+a/+b` folder path of the package `a.b`.
-fn package_path(package: &str) -> String {
-    package
-        .split('.')
-        .map(|s| format!("+{s}"))
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 /// The `kind name` pairs a design file declares, and its file-level and occurrence `use` lines:
