@@ -813,7 +813,7 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
                 workspace: crate::abi::WorkspaceHandle(uuid::Uuid::from_u128(96)),
             }))
             .result
-            .unwrap()
+            .unwrap_or_else(|error| panic!("debugger request failed: {text}\n{error:?}"))
         };
         let command = format!(
             "dbstop in '{}' at 2 if debugValue == 41",

@@ -661,8 +661,6 @@ impl ExecutableUnit {
         use runmat_execution::{ExecutableComponentKind as Kind, ExecutableComponentPayload};
 
         self.source_map().validate_content_revisions()?;
-        self.source_map()
-            .validate_private_source_owners(self.functions())?;
 
         let source_map = PortableSourceMap {
             entries: self
@@ -701,6 +699,11 @@ impl ExecutableUnit {
             }
         }
         functions.validate_portable_source_origins()?;
+        // The session registry also holds earlier definitions. Validate only
+        // the bodies serialized with this source map; retained bodies carry
+        // the source map from their own product.
+        self.source_map()
+            .validate_private_source_owners(&functions)?;
         for function in functions.functions.values_mut() {
             if function.binding_origin.is_none() {
                 function.binding_origin = Some(
