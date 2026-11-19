@@ -19,6 +19,7 @@ mod identity;
 mod metadata;
 mod known_fields;
 mod known_table;
+mod known_report;
 pub use control::*;
 use identity::DefinitionIdentity;
 pub use identity::{ProfilerDefinitionSource, ProfilerDefinitionTarget};
@@ -26,6 +27,7 @@ pub use known_fields::{
     ProfilerKnownFieldAvailability, ProfilerKnownFunctionProjection,
     ProfilerKnownFunctionTableEvidence,
 };
+pub use known_report::ProfilerKnownReportProjection;
 pub use known_table::ProfilerKnownFunctionTableProjection;
 pub use language::*;
 pub use lines::{ProfilerLineKind, ProfilerLineObservation};

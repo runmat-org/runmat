@@ -40,19 +40,22 @@ impl ProfilerInfoProjection {
         &self.snapshot
     }
     pub fn prerequisites(&self) -> ProfilerReportPrerequisites {
-        let status = self.snapshot.status;
-        let known_function_fields = self.snapshot.known_function_table_evidence();
+        self.snapshot.report_prerequisites()
+    }
+}
+impl ProfilerSnapshot {
+    pub fn report_prerequisites(&self) -> ProfilerReportPrerequisites {
+        let status = self.status;
+        let known_function_fields = self.known_function_table_evidence();
         ProfilerReportPrerequisites {
-            incomplete_call_routes: !self.snapshot.complete_call_coverage(),
+            incomplete_call_routes: !self.complete_call_coverage(),
             unidentified_invocations: self
-                .snapshot
                 .invocations()
                 .iter()
                 .filter(|entry| entry.function.is_none() && entry.script_definition().is_none())
                 .count(),
             unidentified_scripts: status.unidentified_scripts,
             script_function_table_unavailable: self
-                .snapshot
                 .invocations()
                 .iter()
                 .filter(|entry| entry.script_definition().is_some() && entry.function.is_none())
@@ -60,9 +63,9 @@ impl ProfilerInfoProjection {
             function_names_unavailable: known_function_fields.missing_function_names != 0,
             known_function_fields,
             function_table_schema_unqualified: true,
-            matlab_line_counts_unqualified: !self.snapshot.matlab_line_counts_qualified(),
-            clock_precision_unavailable: self.snapshot.clock_precision().is_none(),
-            clock_speed_unavailable: self.snapshot.clock_speed_hz().is_none(),
+            matlab_line_counts_unqualified: !self.matlab_line_counts_qualified(),
+            clock_precision_unavailable: self.clock_precision().is_none(),
+            clock_speed_unavailable: self.clock_speed_hz().is_none(),
             collection_fault: status.fault,
             control_stopped_invocations: status.control_stopped,
         }

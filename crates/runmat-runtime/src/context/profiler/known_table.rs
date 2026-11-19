@@ -20,6 +20,9 @@ impl ProfilerKnownFunctionTableProjection {
     pub fn row_availability(&self) -> &[ProfilerKnownFieldAvailability] {
         &self.row_availability
     }
+    pub(super) fn into_row_availability(self) -> HostControlVec<ProfilerKnownFieldAvailability> {
+        self.row_availability
+    }
 }
 impl ProfilerInfoProjection {
     pub fn project_known_function_table(

@@ -131,6 +131,21 @@ fn nested_invocations_keep_parent_identity_and_history_saturation_keeps_timings(
         ]
     );
     assert!(!frozen.complete_call_coverage());
+    assert!(
+        futures::executor::block_on(frozen.project_known_report_fields(&self::runtime())).is_err()
+    );
+    let paired = futures::executor::block_on(frozen.project_known_report_fields(&runtime)).unwrap();
+    let runmat_value::Value::Struct(fields) = paired.fields().value() else {
+        panic!("known report fields")
+    };
+    assert_eq!(
+        fields.fields.keys().collect::<Vec<_>>(),
+        ["FunctionTable", "FunctionHistory"]
+    );
+    assert_eq!(&fields.fields["FunctionHistory"], projected.value());
+    assert!(paired.history_truncated);
+    assert_eq!(paired.row_availability().len(), frozen.functions().len());
+    assert!(paired.prerequisites.function_table_schema_unqualified);
     assert_eq!(frozen.clock_precision(), None);
     assert!(matches!(
         runtime.begin_profiler_invocation(None),
@@ -1013,11 +1028,32 @@ fn known_fields_keep_real_paths_and_omit_unobserved_exit_time() {
     start(&runtime, 1, 0, ProfilerHistoryMode::None);
     runtime.pause_profiler_collector().unwrap();
     let empty = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
+    assert!(futures::executor::block_on(empty.project_known_report_fields(&runtime)).is_err());
     assert_eq!(
         empty.known_function_table_evidence(),
         ProfilerKnownFunctionTableEvidence::default()
     );
     assert!(empty.project_known_function_table(&runtime).is_err());
+    start(&runtime, 3, 4, ProfilerHistoryMode::Sequence);
+    let (parent, parent_frame) = runtime.clone().enter_unidentified_profiler_frame().unwrap();
+    let definition = std::sync::Arc::new(runmat_value::FunctionDefinitionOwner::default());
+    let (child, child_frame) = parent
+        .clone()
+        .enter_semantic_profiler_frame(
+            runmat_value::FunctionDefinitionOwner::issue(&definition, 1),
+            None,
+        )
+        .unwrap();
+    child_frame.complete(&child, Ok(())).unwrap();
+    parent_frame.complete(&parent, Ok(())).unwrap();
+    runtime.pause_profiler_collector().unwrap();
+    let unindexed = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
+    assert_eq!(unindexed.functions().len(), 1);
+    assert_eq!(unindexed.history()[0].function, None);
+    match futures::executor::block_on(unindexed.project_known_report_fields(&runtime)) {
+        Err(error) => assert_eq!(error.identifier(), Some("RunMat:Profiler:IncompleteReport")),
+        Ok(_) => panic!("a known child row cannot supply its unnamed parent's history index"),
+    }
 }
 
 #[test]

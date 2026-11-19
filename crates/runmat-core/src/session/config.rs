@@ -697,10 +697,80 @@ mod tests {
         assert_eq!(prerequisites.known_function_fields.missing_total_times, 0);
         assert!(prerequisites.function_table_schema_unqualified);
         assert!(prerequisites.clock_precision_unavailable);
+        let known_report = info.project_known_report_fields(&runtime).await.unwrap();
+        let Value::Struct(report) = known_report.fields().value() else {
+            panic!("known report structure")
+        };
+        assert_eq!(
+            report.fields.keys().collect::<Vec<_>>(),
+            ["FunctionTable", "FunctionHistory"]
+        );
+        let Value::StructArray(table) = &report.fields["FunctionTable"] else {
+            panic!("FunctionTable structure column")
+        };
+        assert_eq!(table.shape(), &[2, 1]);
+        let expected_fields = [
+            (
+                "FunctionName",
+                known_report.common_availability.function_name,
+            ),
+            ("FileName", known_report.common_availability.file_name),
+            ("NumCalls", true),
+            ("TotalTime", known_report.common_availability.total_time),
+        ];
+        assert_eq!(
+            table.field_names().collect::<Vec<_>>(),
+            expected_fields
+                .iter()
+                .filter_map(|(name, available)| available.then_some(*name))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            table.field_values("NumCalls").unwrap(),
+            &[Value::Num(1.), Value::Num(1.)]
+        );
+        let names = table.field_values("FunctionName").unwrap();
+        assert!(table
+            .field_values("TotalTime")
+            .unwrap()
+            .iter()
+            .all(|value| matches!(value, Value::Num(time) if time.is_finite() && *time >= 0.)));
+        for (value, expected) in names.iter().zip(["entry", "entry>child"]) {
+            let Value::CharArray(name) = value else {
+                panic!("character FunctionName")
+            };
+            assert_eq!(name.try_row_string().unwrap().as_deref(), Some(expected));
+        }
+        let Value::Tensor(history) = &report.fields["FunctionHistory"] else {
+            panic!("double history")
+        };
+        assert_eq!(history.shape(), &[4, 4]);
+        for ((column, event), index) in history
+            .as_f64_slice()
+            .unwrap()
+            .chunks_exact(4)
+            .zip(info.snapshot().history())
+            .zip([1., 2., 2., 1.])
+        {
+            assert_eq!(column[0], f64::from(u8::from(event.exit)));
+            assert_eq!(column[1], index);
+            let epoch = event.timestamp.as_ref().unwrap().epoch_since_unix();
+            assert_eq!(column[2], epoch.as_secs() as f64);
+            assert_eq!(column[3], f64::from(epoch.subsec_micros()));
+        }
+        assert!(known_report.common_availability.function_name);
+        assert_eq!(known_report.row_availability().len(), 2);
+        assert!(!known_report.history_truncated);
+        assert!(known_report.prerequisites.function_table_schema_unqualified);
         assert!(!runtime.profiler_collector_status().unwrap().running);
         assert_eq!(runtime.profiler_configuration().unwrap().0.invocations, 4);
         control(&runtime, &["clear"], 0).await;
         assert_eq!(info.snapshot().functions().len(), 2);
+        assert_eq!(
+            history.as_f64_slice().unwrap()[1],
+            1.,
+            "paired output survives collector clear"
+        );
         assert_eq!(
             session.runtime_context().profiler_control_budget(),
             Some(selected)

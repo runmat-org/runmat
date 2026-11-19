@@ -229,6 +229,17 @@ schema, call-route, line and clock gates remain explicit, so established row
 facts cannot make an incomplete report appear publishable. A control-stopped
 row retains its separate stop interval and lacks qualified TotalTime.
 
+`project_known_report_fields` pairs the existing known FunctionTable with its
+own recorded FunctionHistory in that top-level field order. It uses one immutable
+snapshot's row mapping, retains per-row/common availability and truncation, and
+does not insert clock fields, Name or Overhead. The nonempty table keeps its
+known column intersection and N-by-1 row order; history keeps its admitted double
+2-by-E or 4-by-E storage and one-based indices into those rows. Missing event
+indices refuse the pair. Disabled-history and empty-table geometry stay refused.
+Both roots survive final canonical structure admission. Cancellation, grant
+failure or a dropped future retires unpublished output through the existing
+owners. This Rust known-fields projection does not replace full info conversion.
+
 The focused fixture covers argument arity before effects, numeric history size,
 status field order and character class, stopped info refusal and clear with
 option persistence. The managed ledger fixture checks status backing release.

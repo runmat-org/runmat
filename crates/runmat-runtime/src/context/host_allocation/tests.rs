@@ -1779,6 +1779,7 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         .unwrap();
     assert!(snapshot.project_known_function_fields(&context, 0).is_err());
     assert!(snapshot.project_known_function_table(&context).is_err());
+    assert!(futures::executor::block_on(snapshot.project_known_report_fields(&context)).is_err());
     drop(blocker);
     assert_eq!(ledger.snapshot().live_reserved_bytes, projection_baseline);
     let projected = snapshot.project_known_function_fields(&context, 0).unwrap();
@@ -1809,7 +1810,50 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
     );
     drop(table);
     assert_eq!(ledger.snapshot().live_reserved_bytes, projection_baseline);
+    let paired =
+        futures::executor::block_on(snapshot.project_known_report_fields(&context)).unwrap();
+    assert_eq!(paired.row_availability().len(), 2);
+    assert!(paired.history_truncated);
+    let Value::Struct(report) = paired.fields().value() else {
+        panic!("funded paired report")
+    };
+    let Value::Tensor(history) = &report.fields["FunctionHistory"] else {
+        panic!("funded double history")
+    };
+    assert_eq!(history.shape(), &[2, 2]);
+    assert_eq!(history.as_f64_slice().unwrap(), &[0., 1., 1., 1.]);
+    assert!(ledger.snapshot().live_reserved_bytes > projection_baseline);
+    drop(paired);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, projection_baseline);
     drop(snapshot);
+    context.clear_profiler_collector().unwrap();
+    assert_eq!(ledger.snapshot().live_reserved_bytes, metadata_bytes);
+    let staged = context
+        .prepare_profiler_collector(capacities, ProfilerHistoryMode::Sequence)
+        .unwrap();
+    context.commit_profiler_collector(staged).unwrap();
+    let (parent, parent_frame) = context.clone().enter_unidentified_profiler_frame().unwrap();
+    let (child, child_frame) = parent
+        .clone()
+        .enter_semantic_profiler_frame(definition.clone(), None)
+        .unwrap();
+    child_frame.complete(&child, Ok(())).unwrap();
+    parent_frame.complete(&parent, Ok(())).unwrap();
+    context.pause_profiler_collector().unwrap();
+    let unindexed = futures::executor::block_on(context.snapshot_stopped_profiler()).unwrap();
+    let failure_baseline = ledger.snapshot().live_reserved_bytes;
+    assert_eq!(unindexed.functions().len(), 1);
+    assert_eq!(unindexed.history()[0].function, None);
+    match futures::executor::block_on(unindexed.project_known_report_fields(&context)) {
+        Err(error) => assert_eq!(error.identifier(), Some("RunMat:Profiler:IncompleteReport")),
+        Ok(_) => panic!("unnamed parent cannot borrow the child's row index"),
+    }
+    assert_eq!(
+        ledger.snapshot().live_reserved_bytes,
+        failure_baseline,
+        "a failed history projection releases its admitted table and temporary output"
+    );
+    drop(unindexed);
     context.clear_profiler_collector().unwrap();
     assert_eq!(ledger.snapshot().live_reserved_bytes, metadata_bytes);
     drop(definition);
