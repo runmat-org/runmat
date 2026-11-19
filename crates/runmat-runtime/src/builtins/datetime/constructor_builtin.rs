@@ -253,8 +253,8 @@ pub(super) async fn datetime_builtin(
                 let format = match format {
                     Some(format) => format,
                     None => match obj.property(FORMAT_FIELD) {
-                        Some(value) => match posix.option_text(value)? {
-                            Some(text) => Value::String(posix.retain_option(&text)?.into()),
+                        Some(value) => match work.option_text(value)? {
+                            Some(text) => Value::String(work.retain_option(&text)?.into()),
                             None if matches!(value, Value::String(_)) => {
                                 return Err(datetime_error("datetime: Format must not be missing"));
                             }
