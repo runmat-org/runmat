@@ -55,6 +55,8 @@ export interface RunMatWorkspaceUpload {
 /** One optional, fully bound host capability. The operation's AbortSignal
  * retires every byte callback and pending effect for that original selection. */
 export interface RunMatWorkspaceTransfer {
+  /** Absolute virtual trees that belong to the host rather than the workspace. */
+  readonly reservedWorkspaceRoots?: readonly string[];
   manifest(request: WorkspaceManifestRequest, signal: AbortSignal): RunMatMaybePromise<WorkspaceManifestOutcome>;
   openDownload(request: WorkspaceContentReadRequest, identity: WorkspaceContentIdentity,
     signal: AbortSignal): RunMatMaybePromise<RunMatWorkspaceDownload>;

@@ -221,6 +221,16 @@ impl WorkspaceTransferScope {
                     .is_some_and(|tail| tail.starts_with('/'))
         })
     }
+
+    /// A file cannot replace a directory needed to reach an excluded tree.
+    pub fn permits_file_write(&self, path: &str) -> bool {
+        !self.excludes(path)
+            && !self.excluded_subtrees.iter().any(|excluded| {
+                excluded
+                    .strip_prefix(path)
+                    .is_some_and(|tail| tail.starts_with('/'))
+            })
+    }
 }
 
 pub fn validate_relative_path(path: &str) -> Result<(), WorkspaceTransferError> {
@@ -477,8 +487,11 @@ impl StagedWorkspaceEdit {
 
     fn respects_exclusions(&self, selection: &WorkspaceTransferScope) -> bool {
         match self {
-            Self::Write { path, .. } | Self::Remove { path } => !selection.excludes(path),
-            Self::Rename { from, to } => !selection.excludes(from) && !selection.excludes(to),
+            Self::Write { path, .. } => selection.permits_file_write(path),
+            Self::Remove { path } => !selection.excludes(path),
+            Self::Rename { from, to } => {
+                !selection.excludes(from) && selection.permits_file_write(to)
+            }
         }
     }
 

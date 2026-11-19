@@ -195,5 +195,15 @@ describe("streamed remote workspace transport", () => {
     transcript.append({ id: start.id, start: 2, edits: [{ type: "rename", from: "in.m", to: "out.m" }] });
     expect(Buffer.from(transcript.finish().fingerprint).toString("hex"))
       .toBe("a85189605a63ed4d845d0f715e0a216ff68c9296d7948684f2f5c67ec0e49fef");
+    const nested = new WorkspacePublicationTranscript({
+      ...start, selection: { ...start.selection, excluded_subtrees: ["scratch/cache"] },
+    });
+    expect(() => nested.append({ id: start.id, start: 0, edits: [
+      { type: "rename", from: "in.m", to: "scratch" },
+    ] })).toThrow(/shadows an excluded path/);
+    nested.append({ id: start.id, start: 0, edits: [
+      { type: "rename", from: "in.m", to: "scratch2" },
+    ] });
+    expect(nested.finish().edit_count).toBe(1);
   });
 });

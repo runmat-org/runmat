@@ -249,6 +249,12 @@ impl WorkspaceTransaction {
             {
                 continue;
             }
+            if !start.selection.permits_file_write(&path) {
+                return Err(io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    "workspace edit targets or shadows an excluded subtree",
+                ));
+            }
             source.seek(SeekFrom::Start(0))?;
             let upload = publisher
                 .transfer

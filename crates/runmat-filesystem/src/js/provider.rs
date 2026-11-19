@@ -1,5 +1,8 @@
 use super::bindings::JsFsFuncs;
 use super::handle::{JsFileHandle, JsFileState};
+use crate::workspace::streaming::{
+    WorkspaceTransfer, WorkspaceTransferAccess, WorkspaceTransferScope,
+};
 use crate::{
     DirEntry, FileHandle, FsMetadata, FsProvider, OpenFileDialogRequest, OpenFileDialogSelection,
     OpenFlags, ReadManyEntry, SaveFileDialogRequest, SaveFileDialogSelection,
@@ -23,11 +26,31 @@ unsafe impl Sync for JsFsProvider {}
 
 #[async_trait(?Send)]
 impl FsProvider for JsFsProvider {
-    fn workspace_transfer(&self) -> Option<&dyn crate::workspace::streaming::WorkspaceTransfer> {
+    fn workspace_transfer(&self) -> Option<&dyn WorkspaceTransfer> {
         self.funcs
             .workspace_transfer
             .as_ref()
-            .map(|_| self as &dyn crate::workspace::streaming::WorkspaceTransfer)
+            .filter(|binding| binding.reserved_roots.is_empty())
+            .map(|_| self as &dyn WorkspaceTransfer)
+    }
+
+    fn open_workspace_transfer(
+        &self,
+        scope: WorkspaceTransferScope,
+        writable: bool,
+    ) -> io::Result<Option<WorkspaceTransferAccess<'_>>> {
+        self.funcs
+            .workspace_transfer
+            .as_ref()
+            .map(|binding| {
+                WorkspaceTransferAccess::excluding_reserved_roots(
+                    self,
+                    scope,
+                    &binding.reserved_roots,
+                    writable,
+                )
+            })
+            .transpose()
     }
 
     fn supports_workspace_transactions(&self) -> bool {

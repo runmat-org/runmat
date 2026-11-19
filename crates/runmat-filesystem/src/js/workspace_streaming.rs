@@ -20,6 +20,7 @@ use web_sys::{AbortController, AbortSignal};
 
 #[derive(Clone)]
 pub(super) struct JsWorkspaceTransfer {
+    pub(super) reserved_roots: Vec<String>,
     owner: JsValue,
     manifest: Function,
     open_download: Function,
@@ -39,7 +40,31 @@ impl JsWorkspaceTransfer {
         if !owner.is_object() {
             return Err(js_error("fsProvider.workspaceTransfer must be an object"));
         }
+        let reserved = Reflect::get(&owner, &"reservedWorkspaceRoots".into())?;
+        let mut reserved_roots = Vec::new();
+        if !reserved.is_undefined() {
+            let roots: Array = reserved.dyn_into().map_err(|_| {
+                js_error("workspaceTransfer.reservedWorkspaceRoots must be an array")
+            })?;
+            if roots.length() as usize > MAX_WORKSPACE_SCOPE_EXCLUSIONS {
+                return Err(js_error("too many reserved workspace roots"));
+            }
+            for value in roots.iter() {
+                let root = value.as_string().ok_or_else(|| {
+                    js_error("workspaceTransfer.reservedWorkspaceRoots must contain strings")
+                })?;
+                validate_scope(&WorkspaceTransferScope {
+                    root: root.clone(),
+                    excluded_subtrees: Vec::new(),
+                })
+                .map_err(|error| js_error(&error.to_string()))?;
+                reserved_roots.push(root);
+            }
+            reserved_roots.sort_unstable();
+            reserved_roots.dedup();
+        }
         Ok(Some(Self {
+            reserved_roots,
             manifest: method(&owner, "manifest")?,
             open_download: method(&owner, "openDownload")?,
             open_upload: method(&owner, "openUpload")?,
@@ -484,8 +509,14 @@ mod tests {
         assert!(provider(&JsValue::UNDEFINED).workspace_transfer().is_none());
         let host = Function::new_no_args(r#"
             return {
+                reservedWorkspaceRoots: ['/__runmat/packages'],
                 manifest(req, signal) {
                     this.manifestSignal = signal;
+                    this.selection = req.selection;
+                    if (req.selection.root === '/') {
+                        return Promise.resolve({type: 'page',
+                            page: {revision: Array(32).fill(0), entries: [], next: null}});
+                    }
                     return Promise.resolve({type: 'missing_root', revision: Array(32).fill(0)});
                 },
                 openDownload(req, expected, signal) {
@@ -521,11 +552,58 @@ mod tests {
             };
         "#).call0(&JsValue::UNDEFINED).unwrap();
         let fs = provider(&host);
-        let transfer = fs.workspace_transfer().unwrap();
+        let namespaced = |root: &str| WorkspaceTransferScope {
+            root: root.into(),
+            excluded_subtrees: vec!["private".into()],
+        };
+        for path in ["/__runmat/packages/main.m", "/__runmat"] {
+            let project = crate::workspace_access::WorkspaceTransaction::capture(
+                std::sync::Arc::new(provider(&host)),
+                "/".into(),
+                true,
+                256 * 1024,
+                &mut || Ok(()),
+            )
+            .await
+            .unwrap();
+            let observed: WorkspaceTransferScope =
+                decode(Reflect::get(&host, &"selection".into()).unwrap()).unwrap();
+            assert_eq!(observed.root, "/");
+            assert_eq!(observed.excluded_subtrees, ["__runmat/packages"]);
+            let path = Path::new(path);
+            let view = project.view();
+            view.create_dir_all(path.parent().unwrap()).await.unwrap();
+            view.write(path, b"blocked").await.unwrap();
+            let error = project.commit(&mut || Ok(())).await.unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        }
+        assert!(Reflect::get(&host, &"uploaded".into())
+            .unwrap()
+            .is_undefined());
+        let bound = fs
+            .open_workspace_transfer(namespaced("/__runmat"), false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(bound.wire.excluded_subtrees, ["private", "packages"]);
+        let sibling = fs
+            .open_workspace_transfer(namespaced("/__runmat/packages-backup"), true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(sibling.wire.excluded_subtrees, ["private"]);
+        assert!(matches!(
+            fs.open_workspace_transfer(namespaced("/__runmat/packages/a"), false),
+            Err(error) if error.kind() == ErrorKind::PermissionDenied
+        ));
         let selection = WorkspaceTransferScope {
             root: "/sub".into(),
             excluded_subtrees: vec![],
         };
+        assert!(fs.workspace_transfer().is_none());
+        let selected = fs
+            .open_workspace_transfer(selection.clone(), true)
+            .unwrap()
+            .unwrap();
+        let transfer = selected.transfer;
         let identity = WorkspaceContentIdentity {
             size: 4,
             sha256: WorkspaceContentDigest(Sha256::digest([1, 2, 3, 4]).into()),

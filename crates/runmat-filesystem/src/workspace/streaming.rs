@@ -38,16 +38,60 @@ impl<'a> WorkspaceTransferAccess<'a> {
                 "workspace exclusions changed across the mount",
             ));
         }
-        Ok(Self {
+        Ok(Self::validated(transfer, logical, wire, writable))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn excluding_reserved_roots(
+        transfer: &'a dyn WorkspaceTransfer,
+        logical: WorkspaceTransferScope,
+        reserved: &[String],
+        writable: bool,
+    ) -> io::Result<Self> {
+        validate_scope(&logical)?;
+        let mut wire = logical.clone();
+        for root in reserved {
+            if root == &logical.root || relative_under(&logical.root, root).is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "workspace root is reserved by its filesystem provider",
+                ));
+            }
+            if let Some(relative) = relative_under(root, &logical.root) {
+                if !wire.excludes(relative) {
+                    wire.excluded_subtrees.push(relative.to_owned());
+                }
+            }
+        }
+        validate_scope(&wire)?;
+        Ok(Self::validated(transfer, logical, wire, writable))
+    }
+
+    fn validated(
+        transfer: &'a dyn WorkspaceTransfer,
+        logical: WorkspaceTransferScope,
+        wire: WorkspaceTransferScope,
+        writable: bool,
+    ) -> Self {
+        Self {
             transfer,
             logical,
             wire,
             writable,
-        })
+        }
     }
 
     pub(crate) fn matches(&self, scope: &WorkspaceTransferScope, writable: bool) -> bool {
         self.logical == *scope && self.writable == writable
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn relative_under<'a>(path: &'a str, ancestor: &str) -> Option<&'a str> {
+    if ancestor == "/" {
+        path.strip_prefix('/')
+    } else {
+        path.strip_prefix(ancestor)?.strip_prefix('/')
     }
 }
 
