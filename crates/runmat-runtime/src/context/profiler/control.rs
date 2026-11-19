@@ -284,6 +284,9 @@ impl RuntimeContext {
         if options.timer != RuntimeObservationClockMode::Performance {
             return Err(ProfilerCollectorError::UnavailableClock);
         }
+        if let Some(captured) = captured {
+            captured.check(self)?;
+        }
         match request.action {
             Some(ProfilerAction::Status) => return Ok(ProfilerControlResult::Status(before)),
             Some(ProfilerAction::Clear) => {
@@ -294,9 +297,9 @@ impl RuntimeContext {
                     if self.profiler_control_budget().is_some()
                         && before.collector.is_some_and(|status| status.active != 0)
                     {
-                        self.stop_selected_profiler_at_control_boundary()?;
+                        self.stop_selected_profiler_with_capture(captured)?;
                     } else {
-                        self.set_profiler_running(false)?;
+                        self.set_profiler_running_with_capture(false, captured)?;
                     }
                 }
             }
@@ -305,9 +308,9 @@ impl RuntimeContext {
                     if self.profiler_control_budget().is_some()
                         && before.collector.is_some_and(|status| status.active != 0)
                     {
-                        self.stop_selected_profiler_at_control_boundary()?;
+                        self.stop_selected_profiler_with_capture(captured)?;
                     } else {
-                        self.set_profiler_running(false)?;
+                        self.set_profiler_running_with_capture(false, captured)?;
                     }
                 }
                 let snapshot = match captured {
@@ -318,10 +321,15 @@ impl RuntimeContext {
             }
             Some(ProfilerAction::Resume) if before.collector.is_some() => {
                 if options != before.options {
-                    self.configure_stopped_profiler(options, budget.maximum_history, true)
-                        .await?;
+                    self.configure_stopped_profiler(
+                        options,
+                        budget.maximum_history,
+                        true,
+                        captured,
+                    )
+                    .await?;
                 } else {
-                    self.set_profiler_running(true)?;
+                    self.set_profiler_running_with_capture(true, captured)?;
                 }
             }
             Some(ProfilerAction::On | ProfilerAction::Resume) => {
@@ -351,7 +359,7 @@ impl RuntimeContext {
                 )?;
             }
             None if before.collector.is_some() => {
-                self.configure_stopped_profiler(options, budget.maximum_history, false)
+                self.configure_stopped_profiler(options, budget.maximum_history, false, captured)
                     .await?;
             }
             None => {
@@ -377,6 +385,7 @@ impl RuntimeContext {
         options: ProfilerOptions,
         maximum_history: usize,
         resume: bool,
+        captured: Option<&CapturedHostAllocation>,
     ) -> Result<(), ProfilerCollectorError> {
         let capacity = if options.history == ProfilerHistoryMode::None {
             0
@@ -445,7 +454,10 @@ impl RuntimeContext {
                 rotate_epoch,
             )
         };
-        let owner = HostControlAllocationOwner::capture(self)?;
+        let owner = match captured {
+            Some(captured) => captured.control_owner(),
+            None => HostControlAllocationOwner::capture(self)?,
+        };
         // A changed host policy cannot adopt uncharged collector backing or
         // enlarge its original grant under an unbounded successor context.
         if owner.is_some() != original_owner.is_some() {
@@ -455,11 +467,15 @@ impl RuntimeContext {
             if let Some(original) = &original_owner {
                 original.checkpoint(self)?;
             }
+            if let Some(captured) = captured {
+                captured.check(self)?;
+            }
             Ok::<_, ProfilerCollectorError>(())
         };
         check_original()?;
         let mut cooperation = self.cpu_cooperation();
         snapshot::checkpoint(self, owner.as_ref(), &mut cooperation).await?;
+        check_original()?;
         gate.check(&self.state().profiler.borrow())?;
         let replacement = if capacity != old_capacity {
             let mut history = HostControlVec::with_capacity(capacity, owner.as_ref())?;
@@ -500,6 +516,9 @@ impl RuntimeContext {
                 owner.checkpoint(self)?;
             }
             self.profiler_control_authority(original_owner.as_ref())?;
+        }
+        if let Some(captured) = captured {
+            captured.check(self)?;
         }
         let retired = {
             let mut state = self.state().profiler.borrow_mut();

@@ -610,6 +610,14 @@ impl RuntimeContext {
     }
 
     pub(crate) fn set_profiler_running(&self, running: bool) -> Result<(), ProfilerCollectorError> {
+        self.set_profiler_running_with_capture(running, None)
+    }
+
+    fn set_profiler_running_with_capture(
+        &self,
+        running: bool,
+        captured: Option<&CapturedHostAllocation>,
+    ) -> Result<(), ProfilerCollectorError> {
         let (generation, revision, allocation, rotate_epoch) = {
             let state = self.state().profiler.borrow();
             if state.snapshot_busy {
@@ -633,7 +641,7 @@ impl RuntimeContext {
                         .is_some_and(|epoch| epoch.get().is_retired()),
             )
         };
-        if running {
+        if running || captured.is_some() {
             self.sample_profiler_observation(generation)?;
         } else {
             self.profiler_observation(generation)?;
@@ -650,6 +658,9 @@ impl RuntimeContext {
             None
         };
         self.profiler_control_authority(allocation.as_ref())?;
+        if let Some(captured) = captured {
+            captured.check(self)?;
+        }
         let mut state = self.state().profiler.borrow_mut();
         if state.generation != generation || state.revision != revision || state.snapshot_busy {
             return Err(ProfilerCollectorError::TransitionConflict);
