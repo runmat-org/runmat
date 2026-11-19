@@ -45,11 +45,12 @@ Reports use exclusive creation, stream/flushing records instead of retaining an 
 
 Core hosts can measure one immutable entrypoint with
 `RunMatSession::measure_compiled_workload`. The unit is compiled before timing.
-Each sample is elapsed seconds for one completed invocation, including its
-normal admission and cleanup. The caller must put any required device or
-renderer completion inside the workload. The selected physical performance
-clock and original cancellation scope govern all samples. The operation
-publishes an N-by-1 double column only after all N invocations succeed.
+Each sample measures one invocation, including its normal admission, cleanup
+and the workload owner's completion callback. The callback must await a real
+device, navigation or renderer completion when the entrypoint queues work.
+Return an error if the selected host cannot establish that completion.
+The selected physical clock and original cancellation govern both steps.
+The operation publishes an N-by-1 double column after all N finish.
 
 The MATLAB language function `bench` remains unavailable. The [MathWorks
 reference](https://www.mathworks.com/help/matlab/ref/bench.html) specifies LU,

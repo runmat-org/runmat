@@ -138,6 +138,17 @@ impl InvocationControl {
                 .with_deadline(self.deadline_unix_ms),
         )
     }
+
+    /// An already-admitted parent carries the caller's token and deadline.
+    /// Reuse that admission in the child without changing backend policy.
+    pub(crate) fn inherit_admitted_cancellation(&self) -> Self {
+        Self {
+            cancellation: None,
+            deadline_unix_ms: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            backend: self.backend,
+        }
+    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

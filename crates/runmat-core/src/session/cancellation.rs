@@ -274,49 +274,68 @@ mod tests {
         let ledger = ManagedHostEffectLedger::new(64 * 1024 * 1024);
         session.install_parallel_service(Rc::new(ManagedAllocation(ledger.clone())));
         let root = session.runtime_context.clone();
-        let old = session.interrupt_handle();
-        let deadline = u64::try_from(runmat_time::unix_timestamp_ms()).unwrap() + 60_000;
-        let external = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let control = InvocationControl::default()
-            .with_cancellation(CancellationToken::from_shared(external.clone()))
-            .with_deadline_unix_ms(deadline);
-        #[cfg(not(target_arch = "wasm32"))]
-        let mut pending = Box::pin(session.measure_compiled_workload(
-            &unit,
-            std::num::NonZeroUsize::new(2).unwrap(),
-            &control,
-        ));
-        #[cfg(target_arch = "wasm32")]
-        let mut pending =
-            Box::pin(session.invoke_executable(&unit, ProcedureInvocation::entrypoint(), &control));
-        futures::future::poll_fn(|cx| {
-            assert!(std::future::Future::poll(pending.as_mut(), cx).is_pending());
-            if entered.load(std::sync::atomic::Ordering::Acquire) {
-                assert_eq!(root.cancellation().deadline_unix_ms(), Some(deadline));
-                std::task::Poll::Ready(())
-            } else {
-                std::task::Poll::Pending
+        for measure in [false, true] {
+            use futures::{future::Either, TryFutureExt};
+            use std::sync::atomic::Ordering::{Acquire, Release};
+            if measure && cfg!(target_arch = "wasm32") {
+                continue;
             }
-        })
-        .await;
-        assert!(!retired.load(std::sync::atomic::Ordering::Acquire));
-        let retained = root.clone().with_cancellation_token(root.cancellation());
-        external.store(true, std::sync::atomic::Ordering::Release);
-        old.cancel(runmat_execution::CancellationReason::User);
-        assert!(retained.is_cancelled());
-        drop(pending);
-        assert!(retired.load(std::sync::atomic::Ordering::Acquire));
-        assert!(
-            !root.is_cancelled(),
-            "dropped admission poisoned the session"
-        );
-        assert_eq!(root.cancellation().deadline_unix_ms(), None);
-        assert!(
-            retained.is_cancelled(),
-            "old execution generation was reset"
-        );
-        old.cancel(runmat_execution::CancellationReason::Shutdown);
-        assert!(!root.is_cancelled(), "old handle cancelled the successor");
+            entered.store(false, Release);
+            retired.store(false, Release);
+            let old = session.interrupt_handle();
+            let deadline = u64::try_from(runmat_time::unix_timestamp_ms()).unwrap() + 60_000;
+            let external = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let control = InvocationControl::default()
+                .with_cancellation(CancellationToken::from_shared(external.clone()))
+                .with_deadline_unix_ms(deadline);
+            let pending = if measure {
+                Either::Left(
+                    session
+                        .measure_compiled_workload(
+                            &unit,
+                            std::num::NonZeroUsize::new(2).unwrap(),
+                            &control,
+                            async |_| panic!("the executable is still waiting for input"),
+                        )
+                        .map_ok(drop),
+                )
+            } else {
+                Either::Right(
+                    session
+                        .invoke_executable(&unit, ProcedureInvocation::entrypoint(), &control)
+                        .map_ok(drop),
+                )
+            };
+            let mut pending = Box::pin(pending);
+            futures::future::poll_fn(|cx| {
+                assert!(std::future::Future::poll(pending.as_mut(), cx).is_pending());
+                if entered.load(Acquire) {
+                    assert_eq!(root.cancellation().deadline_unix_ms(), Some(deadline));
+                    std::task::Poll::Ready(())
+                } else {
+                    std::task::Poll::Pending
+                }
+            })
+            .await;
+            assert!(!retired.load(Acquire));
+            let retained = root.clone().with_cancellation_token(root.cancellation());
+            external.store(true, Release);
+            old.cancel(CancellationReason::User);
+            assert!(retained.is_cancelled());
+            drop(pending);
+            assert!(retired.load(Acquire));
+            assert!(
+                !root.is_cancelled(),
+                "dropped admission poisoned the session"
+            );
+            assert_eq!(root.cancellation().deadline_unix_ms(), None);
+            assert!(
+                retained.is_cancelled(),
+                "old execution generation was reset"
+            );
+            old.cancel(CancellationReason::Shutdown);
+            assert!(!root.is_cancelled(), "old handle cancelled the successor");
+        }
         let next = session
             .compile_executable_unit(
                 ExecutableSource::new("after-drop", "afterDrop.m", "ans = 42;"),
@@ -337,14 +356,30 @@ mod tests {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let baseline = ledger.snapshot().live_reserved_bytes;
+            let completed = std::cell::Cell::new(0);
             let measured = session
                 .measure_compiled_workload(
                     &next,
                     std::num::NonZeroUsize::new(2).unwrap(),
                     &InvocationControl::default(),
+                    async |_| {
+                        let mut resumed = false;
+                        futures::future::poll_fn(|cx| {
+                            if std::mem::replace(&mut resumed, true) {
+                                std::task::Poll::Ready(())
+                            } else {
+                                cx.waker().wake_by_ref();
+                                std::task::Poll::Pending
+                            }
+                        })
+                        .await;
+                        completed.set(completed.get() + 1);
+                        Ok(())
+                    },
                 )
                 .await
                 .unwrap();
+            assert_eq!(completed.get(), 2);
             let Value::Tensor(samples) = measured.value() else {
                 panic!("one exact double timing column");
             };
