@@ -291,11 +291,40 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         {
             set_vm_pc(*pc);
             interp_engine::check_cancelled(&context.runtime)?;
-            statement_stop
-                .take()
-                .expect("matched selected stop")
-                .stop(&context.runtime, bytecode, site)
+            let stop_here = if let Some(condition) = site.condition() {
+                let selected = crate::call::builtins::DynamicBuiltinSource {
+                    source_id: bytecode
+                        .source_id
+                        .and_then(|source| source.resolve_in(&context.runtime)),
+                    driver: context.process_driver.clone(),
+                    dynamic_admission: context.dynamic_eval_admission.clone(),
+                };
+                let passed = crate::call::builtins::evaluate_debugger_condition(
+                    &context.runtime,
+                    condition,
+                    function_registry,
+                    selected,
+                )
                 .await?;
+                // Evaluation can yield to the host. A cleared or replaced
+                // condition must not suspend under its earlier decision.
+                passed
+                    && statement_stop
+                        .as_ref()
+                        .expect("condition has a selected stop")
+                        .pending_at(&context.runtime, *pc)?
+                        .as_ref()
+                        == Some(&site)
+            } else {
+                true
+            };
+            if stop_here {
+                statement_stop
+                    .take()
+                    .expect("matched selected stop")
+                    .stop(&context.runtime, bytecode, site)
+                    .await?;
+            }
             interp_engine::check_cancelled(&context.runtime)?;
         }
         if let Some(sites) = bytecode.coverage_sites.get(*pc) {

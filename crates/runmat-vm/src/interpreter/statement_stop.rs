@@ -5,6 +5,7 @@ use futures::channel::oneshot;
 use runmat_execution::{CancellationToken, FunctionBindingOrigin};
 use runmat_runtime::context::host_allocation::require_unbounded_workspace;
 use runmat_runtime::context::{RuntimeContext, RuntimeContextLocalId};
+use runmat_runtime::debug_context::breakpoints::SourceBreakpoint;
 use runmat_runtime::source_context::{RuntimeSourceRef, SelectedProgramSourceOwner};
 use runmat_runtime::{build_runtime_error, GpuGatherRetry, RuntimeError};
 use runmat_types::{ProgramPointId, Span};
@@ -27,7 +28,7 @@ enum StopTarget {
     },
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct StopCoordinates {
     line: u64,
     pc: usize,
@@ -35,6 +36,20 @@ pub(crate) struct StopCoordinates {
     point: ProgramPointId,
     source: RuntimeSourceRef,
     span: Span,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct PendingStatementStop {
+    site: StopCoordinates,
+    registered: Option<SourceBreakpoint>,
+}
+
+impl PendingStatementStop {
+    pub(crate) fn condition(&self) -> Option<&str> {
+        self.registered
+            .as_ref()
+            .and_then(SourceBreakpoint::condition)
+    }
 }
 
 impl From<&SelectedStatementSite<'_>> for StopCoordinates {
@@ -164,9 +179,12 @@ impl StatementStop {
         &self,
         runtime: &RuntimeContext,
         pc: usize,
-    ) -> Result<Option<StopCoordinates>, RuntimeError> {
+    ) -> Result<Option<PendingStatementStop>, RuntimeError> {
         match &self.target {
-            StopTarget::Explicit(site) => Ok((site.pc == pc).then_some(*site)),
+            StopTarget::Explicit(site) => Ok((site.pc == pc).then_some(PendingStatementStop {
+                site: *site,
+                registered: None,
+            })),
             StopTarget::Registered { owner, sites } => {
                 let Some(site) = sites.get(&pc) else {
                     return Ok(None);
@@ -176,14 +194,10 @@ impl StatementStop {
                 else {
                     return Ok(None);
                 };
-                if breakpoint.condition().is_some() {
-                    return Err(build_runtime_error(
-                        "the registered stop requires a debugger condition evaluator",
-                    )
-                    .with_identifier("RunMat:Debug:ConditionUnavailable")
-                    .build());
-                }
-                Ok(Some(*site))
+                Ok(Some(PendingStatementStop {
+                    site: *site,
+                    registered: Some(breakpoint),
+                }))
             }
         }
     }
@@ -192,9 +206,10 @@ impl StatementStop {
         self,
         runtime: &RuntimeContext,
         bytecode: &Bytecode,
-        site: StopCoordinates,
+        pending: PendingStatementStop,
     ) -> Result<(), RuntimeError> {
         self.check_authority(runtime)?;
+        let site = pending.site;
         let (source, point, pc) = (site.source, site.point, site.pc);
         let check_site = || {
             if bytecode.source_id != Some(BytecodeSourceRef::Runtime(source))

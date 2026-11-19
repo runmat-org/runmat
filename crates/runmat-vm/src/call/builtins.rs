@@ -346,7 +346,7 @@ async fn execute_dynamic_workspace_builtin(
                     dynamic_admission: dynamic_admission.clone(),
                     driver: driver.clone(),
                     runtime: runtime.clone(),
-                    commit_workspace_on_error: false,
+                    target_effect: WorkspaceEvalTargetEffect::CommitOnSuccess,
                     terminal_output: DynamicTerminalOutput::Preserve,
                     empty_value_when_no_result: false,
                 },
@@ -395,7 +395,7 @@ async fn execute_dynamic_workspace_builtin(
                     dynamic_admission: dynamic_admission.clone(),
                     driver: driver.clone(),
                     runtime: runtime.clone(),
-                    commit_workspace_on_error: false,
+                    target_effect: WorkspaceEvalTargetEffect::CommitOnSuccess,
                     terminal_output: if requested_outputs == 1 {
                         DynamicTerminalOutput::Capture
                     } else {
@@ -430,7 +430,7 @@ async fn execute_dynamic_workspace_builtin(
                     dynamic_admission: dynamic_admission.clone(),
                     driver: driver.clone(),
                     runtime: runtime.clone(),
-                    commit_workspace_on_error: false,
+                    target_effect: WorkspaceEvalTargetEffect::CommitOnSuccess,
                     terminal_output: DynamicTerminalOutput::Preserve,
                     empty_value_when_no_result: false,
                 },
@@ -471,7 +471,7 @@ async fn execute_dynamic_workspace_builtin(
                     dynamic_admission,
                     driver,
                     runtime: runtime.clone(),
-                    commit_workspace_on_error: true,
+                    target_effect: WorkspaceEvalTargetEffect::CommitIncludingFailures,
                     terminal_output: DynamicTerminalOutput::Preserve,
                     empty_value_when_no_result: false,
                 },
@@ -619,9 +619,58 @@ struct WorkspaceEvalRequest {
     dynamic_admission: Option<crate::interpreter::dynamic_admission::DynamicEvalAdmissionPort>,
     driver: Option<crate::interpreter::process_driver::ProcessDriverHandle>,
     runtime: runmat_runtime::context::RuntimeContext,
-    commit_workspace_on_error: bool,
+    target_effect: WorkspaceEvalTargetEffect,
     terminal_output: DynamicTerminalOutput,
     empty_value_when_no_result: bool,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum WorkspaceEvalTargetEffect {
+    CommitOnSuccess,
+    CommitIncludingFailures,
+    DebuggerCondition,
+}
+
+/// Evaluate one expression against the exact reached frame. The compiler uses
+/// the same name/slot capture and selected dispatch as eval, but drops the
+/// child workspace snapshot instead of publishing it back into the frame.
+pub(crate) async fn evaluate_debugger_condition(
+    runtime: &runmat_runtime::context::RuntimeContext,
+    condition: &str,
+    function_registry: &FunctionRegistry,
+    selected: DynamicBuiltinSource,
+) -> Result<bool, RuntimeError> {
+    const LABEL: &str = "<breakpoint condition>";
+    let source_lease = dynamic_source_context(runtime, LABEL, condition, selected.source_id)?;
+    let result = eval_workspace_source(
+        WorkspaceEvalRequest {
+            builtin: "dbstop",
+            target: WorkspaceTarget::Current,
+            source: condition.to_owned(),
+            source_label: LABEL.to_owned(),
+            requested_outputs: 1,
+            source_ref: Some(source_lease.source_ref()),
+            source_lease: Some(source_lease),
+            caller_source_id: selected.source_id,
+            dynamic_admission: selected.dynamic_admission,
+            driver: selected.driver,
+            runtime: runtime.clone(),
+            target_effect: WorkspaceEvalTargetEffect::DebuggerCondition,
+            terminal_output: DynamicTerminalOutput::Suppress,
+            empty_value_when_no_result: true,
+        },
+        function_registry,
+    )
+    .await?;
+    match result.value() {
+        Value::Bool(value) => Ok(*value),
+        Value::LogicalArray(value) if value.len() == 1 => Ok(value.data[0] != 0),
+        _ => Err(runmat_runtime::build_runtime_error(
+            "breakpoint condition must evaluate to a logical scalar",
+        )
+        .with_identifier("RunMat:Debug:InvalidConditionResult")
+        .build()),
+    }
 }
 
 /// One compiler invocation, before and after eval's caller-workspace binding.
@@ -1147,11 +1196,20 @@ async fn eval_workspace_source(
         dynamic_admission,
         driver,
         runtime,
-        commit_workspace_on_error,
+        target_effect,
         terminal_output,
         empty_value_when_no_result,
     } = request;
     check_dynamic_workspace_source_policy(&runtime, builtin)?;
+    if target_effect == WorkspaceEvalTargetEffect::DebuggerCondition
+        && (target != WorkspaceTarget::Current
+            || !has_workspace_target_in_context(&runtime, target))
+    {
+        return Err(mex(
+            "DynamicWorkspaceUnavailable",
+            "dbstop requires the exact reached workspace frame",
+        ));
+    }
     let options = runtime_dynamic_eval_options(&runtime);
     // An explicit base selector in a detached source-evaluation frame must
     // not alias that frame. Its typed admission selects the session owner;
@@ -1287,6 +1345,18 @@ async fn eval_workspace_source(
             })
         };
         let ast = std::rc::Rc::new(parse_dynamic_eval(builtin, &source)?);
+        let result_capture = if target_effect == WorkspaceEvalTargetEffect::DebuggerCondition {
+            if !matches!(ast.body.as_slice(), [runmat_parser::Stmt::ExprStmt(..)]) {
+                return Err(runmat_runtime::build_runtime_error(
+                    "breakpoint condition must contain one expression",
+                )
+                .with_identifier("RunMat:Debug:InvalidCondition")
+                .build());
+            }
+            DynamicEvalResultCapture::ExpressionStatement
+        } else {
+            DynamicEvalResultCapture::TerminalExpression(terminal_output)
+        };
         // A closure inside this source may be created only after earlier script
         // effects mutate path or workspace state. Source selection therefore
         // belongs to CreateSemanticClosure, never this eval-entry boundary.
@@ -1300,7 +1370,7 @@ async fn eval_workspace_source(
             function_registry: &function_registry,
             source_ref,
             requested_outputs,
-            result_capture: DynamicEvalResultCapture::TerminalExpression(terminal_output),
+            result_capture,
             select_product: dynamic_admission
                 .as_ref()
                 .map(|_| &requires_product as DynamicProductSelector<'_>),
@@ -1446,7 +1516,9 @@ async fn eval_workspace_source(
                     runmat_runtime::execution::RootedValue::new(value)
                         .map_err(|error| error.into_runtime_error())
                 });
-                if let Some(snapshot) = updated_workspace {
+                if let Some(snapshot) = updated_workspace
+                    .filter(|_| target_effect != WorkspaceEvalTargetEffect::DebuggerCondition)
+                {
                     let (_workspace_roots, snapshot, report) = snapshot.into_parts();
                     target
                         .commit(&continuation_runtime, snapshot, report)
@@ -1456,7 +1528,7 @@ async fn eval_workspace_source(
                 Ok::<_, RuntimeError>(result)
             })?,
         Err(err) => {
-            if commit_workspace_on_error {
+            if target_effect == WorkspaceEvalTargetEffect::CommitIncludingFailures {
                 if let Some(snapshot) = updated_workspace {
                     let (_workspace_roots, snapshot, report) = snapshot.into_parts();
                     target
