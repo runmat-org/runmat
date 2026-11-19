@@ -101,6 +101,16 @@ fn classdef_parses_class_level_attributes() {
         }
         _ => panic!("expected classdef"),
     }
+    let src = "classdef (~Hidden, Abstract=false) A\nend";
+    let Stmt::ClassDef { attributes, .. } = single_stmt(src) else {
+        panic!("classdef");
+    };
+    assert_eq!(attributes.len(), 2);
+    assert_eq!(attributes[0].name, "Hidden");
+    assert_eq!(attributes[0].value.as_deref(), Some("false"));
+    assert_eq!(attributes[0].span.start, src.find('~').unwrap());
+    assert_eq!(attributes[1].name, "Abstract");
+    assert_eq!(attributes[1].value.as_deref(), Some("false"));
 }
 
 #[test]

@@ -186,11 +186,13 @@ impl Parser {
             if self.consume(&Token::RParen) {
                 break;
             }
+            let attribute_start = self.tokens.get(self.pos).map(|token| token.position);
+            let negated = self.consume(&Token::Tilde);
             match self.peek_token() {
                 Some(token) if token.can_be_identifier() => {
-                    let start = self.tokens[self.pos].position;
+                    let start = attribute_start.unwrap_or(self.tokens[self.pos].position);
                     let name = self.next().expect("peeked attribute identifier").lexeme;
-                    let mut value: Option<String> = None;
+                    let mut value = negated.then(|| "false".to_owned());
                     if self.consume(&Token::Assign) {
                         value = self.parse_attribute_value();
                     }
