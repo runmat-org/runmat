@@ -35,6 +35,9 @@ pub(in crate::builtins::deep_learning) enum HostStep<'a> {
     Elu {
         alpha: f64,
     },
+    Gelu {
+        approximation: runmat_builtins::DeepLearningGeluApproximation,
+    },
     Softmax,
     Dropout {
         probability: f64,
@@ -118,6 +121,9 @@ pub(super) enum PinnedStep {
     Elu {
         alpha: f64,
     },
+    Gelu {
+        approximation: runmat_builtins::DeepLearningGeluApproximation,
+    },
     Softmax,
     Dropout,
     Convolution1d {
@@ -158,6 +164,9 @@ impl PinnedStep {
             },
             HostStep::Relu => Self::Relu,
             HostStep::Elu { alpha } => Self::Elu { alpha: *alpha },
+            HostStep::Gelu { approximation } => Self::Gelu {
+                approximation: *approximation,
+            },
             HostStep::Softmax => Self::Softmax,
             HostStep::Dropout { .. } => Self::Dropout,
             HostStep::Convolution1d {

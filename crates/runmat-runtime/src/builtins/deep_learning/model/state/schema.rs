@@ -78,6 +78,7 @@ pub(super) fn keys(layers: &[Value], function: &'static str) -> BuiltinResult<Ve
                     | DeepLearningLayerKind::GlobalAveragePooling1D
                     | DeepLearningLayerKind::Relu
                     | DeepLearningLayerKind::Elu
+                    | DeepLearningLayerKind::Gelu
                     | DeepLearningLayerKind::Dropout
                     | DeepLearningLayerKind::Softmax
                     | DeepLearningLayerKind::ClassificationOutput

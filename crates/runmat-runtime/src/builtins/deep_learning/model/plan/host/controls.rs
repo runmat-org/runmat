@@ -2,7 +2,7 @@
 use crate::builtins::deep_learning::arguments::DeepLearningObjectEdit as _;
 use runmat_builtins::{
     DeepLearningConvolutionPaddingMode, DeepLearningConvolutionPaddingValueMode,
-    DeepLearningLayerKind as K, DeepLearningLayerOption as O,
+    DeepLearningGeluApproximation, DeepLearningLayerKind as K, DeepLearningLayerOption as O,
     DeepLearningLayerStructuralProperty as P, DeepLearningNormalizationAxes,
     DeepLearningRecurrentGateActivation, DeepLearningRecurrentOutputMode,
     DeepLearningRecurrentStateActivation,
@@ -20,12 +20,16 @@ use crate::BuiltinResult;
 
 #[derive(Clone, Copy)]
 pub(in crate::builtins::deep_learning) enum Controls {
-    Input { min_length: usize },
+    Input {
+        min_length: usize,
+    },
     ConfiguredInput,
     ImageSplit,
     ImageZeroCenter,
     ImageZscore,
-    ImageRescale { symmetric: bool },
+    ImageRescale {
+        symmetric: bool,
+    },
     Dense(BiasMode),
     Addition(AdditionAccumulator),
     Convolution(conv::ConvOptions),
@@ -36,8 +40,16 @@ pub(in crate::builtins::deep_learning) enum Controls {
     Normalization(normalization::NormalizationOptions),
     Pooling,
     Relu,
-    Elu { alpha: f64 },
-    Dropout { probability: f64, training: bool },
+    Elu {
+        alpha: f64,
+    },
+    Gelu {
+        approximation: DeepLearningGeluApproximation,
+    },
+    Dropout {
+        probability: f64,
+        training: bool,
+    },
     Softmax,
     Output,
 }
@@ -307,6 +319,23 @@ pub(super) fn decode(
             Controls::Elu { alpha }
         }
         K::Softmax => Controls::Softmax,
+        K::Gelu => {
+            use crate::builtins::common::arg_tokens::scalar_keyword_eq;
+            use DeepLearningGeluApproximation::{Exact, Tanh};
+            let invalid_mode =
+                || deep_learning_error(function, "GELU Approximation must be 'none' or 'tanh'");
+            let value = layer
+                .property(P::Approximation.canonical_name())
+                .ok_or_else(invalid_mode)?;
+            let approximation = if scalar_keyword_eq(value, Exact.canonical_name(), function)? {
+                Exact
+            } else if scalar_keyword_eq(value, Tanh.canonical_name(), function)? {
+                Tanh
+            } else {
+                return Err(invalid_mode());
+            };
+            Controls::Gelu { approximation }
+        }
         K::Dropout => {
             let probability = layer
                 .properties()

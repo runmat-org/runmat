@@ -272,6 +272,7 @@ impl DeepLearningLayerKind {
             | K::GlobalAveragePooling1D
             | K::Relu
             | K::Elu
+            | K::Gelu
             | K::Softmax
             | K::OnnxFlatten
             | K::KerasFlattenCStyle

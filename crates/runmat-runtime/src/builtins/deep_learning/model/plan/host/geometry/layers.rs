@@ -163,6 +163,12 @@ pub(super) fn admit(
                 .map_err(|error| fail(function, error))?;
             Ok(axes.clone())
         }
+        Controls::Gelu { approximation } => {
+            Activation::Gelu { approximation }
+                .admit(precision)
+                .map_err(|error| fail(function, error))?;
+            Ok(axes.clone())
+        }
         Controls::Softmax => {
             softmax::admit(axes, precision).map_err(|error| fail(function, error))?;
             Ok(axes.clone())

@@ -21,6 +21,30 @@ pub use properties::DeepLearningLayerStructuralProperty;
 
 pub const DROPOUT_DEFAULT_PROBABILITY: f64 = 0.5;
 
+/// The stored GELU mode is independent of any source model or importer.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum DeepLearningGeluApproximation {
+    Exact,
+    Tanh,
+}
+
+impl DeepLearningGeluApproximation {
+    pub const fn canonical_name(self) -> &'static str {
+        match self {
+            Self::Exact => "none",
+            Self::Tanh => "tanh",
+        }
+    }
+
+    pub fn from_name(value: &str) -> Option<Self> {
+        match value {
+            "none" => Some(Self::Exact),
+            "tanh" => Some(Self::Tanh),
+            _ => None,
+        }
+    }
+}
+
 pub fn valid_dropout_probability(value: f64) -> bool {
     (0.0..1.0).contains(&value)
 }
@@ -55,6 +79,7 @@ mod tests {
                 && !kind.is_spatial_pool()
                 && !kind.has_numbered_data_inputs()
                 && !kind.is_image_flatten()
+                && *kind != DeepLearningLayerKind::Gelu
         });
         for (name, kind) in names.into_iter().zip(constructors) {
             assert_eq!(DeepLearningLayerKind::from_constructor(name), Some(kind));
@@ -68,6 +93,7 @@ mod tests {
             DeepLearningLayerKind::GroupedConvolution2D,
             DeepLearningLayerKind::OnnxFlatten,
             DeepLearningLayerKind::KerasFlattenCStyle,
+            DeepLearningLayerKind::Gelu,
         ] {
             assert_eq!(
                 DeepLearningLayerKind::from_identity(&kind.class().owned()),

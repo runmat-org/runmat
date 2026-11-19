@@ -164,6 +164,33 @@ fn legacy_network_mat_roundtrip_restores_typed_layers_and_prediction() {
         block_on(writer.scope(async {
             let series = fixture(SERIES_NETWORK_CLASS).await;
             let dag = fixture(DAG_NETWORK_CLASS).await;
+            let mut gelu_layers = stored_layers(assert_layer_column(&series), "test")
+                .unwrap()
+                .to_vec();
+            gelu_layers.push(
+                crate::builtins::deep_learning::layer_helpers::layer_object(
+                    runmat_types::standard::GELU_LAYER_CLASS,
+                    "GELU",
+                    vec![(
+                        "Approximation",
+                        Value::CharArray(runmat_value::CharArray::new_row("tanh")),
+                    )],
+                    std::collections::BTreeMap::from([(
+                        runmat_builtins::DeepLearningLayerOption::Name,
+                        Value::string("activation"),
+                    )]),
+                    "test",
+                )
+                .unwrap(),
+            );
+            let gelu = super::super::network_object_from_layer_graph(
+                SERIES_NETWORK_CLASS,
+                CellArray::new(gelu_layers, 3, 1).unwrap(),
+                None,
+                std::collections::BTreeMap::new(),
+                "test",
+            )
+            .unwrap();
             let mut legacy_dag = assert_layer_column(&dag).clone();
             let series_payload =
                 mat_layer_collection_properties(assert_layer_column(&series), Some(&writer))
@@ -202,6 +229,7 @@ fn legacy_network_mat_roundtrip_restores_typed_layers_and_prediction() {
                 ("series", series),
                 ("dag", dag),
                 ("legacyDag", Value::Object(legacy_dag)),
+                ("gelu", gelu),
             ] {
                 let member =
                     standard_substruct_fixture_from_parts(".", Value::string(name)).unwrap();
@@ -270,6 +298,60 @@ fn legacy_network_mat_roundtrip_restores_typed_layers_and_prediction() {
         };
         assert_eq!(y.as_f64_slice().unwrap(), &[15., 20.]);
     }
+
+    let Some(Value::Object(gelu_network)) = loaded.fields.get("gelu") else {
+        panic!("restored mixed GELU network");
+    };
+    let Some(Value::ObjectArray(layers)) = gelu_network.property("Layers") else {
+        panic!("typed mixed layer column");
+    };
+    assert_eq!(layers.shape(), [3, 1]);
+    let Value::Object(gelu) = &layers.data()[2] else {
+        panic!("restored GELU layer")
+    };
+    assert!(gelu.is_class(runmat_types::standard::GELU_LAYER_CLASS));
+    assert_eq!(
+        crate::builtins::deep_learning::scalar_text(
+            gelu.property("Approximation").unwrap(),
+            "test"
+        )
+        .unwrap(),
+        "tanh"
+    );
+    let prediction = block_on(
+        reader.scope(super::super::predict_deep_learning_object_in_runtime(
+            Some(&reader),
+            Some(1),
+            gelu_network.clone(),
+            Value::Tensor(Tensor::new(vec![0., -1., -1., 1.], vec![2, 2]).unwrap()),
+            builtin_arguments(vec![]),
+        )),
+    )
+    .unwrap();
+    let [Value::Tensor(y)] = prediction.as_slice() else {
+        panic!("numeric GELU prediction")
+    };
+    for (actual, expected) in y
+        .as_f64_slice()
+        .unwrap()
+        .iter()
+        .zip([-0.04540230591222494, 1.954597694087775])
+    {
+        assert!((actual - expected).abs() < 1e-13);
+    }
+
+    let mut invalid_gelu = gelu.clone();
+    invalid_gelu
+        .replace_dl_property("Approximation", Value::string("fast"))
+        .unwrap();
+    assert!(
+        crate::builtins::deep_learning::layers::reconcile_serialized_layer(
+            &mut invalid_gelu,
+            runmat_builtins::DeepLearningLayerKind::Gelu,
+            Some(&reader),
+        )
+        .is_err()
+    );
 }
 
 #[cfg(not(target_arch = "wasm32"))]

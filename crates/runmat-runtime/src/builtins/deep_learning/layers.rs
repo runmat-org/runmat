@@ -428,6 +428,7 @@ pub(crate) fn serialized_layer_kind(
                 | DeepLearningLayerKind::Addition
                 | DeepLearningLayerKind::Relu
                 | DeepLearningLayerKind::Elu
+                | DeepLearningLayerKind::Gelu
                 | DeepLearningLayerKind::Softmax
                 | DeepLearningLayerKind::Convolution2D
                 | DeepLearningLayerKind::GroupedConvolution2D
@@ -526,6 +527,7 @@ pub(crate) fn reconcile_serialized_layer(
         }
         DeepLearningLayerKind::Relu
         | DeepLearningLayerKind::Elu
+        | DeepLearningLayerKind::Gelu
         | DeepLearningLayerKind::Softmax
         | DeepLearningLayerKind::Convolution2D
         | DeepLearningLayerKind::GroupedConvolution2D

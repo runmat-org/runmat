@@ -206,6 +206,7 @@ impl Encoder {
             DeepLearningLayerKind::GroupedConvolution2D => 22,
             DeepLearningLayerKind::OnnxFlatten => 23,
             DeepLearningLayerKind::KerasFlattenCStyle => 24,
+            DeepLearningLayerKind::Gelu => 25,
         });
     }
 
@@ -335,6 +336,13 @@ impl Encoder {
             Controls::Elu { alpha } => {
                 self.tag(7);
                 self.count(alpha.to_bits());
+            }
+            Controls::Gelu { approximation } => {
+                self.tag(31);
+                self.tag(match approximation {
+                    runmat_builtins::DeepLearningGeluApproximation::Exact => 0,
+                    runmat_builtins::DeepLearningGeluApproximation::Tanh => 1,
+                });
             }
             Controls::Softmax => self.tag(8),
             Controls::Output => self.tag(9),

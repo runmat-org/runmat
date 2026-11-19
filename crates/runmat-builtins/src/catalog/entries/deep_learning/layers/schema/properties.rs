@@ -24,6 +24,7 @@ pub enum DeepLearningLayerStructuralProperty {
     AdditionAccumulator,
     NumHiddenUnits,
     Alpha,
+    Approximation,
     Probability,
     NumInputs,
     InputNames,
@@ -53,6 +54,7 @@ impl DeepLearningLayerStructuralProperty {
         Self::AdditionAccumulator,
         Self::NumHiddenUnits,
         Self::Alpha,
+        Self::Approximation,
         Self::Probability,
         Self::NumInputs,
         Self::InputNames,
@@ -82,6 +84,7 @@ impl DeepLearningLayerStructuralProperty {
             Self::AdditionAccumulator => "_AccumulatorPolicy",
             Self::NumHiddenUnits => "NumHiddenUnits",
             Self::Alpha => "Alpha",
+            Self::Approximation => "Approximation",
             Self::Probability => "Probability",
             Self::NumInputs => "NumInputs",
             Self::InputNames => "InputNames",
@@ -122,11 +125,12 @@ impl DeepLearningLayerStructuralProperty {
             Self::HasUnpoolingOutputs => matches!(kind, K::MaxPooling2D),
             Self::NumHiddenUnits => matches!(kind, K::Lstm | K::Bilstm | K::Gru),
             Self::Alpha => matches!(kind, K::Elu),
+            Self::Approximation => matches!(kind, K::Gelu),
             Self::Probability => matches!(kind, K::Dropout),
             Self::NumInputs | Self::InputNames | Self::NumOutputs | Self::OutputNames => {
                 matches!(
                     kind,
-                    K::Input | K::ImageInput | K::Dropout | K::Gru | K::Softmax
+                    K::Input | K::ImageInput | K::Dropout | K::Gru | K::Gelu | K::Softmax
                 ) || kind.is_spatial_convolution()
                     || kind.is_spatial_pool()
                     || kind.is_image_flatten()

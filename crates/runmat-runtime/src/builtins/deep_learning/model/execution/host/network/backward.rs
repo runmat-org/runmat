@@ -113,6 +113,21 @@ pub(in crate::builtins::deep_learning) fn backward_in_runtime(
                 StepGradients::None,
             ),
             (
+                PinnedStep::Gelu { approximation },
+                HostValue::Real(input),
+                HostValue::Real(dy),
+                StepCache::None,
+            ) => (
+                HostValue::Real(activation::backward(
+                    input,
+                    dy,
+                    activation::Activation::Gelu {
+                        approximation: *approximation,
+                    },
+                )?),
+                StepGradients::None,
+            ),
+            (
                 PinnedStep::Softmax,
                 HostValue::Real(_),
                 HostValue::Real(dy),

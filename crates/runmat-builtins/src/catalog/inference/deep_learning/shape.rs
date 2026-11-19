@@ -179,6 +179,7 @@ pub(super) fn output_shape(
             DeepLearningLayerKind::LayerNormalization
             | DeepLearningLayerKind::Relu
             | DeepLearningLayerKind::Elu
+            | DeepLearningLayerKind::Gelu
             | DeepLearningLayerKind::Dropout
             | DeepLearningLayerKind::Softmax
             | DeepLearningLayerKind::ClassificationOutput

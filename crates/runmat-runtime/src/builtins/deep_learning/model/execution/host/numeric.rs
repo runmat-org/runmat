@@ -20,6 +20,8 @@ pub(in crate::builtins::deep_learning) trait Real:
     fn sqrt(self) -> Self;
     fn exp(self) -> Self;
     fn ln(self) -> Self;
+    fn erfc(self) -> Self;
+    fn tanh(self) -> Self;
 }
 
 impl Real for f32 {
@@ -50,6 +52,12 @@ impl Real for f32 {
     fn ln(self) -> Self {
         self.ln()
     }
+    fn erfc(self) -> Self {
+        libm::erfcf(self)
+    }
+    fn tanh(self) -> Self {
+        self.tanh()
+    }
 }
 
 impl Real for f64 {
@@ -79,5 +87,11 @@ impl Real for f64 {
     }
     fn ln(self) -> Self {
         self.ln()
+    }
+    fn erfc(self) -> Self {
+        libm::erfc(self)
+    }
+    fn tanh(self) -> Self {
+        self.tanh()
     }
 }

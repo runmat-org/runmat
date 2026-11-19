@@ -261,6 +261,7 @@ impl PreparedHostNetwork<'_> {
                     Controls::Pooling => HostStep::GlobalAveragePooling1d,
                     Controls::Relu => HostStep::Relu,
                     Controls::Elu { alpha } => HostStep::Elu { alpha },
+                    Controls::Gelu { approximation } => HostStep::Gelu { approximation },
                     Controls::Softmax => HostStep::Softmax,
                     Controls::Dropout {
                         probability,

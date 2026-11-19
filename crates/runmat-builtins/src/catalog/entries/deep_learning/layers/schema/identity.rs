@@ -37,6 +37,7 @@ pub enum DeepLearningLayerKind {
     Softmax,
     ClassificationOutput,
     RegressionOutput,
+    Gelu,
 }
 
 impl DeepLearningLayerKind {
@@ -77,7 +78,7 @@ impl DeepLearningLayerKind {
         }
     }
 
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Input,
         Self::FeatureInput,
         Self::SequenceInput,
@@ -103,6 +104,7 @@ impl DeepLearningLayerKind {
         Self::Softmax,
         Self::ClassificationOutput,
         Self::RegressionOutput,
+        Self::Gelu,
     ];
 
     pub const fn class(self) -> StaticClassIdentity {
@@ -134,6 +136,7 @@ impl DeepLearningLayerKind {
             Self::Softmax => SOFTMAX_LAYER_CLASS,
             Self::ClassificationOutput => CLASSIFICATION_OUTPUT_LAYER_CLASS,
             Self::RegressionOutput => REGRESSION_OUTPUT_LAYER_CLASS,
+            Self::Gelu => runmat_types::standard::GELU_LAYER_CLASS,
         }
     }
 

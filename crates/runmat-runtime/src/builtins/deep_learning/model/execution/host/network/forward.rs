@@ -406,6 +406,20 @@ fn apply(
                 Vec::new(),
             ))
         }
+        (HostStep::Gelu { approximation }, HostValue::Real(input)) => {
+            let output = activation::forward(
+                input,
+                activation::Activation::Gelu {
+                    approximation: *approximation,
+                },
+            )?;
+            Ok((
+                HostValue::Real(output),
+                axes.clone(),
+                StepCache::None,
+                Vec::new(),
+            ))
+        }
         (HostStep::Softmax, HostValue::Real(input)) => {
             let output = softmax::forward(input, axes)?;
             let cache = if capture {

@@ -442,6 +442,7 @@ fn lower_for_purpose(
                     .with_layout(GpuTensorLayout::Contiguous);
             }
             Controls::Recurrent(_)
+            | Controls::Gelu { .. }
             | Controls::SpatialConvolution(_)
             | Controls::SpatialPooling(_)
             | Controls::FlattenImage(_)

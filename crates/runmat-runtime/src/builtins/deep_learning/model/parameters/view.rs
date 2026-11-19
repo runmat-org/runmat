@@ -492,6 +492,7 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
             Some(
                 DeepLearningLayerKind::Relu
                 | DeepLearningLayerKind::Elu
+                | DeepLearningLayerKind::Gelu
                 | DeepLearningLayerKind::Dropout
                 | DeepLearningLayerKind::Softmax
                 | DeepLearningLayerKind::ClassificationOutput

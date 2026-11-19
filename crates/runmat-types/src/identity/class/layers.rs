@@ -18,6 +18,8 @@ pub const RELU_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.ReLULayer");
 pub const ELU_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.ELULayer");
+pub const GELU_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.cnn.layer.GELULayer");
 pub const SOFTMAX_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.SoftmaxLayer");
 pub const CLASSIFICATION_OUTPUT_LAYER_CLASS: StaticClassIdentity =
@@ -70,6 +72,7 @@ pub fn layer_array_leaf(identity: &ClassIdentity) -> Option<StaticClassIdentity>
         DROPOUT_LAYER_CLASS,
         RELU_LAYER_CLASS,
         ELU_LAYER_CLASS,
+        GELU_LAYER_CLASS,
         SOFTMAX_LAYER_CLASS,
         CLASSIFICATION_OUTPUT_LAYER_CLASS,
         REGRESSION_OUTPUT_LAYER_CLASS,

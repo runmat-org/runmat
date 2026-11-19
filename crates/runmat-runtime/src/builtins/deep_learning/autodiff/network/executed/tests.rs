@@ -99,6 +99,7 @@ fn network(kind: K, dtype: NumericDType) -> crate::execution::RootedValue {
             ("Offset", filled(0.1, &[2, 1], dtype)),
         ],
         K::Elu => vec![("Alpha", Value::Num(1.2))],
+        K::Gelu => vec![("Approximation", Value::string("tanh"))],
         K::Relu | K::Softmax | K::GlobalAveragePooling1D => Vec::new(),
         _ => panic!("executing layer fixture"),
     };
@@ -162,6 +163,7 @@ fn public_forward_tape_uses_every_numerical_layer_and_matches_finite_differences
             K::GlobalAveragePooling1D,
             K::Relu,
             K::Elu,
+            K::Gelu,
             K::Softmax,
         ] {
             let net = network(kind, dtype);
