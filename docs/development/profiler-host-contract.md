@@ -212,6 +212,11 @@ canonical ordered structure and character owners. Finite contexts admit every
 character payload, shape, map and key; ordinary contexts use their established
 owners. HistorySize must have an exact double representation. The fixed mmex
 requested detail level does not certify native/MEX observation coverage.
+The selected language adapter retains the original cancellation generation and
+allocation policy while it yields, converts arguments and projects status. A
+new generation cannot complete an earlier command, even when both remain
+uncancelled. The Rust embedding control and snapshot transitions still apply
+their own operation-specific fences.
 
 Info stops collection and returns a Rust `ProfilerInfoProjection` retaining
 real separately funded observations and typed report prerequisites. Converting

@@ -13,19 +13,45 @@ use runmat_value::{IntValue, Utf16CodeUnit, Utf16TextCopyError, Utf8Text, Value}
 use std::fmt::Write;
 
 pub fn convert(value: &Value, runtime: Option<&RuntimeContext>) -> Result<Utf8Text, RuntimeError> {
+    convert_with(
+        value,
+        |text| retain(text, runtime),
+        |units| copy_chars(units, runtime),
+        |text| copy_str(text, runtime),
+    )
+}
+
+/// Convert a scalar argument without selecting a replacement allocation owner.
+pub(crate) fn convert_captured(
+    value: &Value,
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+) -> Result<Utf8Text, RuntimeError> {
+    convert_with(
+        value,
+        |text| retain_captured(text, runtime, captured),
+        |units| copy_chars_captured(units, runtime, captured),
+        |text| copy_parts_captured(&[text], runtime, captured),
+    )
+}
+
+fn convert_with(
+    value: &Value,
+    retain_text: impl FnOnce(&Utf8Text) -> Result<Utf8Text, RuntimeError>,
+    copy_units: impl FnOnce(&[Utf16CodeUnit]) -> Result<Utf8Text, RuntimeError>,
+    copy_formatted: impl FnOnce(&str) -> Result<Utf8Text, RuntimeError>,
+) -> Result<Utf8Text, RuntimeError> {
     match value {
-        Value::String(text) => retain(
+        Value::String(text) => retain_text(
             text.text_ref()
                 .ok_or_else(|| invalid("cannot convert missing string to scalar text"))?,
-            runtime,
         ),
         Value::StringArray(array) => {
             if array.data().len() == 1 {
-                retain(
+                retain_text(
                     array.data()[0]
                         .text_ref()
                         .ok_or_else(|| invalid("cannot convert missing string to scalar text"))?,
-                    runtime,
                 )
             } else {
                 Err(invalid("cannot convert string array to scalar string"))
@@ -38,19 +64,19 @@ pub fn convert(value: &Value, runtime: Option<&RuntimeContext>) -> Result<Utf8Te
                 ));
             }
             array.validate_layout().map_err(invalid)?;
-            copy_chars(array.data(), runtime)
+            copy_units(array.data())
         }
-        Value::Num(value) => formatted(value, runtime),
-        Value::Bool(value) => formatted(value, runtime),
+        Value::Num(value) => formatted(value, copy_formatted),
+        Value::Bool(value) => formatted(value, copy_formatted),
         Value::Int(value) => match value {
-            IntValue::I8(v) => formatted(v, runtime),
-            IntValue::I16(v) => formatted(v, runtime),
-            IntValue::I32(v) => formatted(v, runtime),
-            IntValue::I64(v) => formatted(v, runtime),
-            IntValue::U8(v) => formatted(v, runtime),
-            IntValue::U16(v) => formatted(v, runtime),
-            IntValue::U32(v) => formatted(v, runtime),
-            IntValue::U64(v) => formatted(v, runtime),
+            IntValue::I8(v) => formatted(v, copy_formatted),
+            IntValue::I16(v) => formatted(v, copy_formatted),
+            IntValue::I32(v) => formatted(v, copy_formatted),
+            IntValue::I64(v) => formatted(v, copy_formatted),
+            IntValue::U8(v) => formatted(v, copy_formatted),
+            IntValue::U16(v) => formatted(v, copy_formatted),
+            IntValue::U32(v) => formatted(v, copy_formatted),
+            IntValue::U64(v) => formatted(v, copy_formatted),
         },
         _ => Err(invalid("cannot convert argument to scalar text")),
     }
@@ -282,7 +308,7 @@ impl std::fmt::Write for ScalarText {
 }
 fn formatted(
     value: &impl std::fmt::Display,
-    runtime: Option<&RuntimeContext>,
+    copy: impl FnOnce(&str) -> Result<Utf8Text, RuntimeError>,
 ) -> Result<Utf8Text, RuntimeError> {
     let mut output = ScalarText {
         bytes: [0; 512],
@@ -292,7 +318,7 @@ fn formatted(
         .map_err(|_| invalid("scalar text conversion exceeds its bounded formatter"))?;
     let text =
         std::str::from_utf8(&output.bytes[..output.len]).expect("formatter writes UTF-8 strings");
-    copy_str(text, runtime)
+    copy(text)
 }
 fn admit(
     runtime: Option<&RuntimeContext>,

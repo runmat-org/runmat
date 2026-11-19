@@ -1542,6 +1542,80 @@ fn profiler_report_keeps_original_cancellation_when_host_rebinds_during_capture(
 }
 
 #[test]
+fn profiler_language_ingress_refuses_a_replacement_generation_after_yield() {
+    use crate::context::{ProfilerControlBudget, ProfilerHistoryMode};
+    use crate::execution::{CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService};
+    use std::{error::Error, future::Future, num::NonZeroU64, task::Poll};
+
+    for finite in [false, true] {
+        for (word, outputs) in [("status", 1), ("-nohistory", 0)] {
+            let ledger = finite.then(|| ManagedHostEffectLedger::new(65_536));
+            let ports = ledger
+                .as_ref()
+                .map_or_else(RuntimeServicePorts::default, |ledger| {
+                    RuntimeServicePorts::default()
+                        .with_parallel(Rc::new(ManagedParallel(ledger.clone())))
+                });
+            let execution = RuntimeExecutionService::new().with_cpu_task_turn(
+                CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
+                || {
+                    let mut yielded = false;
+                    Box::pin(futures::future::poll_fn(move |cx| {
+                        if std::mem::replace(&mut yielded, true) {
+                            Poll::Ready(Ok(()))
+                        } else {
+                            cx.waker().wake_by_ref();
+                            Poll::Pending
+                        }
+                    }))
+                },
+            );
+            let original = CancellationSource::new();
+            let successor = CancellationSource::new();
+            let runtime = RuntimeContext::new(Rc::new(execution))
+                .with_service_ports(ports)
+                .with_cancellation_token(original.token());
+            runtime
+                .install_profiler_control_budget(ProfilerControlBudget {
+                    invocations: 4,
+                    lines: 0,
+                    maximum_history: 4,
+                })
+                .unwrap();
+            let args = crate::call::BuiltinArguments::from_borrowed(
+                &[Value::CharArray(runmat_value::CharArray::new_row(word))],
+                Some(&runtime),
+            )
+            .unwrap();
+            let mut call = Box::pin(runtime.dispatch_selected_profile_arguments(args, outputs));
+            let mut cx = std::task::Context::from_waker(futures::task::noop_waker_ref());
+            assert!(call.as_mut().poll(&mut cx).is_pending());
+            let _scope = runtime.scoped_cancellation_token(successor.token());
+            let Poll::Ready(Err(error)) = call.as_mut().poll(&mut cx) else {
+                panic!("a pending profiler command must keep its original generation");
+            };
+            assert!(matches!(
+                error
+                    .source()
+                    .and_then(|source| source.downcast_ref::<ExecutionServiceError>()),
+                Some(ExecutionServiceError::Infrastructure(_))
+            ));
+            assert!(!original.token().is_cancelled());
+            assert!(!runtime.cancellation().is_cancelled());
+            assert_eq!(
+                runtime.profiler_control_status().options.history,
+                ProfilerHistoryMode::Timestamp
+            );
+            drop(call);
+            if let Some(ledger) = ledger {
+                assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+                assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+            }
+        }
+    }
+}
+
+#[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
     use crate::context::profiler::{

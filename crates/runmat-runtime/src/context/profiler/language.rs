@@ -1,6 +1,7 @@
 //! Unregistered language ingress and truthful status/info projection.
 use super::*;
 use crate::call::BuiltinArguments;
+use crate::context::host_allocation::CapturedHostAllocation;
 use crate::execution::RootedValue;
 use runmat_value::{CharArray, Utf8Text, Value};
 
@@ -292,23 +293,22 @@ impl RuntimeContext {
         requested_outputs: usize,
         budget: ProfilerControlBudget,
     ) -> Result<ProfilerLanguageProjection, crate::RuntimeError> {
-        let cancellation = self.cancellation();
-        let owner =
-            HostControlAllocationOwner::capture(self).map_err(|cause| allocation(self, cause))?;
+        let captured =
+            CapturedHostAllocation::capture(self).map_err(|cause| allocation(self, cause))?;
+        let check = || {
+            captured
+                .check(self)
+                .map_err(|cause| allocation(self, cause))
+        };
+        let owner = captured.control_owner();
         let mut tokens: HostControlVec<Utf8Text> =
             HostControlVec::with_capacity(args.len(), owner.as_ref())
                 .map_err(|cause| allocation(self, cause))?;
         let mut cooperation = self.cpu_cooperation();
         for value in args.iter() {
-            cooperation
-                .checkpoint(1)
-                .await
-                .map_err(|cause| cause.into_runtime_error_in_context(Some(self)))?;
-            if let Some(owner) = &owner {
-                owner
-                    .checkpoint(self)
-                    .map_err(|cause| allocation(self, cause))?;
-            }
+            let turn = cooperation.checkpoint(1).await;
+            check()?;
+            turn.map_err(|cause| cause.into_runtime_error_in_context(Some(self)))?;
             let history_size = tokens
                 .last()
                 .is_some_and(|token| token.as_str() == "-historysize");
@@ -320,9 +320,10 @@ impl RuntimeContext {
                         .map_err(invalid)?;
                 let size = u64::try_from(size)
                     .map_err(|_| invalid("history size exceeds supported integer range"))?;
-                crate::call::argument_text::convert(
+                crate::call::argument_text::convert_captured(
                     &Value::Int(runmat_value::IntValue::U64(size)),
-                    Some(self),
+                    self,
+                    &captured,
                 )?
             } else {
                 if !matches!(
@@ -336,7 +337,7 @@ impl RuntimeContext {
                 if let Value::StringArray(array) = value {
                     array.validate_layout().map_err(invalid)?;
                 }
-                crate::call::argument_text::convert(value, Some(self))?
+                crate::call::argument_text::convert_captured(value, self, &captured)?
             };
             tokens
                 .try_push(token)
@@ -351,15 +352,7 @@ impl RuntimeContext {
         if requested_outputs != expected {
             return Err(invalid("controls require zero outputs and status/info require one; implicit display is unqualified"));
         }
-        if cancellation.is_cancelled() {
-            return Err(crate::execution::ExecutionServiceError::Cancelled
-                .into_runtime_error_in_context(Some(self)));
-        }
-        if let Some(owner) = &owner {
-            owner
-                .checkpoint(self)
-                .map_err(|cause| allocation(self, cause))?;
-        }
+        check()?;
         if self
             .profiler_collector_status()
             .is_some_and(|status| status.active != 0)
@@ -386,9 +379,10 @@ impl RuntimeContext {
         match result {
             ProfilerControlResult::Changed => Ok(ProfilerLanguageProjection::Changed),
             ProfilerControlResult::Status(status) => status
-                .project_language_status(self)
+                .project_language_status_captured(self, &captured)
                 .map(ProfilerLanguageProjection::Status),
             ProfilerControlResult::Info(snapshot) => {
+                check()?;
                 Ok(ProfilerLanguageProjection::Info(ProfilerInfoProjection {
                     snapshot,
                 }))
