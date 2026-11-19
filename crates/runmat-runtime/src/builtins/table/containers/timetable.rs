@@ -316,7 +316,7 @@ pub(in crate::builtins::table) fn validate_explicit_row_times(
 ) -> BuiltinResult<()> {
     let field = match value {
         Value::Object(object) if object.is_class(runmat_types::standard::DATETIME) => {
-            object.property(runmat_builtins::DATETIME_SERIAL_PROPERTY)
+            runmat_value::zoned_datetime::civil_serial(object).map_err(invalid_argument)?
         }
         Value::Object(object) if object.is_class(runmat_types::standard::DURATION) => {
             object.property(runmat_builtins::DURATION_DAYS_PROPERTY)

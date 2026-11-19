@@ -6,13 +6,23 @@ use crate::{
 };
 use runmat_types::standard::{
     DATETIME, DATETIME_INSTANT_NANOS_PROPERTY as NANOS,
-    DATETIME_INSTANT_SECONDS_PROPERTY as SECONDS, DATETIME_TIME_ZONE_PROPERTY as ZONE,
+    DATETIME_INSTANT_SECONDS_PROPERTY as SECONDS, DATETIME_SERIAL_PROPERTY as SERIAL,
+    DATETIME_TIME_ZONE_PROPERTY as ZONE,
 };
 
 pub const NANOS_PER_SECOND: u32 = 1_000_000_000;
+pub const MAX_FIXED_OFFSET_SECONDS: i32 = 23 * 3600 + 59 * 60;
 
 pub fn instant_field(name: &str) -> bool {
     matches!(name, SECONDS | NANOS)
+}
+
+/// Reject zone labels and absolute timestamps before handing out civil serials.
+pub fn civil_serial(object: &ObjectInstance) -> Result<Option<&Value>, &'static str> {
+    if ZonedArray::from_object(object)?.is_some() {
+        return Err("this operation does not yet support zoned datetime");
+    }
+    Ok(object.property(SERIAL))
 }
 
 /// Exact signed POSIX seconds with the nonnegative subsecond component.
@@ -83,21 +93,32 @@ impl<'a> ZonedArray<'a> {
         };
         let zone = zone
             .as_str()
-            .filter(|zone| fixed_offset_seconds(zone).is_some())
             .ok_or("zoned datetime requires a fixed-offset TimeZone")?;
-        let seconds = InstantField::new(seconds, NumericDType::I64)?;
-        let nanos = InstantField::new(nanos, NumericDType::U32)?;
-        if object.property("__serial").is_some()
-            || seconds.shape() != nanos.shape()
-            || seconds.len() != nanos.len()
-        {
+        if object.property(SERIAL).is_some() {
             return Err("zoned datetime has inconsistent absolute-instant storage");
         }
-        Ok(Some(Self {
+        Self::from_fields(seconds, nanos, zone).map(Some)
+    }
+
+    /// Validate candidate planes before assigning a datetime class identity.
+    pub fn from_fields(
+        seconds: &'a Value,
+        nanos: &'a Value,
+        zone: &'a str,
+    ) -> Result<Self, &'static str> {
+        if fixed_offset_seconds(zone).is_none() {
+            return Err("zoned datetime requires a fixed-offset TimeZone");
+        }
+        let seconds = InstantField::new(seconds, NumericDType::I64)?;
+        let nanos = InstantField::new(nanos, NumericDType::U32)?;
+        if seconds.shape() != nanos.shape() || seconds.len() != nanos.len() {
+            return Err("zoned datetime has inconsistent absolute-instant storage");
+        }
+        Ok(Self {
             seconds,
             nanos,
             zone,
-        }))
+        })
     }
 
     pub fn shape(self) -> &'a [usize] {

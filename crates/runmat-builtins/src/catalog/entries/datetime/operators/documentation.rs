@@ -5,12 +5,12 @@ const SOURCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
 };
 const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection { heading:"Actual result and operand classes", paragraphs:&[
-        "The left receiver must be a datetime value. Unzoned comparisons accept another unzoned datetime or host real numeric/logical serial dates. Zoned comparisons accept other zoned values and order their exact UTC instants, regardless of their displayed offsets. Both forms return double 0/1. Text, duration, calendarDuration and handle-object comparisons are unavailable.",
+        "The left receiver must be a datetime value. Unzoned comparisons accept another unzoned datetime or host real numeric/logical serial dates, and return double 0/1. Zoned comparisons order exact UTC instants regardless of the displayed offsets, and return logical values. Text, duration, calendarDuration and handle-object comparisons are unavailable.",
         "Addition accepts duration, calendarDuration or host real numeric/logical day counts and returns datetime. It does not accept datetime on the right. Subtracting datetime returns double elapsed days, not a duration object; subtracting duration, calendarDuration or numeric/logical day counts returns datetime. Arithmetic preserves the left Format property and constructs results through the actual selected Runtime context.",
         "Native single and integer numeric operands enter binary64 host serial arithmetic. Native integer RHS values are checked exactly against [-1000000000,1000000000] before conversion. Logical RHS values use the declared datetime logical-input extension; compatibility mode rejects that extension. The existing raw numeric method forms are RunMat behavior and are not gated by the constructor-only implicit-datenum extension.",
     ] },
     BuiltinDocumentationSection { heading:"Geometry and comparisons", paragraphs:&[
-        "A one-element operand expands to the other operand. Otherwise full non-scalar shapes must match exactly, including empty axes and low-rank storage. General dimension-wise implicit expansion is not implemented here. A one-element numeric comparison or datetime difference publishes a scalar double; empty results retain their complete array geometry.",
+        "A one-element operand expands to the other operand. Otherwise full non-scalar shapes must match exactly, including empty axes and low-rank storage. A zoned comparison of one element returns a logical scalar; an unzoned comparison or datetime difference of one element returns a double scalar. Empty results retain their full shape.",
         "Finite equality retains the existing absolute tolerance of 1e-12 serial days. Inequality is the complement of that equality relation. Missing/NaN serials are unequal to everything including themselves, while equal-sign infinities compare equal. Ordering uses the stored binary64 ordering and is false when either operand is NaN.",
         "Calendar-relative shifts apply integral month offsets with month-end clamping, then day offsets. Calendar month/day range validation and civil calendar limits remain those of the existing host calendar owner. Time-zone/time-standard and full MATLAB NaT construction/display parity are not established by this method migration.",
     ] },
@@ -38,7 +38,7 @@ macro_rules! doc {
                     verification:BuiltinExampleVerification::Assertions {source:$second_oracle} },
             ],
             example_exemption:None,faqs:&[
-                BuiltinDocumentationFaq {question:"Do datetime comparisons return logical in this implementation?",answer:"No. These methods currently publish double 0/1. The canonical result facts and example assertions intentionally retain that implementation boundary."},
+                BuiltinDocumentationFaq {question:"What class do comparisons return?",answer:"Comparisons of two zoned datetime values return logical values. Unzoned datetime comparisons return double 0 or 1."},
                 BuiltinDocumentationFaq {question:"Does subtracting two dates construct duration?",answer:"No. This Runtime path currently returns a double day difference. Subtracting a duration or calendarDuration instead returns a shifted datetime."},
             ],
             links:&[

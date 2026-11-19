@@ -47,7 +47,9 @@ pub(crate) fn value_row_count(value: &Value) -> BuiltinResult<usize> {
         Value::StructArray(array) => Ok(array.shape().first().copied().unwrap_or(1)),
         Value::ObjectArray(array) => Ok(array.shape().first().copied().unwrap_or(1)),
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
-            temporal_component_rows(obj.property(runmat_builtins::DATETIME_SERIAL_PROPERTY))
+            temporal_component_rows(
+                runmat_value::zoned_datetime::civil_serial(obj).map_err(invalid_variable)?,
+            )
         }
         Value::Object(obj) if obj.is_class(runmat_types::standard::DURATION) => {
             temporal_component_rows(obj.property(runmat_builtins::DURATION_DAYS_PROPERTY))
@@ -376,7 +378,11 @@ fn select_temporal_rows(
     let Value::Object(object) = source.value() else {
         unreachable!("temporal object selected by its declared class")
     };
-    let component = |name: &str| match object.property(name) {
+    let component = |name: &str| match if object.is_class(runmat_types::standard::DATETIME) {
+        runmat_value::zoned_datetime::civil_serial(object).map_err(invalid_variable)?
+    } else {
+        object.property(name)
+    } {
         Some(value @ Value::Num(_)) => Ok(value),
         Some(value @ Value::Tensor(tensor)) if tensor.integer_storage().is_none() => Ok(value),
         _ => Err(invalid_variable(format!(

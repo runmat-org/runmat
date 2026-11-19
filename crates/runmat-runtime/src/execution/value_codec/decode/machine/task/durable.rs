@@ -32,17 +32,6 @@ impl<'a> PlainObjectTask<'a> {
         path: ControlPath<'a>,
         runtime: Option<&'a crate::context::RuntimeContext>,
     ) -> Result<Self, ValueCodecError> {
-        if source.class_identity == runmat_types::standard::DATETIME
-            && source
-                .properties
-                .iter()
-                .any(|field| runmat_value::zoned_datetime::instant_field(&field.name))
-        {
-            return Err(ValueCodecError::unsupported(
-                &path,
-                "zoned datetime is not yet supported in durable workspace snapshots",
-            ));
-        }
         let is_decomposition = source.class_identity == runmat_types::standard::DECOMPOSITION;
         if source.decomposition.is_some() != is_decomposition {
             return Err(ValueCodecError::invalid(
@@ -204,6 +193,15 @@ impl<'a> PlainObjectTask<'a> {
                     "decomposition payload differs from its public recipe",
                 ));
             }
+        }
+        if runmat_value::zoned_datetime::ZonedArray::from_object(&object)
+            .map_err(|error| ValueCodecError::invalid(&self.path, error))?
+            .is_some()
+        {
+            return Err(ValueCodecError::unsupported(
+                &self.path,
+                "zoned datetime is not yet supported in durable workspace snapshots",
+            ));
         }
         Ok((1, Some(Value::Object(object))))
     }

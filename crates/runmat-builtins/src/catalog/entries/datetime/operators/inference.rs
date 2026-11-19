@@ -41,11 +41,28 @@ fn operand_shape(value: &ValueFact) -> ShapeFact {
         _ => None,
     };
     if let (Some(property), ValueKindFact::Object(object)) = (property, &value.kind) {
+        if property == DATETIME_SERIAL_PROPERTY && has_zoned_backing(object) {
+            return object.properties[standard::DATETIME_INSTANT_SECONDS_PROPERTY]
+                .shape
+                .clone();
+        }
         if let Some(payload) = object.properties.get(property) {
             return payload.shape.clone();
         }
     }
     value.shape.clone()
+}
+fn has_zoned_backing(object: &ObjectFact) -> bool {
+    object
+        .properties
+        .contains_key(standard::DATETIME_INSTANT_SECONDS_PROPERTY)
+        && object
+            .properties
+            .contains_key(standard::DATETIME_INSTANT_NANOS_PROPERTY)
+        && !object.properties.contains_key(DATETIME_SERIAL_PROPERTY)
+}
+fn zoned_operand(value: &ValueFact) -> bool {
+    matches!(&value.kind, ValueKindFact::Object(object) if object.runtime_class.as_ref().is_some_and(|class| class.is(standard::DATETIME)) && has_zoned_backing(object))
 }
 fn exact_dimensions(shape: &ShapeFact) -> Option<Vec<usize>> {
     shape.known_dims()?.into_iter().collect()
@@ -217,7 +234,20 @@ fn infer(
         }
     }
     let shape = output_shape(request, &mut diagnostics);
-    let output = if operation.is_comparison()
+    let output = if operation.is_comparison() && request.arguments.iter().any(zoned_operand) {
+        if request.arguments.len() == 2 && request.arguments.iter().all(zoned_operand) {
+            let storage = if shape.element_count() == Some(1) {
+                StorageFact::Scalar
+            } else if shape.element_count().is_some() || shape.is_definitely_nonscalar() {
+                StorageFact::Dense
+            } else {
+                StorageFact::Unknown
+            };
+            ValueFact::proven(ValueKindFact::Logical, shape, storage)
+        } else {
+            unknown_host(shape)
+        }
+    } else if operation.is_comparison()
         || (operation == DatetimeBinaryOperation::Minus && rhs == Operand::Datetime)
     {
         double(shape)

@@ -1,8 +1,8 @@
 use super::*;
 use crate::context::{
     host_allocation::{
-        host_allocation_runtime_error, HostAllocationError, HostAllocationPlan,
-        HostAllocationPolicy, HostAllocationReceipt,
+        host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError,
+        HostAllocationPlan, HostAllocationPolicy, HostAllocationReceipt,
     },
     RuntimeCalendarInstant, RuntimeContext,
 };
@@ -10,6 +10,91 @@ use runmat_value::{
     zoned_datetime::{fixed_offset_seconds, PosixInstant, ZonedArrayAllocation, NANOS_PER_SECOND},
     NumericDType, NumericScalar,
 };
+
+struct PosixWork<'a> {
+    runtime: Option<&'a RuntimeContext>,
+    authority: Option<CapturedHostAllocation>,
+    budget: Option<crate::execution::CpuCooperationBudget>,
+}
+
+impl<'a> PosixWork<'a> {
+    fn capture(runtime: Option<&'a RuntimeContext>) -> BuiltinResult<Self> {
+        let authority = runtime
+            .map(CapturedHostAllocation::capture)
+            .transpose()
+            .map_err(|cause| datetime_allocation_error(runtime, cause))?;
+        let budget = runtime.zip(authority.as_ref()).map(|(runtime, authority)| {
+            crate::execution::CpuCooperationBudget::new(
+                runtime.execution().clone(),
+                authority.cancellation_token(),
+            )
+        });
+        let work = Self {
+            runtime,
+            authority,
+            budget,
+        };
+        work.check()?;
+        Ok(work)
+    }
+
+    fn context(&self) -> Option<(&'a RuntimeContext, &CapturedHostAllocation)> {
+        self.runtime.zip(self.authority.as_ref())
+    }
+
+    fn check(&self) -> BuiltinResult<()> {
+        match self.context() {
+            Some((runtime, authority)) => authority.check(runtime),
+            None => HostAllocationReceipt::policy(None).and_then(|policy| {
+                if policy == HostAllocationPolicy::Unbounded {
+                    Ok(())
+                } else {
+                    Err(HostAllocationError::StaleAuthority)
+                }
+            }),
+        }
+        .map_err(|cause| datetime_allocation_error(self.runtime, cause))
+    }
+
+    fn admit(&self, plan: HostAllocationPlan) -> BuiltinResult<Option<HostAllocationReceipt>> {
+        self.check()?;
+        self.context()
+            .map(|(runtime, authority)| authority.admit(runtime, plan))
+            .transpose()
+            .map(Option::flatten)
+            .map_err(|cause| datetime_allocation_error(self.runtime, cause))
+    }
+
+    async fn cooperate(&mut self, amount: u64) -> BuiltinResult<()> {
+        self.check()?;
+        if let Some(budget) = &mut self.budget {
+            budget
+                .checkpoint(amount)
+                .await
+                .map_err(|cause| datetime_execution_error(self.runtime, cause))?;
+        }
+        self.check()
+    }
+
+    fn bounded_chunk(&self) -> usize {
+        self.budget
+            .as_ref()
+            .and_then(crate::execution::CpuCooperationBudget::remaining_until_turn)
+            .map_or(256, |remaining| remaining.get().min(256) as usize)
+    }
+
+    fn text(&self, text: &str) -> BuiltinResult<Value> {
+        self.check()?;
+        let text = match self.context() {
+            Some((runtime, authority)) => {
+                crate::call::argument_text::copy_parts_captured(&[text], runtime, authority)?
+            }
+            None => text.into(),
+        };
+        self.check()?;
+        Ok(Value::String(text.into()))
+    }
+}
 
 fn datetime_allocation_error(
     runtime: Option<&RuntimeContext>,
@@ -30,6 +115,7 @@ pub(super) async fn from_posix(
     input: &Value,
     options: &DatetimeOptions,
 ) -> BuiltinResult<Value> {
+    let mut work = PosixWork::capture(runtime)?;
     let zone = options.time_zone.as_deref().expect("explicit zone");
     if fixed_offset_seconds(zone).is_none() {
         return Err(datetime_argument_error(
@@ -45,6 +131,22 @@ pub(super) async fn from_posix(
             ))
         }
     };
+    // Validate the same geometry before selecting any allocation route. Rank
+    // zero represents one element; genuinely empty shapes retain their axes.
+    let mut count = 1usize;
+    for chunk in shape.chunks(256) {
+        for &extent in chunk {
+            count = count
+                .checked_mul(extent)
+                .ok_or_else(|| datetime_argument_error("datetime: POSIX input shape overflows"))?;
+        }
+        work.cooperate(chunk.len() as u64).await?;
+    }
+    if count != len {
+        return Err(datetime_argument_error(
+            "datetime: POSIX input shape and payload disagree",
+        ));
+    }
     let shape = if shape.is_empty() { &[1, 1] } else { shape };
     let retained = HostAllocationPlan::retained_tensor_bytes(NumericDType::I64, shape)
         .and_then(|bytes| {
@@ -58,21 +160,7 @@ pub(super) async fn from_posix(
         .map_err(|error| datetime_allocation_error(runtime, error))?;
     let plan = HostAllocationPlan::new(0, retained)
         .map_err(|error| datetime_allocation_error(runtime, error))?;
-    let receipt = HostAllocationReceipt::admit(runtime, plan)
-        .map_err(|error| datetime_allocation_error(runtime, error))?;
-    let checkpoint = || {
-        match &receipt {
-            Some(receipt) => receipt.checkpoint(runtime.expect("managed datetime runtime")),
-            None => HostAllocationReceipt::policy(runtime).and_then(|policy| {
-                if policy == HostAllocationPolicy::Unbounded {
-                    Ok(())
-                } else {
-                    Err(HostAllocationError::StaleAuthority)
-                }
-            }),
-        }
-        .map_err(|error| datetime_allocation_error(runtime, error))
-    };
+    let receipt = work.admit(plan)?;
     let mut output = match &receipt {
         Some(receipt) => {
             let runtime = runtime.expect("managed datetime runtime");
@@ -84,49 +172,56 @@ pub(super) async fn from_posix(
         }
         None => ZonedArrayAllocation::new(len),
     };
-    let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
-    for index in 0..len {
-        let numeric = match input {
-            Value::Num(value) => NumericScalar::F64(*value),
-            Value::Int(value) => value.clone().into(),
-            Value::Tensor(tensor) => tensor
-                .numeric_value_at(index)
-                .ok_or_else(|| datetime_error("invalid numeric POSIX input storage"))?,
-            _ => unreachable!("validated POSIX input"),
-        };
-        output.set(index, convert(numeric)?);
-        if let Some(budget) = &mut budget {
-            checkpoint()?;
-            budget
-                .checkpoint(1)
-                .await
-                .map_err(|error| datetime_execution_error(runtime, error))?;
-            checkpoint()?;
+    let mut begin = 0usize;
+    while begin < len {
+        let end = begin.saturating_add(work.bounded_chunk()).min(len);
+        for index in begin..end {
+            let numeric = match input {
+                Value::Num(value) => NumericScalar::F64(*value),
+                Value::Int(value) => value.clone().into(),
+                Value::Tensor(tensor) => tensor
+                    .numeric_value_at(index)
+                    .ok_or_else(|| datetime_error("invalid numeric POSIX input storage"))?,
+                _ => unreachable!("validated POSIX input"),
+            };
+            output.set(index, convert(numeric)?);
         }
+        work.cooperate((end - begin) as u64).await?;
+        begin = end;
     }
-    checkpoint()?;
-    let format = Value::String(
-        crate::call::argument_text::copy_str(
-            options.format.as_deref().unwrap_or(DEFAULT_DATETIME_FORMAT),
-            runtime,
-        )?
-        .into(),
-    );
-    let zone = Value::String(crate::call::argument_text::copy_str(zone, runtime)?.into());
+    work.check()?;
+    let format = work.text(options.format.as_deref().unwrap_or(DEFAULT_DATETIME_FORMAT))?;
+    let zone = work.text(zone)?;
     let fields = output.finish(shape).map_err(datetime_error)?;
     let metadata = [
         (FORMAT_FIELD, &format),
         (runmat_types::standard::DATETIME_TIME_ZONE_PROPERTY, &zone),
     ];
-    let object = crate::execution::object::construct_object_from_borrowed_fields(
-        runtime,
-        DATETIME_CLASS.display_name(),
-        fields
-            .iter()
-            .map(|(key, value)| (*key, value))
-            .chain(metadata),
-    )?;
-    checkpoint()?;
+    let properties = fields
+        .iter()
+        .map(|(key, value)| (*key, value))
+        .chain(metadata);
+    // All four values own immutable text/numeric data and have no GC edges.
+    // The canonical publisher still prepares the final root under the same
+    // captured generation, including through property key/metadata growth.
+    let object = match work.context() {
+        Some((runtime, authority)) => {
+            crate::execution::object::construct_object_with_metadata_in_captured_context(
+                runtime,
+                authority,
+                DATETIME_CLASS.display_name(),
+                properties,
+                None,
+                None,
+            )?
+        }
+        None => crate::execution::object::construct_object_from_borrowed_fields(
+            None,
+            DATETIME_CLASS.display_name(),
+            properties,
+        )?,
+    };
+    work.check()?;
     Ok(object.into_value_and_lease().0)
 }
 
@@ -150,12 +245,9 @@ fn convert(numeric: NumericScalar) -> BuiltinResult<Option<PosixInstant>> {
             0,
         ),
     };
-    let instant =
-        RuntimeCalendarInstant::from_unix_timestamp(seconds, nanos).ok_or_else(out_of_range)?;
-    Ok(PosixInstant::new(
-        instant.unix_seconds(),
-        instant.nanosecond(),
-    ))
+    let instant = PosixInstant::new(seconds, nanos).ok_or_else(out_of_range)?;
+    RuntimeCalendarInstant::from_posix_instant(instant).ok_or_else(out_of_range)?;
+    Ok(Some(instant))
 }
 
 fn float_seconds(value: f64) -> BuiltinResult<Option<(i64, u32)>> {

@@ -80,10 +80,14 @@ pub fn value_shape(value: &Value) -> Option<Vec<usize>> {
         Value::Composite(_) => Some(vec![1, 1]),
         Value::ObjectArray(array) => Some(array.shape().to_vec()),
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
-            match obj.properties().get("__serial") {
-                Some(Value::Tensor(tensor)) => Some(tensor.shape().to_vec()),
-                Some(Value::Num(_)) => Some(vec![1, 1]),
-                _ => None,
+            use runmat_value::zoned_datetime::ZonedArray;
+            match ZonedArray::from_object(obj).ok()? {
+                Some(zoned) => Some(zoned.shape().to_vec()),
+                None => match obj.property(runmat_types::standard::DATETIME_SERIAL_PROPERTY) {
+                    Some(Value::Tensor(tensor)) => Some(tensor.shape().to_vec()),
+                    Some(Value::Num(_)) => Some(vec![1, 1]),
+                    _ => None,
+                },
             }
         }
         _ => None,
@@ -341,9 +345,14 @@ mod tests {
 
     #[test]
     fn datetime_object_shape_comes_from_internal_serial_tensor() {
+        use runmat_types::standard::{
+            DATETIME_INSTANT_NANOS_PROPERTY as NANOS, DATETIME_INSTANT_SECONDS_PROPERTY as SECONDS,
+            DATETIME_SERIAL_PROPERTY as SERIAL, DATETIME_TIME_ZONE_PROPERTY as ZONE,
+        };
+        use runmat_value::zoned_datetime::ZonedArrayAllocation;
         let mut object = runmat_value::UnboundedObjectBuilder::new("datetime");
         object.insert(
-            "__serial".to_string(),
+            SERIAL.to_string(),
             Value::Tensor(Tensor::new(vec![739351.0, 739352.0], vec![2, 1]).expect("tensor")),
         );
 
@@ -351,6 +360,21 @@ mod tests {
             value_shape(&Value::Object(object.finish())),
             Some(vec![2, 1])
         );
+        let fields = ZonedArrayAllocation::new(0).finish(&[2, 0, 3]).unwrap();
+        let mut object = runmat_value::UnboundedObjectBuilder::new("datetime");
+        object.insert(ZONE.to_string(), Value::from("+05:30"));
+        for (name, value) in fields {
+            assert!(matches!(name, SECONDS | NANOS));
+            object.insert(name.to_string(), value);
+        }
+        let zoned = object.finish();
+        assert_eq!(
+            value_shape(&Value::Object(zoned.clone())),
+            Some(vec![2, 0, 3])
+        );
+        let mut hybrid = zoned.into_unbounded_builder().unwrap();
+        hybrid.insert(SERIAL.to_string(), Value::Num(0.));
+        assert_eq!(value_shape(&Value::Object(hybrid.finish())), None);
     }
 
     #[test]

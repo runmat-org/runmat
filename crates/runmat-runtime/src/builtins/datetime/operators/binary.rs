@@ -167,9 +167,15 @@ fn compare_zoned(
             }
             _ => unreachable!("only comparison operations enter comparison kernel"),
         };
-        output.push(if matches { 1.0 } else { 0.0 });
+        output.push(u8::from(matches));
     }
-    tensor_or_scalar(output, shape.to_vec())
+    if count == 1 {
+        Ok(Value::Bool(output[0] != 0))
+    } else {
+        runmat_value::LogicalArray::new(output, shape.to_vec())
+            .map(Value::LogicalArray)
+            .map_err(datetime_error)
+    }
 }
 fn plus(
     runtime: Option<&crate::context::RuntimeContext>,

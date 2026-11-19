@@ -994,6 +994,26 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
             )
             .await
             .unwrap();
+            let mut stale = runmat_value::UnboundedObjectBuilder::new("datetime");
+            stale.insert(
+                runmat_types::standard::DATETIME_SERIAL_PROPERTY.to_string(),
+                Value::Num(0.),
+            );
+            stale.insert(
+                runmat_types::standard::DATETIME_TIME_ZONE_PROPERTY.to_string(),
+                Value::from("UTC"),
+            );
+            let stale = Value::Object(stale.finish());
+            let error = crate::execution::value_codec::encode_durable_value(&stale).unwrap_err();
+            assert!(error.to_string().contains("absolute-instant"));
+            let error =
+                crate::builtins::introspection::object_serialization::prepare_mat_object_element(
+                    stale,
+                    Some(&writer),
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(error.identifier(), Some("RunMat:MAT:InvalidZonedDatetime"));
             for (name, seconds) in [
                 ("instant", Value::Num(-1e-9)),
                 (

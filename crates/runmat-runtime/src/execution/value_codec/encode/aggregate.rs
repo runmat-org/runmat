@@ -108,11 +108,9 @@ pub(super) fn plain_object(
     runtime: Option<&dyn super::InlineSourceAuthority>,
     workspace: Option<&super::super::ValidationWorkspaceOwner>,
 ) -> Result<DurablePlainObject, ValueCodecError> {
-    if value.is_class(runmat_types::standard::DATETIME)
-        && value
-            .properties()
-            .iter()
-            .any(|(name, _)| runmat_value::zoned_datetime::instant_field(name))
+    if runmat_value::zoned_datetime::ZonedArray::from_object(value)
+        .map_err(|error| ValueCodecError::invalid(path, error))?
+        .is_some()
     {
         return Err(ValueCodecError::unsupported(path, "zoned datetime can be saved to MAT files; it is not yet supported in durable workspace snapshots"));
     }

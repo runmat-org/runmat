@@ -292,15 +292,7 @@ pub(super) fn format_for_object(obj: &ObjectInstance) -> BuiltinResult<String> {
 }
 
 pub(crate) fn serial_tensor_for_object(obj: &ObjectInstance) -> BuiltinResult<Tensor> {
-    if runmat_value::zoned_datetime::ZonedArray::from_object(obj)
-        .map_err(datetime_error)?
-        .is_some()
-    {
-        return Err(datetime_error(
-            "this operation does not yet support zoned datetime",
-        ));
-    }
-    match obj.properties().get(SERIAL_FIELD) {
+    match runmat_value::zoned_datetime::civil_serial(obj).map_err(datetime_error)? {
         Some(Value::Tensor(tensor)) => Ok(tensor.clone()),
         Some(Value::Num(value)) => Tensor::new(vec![*value], vec![1, 1])
             .map_err(|err| datetime_error(format!("datetime: {err}"))),

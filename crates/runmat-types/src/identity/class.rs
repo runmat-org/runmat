@@ -240,6 +240,7 @@ const fn assert_valid_static(name: &str) {
 }
 
 pub mod standard {
+    pub const DATETIME_SERIAL_PROPERTY: &str = "__serial";
     pub const DATETIME_INSTANT_SECONDS_PROPERTY: &str = "__instantSeconds";
     pub const DATETIME_INSTANT_NANOS_PROPERTY: &str = "__instantNanos";
     pub const DATETIME_TIME_ZONE_PROPERTY: &str = "TimeZone";

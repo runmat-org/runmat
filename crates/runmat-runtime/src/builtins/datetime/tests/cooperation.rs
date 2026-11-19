@@ -304,6 +304,106 @@ impl crate::context::RuntimeParallelService for ComponentParallel {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
+fn public_datetime_posix_refuses_an_allocation_mode_change_after_numeric_admission() {
+    use crate::context::{host_effect::ManagedHostEffectLedger, RuntimeServicePorts};
+    for initially_finite in [false, true] {
+        let ledger = ManagedHostEffectLedger::new(1 << 20);
+        let parallel = Rc::new(ComponentParallel {
+            finite: Cell::new(initially_finite),
+            ledger: ledger.clone(),
+        });
+        let turns = Rc::new(Cell::new(0));
+        let dropped = Rc::new(Cell::new(false));
+        let ready = Rc::new(Cell::new(false));
+        let token = CancellationSource::new();
+        let runtime = RuntimeContext::with_cancellation(
+            Rc::new(PendingDateService {
+                turns: turns.clone(),
+                dropped: dropped.clone(),
+                ready: Some(ready.clone()),
+                // Two input axes pass geometry preflight. The first element of the
+                // allocated planes consumes the remaining unit before suspension.
+                quantum: 3,
+            }),
+            token.token(),
+        )
+        .with_service_ports(RuntimeServicePorts::default().with_parallel(parallel.clone()));
+        let mut call = Box::pin(super::super::constructor_builtin::datetime_builtin_source(
+            Some(runtime),
+            vec![
+                Value::Tensor(Tensor::new(vec![-0.25, 1.0], vec![1, 2]).unwrap()),
+                Value::from("ConvertFrom"),
+                Value::from("posixtime"),
+                Value::from("TimeZone"),
+                Value::from("UTC"),
+            ],
+        ));
+        let waker = futures::task::noop_waker();
+        let mut context = Context::from_waker(&waker);
+        assert!(matches!(call.as_mut().poll(&mut context), Poll::Pending));
+        assert_eq!(turns.get(), 1);
+        assert_eq!(ledger.snapshot().live_claimed_bytes > 0, initially_finite);
+        parallel.finite.set(!initially_finite);
+        ready.set(true);
+        let error = match call.as_mut().poll(&mut context) {
+            Poll::Ready(Err(error)) => error,
+            _ => panic!("the original invocation must refuse changed allocation policy"),
+        };
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:parallel:InfrastructureFailure")
+        );
+        drop(call);
+        assert!(dropped.get());
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+}
+
+#[test]
+fn public_datetime_posix_agrees_on_rank_zero_and_empty_geometry() {
+    use crate::context::{host_effect::ManagedHostEffectLedger, RuntimeServicePorts};
+    use runmat_value::zoned_datetime::ZonedArray;
+    let ledger = ManagedHostEffectLedger::new(1 << 20);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(RuntimeServicePorts::default().with_parallel(Rc::new(
+            ComponentParallel {
+                finite: Cell::new(true),
+                ledger: ledger.clone(),
+            },
+        )));
+    for selected in [None, Some(runtime)] {
+        for (shape, data, expected) in [
+            (Vec::new(), vec![-0.25], vec![1, 1]),
+            (vec![2, 0, 3], Vec::new(), vec![2, 0, 3]),
+        ] {
+            let result = futures::executor::block_on(
+                super::super::constructor_builtin::datetime_builtin_source(
+                    selected.clone(),
+                    vec![
+                        Value::Tensor(Tensor::new(data, shape).unwrap()),
+                        Value::from("ConvertFrom"),
+                        Value::from("posixtime"),
+                        Value::from("TimeZone"),
+                        Value::from("UTC"),
+                    ],
+                ),
+            )
+            .unwrap();
+            let object = as_datetime(result);
+            let array = ZonedArray::from_object(&object).unwrap().unwrap();
+            assert_eq!(array.shape(), expected.as_slice());
+            if expected == [1, 1] {
+                assert_eq!(array.at(0).unwrap().unwrap().parts(), (-1, 750_000_000));
+            } else {
+                assert!(array.is_empty());
+            }
+        }
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
 fn date_retains_only_its_managed_character_result() {
     use crate::context::host_effect::ManagedHostEffectLedger;
     use crate::context::{

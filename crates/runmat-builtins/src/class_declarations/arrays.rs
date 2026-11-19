@@ -8,7 +8,7 @@ use runmat_types::{
 };
 
 pub const DURATION_DAYS_PROPERTY: &str = "__days";
-pub const DATETIME_SERIAL_PROPERTY: &str = "__serial";
+pub use runmat_types::standard::DATETIME_SERIAL_PROPERTY;
 pub const CALENDAR_MONTHS_PROPERTY: &str = "__months";
 pub const CALENDAR_DAYS_PROPERTY: &str = "__days";
 pub const DLARRAY_DATA_PROPERTY: &str = "Data";

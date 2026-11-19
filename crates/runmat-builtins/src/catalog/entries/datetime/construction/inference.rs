@@ -364,12 +364,40 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
     };
 
-    let output = if shape == ShapeFact::Unknown {
+    let mut output = if shape == ShapeFact::Unknown {
         let mut value = datetime(ShapeFact::Unknown);
         value.certainty = runmat_types::CertaintyFact::Dynamic(DynamicReason::RuntimeValue);
         value
     } else {
         datetime(shape)
     };
+    if posix_conversion && timezone_seen && timezone_literal.as_deref() != Some("") {
+        use runmat_types::{standard, NumericClass, NumericDomain, NumericFact};
+        let shape = output.shape.clone();
+        if let ValueKindFact::Object(object) = &mut output.kind {
+            for (field, class) in [
+                (
+                    standard::DATETIME_INSTANT_SECONDS_PROPERTY,
+                    NumericClass::Int64,
+                ),
+                (
+                    standard::DATETIME_INSTANT_NANOS_PROPERTY,
+                    NumericClass::UInt32,
+                ),
+            ] {
+                object.properties.insert(
+                    field.into(),
+                    ValueFact::proven(
+                        ValueKindFact::Numeric(NumericFact {
+                            class,
+                            domain: NumericDomain::Real,
+                        }),
+                        shape.clone(),
+                        StorageFact::Dense,
+                    ),
+                );
+            }
+        }
+    }
     finish_fixed(entry, request, output, diagnostics)
 }

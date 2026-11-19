@@ -1,7 +1,4 @@
-use super::super::super::{
-    capabilities::{DATETIME_CLASS, SERIAL_FIELD},
-    datetime_error,
-};
+use super::super::super::{capabilities::DATETIME_CLASS, datetime_error};
 use crate::BuiltinResult;
 use runmat_value::{Tensor, Value};
 
@@ -20,7 +17,7 @@ impl<'a> SerialView<'a> {
         if !object.is_class(DATETIME_CLASS) {
             return Err(datetime_error("datetime: expected a datetime value"));
         }
-        match object.property(SERIAL_FIELD) {
+        match runmat_value::zoned_datetime::civil_serial(object).map_err(datetime_error)? {
             Some(Value::Num(value)) => Ok(Self::Scalar(*value)),
             Some(Value::Tensor(tensor)) => Ok(Self::Tensor(tensor)),
             Some(other) => Err(datetime_error(format!(
